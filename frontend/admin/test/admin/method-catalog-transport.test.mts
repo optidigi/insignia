@@ -246,8 +246,7 @@ test('#1331: a save that got no answer once counts as unanswered, whatever the s
   }
 });
 
-/** #1290: a server that does each request once per key, checks versions and never creates a deleted ID again. `lose`
- * answers the next writes with nothing: each never arrived, or only its answer was lost. */
+/** `lose` answers the next writes with nothing: each never arrived, or its answer was lost. */
 function methodServer(...names: string[]) {
   type Row = { configuration: typeof configuration; version: string; currency: string };
   const ids = names.map((_, index) => `cc756ade-f50a-4f5c-94b7-fd320a7a75a${index}`);
@@ -348,7 +347,7 @@ for (const arrives of [true, false]) {
     const page = server.page();
     server.lose(arrives);
     await assert.rejects(page.persist(rename(shown, 0, 'A')));
-    server.lose(arrives, 1); // The restoring save gets no answer either.
+    server.lose(arrives, 1);
     await assert.rejects(page.persist(shown));
     assert.equal(page.hasUnfinished(), true);
     await page.persist(shown);
@@ -374,7 +373,7 @@ for (const arrives of [true, false]) {
       const change = [
         { ...shown[0]!, name: 'A' },
         { ...configuration, name: 'New' },
-      ]; // One edited, deleted and new.
+      ];
       server.lose(arrives, before);
       await assert.rejects(page.persist(change), /Failed to fetch/, `${before}`);
       assert.equal(page.hasUnfinished(), true);
@@ -439,7 +438,7 @@ for (const arrives of [true, false]) {
       await assert.rejects(page.resume());
       assert.equal(page.hasUnfinished(), false, 'nothing on this page is unsaved');
       if (lostAgain) {
-        server.lose(arrives, 2); // The new save, or the last part of the earlier one.
+        server.lose(arrives, 2);
         await assert.rejects(page.persist(rename(shown, 1, 'B')));
       }
       await page.persist(rename(shown, 1, 'B'));
@@ -456,7 +455,7 @@ for (const arrives of [true, false]) {
       const page = server.page();
       const shown = server.shown();
       await assert.rejects(page.resume());
-      server.lose(newerArrives, 1); // A is finished; the answer to B is lost.
+      server.lose(newerArrives, 1);
       await assert.rejects(page.persist(rename(shown, 0, 'B')));
       await page.persist(shown);
       assert.deepEqual(server.names(), [shown[0]!.name]);

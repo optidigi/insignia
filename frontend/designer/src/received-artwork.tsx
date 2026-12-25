@@ -3,19 +3,15 @@ import { useLocale } from './customer-locale';
 import { IconCheck, IconCloudUpload } from './legacy-icons';
 import type { PositionId } from './model';
 
-/** One place of the order that the shopper sends artwork for after ordering. */
 export interface SentArtworkPlace {
   key: string;
   name: string;
-  /** Its position in the open design; absent for a place of another design in the order. */
   positionId?: PositionId | undefined;
-  /** The file the shopper sent. */
   url?: string | undefined;
   /** `taken`: the store has the file, so only the store can change it. */
   state: 'missing' | 'received' | 'taken';
 }
 
-/** What the store received. One place alone fills the panel; several get one row each. */
 export function ReceivedArtwork({
   places,
   onChange,

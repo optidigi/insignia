@@ -5,16 +5,14 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { root, runOf, stepsOf, workflowSource } from './workflow-source.mts';
 
-/** Job ids of a workflow, in order. */
 function jobIds(source: string) {
   return [...source.slice(source.indexOf('\njobs:\n')).matchAll(/^ {2}([a-z-]+):$/gm)].map((match) => match[1]);
 }
 function workflowSafety(source: string) {
-  // Every pull request, merge group and main push runs; the route, not a path filter, skips work.
+  // The route, not a path filter, skips work.
   assert.match(source, /\non:\n {2}pull_request:\n {2}merge_group:\n {2}push:\n {4}branches: \[main\]\n\n/);
   assert.doesNotMatch(source, /^ {4}paths(?:-ignore)?:/m);
   assert.doesNotMatch(source, /runs-on: (?!ubuntu-26\.04)/);
-  // One build: later jobs restore it (.github/actions/restore-workspace), none rebuilds.
   const restore = readFileSync(join(root, '.github/actions/restore-workspace/action.yml'), 'utf8');
   assert.doesNotMatch(source + restore, /pnpm (?:-r )?build\b/);
   const build = stepsOf(source, 'build');
@@ -33,7 +31,6 @@ function workflowSafety(source: string) {
     assert.match(classifier, new RegExp(`${name}:.*github\\.event\\.pull_request\\.${side}\\.sha`));
     assert.match(classifier, new RegExp(`${name}:.*github\\.event\\.merge_group\\.${side}_sha`));
   }
-  // Only a full-route push can reuse its merge-group run; every later step follows the final route.
   const route = build.steps[3] ?? '';
   assert.match(route, /id: route\n/);
   assert.doesNotMatch(route, /^ {8}if:/m);
@@ -46,7 +43,6 @@ function workflowSafety(source: string) {
       assert.match(step, /^ {8}if: steps\.route\.outputs\.route == 'docs'$/m);
       continue;
     }
-    // A reused push only keeps the marker naming the run whose archives images.yml publishes.
     if (/release-source/.test(step)) {
       assert.match(step, /^ {8}if: steps\.route\.outputs\.route == 'reused'$/m);
       continue;
@@ -99,7 +95,6 @@ function workflowSafety(source: string) {
   assert.match(packages, /scripts\/operations\/guarded-migration\.mts 1 "\$first" --dry-run \| grep -qx 'ROLLBACK;'/);
   const qualification = stepsOf(source, 'qualification').block;
   assert.match(qualification, /run: corepack pnpm --filter @insignia\/worker test\n/);
-  // Migration idempotence is the database job's (check:database migrates twice); runtime jobs migrate once.
   assert.match(qualification, /run: corepack pnpm db:migrate\n/);
   assert.equal(
     JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['check:database'],
@@ -107,12 +102,10 @@ function workflowSafety(source: string) {
   );
   for (const kept of ['scripts/release/promote-check.test.mts', 'scripts/database/owner-settlement.test.mts'])
     assert.ok(qualification.includes(kept), kept);
-  // web-backend runs every apps/web non-browser test, including the webhook quarantine and uninstall authority tests.
   const backend = stepsOf(source, 'web-backend').block;
   assert.ok(backend.includes("find test -type f -name '*.test.mts' ! -name '*browser*'"));
   for (const kept of ['webhook-metadata-boundary.test.mts', 'uninstall-authority.test.mts'])
     assert.ok(existsSync(join(root, 'apps/web/test', kept)), kept);
-  // The gate needs every other job, so none can fail or be cancelled unseen.
   const work = jobIds(source).filter((id) => id !== 'ci');
   assert.match(
     stepsOf(source, 'ci').block,
@@ -141,8 +134,7 @@ test('the one CI workflow keeps full-route gates, one shared build and the datab
     assert.throws(() => workflowSafety(changed));
 });
 test('CI names its PostgreSQL image once, by PG18 tag and digest, and every database job starts it', () => {
-  // Renovate reads a digest-only pin as `latest`, so a digest bump once proposed PostgreSQL 19 here
-  // (#763); the tag keeps engine majors manual.
+  // Renovate reads a digest-only pin as `latest`: the tag keeps engine majors manual.
   assert.match(
     readFileSync(join(root, '.github/actions/postgres/Dockerfile'), 'utf8'),
     /^FROM public\.ecr\.aws\/docker\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}$/m,
@@ -166,7 +158,7 @@ test('CI runs every scripts/ci test file', () => {
 
 test('CI runs the frontend gate and the browser suites with their pinned tools', () => {
   const workflow = workflowSource('ci');
-  // The empty-apt-source repair (actions/runner-images#15501) must run before Playwright calls apt.
+  // The empty-apt-source repair must run before Playwright calls apt.
   assert.ok(
     workflow.indexOf('sudo bash scripts/ci/repair-apt-sources.sh') > 0 &&
       workflow.indexOf('sudo bash scripts/ci/repair-apt-sources.sh') <
@@ -245,7 +237,6 @@ test('the ci gate passes only when every job the route selected succeeded and th
     ['pull_request', 'full', 'false', full('success'), 1],
     ['pull_request', 'full', 'false', full('skipped', { build: 'failure' }), 1],
     ['pull_request', 'docs', 'false', all('skipped'), 0],
-    // A push whose merge-group run already qualified and packaged the commit runs only build.
     ['push', 'reused', 'true', all('skipped'), 0],
     ['push', 'reused', 'true', { ...all('skipped'), build: { result: 'failure' } }, 1],
     ['push', 'reused', 'true', { ...all('skipped'), suites: { result: 'success' } }, 1],

@@ -1,5 +1,4 @@
--- Schema owner only. Adds only bounded, tenant/generation-fenced read functions
--- to the existing authenticated web login. No privacy mutation or helper grant.
+-- Schema owner only: bounded, tenant-fenced read functions for the web login, no mutation.
 BEGIN;
 DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='insignia_runtime' AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))

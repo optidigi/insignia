@@ -8,17 +8,13 @@ interface FileNameProps {
   onTruncationChange?: (truncated: boolean) => void;
 }
 
-/**
- * A design restored in another tab or browser has no file names (drafts store IDs only), so its artwork has an empty name. The label is
- * chosen here, when shown, so it follows the Designer language instead of the language at restore time.
- */
+/** Drafts store IDs only, so a restored design has no file names. The label is chosen when shown, so that it follows
+ * the Designer language. */
 export function useArtworkName() {
   const { t } = useLocale();
   return (name: string) => name || t('customer:files.unnamedArtwork');
 }
 
-// The accessible name and stored filename stay intact. Only the visible stem
-// can shrink; keeping the extension helps distinguish similarly named files.
 export function FileName({ name: storedName, multiline = false, onTruncationChange }: FileNameProps) {
   const name = useArtworkName()(storedName);
   const stemRef = useRef<HTMLSpanElement>(null);

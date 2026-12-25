@@ -5,7 +5,7 @@ import type { ProductConfig } from './config';
 import { buildPublishedDesigner, designerAlias } from './live-config';
 
 type Configuration = CustomerArtworkPublicViewDto['configurations'][number];
-/** Customer upload-only availability is not a financial quote and cannot acquire cart authority. */
+/** Upload-only availability is not a financial quote and cannot acquire cart authority. */
 export function buildCustomerArtworkConfig(value: Configuration, currency: string): ProductConfig {
   const geometry = validateGeometry(value.geometry as Parameters<typeof validateGeometry>[0]),
     product = value.readProduct ?? value.selectedSetup?.product;

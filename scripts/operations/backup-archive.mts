@@ -30,8 +30,7 @@ export async function packArchive(path: string, files: readonly { path: string; 
     throw error;
   }
 }
-/** Scan the entire tar before extracting any payload; tar-stream consumes Python PAX metadata.
- * Links, directories, duplicate identities and traversal are rejected as in the original operator. */
+/** Scan the whole tar before extracting anything; tar-stream consumes Python PAX metadata. */
 export async function unpackArchive(path: string, destination?: string): Promise<Set<string>> {
   const names = new Set<string>();
   const extract = tar.extract();

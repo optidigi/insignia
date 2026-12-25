@@ -7,7 +7,7 @@ import test from 'node:test';
 import { array, object } from './validation.mts';
 
 const overlay = new URL('../../deployment/m5-runtime/signing-owner-compose.yaml', import.meta.url);
-// Stands in for the live stack, which Optidigi/infra owns and tests. Synthetic values only; starts no service.
+// Stands in for the live stack, which Optidigi/infra owns. Synthetic values only.
 const stack = `name: synthetic
 services:
   web:

@@ -64,7 +64,6 @@ test('a merge-group run missing an archive job is not reused', async () => {
     assert.equal(await reuse([run(1)], { 1: archived.filter((job) => job.name !== name) }), null, name);
     const failed = archived.map((job) => (job.name === name ? { name, conclusion: 'failure' } : job));
     assert.equal(await reuse([run(1)], { 1: failed }), null, name);
-    // "Re-run failed jobs": a later attempt succeeded.
     assert.equal(await reuse([run(1)], { 1: [...failed, { name, conclusion: 'success' }] }), 1, name);
   }
 });
@@ -79,7 +78,6 @@ test('an expired or missing archive means the push runs everything again', async
       family,
     );
   }
-  // Another run's archives never count.
   assert.equal(await reuse([run(1)], {}, { 1: archives(2) }), null);
   assert.equal(await reuse([run(1)], {}, { 1: archives(1, 2) }), 1);
 });
@@ -103,12 +101,10 @@ test('custody publishes exactly the merge-group run a reused push names, and fai
     publish([run(1), run(2), push(5)], 5, { 5: [] }, { 5: [marker(5, 1), marker(5, 2)] }),
     /more than one/,
   );
-  // A marker of another run is ignored.
   assert.equal(await publish([run(1), push(5)], 5, { 5: [] }, { 5: [marker(4, 1)] }), null);
 });
 
 test('only the triggering attempt of the push run names its source', async () => {
-  // Attempt 1 reused merge group 1; days later its archives expired and attempt 2 ran everything itself.
   const expired = { 1: archives(1).map((a) => ({ ...a, expired: true })) };
   assert.equal(
     await publish(
@@ -119,7 +115,6 @@ test('only the triggering attempt of the push run names its source', async () =>
     ),
     5,
   );
-  // Markers of two attempts: the triggering (latest) attempt's wins.
   assert.equal(
     await publish(
       [run(1), run(2), push(5, { run_attempt: 2 })],
@@ -129,7 +124,6 @@ test('only the triggering attempt of the push run names its source', async () =>
     ),
     2,
   );
-  // A marker of a later attempt than the triggering one is ignored too.
   assert.equal(await publish([run(1), push(5)], 5, { 5: [] }, { 5: [marker(5, 1, 2)] }), null);
 });
 

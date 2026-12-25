@@ -10,8 +10,7 @@ export function matchesSearch(label: string, query: string, locale: string): boo
   return words.every((word) => normalized.includes(word));
 }
 
-// Search only supplied labels. Colour families, translations and synonyms
-// cannot reliably be inferred from merchant names or hex values.
+// Colour families and synonyms can't be inferred from merchant names or hex values.
 export function filterColors(colors: ProductConfig['colors'], query: string, locale: string): ProductConfig['colors'] {
   return colors.filter((color) => matchesSearch(color.name, query, locale));
 }

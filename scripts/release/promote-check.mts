@@ -1,9 +1,5 @@
-/**
- * Read-only production promote check. Given a commit, prints a checklist and the exact pins to set in infra
- * `apps/insignia/prod.env`. It never writes anything and never connects to a database: the
- * production ledger and queue version are operator-supplied read-only query outputs. Exits 1 on any mismatch.
- * Usage: deployment/m5-runtime/README.md, "Promote to production".
- */
+/** Read-only: writes nothing and connects to no database. Usage: deployment/m5-runtime/README.md, "Promote to
+ * production". */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -12,7 +8,6 @@ import { parseArgs } from 'node:util';
 import { QUEUE_SCHEMA_VERSION } from '../../apps/worker/src/queue-contract.ts';
 import { resolveRuntimeReleaseProfile, SHOPIFY_APPS } from '../../packages/shopify/src/runtime-release-profile.ts';
 
-/** The five images `images.yml` publishes per commit as `sha-<commit>`. */
 export const IMAGES = ['web', 'worker', 'heartbeat', 'inspector-host', 'site'] as const;
 type ImageName = (typeof IMAGES)[number];
 const REPOSITORY = 'ghcr.io/optidigi/insignia';
@@ -30,7 +25,7 @@ export function parseLedger(text: string): string[] {
   return lines;
 }
 
-/** Exactly one non-null row from `psql -X -At -c 'SELECT version FROM pgboss.version'`. */
+/** `psql -X -At -c 'SELECT version FROM pgboss.version'`. */
 export function parseQueueVersion(text: string): number {
   const lines = text.split(/\r?\n/);
   if (lines.at(-1) === '') lines.pop();
@@ -42,13 +37,10 @@ export function parseQueueVersion(text: string): number {
 
 export function checkPromotion(input: {
   commit: string;
-  /** File names in packages/database/migrations at the commit. */
   migrations: string[];
-  /** Applied production versions. */
   ledger: string[];
   queueVersion: number;
   releaseProfile: string;
-  /** Manifest digest per image; absent when `sha-<commit>` does not exist. */
   images: ReadonlyMap<ImageName, string>;
 }): { checks: Check[]; pins?: string[] } {
   const checks: Check[] = [];
@@ -133,7 +125,7 @@ const MANIFEST_TYPES = [
   'application/vnd.docker.distribution.manifest.list.v2+json',
 ].join(',');
 
-/** GHCR reads (GET only). App packages are private, so `token` is a GitHub token with read:packages. */
+/** App packages are private: `token` is a GitHub token with read:packages. */
 export function readRegistry(input: { fetch?: typeof fetch; token?: string } = {}) {
   const get = input.fetch ?? fetch;
   const bearer = async (name: ImageName) => {
@@ -146,7 +138,7 @@ export function readRegistry(input: { fetch?: typeof fetch; token?: string } = {
     return body.token;
   };
   return {
-    /** The digest infra pins: sha256 of the manifest bytes, as images.yml computes it. */
+    /** sha256 of the manifest bytes, as images.yml computes it. */
     async manifestDigest(name: ImageName, tag: string): Promise<string | undefined> {
       const response = await get(`https://ghcr.io/v2/optidigi/insignia-${name}/manifests/${tag}`, {
         headers: { authorization: `Bearer ${await bearer(name)}`, accept: MANIFEST_TYPES },
@@ -182,7 +174,6 @@ async function main() {
     process.exit(2);
   }
   const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
-  // The profiles and queue contract must come from the selected commit.
   if (git('rev-parse', 'HEAD') !== commit) {
     console.error(`Run this from a checkout of ${commit} (git worktree add <dir> ${commit}).`);
     process.exit(2);

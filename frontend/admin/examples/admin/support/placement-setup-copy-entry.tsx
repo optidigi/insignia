@@ -1,4 +1,3 @@
-/** Local preview bridge. Kept out of the deployed Products bundle. */
 import { render } from 'preact';
 import PlacementSetupCopyDialog from '../../../src/placement/placement-setup-copy-dialog.tsx';
 import { AdminLocaleProvider, getAdminLocaleController } from '../../../src/shared/admin-i18n.js';
@@ -36,7 +35,6 @@ document.addEventListener('insignia:copy-product-setup', (event) => {
   );
 });
 
-// The demo has no store.
 document.addEventListener('insignia:preview-product', () =>
   document.dispatchEvent(new CustomEvent('insignia:customer-preview-error', { detail: { reason: 'no-store-page' } })),
 );

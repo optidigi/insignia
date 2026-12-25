@@ -1,5 +1,3 @@
-/** Tab-local draft bridge used only by the loopback admin preview. */
-
 import type { PlacementPublicationState } from '../../../src/islands/selected-product-publication.ts';
 import { type PlacementProduct, placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 import type { ProductConfigurationSummary } from '../../../src/shared/admin-view.js';
@@ -23,7 +21,6 @@ const placementSetupExamples = [
 export type PlacementSetupExample = (typeof placementSetupExamples)[number];
 export type PlacementPreviewStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
-/** Tab-local stand-in for the editor's production publication state. */
 export type PlacementPreviewState = PlacementPublicationState;
 
 type StoredPlacementPreview =
@@ -53,7 +50,6 @@ function sessionStorageOrNull(): PlacementPreviewStorage | null {
   }
 }
 
-/** Resolve the tab-local storage port once when several reads and one write form a workflow. */
 export function resolvePlacementPreviewStorage(storage = sessionStorageOrNull()): PlacementPreviewStorage | null {
   return storage;
 }
@@ -138,7 +134,6 @@ function readStoredPlacementPreview(
   }
 }
 
-/** Distinguish an absent record from malformed data so writes can fail closed. */
 export function inspectPlacementPreviewState(
   example: PlacementSetupExample,
   productId: string,
@@ -151,7 +146,6 @@ export function inspectPlacementPreviewState(
   return { status: stored.kind };
 }
 
-/** Read a tab-local publication envelope, or adapt a legacy raw product as a draft-only state. */
 export function readPlacementPreviewState(
   example: PlacementSetupExample,
   productId: string,
@@ -162,7 +156,6 @@ export function readPlacementPreviewState(
   return stored.status === 'valid' ? stored.state : null;
 }
 
-/** Atomically replace the current key with one well-formed state envelope. */
 function persistPlacementPreviewState(
   example: PlacementSetupExample,
   state: PlacementPreviewState,
@@ -189,7 +182,6 @@ function persistPlacementPreviewState(
   }
 }
 
-/** Atomically replace the current key with one well-formed state envelope, refusing malformed prior data. */
 export function writePlacementPreviewState(
   example: PlacementSetupExample,
   state: PlacementPreviewState,
@@ -257,7 +249,6 @@ function record(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-/** Keep the API fixture intact except for locally saved or deliberately empty preview summaries. */
 export function overlayPlacementProductSummaries(
   payload: unknown,
   example: PlacementSetupExample,

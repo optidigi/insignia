@@ -1,4 +1,3 @@
-/** Local Methods presentation helpers; not production catalog commands. */
 import { uniqueCopyName } from '../shared/copy-name.mts';
 import {
   type MethodConfiguration,
@@ -24,7 +23,6 @@ export function duplicateConfiguration(
       true,
       'Method',
     ),
-    // A copy starts without the source's legacy assignment values.
     assignment: 'manual',
     productIds: [],
     tags: [],
@@ -35,7 +33,6 @@ function csvCell(value: string): string {
   const safe = /^[\s\uFEFF]*[=+@-]/u.test(value) || /^[\t\r\n]/u.test(value) ? `'${value}` : value;
   return `"${safe.replaceAll('"', '""')}"`;
 }
-/** Readable audit summary, not a restorable backup of product configurations. */
 function methodSummaryCsv(
   methods: readonly MethodConfiguration[],
   products: readonly MethodProduct[],

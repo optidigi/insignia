@@ -1,4 +1,3 @@
-/** Offline semantic replay of the actual built cart-line v3 Functions. */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -48,7 +47,6 @@ export type SemanticEvidence = {
 function replayTarget(target: Target, runner: string): SemanticEvidence {
   const records: SemanticCase[] = [],
     transform = target === 'transform';
-  /** `labels`: per operation, the unsigned text beside the signed reference (`key: value`), or null for none. */
   function check(
     name: string,
     payload: FunctionInput,
@@ -101,7 +99,6 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     const zero = structuredClone(valid);
     required(zero.cart.lines[0]).id = 'gid://shopify/CartLine/0';
     check(`canonical-zero-${label}`, zero, transform ? 2 : 0, transform ? ['30.33', '30.34'] : undefined);
-    // Native theme edits: quantity change and removal keep each signed unit price.
     const changed = structuredClone(valid),
       first = required(changed.cart.lines[0]);
     first.quantity = 5;
@@ -112,7 +109,6 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     check(`one-line-subset-${label}`, subset, transform ? 1 : 0, transform ? ['30.33'] : undefined);
     const missing = structuredClone(valid);
     required(missing.cart.lines[1]).line = null;
-    // A plain product takes no price from the designs beside it; Validation refuses the cart because of that product.
     check(`unmarked-required-${label}`, missing, 1, transform ? ['30.33'] : undefined);
     for (const [name, revision] of [
       ['required', 1],
@@ -127,7 +123,6 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
         beside.cart.lines.splice(at, 0, plain);
         check(`plain-${name}-at-${at}-${label}`, beside, transform ? 2 : 1, transform ? ['30.33', '30.34'] : undefined);
       }
-    // A discount split line 0 in two: both lines carry its byte-identical carrier and variant (CART-LINE-V3 split lines).
     const split = structuredClone(valid),
       part = required(split.cart.lines[1]);
     part.line = { value: carrierOf(valid, 0) };
@@ -149,7 +144,6 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     const altered = structuredClone(valid);
     required(altered.cart.lines[1]).line = { value: 'bad' };
     check(`altered-${label}`, altered, rejected);
-    // A Shopify B2B customer buys for a company: this signed price is not the company's (#1228).
     const company = structuredClone(valid);
     company.cart.buyerIdentity = buyerOf('1');
     check(`company-buyer-${label}`, company, rejected);
@@ -181,7 +175,6 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   check('10-plus-190', fixture(target, '10-signed-190-ordinary'), transform ? 10 : 0);
   check('32-plus-168', fixture(target, '32-signed-168-ordinary'), transform ? 32 : 0);
   check('33-over-cap-rejected', other, rejected);
-  // In another country: the signed price only while every garment costs its signed base there.
   const elsewhere = fixture(target, 'other-country');
   check('other-country', elsewhere, transform ? 2 : 0, transform ? ['30.33', '30.34'] : undefined);
   const otherPrice = structuredClone(elsewhere),
@@ -189,14 +182,9 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   if (transform) cost.amountPerQuantity.amount = '25.01';
   else required(cost.subtotalAmount).amount = '25.01';
   check('other-country-other-garment-price', otherPrice, rejected);
-  // A very heavy cart: a company buyer, another country, only Insignia products and the two keys of a rotation.
-  // Its signed lines carry the longest label, which so many lines no longer get at checkout. Not covered: subscriptions on
-  // its 168 other lines and a third key, from two rotations within three days (13% left in Transform with both on
-  // 23 December 2026).
+  // Not covered: subscriptions on its 168 other lines and a third key, from two rotations within three days.
   const managed = fixture(target, '32-signed-168-managed');
   check('32-plus-168-managed', managed, transform ? 32 : 0);
-  // The same cart when the 168 other products must be customized, are subscriptions and have different titles of 120
-  // letters, for which Validation still has room (CART-LINE-V3.md, Product names).
   const plainRequired = structuredClone(managed);
   for (const [index, line] of plainRequired.cart.lines.entries()) {
     if (!transform) line.merchandise.product.title = String(index).padStart(120, 'x');
@@ -207,8 +195,6 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   check('32-plus-168-required', plainRequired, transform ? 32 : 1);
   plainRequired.cart.lines.reverse();
   check('168-required-plus-32', plainRequired, transform ? 32 : 1);
-  // The same heavy cart when customization was taken off the product of one design, or of all 32 (#1387). Validation names
-  // them; Transform keeps the signed prices.
   for (const count of [1, 32]) {
     const off = structuredClone(plainRequired);
     off.cart.lines.reverse();
@@ -225,7 +211,6 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   const otherLocation = structuredClone(managed);
   otherLocation.cart.buyerIdentity = buyerOf('1');
   check('32-plus-168-managed-other-company-location', otherLocation, rejected);
-  // The most lines that do get one.
   const labelled = structuredClone(managed),
     ordinary = required(labelled.cart.lines[199]);
   for (const line of labelled.cart.lines.slice(MAX_LABELLED_LINES, 32))
@@ -238,7 +223,6 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     transform ? labelled.cart.lines.slice(0, MAX_LABELLED_LINES).map((line) => required(line.label).value) : undefined,
   );
   if (transform) {
-    // The label is only copied: with or without a usable one, the price is the signed price.
     const named = structuredClone(base);
     required(named.cart.lines[0]).label = { value: 'Gepersonaliseerd: Voorkant, "Linkerborst"' };
     required(named.cart.lines[1]).label = { value: '_insignia_ref_v3: x' };

@@ -6,11 +6,9 @@ type BlurryPlacement = {
   id: string;
   name: string;
   artworkId: string | null;
-  /** The pixels an image of this shape needs for a sharp print at the chosen size. */
   needed: { width: number; height: number };
 };
 
-/** The placements whose image is clearly too small for the chosen size, as the merchant's order page judges it. */
 export function blurryPlacements(
   prints: readonly Print[],
   artworks: readonly Artwork[],
@@ -34,7 +32,7 @@ export function printQualityMessage({ needed }: Pick<BlurryPlacement, 'needed'>,
   });
 }
 
-/** One note per image, naming its placements. The pixels are those of its largest size: enough for all. */
+/** The pixels are those of its largest size: enough for all. */
 export function printQualityNotes(blurry: readonly BlurryPlacement[], locale: Locale): string[] {
   const notes = new Map<string | null, { names: string[]; largest: BlurryPlacement }>();
   for (const placement of blurry) {
@@ -51,7 +49,7 @@ export function printQualityNotes(blurry: readonly BlurryPlacement[], locale: Lo
 const placementNote = (positionName: string, placement: BlurryPlacement, locale: Locale) =>
   locale.t('customer:artwork.placementMessage', { positionName, message: printQualityMessage(placement, locale) });
 
-/** What is said aloud: the label, then each placement with its own pixels, so every note that changes is said. */
+/** Each placement with its own pixels, so that every changed note is announced. */
 export function printQualityAnnouncement(blurry: readonly BlurryPlacement[], locale: Locale): string {
   return blurry.length
     ? `${locale.t('customer:artwork.lowResolution')}. ${blurry.map((item) => placementNote(item.name, item, locale)).join(' ')}`

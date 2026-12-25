@@ -4,11 +4,8 @@ export type PlacementMethodCatalog = { methods: MethodConfiguration[] };
 
 const methodName = (name: string) => name.trim().toLocaleLowerCase();
 
-/**
- * Existing product snapshots win. Every library method is available on every product (owner decision, 18 Nov 2026).
- * Method names are unique in the dialog (as when adding a product method), so a library method
- * named like a product snapshot under another ID is not offered as a second identical row.
- */
+/** Product snapshots win. Method names are unique in the dialog, so a library method named like a snapshot isn't
+ * offered as a second row. */
 export function availablePlacementMethods(product: PlacementProduct, catalog: PlacementMethodCatalog): EditorMethod[] {
   const methods = new Map(product.methods.map((method) => [method.id, structuredClone(method)]));
   const names = new Set(product.methods.map((method) => methodName(method.name)));
@@ -26,7 +23,7 @@ export function availablePlacementMethods(product: PlacementProduct, catalog: Pl
   return [...methods.values()];
 }
 
-/** Import confirmed choices. Only explicitly edited selected product copies may replace existing defaults. */
+/** Only explicitly edited selected copies may replace existing defaults. */
 export function importPlacementMethods(
   product: PlacementProduct,
   selectedIds: readonly string[],

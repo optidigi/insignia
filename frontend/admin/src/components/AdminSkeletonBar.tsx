@@ -1,6 +1,5 @@
 type Size = `${number}px` | `${number}%`;
 
-/** The app owns loading geometry before and after the native runtime is available. */
 export default function AdminSkeletonBar({
   width = '100%',
   height = '12px',

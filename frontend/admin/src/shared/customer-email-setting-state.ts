@@ -1,9 +1,4 @@
-/**
- * The Settings page's "Email customers about missing artwork" switch. One owner for the store's
- * saved choice, the change being saved and its outcome. The server's view is the only authority:
- * a save shows the requested value only while it is in flight, and every outcome settles back to
- * what the server last confirmed. Late completions are fenced by load generation and operation.
- */
+/** The server is the only authority: the requested value shows only while being saved. */
 type CustomerEmailNotice = 'saved' | 'save-failed' | 'busy' | 'changed-elsewhere';
 export type CustomerEmailSettingState =
   | { phase: 'loading'; generation: number; operation: number; notice: CustomerEmailNotice | null }
@@ -107,14 +102,13 @@ export function customerEmailSettingReducer(
   }
 }
 
-/** A failed or busy save can be retried: the switch still shows the confirmed value, so retry asks for the other one. */
+/** The switch still shows the confirmed value, so retry asks for the other one. */
 export function customerEmailSettingRetry(state: CustomerEmailSettingState): boolean | null {
   return state.phase === 'ready' && state.canEdit && (state.notice === 'save-failed' || state.notice === 'busy')
     ? !state.enabled
     : null;
 }
 
-/** What the switch shows: the requested value only while it is being saved. */
 export function customerEmailSettingChecked(state: CustomerEmailSettingState): boolean | null {
   if (state.phase === 'saving') return state.requested;
   return state.phase === 'ready' ? state.enabled : null;

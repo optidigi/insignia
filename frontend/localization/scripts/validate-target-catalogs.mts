@@ -84,7 +84,7 @@ function unwrapTypeWrappers(expression: ts.Expression): ts.Expression {
   return current;
 }
 
-/** Reads the actual supported-language constant without keeping a second allowlist in the build tool. */
+/** Reads the supported-language constant, so the build tool keeps no second allowlist. */
 export function parseSupportedLanguages(source: string): readonly string[] {
   const sourceFile = ts.createSourceFile('core.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 
@@ -381,11 +381,7 @@ function comparePluralForms(
   }
 }
 
-/**
- * Checks one target catalog set against English keys and each source form's
- * exact placeholder contract. Target plural categories follow Intl's cardinal
- * rules and may differ from the English suffix set.
- */
+/** Target plural categories follow Intl's cardinal rules and may differ from the English ones. */
 export function validateTargetCatalogs(input: TargetCatalogValidationInput): readonly CatalogValidationIssue[] {
   const { locale, sourceCatalogs, targetCatalogs } = input;
   const issues: CatalogValidationIssue[] = [];

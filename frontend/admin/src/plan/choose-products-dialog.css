@@ -1,4 +1,3 @@
-/* Layout only. Polaris components own the look of the controls. */
 .choose-products {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

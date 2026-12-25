@@ -36,7 +36,6 @@ test('only the artwork to produce now is downloaded under the name it has in the
   assert.equal(name(current, 2), '1001-01-T-shirt-P1-Left chest', 'the newest attached version');
   assert.equal(name(second, 1), '1001-01-T-shirt-P1-Left chest-v1');
   assert.equal(name(original), '1001-01-T-shirt-P1-Left chest-1a2b3c4d');
-  // Only the file to produce names its place; the server refuses it once the shopper changed that place.
   const use = (assetId: string, version?: number) =>
     ['place', 'history'].map((key) => query(assetId, version).get(key));
   assert.deepEqual(use(current), ['0:chest', null]);

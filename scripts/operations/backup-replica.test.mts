@@ -135,7 +135,6 @@ test('expired local receipts and conflicting remote intent never dispatch cipher
     assert.equal(transport.puts.filter((k) => k.endsWith('/archive.cms')).length, 0);
     assert.equal(Buffer.from(transport.objects.get(receipt.id + '/intent.json') ?? []).toString(), '{"foreign":true}');
     transport.objects.clear();
-    // A new immutable identity is required after that conflicting attempt.
     const next = { ...receipt, id: '22345678-1234-1234-1234-123456789abc' };
     await writeFile(join(directory, next.id + '.cms'), await readFile(options.artifact), { mode: 0o600 });
     await replicate({ ...options, receipt: next, artifact: join(directory, next.id + '.cms') });
@@ -152,7 +151,7 @@ test('expired local receipts and conflicting remote intent never dispatch cipher
       }),
     );
     await pruneReplica({ transport, now: Date.now() + 7200_000, maxBytes: 1024 });
-    assert.equal(transport.objects.has(next.id + '/archive.cms'), false); // corruption never extends known-owned retention
+    assert.equal(transport.objects.has(next.id + '/archive.cms'), false);
   } finally {
     await rm(directory, { recursive: true });
   }

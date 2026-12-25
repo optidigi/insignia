@@ -77,7 +77,6 @@ const link = (prices: MethodDraftBinding['prices']): MethodDraftBinding => ({
   prices,
   review: null,
 });
-/** One size follows the method's €5, the other has its own €8. */
 const links = {
   print: link({
     default: field('5.00'),
@@ -202,7 +201,6 @@ test('real copy saves a snapshot with the links of its source, new identities an
   await assert.rejects(() => ports.save(copied.product, intent, {}), /already configured/);
   assert.equal(f.writes.length, 1);
 });
-/** The copy's price links by size name. */
 function linked(result: ReturnType<typeof copyPlacementSetup>) {
   assert.ok(result.kind === 'copied');
   assert.ok(result.links.print);
@@ -270,7 +268,6 @@ test('a method the target already has keeps its link and gets only the new sizes
     assert.deepEqual(copied.texts.name, field('Target name', 'product'));
     assert.deepEqual([copied.default, copied.Small, copied.Large], [price, ...sizes]);
   }
-  // Without a link of its own the target's method stays the product's own.
   const target = { ...emptyTarget, methods: [{ id: 'print', name: 'Own', pricing: 'fixed' as const, amount: '7.00' }] };
   const copied = copyPlacementSetup(twoPrices, target, { ...copyOptions, sourceLinks: links });
   assert.ok(copied.kind === 'copied');
@@ -281,7 +278,6 @@ test('a deleted method is copied without its link, and a price in another curren
   for (const [methods, expected] of [
     [library(null), {}],
     [library({ currency: 'EUR' }), { print: ['product', 'product', 'product'] }],
-    // A method without a price of its own has none in another currency either.
     [library({ currency: 'EUR', pricing: 'product', amount: '' }), { print: ['catalog', 'catalog', 'product'] }],
   ] as const) {
     const f = fixture(false, methods);
@@ -308,7 +304,6 @@ test('a partial copy retry settles only its original exact saved intent, not fre
   await ports.load(new AbortController().signal);
   const [{ product: target } = { product: null }] = await ports.hydrate([targetId], new AbortController().signal);
   if (!target) throw new Error('Target expected');
-  // Without links, as a copy from before #1399 still waits.
   await assert.rejects(() => ports.save(prepare(target), intent, {}), /lost/);
   const reloaded = createSelectedProductCopyPorts(f);
   await reloaded.load(new AbortController().signal);

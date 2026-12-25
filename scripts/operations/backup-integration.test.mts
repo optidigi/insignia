@@ -1,4 +1,3 @@
-/** Explicit disposable PostgreSQL18 qualification; never consumes ambient DB URLs. */
 import assert from 'node:assert/strict';
 import { type SpawnSyncOptionsWithStringEncoding, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -187,9 +186,6 @@ test('real populated dump restores atomically with erasure/expiry replay, unchan
     assert.equal(timestamp(produced.promisedCleanupAt), timestamp(promised));
     assert(timestamp(produced.absoluteExpiresAt) > now + 7 * 86400000);
     const operator = new URL('./backup.mts', import.meta.url).pathname;
-    // Dump all rows from the reviewed RLS tables with a separate login. The
-    // source backup process needs database read access, while exclusions and
-    // offline restore use the schema-owner connection.
     const backupReader = 'insignia_fixture_backup_reader';
     psql(`CREATE ROLE ${backupReader} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
       GRANT USAGE ON SCHEMA public,pgboss TO ${backupReader};

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline packaging only. Destination must be new; no image push or host operation.
+# The destination must be new.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo"
@@ -10,5 +10,5 @@ corepack pnpm --filter @insignia/worker deploy --offline --frozen-lockfile --pro
 corepack pnpm install --offline --frozen-lockfile --ignore-scripts --prod=false
 node scripts/worker/copy-built-workspaces.mts "$1"
 node scripts/runtime/worker-inventory.mts --collect "$1/dist/main.js" > "$1/worker-inventory.json"
-# #802: the worker compares the applied schema ledger with the migrations its image carries.
+# The worker compares the applied schema ledger with the migrations its image carries.
 cp -R packages/database/migrations "$1/migrations"

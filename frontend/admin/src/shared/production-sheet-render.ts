@@ -58,20 +58,15 @@ const pageWidth = 1240,
   pageHeight = 1754,
   margin = 64,
   bottom = 114;
-/** The only text sizes: the order number, a product's name and everything else. */
 const ORDER = 42,
   NAME = 29,
   TEXT = 22;
-/** The only distances: between blocks and inside one. */
 const BLOCK = 48,
   INSIDE = 24;
 const LINE = 31,
   ROW = 46;
-/** Text in a table or a box starts this far inside its edge. */
 const INSET = 12;
-/** Light enough for black text, dark enough to be seen on paper. */
 const BAND = '#e8ebed';
-/** The columns of every side: the photo, the artwork, its explanation. */
 const photoWidth = 454,
   photoHeight = 340,
   printX = margin + photoWidth + 44,
@@ -79,11 +74,11 @@ const photoWidth = 454,
   thumbWidth = 124,
   thumbHeight = 94,
   thumbTop = 46;
-/** The order note in full up to this many characters, and never so many lines that it pushes the order off the page. */
+/** Capped in characters and lines, so a note never pushes the order off the page. */
 const NOTE_CHARACTERS = 300,
   NOTE_LINES = 12;
 type BoxLine = { value: string; weight: number; rtl?: boolean };
-/** Rasterize the worksheet at 150dpi so browser Unicode/shaping matches its on-screen labels. */
+/** 150dpi canvas, so the browser's text shaping matches the on-screen labels. */
 export async function renderProductionSheet(
   purchase: PurchaseView,
   signal: AbortSignal,
@@ -109,7 +104,7 @@ export async function renderProductionSheet(
   let totalBytes = 0;
   let decodedPixels = 0;
   let encodedBytes = 0;
-  // The sheet holds drawn pictures only, so it lasts until a design or logo is deleted, not until its link ends.
+  // The sheet holds drawn pictures only, so it outlives its links, until artwork is deleted.
   const expiresAt = Math.min(
     ...designs.flatMap((group) => [
       Date.parse(group.payloadExpiresAt),
@@ -244,12 +239,10 @@ export async function renderProductionSheet(
     return { canvas, context };
   }
   let { canvas, context } = drawingSurface();
-  /** The lowest line drawn so far; every block starts one distance below it. */
   let y = 0;
   let productTitle = '';
   let quantity = 0n;
   let designPage = 0;
-  /** Where a product's next page would start its content: the same page without the note. */
   let freshTop = 0;
   const ink = '#181818';
   const muted = '#555555';
@@ -278,7 +271,6 @@ export async function renderProductionSheet(
   }
   const digitWidth = (weight: number) =>
     Math.max(...Array.from({ length: 10 }, (_, digit) => widthOf(number.format(digit), TEXT, weight)));
-  /** A number that ends at the table's right edge, with every figure as wide as the widest one. */
   function figures(value: string, baseline: number, weight = 700) {
     const cell = digitWidth(weight);
     let x = right - INSET;
@@ -291,7 +283,6 @@ export async function renderProductionSheet(
   }
   const figuresWidth = (value: string) => [...value].length * digitWidth(700);
   const number = new Intl.NumberFormat(localization.formatLocale);
-  /** As a reader counts them: an emoji of several code points is one. */
   const characters = (value: string) =>
     [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value)].map(({ segment }) => segment);
   function wrapped(value: string, size = TEXT, weight = 400, width = contentWidth): string[] {
@@ -331,7 +322,7 @@ export async function renderProductionSheet(
     context.fillStyle = color;
     context.fillRect(margin, top, contentWidth, height);
   }
-  // P references carry identity in monochrome; colour is a second, faster visual cue.
+  // P references carry identity in monochrome; colour is only a second cue.
   const placementColors = ['#0072b2', '#b34f00', '#00805a', '#864994', '#91572e', '#007f8b'];
   const placementColor = (index: number) => placementColors[index % placementColors.length] ?? ink;
   function badge(value: string, x: number, top: number, index: number) {
@@ -350,14 +341,12 @@ export async function renderProductionSheet(
     context.restore();
     draw(value, x + (56 - widthOf(value, TEXT, 700)) / 2, top + 25, TEXT, 700);
   }
-  /** Lines from `top` down; the top of the first capital is `top` itself. */
   function text(lines: string[], x: number, top: number, size = TEXT, weight = 400, color = ink) {
     const step = size === NAME ? 39 : LINE;
     const cap = capHeight(size, weight);
     for (const [index, value] of lines.entries()) draw(value, x, top + cap + index * step, size, weight, color);
     return top + cap + (lines.length - 1) * step;
   }
-  /** One box: black for what holds the order, a border for the rest. */
   function box(lines: BoxLine[], solid: boolean) {
     const all = lines.flatMap(({ value, weight, rtl }) =>
       wrapped(value, TEXT, weight, contentWidth - INSET * 2).map((part) => ({ part, weight, rtl })),
@@ -379,7 +368,7 @@ export async function renderProductionSheet(
     context.direction = 'ltr';
     y += height;
   }
-  /** The customer's note, only ever drawn as text. A server from before the note sends none: not loaded either. */
+  /** The customer's note is only ever drawn as text. */
   function orderNote(): BoxLine[] {
     const title = { value: words.note, weight: 700 };
     const note = purchase.orderNote;
@@ -433,7 +422,6 @@ export async function renderProductionSheet(
     });
     if (boxes.length) y += BLOCK;
     if (freshTop > start) freshTop += BLOCK;
-    // The same number as in the names of the artwork files.
     const name = purchase.groups.length > 1 ? `${currentDesign}. ${productTitle}` : productTitle;
     const title =
       designPage > 1 ? localization.t('exports:productionSheet.pdf.continuedSection', { section: name }) : name;
@@ -441,7 +429,6 @@ export async function renderProductionSheet(
     y = text(wrapped(title, NAME, 700), margin, y, NAME, 700);
     freshTop += y - titleTop + 39;
   }
-  /** The grey band of the table's head and of its total. */
   function band() {
     context.fillStyle = BAND;
     context.fillRect(margin, y, contentWidth, ROW);
@@ -454,14 +441,12 @@ export async function renderProductionSheet(
     draw(words.variant, margin + INSET, base);
     draw(words.quantity, right - INSET - widthOf(words.quantity), base);
   }
-  /** Always the last row, so it stands under the quantities it adds up. */
   function totalRow(first = false) {
     if (first) y += INSIDE;
     const base = band();
     draw(words.total, margin + INSET, base, TEXT, 700);
     figures(formatExactCount(quantity, localization.formatLocale).formatted, base);
   }
-  /** The next page of the same product: its name and its total stand on every page. */
   async function nextPage() {
     await finishPage();
     newPage();
@@ -526,7 +511,7 @@ export async function renderProductionSheet(
       background: ImageBitmap;
     }[]
   >();
-  /** Photo links end a minute after the order was read, so every photo is loaded before the first logo. */
+  /** Photo links end a minute after the order was read, so load every photo before any logo. */
   async function loadGarments(group: PurchaseView['groups'][number]) {
     const previews: NonNullable<ReturnType<typeof garments.get>> = [];
     garments.set(group.index, previews);
@@ -542,7 +527,6 @@ export async function renderProductionSheet(
       const viewName =
         group.presentation?.labels.views?.[view.id] ??
         localization.t('exports:productionSheet.pdf.garmentViewFallback');
-      // The same view can be shared only when both the image and effective placement rectangles match.
       const batches = new Map<string, Variants>();
       for (const variant of variantsToMake(group.variants)) {
         const key = JSON.stringify([
@@ -591,7 +575,6 @@ export async function renderProductionSheet(
   }
   const tick = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   try {
-    // A design keeps its own number when another one has nothing left to make.
     for (const group of designs) {
       currentDesign = purchase.groups.indexOf(group) + 1;
       await loadGarments(group);
@@ -617,7 +600,6 @@ export async function renderProductionSheet(
         y = text(wrapped(orderLabel), margin, y + INSIDE);
       if (nothingToMake(group.variants))
         y = text(wrapped(localization.t('orders:items.nothingToMake'), TEXT, 700), margin, y + INSIDE, TEXT, 700);
-      // Empty for a product without variants (Default Title): only its total is shown.
       const variantName = (variantId: string) =>
         purchasedVariantLabel(
           purchase.lines.find((line) => line.productId === group.productId && line.variantId === variantId),
@@ -652,7 +634,6 @@ export async function renderProductionSheet(
             )
           : [];
         const height = ROW + (lines.length + notes.length - 1) * LINE;
-        // The last variant and the total stay together.
         if (y + height + (index === listed.length - 1 ? ROW : 0) > pageHeight - bottom) {
           await finishPage();
           newPage();
@@ -663,7 +644,6 @@ export async function renderProductionSheet(
         if (notes.length) text(notes, margin + INSET, base + LINE - capHeight(TEXT, 400), TEXT, 400, muted);
         figures(count, top + capHeight(TEXT, 400));
         y += height;
-        // The total's band closes the last row.
         if (index < listed.length - 1) line(y - 1.5);
       }
       totalRow(!listed.length);
@@ -745,7 +725,6 @@ export async function renderProductionSheet(
             ? [{ label: '', value: localization.t('exports:productionSheet.pdf.artworkNeeded'), weight: 700 }]
             : []),
         ].map(({ label, value, weight }) => ({ label, weight, lines: wrapped(label + value, TEXT, weight, width) }));
-        // The name stands on the tag's line, the first explanation at the top of the artwork.
         const cap = capHeight(TEXT, 400);
         let base = Math.round((34 + cap) / 2);
         return facts.flatMap(({ label, weight, lines }, position) =>
@@ -758,7 +737,6 @@ export async function renderProductionSheet(
       };
       const printHeight = (print: Print, width: number) =>
         Math.max(thumbTop + thumbHeight, factsFor(print, width - factsX).at(-1)?.base ?? 0);
-      /** The tag with the name on its line, then the artwork with its explanation. */
       const drawPrint = (print: Print, x: number, top: number, width: number) => {
         const current = artwork.get(print.placement.id);
         const box = top + thumbTop;
@@ -799,9 +777,7 @@ export async function renderProductionSheet(
           more: boolean;
           width: number;
           height: number;
-          /** The variants this photo is for; empty when it is for all of them. */
           names: string[];
-          /** How many lines of names fit above the photo on a page of their own. */
           namesRoom: number;
         };
         const stack = (prints: Print[]) =>
@@ -820,14 +796,12 @@ export async function renderProductionSheet(
         const continued = (section: string) =>
           localization.t('exports:productionSheet.pdf.continuedSection', { section });
         const sections = previews.flatMap((preview): Section[] => {
-          // The whole photo, as large as its area allows.
           const ratio = preview.background.height / preview.background.width;
           const height = Math.round(Math.min(photoHeight, photoWidth * ratio));
           const names = preview.variants.length === group.variants.length ? [] : namesOf(preview.variants);
           const prints = [...group.placements.entries()]
             .filter(([, placement]) => preview.view.placements.some((area) => area.id === placement.id))
             .map(([index, placement]) => ({ placement, index }));
-          // What fits below the title of a side on a page of its own.
           const title = wrapped(continued(preview.viewName), TEXT, 700).length;
           const room = pageHeight - bottom - freshTop - INSIDE - ROW - BLOCK - title * LINE - INSIDE;
           const tallest = Math.max(height, ...prints.map((print) => printHeight(print, printWidth)));
@@ -836,7 +810,6 @@ export async function renderProductionSheet(
           const parts: Section[] = [];
           for (const print of prints) {
             const last = parts.at(-1);
-            // Only a side with more prints than a page can hold is shown again, with the rest.
             if (last && stack([...last.placements, print]) <= fresh) last.placements.push(print);
             else
               parts.push({
@@ -845,7 +818,6 @@ export async function renderProductionSheet(
                 more: !!last,
                 width: Math.round(height / ratio),
                 height,
-                // A list longer than that is shown once.
                 names: last && names.length > namesRoom ? [] : names,
                 namesRoom,
               });
@@ -866,7 +838,6 @@ export async function renderProductionSheet(
         } of sections) {
           let heading = wrapped(more ? continued(viewName) : viewName, TEXT, 700);
           let names = allNames;
-          // More names than fit above the photo: they come first, over as many pages as they need.
           while (names.length > namesRoom) {
             const top = y + BLOCK + capHeight(TEXT, 700) + (heading.length - 1) * LINE;
             const lines = Math.floor((pageHeight - bottom - top) / LINE);
@@ -902,7 +873,7 @@ export async function renderProductionSheet(
             );
           const rect = scene.contentRect;
           context.drawImage(background, photoX + rect.x, startY + rect.y, rect.width, rect.height);
-          // Tint the configured area before drawing artwork, so the original proof stays visible.
+          // Tint before drawing artwork, so that the original proof stays visible.
           for (const { placement, index } of placements) {
             const area = scene.placements.find((area) => area.id === placement.id)?.bounds;
             if (!area) continue;
@@ -949,7 +920,6 @@ export async function renderProductionSheet(
             context.setLineDash([2, 4]);
             context.strokeRect(left, top, area.width, area.height);
             context.restore();
-            // Choose a free position beside the area's edge, without an arrow or a leader.
             const candidates = [
               { x: left, y: top - 36 },
               { x: left + area.width - 56, y: top - 36 },
@@ -973,7 +943,6 @@ export async function renderProductionSheet(
             const free = candidates.filter((candidate) =>
               proofBadges.every((badge) => clear(candidate, { ...badge, width: 60, height: 38 })),
             );
-            // Rather not over the artwork of another position.
             const position =
               free.find((candidate) =>
                 scene.placements.every(
@@ -987,7 +956,6 @@ export async function renderProductionSheet(
               candidates[0];
             if (position) proofBadges.push(position);
           }
-          // Paint references last, keeping them legible where the configured areas overlap.
           for (const [placementIndex, { index }] of placements.entries()) {
             const position = proofBadges[placementIndex];
             if (position) badge(`P${index + 1}`, position.x, position.y, index);

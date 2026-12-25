@@ -1,5 +1,4 @@
--- Separate owner operation after migration31; no login creation or deployment authority.
--- Extends the existing queue capability with purchase reconciliation, not merchant artwork writes.
+-- Owner operation after migration 31: purchase reconciliation, not merchant artwork writes.
 BEGIN;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='insignia_queue_consume') THEN RAISE EXCEPTION 'existing_queue_consume_role_required'; END IF;
@@ -30,17 +29,17 @@ GRANT UPDATE(purchase_id) ON public.purchase_orders TO insignia_queue_consume;
 GRANT SELECT(shop_id,installation_generation,quote_id,collected_at,expires_at) ON public.purchase_offer_payloads TO insignia_queue_consume;
 GRANT SELECT ON public.purchase_artwork_events TO insignia_queue_consume;
 GRANT SELECT(asset_id,shop_id,state,expires_at) ON public.artwork_assets TO insignia_queue_consume;
--- Invoker trigger enforce_purchase_binding checks exactly these identifiers.
+-- The invoker trigger enforce_purchase_binding checks exactly these identifiers.
 GRANT SELECT(set_id,quote_id,shop_id,installation_generation) ON public.quote_authorization_sets TO insignia_queue_consume;
 GRANT SELECT, INSERT, UPDATE ON public.purchase_reconciliation_cursors TO insignia_queue_consume;
--- #865: discovery records an order it skipped and resolves it after a later successful read; never deletes.
+-- No DELETE: a skipped order is resolved after a later successful read.
 GRANT SELECT, INSERT, UPDATE ON public.purchase_discovery_skips TO insignia_queue_consume;
--- #491 (schema 69): a failed order receipt records when its next automated attempt is due.
+-- A failed order receipt records when its next automated attempt is due.
 GRANT UPDATE(lease_owner,lease_until,next_attempt_at) ON public.inbox_messages TO insignia_queue_consume;
 -- Reconciliation may refresh verified display labels, never customer identity.
 GRANT SELECT, INSERT, UPDATE ON public.purchase_order_labels TO insignia_queue_consume;
 GRANT SELECT(shop_id,order_id) ON public.customer_order_erasure_fences TO insignia_queue_consume;
 GRANT SELECT(shop_id,installation_generation) ON public.shop_privacy_fences TO insignia_queue_consume;
--- Which installations' order data the shop may still read: identifiers only.
+-- Identifiers only: which installations' order data may still be read.
 GRANT SELECT ON public.order_data_readable TO insignia_queue_consume;
 COMMIT;

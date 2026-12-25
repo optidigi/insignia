@@ -23,15 +23,13 @@ import {
 const root = resolve(import.meta.dirname, '../..');
 const health = `/usr/local/bin/node -e "fetch('http://127.0.0.1:4301/ready').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"`;
 
-// This script is sent over Docker exec stdin; no executable mount or image modification.
+// Sent over Docker exec stdin: no executable mount or image modification.
 const processProbe = assembleImageProcessProbe();
 
 test('actual built worker image qualifies OS isolation, frozen inventory, readiness, SIGTERM and restart on disposable PG18', {
   timeout: 420_000,
 }, async (t) => {
-  // Reserve 120 seconds: 2 logs * (5s command + 5s write), 4 removals *
-  // (10s command + 5s write), 15s context cleanup and 5s receipt = 100s,
-  // leaving 20s for child shutdown and scheduling inside the 420s test deadline.
+  // Reserves time for logs, removals and receipts inside the 420 s test deadline.
   const signal = AbortSignal.any([t.signal, AbortSignal.timeout(300_000)]);
   const evidence = process.env.M5_IMAGE_EVIDENCE_DIR
     ? resolve(process.env.M5_IMAGE_EVIDENCE_DIR)
@@ -126,15 +124,14 @@ test('actual built worker image qualifies OS isolation, frozen inventory, readin
       .update(await readFile(join(root, 'scripts/worker/Dockerfile')))
       .digest('hex');
     context = await mkdtemp(join(tmpdir(), `${prefix}-context-`));
-    // Preserve portable pnpm relative links; fs.cp's default resolves link targets.
+    // fs.cp resolves link targets by default: keep pnpm's relative links.
     await cp(packageRoot, join(context, 'worker-package'), { recursive: true, verbatimSymlinks: true });
     assert.deepEqual(collectWorkerInventory(join(context, 'worker-package/dist/main.js')), expectedInventory);
     await cp(join(root, 'scripts/worker/Dockerfile'), join(context, 'Dockerfile'));
     const iid = join(context, 'image-id');
     owned.image = true;
-    // No attestations: the image must stay one platform manifest, so its native ID is a digest
-    // that the exported archive contains. Without attestations BuildKit defaults to Docker
-    // media types, so request the OCI manifest that qualification reads.
+    // The image must stay one platform manifest, so no attestations. BuildKit then defaults to Docker media types,
+    // so request the OCI manifest.
     await run(
       'bash',
       [
@@ -320,8 +317,7 @@ test('actual built worker image qualifies OS isolation, frozen inventory, readin
     receipt.failure = errorMessage(error);
     throw error;
   } finally {
-    // Every log and removal has its own deadline; an aborted body must still
-    // preserve logs and launch every owned removal. Any failure is fatal.
+    // An aborted body must still preserve logs and launch every owned removal.
     const finalized = await finalizeImageFixture({
       containerNames: dockerReady
         ? (

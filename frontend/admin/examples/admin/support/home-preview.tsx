@@ -1,4 +1,3 @@
-/** Loopback-only scenario adapter for the production MerchantHome island. */
 import { render } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import MerchantHome from '../../../src/islands/MerchantHome.js';
@@ -139,9 +138,7 @@ function installExamplePicker(activeExample: HomeExampleId): void {
     control.append(select);
     const before = footer.querySelector('[data-demo-picker]');
     footer.insertBefore(control, before ?? footer.firstChild);
-  } catch {
-    // The preview remains readable when it is opened outside the local host shell.
-  }
+  } catch {}
 }
 
 if (mount)
@@ -153,7 +150,6 @@ if (mount)
   );
 installExamplePicker(example);
 
-// Native Shopify links are represented by an explicit local handoff outside the embedded preview.
 document.addEventListener(
   'click',
   (event) => {

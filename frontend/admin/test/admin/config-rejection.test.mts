@@ -153,7 +153,6 @@ test('a plan refusal for orders without artwork says how to publish; other plan 
     const translated = createAdminTranslator(language).t;
     const text = configRejectionText({ code: 'LOGO_LATER_PLAN_REQUIRED', reason: '', path: null }, translated);
     assert.match(text, /Insignia Pro/, language);
-    // The error appears away from the switch, so it names the setting by its exact label.
     assert.ok(text.includes(translated('editor:placementWorkflowPreview.allowOrdersWithoutArtwork')), language);
   }
 });
@@ -171,7 +170,6 @@ test('a new store getting ready reads as an expected wait with a time and next s
     assert.notEqual(text, configRejectionText({ ...preparing, code: 'PUBLICATION_UNAVAILABLE' }, t), language);
   }
   assert.equal(configRejectionTone(preparing), 'info');
-  // With the server's ready time the merchant sees when they can publish, in their own locale and on their own clock.
   const at = { ...preparing, readyAt: '2026-12-13T17:14:27.000Z' };
   const time = (locale: string) =>
     new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(
@@ -186,7 +184,6 @@ test('a new store getting ready reads as an expected wait with a time and next s
     assert.ok(text.includes(time(language)), `${language}: ${text}`);
     assert.doesNotMatch(text, /\{\{|\}\}/, language);
   }
-  // A ready time that is not a time falls back to the general wording.
   assert.equal(
     configRejectionText({ ...preparing, readyAt: 'soon' }, createAdminTranslator('en').t, 'en'),
     configRejectionText(preparing, createAdminTranslator('en').t),
@@ -285,7 +282,6 @@ function required<T>(value: T | null | undefined): T {
   return value;
 }
 
-// The English the server still sends in `reason` for logs and API clients; the admin must never show any of it.
 const SERVER_REASONS = [
   'Current subscription does not grant every configured feature',
   'Entitlement unavailable',
@@ -315,7 +311,6 @@ for (const language of languages)
       for (const reason of SERVER_REASONS) assert.ok(!text.includes(reason), `${code} shows the server reason`);
       seen.add(text);
     }
-    // Each known code has its own wording, and an unknown or missing code its own general one.
     assert.equal(seen.size, PUBLISH_ELIGIBILITY_CODES.length + 1, language);
   });
 

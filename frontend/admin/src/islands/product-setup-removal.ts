@@ -1,5 +1,4 @@
-/** Removes the setups of products one after another. Customization that is live is taken off first, with the same
- * request and recovery as the editor's Take off customization; the server refuses to remove a setup before that. */
+/** Live customization is taken off first: the server refuses to remove a setup before that. */
 
 import { authenticatedJson, isShopifyBusy, isUnansweredRequest } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
@@ -17,25 +16,20 @@ import { isBlankSetup } from './selected-product-view.ts';
 export type SetupToRemove = {
   id: string;
   title: string;
-  /** The saved draft the merchant saw; another one is not removed. */
   draftVersion: string;
   /** The merchant was told that this product is live. Without that, customization is never taken off. */
   live: boolean;
 };
 export type RemovalProblem =
-  /** Nothing was changed. */
   | 'failed'
   | 'busy'
   | 'publishing'
   | 'notStarted'
   /** Someone saved the setup since; with `off`, customization was taken off before that showed. */
   | 'changed'
-  /** The product is as it was: published, with its setup. */
   | 'stillLive'
-  /** Taking customization off has not finished; the setup is kept. */
   | 'stopped'
   | 'unfinished'
-  /** Customization is off; the setup is kept. */
   | 'kept';
 type Problem = { problem: RemovalProblem; rejection?: ConfigRejection; off?: boolean };
 export type SetupNotRemoved = Problem & { product: SetupToRemove };
@@ -51,12 +45,11 @@ const LAST_READS = 6;
 const isGone = ({ config }: Pick<ConfigView, 'config'>) =>
   !config || (isBlankSetup(config.draft) && !config.publication.inEffect);
 
-/** Null once customization is off. */
 async function takeOff(product: SetupToRemove, signal: AbortSignal, started: () => void): Promise<Problem | null> {
   let denied = false;
   const client = createSelectedProductClient({
     productId: product.id,
-    // A save the editor in this tab still has to settle is not part of this.
+    // Memory storage on purpose: the editor's unsettled save is not part of this.
     storage: memoryStorage(),
     onDenied: () => {
       denied = true;
@@ -92,7 +85,6 @@ async function takeOff(product: SetupToRemove, signal: AbortSignal, started: () 
           else if (isMerchantPublicationStopped(publication!) && client.adoptObservation(view))
             await client.continueStopped();
         } catch (error) {
-          // After any other failure the next read shows what became of it.
           const rejection = configRejectionFrom(error);
           if (rejection) return { problem: open ? 'unfinished' : 'stillLive', rejection };
           if (isUnansweredRequest(error)) unansweredUntil = Date.now() + UNANSWERED_MS;
@@ -108,8 +100,8 @@ async function takeOff(product: SetupToRemove, signal: AbortSignal, started: () 
   }
 }
 
-/** Null when the setup is gone; otherwise the server refused and changed nothing. Stopping ends the waiting for a busy
- * Shopify, so nothing is removed after it that wasn't already asked for. */
+/** Null when the setup is gone. Stopping also ends the wait for a busy Shopify, so nothing is removed after it that
+ * wasn't already asked for. */
 async function remove(
   { id, draftVersion }: SetupToRemove,
   signal: AbortSignal,
@@ -176,8 +168,6 @@ async function removeOne(product: SetupToRemove, signal: AbortSignal, takingOff:
   }
 }
 
-/** Resolves with the products whose setup was not removed, and why; one of them doesn't stop the others. Aborting
- * starts nothing new. */
 export async function removeSetups(
   products: readonly SetupToRemove[],
   signal: AbortSignal,

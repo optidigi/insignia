@@ -1,10 +1,7 @@
 import type { BillingView } from './billing-view.js';
 
-/**
- * The one subscription status the Billing page shows. Shopify's `cancelAtEndOfCycle` (scheduledCancellation)
- * means a verified subscription stays active only until its current trial or billing period ends, so it is a
- * status of its own rather than "active" beside a separate cancellation notice.
- */
+/** `cancelAtEndOfCycle` means the subscription stays active only until the period ends, so it is a status of its
+ * own. */
 export type BillingStatus =
   | { kind: 'unverified' }
   | { kind: 'inactive' }
@@ -25,18 +22,11 @@ export function billingStatus(
   return { kind: view.status };
 }
 
-/**
- * What the Billing page says about a scheduled cancellation. Only a verified `ending` status makes an access-end
- * claim. A pending plan change may mean the merchant is switching rather than leaving, so the end date then stays
- * neutral instead of saying the subscription won't renew.
- */
+/** Only a verified `ending` status claims that access ends: a plan change may be a switch. */
 export type CancellationNotice =
   { kind: 'wont-renew'; endsAt: string } | { kind: 'access-until'; endsAt: string } | { kind: 'general' };
 
-/**
- * When the current plan ends without a next one: Home then asks to choose a plan. Null while the plan continues, is
- * not verified, or a plan change is pending, because the merchant already chose then.
- */
+/** Null while a plan change is pending: the merchant already chose. */
 export function planEnding(view: Parameters<typeof billingStatus>[0] & Pick<BillingView, 'pendingChange'>) {
   const status = billingStatus(view);
   return status.kind === 'ending' && !view.pendingChange ? { endsAt: status.endsAt } : null;

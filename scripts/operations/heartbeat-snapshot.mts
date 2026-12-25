@@ -49,13 +49,8 @@ function receiptValue(value: unknown) {
     readiness: string(row.readiness),
   };
 }
-/**
- * Outbox event types that a dispatcher claims, so an old pending, failed or expired-lease row is stalled work.
- * Empty: no outbox dispatcher exists. `publication.requested` and `m5.publication.intent` are durable intent
- * records of a publication that completes in the request; nothing claims them, and the worker's maintenance
- * pass erases their payload at purge_after (#963). Counting them would grow the stalled count by two per publish.
- * Adding a type here requires granting `event_type` on outbox_events in monitor-grants.sql.
- */
+/** Empty: no outbox dispatcher exists, and `publication.*` rows are intents nothing claims. A type added here needs
+ * `event_type` granted in monitor-grants.sql. */
 export const DISPATCHED_OUTBOX_EVENT_TYPES: readonly string[] = [];
 const outboxStalled = (dispatched: boolean) =>
   dispatched
@@ -120,7 +115,7 @@ export async function collectDatabaseSnapshot(
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
     await client.query("SET LOCAL statement_timeout='5s'");
-    // Many small lookups: PostgreSQL overestimates their cost and would compile them for longer than they take.
+    // PostgreSQL overestimates many small lookups and would compile them longer than they take.
     await client.query('SET LOCAL jit=off');
     const { rows } = await client.query(
       aggregateSql(dispatched),
@@ -255,7 +250,7 @@ export async function readBackupState(directory: string, now = Date.now(), optio
     const receipt = items['.json'] ? receiptValue(await privateFile(join(directory, items['.json']))) : null;
     if (!items['.cms']) {
       if (receipt) throw new Error('Backup artifact missing');
-      // A durable intent without ciphertext is a known interrupted/reserved operation.
+      // A durable intent without ciphertext is a known interrupted or reserved operation.
       if (intentExpires !== null && intentExpires <= now) overdueCount++;
       continue;
     }
@@ -298,19 +293,9 @@ export async function readBackupState(directory: string, now = Date.now(), optio
   };
 }
 
-/**
- * Owner-run backups (decision D5): the owner's own backup job, not Insignia's backup store, proves
- * freshness by atomically replacing one private marker after a verified successful backup of
- * /srv/data/saas/insignia (the encrypted data volume). Exactly
- * {version:1, completedAt:<Unix ms>, target:<short opaque label>}. Missing,
- * malformed or future markers throw, so the snapshot reports unknown and never fabricates freshness;
- * age against backupMaxAgeSeconds is judged by the heartbeat producer.
- */
-/**
- * Overdue deletion work. Insignia's own backup store contributes its expired artifacts, so an
- * unreadable store makes deletion unknown. With the owner's external marker there is no backup-side
- * deletion work: a missing or stale marker is a backup signal only and never hides the database count.
- */
+/** The owner's backup job atomically writes {version:1, completedAt:<Unix ms>, target}. Missing, malformed or future
+ * markers throw: freshness is never fabricated. */
+/** A missing or stale external marker is a backup signal only, never hiding the database count. */
 export function deletionSnapshot(
   database: { observedAt: number; overdueCount: number } | null,
   backup: { overdueCount: number; replicaOverdueCount?: number | null } | null,
@@ -366,7 +351,7 @@ async function run() {
     throw Error('Stalled processing policy required');
   if (rawConfig.replicaRequired !== undefined && typeof rawConfig.replicaRequired !== 'boolean')
     throw Error('Replica policy required');
-  // Either Insignia's own backup store (with its optional replica) or the owner's external marker, never both.
+  // Either Insignia's own backup store or the owner's external marker, never both.
   const backupSource = rawConfig.backupSource === undefined ? undefined : record(rawConfig.backupSource);
   if (backupSource) {
     if (Object.keys(backupSource).sort().join(',') !== 'kind,markerFile' || backupSource.kind !== 'external-marker')
@@ -398,7 +383,7 @@ async function run() {
   await privateDirectory(config.outputDirectory);
   const credentials = await privateFile(config.databaseStartupFile);
   const { Pool }: typeof import('pg') = createRequire(new URL('../../apps/worker/package.json', import.meta.url))('pg');
-  // A dedicated SELECT-only database role is required; no app credential inheritance.
+  // A dedicated SELECT-only database role; no app credential inheritance.
   const pool = new Pool({
     connectionString: string(credentials.databaseUrl),
     max: 1,
@@ -426,7 +411,7 @@ async function run() {
     } catch {
       database = null;
     }
-    // Failed collection actively replaces old healthy observations with unknown.
+    // A failed collection replaces old healthy observations with unknown.
     await writeSnapshot(config.outputDirectory, 'backup', { completedAt: backup?.completedAt ?? null });
     await writeSnapshot(
       config.outputDirectory,

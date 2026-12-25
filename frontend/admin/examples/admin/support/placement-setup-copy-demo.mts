@@ -1,5 +1,3 @@
-/** Explicit loopback-only adapter for the selected shared copy dialog. */
-
 import type { PlacementSetupCopyPorts } from '../../../src/placement/placement-setup-copy-dialog.tsx';
 import { type PlacementProduct, placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 import {
@@ -16,9 +14,7 @@ export function createDemoPlacementSetupCopyPorts(): PlacementSetupCopyPorts {
   let reportStorage: PlacementSetupCopyPorts['reportStorage'] = null;
   try {
     reportStorage = sessionStorage;
-  } catch {
-    /* Demo explicitly exposes unavailable custody. */
-  }
+  } catch {}
   let catalog: PlacementProduct[] = [];
   function inspect(product: PlacementProduct): ReturnType<PlacementSetupCopyPorts['inspect']> {
     const original = catalog.find((entry) => entry.id === product.id) ?? product;
@@ -46,7 +42,6 @@ export function createDemoPlacementSetupCopyPorts(): PlacementSetupCopyPorts {
       catalog = placementProductSchema.array().parse(await response.json());
       const host = globalThis as unknown as { shopify?: { resourcePicker?: unknown } };
       if (host.shopify?.resourcePicker) return;
-      // The demo has no Shopify: this stand-in shows no window and answers with the products still without a setup.
       host.shopify = {
         ...host.shopify,
         resourcePicker: async () => {

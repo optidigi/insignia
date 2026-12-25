@@ -1,10 +1,8 @@
 import { basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// `node --test-shard` deals the sorted files round-robin. For the storefront that put the five slowest browser
-// files in shard 3/3, which ran about twice as long as 1/3 and 2/3 and was the shard with the Firefox timeouts
-// (#921). Seconds of test time per file, from passing CI run 49069740863; unlisted browser files count 5 and
-// other files 1. Refresh these when one shard runs much longer than the others.
+// `--test-shard` deals files round-robin, which overloaded one storefront shard. Seconds per file from a CI run:
+// refresh them when one shard runs much longer than the others.
 const weights: Record<string, number> = {
   'buyer-browser.test.mts': 134,
   'designer-draft-resume-browser.test.mts': 72,
@@ -27,7 +25,6 @@ export function weightOf(file: string) {
   return weights[name] ?? (name.includes('browser') ? 5 : 1);
 }
 
-/** Files of shard `index` (1-based) of `total`, heaviest first: each file goes to the lightest shard so far. */
 export function shardFiles(files: string[], index: number, total: number) {
   if (!Number.isInteger(total) || total < 1 || !Number.isInteger(index) || index < 1 || index > total)
     throw new Error(`Invalid shard ${index}/${total}`);

@@ -35,7 +35,6 @@ export type PublishedDesignerSource = {
   }[];
   decorationPrices?: { placementId: string; methodId: string; stepId: string; minor: string }[];
 };
-/** Reversible code-unit encoding gives stable UI-safe aliases without array-index identity. */
 export function designerAlias(value: string): string {
   if (!value) throw new Error('Missing stable designer identity');
   const points: string[] = [];
@@ -51,7 +50,7 @@ function displayMinor(value: string | undefined): number {
     throw new Error('Unsupported display amount');
   return Number(value);
 }
-/** Real published data only: no demo prices, garment guesses, sample artwork or variant fabrication. */
+/** Real published data only: no demo prices, sample artwork or invented variants. */
 export function buildPublishedDesigner(
   source: PublishedDesignerSource,
   options: { locale: string; storeName: string },
@@ -130,7 +129,7 @@ export function buildPublishedDesigner(
         methodSizePrices[designerAlias(methodId)]?.some((amount) => amount !== null),
       );
       if (!eligible.length) throw new Error('Published decoration method prices unavailable');
-      // Known only where the merchant measured the image. Without it, `dimensions` hold relative widths, never centimetres.
+      // Unless the merchant measured the image, `dimensions` hold relative widths, not centimetres.
       const printAreasMm = placement.sizes.flatMap(
         (size) =>
           source.geometry?.steps.find((step) => step.id === stepIdentity(placement.id, size.id))?.physicalMm ?? [],
@@ -303,7 +302,7 @@ export function buildPublishedDesigner(
     if (!design.variants?.length) throw new Error('Real variant selections required');
     return draft(design);
   }
-  /** A saved draft may have no sizes or colours yet (#366); a quote still requires them (`desired`). */
+  /** A saved draft may have no sizes or colours yet; a quote still requires them. */
   function draft(design: Design): BuyerDraftGroup {
     const chosen = design.options ?? [];
     if (
@@ -358,7 +357,6 @@ export function buildPublishedDesigner(
     if (!complete) throw new Error('A saved choice is no longer available');
     return design;
   }
-  /** What the product still offers of a saved design. `complete`: that is all of it. */
   function fit(group: BuyerDesiredGroup, designId: string): { design: Design; complete: boolean } {
     if (group.productId !== source.productId) throw new Error('A design of another product');
     const restoredOptions = group.design.options.flatMap((choice) =>
@@ -381,7 +379,6 @@ export function buildPublishedDesigner(
         (selection.artwork.kind === 'deferred' && !position.artworkLater)
       )
         return [];
-      // A place the shopper chose, on a side where artwork can't be moved anymore.
       const placed = position.movementArea ? selection.position : undefined;
       if (selection.position && !placed) moved = true;
       return {

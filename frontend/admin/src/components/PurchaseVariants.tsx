@@ -5,7 +5,6 @@ import { purchasedVariantLabel } from '../shared/purchase-presentation.ts';
 import { remainingQuantity, remainingTotal } from '../shared/purchase-remaining.ts';
 import AdminDisclosure from './AdminDisclosure';
 
-/** Keep small selections visible and disclose the full retained quantity vector on demand. */
 export default function PurchaseVariants({
   group,
   lines,
@@ -13,7 +12,6 @@ export default function PurchaseVariants({
 }: {
   group: PurchaseGroup;
   lines: PurchaseView['lines'];
-  /** The quantities are outdated: name the variants only. */
   outdated: boolean;
 }) {
   const { t, formatLocale } = useAdminLocale();

@@ -2,7 +2,6 @@ import { useId, useLayoutEffect, useRef } from 'preact/hooks';
 import { useLocale } from './customer-locale';
 import './design-switch.css';
 
-/** The selected discard decision, without the developer's Shopify stand-in. */
 export function DesignerDesignSwitch({ onCancel, onConfirm }: { onCancel(): void; onConfirm(): void }) {
   const { t } = useLocale();
   const title = useId();

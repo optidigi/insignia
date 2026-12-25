@@ -10,7 +10,6 @@ type Bridge = {
 
 export const productSaveBarId = 'product-draft-save-bar';
 
-/** App Bridge requires button declarations; Shopify renders these in the host save bar. */
 export default function AdminSaveBar({
   dirty,
   saving,

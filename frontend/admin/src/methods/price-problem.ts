@@ -1,7 +1,6 @@
 import type { useAdminLocale } from '../shared/admin-i18n.js';
 import { priceProblem } from './method-workflow-prices.mts';
 
-/** What is wrong with a stored price, in words; undefined when it is a price. */
 export function priceProblemText(
   value: string,
   currency: string,

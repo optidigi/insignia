@@ -15,24 +15,15 @@ export { EDIT_PERMISSION_REQUIRED, SETUP_CHANGED } from '../../../../apps/web/sr
 
 type Translate = AdminLocaleSnapshot['t'];
 
-/**
- * A 422 from the product configuration route: the server read the request and refused it.
- * Retrying the same request is refused again, so this is never a lost or unconfirmed write.
- * `code` is null for a code this page does not know (for example from a newer server).
- */
+/** A 422 is a refusal the server would repeat, never a lost write. `code` is null if unknown. */
 export interface ConfigRejection {
   code: ConfigRejectionCode | null;
-  /** The server's own reason: its first field issue when it lists one, else its message. */
   reason: string;
-  /** The field the server named, when it named one. */
   path: string | null;
-  /** STORE_PREPARING: when the store can publish again, as the server sent it. */
   readyAt?: string;
-  /** PUBLICATION_INCOMPLETE: the first problem's code and the names it mentions, when this page knows the code. */
   problem?: Omit<PublicationProblem, 'message'>;
 }
 
-/** These rejections come from state that moved after the draft was made: only a reload recovers. */
 const needsReload = new Set<ConfigRejectionCode>([
   'SHOP_CURRENCY_CHANGED',
   'METHOD_LINKS_CHANGED',
@@ -43,7 +34,6 @@ const needsReload = new Set<ConfigRejectionCode>([
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
-/** Reads the error the request boundary throws for a non-OK response (status, code, validationIssues). */
 export function configRejectionFrom(error: unknown): ConfigRejection | null {
   if (!error || typeof error !== 'object' || !('status' in error) || error.status !== 422) return null;
   const sent = 'code' in error ? text(error.code) : '';
@@ -68,7 +58,6 @@ function publicationProblemFrom(issue: object): Pick<ConfigRejection, 'problem'>
   return { problem: { code, ...(groupName && viewName ? { groupName, viewName } : {}) } };
 }
 
-/** What is missing before a publish, in the merchant's language. */
 function publicationProblemText(problem: NonNullable<ConfigRejection['problem']>, t: Translate): string {
   const names = { groupName: problem.groupName ?? '', viewName: problem.viewName ?? '' };
   switch (problem.code) {
@@ -119,7 +108,7 @@ function publicationProblemText(problem: NonNullable<ConfigRejection['problem']>
   }
 }
 
-/** The kind of item a draft field path points into; the raw path is internal and never shown. */
+/** The raw path is internal and never shown. */
 function invalidItem(path: string | null): 'view' | 'placement' | 'size' | 'method' | 'price' | 'other' {
   for (const part of (path ?? '').split('.').reverse()) {
     if (part === 'prices' || part === 'pricingRules' || part === 'amount') return 'price';
@@ -131,16 +120,12 @@ function invalidItem(path: string | null): 'view' | 'placement' | 'size' | 'meth
   return 'other';
 }
 
-/** True when saving again cannot help until the merchant reloads the saved draft. */
 export const configRejectionNeedsReload = (rejection: ConfigRejection): boolean =>
   rejection.code !== null && needsReload.has(rejection.code);
 
-/** A new store getting ready is an expected wait (spec §6.2), shown as information; every other rejection is an error. */
 export const configRejectionTone = (rejection: ConfigRejection): 'info' | 'critical' =>
   rejection.code === 'STORE_PREPARING' ? 'info' : 'critical';
 
-/** Merchant-readable wording for a rejection, rendered in the current language. `formatLocale` formats a
- * time the rejection names, in the merchant's own time zone. */
 export function configRejectionText(rejection: ConfigRejection, t: Translate, formatLocale?: string): string {
   const generic = () => t('editor:placementWorkflowPreview.configRejection.generic', { email: SUPPORT_EMAIL });
   switch (rejection.code) {
@@ -199,8 +184,7 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
       return t('editor:placementWorkflowPreview.configRejection.publicationAnchorConflict');
     case 'INSTALLATION_CHANGED':
       return t('editor:placementWorkflowPreview.configRejection.installationChanged');
-    // Codes a merchant cannot act on by themselves, or that only a client defect can cause: the English server reason
-    // would not help, so the text points to support.
+    // A merchant can't act on these, so the text points to support.
     case 'IDEMPOTENCY_KEY_REQUIRED':
     case 'INVALID_COMMAND':
     case 'INVALID_RECONCILIATION_IDENTITY':
@@ -220,12 +204,7 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
   }
 }
 
-/**
- * A publish that stopped after its save because the saved product can't be published now, as the refusal the publish
- * request itself would get; null when only the general message fits. A full plan keeps its ways out. When the
- * server couldn't check the plan or currency, a new store's known wait is the reason to show; without one, the
- * merchant can publish again. Neither is an unconfirmed change (#1222).
- */
+/** The refusal the publish request itself would get. An unchecked plan or currency is not an unconfirmed change. */
 export function blockedPublicationRejection(
   view: Pick<ConfigView, 'config' | 'storePreparingUntil'>,
   now: number,
@@ -239,9 +218,7 @@ export function blockedPublicationRejection(
     : { code, reason, path: null };
 }
 
-/** What the editor read says about a product that cannot be published right now (`publishEligibility.refusalCode`), in the
- * merchant's language. The server's English `reason` is for logs and API clients and is never shown; a code this page
- * does not know (or none, from an older server) says so generally. */
+/** The server's English `reason` is for logs and API clients and is never shown. */
 export function publishBlockedText(code: string | undefined, t: Translate): string {
   const email = { email: SUPPORT_EMAIL };
   const known = PUBLISH_ELIGIBILITY_CODES.find((candidate) => candidate === code);

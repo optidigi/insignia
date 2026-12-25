@@ -1,4 +1,3 @@
-/* Polaris owns type, surfaces and controls. These rules only compose Home. */
 .merchant-home {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -226,7 +225,6 @@
   block-size: 155px;
 }
 
-/* App-owned composition keeps native heading/action controls legible when copy grows. */
 .merchant-home__section {
   min-inline-size: 0;
   display: grid;

@@ -9,7 +9,7 @@ function canonicalLocale(value: string | null | undefined): string | null {
   }
 }
 
-/** Shopify owns the page language. Browser negotiation is only a missing-context fallback. */
+/** Shopify owns the page language; browser negotiation is only a fallback. */
 export function resolveCustomerHostLocale(
   hostLocale: string | null | undefined,
   browserLanguages: readonly string[],

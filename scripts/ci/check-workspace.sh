@@ -21,7 +21,7 @@ build_workspace() {
   timed build corepack pnpm build
 }
 
-# The worker suite runs against PostgreSQL in runtime CI, so the CI static shard passes test:packages.
+# The worker suite needs PostgreSQL and runs in runtime CI.
 check_workspace_static() {
   local check
   for check in check:types test:operations "${1:-test:unit}" test:runtime-inventory \
@@ -44,8 +44,7 @@ check_functions() {
   timed 'Artifact manifest' node scripts/functions/artifact-manifest.mts
 }
 
-# SHARD=i/n runs one node --test shard of the browser files only: CI's runtime web-backend job runs
-# every other web test file against PostgreSQL.
+# SHARD=i/n shards the browser files only: CI's web-backend job runs the other web tests.
 check_web() {
   if [[ -n ${SHARD:-} ]]; then
     timed "Web browser tests $SHARD" corepack pnpm --filter @insignia/web exec node --test --test-shard="$SHARD" \
@@ -55,7 +54,7 @@ check_web() {
   fi
 }
 
-# Storefront shards split by measured file weight, not --test-shard's round-robin (scripts/ci/test-shard.mts).
+# Split by measured file weight, not --test-shard's round-robin (scripts/ci/test-shard.mts).
 check_storefront() {
   if [[ -n ${SHARD:-} ]]; then
     local selected files

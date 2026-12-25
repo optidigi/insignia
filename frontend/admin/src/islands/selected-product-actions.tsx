@@ -15,7 +15,6 @@ import { sessionStore } from '../shared/browser-storage';
 
 const productId = (value: unknown): value is string =>
   typeof value === 'string' && /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/.test(value);
-/** Real host bridge for the selected Products actions. Demo bridges are installed only by their own host. */
 export function installSelectedProductActions(canCopy: () => boolean = () => true): () => void {
   const storage = sessionStore();
   const mount = document.createElement('div');
@@ -72,7 +71,6 @@ export function installSelectedProductActions(canCopy: () => boolean = () => tru
           return { product, live: true, photo: () => undefined };
         const media = createSelectedProductMedia(id, null);
         try {
-          // A photo that is no longer stored is a missing one, as in the editor.
           const shown = media.display(withoutGoneUploads(product, await media.hydrate(product.images)).product);
           const files = new Map(shown.images.map(({ url }) => [url, media.photo(url)]));
           return {

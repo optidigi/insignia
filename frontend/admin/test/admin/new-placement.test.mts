@@ -20,7 +20,6 @@ test('a new placement never lies exactly on an earlier one, and stays on the pho
   for (const { rect } of view.placements)
     assert.ok(rect.centerX + rect.width / 2 <= 1 && rect.centerY + rect.height / 2 <= 1);
 
-  // Once the first one is moved, its place is free again.
   view = { ...view, placements: [{ ...view.placements[0]!, rect: { ...view.placements[0]!.rect, centerX: 0.3 } }] };
   assert.deepEqual(addPlacement(view, 'Back', 'next', 'Standard').placements[1]?.rect.centerX, 0.5);
 });

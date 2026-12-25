@@ -1,5 +1,3 @@
-/** Selected staged copy dialog; persistence and catalog ownership are supplied by its host. */
-
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { readablePrice } from '../methods/method-workflow-prices.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
@@ -20,7 +18,7 @@ import {
 } from './placement-workflow-model.mts';
 
 const maxTargets = 100;
-/** How long a press waits for the source and an earlier report before Shopify's picker opens without them. */
+/** How long a press waits before Shopify's picker opens without the source and earlier report. */
 const openWithinMs = 1_000;
 const reportPrefix = 'insignia-placement-copy-report-v1:';
 
@@ -44,7 +42,6 @@ export interface PlacementSetupCopyReport {
   sourceId: string;
   sourceTitle: string;
   sourceKind: 'current' | 'saved';
-  /** Identifies the original source snapshot without storing another full product. */
   sourceSignature?: string;
   selectedViewIds: string[];
   includeMethods: boolean;
@@ -65,10 +62,8 @@ export interface PlacementProductSnapshot {
   product: PlacementProduct | null;
 }
 export interface PlacementSetupCopyPorts {
-  /** Tenant/installation scope for transient operation reports; null until authorized load. */
   scope(): string | null;
   reportStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
-  /** Reads whose setups these are; comes before `hydrate`. */
   load(signal: AbortSignal): Promise<void>;
   hydrate(ids: readonly string[], signal: AbortSignal): Promise<PlacementProductSnapshot[]>;
   inspect(product: PlacementProduct): {
@@ -95,11 +90,8 @@ const unavailablePorts: PlacementSetupCopyPorts = {
 
 export interface PlacementSetupCopyDialogProps {
   ports?: PlacementSetupCopyPorts;
-  /** The editor's current valid snapshot. */
   source?: PlacementProduct;
-  /** The method links of `source`, from the same moment. */
   sourceLinks?: MethodLinks;
-  /** Without `source`: the product whose saved draft is copied. */
   sourceId?: string;
   onClose(): void;
   onComplete?(report: PlacementSetupCopyReport): void;
@@ -111,15 +103,13 @@ function isIncompleteDraftIssue(key: string): boolean {
     key.endsWith('.placements') ||
     key.endsWith('.methods') ||
     key.endsWith('.sizes') ||
-    // Older drafts can retain dimensions that no longer have an editor.
-    // Ignore those legacy values here, just as save validation does.
+    // Older drafts can keep dimensions without an editor; ignore them as save validation does.
     key.endsWith('.widthCm') ||
     key.endsWith('.heightCm') ||
     key.endsWith('.unavailable')
   );
 }
 
-/** Incomplete drafts are copyable; invalid entered values and malformed schemas are not. */
 function isCopyableSource(product: PlacementProduct): boolean {
   if (!placementProductSchema.safeParse(product).success || product.views.length === 0) return false;
   const methodIds = new Set(product.methods.map((method) => method.id));
@@ -169,7 +159,6 @@ function readCopyReport(
         typeof value.title !== 'string'
       )
         return null;
-      // Earlier versions kept reasons that are no longer given.
       const reason = isCopyResultReason(value.reason) ? value.reason : earlierReason(value.status);
       let summary: CopyPlacementSetupSummary | undefined;
       if (value.summary !== undefined) {
@@ -388,7 +377,6 @@ export default function PlacementSetupCopyDialog({
   const selectedTargetIds = targets.map(({ id }) => id);
   const [pickFailed, setPickFailed] = useState(false);
   const picking = useRef<'no' | 'hiding' | 'open'>('no');
-  /** The press that opened this was answered: by the picker, or by this dialog. */
   const started = useRef(false);
   const shown = useRef(false);
   const pickCancelled = useRef(false);
@@ -460,13 +448,12 @@ export default function PlacementSetupCopyDialog({
       .load(controller.signal)
       .then(async () => {
         if (!current) return;
-        // Before the source is read: only this decides whether the picker may still open first.
+        // Before the source is read, only this decides whether the picker may still open first.
         const scope = ports.scope();
         const earlier = scope ? readCopyReport(scope, ports.reportStorage) : null;
         const unfinished =
           earlier?.sourceId === (currentSource?.id ?? sourceId) &&
           !!earlier?.results.some(({ status }) => status === 'failed');
-        // A choice already being made in the picker comes first.
         const resume = unfinished && !started.current;
         if (resume) start(true);
         let loaded = currentSource;
@@ -584,7 +571,6 @@ export default function PlacementSetupCopyDialog({
   }
   const chosenViews = source?.views.filter((view) => selectedViewIds.includes(view.id)) ?? [];
   const showResultsOnly = report !== null;
-  // Only `ready` products are written; the others are named, and left as they are.
   const ready: CopyTarget[] = [];
   const skipped: { target: CopyTarget; reason: CopyResultReason }[] = [];
   const unchecked: CopyTarget[] = [];
@@ -626,16 +612,15 @@ export default function PlacementSetupCopyDialog({
     modal.current?.showOverlay();
   }
 
-  /** Answers the press: Shopify's picker straight away, or this dialog when there is something to say first. */
   function start(showFirst: boolean) {
     if (!active.current || started.current) return;
     started.current = true;
     if (!showFirst) chooseProducts();
-    // After "Try again" it is still open. Showing it once more would wait for a show event that never comes.
+    // Still open after "Try again": showing it again waits for a show event that never comes.
     else if (!shown.current) show();
   }
 
-  /** Shopify's picker is a dialog of its own: this one steps aside for it and returns with the answer. */
+  /** Shopify's picker is its own dialog: this one steps aside and returns with the answer. */
   function chooseProducts() {
     if (busy || picking.current !== 'no') return;
     if (!shown.current) {
@@ -656,7 +641,6 @@ export default function PlacementSetupCopyDialog({
         selectionIds: selectedTargetIds.map((id) => ({ id })),
       });
       if (!active.current) return;
-      // Nothing was chosen before either, so there is nothing to come back to.
       if (!products?.length && !targets.length && !report) {
         closeOnce();
         return;
@@ -682,7 +666,6 @@ export default function PlacementSetupCopyDialog({
     show();
   }
 
-  /** Reads what each chosen product has now; views and prices stay as chosen. */
   function readTargets(next: CopyTarget[]) {
     setSnapshots([]);
     setHydrating(next.length > 0);
@@ -895,7 +878,7 @@ export default function PlacementSetupCopyDialog({
       }}
       onAfterShow={() => {
         opening.current = false;
-        // As in MethodDialog, retain the owner while Polaris awaits host show.
+        // As in method-dialog.tsx, retain the owner while Polaris awaits the host show.
         if (dismissalRequested.current || !active.current) {
           modal.current?.hideOverlay();
           closeOnce();
@@ -920,7 +903,7 @@ export default function PlacementSetupCopyDialog({
           return;
         }
         if (busy) {
-          // Keep a running copy visible if Escape or the native close control dismisses it.
+          // Keep a running copy visible if Escape or the close control dismisses it.
           show();
           return;
         }
@@ -940,7 +923,6 @@ export default function PlacementSetupCopyDialog({
             <s-button
               onClick={() => {
                 if (source && !loadError) return readTargets([...targets]);
-                // With no products chosen yet, the picker opens once the source can be read.
                 started.current = targets.length > 0;
                 setLoadAttempt((attempt) => attempt + 1);
               }}

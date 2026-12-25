@@ -1,4 +1,3 @@
-/** Filesystem/transport seam controls: no worker or dependency code executes. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -196,8 +195,5 @@ test('loaded synthetic module differs from replaced read-only-mount files; mount
     const inventory = collectWorkerInventory(entry);
     assert.equal(loaded.identity, 'loaded-old');
     assert.equal(workerInventoryMatches(entry, inventory), true);
-    // The host transport declares an effective RO mount. It must be included in
-    // the executable overlap set just like a writable mount; no privileged mount
-    // or real worker/dependency/provider code is used in this filesystem control.
     assert.throws(() => workerInventoryMatches(entry, inventory, [database]), /overlap/);
   }));

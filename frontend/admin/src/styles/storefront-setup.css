@@ -1,4 +1,3 @@
-/* Own only composition. Polaris owns typography, surfaces, status and controls. */
 .storefront-setup {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

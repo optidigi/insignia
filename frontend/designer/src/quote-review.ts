@@ -9,11 +9,6 @@ export type DesignerQuoteReview = {
   customizedQuantity: number;
   /** Host navigation identity only; never purchase authority. */
   currentGroupId?: string;
-  /**
-   * `label` is the product's title; without one the Designer words a fallback in its current language (#424).
-   * `detail` tells designs apart: the garments of the current product's designs (#503), and the placements of a product
-   * that is there more than once.
-   */
   groups: {
     id: string;
     label?: string;
@@ -24,7 +19,6 @@ export type DesignerQuoteReview = {
     editable?: boolean;
   }[];
 };
-/** One of the review's server amounts as text. */
 export function reviewMoney(
   review: Pick<DesignerQuoteReview, 'currency' | 'exponent'>,
   minor: string,
@@ -33,10 +27,7 @@ export function reviewMoney(
   return formatMoney(minor, { currency: review.currency, exponent: review.exponent, locale });
 }
 
-/**
- * The review's own amounts for the open design alone. The whole review when it has no group for just these items: an
- * identical design already in the cart shares one group with them, and the quote gives that group one amount.
- */
+/** An identical design in the cart shares one group and amount: then this is the whole review. */
 export function openDesignReview(review: DesignerQuoteReview, quantity: number): DesignerQuoteReview {
   const design = review.groups.find((group) => group.id === review.currentGroupId && group.quantity === quantity);
   if (!design) return review;
@@ -59,10 +50,7 @@ export function quoteReviewBreakdown(review: DesignerQuoteReview | undefined) {
   return { base: base.toString(), customization: (BigInt(review.totalMinor) - base).toString() };
 }
 
-/**
- * The items to price each print for, when the prints' own prices make up exactly the customization amount. The amount
- * always comes from the server: any difference, also of one cent, means no print shows a price.
- */
+/** The amount always comes from the server: any difference, even one cent, shows no price. */
 export function pricedQuantity(review: DesignerQuoteReview | undefined, quantity: number, printMinors: number[]) {
   const customization = quoteReviewBreakdown(review)?.customization;
   return review?.customizedQuantity === quantity &&

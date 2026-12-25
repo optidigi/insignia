@@ -19,7 +19,6 @@ function names(value: unknown, labels: unknown, key: 'methods' | 'placements'): 
         : 'Placement unavailable';
   });
 }
-/** Effective revision values cannot be replaced by newer, unpublished saved edits. */
 export function productConfigurationSummary(
   config: {
     effectiveRevisionId: string | null;

@@ -2,10 +2,8 @@ import type { PurchaseView } from '@insignia/contracts';
 import { nothingToMake } from './purchase-remaining.ts';
 
 export type ArtworkStatus = 'needed' | 'complete' | 'unavailable' | 'checking';
-/** An order that is still being checked is listed under All only. */
 export type ArtworkFilter = Exclude<ArtworkStatus, 'checking'> | 'all';
 
-/** Accept older list links while keeping current navigation on the visible states. */
 export function parseArtworkFilter(value: string | null): ArtworkFilter {
   if (value === 'complete' || value === 'READY' || value === 'ARTWORK_LOCKED') return 'complete';
   if (value === 'needed' || value === 'PENDING_ARTWORK') return 'needed';
@@ -13,12 +11,8 @@ export function parseArtworkFilter(value: string | null): ArtworkFilter {
   return 'all';
 }
 
-/**
- * An order without lines was not matched to its design (spec §5.5), so there is no artwork to show or to collect.
- * A bound order whose design detail is gone (erasure, uninstall or retention expiry, spec §10.4) can no
- * longer collect artwork. The read model omits a design whose detail is not readable, and marks the order
- * ERASED (or keeps its lock) when that happened; the list query's `unavailable` filter uses the same rule.
- */
+/** No lines means not matched to a design; erasure, uninstall or retention can remove detail. The list query's
+ * `unavailable` filter uses the same rule. */
 function artworkUnavailable(purchase: PurchaseView, now = Date.now()): boolean {
   return (
     purchase.lines.length === 0 ||
@@ -27,8 +21,6 @@ function artworkUnavailable(purchase: PurchaseView, now = Date.now()): boolean {
   );
 }
 
-/** Merchant availability is separate from the immutable artwork lock/audit state. A design with nothing left to make
- * needs no artwork; the list query's filter uses the same rule. */
 export function artworkStatus(purchase: PurchaseView, now = Date.now()): ArtworkStatus {
   if (purchase.beingMatched) return 'checking';
   if (artworkUnavailable(purchase, now)) return 'unavailable';
@@ -51,7 +43,6 @@ export function artworkStatus(purchase: PurchaseView, now = Date.now()): Artwork
     : 'needed';
 }
 
-/** Why there are no designs to show, as the name of the text that says it; null when there are. */
 export function missingDesigns(purchase: PurchaseView, now = Date.now()) {
   if (
     purchase.lines.length > 0 &&
@@ -67,7 +58,7 @@ export function missingDesigns(purchase: PurchaseView, now = Date.now()) {
   return purchase.beingMatched ? 'beingMatched' : 'customizationUnavailable';
 }
 
-/** Something in the order needs the merchant's check. Not while the next read can still match it to its design. */
+/** Not while the next read can still match the order to its design. */
 export function needsReview(purchase: Pick<PurchaseView, 'exceptions' | 'beingMatched'>): boolean {
   return purchase.exceptions.length > 0 && !purchase.beingMatched;
 }

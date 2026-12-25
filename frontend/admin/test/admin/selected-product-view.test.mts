@@ -264,8 +264,6 @@ test('first selected load retains the actual variant photo and placement alignme
   assert.deepEqual(resolved.view.placements[0]?.rect, rect);
 });
 
-// Shopify lists the featured photo (product_<id>) and the same photo as media (image_<id>) at one URL.
-// The picker must show that photo once, while drafts that reference either identity keep resolving.
 const featured = { ...image, id: 'product_111' };
 const second = { ...image, id: 'image_2', url: 'https://cdn.shopify.com/back.jpg', alt: 'Back' };
 
@@ -340,7 +338,6 @@ test('a published geometry that references the featured identity still resolves 
   );
 });
 
-// #573: Shopify keeps variant IDs when a colour value is renamed; the photo must follow the variant.
 function renamedView(values: string[], variants: { id: string; colour: string }[]): ConfigView {
   const current = view();
   current.product.options = [{ id: 'colour', name: 'Colour', values }];
@@ -405,7 +402,6 @@ test('a photo with a new address asks for an alignment review only where somethi
     if (!placed) product.views[0]!.placements = [];
     const current = view();
     current.product.images = [{ ...image, url: `${image.url}?v=2` }];
-    // The colours are unchanged, so only the photo is new.
     current.product.options = [{ id: 'colour', name: 'Colour', values: ['Blue', 'Red'] }];
     current.product.variants = ['Blue', 'Red'].map((value, index) => ({
       id: `gid://shopify/ProductVariant/${index + 1}`,
@@ -521,7 +517,6 @@ test('a setup whose uploaded photos are gone opens without them and knows each v
       [kept.url, undefined],
     ],
   );
-  // Each key is that of the publish problem that asks for the missing photo.
   assert.deepEqual([...opened.gone], ['views.front.imageUrl', 'variantPhotos.back.[["colour","Blue"]]']);
   const asked = (value: typeof product) =>
     placementPublicationIssues(value, 'EUR')

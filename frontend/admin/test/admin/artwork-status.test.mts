@@ -68,11 +68,8 @@ function order(
 }
 
 test('an order whose design detail was erased has unavailable artwork, not needed artwork (#816)', () => {
-  // Uninstall, privacy erasure and retention expiry remove the design detail; the read model then has no group.
   assert.equal(artworkStatus(order('ERASED', null), now), 'unavailable');
-  // A lock is audit state: it does not bring erased design detail back.
   assert.equal(artworkStatus(order('ARTWORK_LOCKED', null), now), 'unavailable');
-  // Design detail that expires while the page is open can no longer collect artwork either.
   assert.equal(
     artworkStatus(order('PENDING_ARTWORK', { currentAssetId: null, currentExpiresAt: null }, earlier), now),
     'unavailable',
@@ -85,7 +82,6 @@ test('missing artwork the merchant can still collect stays needed; usable artwor
     artworkStatus(order('PENDING_ARTWORK', { currentAssetId: null, currentExpiresAt: null }), now),
     'needed',
   );
-  // Erased current artwork with retained design detail can be replaced, so it is still needed.
   assert.equal(artworkStatus(order('ERASED', { currentAssetId: null, currentExpiresAt: null }), now), 'needed');
   assert.equal(
     artworkStatus(
@@ -94,9 +90,7 @@ test('missing artwork the merchant can still collect stays needed; usable artwor
     ),
     'complete',
   );
-  // An order that was never matched to its design asks nobody for artwork the customer may well have supplied.
   assert.equal(artworkStatus({ ...order('PENDING_ARTWORK', null), lines: [] }, now), 'unavailable');
-  // While the next automatic read can still match it, nothing final is said.
   assert.equal(artworkStatus({ ...order('PENDING_ARTWORK', null), lines: [], beingMatched: true }, now), 'checking');
 });
 

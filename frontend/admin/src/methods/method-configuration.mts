@@ -1,4 +1,3 @@
-/** Local UI exploration only. These policies are not production catalog contracts. */
 import { z } from 'zod';
 import { parsePrice } from './method-workflow-prices.mts';
 
@@ -8,7 +7,6 @@ const methodConfigurationSchema = z.object({
   explanation: z.string(),
   pricing: z.enum(['fixed', 'product']),
   amount: z.string(),
-  // Legacy assignment fields round-trip unchanged; every library method is available on every product.
   assignment: z.enum(['manual', 'tags']),
   productIds: z.array(z.string()),
   tags: z.array(z.string()),
@@ -64,7 +62,6 @@ export function methodErrors(method: MethodConfiguration, currency: string): Met
     errors.amount = 'invalid-price';
   return errors;
 }
-/** Products whose setup uses this method; every product can add it. */
 export function productsUsing(method: MethodConfiguration, products: readonly MethodProduct[]): MethodProduct[] {
   return products.filter((product) => product.setup.some((item) => item.methodId === method.id && item.locations > 0));
 }

@@ -1,7 +1,6 @@
 import type { Artwork, Design } from '../model';
 import type { DesignerPorts } from '../runtime';
 
-/** Browser-only preview upload. A connected upload adapter must return an accepted asset reference. */
 async function readLocalArtwork(file: File, { signal }: { signal: AbortSignal }): Promise<Artwork> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -62,7 +61,6 @@ function copyDesign(design: Design): Design {
     ...(design.variants ? { variants: design.variants.map((variant) => ({ ...variant })) } : {}),
   };
 }
-/** Explicit in-memory host stand-in. No HTTP, storage, Shopify calls or production authorization. */
 export function createLocalRuntime(options: { failCommit?: boolean; failUpload?: boolean } = {}) {
   let designs: Design[] = [];
   const applications = new Map<string, string>();

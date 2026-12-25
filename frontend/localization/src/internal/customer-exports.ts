@@ -1,4 +1,3 @@
-// Everything both customer entries export that does not depend on which catalogs are loaded.
 export {
   CUSTOMER_WORDING_MANIFEST,
   type CustomerWordingForm,

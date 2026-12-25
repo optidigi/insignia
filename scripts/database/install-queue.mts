@@ -17,10 +17,8 @@ import {
 
 const queues = Object.freeze([WEBHOOK_QUEUE, REFRESH_QUEUE]);
 
-// The one reviewed schema step this release can apply and reverse
-// (deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49).
+// The one reviewed schema step this release can apply and reverse.
 const STEP = Object.freeze({ release: '12.42.1', from: 48, to: 49, indexes: ['job_common_i18'] });
-/** As the guarded migrator: a lock wait longer than this fails the whole transaction, and the operator reruns it. */
 const LOCK_TIMEOUT = '5s';
 
 function reviewedSchema(schema: string) {
@@ -30,7 +28,7 @@ function reviewedSchema(schema: string) {
     throw new Error('Unreviewed pg-boss migration plan');
 }
 
-/** One owner transaction: guards, then pg-boss's own plan, then a readback, so a failure anywhere commits nothing. */
+/** Guards, pg-boss's plan and a readback in one transaction: a failure commits nothing. */
 function ownerTransaction(schema: string, from: number, plan: string, readback: string) {
   // pg-boss sets a 30 s lock timeout; new jobs would queue behind it that long. Wait 5 s, then rerun.
   const timeouts = plan.match(/^\s*SET LOCAL lock_timeout = \d+;$/gm) ?? [];
@@ -76,7 +74,6 @@ function indexesValid(schema: string) {
   return `(SELECT count(*) FROM pg_index WHERE indexrelid IN (${relations}) AND indisvalid AND indisready) = ${STEP.indexes.length}`;
 }
 
-/** The owner's upgrade from schema 48 as one psql transaction. Needs no database. */
 export function queueUpgradeSql(schema = 'pgboss') {
   reviewedSchema(schema);
   const [ddl, indexes, ...extra] = getMigrationPlans(schema, STEP.from)
@@ -86,8 +83,8 @@ export function queueUpgradeSql(schema = 'pgboss') {
   const built = [...(indexes ?? '').matchAll(concurrentIndex)].map((match) => match[2]);
   if (!ddl?.startsWith('BEGIN;') || !indexes || extra.length || JSON.stringify(built) !== JSON.stringify(STEP.indexes))
     throw new Error('Unreviewed pg-boss migration plan');
-  // The indexes are built inside the DDL transaction, without CONCURRENTLY or IF NOT EXISTS, so the
-  // new version is never stamped with a missing or stale index. The build briefly blocks new jobs.
+  // Indexes are built inside the DDL transaction, so the version is never stamped with a missing or stale index.
+  // The build briefly blocks new jobs.
   const steps = `${ddl.slice('BEGIN;'.length).trim()}\n${indexes.replace(concurrentIndex, 'CREATE $1INDEX $2 ').trim()}`;
   return ownerTransaction(
     schema,
@@ -97,7 +94,6 @@ export function queueUpgradeSql(schema = 'pgboss') {
   );
 }
 
-/** pg-boss's own reverse of the upgrade, back to schema 48, as one psql transaction. Needs no database. */
 export function queueRollbackSql(schema = 'pgboss') {
   reviewedSchema(schema);
   const plan = getRollbackPlans(schema, STEP.to).trim();
@@ -136,7 +132,7 @@ async function ownerStep(client: PoolClient, schema: string, sql: string) {
     );
 }
 
-// Separate owner operation. Never imported by web or worker startup.
+// Never imported by web or worker startup.
 export async function installQueue(
   connectionString: string,
   schema = 'pgboss',
@@ -194,7 +190,6 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   const modes = ['--upgrade-from-48', '--print-upgrade-from-48', '--print-rollback-to-48'];
   if (args.length > 1 || (args.length && !modes.includes(args[0] ?? '')))
     throw new Error(`Usage: node scripts/database/install-queue.mts [${modes.join(' | ')}]`);
-  // The print modes only print. The schema owner runs the SQL with psql (deployment/m5-runtime/README.md).
   if (args[0] === '--print-upgrade-from-48') process.stdout.write(queueUpgradeSql());
   else if (args[0] === '--print-rollback-to-48') process.stdout.write(queueRollbackSql());
   else {

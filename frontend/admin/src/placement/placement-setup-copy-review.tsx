@@ -1,4 +1,3 @@
-/** Compact review of the source setup before it is copied to other products. */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';

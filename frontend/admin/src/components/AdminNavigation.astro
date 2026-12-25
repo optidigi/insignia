@@ -6,7 +6,6 @@ interface Props {
 }
 const { t } = createAdminTranslator(Astro.props.locale);
 ---
-<!-- App Bridge renders these destinations in Shopify's sidebar/mobile menu. -->
 <template data-admin-nav-template><s-app-nav>
   <s-link href="/admin/home" rel="home" data-admin-nav="home">{t('admin-shell:navigation.home')}</s-link>
   <s-link href="/admin/products" data-admin-nav="products">{t('admin-shell:navigation.products')}</s-link>

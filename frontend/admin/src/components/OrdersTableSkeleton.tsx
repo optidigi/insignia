@@ -11,7 +11,6 @@ import AdminSkeletonBar from './AdminSkeletonBar';
 import { SkeletonStack } from './AdminSkeletonLayout';
 import { type OrderColumn, orderColumnLabels, orderColumns } from './OrdersDisplayOptions';
 
-/** Keep query-loading placeholders in the same column layout as loaded Orders. */
 export default function OrdersTableSkeleton({
   toolbar = true,
   columns,

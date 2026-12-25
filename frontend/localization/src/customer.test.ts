@@ -8,7 +8,6 @@ import italian from './catalogs/it/customer.json' with { type: 'json' };
 import nl from './catalogs/nl/customer.json' with { type: 'json' };
 import { createCustomerLocaleController, createCustomerTranslator, customerMessage } from './customer.js';
 
-/** The count and its grouped text, as every item-count message receives them. */
 const items = (count: number) => ({ count, formattedCount: new Intl.NumberFormat('en').format(count) });
 
 describe('audience-scoped translators', () => {

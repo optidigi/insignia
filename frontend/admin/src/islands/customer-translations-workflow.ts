@@ -45,7 +45,6 @@ type CustomerTranslationsSnapshot = CustomerTranslationsState & {
 
 export type CustomerTranslationsWorkflowOptions = {
   shop: unknown;
-  /** Production resolves this through authenticated preferences before any wording read. */
   resolveShop?: () => Promise<unknown>;
   storage: CustomerTranslationsStoragePort | null | undefined;
   validateOverlay: CustomerTranslationsOverlayValidator;
@@ -80,7 +79,6 @@ class CustomerTranslationsMalformedStorageError extends Error {
   }
 }
 
-/** Binds browser Storage to one validated shop and stores only versioned JSON records. */
 function createCustomerTranslationsStoragePort(
   shop: unknown,
   storage: CustomerTranslationsStorageLike,
@@ -106,7 +104,6 @@ function createCustomerTranslationsStoragePort(
   };
 }
 
-/** Uses the embedded Shopify shop identity; returns null where browser storage is unavailable. */
 export function createBrowserCustomerTranslationsStorage(): CustomerTranslationsStoragePort | null {
   if (typeof window === 'undefined') return null;
   const shop = (window as unknown as { shopify?: { config?: { shop?: unknown } } }).shopify?.config?.shop;

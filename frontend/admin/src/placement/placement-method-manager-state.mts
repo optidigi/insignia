@@ -1,9 +1,7 @@
-/** Staged method, size-price, and catalog transitions for one placement dialog. */
 import { parsePrice } from '../methods/method-workflow-prices.mts';
 import type { EditorMethod, EditorPlacement } from './placement-workflow-model.mts';
 
 type PlacementMethodChanges = Pick<EditorPlacement, 'methodIds' | 'sizes'>;
-/** One price per size; without a size, the one price of the whole method. */
 export type PriceTarget = { methodId: string; sizeId?: string };
 type PlacementMethodManagerScreen = { kind: 'methods' } | { kind: 'prices'; methodId: string } | { kind: 'create' };
 
@@ -23,12 +21,10 @@ export interface PlacementMethodManagerState {
   draft: PlacementMethodChanges;
   editedMethodIds: string[];
   editedPriceCells: { sizeId: string; methodId: string }[];
-  /** The edited prices that follow the method again. */
   followedPrices: PriceTarget[];
   catalog: PlacementMethodCatalog;
   screen: PlacementMethodManagerScreen;
   createName: string;
-  /** "Add method" is waiting for the library to create the method. */
   creating: boolean;
   nameError: PlacementMethodNameError | null;
   errors: Record<string, 'price-invalid'>;
@@ -168,7 +164,6 @@ function applyStagedMethods(state: PlacementMethodManagerState, currency: string
   };
 }
 
-/** Every event belongs to this dialog session; asynchronous catalog results also carry request identity. */
 export function placementMethodManagerReducer(
   state: PlacementMethodManagerState,
   event: PlacementMethodManagerEvent,

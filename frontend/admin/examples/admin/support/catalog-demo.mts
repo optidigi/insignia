@@ -1,5 +1,3 @@
-/** Stateful local catalog fixtures. No provider connection, publication or production writes. */
-
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { type MerchantDraft, MerchantDraftSchema } from '@insignia/contracts';
@@ -46,8 +44,6 @@ function initialView(source: LegacyDemoProduct): ConfiguredView {
   if (!front || !image) throw new Error('Missing catalog front photograph');
   const imageUrl = source.imageUrls[image.revisionId];
   if (!imageUrl) throw new Error('Missing catalog front photograph URL');
-  // Editable demo choices exercise multiple methods and merchant-defined labels.
-  // They are saved local drafts and do not claim to be retained source configurations.
   const methods = source.handle.endsWith('hoodie')
     ? [...source.methods, { id: 'demo-embroidery', name: 'Embroidery', price: 950 }]
     : source.methods.map((method) => ({
@@ -76,7 +72,6 @@ function initialView(source: LegacyDemoProduct): ConfiguredView {
         logoLaterAllowed: false,
       })),
       productionOptions: [],
-      // Resolve the retained cents into Lean's final per-placement price table; the domain validates it.
       pricingRules: placements.flatMap((placement) =>
         methods.flatMap((method) =>
           placement.steps.map((step) => ({

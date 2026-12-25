@@ -1,6 +1,5 @@
 import { useLayoutEffect } from 'preact/hooks';
 
-/** Release the initial route shell after its authenticated read settles, including errors. */
 export function useAdminPageReady(ready: boolean) {
   useLayoutEffect(() => {
     if (!ready) return;
@@ -18,8 +17,7 @@ export function useAdminPageReady(ready: boolean) {
             if (!active) return;
             const page = document.querySelector('s-page[heading]');
             const heading = page?.getAttribute('heading');
-            // Bridge can observe the initial page while the route is still inert.
-            // Re-export the same metadata only after reveal and host readiness.
+            // App Bridge may see the initial page while it is inert, so set the metadata again.
             if (page && heading !== null && heading !== undefined) page.setAttribute('heading', heading);
           });
         })

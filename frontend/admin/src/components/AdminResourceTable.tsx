@@ -25,17 +25,13 @@ function revealFocusedControl(event: FocusEvent & { currentTarget: HTMLElement }
   }
 }
 
-/** Where the focus goes once nothing is selected: "Select all" in the header, or the first row's checkbox in blocks,
- * which have no header. */
 export function clearedSelectionControl(header: HTMLElement | null): HTMLElement | null | undefined {
   return header && getComputedStyle(header).display === 'none'
     ? header.closest('table')?.querySelector<HTMLElement>('tbody s-checkbox')
     : header;
 }
 
-/** App-owned table structure; all controls remain Polaris. A phone keeps the columns, or shows `blocks`.
- * Public s-table only supports auto/list and changes to cards below 490px.
- */
+/** Public s-table changes to cards below 490px, so the table structure is the app's own. */
 export default function AdminResourceTable({
   children,
   label,
@@ -60,7 +56,6 @@ export default function AdminResourceTable({
   selection?: ComponentChildren;
   selectionActive?: boolean;
   pinPrimaryColumn?: boolean;
-  /** On a narrow screen every row is a block instead of a row that scrolls sideways. */
   blocks?: boolean;
 }) {
   const { t } = useAdminLocale();
@@ -172,12 +167,10 @@ export function ResourceTableRow({
 }: Children & {
   clickDelegate?: string;
   selected?: boolean;
-  /** Selects or clears the row: in a block the space around the checkbox does so too, so a finger can't miss it. */
   onSelect?: () => void;
 }) {
   function open(event: MouseEvent & { currentTarget: HTMLTableRowElement }) {
     if (!clickDelegate || event.defaultPrevented || event.button !== 0) return;
-    // A checkbox, menu or link owns its own interaction, including modifier clicks.
     if (
       event
         .composedPath()

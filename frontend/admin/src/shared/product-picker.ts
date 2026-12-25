@@ -8,7 +8,6 @@ export interface PickedProduct {
 type ResourcePicker = (options: {
   type: 'product';
   action: 'select';
-  /** A number is the most products that can be chosen. */
   multiple: false | number;
   selectionIds?: { id: string }[];
   filter: { variants: false; hidden: true; archived: false; query: string };
@@ -21,14 +20,13 @@ function resourcePicker(): ResourcePicker | undefined {
 
 export const productPickerAvailable = (): boolean => !!resourcePicker();
 
-/** Shopify's own product picker. Undefined when the merchant cancels; throws when it cannot open or answer. */
 export async function pickProducts(options: {
   multiple: false | number;
   selectionIds?: { id: string }[];
 }): Promise<PickedProduct[] | undefined> {
   const picker = resourcePicker();
   if (!picker) throw new Error('Product picker unavailable');
-  // No `draft` filter: draft products are listed, with Shopify's Draft badge. Gift cards can't be customized.
+  // No `draft` filter, so drafts are listed. Gift cards can't be customized.
   const selected = await picker({
     type: 'product',
     action: 'select',

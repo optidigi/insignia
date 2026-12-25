@@ -46,9 +46,7 @@ function appliedPreset(
       )
         return value;
     }
-  } catch {
-    // Invalid stored ranges remain available through the custom editor.
-  }
+  } catch {}
   return 'custom';
 }
 

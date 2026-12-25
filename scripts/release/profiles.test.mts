@@ -22,7 +22,7 @@ test('every profile matches the binding file read back from Shopify, and every b
     assert.equal(file, `${binding.versionTag}-release-binding.json`);
     assert.ok(binding.versionTag.includes(binding.foundationCommit.slice(0, 8)), file);
     assert.match(binding.moduleHash, /^[0-9a-f]{64}$/, file);
-    // Production's profile name is the version tag; staging's has a `staging-` prefix, so it can never pass for one.
+    // Staging's profile name has a `staging-` prefix, so it can never pass for production's.
     const staging = binding.versionTag.startsWith('insignia-staging-');
     const name = staging ? `staging-${binding.versionTag}` : binding.versionTag;
     const profile = resolveRuntimeReleaseProfile(name);
@@ -36,7 +36,7 @@ test('every profile matches the binding file read back from Shopify, and every b
 });
 
 test('no profile signs header flags that its Function build refuses', () => {
-  // Older builds read no signed base price (docs/architecture/CART-LINE-V3.md), so no server can sign for them.
+  // These builds read no signed base price, so no server can sign for them (CART-LINE-V3).
   const reads: Record<string, number> = { '34019d1b': 3, '3c41ce41': 3 };
   for (const { name, functions, maxLineFlags } of RUNTIME_RELEASE_PROFILES) {
     const highest = reads[functions.sourceCommit.slice(0, 8)];
@@ -74,7 +74,7 @@ test('both apps request every scope the store check requires, and the check no o
     const toml = read(config);
     assert.doesNotMatch(toml, /^optional_scopes = /m, config);
     const requested = toml.match(/^scopes = "([^"]+)"$/m)?.[1]?.split(',') ?? [];
-    // Nothing that signs, publishes or admits needs this one; every other one refuses a store that lacks it.
+    // Nothing that signs, publishes or admits needs this one.
     const needed = requested.filter((scope) => scope !== 'unauthenticated_read_product_listings');
     assert.deepEqual(needed.sort(), [...REQUIRED_SCOPES].sort(), config);
   }

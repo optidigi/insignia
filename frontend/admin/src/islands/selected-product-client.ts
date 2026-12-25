@@ -18,18 +18,12 @@ import {
   isMerchantPublicationStopped,
 } from './publication-state.ts';
 
-// Compare persisted JSON values without depending on database object-key order.
+// The database does not keep the order of object keys.
 const sameJson = (first: unknown, second: unknown) =>
   placementDraftEqual(JSON.parse(JSON.stringify(first)), JSON.parse(JSON.stringify(second)));
 const cellKey = (placementId: string, sizeId: string) => JSON.stringify([placementId, sizeId]);
-/**
- * #914: a save stores each library-bound Method in the server's reconciled form. From the binding, that form adds
- * the Method's `translations` and `explanation` and each bound cell's price (in `size.prices`) when the editor
- * left them out, for example on a new setup or a newly added Method. The added fields come from the editor's own
- * binding, so they change no inherited default. The comparison fills only absent fields, on both sides, from each
- * side's own binding. A value either side holds is kept, so a value the save changed still counts as a change.
- * The server's reconciliation normally fills the saved side already, so filling it is a symmetry-keeping no-op.
- */
+/** A save stores each library-bound method in the server's reconciled form, which adds its translations, explanation
+ * and cell prices. Fill only absent fields on both sides first. */
 function withBindingFields(setup: SelectedProductSetup): SelectedProductSetup {
   const filled = structuredClone(setup);
   for (const [localId, binding] of Object.entries(filled.methodBindings)) {
@@ -66,7 +60,6 @@ function jsonBody(value: unknown) {
   return encoded;
 }
 
-/** `resendValidityMs`: the session-token validity a resent publish waits for (#468). */
 type Request = (path: string, init?: RequestInit, resendValidityMs?: number) => Promise<unknown>;
 type StoragePort = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const custodyBase = z.strictObject({
@@ -83,16 +76,11 @@ const custodyBase = z.strictObject({
 const journalSchema = custodyBase.extend({ setup: SelectedProductSetupSchema, draft: MerchantDraftSchema.nullable() });
 const markerSchema = custodyBase.extend({ requiresReconciliation: z.literal(true) });
 const custodySchema = z.union([journalSchema, markerSchema]);
-/** #656: asked for with X-Insignia-Save-Result, the save answer also carries the saved view, read after the save
- * committed, so the save needs no editor read after it. A server that could not read it, or a replay from before
- * this, answers with the version alone, and the editor reads the view itself. */
 const savedSchema = z.strictObject({
   kind: z.literal('saved'),
   draftVersion: z.string(),
   view: AdminConfigViewSchema.optional(),
 });
-/** #713: the create answer, asked for with X-Insignia-Create-Result, carries the created draft, its version and installation, so the first save needs no
- * editor read in between. A replay of a receipt from before this answers with the config id alone. */
 const createdSchema = z.union([
   z.strictObject({
     kind: z.literal('created'),
@@ -108,22 +96,18 @@ const resendSchema = z.object({
   kind: z.literal('resend'),
   revisionId: z.string().optional(),
   minimumValidityMs: z.number(),
-  /** #1161: the server is stopping for a deploy; the next one takes the request after this wait. */
+  /** The server is stopping for a deploy; the next one takes the request after this wait. */
   retryAfterMs: z.number().optional(),
 });
 const preparingSchema = z.object({ storePreparingUntil: z.string().optional() });
 const publishSchema = z.discriminatedUnion('kind', [acceptedSchema, resendSchema]);
-// Each resend waits for a new session token; the server makes progress with every one. Counted per
-// run of consecutive `resend` answers: an `accepted` answer in between shows the request is advancing.
+// Counts consecutive `resend` answers: an `accepted` one between shows the request advances.
 const maxResends = 3;
-/** A publish the server accepted but left in progress (it stopped making progress or waits for
- * Shopify) advances only when the same request is sent again; nothing advances it in the background.
- * The editor re-sends it at this cadence, within this overall bound, before offering Retry. */
+/** An accepted publish left in progress advances only when the same request is sent again. */
 const PUBLICATION_CONTINUE_INTERVAL_MS = 5_000;
 const PUBLICATION_CONTINUE_LIMIT_MS = 5 * 60_000;
 
-/** `takeOff` takes customization off the product instead of publishing the draft. The server remembers which of the two
- * a request key was, so continuing one always sends a publish. */
+/** The server remembers whether a key was a take-off, so continuing one always sends a publish. */
 type PublishCommand = {
   requestKey: string;
   authority: string;
@@ -132,7 +116,7 @@ type PublishCommand = {
   takeOff?: boolean;
 };
 
-/** Local custody contains only the exact unresolved write intent, never an authoritative product draft. */
+/** Local custody holds only the unresolved write intent, never an authoritative draft. */
 export class SelectedProductReviewChanged extends Error {
   readonly view: ConfigView;
   constructor(view: ConfigView) {
@@ -141,17 +125,14 @@ export class SelectedProductReviewChanged extends Error {
   }
 }
 
-/** The server still carries the publication, but this editor stopped continuing it (#468 resends, or the
- * auto-continue bound). Custody stays; Retry continues the original request. */
 export class SelectedProductPublicationInProgress extends Error {
   constructor() {
     super('Publication is still in progress');
   }
 }
 
-/** #713: a write the server refused, before any effect of that request, because this session lost edit
- * permission but can still read. The editor stays open with its draft. `repeated`: this write had already sent
- * the same idempotency key, so an earlier send may have had an effect. */
+/** Refused before any effect: this session may no longer edit. `repeated`: the key was sent before, so that earlier
+ * send may have had an effect. */
 class SelectedProductEditRefused extends Error {
   readonly repeated: boolean;
   constructor(repeated: boolean, cause: unknown) {
@@ -182,7 +163,6 @@ export function createSelectedProductClient(input: {
   now?: () => number;
   newKey?: () => string;
   onDenied?: () => void;
-  /** The edit permission this editor observed changed (a status read, or a write refused for it). */
   onEditPermission?: (canEdit: boolean) => void;
   wait?: (ms: number) => Promise<void>;
 }) {
@@ -194,7 +174,6 @@ export function createSelectedProductClient(input: {
   const now = input.now ?? Date.now;
   const wait = input.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let current: ConfigView | null = null;
-  /** The shop and setup authority this editor loaded, and the edit permission last observed with them. */
   let scope: { shop: string; authority: string; canEdit: boolean } | null = null;
   let busy = false;
   /** Writes started so far: a status read that one overtakes is discarded. */
@@ -208,9 +187,8 @@ export function createSelectedProductClient(input: {
   let refusedBusy: unknown = null;
   /** The running write sends a key again whose first answer never came, from this write or an earlier one. */
   let resumed = false;
-  /** The key of the last write this editor made itself, so its edits are still on this page. */
+  /** The key of this editor's last write, whose edits are still on this page. */
   let ownKey: string | null = null;
-  /** A configuration this editor created and has not read back yet (#713). */
   let created: { configId: string; installationGeneration: string } | null = null;
   function assertCurrent() {
     if (disposed) throw new Error('Product context is no longer available');
@@ -218,7 +196,6 @@ export function createSelectedProductClient(input: {
   function dispose(denied = false) {
     if (disposed) return;
     if (denied && scope) {
-      // Retain the operation identity for reconciliation, without retaining private draft contents.
       try {
         const raw = input.storage.getItem(key());
         if (raw) input.storage.setItem(key(), JSON.stringify(asMarker(custodySchema.parse(JSON.parse(raw)))));
@@ -245,7 +222,6 @@ export function createSelectedProductClient(input: {
       assertCurrent();
       return value;
     } catch (error) {
-      // #713: lost edit permission with read access kept is refused before any effect: keep the editor and its draft.
       if (!disposed && editPermissionRefused(error)) {
         editPermission(false);
         throw new SelectedProductEditRefused(repeated, error);
@@ -272,7 +248,7 @@ export function createSelectedProductClient(input: {
       store(marker);
       return marker;
     }
-    // The server keeps the answer to a save, so this page's own one can always be sent again.
+    // The server keeps the answer to a save, so this page's own can always be sent again.
     if (value.expiresAt <= now() && 'setup' in value && !(value.key === ownKey && value.stage !== 'publish')) {
       const marker = asMarker(value);
       store(marker);
@@ -280,8 +256,7 @@ export function createSelectedProductClient(input: {
     }
     return value;
   }
-  /** This page's own create or save whose outcome is unknown. Its edits are still on the page, so editing goes on, and
-   * the next write settles it first. */
+  /** A save with an unknown outcome: editing goes on and the next write settles it first. */
   function unsettledSave() {
     const value = pending();
     return !busy && value && 'setup' in value && value.stage !== 'publish' && value.key === ownKey ? value : null;
@@ -309,7 +284,7 @@ export function createSelectedProductClient(input: {
     const recorded = await resolveOperation(value);
     if (recorded && value.stage === 'publish' && value.authority === scope?.authority)
       return continuePublication(value);
-    // Read and shown first: until then this page knows only an older draft, and must not take it for the stored one.
+    // Read and show first: until then this page only knows an older draft.
     const view = await read();
     await show?.(view);
     current = view;
@@ -329,12 +304,10 @@ export function createSelectedProductClient(input: {
     }
   }
   async function read() {
-    // Taken when the read is sent: a read sent before a create may answer after it, and its empty
-    // configuration says nothing about the one this editor knows by then.
+    // Taken when the read is sent: a read sent before a create can answer after it.
     const known = current?.config ?? created;
     return observed(AdminConfigViewSchema.parse(await request(endpoint)), known);
   }
-  /** A view of this product, from the configuration and installation `known` names, if any. */
   function observed(view: ConfigView, known: { configId: string; installationGeneration: string } | null | undefined) {
     if (view.product.id !== input.productId) throw new Error('Product identity changed');
     if (
@@ -353,15 +326,12 @@ export function createSelectedProductClient(input: {
     current = view;
     return view;
   }
-  /** #656: the view the save answered with, checked like a read; without one, read it. */
   async function savedView(saved: z.infer<typeof savedSchema>) {
     if (!saved.view) return refresh();
     assertCurrent();
     current = observed(saved.view, current?.config ?? created);
     return current;
   }
-  /** A later version of the draft this editor holds, or the first of a product nothing was saved for, saved in another
-   * tab, with nothing of this one left to settle. */
   function isNewer(view: ConfigView) {
     const known = current?.config;
     return (
@@ -447,7 +417,7 @@ export function createSelectedProductClient(input: {
       } catch (error) {
         if (error instanceof SelectedPayloadError) input.storage.removeItem(key());
         throw error;
-      } // Create is confirmed; this save has never been dispatched.
+      }
       store(value);
     }
     if (value.stage === 'save') {
@@ -466,8 +436,7 @@ export function createSelectedProductClient(input: {
           }),
         );
       } catch (error) {
-        // #713: the create answer replaced the editor read before this first save. When the save fails, read the
-        // created configuration now, so the next write saves it instead of creating it again.
+        // The create answer replaced the first read: read now, so the next write doesn't create again.
         if (created && !current?.config && !disposed) await refresh().catch(() => undefined);
         throw error;
       }
@@ -482,7 +451,7 @@ export function createSelectedProductClient(input: {
       const confirmed = await savedView(saved);
       if (confirmed.config?.draftVersion !== saved.draftVersion) {
         input.storage.removeItem(key());
-        // Someone else saved since an earlier attempt of this save: their draft must not replace the edits made here.
+        // Someone else saved since an earlier attempt: their draft must not replace the edits here.
         if (resumed) {
           unverified = true;
           throw savedDraftChanged();
@@ -509,14 +478,12 @@ export function createSelectedProductClient(input: {
       }
       value = { ...value, setup: persisted, stage: 'publish', draftVersion: saved.draftVersion };
       store(value);
-      resumed = false; // The save is confirmed, and its publish has not been sent before.
+      resumed = false;
     }
     return continuePublication(value);
   }
-  /** Sends a publish request: its key and these bytes are what make a later send the same request. #468: while the
-   * server answers that the staff session ended between steps, it is sent again as soon as a new session token is
-   * available, and the server resumes from its persisted step. `resending` hears each such answer.
-   * `waited` runs after the wait a stopping server asks for, and throws when the request must not be sent any more. */
+  /** The key and these bytes make a later send the same request. While the staff session ends between steps, it is
+   * sent again with a new token. */
   async function sendPublish(
     publish: PublishCommand,
     resending?: (revisionId: string | undefined) => void,
@@ -555,9 +522,7 @@ export function createSelectedProductClient(input: {
     }
     return accepted;
   }
-  /** An accepted request the server left in progress continues only when it is sent again: `send` it while it is still
-   * in progress, with a `check` (a read) first, so a publication that settled meanwhile is never sent again. Past the
-   * bound it is left to the merchant. */
+  /** `check` (a read) runs before each `send`: a publish that settled meanwhile is not resent. */
   async function sendWhileInProgress(send: () => Promise<boolean>, check: () => Promise<boolean>) {
     const deadline = now() + PUBLICATION_CONTINUE_LIMIT_MS;
     while (await send()) {
@@ -567,8 +532,7 @@ export function createSelectedProductClient(input: {
       if (!(await check())) return;
     }
   }
-  /** Sends a request this tab takes no custody of until it is no longer in progress. Its draft does not change, so
-   * editing and saving go on; status reads show the outcome. */
+  /** No custody: the draft doesn't change, so editing goes on and status reads show the outcome. */
   async function sendWithoutCustody(publish: PublishCommand) {
     const inProgress = (state: string) => isMerchantPublicationContinuing(state as PublicationState);
     const shown = async () => {
@@ -576,7 +540,7 @@ export function createSelectedProductClient(input: {
       return publication?.requestKey === publish.requestKey && inProgress(publication.state);
     };
     const waited = async () => {
-      // A server that stopped before it recorded the request has nothing to show; the request starts on the next one.
+      // A server that stopped before it recorded the request shows nothing; the next one starts it.
       if (!publish.takeOff && !(await shown())) throw new Error('The stopped publication ended or was replaced');
     };
     await sendWhileInProgress(async () => inProgress((await sendPublish(publish, undefined, waited)).state), shown);
@@ -591,8 +555,7 @@ export function createSelectedProductClient(input: {
       store(value);
     };
     const sendUntilAccepted = async () => {
-      // The revision a retry of this custody already recorded for its key. The server answers a key with its stored
-      // result, so an answer naming another revision is not taken as this request's settlement (#656).
+      // An answer naming another revision than the recorded one doesn't settle this request.
       const recorded = value.acceptedRevisionId;
       const accepted = await sendPublish(
         { requestKey: `${value.key}:publish`, authority: value.authority, configId, draftVersion },
@@ -601,13 +564,12 @@ export function createSelectedProductClient(input: {
       accept(accepted.revisionId);
       return { accepted, recorded };
     };
-    // #656: the server's answer is authoritative. When it reports this request's revision ACTIVE, the editor
-    // settles from it instead of reading the product back first; the editor's next status read refreshes the rest.
+    // An answer reporting this request's revision ACTIVE is authoritative: no read back needed.
     const answered = async ({ accepted, recorded }: Awaited<ReturnType<typeof sendUntilAccepted>>) => {
       const active = answeredActive(accepted, value, recorded);
       if (active) return active;
       const seen = await refresh();
-      // Ended, and a method price saved since gave the product a newer version: only the answer still tells.
+      // A method price saved since gave the product a newer version: only the answer still tells.
       const state = accepted.state as PublicationState;
       if (!seen.config || !isMerchantPublicationSettledFailure(state) || ownsPublication(seen, value)) return seen;
       input.storage.removeItem(key());
@@ -621,18 +583,14 @@ export function createSelectedProductClient(input: {
       view = seen;
       return !settlePublication(view, value) && continuesOwnPublication(view, value);
     };
-    // Past the bound, custody stays and Retry is offered.
     await sendWhileInProgress(
       async () => inProgress(await answered(await sendUntilAccepted())),
       async () => inProgress(await refresh()),
     );
     return view;
   }
-  /** #656: the view after a publish answer that reports this exact request ACTIVE: its revision, the one the server
-   * stores for this custody's key (and the one a retry recorded before sending, if any), is the effective one,
-   * published from the draft version this editor saved and holds. The published setup is the saved setup that custody
-   * records (the server's own stored form). Null for any other answer, or when this editor no longer holds that saved
-   * draft or its setup (a reconciliation marker): those read the product back. */
+  /** The view after an answer reporting this request ACTIVE, built from the saved draft and custody. Null when the
+   * product must be read back instead. */
   function answeredActive(
     accepted: z.infer<typeof acceptedSchema>,
     value: z.infer<typeof custodySchema>,
@@ -671,8 +629,6 @@ export function createSelectedProductClient(input: {
     current = view;
     return view;
   }
-  /** The config and request this custody identifies (#436): its key, or the accepted revision of its configuration,
-   * generation and saved draft. */
   function ownsPublication(view: ConfigView, value: z.infer<typeof custodySchema>) {
     const config = view.config;
     return (
@@ -680,13 +636,12 @@ export function createSelectedProductClient(input: {
       !!config?.publication.revisionId &&
       config.configId === value.configId &&
       config.installationGeneration === value.installationGeneration &&
-      // The request keeps its key when a method price saved since gives the product a newer version.
+      // The request keeps its key when a method price saved since gives a newer version.
       (config.publication.requestKey === `${value.key}:publish` ||
         (config.publication.sourceDraftVersion === value.draftVersion &&
           (!value.acceptedRevisionId || config.publication.revisionId === value.acceptedRevisionId)))
     );
   }
-  /** This editor's own accepted request is still in progress on the server. */
   function continuesOwnPublication(view: ConfigView, value: z.infer<typeof custodySchema>) {
     const state = view.config?.publication.state;
     return (
@@ -697,9 +652,8 @@ export function createSelectedProductClient(input: {
     const config = view.config;
     if (!value || !config || !ownsPublication(view, value)) return false;
     const publication = config.publication;
-    // The original request's idempotency key, or the revision it was accepted with, identifies this
-    // exact operation even when its response was lost (#436). The server's stored setup is then
-    // authoritative, so it need not match the locally journaled bytes.
+    // The key or accepted revision identifies this request even if the response was lost, so the server's setup
+    // need not match the journaled bytes.
     const exact = !!value.acceptedRevisionId || publication.requestKey === `${value.key}:publish`;
     const settled = isMerchantPublicationSettledFailure(publication.state)
       ? exact
@@ -725,9 +679,8 @@ export function createSelectedProductClient(input: {
     )
       input.storage.removeItem(key());
   }
-  /** Finishes an earlier write. Null when the server refused this page's own save of the draft it still has: a Discard
-   * whose answer was lost can have closed that save. It is then given up, so that this page's edits get a new one,
-   * which the server refuses as well if someone else saved. */
+  /** A Discard whose answer was lost can have closed this page's own save. It is then given up, so that the edits
+   * get a new one. */
   async function finishEarlier(value: z.infer<typeof journalSchema>) {
     try {
       return await apply(value);
@@ -747,8 +700,6 @@ export function createSelectedProductClient(input: {
       return null;
     }
   }
-  /** Saves this setup, and publishes it with `publish`. An earlier create or save whose outcome is unknown is settled
-   * first; `settled` hears what it stored when that is not this setup. */
   async function write(setupInput: SelectedProductSetup, publish: boolean, settled?: (view: ConfigView) => void) {
     if (busy) throw new Error('A product write is already running');
     if (!current || !scope) throw new Error('Load product before saving');
@@ -762,10 +713,8 @@ export function createSelectedProductClient(input: {
     let applying = false;
     resumed = false;
     try {
-      // #713: a write reads no preferences first; that serial read delayed every save. The server checks the
-      // session and edit permission before any effect, and this setup authority (X-Insignia-Setup-Authority) in the
-      // write's transaction. A 401/403 disposes this editor and clears private custody, as the read's did, except a
-      // refusal for edit permission alone (EDIT_PERMISSION_REQUIRED), which keeps the editor and its draft.
+      // A write reads no preferences first, which delayed every save: the server itself checks the session, edit
+      // permission and setup authority.
       if (!scope.canEdit) throw new Error('Edit permission required');
       const setup = SelectedProductSetupSchema.parse(setupInput);
       if (setup.product.id !== input.productId) throw new Error('Product identity changed');
@@ -811,12 +760,9 @@ export function createSelectedProductClient(input: {
       applying = true;
       return await apply(value);
     } catch (error) {
-      // Every request of this write before the refused one was answered, and the refused one had no effect: no
-      // outcome is unknown, so nothing needs reconciliation. A key sent before, by this write or an earlier
-      // attempt, may have had an effect, so its custody stays.
+      // The refused request had no effect. A key sent before may have had one, so its custody stays.
       if (error instanceof SelectedProductEditRefused && !disposed) {
-        // The code proves only missing edit permission, not that this setup authority is still current. Verify once;
-        // a changed authority or a 401/403 disposes this editor, and a failed read (network) keeps it.
+        // The code proves only missing edit permission, not that this authority is still current.
         try {
           await verifyAuthority();
         } catch (verifyError) {
@@ -825,8 +771,7 @@ export function createSelectedProductClient(input: {
       }
       if (error instanceof SelectedProductEditRefused && !error.repeated && !resumed && !disposed)
         input.storage.removeItem(key());
-      // As above. Only a created configuration that could not be read back stays with this write: a new one would
-      // create it again.
+      // As above; a created configuration not read back stays, or a new write would create it again.
       if (error === refusedBusy && !resumed && !disposed && (current?.config || !created))
         input.storage.removeItem(key());
       if (
@@ -849,13 +794,10 @@ export function createSelectedProductClient(input: {
             const recorded = await resolveOperation(asMarker(original));
             if (!recorded || original.stage !== 'publish') releaseOriginal();
           } catch {
-            // A rejected duplicate cannot prove a concurrent original did not commit. Keep custody until the barrier settles.
+            // A rejected duplicate can't prove a concurrent original didn't commit: keep custody.
             const rejection = configRejectionFrom(error);
-            // A preflight refusal is final for a new publication key with no recorded acceptance. So is a plan
-            // refusal (a full plan, a missing plan feature, orders without artwork) marked noEffect:
-            // refused before the command or inside its transaction, it publishes nothing. The same codes after the
-            // command recorded a revision carry no noEffect and keep custody.
-            // A resumed key or known revision still needs the durable barrier.
+            // A preflight or `noEffect` plan refusal is final for a new publication key. A resumed key or recorded
+            // revision still needs the durable barrier.
             if (
               !resumed &&
               rejection &&
@@ -885,10 +827,8 @@ export function createSelectedProductClient(input: {
     dispose,
     isBusy: () => busy,
     isUnverified: () => unverified,
-    /** The latest view this client holds, including a draft a write saved before a later step was refused. */
     view: () => current,
-    /** A status read. Null when a write started while it was out: the observation may predate the write's result,
-     * and the write reads the product back itself. */
+    /** Null when a write started while it was out: the read may predate the write's result. */
     peek: async () => {
       const started = writes;
       await verifyAuthority();
@@ -910,7 +850,6 @@ export function createSelectedProductClient(input: {
       return true;
     },
     isNewer,
-    /** Goes on from such a version, for an editor that shows it and has nothing unsaved. */
     adoptNewer: (view: ConfigView) => {
       assertCurrent();
       if (!isNewer(view)) return false;
@@ -928,8 +867,7 @@ export function createSelectedProductClient(input: {
         },
       };
     },
-    /** #1161: continues the stopped publish this product shows, whichever tab started it, by sending that request
-     * again: the server goes on from its last step with the draft version the request was sent for. */
+    /** Sends the stopped publish again, whichever tab started it, for the draft version it had. */
     continueStopped: async () => {
       const config = current?.config;
       if (!config || !scope?.canEdit || !isMerchantPublicationStopped(config.publication))
@@ -941,8 +879,7 @@ export function createSelectedProductClient(input: {
         draftVersion: config.publication.sourceDraftVersion!,
       });
     },
-    /** Takes customization off the published product. An answer that never came is no loss: the product then shows the
-     * request in progress, or still published, from where the merchant tries again. */
+    /** A lost answer is fine: the product then shows the request in progress, or still published. */
     takeOff: async () => {
       const config = current?.config;
       if (!config?.publication.activeRevisionId || !scope?.canEdit || busy || pending())
@@ -955,7 +892,7 @@ export function createSelectedProductClient(input: {
         takeOff: true,
       });
     },
-    /** Until when the store cannot publish this product yet; asking also starts a new store's wait. */
+    /** Asking also starts a new store's wait. */
     preparingUntil: async () => {
       if (!scope?.canEdit) return null;
       const answer = preparingSchema.parse(
@@ -973,14 +910,12 @@ export function createSelectedProductClient(input: {
     },
     save: (setup: SelectedProductSetup, settled?: (view: ConfigView) => void) => write(setup, false, settled),
     publish: (setup: SelectedProductSetup, settled?: (view: ConfigView) => void) => write(setup, true, settled),
-    /** Continues an unresolved write. A save is only finished: the publish that was to follow it needs a new request. */
+    /** A save is only finished: the publish that was to follow it needs a new request. */
     retry: async () => {
       const value = pending();
       if (!value) throw new Error('No pending product write');
       return 'setup' in value ? write(value.setup, value.stage === 'publish') : resolveMarker(value);
     },
-    /** Gives up this page's unsettled save: afterwards it can no longer arrive. Resolves with the stored product, once
-     * `show` has shown it. */
     abandonSave: async (show?: (view: ConfigView) => Promise<unknown>) => {
       const value = unsettledSave();
       if (!value) throw new Error('No unsettled save');
@@ -1000,9 +935,8 @@ export function createSelectedProductClient(input: {
         return true;
       }
     },
-    /** The last write got past its save to publishing, so its failure says nothing about the draft. */
+    /** The last write got past its save, so its failure says nothing about the draft. */
     reachedPublication: () => publicationReached,
-    /** The unresolved write is a publish request whose draft save was already confirmed. */
     hasPendingPublication: () => {
       try {
         return pending()?.stage === 'publish';

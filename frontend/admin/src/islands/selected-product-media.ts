@@ -18,10 +18,9 @@ const descriptorSchema = z.object({
 const responseSchema = z.object({ media: z.array(descriptorSchema).max(100) });
 type Descriptor = z.infer<typeof descriptorSchema>;
 
-/** Private URLs/bytes live only in memory; durable setup and write journals contain stable media identity URIs. */
+/** Private URLs and bytes stay in memory; setups and journals hold stable media URIs. */
 export function createSelectedProductMedia(
   productId: string,
-  /** The write authority an upload needs; without one, photos can only be read. */
   authority: string | null,
   options: { request?: (path: string, init?: RequestInit) => Promise<unknown>; fetchImpl?: typeof fetch } = {},
 ) {
@@ -56,7 +55,6 @@ export function createSelectedProductMedia(
   const originals = new Map<string, EditorProductImage>();
   const visible = new Map<string, EditorProductImage>();
   const files = new Map<string, Blob>();
-  /** The current preview descriptors of the uploads in `ids` that are still there; the server leaves out a gone one. */
   async function describe(ids: readonly string[]) {
     const media: Descriptor[] = [];
     for (let offset = 0; offset < ids.length; offset += 100) {
@@ -71,12 +69,8 @@ export function createSelectedProductMedia(
     }
     return media;
   }
-  /**
-   * Fetch one preview. `expiresAt` is the presigned URL's lifetime on the server's clock, so the browser clock is no
-   * judge of it (a merchant whose clock runs fast must still be able to use uploads); the storage provider is. An
-   * expired URL is refused (403, or a blocked cross-origin answer), which is `'refused'`. Aborts, timeouts and
-   * other failures are not a refusal and propagate.
-   */
+  /** `expiresAt` is on the server's clock, so storage judges expiry, not the browser clock. A 403 or a blocked
+   * cross-origin answer is `'refused'`; other failures propagate. */
   async function load(
     descriptor: Descriptor,
     signal: AbortSignal,
@@ -117,7 +111,6 @@ export function createSelectedProductMedia(
     whileMoving(lifetime.signal, (signal, moved) =>
       Promise.all(descriptors.map((descriptor) => load(descriptor, signal, moved))),
     );
-  /** Load descriptors; the refused ones are re-described together in one request and tried once more. */
   async function prepareAll(descriptors: readonly Descriptor[]): Promise<EditorProductImage[]> {
     const first = await loadAll(descriptors);
     const refused = descriptors.filter((_, index) => first[index] === 'refused').map((entry) => entry.image.id);
@@ -138,7 +131,6 @@ export function createSelectedProductMedia(
     if (!image) throw new Error('Preview media is unavailable');
     return image;
   }
-  /** Makes the uploads among `images` visible and returns them, without those that are gone. */
   async function hydrate(images: readonly EditorProductImage[]) {
     active();
     const ids = [...new Set(images.filter((image) => image.id.startsWith('upload_')).map((image) => image.id))];
@@ -148,11 +140,9 @@ export function createSelectedProductMedia(
   async function upload(prepared: EditorProductImage) {
     active();
     if (!authority) throw new Error('Invalid product authority');
-    // The selected picker already decodes/downsizes images. Send a bounded PNG to the isolated server inspector.
     let bytes: Blob;
     if (prepared.url.startsWith('data:')) {
-      // Decode the picker's local image in memory. fetch(data:) is a connection
-      // and is intentionally forbidden by the product page's connect-src policy.
+      // The product page's connect-src forbids fetch(data:), so decode in memory.
       if (prepared.url.length > 1_000_000) throw new Error('Invalid prepared photo');
       const encoded = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(prepared.url);
       const mimeType = encoded?.[1],
@@ -196,7 +186,7 @@ export function createSelectedProductMedia(
         body: png,
       }),
     );
-    // The server already stored this photo; a failed read-back must not read as a failed upload.
+    // The server already stored the photo: a failed read-back must not read as a failed upload.
     const image = await prepare(result).catch((cause: unknown) => {
       active();
       throw new StoredPreviewUnreadableError({ cause });
@@ -248,7 +238,6 @@ export function createSelectedProductMedia(
     upload,
     canonical,
     display,
-    /** The photo behind one of this library's object URLs, for a page that can't read that URL. */
     photo: (url: string) => files.get(url),
     dispose() {
       lifetime.abort();

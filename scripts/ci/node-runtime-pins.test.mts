@@ -6,12 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
-// Runtime and packaging code asserts the exact Node version it runs on. A Node update that misses
-// one of these pins passes CI and then fails only where that code runs, as in production on
-// 1 Dec 2026.
+// A Node update that misses a pin passes CI and then fails only where that code runs.
 
-/** The only source files allowed to spell the exact runtime. Each declares one named constant that
- * everything else imports, because it is a self-contained packaged boundary (or the host-side one). */
+/** The only source files allowed to spell the exact runtime: self-contained boundaries. */
 const RUNTIME_CONSTANTS = new Map([
   ['scripts/runtime/node-runtime.mts', 'PINNED_NODE_VERSION'],
   ['deployment/artwork-inspector/start.mts', 'INSPECTOR_NODE_VERSION'],
@@ -101,7 +98,6 @@ test('every CI Node setup reads .node-version instead of spelling a version', as
     'use node-version-file: .node-version so CI cannot drift from the pin',
   );
   const setups = grep('uses: actions/setup-node@', ...ciFiles);
-  // The build job, the shared restore-workspace action and image custody.
   assert.deepEqual(
     setups.map(({ file }) => file),
     ['.github/actions/restore-workspace/action.yml', '.github/workflows/ci.yml', '.github/workflows/images.yml'],

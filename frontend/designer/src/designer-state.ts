@@ -26,14 +26,10 @@ export type DesignerModal =
   | { kind: 'confirm-close' }
   | { kind: 'confirm-upload-cancel'; positionId: PositionId; destination: 'artwork' | 'customizer' }
   | { kind: 'switch-design'; design: Design }
-  /** "Continue your design?" for an unfinished design from an earlier page load (#347). */
   | { kind: 'resume-draft' };
 
-/**
- * `session-limited`: the per-visitor session limit refused the session the upload needs (#348).
- * `rate-limited`: the owner's artwork upload quota is used up until its Retry-After (#337).
- * `too-large-to-process`: within the pixel limits, but the server ran out of memory checking it; a smaller file helps.
- */
+/** `rate-limited` is the owner's upload quota, not the visitor's session limit. `too-large-to-process` is within the
+ * pixel limits: a smaller file helps. */
 export type UploadFailureReason =
   | 'file-too-large'
   | 'unsupported-file-type'
@@ -56,7 +52,6 @@ export type UploadState =
       token: number;
       target: PositionId;
       reason: UploadFailureReason;
-      /** session-limited and rate-limited only: the server's Retry-After when it sent one. */
       retryAfterSeconds?: number;
       fileName?: string;
     };
@@ -76,15 +71,10 @@ export type RecoveryState =
   | {
       kind: 'message';
       token: number;
-      /**
-       * `draft-unavailable`: the earlier unfinished design could not be restored and was discarded (#347).
-       * `product-changed`: the product changed something of this design, or its price (#1301).
-       */
       reason: 'artwork-restored' | 'items-restored' | 'draft-unavailable' | 'product-changed';
     };
 
 interface DesignerRules {
-  /** What these rules come from; with it, a design moves along when the product changes (`followProduct`). */
   product?: ProductConfig;
   positions: readonly Position[];
   colorIds: readonly ColorId[];
@@ -113,22 +103,19 @@ export interface DesignerState {
   artworks: Artwork[];
   positionUndo: Partial<Record<PositionId, Pick<Print, 'size' | 'position'>>>;
   quantities: Quantities;
-  /** The product page's latest selection, which a new design starts with. */
   productPage: StartingSelection | null;
-  /** What a new design started with; empty in a colour without the page's size. No unsaved work until the buyer changes it. */
+  /** Empty in a colour without the page's size. No unsaved work until the buyer changes it. */
   startingQuantities: Quantities | null;
   productionChoices: Record<string, string>;
   colorRows: ColorId[];
-  /** Baseline for dirty detection; the host owns its saved-design collection. */
   baseline: Design | null;
   requiresCartReview: boolean;
-  commit: /** `reviewUpdated`: Add to cart found new terms and showed them instead of adding; the buyer checks them first. */
+  commit:
     | { kind: 'idle'; reviewUpdated?: true }
     | { kind: 'preparing'; requestId: string; design: Design }
-    /** Silent re-proposal of an expired, still-displayed quote; the footer stays usable. */
+    /** Silent re-proposal of an expired quote; the footer stays usable. */
     | { kind: 'refreshing'; requestId: string; design: Design }
     | { kind: 'pending'; requestId: string; design: Design }
-    /** One cause per failure; its copy and action are derived in `commit-failure.ts` (#337). */
     | ({ kind: 'failed' } & CommitFailure);
   completion: CartReceipt | null;
   editing: string | null;
@@ -151,17 +138,11 @@ export interface CreateDesignerStateInput {
   artworks: readonly Artwork[];
   designerOpen: boolean;
   initialDesign?: Design;
-  /** Accepted cart intent when the restored editable draft differs from it. */
   initialBaseline?: Design;
   requiresCartReview?: boolean;
-  /**
-   * An unfinished design from an earlier page load, not in the cart. It opens behind the resume prompt as an
-   * unsaved new design: closing the prompt continues it, `new-design-requested` starts clean.
-   */
+  /** Opens behind the resume prompt: closing it continues, `new-design-requested` starts clean. */
   resumeDraft?: Design;
-  /** The earlier unfinished design could not be restored (its choices are no longer offered): say so once. */
   draftUnavailable?: boolean;
-  /** The product no longer offers all of `initialDesign`: it holds what is left, and the shopper is told. */
   productChanged?: boolean;
 }
 
@@ -173,7 +154,7 @@ export type DesignerEvent =
   | { type: 'validation-cleared' }
   | { type: 'view-selected'; view: View }
   | { type: 'color-selected'; color: ColorId }
-  /** The product page's selection when the Designer opens; only a fresh, untouched design follows it (#499). */
+  /** Only a fresh, untouched design follows it. */
   | ({ type: 'product-page-selection-hinted' } & StartingSelection)
   | { type: 'color-added'; color: ColorId }
   | {
@@ -185,7 +166,6 @@ export type DesignerEvent =
   | { type: 'quantity-entered'; color: ColorId; size: string; value: number }
   | { type: 'quantity-focused'; color: ColorId }
   | { type: 'quantity-removed'; key: string }
-  /** The host observed this design's cart line changed outside the Designer (a native cart edit). */
   | { type: 'cart-line-observed'; design: Design }
   | { type: 'position-selected'; positionId: PositionId }
   | { type: 'position-expanded'; positionId: PositionId | null }
@@ -209,10 +189,8 @@ export type DesignerEvent =
   | { type: 'cart-preparation-started'; requestId: string }
   | { type: 'cart-commit-succeeded'; requestId: string; receipt: CartReceipt }
   | { type: 'cart-commit-failed'; requestId: string; failure: CommitFailure }
-  /** The runtime's Retry-After timer passed: the held Retry becomes available. */
   | { type: 'cart-commit-retry-ready' }
   | { type: 'cart-commit-canceled' }
-  /** Add to cart stopped to show refreshed terms (spec §8.3); the review now shows them. */
   | { type: 'cart-review-renewed'; requestId: string }
   | { type: 'product-design-edit-requested'; design: Design }
   | { type: 'product-design-switch-confirmed' }
@@ -300,7 +278,6 @@ export function createDesignerState(input: CreateDesignerStateInput): DesignerSt
 
 type Choices = Pick<DesignerState, 'prints' | 'quantities' | 'productionChoices'>;
 
-/** What `to` still offers of choices made under `from`. Sizes and variants are matched by their own IDs. */
 function fitChoices(choices: Choices, from: DesignerRules, to: DesignerRules) {
   let artworkLost = false;
   let itemsLost = false;
@@ -317,7 +294,6 @@ function fitChoices(choices: Choices, from: DesignerRules, to: DesignerRules) {
       artworkLost = true;
       return [];
     }
-    // Its place was the shopper's own; on this side artwork can't be moved anymore.
     if (print.position && !position.movementArea) {
       artworkLost = true;
       next.position = undefined;
@@ -339,7 +315,6 @@ function fitChoices(choices: Choices, from: DesignerRules, to: DesignerRules) {
   return { choices: { prints, quantities, productionChoices }, artworkLost, itemsLost };
 }
 
-/** The quantity field of the same variant under `to`. */
 function fitCell(key: string, from: DesignerRules, to: DesignerRules): string | undefined {
   const variantId = from.variantMatrix?.find((cell) => `${cell.rowId}:${cell.columnId}` === key)?.variantId;
   if (variantId !== undefined && to.variantMatrix) {
@@ -349,7 +324,7 @@ function fitCell(key: string, from: DesignerRules, to: DesignerRules): string | 
   return to.colorIds.some((color) => to.sizeIds.some((size) => `${color}:${size}` === key)) ? key : undefined;
 }
 
-/** What the shopper sees of their own choices: names, sizes, prices and stock. Nothing else is worth a message. */
+/** Only what the shopper sees of their own choices is worth a message. */
 function ownTerms({ prints, quantities, productionChoices }: Choices, product: ProductConfig) {
   return JSON.stringify([
     prints.map(({ id, method: methodId, size }) => {
@@ -377,10 +352,7 @@ function ownTerms({ prints, quantities, productionChoices }: Choices, product: P
   ]);
 }
 
-/**
- * The product may change under an open design (#1301): the design keeps every choice the product still offers. One it
- * doesn't is left out, never exchanged for another, and the shopper is taken back to the step where it is missing.
- */
+/** A choice the product no longer offers is left out, never exchanged for another one. */
 export function followProduct(state: DesignerState, rules: DesignerRules): DesignerState {
   const from = state.rules;
   if (from === rules) return state;
@@ -403,7 +375,6 @@ export function followProduct(state: DesignerState, rules: DesignerRules): Desig
   ];
   const color = rowOf(state.color) ?? rows[0] ?? rules.colorIds[0] ?? state.color;
   const offers = (id: PositionId) => rules.positions.some((position) => position.id === id);
-  // The place that is empty now, where the product still has it.
   const missing = artworkLost
     ? state.prints.find((print) => offers(print.id) && !choices.prints.some(({ id }) => id === print.id))?.id
     : undefined;
@@ -450,7 +421,6 @@ export function followProduct(state: DesignerState, rules: DesignerRules): Desig
   return setRecoveryMessage({ ...followed, commit }, 'product-changed');
 }
 
-/** The cart's own version of the design, with what the product still offers of it. */
 function fitBaseline(baseline: Design, from: DesignerRules, to: DesignerRules): Design {
   const productionChoices = Object.fromEntries(
     (baseline.options ?? []).map((option) => [option.optionId, option.valueId]),
@@ -542,7 +512,7 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
     case 'view-selected':
       return { ...state, view: event.view };
     case 'color-selected':
-      // Another colour replaces the one from the product page, instead of being ordered beside it.
+      // Another colour replaces the product page's, instead of being ordered beside it.
       return hasStartingQuantities(state)
         ? startFromProductPage(withoutQuantityFailure(state), event.color)
         : selectColor(state, event.color);
@@ -550,7 +520,7 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
       const { color, size, quantity } = event;
       const hinted = { ...state, productPage: { color, size, quantity } };
       if (isUntouchedDesign(state)) return startFromProductPage(hinted);
-      // The page can answer after the buyer began: its quantity still counts, in the colour the design shows.
+      // The page can answer after the buyer began: its quantity still counts.
       return state.step < 2 && hasUntouchedQuantities(state) ? startFromProductPage(hinted, state.color) : hinted;
     }
     case 'color-added':
@@ -565,7 +535,7 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
       return withoutQuantityFailure(removeColorRow(state, event.color, event.name, event.nameSource));
     case 'quantity-entered': {
       if (!isAvailableSize(state, event.color, event.size)) return state;
-      // Invalid drafts remain ineligible. The input boundary sends zero only for a deliberate empty field.
+      // The input boundary sends zero only for a deliberately empty field.
       const value = event.value;
       return {
         ...withoutQuantityFailure(state),
@@ -673,7 +643,7 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
         state.commit.requestId === event.requestId
         ? {
             ...state,
-            // No price can be prepared for a design that misses a new option: its step asks for it.
+            // No price can be prepared while a new option is missing: its step asks for it.
             commit:
               'preparation' in event.failure && event.failure.preparation && !isProductionChoicesValid(state)
                 ? { kind: 'idle' }
@@ -707,8 +677,7 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
       return startNewDesign(state);
     case 'close-requested':
       if (!state.open) return state;
-      // Keep pending-cart cancellation and verified completion closure immediate;
-      // another decision would be blocked by their write/edit guards.
+      // Keep these closes immediate: the write/edit guards would block another decision.
       if (state.commit.kind === 'pending' || state.completion)
         return designerReducer(state, { type: 'product-return-requested' });
       if (state.upload.kind === 'reading')
@@ -718,7 +687,6 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
         };
       // The upload dialog closes here, so a rejected upload's error ends with it.
       if (asksBeforeClosing(state)) return { ...state, modal: { kind: 'confirm-close' }, upload: noUpload };
-      // An untouched design, or a new one without artwork, returns straight to its Shopify host. This page keeps it.
       return designerReducer(state, { type: 'product-return-requested' });
     case 'upload-close-requested':
       return state.modal.kind === 'artwork' && state.upload.kind === 'reading'
@@ -812,8 +780,7 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
         event.target,
         artwork.id,
       );
-      // The customer asked to leave the customizer while this upload ran: keep that
-      // intent as the ordinary close decision for the now-edited design.
+      // Leaving was asked during this upload: keep that as the ordinary close decision.
       return state.modal.kind === 'confirm-upload-cancel' && state.modal.destination === 'customizer'
         ? { ...applied, modal: { kind: 'confirm-close' } }
         : applied;
@@ -852,7 +819,6 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
   }
 }
 
-/** Review opens with a colour that is in the order, on a side with a print (#1297). */
 function enterStep(state: DesignerState, step: DesignerStep): DesignerState {
   if (step !== 2 || state.step === 2) return { ...state, step };
   const views = state.prints.flatMap(
@@ -870,7 +836,6 @@ function showOrderedColor(state: DesignerState): DesignerState {
   return { ...state, color };
 }
 
-/** A new design whose quantities the buyer has not changed. */
 function hasUntouchedQuantities(state: DesignerState): boolean {
   return (
     quantitySignature(state.quantities) === quantitySignature(state.startingQuantities ?? {}) &&
@@ -879,7 +844,6 @@ function hasUntouchedQuantities(state: DesignerState): boolean {
     state.baseline === null
   );
 }
-/** Nothing chosen yet beyond the colour: no artwork, changed quantity, cart line, resumed draft or open decision. */
 function isUntouchedDesign(state: DesignerState): boolean {
   return (
     state.step === 0 &&
@@ -890,7 +854,6 @@ function isUntouchedDesign(state: DesignerState): boolean {
   );
 }
 
-/** A new design whose quantity still is the one from the product page. */
 export function hasStartingQuantities(state: DesignerState): boolean {
   return (
     state.baseline === null &&
@@ -900,7 +863,6 @@ export function hasStartingQuantities(state: DesignerState): boolean {
   );
 }
 
-/** The product page's variant and quantity, in its own colour or `color`. A variant that is not for sale stays at 0. */
 function startFromProductPage(state: DesignerState, color = state.productPage?.color): DesignerState {
   const page = state.productPage;
   if (!page || !color || !state.rules.colorIds.includes(color)) return state;
@@ -937,7 +899,6 @@ export function hasUnappliedDraft(state: DesignerState): boolean {
   return state.requiresCartReview || hasDraftChanges(state);
 }
 
-/** Edited intent is distinct from the requirement to review current purchase terms. */
 export function hasDraftChanges(state: DesignerState): boolean {
   const saved = state.baseline;
   return saved
@@ -954,7 +915,6 @@ export function hasDraftChanges(state: DesignerState): boolean {
         );
 }
 
-/** Only a new design with artwork is saved; without any there is nothing to tell. */
 function asksBeforeClosing(state: DesignerState): boolean {
   return hasDraftChanges(state) && (!!state.editing || !!buildDraftDesign(state, 'draft'));
 }
@@ -1024,7 +984,7 @@ function restorePosition(state: DesignerState): DesignerState {
   return setRecoveryMessage(selected, 'artwork-restored');
 }
 
-/** Too little stock or a full cart was said of the quantities as they were; other ones may fit. */
+/** Stock and full-cart failures were about the old quantities. */
 function withoutQuantityFailure(state: DesignerState): DesignerState {
   return state.commit.kind === 'failed' && isQuantityFailure(state.commit)
     ? { ...state, commit: { kind: 'idle' } }
@@ -1208,10 +1168,7 @@ function loadCartDesign(state: DesignerState, design: Design): DesignerState {
   return firstPrint ? selectPosition(selectedColor, firstPrint.id) : selectedColor;
 }
 
-/**
- * The cart line becomes the unchanged state. Quantities the buyer never edited follow it, so a
- * later Update cart cannot revert the native edit; edited quantities and all print edits stay.
- */
+/** Quantities the buyer never edited follow the cart, so a later Update cart can't revert it. */
 function observeCartLine(state: DesignerState, design: Design): DesignerState {
   if (!state.baseline || design.id !== state.editing) return state;
   const untouched = quantitySignature(state.quantities) === quantitySignature(state.baseline.quantities);
@@ -1385,7 +1342,6 @@ function isCartQuantityValid(state: DesignerState): boolean {
   return hasQuantity;
 }
 
-/** A commit snapshot always takes quantities and exact identities from the current rules. */
 export function buildCommitDesign(state: DesignerState, id: string): Design | null {
   if (!id || !canCommitDesign(state)) return null;
   const variants = state.rules.variantMatrix?.flatMap((cell) => {
@@ -1408,11 +1364,7 @@ export function buildCommitDesign(state: DesignerState, id: string): Design | nu
   };
 }
 
-/**
- * What an unfinished design holds now, for its saved draft (#366): only placed artwork (uploaded or "later") and
- * valid quantities, which may still be none. Null while there is nothing to keep or the production choices are
- * incomplete. It never decides purchase readiness; `buildCommitDesign` does.
- */
+/** For the saved draft only: `buildCommitDesign` decides purchase readiness. */
 export function buildDraftDesign(state: DesignerState, id: string): Design | null {
   if (!id || !isProductionChoicesValid(state)) return null;
   const prints = state.prints.filter(
@@ -1422,7 +1374,7 @@ export function buildDraftDesign(state: DesignerState, id: string): Design | nul
         state.artworks.some((artwork) => artwork.id === print.artworkId)),
   );
   if (!prints.length) return null;
-  // Sold-out sizes stay: one may be back when the buyer continues, and until then the Designer asks to remove it.
+  // Sold-out sizes stay: one may be back when the buyer continues.
   const known = new Set(state.colorRows.flatMap((color) => state.rules.sizeIds.map((size) => `${color}:${size}`)));
   const quantities = Object.fromEntries(
     Object.entries(state.quantities).filter(

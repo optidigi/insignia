@@ -10,7 +10,6 @@ interface GarmentIllustrationProps {
   className?: string;
 }
 
-// Neutral fixture illustrations. Production products provide calibrated photos.
 export function GarmentIllustration({ garment, color, view, label, className }: GarmentIllustrationProps) {
   const { t } = useLocale();
   const gradientId = useId();

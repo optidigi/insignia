@@ -48,7 +48,6 @@ test('a store with no key gets one non-expiring key on its first publish, then n
       f.rows.map((row) => [row.id, row.state]),
       [[1, 'active']],
     );
-    // The key's public half is published, so quotes can be issued.
     assert.equal(f.publicValue(), (await f.lifecycle.desiredPublicConfig(f.scope)).value);
     assert.equal(await automatic.ensure(actor(), 'SYNTHETIC_ID_TOKEN', 'Asia/Tokyo'), 'READY');
     assert.equal(f.provisioned.length, 1, 'An active key is never provisioned again');
@@ -121,7 +120,6 @@ test('a store without its Functions gets no key', async () => {
 test('a stopped run is resumed with its pending key, never a second seed', async () => {
   const { f, automatic } = await setup();
   try {
-    // An earlier run stopped after the signer created its pending key, on an earlier day.
     await f.ports.signer.provision({
       version: 1,
       scope: f.scope,
@@ -158,7 +156,6 @@ test('a store whose keys the owner revoked or is rotating gets no automatic key'
   }
   const owner = await setup();
   try {
-    // An owner's rotation plan left a pending key with a bounded window: not this flow's to resume.
     await owner.f.ports.signer.provision({
       version: 1,
       scope: owner.f.scope,
@@ -173,7 +170,6 @@ test('a store whose keys the owner revoked or is rotating gets no automatic key'
   }
 });
 
-/** What an earlier installation published: its own authorization generation and key. */
 function earlierInstallationConfig(generationHex: string) {
   return JSON.stringify({
     generationHex,
@@ -198,9 +194,7 @@ async function reported(ports?: (f: Awaited<ReturnType<typeof fixture>>) => Part
 test("a reinstall replaces the earlier installation's surviving public config by compare-and-set", async () => {
   const { f, automatic, stages } = await reported();
   try {
-    // Uninstall removed the Functions but not the shop metafield the earlier generation published.
     f.setPublicValue(earlierInstallationConfig('22222222222242228222222222222222'));
-    // A write that does not compare against the surviving config's digest is rejected, as Shopify does.
     f.strictCompareAndSet();
     assert.equal(await automatic.ensure(actor(), 'SYNTHETIC_ID_TOKEN', 'Asia/Tokyo'), 'PROVISIONED');
     assert.deepEqual(
@@ -223,7 +217,6 @@ test("a config claiming this installation's own generation without its keys stil
     assert.equal(f.provisioned.length, 0);
     assert.equal(f.rows.length, 0);
     assert.equal(f.publicValue(), own);
-    // The web log names the step, never a value.
     assert.deepEqual(stages, ['SIGNING_PRIOR_CONFIG']);
   } finally {
     await f.close();
@@ -251,7 +244,6 @@ test('a config that changes after it was read is never overwritten; the next pub
       [[1, 'pending']],
     );
     assert.deepEqual(stages, ['SIGNING_PUBLISH_CONFIG']);
-    // The next publish resumes the pending key; the earlier installation's config is still published.
     assert.equal(await automatic.ensure(actor(), 'SYNTHETIC_ID_TOKEN', 'Asia/Tokyo'), 'PROVISIONED');
     assert.deepEqual(
       f.rows.map((row) => [row.id, row.state]),

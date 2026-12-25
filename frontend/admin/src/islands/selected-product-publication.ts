@@ -15,10 +15,6 @@ export type PlacementPublicationIssue = {
   groupKey?: string;
 };
 
-/**
- * The draft, published setup and revision the product editor shows. The production
- * container builds it from the merchant draft; the local preview reads it from tab storage.
- */
 export type PlacementPublicationState = {
   version: 1;
   draft: PlacementProduct;
@@ -26,7 +22,6 @@ export type PlacementPublicationState = {
   revision: number;
 };
 
-/** What a publication port reports back to the product editor after one publish attempt. */
 export type PlacementPublishResult =
   | { status: 'published'; state: PlacementPublicationState }
   | { status: 'invalid'; issues: PlacementPublicationIssue[] }
@@ -68,7 +63,6 @@ function contextualIssue(
   return { key, reason };
 }
 
-/** Return all actionable issues that block the local preview from being published. */
 export function placementPublicationIssues(product: PlacementProduct, currency: string): PlacementPublicationIssue[] {
   const issues: PlacementPublicationIssue[] = [];
   const isPrice = priceIn(currency);
@@ -89,7 +83,6 @@ export function placementPublicationIssues(product: PlacementProduct, currency: 
         const key = `views.${view.id}.placements.${placement.id}.movementRect`;
         issues.push(contextualIssue(product, key, 'movement-area-required'));
       }
-      // Without a method or size, that problem is listed and there is nothing to price yet.
       if (placement.methodIds.length && placement.sizes.length && !placementHasPrice(product, placement, isPrice)) {
         const key = `views.${view.id}.placements.${placement.id}.prices`;
         issues.push(contextualIssue(product, key, 'price-required'));
@@ -115,18 +108,13 @@ const brokenReasons: ReadonlySet<PlacementPublicationReason> = new Set([
   'image-unavailable',
 ]);
 
-/** One line of the mark at a view or placement. */
 export type OutlineProblem = { broken: boolean } & (
   | { kind: 'issue'; issue: PlacementPublicationIssue }
   | { kind: 'photos'; state: 'missing' | 'check' | 'add'; count: number }
   | { kind: 'placements'; count: number }
 );
 
-/**
- * What the outline marks at each view and placement, by its ID: all its publish problems, the broken ones first. A view
- * without placements already says so there. A closed view also counts its placements with a problem. Alignment is only
- * broken where shoppers see the view: in a new or copied one it was never checked.
- */
+/** Alignment is only broken where shoppers see the view: a new or copied one was never checked. */
 export function outlineProblems(
   product: PlacementProduct,
   issues: readonly PlacementPublicationIssue[],
@@ -139,7 +127,6 @@ export function outlineProblems(
     const { viewId, placementId, reason } = issue;
     const broken =
       brokenReasons.has(reason) || (reason === 'alignment-review' && !!viewId && !!liveViewIds?.has(viewId));
-    // A deleted method is one problem of the product, shown at each placement that offers it.
     const ids =
       reason === 'method-review-required'
         ? product.views.flatMap((view) =>

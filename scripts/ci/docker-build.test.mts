@@ -11,7 +11,6 @@ const digest = `sha256:${'a'.repeat(64)}`;
 const base = `public.ecr.aws/docker/library/node:26.0.0-bookworm-slim@${digest}`;
 const fallback = (registry: string) => `--build-context ${base}=docker-image://${registry}/library/node@${digest}`;
 
-// What BuildKit prints (ECR's refusal is copied from CI run 50411006259).
 const outcomes = {
   built: ['#1 DONE 0.0s', 0],
   refused: [
@@ -22,7 +21,6 @@ const outcomes = {
   broken: ['ERROR: failed to solve: process "/bin/sh -c chown" did not complete successfully: exit code: 1', 17],
 } as const;
 
-/** Runs the script with a fake `docker` on PATH that answers each call with the next outcome. */
 function dockerBuild(
   t: TestContext,
   answers: (keyof typeof outcomes)[],

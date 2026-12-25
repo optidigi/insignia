@@ -82,7 +82,6 @@ test('names and time zone that Shopify does not give now stay; new ones replace 
   });
   assert.deepEqual(keepKnownNames(busy, order()), order());
   assert.deepEqual(keepKnownNames(busy, null), busy);
-  // A product without variants has a title and no variant name.
   const renamed = order((value) => {
     value.orderName = '#1002';
     value.lines[0]!.title = 'Mug';

@@ -54,13 +54,12 @@ function isConfigurationFilter(value: string): value is ConfigurationFilter {
   return value === 'all' || value === 'draft' || value === 'published';
 }
 
-/** A take-off goes on after the merchant stops the removal, usually for some seconds; the list is read again until it ends. */
+/** A take-off goes on after the merchant stops the removal; the list is read until it ends. */
 const TAKE_OFF_READ_MS = 5_000;
 const TAKE_OFF_READS = 36;
 
 function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean }) {
   const billing = useMonthlyBilling(monthlyBilling);
-  /** The window for choosing which products a limited plan keeps for sale; it holds the plan's number. */
   const [choosingFor, setChoosingFor] = useState<number | null>(null);
   const productionTools = useRef(billing.productionTools);
   productionTools.current = billing.productionTools;
@@ -326,7 +325,6 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     </s-button>
   );
   const limiting = limitingPlan(billing.view);
-  // An open window follows the plan: another number, or nothing to choose anymore.
   useEffect(() => {
     setChoosingFor((open) => (open === null ? null : (limiting?.places ?? null)));
   }, [billing.view]);
@@ -360,11 +358,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   /** The list as it is searched and paged now: a removal can finish after its dialog closed. */
   const reload = useRef<(select: string[]) => void>(() => {});
   reload.current = (select) => void load(appliedSearch, cursors, true, select);
-  /** Customization that was taken off freed a place in a limited plan (#1357). */
   const readPlanAgain = () => {
     if (billing.view?.includedProducts) billing.refresh();
   };
-  /** Products whose customization the server may still be taking off after their removal ended. */
   const [unsettled, setUnsettled] = useState<string[]>([]);
   const readsLeft = useRef(0);
   const isUnsettled = ({ id, configurationSummary }: ProductPage['products'][number]) =>
@@ -376,7 +372,6 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     readsLeft.current--;
     const request = sequence.current;
     const page = await readPage(appliedSearch, cursors, signal);
-    // A search, filter or other page meanwhile has its own read.
     if (request !== sequence.current || signal.aborted) return;
     dispatch({ type: 'rows-refreshed', page, request });
     if (page.products.some(isUnsettled)) return;
@@ -391,7 +386,6 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       reading = true;
       void refreshRows
         .current(controller.signal)
-        // The rows stay as they are; the next read tries again.
         .catch(() => {})
         .finally(() => {
           reading = false;
@@ -521,7 +515,6 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           onFinished={(notRemoved) => {
             setRemoval({ total: removing.length, notRemoved });
             readPlanAgain();
-            // What went wrong stays in the dialog until it is closed.
             if (!notRemoved.length) setRemoving((current) => (current === removing ? null : current));
             const open = notRemoved.filter(({ problem }) => problem === 'stopped');
             if (open.length) {
@@ -750,7 +743,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                           </s-badge>
                         )}
                         {status === 'DRAFT' || status === 'ARCHIVED' ? (
-                          // Shoppers cannot see a Draft or Archived product, published setup or not (T3b-3).
+                          // Shoppers can't see a Draft or Archived product, published setup or not.
                           <>
                             <s-text interestFor={`product-hidden-${id}`}>
                               <s-badge tone="warning">{shopifyStatusLabels[status]}</s-badge>

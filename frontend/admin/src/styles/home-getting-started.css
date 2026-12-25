@@ -96,11 +96,9 @@
 .home-guide__check:disabled {
   cursor: default;
 }
-/* Disabled because the viewer cannot edit: faded, like other unavailable controls. */
 .home-guide__check:disabled:not(.home-guide__check--observed) {
   opacity: 0.5;
 }
-/* A step the store proves done is fixed, not a merchant choice: a filled marker without the pointer affordance. */
 .home-guide__check--observed:checked {
   background: #616161;
   border-color: #616161;

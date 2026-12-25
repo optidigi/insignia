@@ -12,7 +12,7 @@ import {
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const listeners = new Set<() => void>();
 
-// Keep the explicit choice in memory too, so navigation works without storage.
+// Kept in memory too, so navigation works without storage.
 let preference = readPreference();
 let resolvedTheme: Theme = resolveThemePreference(preference, media.matches);
 
@@ -56,9 +56,7 @@ function chooseTheme(theme: Theme) {
   preference = theme;
   try {
     window.localStorage.setItem(preferenceKey, theme);
-  } catch {
-    // The choice still lasts for this document when storage is denied.
-  }
+  } catch {}
   updateTheme();
 }
 

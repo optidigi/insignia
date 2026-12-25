@@ -41,7 +41,6 @@ test('a refused colour-photo assignment keeps the picker on the same colour and 
     groupKeys: ['red'],
     targetViewId: 'front',
   });
-  // A late refusal from an earlier picker revision never marks the current colour.
   assert.equal(
     placementPhotoPickerReducer(ready, { type: 'assignment-refused', sessionId: 's1', pickerRevision: 1 }),
     ready,

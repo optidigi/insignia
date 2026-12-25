@@ -1,4 +1,4 @@
-/* The demo shell's own controls and scenario list. main.tsx imports this after the Designer styles. */
+/* main.tsx imports this after the Designer styles. */
 :root,
 :root[data-theme="light"] {
   --surface-lab: #edf2f7;

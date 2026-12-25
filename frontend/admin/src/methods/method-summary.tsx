@@ -1,5 +1,3 @@
-/** A concise readback of the draft; setup is separate from publication. Every product can add any method. */
-
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import type { MethodConfiguration } from './method-configuration.mts';
 import { formatPrice, parsePrice } from './method-workflow-prices.mts';

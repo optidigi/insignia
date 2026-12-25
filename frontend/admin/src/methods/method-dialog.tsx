@@ -1,9 +1,8 @@
-/** Shared Polaris modal wrapper for the selected editor and Methods UI. */
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 
-/** Shopify's row of buttons can't wrap: one long text makes the window wider than a narrow screen, over its edge. */
+/** Shopify's button row can't wrap, so one long text widens the window past a narrow screen. */
 function letActionsWrap(modal: HTMLElement | null) {
   const style = new CSSStyleSheet();
   style.replaceSync('.footer-actions { flex-wrap: wrap; justify-content: flex-end; }');
@@ -55,9 +54,8 @@ export default function MethodDialog({
     const element = modal.current;
     return () => {
       active.current = false;
-      // An owner that closes the dialog in the same transition (e.g. apply) unmounts it while open.
-      // App Bridge finds the host modal by element ID, so hide it while the element is still in the
-      // document; s-modal's own disconnected-callback hide arrives too late and leaves the backdrop.
+      // App Bridge finds the host modal by element ID, so hide it while the element is still in the document;
+      // s-modal's own disconnected hide is too late and leaves the backdrop.
       element?.hideOverlay();
       requestAnimationFrame(() => {
         const target = previousFocus.current;
@@ -86,8 +84,7 @@ export default function MethodDialog({
       }}
       onAfterShow={() => {
         opening.current = false;
-        // hideOverlay is a no-op while Polaris awaits the host show promise.
-        // Retain the owner until that show finishes, then retire both surfaces.
+        // hideOverlay is a no-op while Polaris awaits the host show promise: retire after it ends.
         if (dismissalRequested.current || !active.current) {
           modal.current?.hideOverlay();
           closeOnce();

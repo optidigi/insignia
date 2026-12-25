@@ -1,6 +1,4 @@
-// Rewrites deployment/alerts/dbmate-go-licenses.txt: the licences of the Go code compiled into the
-// pinned dbmate binary the operations image ships. Run it after a dbmate version change; it needs
-// `go` and the Go module proxy. package-operations.mts refuses a file made for another version.
+// Run after a dbmate version change; it needs `go` and the Go module proxy.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
@@ -22,7 +20,7 @@ const modules = [...build.matchAll(/^\tdep\t(\S+)\t(\S+)\t(h1:\S+)$/gm)].map((ma
 assert.ok(modules.length > 0, 'dbmate build information required');
 assert.equal(modules.length, build.match(/^\tdep\t/gm)?.length, 'Every compiled module needs a checksum to verify');
 
-// One JSON object per module. The sum check ties each licence to the exact bytes compiled in.
+// The sum check ties each licence to the exact bytes compiled in.
 const downloaded = go('mod', 'download', '-json', ...modules.map((module) => module.id))
   .split(/^(?=\{)/m)
   .map(jsonRecord);

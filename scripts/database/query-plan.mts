@@ -1,7 +1,4 @@
-/** Synthetic PostgreSQL 18 benchmark. Runs the actual built public read seams and
- * EXPLAINs the SQL captured from their pg client, rather than hand-copying queries.
- * Run only against a disposable, empty DATABASE_URL; no Shopify calls or credentials.
- */
+/** Synthetic benchmark: run only against a disposable, empty DATABASE_URL. */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -59,8 +56,7 @@ const revisionBase = {
   pricingRules: [],
 };
 const value = { ...revisionBase, revisionContentHash: revisionContentHash(revisionBase) };
-// Synthetic retained rows exercise actual FK/index/history cardinality and payload width.
-// Only the selected revision is a validated economic revision; old rows are not pricing evidence.
+// Only the selected revision is a validated economic revision.
 await setup.query(
   `INSERT INTO config_revisions(shop_id,config_id,revision_id,schema_version,published_value,content_hash)
  SELECT $1,$2,'history-'||n,'m2-published-config-v1',jsonb_set($3::jsonb,'{revisionId}',to_jsonb('history-'||n)),repeat('a',64)
@@ -99,7 +95,7 @@ await setup.query(
   `INSERT INTO m4_publication_progress(shop_id,config_id,operation_id,mode,phase) VALUES($1,$2,$3,'optional','active')`,
   [shopId, configId, finalRevision],
 );
-// Newer publishes that ended without going live: a 50k tail the reads below must not walk.
+// A 50k tail of newer publishes that the reads below must not walk.
 await setup.query(
   `UPDATE publication_operations SET status='failed',failed_at=now(),failure_class='synthetic-ended-history'
   WHERE shop_id=$1 AND config_id=$2 AND operation_sequence>50001`,
@@ -155,7 +151,6 @@ const queries: { text: string; values: unknown[] | undefined }[] = [];
 const readPool = new Pool({ connectionString });
 readPool.on('connect', (client) => {
   const original = client.query;
-  // Preserve every pg overload and receiver; only inspect the actual read seam's SQL.
   Object.defineProperty(client, 'query', {
     configurable: true,
     writable: true,
@@ -175,13 +170,10 @@ const pointer = queries.find((q) => q.text.includes('FROM m5_current_publication
 await setup.query('DELETE FROM m5_current_publication_pointer WHERE shop_id=$1 AND config_id=$2', [shopId, configId]);
 assert.equal(required(await reader.configs.getCurrentPublication(shopId, configId)).revisionId, 'history-100000');
 const fallback = queries.find((q) => q.text.includes('ORDER BY operation.operation_sequence'));
-// Actual Admin uses configs.getByProduct; quote issuance has a different join.
 const adminStart = queries.length;
 assert.equal(required(await reader.configs.getByProduct(shopId, productId)).effectiveRevisionId, finalRevision);
 const adminEffective = queries.slice(adminStart).find((q) => /from "product_configs"/i.test(q.text));
-// Newer publishes intentionally fail the quote-issuance sequence guard.
-// This is distinct from the Admin's retained effective-revision display; do not
-// weaken that guard or label this large-history fixture successfully priceable.
+// Newer publishes intentionally fail the quote-issuance sequence guard: do not weaken it.
 assert.equal(await reader.acceptedQuotes.getEffective(shopId, productId), null);
 await setup.query(
   `INSERT INTO m5_current_publication_pointer(shop_id,config_id,revision_id,installation_generation,source_draft_version,idempotency_key) VALUES($1,$2,$3,2,1,'benchmark-request-1')`,

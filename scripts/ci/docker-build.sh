@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# `docker build` for CI. Base pins stay on Amazon ECR Public, which counts anonymous pulls per runner
-# address, so a build a registry refuses runs again with the same digest from a mirror.
-# Usage: bash scripts/ci/docker-build.sh [--file <Dockerfile>] <other build options> <context>
+# Base pins stay on Amazon ECR Public, which counts anonymous pulls per runner address, so a refused build runs
+# again with the same digest from a mirror.
 set -euo pipefail
 
 dockerfile=${!#}/Dockerfile
@@ -26,7 +25,7 @@ esac
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-# Both streams reach the job log as they come; BuildKit reports on stderr, which is also kept.
+# BuildKit reports on stderr, which is also kept.
 build() {
   { docker build "$@" 2>&1 >&3 3>&- | tee "$log" >&2 3>&-; } 3>&1
 }

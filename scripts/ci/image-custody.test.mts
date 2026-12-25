@@ -22,7 +22,6 @@ test('custody follows the CI workflow and the job names it reads', () => {
     images,
     /if: github\.event\.workflow_run\.conclusion == 'success' && github\.event\.workflow_run\.event == 'push'/,
   );
-  // The archive source is chosen by the shared rule, which names exactly the jobs that keep archives.
   const jobNames = ['packages', 'web-images', 'site'].map(
     (job) => stepsOf(workflow, job).block.match(/^ {4}name: (.+)$/m)?.[1],
   );
@@ -34,7 +33,6 @@ function lineWith(source: string, needle: string) {
   assert.equal(lines.length, 1, needle);
   return lines[0] as string;
 }
-/** A bash function definition from `start` up to the first line equal to `end`. */
 function bashFunction(source: string, start: string, end: string) {
   const at = source.indexOf(start);
   assert.ok(at >= 0, start);
@@ -67,8 +65,6 @@ test('custody publishes all five images under sha-<commit>', () => {
   const push = runOf(workflow, 'Push archives to GHCR with preserved digests');
   for (const file of ['web-image.tar', 'worker-image.tar', 'heartbeat-image.tar', 'inspector.tar', 'site-image.tar'])
     assert.ok(push.includes(` ${file}`), `custody must require ${file}`);
-  // Only a docs-route push has no source (release-source.mts refuses everything else); a source run
-  // whose archives cannot be downloaded fails.
   assert.match(push, /if \[ -z "\$RUN_ID" \]; then\n[^\n]*nothing pushed[^\n]*\n {12}exit 0/);
   assert.match(push, /-name '\*-image\.tar'[^\n]*\n[^\n]*::error::[^\n]*\n {12}exit 1/);
   assert.ok(push.indexOf('-z "$RUN_ID"') < push.indexOf('skopeo login'));
@@ -84,7 +80,6 @@ test('the site checksum written by CI verifies where custody downloads it', () =
     mkdirSync(out, { recursive: true });
     writeFileSync(join(out, 'site-image.tar'), 'qualified bytes');
     assert.equal(bash(write, { out }, work).status, 0);
-    // The artifact arrives on another runner, in another directory.
     const dir = join(work, 'custody-runner', 'images');
     const artifact = join(dir, 'site-image-77-1');
     mkdirSync(artifact, { recursive: true });
@@ -210,13 +205,12 @@ test('one release workflow releases the app and the site together', () => {
   assert.match(release, /\n {2}COMMIT_TAG: sha-\{sha\}\n/);
   assert.match(release, /\n {2}APP_PATHS: ""\n/);
   assert.match(release, /\n {2}STABLE_GIT_TAG: stable\n/);
-  // Only a person or a v* tag releases. A schedule would release past a rollback and skip the promote check.
+  // Only a person or a v* tag releases: a schedule would release past a rollback.
   assert.match(
     release,
     /\non:\n {2}workflow_dispatch:\n {4}inputs:\n {6}commit:\n(?: {8}.+\n)+ {2}push:\n {4}tags: \["v\*"\]\n\npermissions:\n/,
   );
   assert.match(release, /\n {2}group: release\n/);
-  // Walking back needs the whole set: a commit missing any image (or its sha- tag) is skipped.
   assert.match(release, /has_all\(\) \{\n {12}local image repo code\n {12}for image in \$IMAGES; do/);
   assert.match(release, /if has_all "\$c"; then found=\$c; break; fi/);
 });
@@ -228,8 +222,7 @@ test('custody reads a just-pushed tag again while GHCR shows it unknown or stale
   assert.match(images, /\n {14}pushed=\$\(pushed_digest "\$ref" "\$expected"\)\n/);
   assert.match(images, /\n {12}moved=\$\(pushed_digest "\$ref:main" "\$\{want\[\$name\]\}"\)\n/);
   const temp = mkdtempSync(join(tmpdir(), 'insignia-pushed-'));
-  // The stub answers "manifest unknown" for the first UNKNOWN reads, then the old manifest for the
-  // next STALE reads, then the new one.
+  // "manifest unknown" for UNKNOWN reads, the old manifest for STALE reads, then the new one.
   const skopeo = stubbed(
     'skopeo',
     `count=$(( $(cat "$RUNNER_TEMP/count" 2>/dev/null || echo 0) + 1 )); echo "$count" > "$RUNNER_TEMP/count"
@@ -258,7 +251,6 @@ if (( count <= UNKNOWN + STALE )); then printf '{"old":1}'; else printf '{"new":
     assert.equal(late.stdout.trim(), digest('{"new":1}'));
     assert.equal(reads(), '5');
     assert.deepEqual(sleeps(), ['3', '6', '9', '12']);
-    // Still stale after five reads: the old digest goes back to the caller, whose check fails.
     const stale = run(0, 9);
     assert.equal(stale.status, 0, stale.stderr);
     assert.equal(stale.stdout.trim(), digest('{"old":1}'));

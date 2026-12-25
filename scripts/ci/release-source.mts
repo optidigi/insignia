@@ -2,22 +2,15 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-// Which CI run holds the qualified release archives of one main commit. The merge queue fast-forwards
-// main to the merge-group commit, so the merge group's CI run has already qualified and packaged the
-// exact commit the push to main lands. One rule serves both readers:
-//   ci.yml (push to main, --reuse): reuse that merge-group run instead of running every suite again.
-//   images.yml (--trigger RUN): publish only archives of a run that qualifies for this exact commit.
-// A run qualifies when it is a completed, successful CI run of this repository for exactly that commit,
-// from a merge group or a push (never a pull request, so never a fork), whose archive jobs all
-// succeeded and whose five archives still exist (CI artifacts expire after three days).
+// The merge queue fast-forwards main to the merge-group commit, so ci.yml and images.yml use that run's archives.
+// Never a pull request run, so never a fork's.
 
-/** CI jobs that keep release archives; ci.yml names them, images.yml downloads what they keep. */
 export const archiveJobs = [
   'Runtime / release packages and images',
   'Runtime / web and worker images',
   'Runtime / site image',
 ] as const;
-/** Artifact name prefixes of the five archives, each kept as `<prefix>-<run id>-<attempt>`. */
+/** Each archive is kept as `<prefix>-<run id>-<attempt>`. */
 export const archiveFamilies = [
   'm5-web-image',
   'm5-024-worker-image',
@@ -48,7 +41,6 @@ export type Github = {
   artifacts: (id: number) => Promise<Artifact[]>;
 };
 
-/** A trusted run of this repository's CI for exactly this commit, finished or not. */
 export function candidate(run: Run, repository: string, sha: string) {
   return (
     trustedEvents.has(run.event) &&
@@ -58,22 +50,18 @@ export function candidate(run: Run, repository: string, sha: string) {
   );
 }
 
-/** Every archive job succeeded (in some attempt: "Re-run failed jobs" keeps earlier archives). */
+/** In some attempt: "Re-run failed jobs" keeps earlier archives. */
 export function keptArchives(jobs: Job[]) {
   return archiveJobs.every((name) => jobs.some((job) => job.name === name && job.conclusion === 'success'));
 }
 
-/** Each of the five archives of run `id` still exists (in some attempt). */
 export function archivesPresent(artifacts: Artifact[], id: number) {
   return archiveFamilies.every((family) =>
     artifacts.some((artifact) => !artifact.expired && new RegExp(`^${family}-${id}-\\d+$`).test(artifact.name)),
   );
 }
 
-/**
- * The marker a `reused` push run attempt keeps: its own run id and attempt, then the merge-group run it
- * reused. Artifacts of earlier attempts survive a re-run, so only the triggering attempt's marker counts.
- */
+/** Artifacts of earlier attempts survive a re-run: only the triggering attempt's marker counts. */
 export const markerPattern = (runId: number, attempt: number) =>
   new RegExp(`^release-source-${runId}-${attempt}-(\\d+)$`);
 
@@ -87,7 +75,6 @@ export async function qualifies(github: Github, run: Run, repository: string, sh
   );
 }
 
-/** ci.yml: the newest qualifying merge-group run of `sha`, or null (then the push runs everything). */
 export async function reusableMergeGroup(github: Github, repository: string, sha: string, runs: Run[]) {
   const groups = runs
     .filter((run) => run.event === 'merge_group')
@@ -96,13 +83,7 @@ export async function reusableMergeGroup(github: Github, repository: string, sha
   return null;
 }
 
-/**
- * images.yml: the run whose archives to publish for the successful push run `trigger` of `sha` (its
- * latest attempt, which triggered custody). A `reused` attempt names its merge-group run in a marker;
- * that exact run must still qualify. Without a
- * marker the push run ran its own jobs: null when it built no archives (docs route), else it must
- * qualify. Anything else throws, so custody fails instead of reporting success without images.
- */
+/** Anything unexpected throws, so custody fails instead of succeeding without images. */
 export async function publicationSource(github: Github, repository: string, sha: string, trigger: number) {
   const run = await github.run(trigger);
   if (!candidate(run, repository, sha) || run.event !== 'push' || run.conclusion !== 'success')
@@ -155,8 +136,7 @@ async function listAll<T>(path: string, key: string, token: string) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  // --reuse [--wait SECONDS]: the merge-group run to reuse, after waiting while one is still running.
-  // --trigger RUN: the run whose archives images.yml publishes for push run RUN.
+  // --reuse [--wait SECONDS] for ci.yml, --trigger RUN for images.yml.
   const { values } = parseArgs({
     options: {
       sha: { type: 'string' },

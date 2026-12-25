@@ -2,7 +2,6 @@ import { type AdminSkeletonVariant, adminSkeletonDimensions } from '../shared/ad
 import AdminSkeletonBar from './AdminSkeletonBar';
 import { SkeletonBox, SkeletonGrid, SkeletonStack } from './AdminSkeletonLayout';
 
-/** Reserve real content space without showing invented merchant data. */
 export default function AdminSkeleton({
   label,
   rows = 3,

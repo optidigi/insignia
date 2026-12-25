@@ -1,10 +1,6 @@
 const STALL_MS = 20_000;
 
-/**
- * Run a file download for as long as bytes keep arriving, however slow the connection. It ends with a `TimeoutError`
- * once nothing has arrived for 20 s, or with the caller's own reason. Files that share the connection share one call:
- * one of them may wait while the others still move.
- */
+/** Times out only when no bytes arrive for 20 s; files sharing the connection share one call. */
 export async function whileMoving<T>(
   caller: AbortSignal,
   task: (signal: AbortSignal, moved: () => void) => Promise<T>,
@@ -20,12 +16,10 @@ export async function whileMoving<T>(
     return await task(AbortSignal.any([caller, controller.signal]), moved);
   } finally {
     clearTimeout(timer);
-    // One failed file ends the others that were still loading with it.
     controller.abort();
   }
 }
 
-/** Hand over a response body piece by piece; a refusal by `take` stops the download. */
 export async function readChunks(
   body: ReadableStream<Uint8Array<ArrayBuffer>>,
   signal: AbortSignal,

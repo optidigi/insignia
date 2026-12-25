@@ -39,7 +39,6 @@ function product(): PlacementProduct {
   };
 }
 type Options = { live?: string[]; closed?: string[] };
-/** Each marked row with its problems in order: the reason or count, and `!` for a broken one. */
 const found = (value: PlacementProduct, others: PlacementPublicationIssue[] = [], { live, closed }: Options = {}) =>
   Object.fromEntries(
     [
@@ -65,7 +64,6 @@ test('a step not taken yet is no fault, and a finished setup or a view without p
   const copied = product();
   copied.views[1] = { ...copied.views[1]!, imageUrl: '', needsAlignmentReview: true };
   assert.deepEqual(found(copied).back, ['image-required', 'alignment-review']);
-  // Its first image: nothing worked there before.
   copied.views[1] = { ...copied.views[1]!, imageUrl: 'https://cdn.example.test/front.png' };
   assert.deepEqual(found(copied, [], { live: ['front'] }).back, ['alignment-review']);
 });

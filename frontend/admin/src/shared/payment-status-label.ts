@@ -1,6 +1,5 @@
 import type { AdminLocaleSnapshot } from '@insignia/ui-localization/admin';
 
-/** Shopify's payment status in the merchant's words. */
 export function paymentStatusLabel(status: string, t: AdminLocaleSnapshot['t']): string {
   switch (status) {
     case 'PAID':

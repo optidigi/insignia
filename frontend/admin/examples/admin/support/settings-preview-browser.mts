@@ -1,4 +1,3 @@
-/** Explicit loopback-only preview controls and fake consent outcomes. No native authority. */
 import { createTranslationsPreviewStoragePort, settingsArea, settingsExamples } from './settings-preview-fixtures.mts';
 
 const area = settingsArea(location.pathname);
@@ -63,8 +62,6 @@ previewWindow.shopify = {
   },
 };
 
-// Local-only storage-port fixtures. The initial scenario deliberately uses the
-// real browser storage port so edits survive a reload in the preview.
 function isLoopbackHost(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 }
@@ -115,8 +112,6 @@ if (area === 'storefront') {
         ];
       },
     };
-  // Only the loopback demonstration intercepts synthetic Shopify links. The shipped UI
-  // retains real theme editor deep links; this preview cannot modify a merchant theme.
   document.addEventListener(
     'click',
     (event) => {
@@ -179,7 +174,6 @@ if (area) {
   };
 }
 
-// The surrounding preview shell owns the scenario picker, never the product UI.
 if (window === window.top && area) {
   window.addEventListener('DOMContentLoaded', () => {
     const footer = document.querySelector('footer[data-demo-controls]');
