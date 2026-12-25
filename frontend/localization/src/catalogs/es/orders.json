@@ -164,7 +164,6 @@
     "variant": "Variante",
     "quantity": "Cantidad",
     "refundedCount": "Reembolsados o quitados: {{formattedCount}}",
-    "leftToMake": "Quedan por hacer: {{formattedCount}}",
     "nothingToMake": "Reembolsado o quitado: no hacer",
     "conversion": "Personalización: {{storeAmount}} al tipo de cambio {{rate}} = {{paidAmount}}",
     "empty": "Los artículos comprados requieren verificación.",

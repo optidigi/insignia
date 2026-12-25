@@ -1940,7 +1940,6 @@ export const adminParameterContracts = {
   'orders:items.hideBreakdown': { breakdown: 'string', itemName: 'string' },
   'orders:items.hideVariantBreakdown': { summary: 'string' },
   'orders:items.imageAlt': { itemName: 'string' },
-  'orders:items.leftToMake': { formattedCount: 'string' },
   'orders:items.needsVerification': {},
   'orders:items.nothingToMake': {},
   'orders:items.purchasedItem': {},

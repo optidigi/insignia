@@ -89,7 +89,7 @@ export async function prepareProductionBatch(
         sheet = await renderProductionSheet(
           purchase,
           signal,
-          (status) => progress(index, references.length, status.label),
+          undefined,
           { maxPages: 200 - pages, maxBytes: 64 * 1024 * 1024 - bytes },
           localization,
         );

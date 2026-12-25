@@ -6,9 +6,11 @@ import type { OrderCard } from '../../../../../extensions/insignia-order-card/sr
 import { missingDesigns, needsReview } from '../../../../../frontend/admin/src/shared/artwork-status.ts';
 import { productionArtworkAvailable } from '../../../../../frontend/admin/src/shared/production-sheet.ts';
 import {
+  designsToMake,
   nothingToMake,
   quantitiesOutdated,
   remainingTotal,
+  variantsToMake,
 } from '../../../../../frontend/admin/src/shared/purchase-remaining.ts';
 
 /** The rest is one click away, in Insignia. */
@@ -19,9 +21,9 @@ export function unrecordedOrderCard(customized: boolean, locale: string | null):
   return { message: t(customized ? 'orders:orderCard.notReady' : 'orders:orderCard.notCustomized'), designs: [] };
 }
 
-/** The garment photo of the first ordered variant, on the first side that has one. */
+/** The garment photo of the first variant to make, on the first side that has one. */
 function garmentPhoto(group: PurchaseGroup): string | undefined {
-  const variantId = group.variants[0]?.variantId;
+  const variantId = variantsToMake(group.variants)[0]?.variantId;
   for (const view of (group.geometry as GeometryV1 | null)?.views ?? []) {
     const image = view.variantImages.find((variant) => variant.variantId === variantId)?.image ?? view.image;
     const url = image && group.imageUrls[image.revisionId];
@@ -53,7 +55,8 @@ export async function orderCard(
       message: `${t('orders:purchaseArtwork.warnings.orderReviewHeading')}. ${t('orders:purchaseArtwork.warnings.orderReviewBody')}`,
       designs: [],
     };
-  const designs = purchase.groups.slice(0, SHOWN_DESIGNS).map(async (group) => {
+  const making = designsToMake(purchase.groups);
+  const designs = making.slice(0, SHOWN_DESIGNS).map(async (group) => {
     const name =
       purchase.lines.find(
         (line) =>
@@ -106,7 +109,7 @@ export async function orderCard(
       ),
     };
   });
-  const more = purchase.groups.length - SHOWN_DESIGNS;
+  const more = making.length - SHOWN_DESIGNS;
   return {
     purchaseId,
     designs: await Promise.all(designs),

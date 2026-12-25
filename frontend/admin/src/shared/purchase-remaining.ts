@@ -10,16 +10,25 @@ export const remainingQuantity = ({ quantity, refundedQuantity = 0 }: Counted): 
 export const remainingTotal = (entries: readonly Counted[]): bigint =>
   entries.reduce((sum, entry) => sum + BigInt(remainingQuantity(entry)), 0n);
 
-export const hasRefunded = (entries: readonly Counted[]): boolean => entries.some((entry) => !!entry.refundedQuantity);
-
 /** Everything was refunded or removed, so nothing is made. */
 export const nothingToMake = (entries: readonly Counted[]): boolean =>
   entries.length > 0 && entries.every((entry) => remainingQuantity(entry) === 0);
 
-/** An order's items as the order page and the orders list say them: what is left to make once units went off. */
+/** What a sheet or card shows: only what is left to make. With nothing left at all it stays complete, marked as such. */
+const left = <T>(entries: readonly T[], counts: (entry: T) => readonly Counted[]): readonly T[] => {
+  const making = entries.filter((entry) => !nothingToMake(counts(entry)));
+  return making.length ? making : entries;
+};
+export const variantsToMake = <T extends Counted>(variants: readonly T[]): readonly T[] =>
+  left(variants, (variant) => [variant]);
+export const designsToMake = <T extends { readonly variants: readonly Counted[] }>(
+  groups: readonly T[],
+): readonly T[] => left(groups, ({ variants }) => variants);
+
+/** An order's items without refunded or removed units. Shipped ones still count: Insignia doesn't know which units
+ * Shopify shipped. */
 export function orderItemCount(lines: readonly Counted[], t: AdminLocaleSnapshot['t'], formatLocale: string): string {
   const exact = formatExactCount(remainingTotal(lines), formatLocale);
-  if (hasRefunded(lines)) return t('orders:items.leftToMake', { formattedCount: exact.formatted });
   return exact.kind === 'plural'
     ? t('orders:counts.items', { count: exact.count, formattedCount: exact.formatted })
     : t('orders:counts.itemsExact', { formattedCount: exact.formatted });
