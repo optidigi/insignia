@@ -1796,8 +1796,8 @@ const BLOCKED = {
 test('wherever Shopify stops answering, the buyer goes on with the cart as it is once every write was answered', async (t) => {
   const outcomes = new Map<string, number>();
   const count = (outcome: string) => outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
+  // Every cut: Shopify answers this many requests of the application, and then none.
   for (const [kind, blocked] of Object.entries(BLOCKED))
-    // Every cut: Shopify answers this many requests of the application, and then none.
     for (const landed of kind === 'no connection' ? [false, true] : [false])
       for (const designs of [1, 2])
         for (const plain of PLAIN)
