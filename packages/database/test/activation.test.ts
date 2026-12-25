@@ -1236,7 +1236,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     );
   });
 
-  // #466 part B: automatic release of an abandoned publication hold (design §8, tests 1-13).
+  // #466 part B: automatic release of an abandoned publication hold.
   type Fixture = Awaited<ReturnType<typeof fixture>>;
   const activationRow = async (f: Fixture, operationId = f.identity.operationId) =>
     (
@@ -3676,7 +3676,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     ).rejects.toThrow('Availability hold requires recovery');
   });
 
-  // #466 part A: the owner-run operator command (design §9), on real migrations, triggers and the
+  // #466 part A: the owner-run operator command, on real migrations, triggers and the
   // operator claim function, with the fixture's fake Shopify behind the real v3 adapter.
   const toOperatorHold = (f: Fixture) =>
     sql`UPDATE m5_activation_state SET kind='OPERATOR_HOLD', version=version+1

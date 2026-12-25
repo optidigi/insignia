@@ -29,6 +29,8 @@ Two records follow one publish. Both belong to the same operation, and each has 
 
 Every step locks the shop row first, so web, worker and operator never work on one shop at the same time. Only the same request (the same idempotency key) can continue a publish. The server names it to every tab, so any tab with edit rights can send it again once the publish has been quiet for a minute (the **Continue publication** button). Two tabs at once take turns per activation step, so each status write is sent once.
 
+The full lock order is `shops`, installation, `product_configs`, `publication_operations`, `m4_publication_progress`, `m5_activation_state`. The triggers read across these rows without locking them, so new code that writes one must lock the shop first.
+
 ## Progress
 
 ```mermaid
@@ -51,7 +53,7 @@ stateDiagram-v2
   prepared --> operator: web, or operator resolve
 ```
 
-`conflict` and `operator-hold` can follow every phase before `active`; the diagram draws them once. With a hold, a field is written only while the activation is `HELD` and a fresh read confirms it.
+`conflict` and `operator-hold` can follow every phase before `active`; the diagram draws them once. With a hold, a field is written only while the activation is `HELD` and a fresh read confirms it. A committed phase `prepared` proves that no product field was written, because each write needs a later committed phase; only the shop-wide `public_config` can have been sent, and the restore leaves it alone.
 
 | Step | Crash or unclear answer |
 | --- | --- |

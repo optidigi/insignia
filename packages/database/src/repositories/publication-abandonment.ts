@@ -75,7 +75,7 @@ type Locked = Identity & {
 
 /**
  * Locks shops, the current installation, the config, the operation, its progress and its
- * activation row FOR UPDATE, in that canonical order (design §3.4), then reads every fact the
+ * activation row FOR UPDATE, in the order of docs/architecture/publication-flow.md, then reads every fact the
  * decisions need. The database clock supplies `now`.
  */
 async function lockSix(tx: Transaction<Database>, id: Identity): Promise<Locked | null> {
@@ -157,7 +157,7 @@ async function setKind(
     WHERE shop_id=${id.shopId} AND config_id=${id.configId} AND operation_id=${id.operationId}`.execute(tx);
 }
 
-/** Worker pass of the reconciliation loop (design §6). Never exported beyond the facade. */
+/** Worker pass of the reconciliation loop. Never exported beyond the facade. */
 export function createPublicationAbandonment(database: Kysely<Database>, options: PublicationAbandonmentOptions) {
   const { runPass } = createAbandonmentFence(database, options);
   return { runPass };
@@ -178,7 +178,7 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
     emit(row, 'flagged', reasons);
   };
 
-  /** A per-row port that sees only this token and this scope (design §4.4, §5). */
+  /** A per-row port that sees only this token and this scope. */
   function portFor(row: Identity & { operationGeneration: string }, token: OfflineToken & { kind: 'usable' }) {
     const credentials = {
       acquire: async (input: { shopId: string; installationGeneration: string }): Promise<OfflineToken> =>
