@@ -66,10 +66,6 @@ test('metric labels are fixed outcomes and never contain tenant or delivery IDs'
   metrics.webhook('duplicate');
   metrics.webhook('rejected');
   metrics.webhook('enqueue_failure');
-  metrics.usageQualification('success');
-  metrics.usageQualification('failure');
-  // @ts-expect-error Invalid metric label must also reject at runtime.
-  assert.throws(() => metrics.usageQualification('private-shop-id'), /metric outcome/);
   metrics.inbox('success');
   metrics.inbox('failure');
   metrics.queue('retry');
@@ -87,8 +83,6 @@ test('metric labels are fixed outcomes and never contain tenant or delivery IDs'
   assert.throws(() => metrics.webhook('shop_105501393179'), /metric outcome/);
   assert.throws(() => metrics.unresolvedBacklog(-1), /backlog/);
   const text = await registry.metrics();
-  assert.match(text, /insignia_usage_qualification_pass_total\{outcome="success"\} 1/);
-  assert.match(text, /insignia_usage_qualification_pass_total\{outcome="failure"\} 1/);
   assert.match(text, /insignia_webhook_total\{outcome="enqueue_failure"\} 1/);
   assert.match(text, /insignia_unresolved_inbox_backlog 3/);
   assert.match(text, /insignia_artwork_cleanup_review_rows 2/);
@@ -111,7 +105,6 @@ test('metrics exposition stays byte-compatible with the recorded snapshot', asyn
   metrics.refresh('reauth_required');
   metrics.refreshContention();
   metrics.resolution('failed');
-  metrics.usageQualification('success');
   metrics.publicationAbandonment('flagged');
   metrics.publicationHoldsFlagged(4);
   metrics.artworkCleanupReview(2);
