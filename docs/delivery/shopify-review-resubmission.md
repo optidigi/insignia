@@ -23,7 +23,7 @@ Shopify reported this on 9 December. Every fault is fixed and live in production
 
 | Requirement | The reviewer saw | Check |
 | --- | --- | --- |
-| 5.1.2 Storefront localization | Starting in the Philippines in USD and switching to the United States, Belgium and Spain: the shop's own buy buttons came back, and **Customize** kept looping | Make those switches with the theme's country selector. In every active Market, **Customize** opens the Designer in that Market's currency, without a redirect, up to checkout. Stock and prices follow the [specification](../architecture/implementation-plan.md#4-pricing-engine) |
+| 5.1.2 Storefront localization | Starting in the Philippines in USD and switching to the United States, Belgium and Spain: the shop's own buy buttons came back, and **Customize** kept looping | Make those switches with the theme's country selector. In every active Market, **Customize** opens the Designer in that Market's currency, without a redirect, up to checkout. Stock and prices follow the [specification](../specification.md#4-pricing-engine) |
 | 2.1.1 Artwork | **Browse files** closed the uploader without a usable file chooser | The chooser opens, cancelling keeps the uploader open, and a chosen file lands on the design |
 | 4.5.4, 4.5.5 Reviewer access | | Follow the instructions from an independent session, in the Shopify admin and in the store. Nothing outside Shopify may ask for a login |
 

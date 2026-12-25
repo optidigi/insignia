@@ -2,7 +2,7 @@
 
 A buyer can order without artwork when the merchant allows it. They add it later on `/artwork-upload`, which shows the artwork-only [Designer](../../frontend/designer/README.md). The buyer gets the link by email ([sender, setting and delivery](../../deployment/customer-artwork-email/README.md)), or from the merchant, who copies it from the order with **Copy customer upload link**. Both work with the same rules; the copied link also works before payment.
 
-Specification: [§15](implementation-plan.md#15-product-setup-orders-and-settings).
+Specification: [§15](../specification.md#15-product-setup-orders-and-settings).
 
 ## Until when the customer can change it
 
