@@ -7,6 +7,15 @@ export type OrderPresentationTarget = {
   /** Also reads the customer's order note, for a production sheet. */
   note?: boolean;
 };
+export type OrderCharges = {
+  currency: string;
+  /** Every line of the order before discounts, also a plain one. */
+  lines: { unitPrice: string; quantity: number }[];
+  discount: string;
+  shipping: string;
+  /** Null when the prices include it. */
+  tax: string | null;
+};
 export type OrderPresentation = {
   orderName: string | null;
   /** Whether staff edited the order after it was placed. */
@@ -15,6 +24,8 @@ export type OrderPresentation = {
   editedAt: string | null;
   /** The customer's order note: empty without one, null when it could not be read; absent when not asked for. */
   note?: string | null;
+  /** What Shopify charged when the order was placed, as it wrote it; absent for an edited order or an incomplete answer. */
+  charged?: OrderCharges;
   lines: {
     orderLineId: string;
     title: string | null;
@@ -23,8 +34,9 @@ export type OrderPresentation = {
     currentQuantity: number | null;
   }[];
 };
+const MONEY = 'presentmentMoney { amount currencyCode }';
 /** No product or variant fields: Shopify may refuse those to staff without product access, and with them every name. */
-const query = `query InsigniaOrderPresentation($id: ID!, $note: Boolean!) { order(id: $id) { id name edited note @include(if: $note) agreements(first: 100) { nodes { __typename happenedAt } pageInfo { hasNextPage } } lineItems(first: 250) { nodes { id title variantTitle quantity currentQuantity } pageInfo { hasNextPage } } } }`;
+const query = `query InsigniaOrderPresentation($id: ID!, $note: Boolean!) { order(id: $id) { id name edited note @include(if: $note) taxesIncluded totalDiscountsSet { ${MONEY} } totalShippingPriceSet { ${MONEY} } totalTaxSet { ${MONEY} } agreements(first: 100) { nodes { __typename happenedAt } pageInfo { hasNextPage } } lineItems(first: 250) { nodes { id title variantTitle quantity currentQuantity originalUnitPriceSet { ${MONEY} } } pageInfo { hasNextPage } } } }`;
 const label = (value: unknown): string | null =>
   typeof value === 'string' &&
   value.trim().length > 0 &&
@@ -60,6 +72,34 @@ function newestEdit(agreements: unknown): string | null {
     .map(({ happenedAt }) => (typeof happenedAt === 'string' ? Date.parse(happenedAt) : Number.NaN));
   return edits.length && edits.every(Number.isFinite) ? new Date(Math.max(...edits)).toISOString() : null;
 }
+type ChargedOrder = {
+  taxesIncluded?: unknown;
+  totalDiscountsSet?: unknown;
+  totalShippingPriceSet?: unknown;
+  totalTaxSet?: unknown;
+  lineItems: { nodes: { quantity: unknown; originalUnitPriceSet?: unknown }[]; pageInfo: { hasNextPage: boolean } };
+};
+function charges(order: ChargedOrder): OrderCharges | undefined {
+  const money = (value: unknown) =>
+    (value as { presentmentMoney?: { amount?: unknown; currencyCode?: unknown } } | null | undefined)?.presentmentMoney;
+  const currency = money(order.totalShippingPriceSet)?.currencyCode;
+  const amount = (value: unknown) => {
+    const read = money(value);
+    return typeof read?.amount === 'string' && read.currencyCode === currency ? read.amount : undefined;
+  };
+  const discount = amount(order.totalDiscountsSet);
+  const shipping = amount(order.totalShippingPriceSet);
+  const tax = order.taxesIncluded === true ? null : amount(order.totalTaxSet);
+  if (typeof currency !== 'string' || order.lineItems.pageInfo.hasNextPage) return undefined;
+  if (discount === undefined || shipping === undefined || tax === undefined) return undefined;
+  const lines: OrderCharges['lines'] = [];
+  for (const { quantity, originalUnitPriceSet } of order.lineItems.nodes) {
+    const unitPrice = amount(originalUnitPriceSet);
+    if (unitPrice === undefined || !Number.isSafeInteger(quantity)) return undefined;
+    lines.push({ unitPrice, quantity: quantity as number });
+  }
+  return { currency, lines, discount, shipping, tax };
+}
 export async function readOrderPresentation(
   transport: { read(variables: Record<string, unknown>): Promise<unknown> },
   target: OrderPresentationTarget,
@@ -73,6 +113,10 @@ export async function readOrderPresentation(
       edited: unknown;
       note?: unknown;
       agreements: unknown;
+      taxesIncluded?: unknown;
+      totalDiscountsSet?: unknown;
+      totalShippingPriceSet?: unknown;
+      totalTaxSet?: unknown;
       lineItems: {
         nodes: {
           id: string;
@@ -80,6 +124,7 @@ export async function readOrderPresentation(
           variantTitle: unknown;
           quantity: unknown;
           currentQuantity: unknown;
+          originalUnitPriceSet?: unknown;
         }[];
         pageInfo: { hasNextPage: boolean };
       };
@@ -110,11 +155,13 @@ export async function readOrderPresentation(
   }
   // Anything but a clear `false` counts as edited: the counts then need a date and a match.
   const edited = order.edited !== false;
+  const charged = edited ? undefined : charges(order);
   return {
     orderName: label(order.name),
     edited,
     editedAt: edited ? newestEdit(order.agreements) : null,
     ...(target.note && { note: noteText(order.note) }),
+    ...(charged && { charged }),
     lines,
   };
 }

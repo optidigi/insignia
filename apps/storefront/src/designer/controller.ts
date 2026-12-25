@@ -38,6 +38,7 @@ export async function mountLiveDesigner(input: {
   locale: string;
   storeName: string;
   lineLabel?: string;
+  lineMore?: string;
   repair: boolean;
   /** The signed cart line whose design to open; otherwise the first one of the product. */
   line?: string;

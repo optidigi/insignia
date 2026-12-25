@@ -442,6 +442,18 @@ function Placement({
   );
 }
 
+/** What stands between the items and the order total; nothing when that total is only the items. */
+function chargedRows(charged: PurchaseView['charged']) {
+  if (!charged) return [];
+  const rows = [
+    ['discount', charged.discountMinor, true],
+    ['shipping', charged.shippingMinor, false],
+    ['taxes', charged.taxMinor ?? '0', false],
+  ] as const;
+  const between = rows.filter(([, amount]) => amount !== '0');
+  return between.length ? [['subtotal', charged.itemsMinor, false] as const, ...between] : [];
+}
+
 function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnTo?: string }) {
   const { t, formatLocale } = useAdminLocale();
   const missingTargets = useRef(new Map<string, () => void>());
@@ -975,6 +987,17 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
               <s-box padding="base">
                 <div class="admin-record-id">
                   <s-stack gap="base">
+                    {chargedRows(purchase.charged).map(([name, amount, less]) => (
+                      <s-grid key={name} gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr)" gap="base">
+                        <s-text>{t(`orders:purchaseArtwork.payment.${name}`)}</s-text>
+                        <s-stack alignItems="end">
+                          <s-text>
+                            {less && '−'}
+                            {localizedPurchaseMoney(amount, purchase.exponent, purchase.currency, formatLocale)}
+                          </s-text>
+                        </s-stack>
+                      </s-grid>
+                    ))}
                     <s-grid gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr)" gap="base">
                       <s-text type="strong">{t('orders:purchaseArtwork.payment.originalTotal')}</s-text>
                       <s-stack alignItems="end">

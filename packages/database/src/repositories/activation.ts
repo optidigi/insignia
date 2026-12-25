@@ -29,6 +29,7 @@ export class PgActivationStore implements ActivationStore {
     private readonly database: Kysely<Database>,
     private readonly appClientId: string,
     private readonly beforeWrite?: () => boolean,
+    private readonly skipHold = false,
   ) {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(appClientId)) throw new Error('Invalid trusted app client identity');
   }
@@ -223,6 +224,8 @@ export class PgActivationStore implements ActivationStore {
       observedProjectionDigest: operation.observed_projection_digest,
       publicConfig,
       selectedKeyId: keys.rows.find((key) => key.state === 'active')?.key_id ?? 0,
+      // A publish that already took its hold keeps it: its restore needs it.
+      skipHold: this.skipHold && row.hold === null,
       state: { kind: row.kind, hold: row.hold, evidenceDigest: row.evidence_digest },
     };
   }
@@ -254,6 +257,7 @@ export class PgActivationStore implements ActivationStore {
               prior: candidate.prior,
               proposed: { mode: candidate.mode, installationGeneration: candidate.scope.installationGeneration },
               phase: candidate.phase,
+              skipHold: candidate.skipHold,
             });
             if (
               candidate.phase !== 'activation-pending' ||
