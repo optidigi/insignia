@@ -9,7 +9,7 @@ import {
   type PublishedProduct,
   publishedOutside,
 } from './config-summary.js';
-import { publicationOpen } from './current-publication.js';
+import { currentPublication, publicationOpen } from './current-publication.js';
 import { markShopifyProductDeleted } from './product-presence.js';
 import { createTenantRepository } from './tenant.js';
 
@@ -51,7 +51,7 @@ function assertPlaces(places: number) {
 async function takenOff(db: DatabaseExecutor, shopId: string, productIds: readonly string[]): Promise<string[]> {
   const idle: string[] = [];
   for (const { productId, configId } of await customizationOff(db, shopId, productIds))
-    if (!(await publicationOpen(db, shopId, configId))) idle.push(productId);
+    if (!publicationOpen(await currentPublication(db, shopId, configId))) idle.push(productId);
   return (await customizationOff(db, shopId, idle)).map(({ productId }) => productId);
 }
 

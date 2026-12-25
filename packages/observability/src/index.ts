@@ -11,14 +11,7 @@ import {
 import { buyerFailureDetails, buyerTimingDetails, eligibilityFailureDetails } from './buyer.js';
 import { databasePoolErrorDetails } from './database-pool.js';
 import { RUNTIME_EVENTS, type RuntimeEvent, type RuntimeLogDetails } from './events.js';
-import {
-  abandonmentDetails,
-  drainDetails,
-  functionBlockingDetails,
-  PUBLICATION_ABANDONMENT_OUTCOMES,
-  type PublicationAbandonmentOutcome,
-  preparationStoppedDetails,
-} from './publication.js';
+import { drainDetails, functionBlockingDetails, preparationStoppedDetails } from './publication.js';
 import { artworkTimingDetails, configTimingDetails, publicationTimingDetails } from './request-timing.js';
 import { safeDetails, schemaLedgerDetails, unpersistedRefreshDetails } from './worker.js';
 
@@ -53,9 +46,6 @@ export type { RuntimeEvent, RuntimeLogDetails } from './events.js';
 export {
   FUNCTION_BLOCKING_STAGES,
   type FunctionBlockingStage,
-  PUBLICATION_ABANDONMENT_OUTCOMES,
-  type PublicationAbandonmentOutcome,
-  type PublicationAbandonmentReason,
 } from './publication.js';
 export {
   ARTWORK_REQUEST_FAILURES,
@@ -100,7 +90,6 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
   if (event === 'schema_ledger_drift') return schemaLedgerDetails(input);
   if (event === 'store_functions_blocking') return functionBlockingDetails(input);
   if (event === 'publication_preparation_stopped') return preparationStoppedDetails(input);
-  if (event === 'publication_abandonment') return abandonmentDetails(input);
   if (event === 'web_publications_drained') return drainDetails(input);
   if (event === 'admin_authentication') return authenticationDetails(input);
   return safeDetails(input);
@@ -191,17 +180,6 @@ export function createObservability(options: { stream?: Writable; level?: 'debug
     labelNames: ['outcome'],
     registers: [registry],
   });
-  const abandonment = new Counter({
-    name: 'insignia_publication_abandonment_total',
-    help: 'Abandoned publication hold outcomes',
-    labelNames: ['outcome'],
-    registers: [registry],
-  });
-  const flaggedHolds = new Gauge({
-    name: 'insignia_publication_holds_flagged',
-    help: 'Publication availability holds waiting for the operator',
-    registers: [registry],
-  });
   const artworkCleanupReview = new Gauge({
     name: 'insignia_artwork_cleanup_review_rows',
     help: 'Artwork rows whose cleanup failed 12 consecutive times and needs review',
@@ -231,13 +209,6 @@ export function createObservability(options: { stream?: Writable; level?: 'debug
     },
     resolution(outcome: ResolutionOutcome) {
       resolution.labels(checkedOutcome(['resolved', 'unresolved', 'failed'], outcome)).inc();
-    },
-    publicationAbandonment(outcome: PublicationAbandonmentOutcome) {
-      abandonment.labels(checkedOutcome(PUBLICATION_ABANDONMENT_OUTCOMES, outcome)).inc();
-    },
-    publicationHoldsFlagged(count: number) {
-      if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid flagged hold count');
-      flaggedHolds.set(count);
     },
     artworkCleanupReview(count: number) {
       if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid artwork cleanup review count');

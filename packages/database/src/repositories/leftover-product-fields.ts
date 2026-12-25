@@ -114,9 +114,9 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
     },
 
     /**
-     * Fences the products whose fields may be removed now, and returns them: not one with an open publication or an
-     * unresolved hold, whose fields that publication owns, and of the `copies` not one that was ever published: its
-     * fields are its own, whatever they look like. Null when the installation ended or the page moved on.
+     * Fences the products whose fields may be removed now, and returns them: not one with an open publication,
+     * which owns its fields, and of the `copies` not one that was ever published: its fields are its own, whatever
+     * they look like. Null when the installation ended or the page moved on.
      * Committed before anything is sent, so a crash during the removal leaves the fence in place.
      */
     async fence(
@@ -140,9 +140,7 @@ export function createLeftoverProductFieldsRepository(db: Kysely<Database>) {
               AND p.installation_generation=${page.installationGeneration}::bigint
               AND p.updated_at>clock_timestamp()-${LAPSED_INTENT}
               AND NOT EXISTS (SELECT 1 FROM publication_operations o WHERE o.shop_id=p.shop_id
-                AND o.config_id=p.config_id AND o.operation_id=p.revision_id))
-            OR EXISTS (SELECT 1 FROM m5_activation_state a WHERE a.shop_id=c.shop_id AND a.config_id=c.config_id
-              AND a.hold IS NOT NULL AND a.kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED')))`.execute(tx);
+                AND o.config_id=p.config_id AND o.operation_id=p.revision_id)))`.execute(tx);
         const kept = new Set([
           ...busy.rows.map((row) => row.product_id),
           ...(await publishedOf(tx, page.shopId, copies)),

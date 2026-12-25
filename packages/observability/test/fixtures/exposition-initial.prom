@@ -17,13 +17,6 @@ insignia_refresh_claim_contention_total 0
 # HELP insignia_inbox_ingress_resolution_total Inbox resolution observed after accepted ingress
 # TYPE insignia_inbox_ingress_resolution_total counter
 
-# HELP insignia_publication_abandonment_total Abandoned publication hold outcomes
-# TYPE insignia_publication_abandonment_total counter
-
-# HELP insignia_publication_holds_flagged Publication availability holds waiting for the operator
-# TYPE insignia_publication_holds_flagged gauge
-insignia_publication_holds_flagged 0
-
 # HELP insignia_artwork_cleanup_review_rows Artwork rows whose cleanup failed 12 consecutive times and needs review
 # TYPE insignia_artwork_cleanup_review_rows gauge
 insignia_artwork_cleanup_review_rows 0

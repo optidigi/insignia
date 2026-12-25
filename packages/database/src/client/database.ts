@@ -81,7 +81,6 @@ interface PublicationOperationsTable {
   failed_at: NullableTimestamp;
   failure_class: string | null;
   superseded_at: NullableTimestamp;
-  availability_resolved_at: NullableTimestamp;
 }
 
 interface IdempotencyRecordsTable {

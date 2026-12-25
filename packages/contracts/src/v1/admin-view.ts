@@ -76,20 +76,10 @@ export const AdminPublicationStateSchema = z.enum([
   'DRAFT',
   'PUBLISH_REQUESTED',
   'REMOTE_PENDING',
-  'REMOTE_READY_ACTIVATION_PENDING',
   'ACTIVATION_WAITING_RELEASE',
-  'ACTIVATION_WAITING_HOLD',
-  'HELD_ACTIVATION_PENDING',
-  'ACTIVATED_RESTORATION_PENDING',
-  'RESTORATION_CONFLICT',
   'ACTIVE',
   'CONFLICT',
-  'OPERATOR_HOLD',
   'FAILED',
-  // #466: abandoned publication hold states.
-  'ABANDONMENT_RESTORING',
-  'ABANDONED_RESTORED',
-  'HOLD_NEEDS_SUPPORT',
 ]);
 export const AdminConfigViewSchema = z.object({
   product: AdminCatalogProductSchema,
@@ -115,9 +105,7 @@ export const AdminConfigViewSchema = z.object({
         activeRevisionId: nullableText.optional(),
         inEffect: z.boolean().optional(),
         takingOff: z.boolean().optional(),
-        stillCustomizable: z.boolean().optional(),
         reason: nullableText,
-        requiresAllChannelHold: z.boolean().nullable(),
         functionReadiness: nullableText,
       }),
       publishEligibility: z.object({

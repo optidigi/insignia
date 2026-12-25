@@ -321,19 +321,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
   });
 
   /** The next publish (`required`) or take-off (`optional`) of a product, written as rows, as far as `stage`: recorded,
-   * working in Shopify, final but still being put back on sale, done, stopped for support, or undone. */
-  type Stage = 'recorded' | 'working' | 'restoring' | 'done' | 'stopped' | 'undone';
+   * working in Shopify, done, or ended before it was live. */
+  type Stage = 'recorded' | 'working' | 'done' | 'ended';
   async function command(scope: Scope, product: string, mode: 'required' | 'optional', stage: Stage) {
     const { shopId, installationGeneration } = scope;
     const config = `c${product}`;
     const id = randomUUID();
-    const final = stage === 'restoring' || stage === 'done';
-    const kind = { working: 'HELD', restoring: 'RESTORATION_PENDING', done: 'RESTORED', stopped: 'OPERATOR_HOLD' };
-    const hold = JSON.stringify({
-      version: 'm5-availability-hold-v1',
-      operationId: id,
-      before: { scope: { shopId } },
-    });
+    const final = stage === 'done';
     const projection = JSON.stringify({ mode });
     await withTransaction(database, async (tx) => {
       await sql`SET LOCAL session_replication_role=replica`.execute(tx);
@@ -344,27 +338,21 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
         VALUES(${shopId},${config},${id},'v','{}',repeat('a',64))`.execute(tx);
       await sql`INSERT INTO config_revision_geometry(shop_id,config_id,revision_id,schema_version,geometry_value,content_hash,mode)
         VALUES(${shopId},${config},${id},'v','{}',repeat('a',64),${mode})`.execute(tx);
-      if (stage !== 'undone')
-        await sql`INSERT INTO m5_current_publication_pointer(shop_id,config_id,revision_id,installation_generation,source_draft_version,idempotency_key)
+      await sql`INSERT INTO m5_current_publication_pointer(shop_id,config_id,revision_id,installation_generation,source_draft_version,idempotency_key)
           VALUES(${shopId},${config},${id},${installationGeneration}::bigint,1,${id})`.execute(tx);
       if (stage === 'recorded') return;
       await sql`UPDATE product_configs SET publication_sequence=publication_sequence+1
         WHERE shop_id=${shopId} AND config_id=${config}`.execute(tx);
       await sql`INSERT INTO publication_operations(shop_id,config_id,operation_id,revision_id,installation_generation,operation_sequence,
           expected_projection,expected_projection_digest,status,acknowledged_at,observed_at,observed_projection,observed_projection_digest,
-          activated_at,failed_at,failure_class,availability_resolved_at)
+          activated_at,failed_at,failure_class)
         SELECT ${shopId},${config},${id},${id},${installationGeneration}::bigint,publication_sequence,${projection}::jsonb,repeat('b',64),
-          ${final ? 'activated' : stage === 'undone' ? 'failed' : 'requested'},
+          ${final ? 'activated' : stage === 'ended' ? 'failed' : 'requested'},
           ${final ? sql`now(),now(),${projection}::jsonb,repeat('b',64),now()` : sql`NULL,NULL,NULL,NULL,NULL`},
-          ${stage === 'undone' ? sql`now(),'publication-abandoned',now()` : sql`NULL,NULL,NULL`}
+          ${stage === 'ended' ? sql`now(),'publication-premise-changed'` : sql`NULL,NULL`}
         FROM product_configs WHERE shop_id=${shopId} AND config_id=${config}`.execute(tx);
       await sql`INSERT INTO m4_publication_progress(shop_id,config_id,operation_id,phase,mode,activation_evidence)
-        VALUES(${shopId},${config},${id},${final ? 'active' : stage === 'undone' ? 'abandoned' : 'prepared'},${mode},'e')`.execute(
-        tx,
-      );
-      if (stage === 'undone') return;
-      await sql`INSERT INTO m5_activation_state(shop_id,config_id,operation_id,kind,hold,evidence_digest)
-        VALUES(${shopId},${config},${id},${kind[stage]},${stage === 'done' ? null : hold}::jsonb,repeat('e',64))`.execute(
+        VALUES(${shopId},${config},${id},${final ? 'active' : stage === 'ended' ? 'policy-written' : 'prepared'},${mode},'e')`.execute(
         tx,
       );
       if (final)
@@ -387,7 +375,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     await choose(scope, places, products);
     await choose(scope, other, products.slice(0, 3));
     expect(await take(scope, places, '901')).toBe('full');
-    for (const stage of ['recorded', 'working', 'restoring', 'stopped', 'undone'] as const) {
+    for (const stage of ['recorded', 'working', 'ended'] as const) {
       // Each stage is a take-off of its own, in a store of its own.
       const running = await shop();
       await publish(running, products);
@@ -443,18 +431,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     }
   });
 
-  test('a first publish that was undone frees its place; a chosen product that was never published keeps it', async () => {
-    const scope = await shop();
-    expect(await take(scope, 1, '84')).toBe('included');
-    expect(await included(scope, 1)).toEqual(['84']);
-    await command(scope, '84', 'required', 'working');
-    expect(await take(scope, 1, '85')).toBe('full');
-    const undone = await shop();
-    expect(await take(undone, 1, '84')).toBe('included');
-    await command(undone, '84', 'required', 'undone');
-    expect(await included(undone, 1)).toEqual([]);
-    expect(await take(undone, 1, '85')).toBe('included');
-  });
+  test.each(['working', 'ended'] as const)(
+    'a first publish that is %s keeps its place, so it can always be finished or repeated',
+    async (stage) => {
+      const scope = await shop();
+      expect(await take(scope, 1, '84')).toBe('included');
+      expect(await included(scope, 1)).toEqual(['84']);
+      await command(scope, '84', 'required', stage);
+      expect(await take(scope, 1, '85')).toBe('full');
+      expect(await take(scope, 1, '84')).toBe('included');
+    },
+  );
 
   test('a free place goes to the best seller that was left out, unless the owner chose', async () => {
     const scope = await shop();

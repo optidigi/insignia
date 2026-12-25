@@ -225,17 +225,12 @@ export function databaseRestoreFixture(owner: Pool) {
     await customerArtwork(underWayAndBack.shopId);
     generics.push(await uninstall(underWayAndBack));
     await window.redact(underWayAndBack);
-    // A publication that the operator takes back after the copy.
-    const withdrawn = await publishedShop(db);
-    await credential(withdrawn.shopId);
-    await pointer(withdrawn, withdrawn.revisionId);
     const expiringWebhooks: string[] = []; // An order and an unknown sender, for a live, a returned and an erased shop.
     for (const { shopDomain } of [uninstalling, successor, erasedLater])
       for (const topic of ['orders/create', 'app/uninstalled'])
         expiringWebhooks.push(await expiringWebhook(shopDomain, topic));
     return {
       sale,
-      withdrawn: withdrawn.shopId,
       expiringWebhooks,
       oldOrder,
       customer: { shopId: customer.shopId, shopifyShopId: customer.shopifyShopId },
@@ -367,8 +362,6 @@ export function databaseRestoreFixture(owner: Pool) {
     state.generics.push(await uninstall(state.leftOpen));
     await window.redact(state.leftOpen);
     await window.redact(state.goneOpen);
-    // As availability-recovery.ts and publication-abandonment.ts do.
-    await owner.query('DELETE FROM m5_current_publication_pointer WHERE shop_id=$1', [state.withdrawn]);
     await sql`SELECT pg_sleep(2)`.execute(db);
     for (const id of state.expiringWebhooks) await owner.query('SELECT expire_shopify_webhook_bytes($1)', [id]);
     await owner.query(

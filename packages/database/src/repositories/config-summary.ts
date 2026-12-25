@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import type { DatabaseExecutor } from '../client/database.js';
-import { publicationOpen } from './current-publication.js';
+import { currentPublication, publicationOpen } from './current-publication.js';
 
 export type ConfigSummaryRecord = {
   productId: string;
@@ -20,8 +20,8 @@ const liveProjection = sql`(p.operation_id IS NOT NULL AND p.status='activated' 
 /** The one definition of "published". A product whose customization was taken off (`optional`) is not published. */
 const publishedProjection = sql`(${liveProjection} AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional')`;
 /** Wider than "published": this installation's effective publication still requires customization, so its fields are on
- * the Shopify product. After support closed a later publish, buyers can't order while this still holds. A setup is
- * removable only when it doesn't. */
+ * the Shopify product. After a later publish ended without going live, buyers can't order while this still holds. A
+ * setup is removable only when it doesn't. */
 const inEffect = sql`((p.operation_id IS NOT NULL AND p.installation_generation=s.current_generation
        AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional') IS TRUE)`;
 const configsWithPublication = sql`FROM product_configs c JOIN shops s ON s.shop_id=c.shop_id
@@ -41,7 +41,7 @@ export async function isConfigInEffect(db: DatabaseExecutor, shopId: string, con
   return result.rows[0]?.in_effect === true;
 }
 /** Those of these products that were published in this installation and no longer sell with customization. A publish or
- * take-off may still be running: see `publicationOpen`. */
+ * take-off may still be unfinished: see `publicationOpen`. */
 export async function customizationOff(
   db: DatabaseExecutor,
   shopId: string,
@@ -56,7 +56,7 @@ export async function customizationOff(
   return result.rows;
 }
 /** Those of these products whose customization is certainly off: the live publication is `optional`, and nothing of a
- * publish or take-off runs or is on hold. Read again at the end, for a publish that finished in between. */
+ * publish or take-off is unfinished. Read again at the end, for a publish that finished in between. */
 export async function certainlyOff(
   db: DatabaseExecutor,
   shopId: string,
@@ -73,7 +73,7 @@ export async function certainlyOff(
       : [];
   const idle: string[] = [];
   for (const { productId, configId } of await read(productIds))
-    if (!(await publicationOpen(db, shopId, configId))) idle.push(productId);
+    if (!publicationOpen(await currentPublication(db, shopId, configId))) idle.push(productId);
   return (await read(idle)).map(({ productId }) => productId);
 }
 /** Database-only: whether any product of the tenant is published. No provider call, no catalog read. A product

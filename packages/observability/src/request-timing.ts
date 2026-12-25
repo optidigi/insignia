@@ -21,19 +21,10 @@ export const PUBLICATION_TIMING_STAGES = [
   'publication-advance',
   'activation-advance',
   'release-check',
-  // #656 O4: one Shopify product status write (`productUpdate`), inside an activation advance.
-  'status-write',
 ] as const;
 export type PublicationTimingStage = (typeof PUBLICATION_TIMING_STAGES)[number];
-/** #656 O4: the Shopify calls of a publish request's publication and activation advances, by kind. A
- * readback is an availability read after a status write in the same hold operation. */
-export const PUBLICATION_CALL_KINDS = [
-  'availability-read',
-  'availability-readback',
-  'status-write',
-  'field-read',
-  'field-write',
-] as const;
+/** #656 O4: the Shopify calls of a publish request's publication and activation advances, by kind. */
+export const PUBLICATION_CALL_KINDS = ['field-read', 'field-write'] as const;
 export type PublicationCallKind = (typeof PUBLICATION_CALL_KINDS)[number];
 /** Every call of one kind in a request: how many, their summed and longest duration, and how many failed.
  * Calls of one kind can overlap, so `totalMs` can exceed the request's own time. */

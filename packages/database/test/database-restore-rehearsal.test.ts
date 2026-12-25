@@ -165,10 +165,6 @@ rehearse('step 5: carries tokens, keys, publications, quotes and files, and leav
     const [restored, present] = await same(query, [sale.shopId]);
     expect(restored, query).toEqual(present);
   }
-  // A publication that was taken back stays so.
-  expect(
-    await value(copy, 'SELECT count(*) FROM m5_current_publication_pointer WHERE shop_id=$1', [state.withdrawn]),
-  ).toBe('0');
   // New rows do not collide with carried ones.
   expect(
     await value(

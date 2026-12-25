@@ -101,7 +101,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 public publication admis
           read: async () => null,
           async set() {
             remoteWrites++;
-            throw new Error('Publication must not write without owned hold admission');
+            throw new Error('Publication must not write without a release check');
           },
         },
         ...(spoof
@@ -119,7 +119,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 public publication admis
       await publication.prepare({ shopId, configId, revisionId, operationId, mode: 'required' });
       for (let attempt = 0; attempt < 2; attempt++) {
         expect(await publication.advance(shopId, configId, operationId)).toEqual({
-          kind: 'ADMISSION_PENDING',
+          kind: 'WAITING_RELEASE',
           phase: 'prepared',
         });
       }
