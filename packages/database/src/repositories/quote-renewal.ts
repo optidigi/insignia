@@ -16,8 +16,6 @@ import {
 } from './accepted-quote.js';
 import { BuyerStateError } from './buyer.js';
 
-import { authorizationIsIssued, beginTimedIssuance, confirmTimedIssuance } from './quote-issuance.js';
-
 function validateIdentity(input: QuoteRenewalIdentity) {
   if (
     !input.shopId ||
@@ -56,7 +54,7 @@ async function completed(
     owner_binding: string;
     request_digest: string;
     material_hash: string;
-    set_id: string;
+    set_id: string | null;
     key_id: number;
     public_key_fingerprint: string;
     first_valid_day: number;
@@ -64,25 +62,22 @@ async function completed(
     valid_through_day: number;
     envelope_carrier: string;
     member_carriers: RenewedQuoteResult['authorization']['members'];
-    provisional_issuance_expires_at: Date | null;
     issued_at: Date;
     issued_day: number;
     shop_timezone: string;
     key_state: string | null;
     key_fingerprint: string | null;
-    issued: boolean;
   }>`SELECT r.quote_id::text,r.owner_binding,r.request_digest,r.material_hash,r.issued_at,r.issued_day,r.shop_timezone,
       a.set_id::text,a.key_id,a.public_key_fingerprint,a.first_valid_day,a.last_valid_day,a.valid_through_day,
-      a.envelope_carrier,a.member_carriers,a.provisional_issuance_expires_at,
-      k.state AS key_state,k.public_key_fingerprint AS key_fingerprint,
-      ${authorizationIsIssued} AS issued
+      a.envelope_carrier,a.member_carriers,
+      k.state AS key_state,k.public_key_fingerprint AS key_fingerprint
     FROM quote_authorization_renewals r LEFT JOIN quote_authorization_sets a ON a.set_id=r.set_id
     LEFT JOIN signing_keys k ON k.shop_id=a.shop_id AND k.installation_generation=a.installation_generation
       AND k.authorization_generation=a.authorization_generation AND k.key_id=a.key_id
     WHERE r.shop_id=${input.shopId} AND r.installation_generation=${input.installationGeneration}::bigint
       AND r.idempotency_key=${input.idempotencyKey}`.execute(database);
   const row = found.rows[0];
-  if (!row || (!locked && !row.issued)) return null;
+  if (!row || (!locked && !row.set_id)) return null;
   if (
     row.quote_id !== input.quoteId ||
     row.owner_binding !== input.ownerBinding ||
@@ -90,7 +85,7 @@ async function completed(
     row.material_hash !== input.materialHash
   )
     throw new Error('renewal idempotency digest conflict');
-  if (!row.issued) throw new BuyerStateError('CONFLICT');
+  if (!row.set_id) throw new BuyerStateError('CONFLICT');
   if (
     !row.key_state ||
     !['active', 'retiring'].includes(row.key_state) ||
@@ -99,7 +94,6 @@ async function completed(
     throw new Error('renewal signer revoked');
   return {
     quote,
-    ...(row.provisional_issuance_expires_at && { provisionalIssuanceExpiresAt: row.provisional_issuance_expires_at }),
     authorization: {
       setId: row.set_id,
       keyId: row.key_id,
@@ -156,7 +150,7 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
       !input.effectiveRevisions.length
     )
       throw new Error('invalid renewal command');
-    const stored = await this.database.transaction().execute(async (transaction) => {
+    return this.database.transaction().execute(async (transaction) => {
       // Provider IO completed before this fence (#386); a waiter gives up with SQLSTATE 55P03 instead of queueing.
       await sql`SET LOCAL lock_timeout = '2s'`.execute(transaction);
       const quote = await owned(transaction, input, 'update');
@@ -178,8 +172,6 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
           throw new BuyerRejectedError('REVIEW_REQUIRED', 'effective publication changed before renewal');
       }
       const result = await runInsideFence(this.database, transaction, commit);
-      const { persistenceDeadline } = result;
-      if (persistenceDeadline) await beginTimedIssuance(transaction, persistenceDeadline);
       if (
         canonical(result.quote) !== canonical(quote) ||
         result.issuance.shopTimezone !== quote.shopTimezone ||
@@ -209,18 +201,12 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
         transaction,
       );
       await sql`INSERT INTO quote_authorization_sets(set_id,quote_id,shop_id,installation_generation,authorization_generation,
-        authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers,provisional_issuance_expires_at)
+        authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers)
         VALUES(${authorization.setId}::uuid,${quote.quoteId}::uuid,${quote.shopId},${quote.installationGeneration}::bigint,
           ${quote.authorizationGeneration}::uuid,${quote.authorizationEpoch},${authorization.keyId},${authorization.publicKeyFingerprint},
           ${authorization.firstValidDay},${authorization.lastValidDay},${authorization.validThroughDay},${authorization.envelopeCarrier},
-          ${JSON.stringify(authorization.members)}::jsonb,${persistenceDeadline?.expiresAt ?? null})`.execute(
-        transaction,
-      );
-      persistenceDeadline?.assertOpen();
+          ${JSON.stringify(authorization.members)}::jsonb)`.execute(transaction);
       return result;
     });
-    if (stored.persistenceDeadline)
-      await confirmTimedIssuance(this.database, stored.authorization.setId, stored.persistenceDeadline);
-    return stored;
   }
 }

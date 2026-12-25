@@ -846,8 +846,6 @@ Acceptance checks the quote's hash and end, the live publication, the plan, the 
 
 **The subscription** read is reused for 60 seconds, so a merchant who cancels can get new quotes for that long. When Shopify doesn't answer, the last good answer counts as [§6.7](#67-trial-inactive-contract-and-historical-access) says; it is kept in memory per web process, for at most 1,024 shops. "Shop not found" is an answer. A refused Partner token is not.
 
-**Old provisional sets.** No release makes provisional sets for EUR stores anymore. A stored one keeps its end time: after it, accept and renew answer `422 UNSUPPORTED_MARKET` without signed lines.
-
 #### Is it for sale in the buyer's country
 
 Quote, acceptance and renewal ask the Storefront API whether the chosen variants are for sale in the buyer's country, with the installation's Storefront token ([§6.1](#61-installation-and-authentication)). That knows the Market's catalog and locations. It isn't a check of the quantity; Shopify's cart and checkout decide in the end.
