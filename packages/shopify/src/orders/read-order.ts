@@ -131,6 +131,20 @@ function attributeText(value: unknown, max: number): string {
   if (typeof value !== 'string' || value.length > max || value.includes('\u0000')) return fail();
   return value;
 }
+/**
+ * A shopper can write any cart property. One that is too long reads as empty: an empty carrier never verifies, and the
+ * line still counts as customized by its key. No property of ours has a key this long.
+ */
+function properties(value: unknown): { key: string; value: string }[] {
+  const all = array(value, 100).flatMap((raw) => {
+    const { key, value } = record(raw);
+    if (typeof key === 'string' && key.length > 256) return [];
+    const tooLong = typeof value === 'string' && value.length > 4096;
+    return [{ key: attributeText(key, 256), value: tooLong ? '' : attributeText(value, 4096) }];
+  });
+  if (new Set(all.map(({ key }) => key)).size !== all.length) return fail();
+  return all;
+}
 function integer(value: unknown, max: number, min = 0): number {
   if (!Number.isSafeInteger(value) || (value as number) < min || (value as number) > max) return fail();
   return value as number;
@@ -330,33 +344,28 @@ export async function readShopifyOrder(
               lineId = gid(l.id, 'LineItem');
             if (lineIds.has(lineId) || lines.length >= 2000) return fail('incomplete_order');
             lineIds.add(lineId);
-            const attributes = array(l.customAttributes, 100).map((a) => {
-              const v = record(a);
-              return { key: attributeText(v.key, 256), value: attributeText(v.value, 4096) };
-            });
-            if (new Set(attributes.map((a) => a.key)).size !== attributes.length) return fail();
+            let attributes = properties(l.customAttributes);
             if (l.lineItemGroup !== null && l.lineItemGroup !== undefined) {
               const group = record(l.lineItemGroup),
                 groupId = gid(group.id, 'LineItemGroup');
-              const parent = array(group.customAttributes, 100).map((a) => {
-                const v = record(a);
-                return { key: attributeText(v.key, 256), value: attributeText(v.value, 4096) };
-              });
-              if (new Set(parent.map((a) => a.key)).size !== parent.length) return fail();
-              const serialized = JSON.stringify([...parent].sort((a, b) => a.key.localeCompare(b.key)));
+              const shared = properties(group.customAttributes);
+              const serialized = JSON.stringify([...shared].sort((a, b) => a.key.localeCompare(b.key)));
               if (groups.has(groupId) && groups.get(groupId) !== serialized) return fail('order_changed');
               groups.set(groupId, serialized);
+              const parent = shared.filter(({ value }) => value);
+              // An empty carrier on the parent replaces the child's, so that nothing on this line verifies.
+              const empty = shared.filter(
+                ({ key, value }) => !value && (key === '_insignia_quote_v2' || key === '_insignia_line_v3'),
+              );
+              attributes = [...attributes.filter((own) => !empty.some(({ key }) => key === own.key)), ...empty];
               const envelope = parent.find((a) => a.key === '_insignia_quote_v2');
               const childEnvelope = attributes.find((a) => a.key === '_insignia_quote_v2');
               const member = attributes.find((a) => a.key === '_insignia_member_v2');
-              if (envelope && (!member || !envelope.value)) return fail();
+              if (envelope && !member) return fail();
               if (envelope && childEnvelope && envelope.value !== childEnvelope.value) return fail();
               // Only associated provider-read parent quote is carried forward. Child
               // member, original merchandise/economics and signature checks stay exact.
-              if (envelope && member && !childEnvelope) {
-                if (!envelope.value) return fail();
-                attributes.push(envelope);
-              }
+              if (envelope && member && !childEnvelope) attributes.push(envelope);
               // Cart-line v3: Transform copies only a short set/index reference to the child. The parent
               // carrier is carried forward when that reference names it; reconciliation verifies it fully.
               const lineCarrier = parent.find((a) => a.key === '_insignia_line_v3');

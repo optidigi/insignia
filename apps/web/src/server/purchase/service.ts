@@ -21,6 +21,8 @@ import {
   PurchaseViewSchema,
 } from '@insignia/contracts';
 import type { DurableCore, PurchaseRecord, PurchaseScope } from '@insignia/database';
+import { parseShopifyMinor } from '@insignia/domain';
+import type { OrderCharges } from '@insignia/shopify';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import type { OrderCard } from '../../../../../extensions/insignia-order-card/src/order-card.ts';
 import type { AdminAuthenticationOptions } from '../admin/auth.js';
@@ -81,6 +83,24 @@ function orderedPresentation({ version, labels, selectedSetup }: MerchantPresent
 }
 export type PurchaseServices = ReturnType<typeof createPurchaseServices>;
 /** Only composition roots supply provider authority. Browser input never selects a tenant or storage key. */
+/** Absent when they don't add up to the total, such as with a tip, duties or cash rounding. */
+function chargedAmounts(charged: OrderCharges | undefined, currency: string, exponent: number, total: string) {
+  if (charged?.currency !== currency) return undefined;
+  try {
+    const minor = (amount: string) => parseShopifyMinor(amount, exponent);
+    const items = charged.lines.reduce((sum, line) => sum + minor(line.unitPrice) * BigInt(line.quantity), 0n);
+    const [discount, shipping, tax] = [minor(charged.discount), minor(charged.shipping), minor(charged.tax ?? '0')];
+    if (items - discount + shipping + tax !== BigInt(total)) return undefined;
+    return {
+      itemsMinor: `${items}`,
+      discountMinor: `${discount}`,
+      shippingMinor: `${shipping}`,
+      ...(charged.tax !== null && { taxMinor: `${tax}` }),
+    };
+  } catch {
+    return undefined;
+  }
+}
 export function createPurchaseServices(input: {
   core: DurableCore;
   appOrigin: string;
@@ -286,6 +306,7 @@ export function createPurchaseServices(input: {
     const exponent = currencyExponent(purchase.currency);
     if (exponent === undefined) throw new Error('UNSUPPORTED_CURRENCY');
     const conversions = purchaseConversions(purchase.bindings);
+    const charged = chargedAmounts(presentation?.charged, purchase.currency, exponent, purchase.originalTotalMinor);
     return PurchaseViewSchema.parse({
       version: 'm8-purchase-v1',
       purchaseId: purchase.purchaseId,
@@ -322,6 +343,7 @@ export function createPurchaseServices(input: {
       currency: purchase.currency,
       exponent,
       originalTotalMinor: purchase.originalTotalMinor,
+      ...(charged && { charged }),
       ...(currentTotal?.currency === purchase.currency && { currentTotalMinor: currentTotal.minor }),
       firstPaidAt: purchase.firstPaidAt,
       financialStatus: newest?.financialStatus ?? 'UNKNOWN',

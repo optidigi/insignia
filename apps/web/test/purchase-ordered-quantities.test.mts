@@ -313,6 +313,37 @@ test('only a page that asks gets the pixels of each current file, and a vector f
       { 1: { width: 180, height: 120 }, 2: undefined, 3: undefined },
     );
 });
+test('the order says what stands between its items and its total, only when Shopify’s amounts add up to it', async () => {
+  const source = pricedBinding();
+  const bindings = [binding(source, wholeSet(source))];
+  const { currency } = purchaseRecord({ shopId: 'shop', bindings });
+  const charged = {
+    currency,
+    lines: [
+      { unitPrice: '30.0', quantity: 3 },
+      { unitPrice: '2.5', quantity: 1 },
+    ],
+    discount: '10.0',
+    shipping: '5.95',
+    tax: '18.06' as string | null,
+  };
+  const read = async (originalTotalMinor: string, changed: Partial<typeof charged> = {}) =>
+    (
+      await view(bindings, { originalTotalMinor }, async () => ({
+        orderName: '#1001',
+        edited: false,
+        editedAt: null,
+        lines: [],
+        charged: { ...charged, ...changed },
+      }))
+    ).charged;
+  const amounts = { itemsMinor: '9250', discountMinor: '1000', shippingMinor: '595' };
+  assert.deepEqual(await read('10651'), { ...amounts, taxMinor: '1806' });
+  assert.deepEqual(await read('8845', { tax: null }), amounts);
+  // A tip, duties or rounding: Shopify's total is then another one.
+  assert.equal(await read('10650'), undefined);
+  assert.equal(await read('10651', { currency: 'XXX' }), undefined);
+});
 /** What the merchant view showed before ordered lines became the source: every accepted design and vector. */
 function acceptedProjection(request: QuoteRequest) {
   return request.groups.map(({ group }, index) => ({
