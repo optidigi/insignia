@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ExpectedFunctionBuild, FunctionObjectObservation } from '../keys/artifact-attestation.js';
+import type { ExpectedFunctionBuild, FunctionArtifactScope } from '../keys/artifact-attestation.js';
 import { publicKeyFromSeed } from '../keys/crypto.js';
 import { buildPublicConfig } from '../keys/public-config.js';
 import {
@@ -71,7 +71,7 @@ function fixture() {
   };
   const state = {
     attestation: undefined as unknown,
-    observation: {} as Partial<FunctionObjectObservation>,
+    observation: {} as Partial<FunctionArtifactScope & { observedAt: string }>,
     validation: 'present' as 'present' | 'missing',
     projection: projection as unknown,
     projectionFails: false,
