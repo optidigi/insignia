@@ -194,7 +194,7 @@ async function buy(country: string, currency: string, own: string, others: strin
     }),
   };
   const signer = {
-    signWholeQuote: async (input: { keyId: number; message: Uint8Array }) => ({
+    signLineSet: async (input: { keyId: number; message: Uint8Array }) => ({
       keyId: input.keyId,
       publicKeyFingerprint: key.publicKeyFingerprint,
       firstValidDay: key.firstDay,

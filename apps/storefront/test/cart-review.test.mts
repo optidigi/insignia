@@ -58,7 +58,6 @@ const reasons: [string, CartJsLine[], Parameters<typeof cartReviewReason>[1], Re
   ['a missing price', [{ ...first, original_price: undefined }], here, 'changed'],
   ['lines of two sets at their signed prices', [first, ...signedSet({ set: 2 })], here, 'changed'],
   ['an undecodable line', [{ ...first, properties: { [LINE]: 'carrier' } }], here, 'changed'],
-  ['a legacy line', [{ ...first, properties: { _insignia_member_v2: 'm' } }], here, 'changed'],
   ['a lost price in another currency', [{ ...first, original_price: 900 }], { ...here, currency: 'USD' }, 'context'],
   ['a lost price in another country', [{ ...first, original_price: 900 }], { ...here, country: 'FR' }, 'context'],
   ['a lost price in another Market', [{ ...first, original_price: 900 }], { ...here, marketId: '43' }, 'context'],
@@ -131,9 +130,8 @@ test('cart.js amounts are hundredths in every currency, so signed prices compare
   assert.equal(shown('1500', 'KWD', 3, 100), true);
 });
 
-test('every Insignia line property marks a line as customized, and nothing else does', () => {
-  for (const key of ['_insignia_line_v3', '_insignia_quote_v2', '_insignia_member_v2'])
-    assert.equal(isCustomized({ properties: { [key]: '' } }), true, key);
+test('the Insignia line property marks a line as customized, even empty, and nothing else does', () => {
+  assert.equal(isCustomized({ properties: { _insignia_line_v3: '' } }), true);
   for (const line of [{}, { properties: {} }, { properties: { _insignia: 'x' } }])
     assert.equal(isCustomized(line), false);
 });

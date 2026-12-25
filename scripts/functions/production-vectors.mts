@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import accepted from '../../packages/cart-authorization/fixtures/accepted-quote-example.json' with { type: 'json' };
 import vectors from '../../packages/cart-authorization/fixtures/cart-line-v3.json' with { type: 'json' };
-import persisted from '../../packages/cart-authorization/fixtures/persisted-negative-vector.json' with { type: 'json' };
 import { COMPANY_FLAGS_V3, PREFIX_V3_CHARS } from '../../packages/cart-authorization/src/line-v3.ts';
 import { calculatedQueryCost } from './query-cost.mts';
 import {
@@ -88,40 +86,6 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
   }
   return input;
 }
-/** Historical v2 quote fixtures still feed reconciliation; their v2 carriers cannot run through v3 Functions. */
-function validateSourceVectors() {
-  assert.equal(vectors.version, 'cart-line-v3-vectors-v1');
-  assert.equal(required(accepted.quote.economics.groups[0]).customizationUnitMinor, '-1');
-  assert.deepEqual(
-    accepted.quote.economics.lines.map((line) => line.unitPriceMinor),
-    ['1', '0'],
-  );
-  assert.equal(accepted.quote.economics.version, 'm4-quote-economics-v1');
-  for (const kind of ['groups', 'lines'] as const)
-    for (const entry of accepted.quote.economics[kind]) {
-      assert(!('canonicalIdentity' in entry));
-      assert.equal(entry.canonicalIdentitySha256.length, 64);
-    }
-  assert(!JSON.stringify(accepted.quote).includes('"art"'));
-  assert.equal(persisted.schemaVersion, 'm4-002-pg-persisted-vector-v1');
-  assert.equal(persisted.quoteSha256, hash(compact(persisted.quote)));
-  assert.equal(persisted.quoteEconomicsVersion, persisted.quote.economics.version);
-  assert.equal(persisted.quoteEconomicsVersion, 'm4-quote-economics-v1');
-  assert.equal(persisted.totalMinor, '1');
-  assert.equal(persisted.quote.economics.totalMinor, '1');
-  assert.deepEqual(persisted.lineUnitMinor, ['1', '0']);
-  assert.deepEqual(
-    persisted.quote.economics.lines.map((line) => line.unitPriceMinor),
-    persisted.lineUnitMinor,
-  );
-  assert.equal(persisted.functionVector.header.quoteHex, persisted.quoteId.replaceAll('-', ''));
-  assert.equal(persisted.functionVector.header.setHex, persisted.setId.replaceAll('-', ''));
-  assert.deepEqual(
-    persisted.functionVector.members.map((member) => member.unitMinor),
-    persisted.lineUnitMinor,
-  );
-  assert(!JSON.stringify(persisted.quote).includes('"art"'));
-}
 export interface ProductionVectorEvidence {
   target: Target;
   case: string;
@@ -144,7 +108,6 @@ export interface ProductionVectorEvidence {
   stackStatus: string;
 }
 export function productionVectors(runner: string) {
-  validateSourceVectors();
   const out = join(ROOT, '.m4-002-artifacts');
   mkdirSync(out, { recursive: true });
   const rows: ProductionVectorEvidence[] = [];
@@ -368,12 +331,6 @@ export function productionVectors(runner: string) {
   const manifest = {
     version: 1,
     sourceVectorsSha256: hash(readFileSync(join(ROOT, 'packages/cart-authorization/fixtures/cart-line-v3.json'))),
-    acceptedQuoteExampleSha256: hash(
-      readFileSync(join(ROOT, 'packages/cart-authorization/fixtures/accepted-quote-example.json')),
-    ),
-    pgPersistedQuoteVectorSha256: hash(
-      readFileSync(join(ROOT, 'packages/cart-authorization/fixtures/persisted-negative-vector.json')),
-    ),
     runnerSha256: hash(readFileSync(runner)),
     rows,
   };

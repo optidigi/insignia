@@ -728,20 +728,16 @@ test('a cart emptied behind an open review Designer keeps it open and removes th
 
 test('the embed marks a cart with no designed line clean, so cart repair skips its first read and reads after any cart change', async (t) => {
   const designedProperties = { _insignia_line_v3: 'carrier' };
-  const carts: Record<'empty' | 'ordinary' | 'designed' | 'legacyMember' | 'leftoverQuote', ThemeCart> = {
+  const carts: Record<'empty' | 'ordinary' | 'designed', ThemeCart> = {
     empty: { item_count: 0, items: [], attributes: {} },
     ordinary: { item_count: 2, items: [{ properties: { gift: 'yes' } }, { properties: {} }], attributes: {} },
     designed: { item_count: 2, items: [{ properties: {} }, { properties: designedProperties }], attributes: {} },
-    legacyMember: { item_count: 1, items: [{ properties: { _insignia_member_v2: 'm' } }], attributes: {} },
-    leftoverQuote: { item_count: 0, items: [], attributes: { _insignia_quote_v2: 'stale' } },
   };
   const clean = async (cart: ThemeCart) =>
     /<insignia-cart-repair cart-clean /.test(await renderTheme(t, null, false, { cart }));
   assert.equal(await clean(carts.empty), true);
   assert.equal(await clean(carts.ordinary), true, 'ordinary lines need no repair');
   assert.equal(await clean(carts.designed), false);
-  assert.equal(await clean(carts.legacyMember), false);
-  assert.equal(await clean(carts.leftoverQuote), false, 'a leftover quote attribute is still cleared');
 
   const page = await browserFixture(t);
   let reads = 0;
@@ -1411,40 +1407,6 @@ test('removing a customized line in a cart drawer outside any section never move
       assert.equal(await page.evaluate(() => document.activeElement === document.body), true, 'no safe place');
     }
     assert.equal(await page.evaluate(() => window.scrollY), 2000);
-  }
-});
-
-test('a leftover cart quote without designed lines is cleared unless this tab has an unresolved Insignia write', async (t) => {
-  const html = await renderTheme(t, null);
-  for (const unresolved of [false, true]) {
-    const page = await browserFixture(t);
-    const updates: unknown[] = [];
-    let attributes: Record<string, string> = { _insignia_quote_v2: 'stale', gift: 'keep' };
-    await page.route('**/cart.js', (route) =>
-      route.fulfill({ json: { items: [{ product_id: 9, quantity: 1, properties: {} }], attributes } }),
-    );
-    await page.route('**/cart/update.js', (route) => {
-      const body = route.request().postDataJSON() as { attributes: Record<string, string> };
-      updates.push(body);
-      attributes = { ...attributes, ...body.attributes };
-      return route.fulfill({ json: { items: [], attributes } });
-    });
-    if (unresolved) await page.evaluate(() => sessionStorage.setItem('insignia-cart-unresolved-v2', '1'));
-    const loaded = page.waitForResponse((response) => response.url().endsWith('/cart.js'));
-    const cleared = unresolved
-      ? undefined
-      : page.waitForRequest((request) => request.url().endsWith('/cart/update.js'));
-    await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
-    await loaded;
-    if (cleared) {
-      await cleared;
-      await expectEventually(() => updates.length === 1);
-      assert.deepEqual(updates, [{ attributes: { _insignia_quote_v2: '' } }], 'only the stale quote is cleared');
-    } else {
-      await page.waitForTimeout(300);
-      assert.deepEqual(updates, [], 'an unresolved Insignia operation keeps the cart for its own recovery');
-    }
-    assert.equal(await page.locator('insignia-cart-repair insignia-buyer').count(), 0);
   }
 });
 

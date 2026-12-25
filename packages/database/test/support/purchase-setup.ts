@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import type { AcceptedQuote } from '@insignia/application';
-import { encodeHeader, encodeMember, wholeQuoteSignBytes } from '@insignia/cart-authorization';
+import {
+  encodeHeaderV3,
+  encodeLineCarrierV3,
+  linearLineRecordsV3,
+  lineV3SignBytes,
+  merkleProofV3,
+  merkleRootV3,
+} from '@insignia/cart-authorization';
 import { sql } from 'kysely';
 import type { DatabaseExecutor } from '../../src/client/database.js';
 
@@ -191,7 +198,26 @@ export function purchaseQuote(shop: PublishedShop, canonicalIdentitySha256 = 'a'
     catalogSnapshots: [],
     economics: {
       version: 'm4-quote-economics-v1',
-      groups: [],
+      groups: [
+        {
+          shopId: shop.shopId,
+          productId: shop.productId,
+          configRevisionId: shop.revisionId,
+          revisionContentHash: shop.contentHash,
+          canonicalIdentitySha256,
+          quantity: 2,
+          setupComponents: [],
+          unitComponents: [],
+          setupMinor: '0',
+          customizationUnitMinor: '-1',
+          baseTotalMinor: '2003',
+          totalMinor: '2001',
+          variants: [
+            { variantId: '1', quantity: 1, contextualBaseMinor: '1002', contextId: 'fixture', buckets: [] },
+            { variantId: '2', quantity: 1, contextualBaseMinor: '1001', contextId: 'fixture', buckets: [] },
+          ],
+        },
+      ],
       fx: {
         version: 'm2-fx-resolution-v2',
         fromCurrency: 'EUR',
@@ -217,7 +243,7 @@ export function purchaseQuote(shop: PublishedShop, canonicalIdentitySha256 = 'a'
           lineIndex: 0,
           unitOrdinalStart: 1,
           unitOrdinalEnd: 1,
-          setupPerUnitMinor: '2',
+          setupPerUnitMinor: '0',
           shopId: shop.shopId,
           productId: shop.productId,
           configRevisionId: shop.revisionId,
@@ -232,7 +258,7 @@ export function purchaseQuote(shop: PublishedShop, canonicalIdentitySha256 = 'a'
           lineIndex: 1,
           unitOrdinalStart: 1,
           unitOrdinalEnd: 1,
-          setupPerUnitMinor: '1',
+          setupPerUnitMinor: '0',
           shopId: shop.shopId,
           productId: shop.productId,
           configRevisionId: shop.revisionId,
@@ -248,28 +274,42 @@ export function purchaseQuote(shop: PublishedShop, canonicalIdentitySha256 = 'a'
   };
 }
 
-/** The quote signed as a whole (cart-line v2) with the shop's key, and the command that accepts it. */
-export function purchaseOffer(shop: PublishedShop, quote: AcceptedQuote) {
-  const setId = randomUUID();
-  const signedHeader = {
+/** Signs every line of the quote as one new set with the shop's key, in the shape the store keeps. */
+export function signQuote(
+  shop: Pick<PublishedShop, 'keys' | 'authorizationGeneration' | 'authorizationEpoch'>,
+  quote: AcceptedQuote,
+  setId: string,
+  validThroughDay = quote.validThroughDay,
+) {
+  const records = linearLineRecordsV3(quote.economics, true);
+  const header = {
+    flags: 1,
     keyId: 7,
     generationHex: shop.authorizationGeneration.replaceAll('-', ''),
     epoch: shop.authorizationEpoch,
     quoteHex: quote.quoteId.replaceAll('-', ''),
     setHex: setId.replaceAll('-', ''),
-    count: 2,
-    currency: 'USD',
-    exponent: 2,
-    country: 'US',
-    marketId: '42',
-    validThroughDay: quote.validThroughDay,
-    totalQuantity: 2,
-    totalMinor: '2001',
+    count: records.length,
+    currency: quote.presentmentCurrency,
+    exponent: quote.presentmentExponent,
+    country: quote.country,
+    marketId: quote.marketId,
+    validThroughDay,
+    rootHex: merkleRootV3(records).toString('hex'),
   };
-  const signedMembers = [
-    { index: 0, variantId: '1', quantity: 1, unitMinor: '1001' },
-    { index: 1, variantId: '2', quantity: 1, unitMinor: '1000' },
-  ];
+  const prefix = Buffer.concat([encodeHeaderV3(header), sign(null, lineV3SignBytes(header), shop.keys.privateKey)]);
+  return {
+    envelopeCarrier: prefix.toString('base64url'),
+    members: records.map((record, lineIndex) => ({
+      lineIndex,
+      carrier: encodeLineCarrierV3(prefix, record, merkleProofV3(records, lineIndex)),
+    })),
+  };
+}
+
+/** The quote signed with the shop's key, and the command that accepts it. */
+export function purchaseOffer(shop: PublishedShop, quote: AcceptedQuote) {
+  const setId = randomUUID();
   const authorization = {
     setId,
     keyId: 7,
@@ -277,14 +317,7 @@ export function purchaseOffer(shop: PublishedShop, quote: AcceptedQuote) {
     firstValidDay: 20000,
     lastValidDay: 21000,
     validThroughDay: quote.validThroughDay,
-    envelopeCarrier: Buffer.concat([
-      encodeHeader(signedHeader),
-      sign(null, wholeQuoteSignBytes(signedHeader, signedMembers), shop.keys.privateKey),
-    ]).toString('base64url'),
-    members: signedMembers.map((member, lineIndex) => ({
-      lineIndex,
-      carrier: encodeMember(member).toString('base64url'),
-    })),
+    ...signQuote(shop, quote, setId),
   };
   const input = {
     shopId: shop.shopId,

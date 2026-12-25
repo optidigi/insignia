@@ -1,6 +1,5 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { currencyExponent } from './currency.ts';
-import type { AuthorizationSigner } from './whole-quote.ts';
 
 /**
  * Cart-line authorization v3: one Ed25519 signature per issuance over a header that commits to a
@@ -30,6 +29,26 @@ export const REF_V3_CHARS = 23;
 const U32 = 0xffffffff;
 const U64 = (1n << 64n) - 1n;
 
+export interface SignLineSetInput {
+  message: Buffer;
+  keyId: number;
+  issuanceDay: number;
+  validThroughDay: number;
+  generationHex: string;
+  epoch: number;
+  quoteHex: string;
+  setHex: string;
+}
+export interface SignLineSetResult {
+  keyId: number;
+  publicKeyFingerprint: string;
+  firstValidDay: number;
+  lastValidDay: number;
+  signature: Uint8Array;
+}
+export interface AuthorizationSigner {
+  signLineSet(input: SignLineSetInput): Promise<SignLineSetResult>;
+}
 export interface HeaderV3 {
   /** 0, 1 or `COMPANY_FLAGS_V3`: they fix the record length, whom the set serves and how checkout treats another country. */
   flags: number;
@@ -364,7 +383,7 @@ export async function issueLineSetV3(
   const message = lineV3SignBytes(header);
   // Capture the records and proofs committed by the root before awaiting the signer.
   const tails = records.map((record) => encodeLineTailV3(record, proofFromLevels(tree, record.index)));
-  const result = await signer.signWholeQuote({
+  const result = await signer.signLineSet({
     message,
     keyId: header.keyId,
     issuanceDay,

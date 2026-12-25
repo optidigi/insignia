@@ -2,6 +2,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
+  type AuthorizationSigner,
   DOMAIN_V3,
   EMPTY_SLOT_V3,
   encodeRecordV3,
@@ -16,7 +17,6 @@ import {
   merkleRootV3,
   PREFIX_V3_CHARS,
 } from '../src/line-v3.ts';
-import { type AuthorizationSigner, DOMAIN as DOMAIN_V2 } from '../src/whole-quote.ts';
 
 function must<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('missing fixture value');
@@ -33,7 +33,7 @@ const privateKey = createPrivateKey({
 });
 const publicHex = createPublicKey(privateKey).export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
 const signer: AuthorizationSigner = {
-  signWholeQuote: async (input) => ({
+  signLineSet: async (input) => ({
     keyId: 7,
     publicKeyFingerprint: createHash('sha256').update(Buffer.from(publicHex, 'hex')).digest('hex'),
     firstValidDay: 20800,
@@ -273,13 +273,13 @@ const negatives = [
     lines: [line(five, 0, mutate(must(five.carriers[0]), HEADER_V3_BYTES + 63, 0x80))],
   },
   {
-    name: 'v2_domain_signature_on_v3_header',
+    name: 'other_domain_signature',
     rust: 'Signature',
     lines: [
       line(
         five,
         0,
-        resigned(five, 0, () => {}, DOMAIN_V2),
+        resigned(five, 0, () => {}, Buffer.from('Insignia\0CartLineAuthorization\0v4\0', 'ascii')),
       ),
     ],
   },
@@ -290,7 +290,7 @@ const negatives = [
       line(
         five,
         0,
-        resigned(five, 0, (h) => h.write('ISG2', 0, 'ascii')),
+        resigned(five, 0, (h) => h.write('ISG4', 0, 'ascii')),
       ),
     ],
   },

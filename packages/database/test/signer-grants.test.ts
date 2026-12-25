@@ -145,7 +145,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and is
       ]);
       // A retired key no longer signs; the active one does.
       await expect(
-        client.authorizationSigner(scope).signWholeQuote({
+        client.authorizationSigner(scope).signLineSet({
           message: Buffer.alloc(0),
           keyId: 1,
           issuanceDay: today,

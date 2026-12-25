@@ -1,13 +1,10 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import {
   type AuthorizationSigner,
-  encodeHeader,
-  encodeMember,
   issueLineSetV3,
   LINE_ATTRIBUTE,
   lineRefV3,
   REF_ATTRIBUTE,
-  wholeQuoteSignBytes,
 } from '@insignia/cart-authorization';
 import { describe, expect, it, vi } from 'vitest';
 import type { AcceptedQuote, QuoteContext } from '../quote/accept-quote.js';
@@ -43,7 +40,7 @@ async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42'
   const pair = generateKeyPairSync('ed25519');
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
   const signer: AuthorizationSigner = {
-    signWholeQuote: async (input) => ({
+    signLineSet: async (input) => ({
       keyId: 1,
       publicKeyFingerprint: 'synthetic',
       firstValidDay: day - 1,
@@ -203,7 +200,7 @@ async function fixture(signedFor: QuoteContext = { country: 'DE', marketId: '42'
     offers: { get: vi.fn(async () => offer) },
     store: { reconcile: vi.fn(async (observation: PurchaseObservation) => observation) },
   };
-  return { order, offer, ports, issued, orderLine, pair };
+  return { order, offer, ports, issued, orderLine };
 }
 /** The order line Shopify adds when a discount splits a signed cart line. */
 const split = 'gid://shopify/LineItem/11';
@@ -417,42 +414,6 @@ describe('cart-line v3 purchase reconciliation', () => {
       'ORDER_LINE_MISMATCH',
       ({ order, orderLine }) => {
         order.lines = [orderLine(0, 5000), { ...orderLine(0, 5001), lineId: split }];
-      },
-    ],
-    [
-      'mixed v2 and v3',
-      'MIXED_AUTHORIZATION_SETS',
-      ({ order, orderLine, pair }) => {
-        const header = {
-          keyId: 1,
-          generationHex: generation.replaceAll('-', ''),
-          epoch: 1,
-          quoteHex: quoteId.replaceAll('-', ''),
-          setHex: setId.replaceAll('-', ''),
-          count: 1,
-          currency: 'EUR',
-          exponent: 2,
-          country: 'DE',
-          marketId: '42',
-          validThroughDay: day + 2,
-          totalQuantity: 1,
-          totalMinor: '3033',
-        };
-        const members = [{ index: 0, variantId: '9', quantity: 1, unitMinor: '3033' }];
-        const envelope = Buffer.concat([
-          encodeHeader(header),
-          sign(null, wholeQuoteSignBytes(header, members), pair.privateKey),
-        ]).toString('base64url');
-        order.lines = [
-          orderLine(0, 1),
-          {
-            ...orderLine(1, 1),
-            attributes: [
-              { key: '_insignia_quote_v2', value: envelope },
-              { key: '_insignia_member_v2', value: encodeMember(must(members[0])).toString('base64url') },
-            ],
-          },
-        ];
       },
     ],
     [

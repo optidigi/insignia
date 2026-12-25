@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { test } from 'node:test';
 import vector from '../fixtures/cart-line-v3.json' with { type: 'json' };
 import {
+  type AuthorizationSigner,
   carrierBytes,
   carrierChars,
   DOMAIN_V3,
@@ -27,7 +28,6 @@ import {
   signedForV3,
   verifyLineSetV3,
 } from '../src/line-v3.ts';
-import { InjectedEd25519Signer } from '../src/whole-quote.ts';
 
 function must<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('missing fixture value');
@@ -166,19 +166,13 @@ test('issuer signs domain-separated header bytes once and refuses incomplete or 
   });
   const raw = createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32);
   const messages: Buffer[] = [];
-  const signer = new InjectedEd25519Signer({
-    getSigningKey: async (input) => {
-      messages.push(input.message);
-      return {
-        key,
-        keyId: 7,
-        publicKeyFingerprint: 'synthetic',
-        revoked: false,
-        firstValidDay: 20800,
-        lastValidDay: 20802,
-      };
+  const window = { firstValidDay: 20800, lastValidDay: 20802 };
+  const signer: AuthorizationSigner = {
+    signLineSet: async ({ keyId, message }) => {
+      messages.push(message);
+      return { keyId, publicKeyFingerprint: 'synthetic', ...window, signature: sign(null, message, key) };
     },
-  });
+  };
   const claims = {
     keyId: 7,
     generationHex: '11'.repeat(16),
@@ -236,13 +230,21 @@ test('issuer signs domain-separated header bytes once and refuses incomplete or 
   await assert.rejects(issueLineSetV3(claims, [{ ...must(records[0]), unitMinor: '-1' }], 20800, signer));
   await assert.rejects(issueLineSetV3({ ...claims, currency: 'XXX' }, records, 20800, signer));
   assert.equal(messages.length, 1, 'no rejected set reached the signer');
+  // The signer's key must cover all three days.
+  for (const short of [{ firstValidDay: 20801 }, { lastValidDay: 20801 }]) {
+    const late = async (input: Parameters<typeof signer.signLineSet>[0]) => ({
+      ...(await signer.signLineSet(input)),
+      ...short,
+    });
+    await assert.rejects(issueLineSetV3(claims, records, 20800, { signLineSet: late }), /key validity/);
+  }
 });
 
 test('issuance carries the same records that were committed before requesting a signature', async () => {
   const entry = must(vector.cases.find(({ records }) => records.length === 5));
   const records = entry.records.map((record) => ({ ...record }));
   const issued = await issueLineSetV3(entry.header, records, entry.header.validThroughDay - 2, {
-    async signWholeQuote() {
+    async signLineSet() {
       must(records[0]).unitMinor = '999';
       records.pop();
       return {
