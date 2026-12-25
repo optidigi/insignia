@@ -42,12 +42,11 @@ export const designerProduct = {
       y: 50,
       width: 20,
       dimensions: [10],
-      sizePrices: [0],
-      price: 0,
+      methodSizePrices: { print: [0] },
       methodIds: ['print'],
     },
   ],
-  methods: [{ id: 'print', label: 'Print', surcharge: 0 }],
+  methods: [{ id: 'print', label: 'Print' }],
 };
 
 /** A design that already has the product's one position filled with an uploaded logo. */

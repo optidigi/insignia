@@ -1,6 +1,6 @@
 # Backlog
 
-Open work that nobody has started, unless a section says otherwise. [Delivery state](../delivery/state.md) owns current status and deployed identities. Finished items and the full audit are in the [26 November technical audit record](../history/technical-audit-2026-11-26.md).
+Open work that nobody has started, unless a section says otherwise. [Delivery state](../delivery/state.md) owns current status and deployed identities. The finished items and measurements of the 26 November audit are in [Git](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/technical-audit-2026-11-26.md).
 
 ## Dependency updates
 
@@ -30,11 +30,12 @@ A gap that the [publication flow](../architecture/publication-flow.md#known-gaps
 The [procedure](../../deployment/m5-runtime/database-restore/README.md) exists and passed on a real production snapshot, in a separate container on the production host ([results](../../deployment/m5-runtime/database-restore/README.md#rehearsals)). Open:
 
 - **Decide what to do when the live database cannot be read**, or its volume is lost. The procedure needs the live database for erasures, access tokens and signing keys, and the deploy snapshots are on the same volume. An encrypted backup off the host, which is still [owner work](../delivery/state.md#owneroperator-checklist), covers the data but not the last day of tokens and erasures.
+- **Split the backup archive before stored artwork nears 1 GiB.** It is capped there because OpenSSL can't decrypt much larger ones, and it holds only about 50 of the largest (20 MiB) files, all shops together.
 - **Not provable without a live restore:** that the real services start on the swapped database, that Shopify accepts the carried tokens and keys, that the worker reads all orders again, and that the bucket cleanup removes what was left over.
 
 ## Technical audit items
 
-IDs are from the 26 November audit; the [record](../history/technical-audit-2026-11-26.md) holds the measurements behind each. INS-11, 15, 39 and 43 were decided as "keep as is" there: check that decision before changing the signing freshness, historical economics, safe-read retries or the calibration basis.
+IDs are from the 26 November audit. Four were decided as "keep as is": release evidence is at most 30 seconds old at signing (INS-11); stored economics and their verification stay when the generic price evaluator is simplified (15); safe reads retry provider errors (39); calibration uses the base image (43).
 
 | ID | Open work |
 | --- | --- |

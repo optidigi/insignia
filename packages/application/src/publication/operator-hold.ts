@@ -1,6 +1,6 @@
 /**
  * #466 part A: the owner-run operator command for an `OPERATOR_HOLD` publication hold. Pure
- * findings and the inspection digest only (design-466 §9). The database triggers and the operator
+ * findings and the inspection digest only. The database triggers and the operator
  * claim function remain the authority; B's restore and finalize run unchanged.
  */
 import type { ActivationStateKind } from './activation.js';
@@ -33,7 +33,7 @@ export type OperatorHoldReason =
   | 'registration_changed'
   | 'policy_changed';
 
-/** Stored facts of one held operation (design §2.3 P1, E3, E4, E6), read from committed rows. */
+/** Stored facts of one held operation, read from committed rows. */
 export type OperatorHoldFacts = Readonly<{
   shopId: string;
   configId: string;

@@ -1,74 +1,113 @@
-# Insignia customer Designer
+# Customer Designer
 
-The Designer is the customizer modal a buyer opens from a Shopify product page. Shopify owns the surrounding product page, cart and checkout. The [frontend README](../README.md) owns the source map, launch commands and the example-only boundary. `apps/storefront/src/designer` connects the Designer to the live storefront services.
+The Designer is the window in which a buyer customizes a product. The Shopify theme keeps the product page, cart and checkout. The same component runs in the storefront, in the merchant's customer preview, on the artwork page of an order, and in a local preview with sample products.
 
-## Run the local preview
+The buyer flow, saved drafts, quotes and cart are specified in the [specification, §8](../../docs/architecture/implementation-plan.md#8-storefront). This document explains how the code is divided and the rules that code must keep.
 
-After the workspace build in the [frontend README](../README.md#run-the-examples), run `corepack pnpm dev:ui:customer` from the repository root and open the URL it prints (normally http://127.0.0.1:5173/). `?example=accordion` starts with sample chest and back prints and the chest section expanded; the normal URL starts empty. The `/product` route is a labelled developer host preview, not a customer-facing Insignia product or cart page.
+## Parts
 
-## Integration entry
+| Part | Where | Owns |
+| --- | --- | --- |
+| Theme button and cart | [`extensions/insignia-theme`](../../extensions/insignia-theme/README.md) | The **Customize** button, replacing the theme's purchase controls, loading the app's code |
+| Host | `apps/storefront/src/designer` | The window, the frame, the buyer session, server calls, drafts and cart repair |
+| Designer | `frontend/designer/src` | What the buyer sees and edits. No server call, no Shopify code |
+| Server | `apps/web` | Eligibility, prices, quotes, uploads, stored drafts |
 
-`corepack pnpm --filter @insignia/designer build:library` emits `dist-library/designer.js` and `designer.css`; its entry is `src/index.ts`. The regular build and `src/main.tsx` are the optional local demo. Both consumers use one `frontend/localization` source.
+In the Designer, `designer-state.ts` is the reducer: the design, undo, validation and dialogs. `runtime.ts` runs the effects through the host's ports. `designer.tsx` renders. In the host, `controller.ts` starts everything, `modal.ts` and `frame-host.ts` own the window and frame, `live-ports.ts` implements the ports, `design-custody.ts` and `draft-autosave.ts` keep drafts, and `repair.tsx` shows a cart that needs attention.
 
-## Runtime and local preview
+## The contract between Designer and host
 
-`src/designer.tsx` accepts `DesignerPorts`, `isOpen`, `onOpenChange`, optional initial artwork/prints or an `initialDesign` for editing, and an optional `renderClosed` callback. It imports no preview host, scenario catalog or browser upload implementation. The host should remount the editor for a different product/design session. `designer-state.ts` owns the document, baseline for dirty checks, undo, validation, modal state and request/results. It owns no saved-design collection or URL route.
+Mount `Designer` with a product configuration (`configSchema` in `src/config.ts`), `isOpen`, `onOpenChange` and `DesignerPorts` (`src/runtime.ts`). Mount it again for another product or design.
 
-`src/runtime.ts` coordinates two asynchronous effects:
+| Port | The host must |
+| --- | --- |
+| `review.prepare` (optional) | Get a quote for the whole customized cart, and return when it expires |
+| `artwork.upload` | Upload, wait for the inspection, and return only an accepted file. It reports `uploading` and `processing` |
+| `artwork.apply`, `artwork.renew` (optional) | Attach an accepted file to a position; replace a preview URL that expired |
+| `cart.commit` | Return a receipt only after the cart was read back with the change |
+| `draft` (optional) | Save the unfinished design when told that it `changed`, or forget it when it was `reverted` |
 
-- `artwork.upload(file, { requestId, target, signal })` returns an artwork ID, usable preview URL and dimensions. The local implementation reads and decodes a file in browser memory. A connected implementation must upload, inspect and return an accepted asset reference.
-- `cart.commit({ requestId, idempotencyKey, design, artworks, operation, signal })` resolves with a matching `CartReceipt` only after the adapter has verified the requested cart application. A fulfilled promise without an applied receipt is a failure. Request IDs guard UI responses; the separate idempotency key and design ID survive retries of the same unconfirmed snapshot. A confirmed submission retires that attempt, so another identical new design gets its own identity.
+- **A receipt counts only when it matches**: kind `applied`, the same request, design and operation. Its authority is `shopify` or `local-preview`; `shopify` also needs exact variants. Anything else is a failure and keeps the design.
+- **Two identities.** `requestId` guards the screen against late answers. `idempotencyKey` and the design ID stay the same while the same design is retried, so a retry after a lost answer cannot add it twice.
+- **Aborting is not undoing.** A remote write may have landed; the host reads the cart and reconciles.
+- **Failures** go through `port-failure.ts` and `commit-failure.ts`, which list the facts the Designer understands. Raw provider text never reaches the buyer.
+- **Prices in the Designer are estimates.** Review shows the server's amounts, which are exact decimal strings in minor units. Nothing computed in the browser authorizes a purchase.
 
-While a commit is pending, duplicate submission and editor changes are blocked. Closing, navigation and unmount abort pending work. Aborted or superseded results cannot close the editor. Rejections preserve the draft and allow retry. Abort is a cancellation signal, not proof that a remote write was rolled back; the connected adapter must reconcile uncertain results and preserve idempotency.
+## Opening
 
-The local entry is deliberately separate. `main.tsx` mounts `PreviewShell`, which selects fixtures. `src/demo/local-designer.tsx` injects `src/demo/local-runtime.ts`, supplies sample artwork, owns the in-memory saved-design collection, navigates the development `/product` stand-in and renders `StorefrontHostPreview`. Its receipt authority is always `local-preview`. `createLocalRuntime({ failCommit: true })` and `{ failUpload: true }` provide deterministic failures for tests without pretending to be HTTP services.
+- The product page loads only a small eligibility read. Code, styles and configuration load when the buyer points at, focuses or presses the button.
+- The Designer runs in an `about:srcdoc` iframe with its own font and styles, so it and the theme cannot restyle each other. Host and frame are deliberately on the same origin; every message is checked on source, origin and channel. Do not use `document.referrer` for this: Firefox leaves it empty in such a frame.
+- Before the frame is ready, a loader in a shadow root uses the same styles, language and theme choice. Startup has a time limit, then a failure with **Retry**.
+- Configuration comes from the published version: its photos, positions and sizes, plus prices for the buyer's country. Without complete prices and variant options the Designer does not open, and the cart is left alone.
+- Opening reads no signing keys and takes no purchase decision. Quote, acceptance and Add to cart check again, so keep those checks out of the opening path and in the buying path.
+- Published IDs can contain characters that the Designer's own IDs may not. `designerAlias` in `src/live-config.ts` makes a safe ID, and the host maps it back to the published one.
 
-For a connected entry, mount `Designer` directly with host-owned inputs and real adapters. Do not import `PreviewShell`, `LocalDesigner`, the local runtime, `StorefrontHostPreview`, the scenario catalog or JSON fixtures. The host closes its modal in `onOpenChange(false)` and retains Shopify's own product/cart controls. The optional `renderClosed` callback is only a way for an embedding host to resume or load another design; the local preview supplies its developer controls there.
+## Review and Add to cart
 
-This is an integration boundary, not a production protocol. The storefront's connected adapters are in `apps/storefront/src/designer` (`live-ports.ts`); quotes, acceptance and cart authorization are server-side ([spec §8.4](../../docs/architecture/implementation-plan.md#84-acceptance-and-cart-application)). `ProductConfig`, `Design` and numeric local model totals remain editor view models and preview estimates. Review must display the server's exact currency and integer minor amounts, carried as decimal strings in JSON. The current local price calculation must not authorize a production purchase. A `shopify` receipt label is a trusted adapter assertion for UI handoff, not authorization evidence by itself.
+- The quote covers every customized item in the cart. The large figure is the open design; a line below gives the total when there are others. If the open design equals one in the cart, the server has one amount for both, labelled **All customized items**.
+- An expired quote keeps its total and button. Pressing Add fetches a new quote: the same terms (`material hash`) continue in that click, other terms are shown and need another click. Returning to the tab renews an expired quote once. There is no periodic refresh, because each quote uses one of the session's limited number.
+- While an add is pending, the design cannot be edited or sent twice.
+- After a confirmed add the window stays as it was while the cart page opens. If the page is still there after 4 seconds, the button opens the cart by hand. After an unknown or failed add the buyer stays where they are.
+- What happens when [the product changed](../../docs/architecture/implementation-plan.md#product-changed) or [cart items can't stay](../../docs/architecture/implementation-plan.md#cart-items-that-cant-stay) is in the specification.
 
-`npm run check:runtime` exercises the public runtime with delayed, failing, malformed, canceled and stale results, local add/edit, replay and independent identical additions. It also bundles `Designer` alone and checks that no local host, fixture catalog, sample artwork or `FileReader` implementation is reachable. The normal `npm run build` still builds the local Vite preview. The repository browser suite additionally checks actual pending/failure/cancel UI, uploads, add/edit/resume, history and light/dark desktop/phone rendering.
+## Editing and closing
 
-## Customer positioning
+- Opening an item from the cart edits that item; the cart and its accepted price stay until the replacement is confirmed. Switching to another item with unsaved changes asks first.
+- Only real changes to artwork, options or quantities count as unsaved. Fetching a quote does not.
+- Closing keeps the design while the page is open. The saved draft covers a reload. Drafts, what the browser may store and when a draft is offered again are in [§8.2](../../docs/architecture/implementation-plan.md#82-state-model).
+- Starting anew removes only this browser's pointers to the draft, never files or orders on the server.
 
-A placement position with a `movementArea` lets the buyer move the artwork inside that area. The chosen point is stored as `Print.position`, a percentage point on the preview; when it is omitted the merchant's configured centre applies (`src/model.ts`). Each colour can have its own area. A chosen point must keep the whole artwork inside the area of every chosen colour; the dashed area shows the artwork's room at the current size. Without a common spot at a size, the artwork stays at each colour's own centre and can't be moved. The controls and the final check share these rules in `src/position-geometry.ts`. Positions without a `movementArea` keep fixed-position controls. The interactive controls are in `src/inline-positioning.tsx`. The storefront carries the position into the cart line (`apps/storefront/src/designer/group-key.ts`).
+## Positions and photos
 
-## Product scenarios
+- A position with a `movementArea` lets the buyer move artwork inside it. The chosen point is `Print.position`, in percent of the photo; without one the merchant's centre applies. A position without a movement area accepts no custom point.
+- Each colour can have its own photo and area. A chosen point must keep the whole artwork inside the area of every chosen colour. If no such point exists at a size, the artwork stays at each colour's own centre and can't be moved. The controls and the final check share these rules in `src/position-geometry.ts`, and the server checks again.
+- Renewing a photo or artwork preview changes only its URL. It never changes prices, choices or the published version.
+- A product without a photo gets the drawn garment; a photo that does not load shows as unavailable.
+- Print sizes in centimetres are optional. Without them the Designer names no size and gives no print quality note.
 
-Open http://127.0.0.1:5173/scenarios for the fourteen configurable preview scenarios. Choose an empty start or a sample design, then switch product or starting state from the separate preview toolbar. Hide controls shows the customer layout at full viewport height. Switching scenarios resets all local state.
+## How the screen adapts
 
-JSON files in `src/scenarios/` define the store, product options, views, positions, widths, methods, availability, images and demo prices. Optional option-presentation labels can name the row and quantity axes and show row choices as swatches or named choices; they do not change the local option matrix or connect it to Shopify variants. [SCENARIOS.md](SCENARIOS.md) explains the schema and the presentation-only phone-case fixture. Run `npm run check:configs` to validate the fixtures and model contracts.
+The layout follows the number of choices, never the product's name, its stock or what was typed.
 
-The UI adapts to one or many options. Single row choices and views have no chooser; one quantity-axis value has a single quantity field; a single remaining placement adds directly. Methods and widths belong to each placement. The desktop row-choice list is bounded and searchable, and the phone picker sits at the right edge. Larger quantity axes wrap, and unavailable option combinations are disabled with a visible explanation.
+| Choices | Shown as |
+| --- | --- |
+| One colour, view, method or size | A fixed value, no chooser |
+| One combination of options | One quantity field |
+| Up to 6 combinations in at most 3 columns | Rows with minus and plus |
+| More combinations | A grid, or a list when a column's label is longer than 12 characters |
+| 2 to 6 artwork sizes; more | Buttons; a dropdown |
+| One position left; several | Added directly; a chooser with search above 8 positions |
 
-See [UI-DATA-AUDIT.md](UI-DATA-AUDIT.md) for the store-data dependencies and production requirements. The Sponsor hoodie adds 18 positions with search and view filtering. Placement thumbnails use the configured photo or illustration and a marker derived from the same preview coordinates. Long filenames can be expanded in the artwork library, while compact controls preserve their extensions.
+- The option labels come from the store and are shown as they are: no plurals, translation or guessing which option is the colour. Swatches appear only with an explicit colour value.
+- `availableSizeIds` is required for every row; an empty list means nothing is available. A combination that does not exist and one that is sold out are different things and look different.
+- A chosen combination that is no longer available stays visible until the buyer removes it.
+- An invalid quantity stays in its field with a message, blocks Review and is not in the total.
+- Colour search ignores case, accents and word order.
+- `buildShopifyVariantMatrix` turns Shopify's variants into rows and columns. It accepts numeric variant IDs only and refuses missing or ambiguous options instead of inventing combinations.
+- `artworkOnly` leaves only the artwork step, without quantities or prices, for the merchant's preview and the artwork page of an order. The zero amounts in that configuration are placeholders, not prices.
 
-Artwork widths use a static value for one choice, buttons for two to six, and a native dropdown for longer lists. The Many artwork widths scenario contains twelve width choices. Focused checks cover one to 24 options at desktop, 390px and 320px widths, including selection, preview scaling, pricing, review and cart editing. Evidence is in `artifacts/width-options/`.
+## Local preview
 
-The Large colour range scenario contains 60 colours. Search uses a floating label and a clear action. The larger picker keeps its header and search visible while swatches scroll, and finds labels without requiring matching accents or word order. Checks and captures are in `artifacts/colour-picker/`.
+Install and build as in the [frontend README](../README.md#run-the-examples), then:
 
-## Explicit option data
+```sh
+corepack pnpm dev:ui:customer
+```
 
-Quantity presentation is automatic. `quantity-layout.ts` chooses single, compact, grid or long-label list entry from the configured tuples and labels. `quantity-entry.tsx` renders the choices through the existing reducer. The policy does not inspect product names, current stock counts or entered quantities. Small sets support mixed quantities without adding rows manually; grids retain direct size entry. Long option lists support search without hiding selected or invalid entries. A retained unavailable or retired selection has an explicit Remove action before Review can continue.
-
-`npm run check:configs` includes the adaptive quantity policy/reducer checks. `npm run check:quantities` runs those checks alone. Those config and quantity checks (`scripts/config-check.mts`, `scripts/quantity-entry-check.mts`) are what covers the scenario fixtures; no browser suite in this repository runs every scenario.
-
-The step labels are Artwork, Quantities and Review for every product. Optional `optionPresentation` has `rowOption: { label, display }` and `columnOption: { label }`. Labels are displayed unchanged; no singularization, pluralization, product classification or colour-name lookup is used. Missing metadata uses generic named choices. Swatches require explicit hex data; hex is optional for named choices.
-
-Each row requires an explicit `availableSizeIds` list, including an empty list when nothing is available. For real Shopify inputs, `buildShopifyVariantMatrix` accepts canonical numeric variant IDs, explicit availability and selected option name/value tuples from `m7-config-v2`. It rejects missing/ambiguous metadata and preserves only actual combinations. Its output supplies the row/column view, exact `variantMatrix` and availability lists; parse the merged product view model with `configSchema` before mounting Designer. A config change starts a new mounted design session. The complete Shopify host/quote/cart integration is still not implemented.
-
-The runtime derives `Design.variants` from current mapped cells and quantities. A local fixture without exact identities cannot accept a Shopify-authority receipt. Numeric/GID aliases, fabricated combinations and numeric coercion are not accepted. Run `npm run check:variants`, `npm run check:runtime` and `npm run check:configs` for focused contracts.
-
-`artworkOnly` limits the UI to an artwork preview. It hides quantity navigation, commerce footer, all price cues and theme controls; its scope notice remains visible. The merchant's draft (`src/artwork-preview-config.ts`, opened in the store by `apps/storefront/src/designer/draft-preview.ts`) carries only supported photo/area/method choices, with an explicit appearance selection when required. Internal zero amounts represent option eligibility in that adapter and must not be used as buyer prices or currency evidence.
-
-## Assets
-
-The 24 garment images cover six colours and four views from Superfunny's public product configuration. They total about 2.14 MiB after resizing to a maximum of 1200px and JPEG quality 82. [The asset manifest](public/product-image-sources.json) records provenance, dimensions and hashes. Sample artwork is original SVG content. Icons are in `src/legacy-icons.tsx`, taken from the legacy storefront.
+- `/scenarios` lists the sample products. `/?scenario=<id>` opens one; `&lab=1` adds the preview toolbar and `&example=accordion` starts with sample artwork. `/product` imitates a Shopify product page.
+- A sample product is a JSON file in `src/scenarios/`, found automatically. To add one, copy `minimal.json` and give it a unique `id`; `src/config.ts` defines the fields and `check:configs` names the field that is wrong.
+- Prices are whole cents. `methodSizePrices` has for each method one price per width of `dimensions`, in the same order, or `null` where that width is unavailable. IDs are letters, digits, `_` and `-`. `x`, `y` and `width` are percentages of the photo, and `width` belongs to the first size. With `"preview": "photo"` every colour needs a photo for every view.
+- Uploads and the cart are simulated in memory (`src/demo/local-runtime.ts`); its `failUpload` and `failCommit` options simulate failures. Success here proves nothing about a real cart.
+- `src/public.ts` is what a host imports. It must not reach the preview, sample products or simulated ports; `check:runtime` proves that.
+- The garment photos come from a public Superfunny product; their sources are in [`product-image-sources.json`](public/product-image-sources.json).
 
 ## Checks
 
-The [frontend README](../README.md#checks) runs the full UI gate. Focused package scripts: `check:runtime`, `check:configs`, `check:quantities` and `check:variants`, for example `corepack pnpm --filter @insignia/designer check:runtime`.
+[`corepack pnpm check:ui`](../README.md#checks) runs everything. For one part, run `corepack pnpm --filter @insignia/designer <script>`:
 
-## History
-
-The October 2026 prototype log (control polish, flow, verification runs, theme audit, the removed product-return experiment) is in the [Designer prototype history](../../docs/history/designer-prototype-2026-10.md). Dated reviews: [dark mode](../../docs/history/designer-dark-mode-review-2026-10-20.md) and [reference notes](../../docs/history/designer-reference-notes-2026-10-20.md). [Scenarios](SCENARIOS.md), [scenario coverage](SCENARIO-COVERAGE.md) and the [UI data audit](UI-DATA-AUDIT.md) describe the preview fixtures.
+| Script | Covers |
+| --- | --- |
+| `check:runtime` | Ports, retries, late answers, separation from the preview |
+| `check:configs` | Sample products and quantity rules |
+| `check:quantities`, `check:variants` | Quantity layout; Shopify variants |
+| `typecheck:test` | Types of the checks themselves |

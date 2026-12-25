@@ -1,21 +1,38 @@
 # Runtime and concurrency reference
 
-Read only the notes relevant to the affected subsystem. These retained project lessons supplement current source/tests; the [operating model](../../docs/delivery/operating-model.md) owns workflow and permissions.
+What to know before changing server code that locks, signs, publishes or answers buyers.
 
-Buyer acceptance and renewal read providers before their signing fence; inside it, only stored facts (including artwork usability) and observation freshness at the signing instant (#386, #390). `runSigningFence` refuses provider fetches, credential acquisition and release reads inside it; the composition test counts any of those, and any second pool checkout, as a failure. Keep the SELECT-only async-context guard for any read under either fence, and drain every started pre-fence sibling before reporting a failure; do not relax expiry, refresh or collection assertions to hide a race. Stored-fact reads under the fence run on the fence's own connection (`runInsideFence`/`fenceReader`): a holder that needs a second pool connection waits behind lock waiters holding them all (#381). Keep that fence exclusive; shared row locks let a stream of acceptances starve rotation, revocation and epoch writers.
+## The signing fence
 
-A fixture that owns a short-lived database core must drain initiated parallel scope/credential reads before destroying that core, including reads left running after a sibling rejection. Include entitlement binding’s provider-scope lookup as well as authorization/credential reads. Release test gates in cleanup and drain dependent reads to quiescence; an immediate pool close can race a new Kysely connection and hang shutdown. Keep long-lived production rejection behavior and the test deadline unchanged; qualify the teardown through a gated late-read regression.
+Accepting and renewing a quote first read Shopify, then take the shop's signing fence and sign.
 
-Concurrent demand verification must recheck durable evidence inside the shared conditional-collection operation. An earlier empty read may resume after a sibling has already collected evidence. Share only the record identity; every caller still checks its current authority and independently reads the correlated fresh record before admission. Keep merchant, buyer and purchase-worker typed map consumers aligned, and qualify delayed empty reads as well as simultaneously pending collection.
+- **Inside the fence only stored facts count.** `runSigningFence` refuses Shopify calls, credentials and release reads there. Check there that what was read before is still fresh.
+- **Reads inside use the fence's own connection** (`runInsideFence`, `fenceReader`). A second pool connection can deadlock: everybody waiting for the lock may hold them all.
+- **Keep the lock exclusive.** With shared locks, a stream of buyers keeps key rotation and revocation waiting forever.
+- When one of several parallel reads fails, wait for the others before you report it.
+- Don't relax a freshness or expiry check to hide a race.
 
-Parallel immutable artwork writes and verification reads must drain every started sibling before claim release or failure recovery. Retain both digest checks before usability. A readiness observation may overlap stock before the fence, but its freshness is asserted inside the fence at signing, never treated as current after joining. Distinguish prepared/cold opening and immediate/expired Add measurements; reservation timestamps bracket actions and do not measure each provider span exactly.
+## Parallel work
 
-The artwork scan belongs to the separate immutable inspector host package, not the ordinary worker container. Qualify that package when changing runner timing. The existing decoder accepts one active inspection; bounded photo IO must retain decoder exclusivity and drain started work before reporting failure. Browser test compiler libraries remain distinct from Node's runtime features; use the existing deferred-promise pattern when the test project does not expose a newer Promise helper.
+- Work that several callers share must look at the stored result again once it has its turn; another caller may just have written it. Share only the record's identity: each caller checks its own permission and reads the record itself.
+- Wait for every started read or write before releasing a claim or handling a failure, for example with artwork files.
+- A test that owns a database pool must open its gates and drain late reads before closing the pool. Otherwise the shutdown hangs. Fix the test's teardown, not the production timeout.
 
-Publication is a bounded multi-provider workflow. Its client scheduling policy must remain isolated from ordinary requests and from their shared token promises; a decoded JWT is only an expiry hint. For held-product recovery, distinguish an explicit durable pre-fetch NOT_DISPATCHED receipt from timeout/readback/ambiguous delivery. Consume its digest once under the publication lock, archive the original immutable claim/receipt through the schema-owner trigger (append migration51; no app direct audit DML), and retain all fresh dispatch guards; never reconstruct a lost claim from unchanged provider state.
+## Publishing
 
-A new release records its app modules as one `moduleHash` in its release binding and gets its profile by [adding a release profile](../../deployment/release-verifier/README.md#adding-a-release-profile), which also gives the hash method. Keep the running and the rollback profile of each environment. Purchased order presentation can receive numeric IDs from immutable quote history while Shopify returns GIDs; normalize valid expected identifiers at that reader boundary, retain exact order/line/resource matching, and never substitute current catalogue names or rewrite accepted history.
+Read the [publication flow](../../docs/architecture/publication-flow.md). A publish makes many Shopify calls, so its client's scheduling stays separate from ordinary requests. An unclear answer is never proof that nothing was written; only a stored `NOT_DISPATCHED` receipt allows one more try, once.
 
-A Type=exec inspector service being active does not establish socket readiness. After a qualified handover, observe its existing socket/health before submitting image RPCs; a startup ENOENT proves no request dispatch, not a reason to restart the healthy process. Preserve the first probe and reconcile current state before any further action. Native UI checks distinguish a fully opened host dialog from its asynchronous opening transition and retain QA-009’s known rapid-dismissal limit.
+## Errors for buyers
 
-Buyer errors are typed (`BuyerRejectedError` with an optional `reason`) and mapped through the single `REJECTIONS` table in `apps/web/src/server/buyer/http.ts` (spec §8.3). Buyer-actionable and transient conditions must be 4xx: Shopify's app proxy replaces any app 5xx with a bare 500, so a 5xx loses its code, message and `Retry-After`. Transient conditions are 409 `BUSY` with `Retry-After`; 503 is only for unexpected failures. Whether a provider failure is transient is decided on the provider error type, not in the web layer.
+Throw `BuyerRejectedError` and map it in the one table `REJECTIONS` in `apps/web/src/server/buyer/http.ts` ([§8.3](../../docs/architecture/implementation-plan.md#83-http-contracts)).
+
+- **Anything a buyer can act on, or that passes, must be 4xx.** Shopify's app proxy replaces a 5xx with a bare 500 and drops the code, message and `Retry-After`.
+- Temporary is 409 `BUSY` with `Retry-After`; 503 is for the unexpected.
+- Decide whether a Shopify failure is temporary from its error type, not in the web layer.
+
+## Other
+
+- Shopify returns GIDs where stored quotes have numeric IDs. Normalize where you read, then compare exactly. Never replace an accepted order's names with today's.
+- The artwork scan runs in the separate inspector package, one file at a time, not in the worker container. Test that package when you change its timing.
+- The inspector's service being `active` does not mean its socket is ready. Check the socket; a connection refused at startup proves that nothing was sent and is no reason to restart it.
+- A new Shopify app version needs a [release profile](../../deployment/release-verifier/README.md#adding-a-release-profile). Keep the running and the rollback profile of each environment.

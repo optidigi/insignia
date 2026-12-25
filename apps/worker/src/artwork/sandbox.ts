@@ -9,10 +9,10 @@ import { inspectionRuntimeMounts } from './runtime-mounts.js';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 /**
- * Per-job cgroup memory, tuned from valid fixtures at the 40 MP limit (spec §12.2). The worst measured
- * valid input, a 16-bit RGBA interlaced PNG, peaks at about 488 MiB; progressive CMYK JPEG at about 465 MiB.
+ * Per-job cgroup memory, tuned from valid files at the size and pixel limits (spec §12.2). The worst measured
+ * valid input, a 16-bit RGBA interlaced PNG, peaks at about 635 MiB.
  */
-export const ARTWORK_JOB_MEMORY_MAX_MIB = 768;
+export const ARTWORK_JOB_MEMORY_MAX_MIB = 1024;
 /** Linux-only: no unisolated fallback. Each job gets a cgroup and fresh network/mount/PID namespaces. */
 export async function runArtworkSandbox(
   entry: 'child.js' | 'isolation-probe.js',
@@ -48,9 +48,9 @@ export async function runArtworkSandbox(
     '--property=MemorySwapMax=0',
     '--property=OOMPolicy=kill',
     '--property=CPUQuota=100%',
-    '--property=LimitCPU=8:9',
+    '--property=LimitCPU=15:16',
     '--property=TasksMax=16',
-    '--property=RuntimeMaxSec=10s',
+    '--property=RuntimeMaxSec=20s',
     '--property=KillMode=control-group',
     '--property=TimeoutStopSec=1s',
     '--property=NoNewPrivileges=yes',
@@ -132,7 +132,7 @@ export async function runArtworkSandbox(
     const abort = () => stop(new ArtworkInspectionError('ABORTED', 'Artwork inspection aborted'));
     const timer = setTimeout(
       () => stop(new ArtworkInspectionError(started ? 'REJECTED' : 'UNAVAILABLE', 'Artwork inspection timed out')),
-      10_000,
+      20_000,
     );
     signal?.addEventListener('abort', abort, { once: true });
     child.stdout.on('data', (chunk: Buffer) => {

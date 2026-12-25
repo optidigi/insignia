@@ -9,6 +9,8 @@ import type { Snapshot } from './backup.mts';
 export interface SnapshotDatabase {
   query(sql: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
 }
+/** The largest stored file: an artwork original (`ARTWORK_POLICY.maxBytes`). */
+const MAX_OBJECT_BYTES = 20 * 1024 * 1024;
 export type Quiescence = { id: string; startedAt: string; until: string };
 export type ObjectReference = { key: string; expiresAt: string; required: boolean; sha256?: string };
 function record(value: unknown): Record<string, unknown> {
@@ -200,7 +202,7 @@ export async function captureSnapshot({
     if (!reference) fail();
     future(reference.expiresAt);
     const bytes = await read(name);
-    if (!bytes.length || bytes.length > 5 * 1024 * 1024) fail();
+    if (!bytes.length || bytes.length > MAX_OBJECT_BYTES) fail();
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     if (reference.sha256 && reference.sha256 !== sha256) fail();
     await writePrivate(resolve(directory, name), bytes);
@@ -376,7 +378,7 @@ async function main() {
         }
         return parseListing(Buffer.concat(chunks).toString('utf8'), ownedPrefix + '/');
       },
-      read: async (key) => storage.read({ key, maxBytes: 5 * 1024 * 1024 }),
+      read: async (key) => storage.read({ key, maxBytes: MAX_OBJECT_BYTES }),
     });
     await writePrivate(manifestPath, JSON.stringify({ ...manifest, source: { endpoint, bucket, prefix } }));
     console.log(

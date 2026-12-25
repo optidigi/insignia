@@ -1,27 +1,40 @@
-# Test and release qualification reference
+# Test and release reference
 
-Read only the notes relevant to the affected subsystem. These retained project lessons supplement current source/tests; the [operating model](../../docs/delivery/operating-model.md) owns workflow and permissions.
+## On this machine
 
-For local execution, select `.node-version` and confirm it matches `package.json` before installing/building. CI reads `.node-version`; Docker digests and runtime qualification also pin Node. Build the workspace before tests that import compiled shared or localization packages. Web, storefront and Designer share one Playwright pin. See the [browser setup](../../frontend/README.md#checks).
+- Use the Node version in `.node-version` before installing.
+- `/tmp` is memory, shared by every agent. Point `TMPDIR` and temporary databases to a folder in your home.
+- A new worktree needs `corepack pnpm build` before `check:types` and before tests that import built packages.
+- Run `check:boundaries` and `check:types` after each other. The first writes files with deliberate errors that the second would find.
+- Two cases of `frontend/designer/scripts/customer-localization-browser-check.mts` can crash Chromium here; judge them by CI.
+- Run long checks in the foreground or as a tracked background task, so that you notice the end.
+- Setup: [browsers](../../frontend/README.md#checks), [database](../../packages/database/README.md#run-the-database-tests).
 
-For CI changes, retain the one required result (`ci` in `.github/workflows/ci.yml`, which needs every job and accepts only the jobs the route selected), the full-route checks, the single shared build and the route classifier. Markdown-only changes outside source trees take the `docs` route (credential patterns, current-document links and command targets only); frontend-only changes select full qualification. Pull requests that leave the release path alone (`scripts/ci/release-scope.mts`) skip runtime packaging, image builds and the publication stress run; every merge group runs them, the push to main reuses that run (`reused` route, `scripts/ci/release-source.mts`) or runs everything when none qualified, and `images.yml` publishes the archives of that commit's source run. The runtime `site` job builds and smoke-tests the marketing site (`apps/site`) on every full route; its archive is published with the five app images, and `release.yml` releases all six together. The Foundation suites share one build and use the same check commands as local `pnpm check` through `scripts/ci/check-workspace.sh`, with slow suites split by `SHARD=i/n`. Every job after the build starts with checkout and, except `site`, `.github/actions/restore-workspace`, which installs the packages and unpacks that build. Use `scripts/ci/status-docs.test.mts` for route regression and `scripts/ci/ci-workflow.test.mts` for job and gate regression. The frontend gate runs all four packages' tests and the embeddable library build. Review actual package scripts when changing coverage, including Designer browser and localization checks.
+## CI
 
-The docs route refuses likely credentials in changed Markdown (the error names the rule and file, never the value); `corepack pnpm check:source` checks that current documents' relative links and `node`/`bash` command targets exist. Run it before pushing a docs-only change.
+One result is required: `ci` in `.github/workflows/ci.yml`. It waits for every job and accepts only what the route selected.
 
-The `web-backend` job runs the complete non-browser web/server test cohort against its migrated PostgreSQL18 service. This covers real Method propagation, configuration/reconciliation locks and purchase/customer-link composition; foundation's database-free web run alone cannot prove those branches. Browser-launching web tests must include `browser` in their filename; that cohort intentionally excludes them and does not install Chromium. Foundation's web shards run only the browser files.
+| Change | Runs |
+| --- | --- |
+| Only Markdown outside source folders | The docs route: credentials, links and commands. Run `corepack pnpm check:source` before pushing |
+| Anything else, also only `frontend/` | Everything, except release packaging, images and the publication stress run |
+| A file in the release path (`scripts/ci/release-scope.mts`), or the merge queue | Those too |
 
-The `postgres-tools` job runs the tests that start their own PostgreSQL 18 cluster: backup and restore with the privacy exclusions, the operator shop erasure rehearsal and the isolated launcher. It uses the server and client programs of the `ubuntu-26.04` runner image, as the guarded-migration test does, and `INSIGNIA_REQUIRE_PG_TOOLS_TEST=1` turns their local skip into a failure. The `packages`, `database` and static jobs still report those tests as skipped.
+- The push to `main` reuses the merge queue's run when there is one. Images come from that same run.
+- Every job after `build` uses the one shared build (`.github/actions/restore-workspace`), except `site`.
+- `web-backend` runs the web tests without a browser against PostgreSQL, and `suites` the ones with one. A browser test must have `browser` in its name.
+- `postgres-tools` runs the tests that start their own PostgreSQL. Elsewhere they are skipped, and a skip is not a pass.
+- After a change to CI, run `scripts/ci/status-docs.test.mts` and `scripts/ci/ci-workflow.test.mts`. Don't rely on ripgrep in a workflow.
+- `test:publication-stress` repeats four real publish cases 25 times. A run that selected no case proves nothing.
 
-CI does not guarantee ripgrep is installed; workflow discovery uses the available standard system tools and must retain the same test set. The owned local database runner defaults to trust authentication on a private Unix socket. Restricted LOGIN fixtures must set their own generated password in both PostgreSQL and the connection URL; trust-only success does not verify SCRAM authentication. Qualify changed LOGIN fixtures against SCRAM as well as retaining their permission-denial assertions.
+## Judging a test
 
-The publication stress command targets `selected-publication-stress-browser.test.mts`: four real selected-state cases repeated25times (100cases). The renderer control blocks the actual built createVisualizer module and requires an observed failure with no painted canvas baseline. Browser/server fixtures start lazily so an empty test-name selection cannot leave a process running. Do not restore retired editor name filters or treat a zero-case run as stress qualification.
+- A local pass does not explain a failure in CI. Name the head, the step that failed and what you could reproduce.
+- Local tests, staging, production and the owner's opinion of a screen are separate facts. Report each as what it is.
+- The test database trusts every local login. When you change a login or its grants, also test with real password authentication, and keep the tests that must be denied.
+- Wait for work through its completion call. A readable status can appear before the last file is written.
 
-A passing local recovery test does not close a failing CI run or prove a timing cause. Record exact head, failed interaction, local reproduction result and remaining uncertainty. Demo/native deployment, backend integration and owner visual acceptance remain distinct outcomes.
+## Theme and app versions
 
-For closed-action tamper tests, await the owning execution through its completion API before replacing result files. A terminal status can become readable before final fsync/cleanup finishes. Preserve in-flight pending/uncertain rules and security assertions; use completion synchronization rather than sleeps.
-
-Native theme staging preserves the prior qualified extension manifest's UID/name; the source theme TOML is local-preview configuration. Copying it over the native manifest created an inactive wrong-identity candidate. Keep1199165767681 NEVER_RELEASE, use the corrected original-identity candidate and compare every module before activation. CLI 4.8.2's version list is truncated at 20, so read versions through App Management as the runtime README's [candidate](../../deployment/m5-runtime/README.md#deploy-next) and [activation](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) readbacks do: one new version at candidate, an unchanged count at activation. The collector no longer reads versions ([history](../../docs/history/rewrite-dev-through-2026-11-15.md#collector-inventory-read-before-1-december-2026)).
-
-Run check:boundaries and check:types sequentially. Boundary qualification temporarily writes intentionally invalid source probes; a concurrent full compiler can capture those expected-negative fixtures. Await the boundary wrapper completion/cleanup before starting all-project type qualification; never loosen compiler roots or boundary rules to mask that collision.
-
-On the shared dev host, `/tmp` is a 10 GB tmpfs in RAM, shared by every agent, and isolated PostgreSQL and browser runs can fill it; point `TMPDIR` (and isolated database data directories) at a directory under your home. A fresh worktree needs `corepack pnpm build` (including `apps/worker`) before `check:types`. Two `frontend/designer/scripts/customer-localization-browser-check.mts` cases fail on this host only (Chromium crash or timeout) and pass in CI; judge them by CI. Run long qualification chains in the foreground or as tracked background tasks: an untracked background chain finishes silently and leaves the PR on its old head.
+- The theme extension keeps its registered UID and name. This repository's `shopify.extension.toml` is for local preview; copied over the release manifest it creates a second extension ([README](../../extensions/insignia-theme/README.md)).
+- The Shopify CLI lists only 20 versions. Read them as the runbook does for a [candidate](../../deployment/m5-runtime/README.md#deploy-next) and an [activation](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version).
