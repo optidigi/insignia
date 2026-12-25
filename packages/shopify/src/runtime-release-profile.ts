@@ -61,6 +61,14 @@ const entries = [
     maxLineFlags: 0,
   },
   {
+    name: 'staging-insignia-staging-27-0cafc81e',
+    activeVersionRef: '1311515344897',
+    functionsSourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
+    app: SHOPIFY_APPS.staging,
+    admitsPurchases: true,
+    maxLineFlags: 3,
+  },
+  {
     name: 'staging-insignia-staging-26-c57a0572',
     activeVersionRef: '1311376736257',
     functionsSourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
@@ -68,6 +76,7 @@ const entries = [
     admitsPurchases: true,
     maxLineFlags: 3,
   },
+  // The rollback of Staging 26. Remove it and its binding file once Staging 27 is live; its Function build is the current one.
   {
     name: 'staging-insignia-staging-25-2ce5b67d',
     activeVersionRef: '1311258181633',
