@@ -94,7 +94,7 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 
 Production runs an image from before migration 98. The release that brings the newer ones has a fixed order:
 
-1. **Before the images:** migrations 98 to 104, then `scripts/worker/queue-roles.sql` as the schema owner. Without 100 and those grants saving a method fails; without 104 no upload can start.
+1. **Before the images:** remove `TRACK_VERIFIER_IMAGE` and `DERIVE_VERIFIER_MANIFEST_SHA256` from infra's `prod.env`, because no verifier image is built any more; the verifier keeps running. Then migrations 98 to 104, then `scripts/worker/queue-roles.sql` as the schema owner. Without 100 and those grants saving a method fails; without 104 no upload can start.
 2. **The images.** In the [promote check](#promote-to-production) only the line `production ledger` may fail, with exactly 105 to 108 as not applied.
 3. **At once after the images:** 105 to 108, in order. The new web can't finish a publish until 107 is applied, and the monitor's snapshot needs 106.
 4. **After 105 there is no way back to `3ee3ab1d` without migrating down, and after 108 none at all.** So check signing, a publish and an order between 107 and 108.
