@@ -126,6 +126,7 @@ export type PurchaseRecord = {
       unitPriceMinor: string;
     }[];
     designPayload: PurchaseDesignPayload | null;
+    payloadCollectedAt: string;
     payloadExpiresAt: string;
     erasedAt: string | null;
     /** When the installation that stored the design ended (uninstall); null while it is the current one. */
@@ -354,11 +355,12 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       quote_id: string;
       economics: unknown;
       payload: PurchaseDesignPayload | null;
+      collected_at: Date;
       expires_at: Date;
       erased_at: Date | null;
       installation_ended_at: Date | null;
       erased_for_customer: boolean;
-    }>`SELECT b.purchase_id::text,b.set_id::text,b.quote_id::text,b.economics,CASE WHEN p.expires_at>clock_timestamp() AND ${orderDataReadable('p', shopId)} THEN p.payload ELSE NULL END AS payload,p.expires_at,p.erased_at,g.deactivated_at AS installation_ended_at,EXISTS(SELECT 1 FROM customer_order_erasure_fences f JOIN purchase_orders o ON o.shop_id=f.shop_id AND o.order_id=f.order_id WHERE o.purchase_id=b.purchase_id) AND NOT EXISTS(SELECT 1 FROM shop_privacy_fences f WHERE f.shop_id=p.shop_id AND f.installation_generation=p.installation_generation) AS erased_for_customer FROM purchase_bindings b JOIN purchase_design_payloads p USING(purchase_id,set_id) JOIN installation_generations g ON g.shop_id=p.shop_id AND g.generation=p.installation_generation WHERE b.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY b.set_id`.execute(
+    }>`SELECT b.purchase_id::text,b.set_id::text,b.quote_id::text,b.economics,CASE WHEN p.expires_at>clock_timestamp() AND ${orderDataReadable('p', shopId)} THEN p.payload ELSE NULL END AS payload,p.collected_at,p.expires_at,p.erased_at,g.deactivated_at AS installation_ended_at,EXISTS(SELECT 1 FROM customer_order_erasure_fences f JOIN purchase_orders o ON o.shop_id=f.shop_id AND o.order_id=f.order_id WHERE o.purchase_id=b.purchase_id) AND NOT EXISTS(SELECT 1 FROM shop_privacy_fences f WHERE f.shop_id=p.shop_id AND f.installation_generation=p.installation_generation) AS erased_for_customer FROM purchase_bindings b JOIN purchase_design_payloads p USING(purchase_id,set_id) JOIN installation_generations g ON g.shop_id=p.shop_id AND g.generation=p.installation_generation WHERE b.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY b.set_id`.execute(
       executor,
     );
     const lines = await sql<{
@@ -408,6 +410,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           authorizationSetId: b.set_id,
           economics: b.economics,
           designPayload: b.payload,
+          payloadCollectedAt: b.collected_at.toISOString(),
           payloadExpiresAt: b.expires_at.toISOString(),
           erasedAt: b.erased_at?.toISOString() ?? null,
           installationEndedAt: b.installation_ended_at?.toISOString() ?? null,

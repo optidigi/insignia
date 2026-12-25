@@ -60,7 +60,7 @@ Mount `Designer` with a product configuration (`configSchema` in `src/config.ts`
 ## Positions and photos
 
 - A position with a `movementArea` lets the buyer move artwork inside it. The chosen point is `Print.position`, in percent of the photo; without one the merchant's centre applies. A position without a movement area accepts no custom point.
-- A chosen point must be valid for every chosen colour, because each colour can have its own photo and area (`positionIsValid` in `src/designer.tsx`, shared rules in `src/position-geometry.ts`). The server validates it again.
+- Each colour can have its own photo and area. A chosen point must keep the whole artwork inside the area of every chosen colour. If no such point exists at a size, the artwork stays at each colour's own centre and can't be moved. The controls and the final check share these rules in `src/position-geometry.ts`, and the server checks again.
 - Renewing a photo or artwork preview changes only its URL. It never changes prices, choices or the published version.
 - A product without a photo gets the drawn garment; a photo that does not load shows as unavailable.
 - Print sizes in centimetres are optional. Without them the Designer names no size and gives no print quality note.
