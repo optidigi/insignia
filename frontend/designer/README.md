@@ -31,7 +31,7 @@ This is an integration boundary, not a production protocol. The storefront's con
 
 ## Customer positioning
 
-A placement position with a `movementArea` lets the buyer move the artwork inside that area. The chosen point is stored as `Print.position`, a percentage point on the preview; when it is omitted the merchant's configured centre applies (`src/model.ts`). A position must keep the artwork's centre inside the movement area on every colour's preview, and a colour whose position has no `movementArea` accepts only a print without a custom position (`positionIsValid` in `src/designer.tsx`). Positions without a `movementArea` keep fixed-position controls. The interactive controls are in `src/inline-positioning.tsx`. The storefront carries the position into the cart line (`apps/storefront/src/designer/group-key.ts`).
+A placement position with a `movementArea` lets the buyer move the artwork inside that area. The chosen point is stored as `Print.position`, a percentage point on the preview; when it is omitted the merchant's configured centre applies (`src/model.ts`). Each colour can have its own area. A chosen point must keep the whole artwork inside the area of every chosen colour; the dashed area shows the artwork's room at the current size. Without a common spot at a size, the artwork stays at each colour's own centre and can't be moved. The controls and the final check share these rules in `src/position-geometry.ts`. Positions without a `movementArea` keep fixed-position controls. The interactive controls are in `src/inline-positioning.tsx`. The storefront carries the position into the cart line (`apps/storefront/src/designer/group-key.ts`).
 
 ## Product scenarios
 

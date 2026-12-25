@@ -888,6 +888,39 @@ test('Shopify refund records describe requested facts without claiming settled p
   assert.equal(await page.getByText('Test', { exact: true }).count(), 0);
 });
 
+test('the discount, shipping and tax stand above the order total, and stay while Shopify is busy', {
+  timeout: 15000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  let current: PurchaseView = {
+    ...view(),
+    originalTotalMinor: '9401',
+    charged: { itemsMinor: '9000', discountMinor: '1000', shippingMinor: '595', taxMinor: '806' },
+  };
+  await page.route(`**/api/purchases/v1/${id}{,?*}`, (r) => r.fulfill({ json: current }));
+  await page.goto(`${base}/admin/orders/${id}`);
+  const payment = page.locator('s-section', { has: page.getByText('Original order total', { exact: true }) }).last();
+  await payment.waitFor();
+  const text = async () => (await payment.innerText()).replace(/\s/g, '');
+  const rows = 'SubtotalUSD90.00Discount−USD10.00ShippingUSD5.95TaxesUSD8.06OriginalordertotalUSD94.01';
+  assert.ok((await text()).includes(rows), await text());
+  const { charged: _, ...busy } = current;
+  current = { ...busy, financialStatus: 'PAID' };
+  await refreshPurchase(page);
+  await page.getByText('Paid', { exact: true }).first().waitFor();
+  assert.ok((await text()).includes(rows), await text());
+  // Nothing in between: the total speaks for itself.
+  current = {
+    ...current,
+    financialStatus: 'PENDING',
+    originalTotalMinor: '9000',
+    charged: { itemsMinor: '9000', discountMinor: '0', shippingMinor: '0' },
+  };
+  await refreshPurchase(page);
+  await payment.getByText('Subtotal', { exact: true }).waitFor({ state: 'hidden' });
+  assert.ok((await text()).includes('OriginalordertotalUSD90.00'), await text());
+});
+
 test('a single-variant (Default Title) line shows no variant label; only a failed lookup says unavailable', {
   timeout: 15000,
 }, async (t) => {

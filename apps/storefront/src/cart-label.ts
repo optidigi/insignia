@@ -4,14 +4,18 @@ import { LABEL, LINE, labelFits } from './cart-line.ts';
 
 const clean = (text: string) => text.replace(/[\p{Cc}\s]+/gu, ' ').trim();
 
-/** `heading: first, second`. Names that don't fit are counted (`+2`), and one long name is cut. */
-export function cartLabel(heading: string, placements: readonly string[]): string | undefined {
+/** `heading: first, second`. Names that don't fit are counted (`and 2 more`), and one long name is cut. */
+export function cartLabel(
+  heading: string,
+  placements: readonly string[],
+  more = 'and [count] more',
+): string | undefined {
   const names = placements.map(clean).filter(Boolean);
   const [first] = names;
   const key = clean(heading);
   if (!first || !key) return;
   const label = (shown: string, count: number) =>
-    `${key}: ${shown}${names.length > count ? ` +${names.length - count}` : ''}`;
+    `${key}: ${shown}${names.length > count ? ` ${clean(more).replace('[count]', String(names.length - count))}` : ''}`;
   for (let count = names.length; count > 0; count--) {
     const whole = label(names.slice(0, count).join(', '), count);
     if (labelFits(whole)) return whole;
@@ -57,11 +61,12 @@ export function labelledBuckets(
   /** Each product's placements in the order the shopper sees them. */
   placements: ReadonlyMap<string, readonly { id: string; label: string }[]>,
   heading: string,
+  more?: string,
 ): CartBucket[] {
   const result: CartBucket[] = [];
   for (const { selection } of proposal?.groups ?? []) {
     if (!selection) return [...buckets];
-    const label = cartLabel(heading, placementNames(selection.design, placements.get(selection.productId) ?? []));
+    const label = cartLabel(heading, placementNames(selection.design, placements.get(selection.productId) ?? []), more);
     for (const { variantId, quantity } of selection.variants)
       for (let left = quantity; left > 0; ) {
         const bucket = buckets[result.length];

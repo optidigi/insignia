@@ -14,7 +14,8 @@ export const ARTWORK_POLICY = {
     unfinished: 200,
     dailyUploads: 5_000,
     dailyBytes: 5 * 1024 * 1024 * 1024,
-    retainedBytes: 50 * 1024 * 1024 * 1024,
+    /** Artwork of designs in a cart counts for 90 days (§10.4), also when they are never ordered. */
+    retainedBytes: 200 * 1024 * 1024 * 1024,
   },
   uploadMs: ARTWORK_UPLOAD_LINK_MS,
   /** How long a link to a stored file works; the privacy policy names it. */

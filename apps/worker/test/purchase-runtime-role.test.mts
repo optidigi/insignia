@@ -141,7 +141,8 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     );
 
     const collectedAt = new Date(Date.now() - 86400000),
-      expiresAt = new Date(Date.now() + 604800000);
+      // Later than the 90 days of a design in a cart: a longer deadline is never shortened.
+      expiresAt = new Date(Date.now() + 120 * 86_400_000);
     const request = {
       shopId: other.shopId,
       installationGeneration: '1',

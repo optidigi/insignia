@@ -13,6 +13,7 @@
       "unsupported_message": "Die Personalisierung ist für Ihr Land oder Ihre Währung nicht verfügbar. Wechseln Sie zurück, um Ihre personalisierten Artikel zu bestellen.",
       "renew_failed_message": "Die Preise konnten nicht erneuert werden. Prüfen Sie Ihre personalisierten Artikel vor dem Checkout.",
       "line_label": "Personalisiert",
+      "line_more": "und [count] weitere",
       "line_review_label": "Personalisiert · Prüfung erforderlich",
       "line_gone_label": "Kann nicht mehr bestellt werden",
       "line_edit_label": "Personalisierung bearbeiten",
