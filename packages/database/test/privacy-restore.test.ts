@@ -1161,3 +1161,177 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
   },
   30000,
 );
+
+it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
+  'a customer erasure of an order that a shop erasure already covers is exported after a reinstall, an uncovered one never',
+  async () => {
+    const address = process.env.PRIVACY_RESTORE_TEST_URL!;
+    if (
+      address !== process.env.DATABASE_URL ||
+      !new URL(address).searchParams.get('host')?.startsWith('/tmp/insignia-restore-pg-')
+    )
+      throw Error('Fresh private restore cluster required');
+    const tools = process.env.PRIVACY_PG_TOOLS!;
+    const admin = new Pool({ connectionString: address });
+    const suffix = randomUUID().replaceAll('-', '');
+    const names = { source: `covered_source_${suffix}`, target: `covered_target_${suffix}` };
+    const url = (name: string) => Object.assign(new URL(address), { pathname: `/${name}` }).href;
+    const temporary = await mkdtemp(join(tmpdir(), 'insignia-covered-restore-'));
+    const copy = (from: string, to: string, ...options: string[]) => {
+      const file = join(temporary, to);
+      execFileSync(join(tools, 'pg_dump'), [...options, '--format=custom', '--file', file, '--dbname', url(from)]);
+      execFileSync(join(tools, 'pg_restore'), ['--no-owner', '--exit-on-error', '--dbname', url(to), file]);
+    };
+    let source: Pool | undefined, target: Pool | undefined, db: ReturnType<typeof createDatabase> | undefined;
+    try {
+      for (const name of Object.values(names)) await admin.query(`CREATE DATABASE ${name}`);
+      copy(new URL(address).pathname.slice(1), names.source, '--schema-only', '--exclude-schema=pgboss');
+      source = new Pool({ connectionString: url(names.source) });
+      db = createDatabase(new Pool({ connectionString: url(names.source) }));
+      await source.query('INSERT INTO shop_privacy_proof_key VALUES(true,$1)', [
+        (await admin.query('SELECT secret FROM shop_privacy_proof_key')).rows[0].secret,
+      ]);
+      await source.query(
+        'INSERT INTO schema_migrations(version) SELECT version FROM jsonb_to_recordset($1::jsonb) AS rows(version text)',
+        [JSON.stringify((await admin.query('SELECT version FROM schema_migrations')).rows)],
+      );
+      const shopId = randomUUID(),
+        shopDomain = `c${suffix}.myshopify.com`,
+        shopifyShopId = `987654323${Math.floor(Math.random() * 10000)}`;
+      const tenant = createTenantRepository(db);
+      await db.transaction().execute((tx) =>
+        tenant.createShop(tx, {
+          shopId,
+          shopDomain,
+          shopifyShopId,
+          externalInstallationId: 'gid://shopify/AppInstallation/991',
+        }),
+      );
+      const order = (number: number) => `gid://shopify/Order/${number}`;
+      const store = (number: number, generation: number) =>
+        source!.query(
+          "INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor) VALUES($1,$2,$3,$4,clock_timestamp(),'USD',2001)",
+          [randomUUID(), shopId, generation, order(number)],
+        );
+      const redact = async (topic: string, body: object) => {
+        const receipt = await createShopifyWebhookRepository(db!).receive({
+          shopDomain,
+          topic,
+          apiVersion: '2026-07',
+          deliveryId: randomUUID(),
+          triggeredAt: new Date(),
+          eventId: null,
+          name: null,
+          rawBody: Buffer.from(JSON.stringify({ shop_id: shopifyShopId, ...body })),
+        });
+        return { id: receipt.id, ...(await createCustomerPrivacyRepository(db!).processInbox(receipt.id)) };
+      };
+      const redactCustomer = (...orders: number[]) =>
+        redact('customers/redact', { customer: { id: 1 }, orders_to_redact: orders });
+      await store(501, 1);
+      await store(502, 1);
+      await db.transaction().execute((tx) => tenant.deactivateCurrent(tx, shopId, '1'));
+      expect(await redact('shop/redact', { shop_domain: shopDomain })).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
+      const whileUninstalled = await redactCustomer(501);
+      await db.transaction().execute((tx) => tenant.startInstallation(tx, shopId, 'gid://shopify/AppInstallation/992'));
+      copy(names.source, names.target);
+      target = new Pool({ connectionString: url(names.target) });
+      const afterReinstall = await redactCustomer(502, 503);
+      const unfencedLinks = [
+        { inbox_id: whileUninstalled.id, order_id: order(501) },
+        { inbox_id: afterReinstall.id, order_id: order(502) },
+      ];
+      const exported = async () => {
+        const { data } = await exportErasureExclusions(source!);
+        expect(data.links).toHaveLength(3);
+        expect(data.links).toEqual(expect.arrayContaining(unfencedLinks));
+        expect(data.orderFences).toMatchObject([{ order_id: order(503), source_inbox_id: afterReinstall.id }]);
+      };
+      await exported();
+      // The finalizer deletes the stored orders and the shop's order fences, and then stays pending.
+      let outcome = 'progress';
+      while (outcome === 'progress')
+        outcome = (await source.query('SELECT public.finalize_shop_privacy_generation($1,1,100) AS result', [shopId]))
+          .rows[0].result;
+      expect(outcome).toBe('dependency_pending');
+      expect((await source.query('SELECT 1 FROM purchase_orders')).rowCount).toBe(0);
+      await exported();
+
+      const exclusions = await exportErasureExclusions(source);
+      const storedIn = async (generation: number) =>
+        (
+          await target!.query('SELECT order_id FROM purchase_orders WHERE installation_generation=$1 ORDER BY 1', [
+            generation,
+          ])
+        ).rows.map((row) => row.order_id);
+      expect(await storedIn(1)).toEqual([order(501), order(502)]);
+
+      const refused = 'unbound order exclusion';
+      const reseal = (change: (data: typeof exclusions.data) => void) => {
+        const changed = structuredClone(exclusions);
+        change(changed.data);
+        changed.sha256 = createHash('sha256')
+          .update(
+            JSON.stringify(changed.data, (_key, value) =>
+              value && typeof value === 'object' && !Array.isArray(value)
+                ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+                : value,
+            ),
+          )
+          .digest('hex');
+        return changed;
+      };
+      // Without the shop's fence, or with one made after the customer erasure, nothing covers the order.
+      await expect(
+        importErasureExclusions(
+          target,
+          reseal((data) => {
+            data.shopFences = [];
+          }),
+        ),
+      ).rejects.toThrow(refused);
+      await expect(
+        importErasureExclusions(
+          target,
+          reseal((data) => {
+            data.shopFences = data.shopFences.map((row) => ({ ...row, created_at: new Date().toISOString() }));
+          }),
+        ),
+      ).rejects.toThrow(refused);
+      // The backup stores one of the orders for the new installation, which the shop erasure doesn't cover.
+      const move = async (generation: number) => {
+        await target!.query('ALTER TABLE purchase_orders DISABLE TRIGGER USER');
+        await target!.query('UPDATE purchase_orders SET installation_generation=$1 WHERE order_id=$2', [
+          generation,
+          order(502),
+        ]);
+        await target!.query('ALTER TABLE purchase_orders ENABLE TRIGGER USER');
+      };
+      await move(2);
+      await expect(importErasureExclusions(target, exclusions)).rejects.toThrow(refused);
+      expect((await target.query('SELECT 1 FROM customer_privacy_receipts')).rowCount).toBe(2);
+      await move(1);
+
+      expect(await importErasureExclusions(target, exclusions)).toMatchObject({
+        readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
+      });
+      expect(await storedIn(1)).toEqual([]);
+      expect((await target.query('SELECT 1 FROM customer_privacy_order_links')).rowCount).toBe(3);
+      expect(await importErasureExclusions(target, exclusions)).toMatchObject({
+        readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
+      });
+
+      // The same order stored for the active installation in the source itself: no export.
+      await store(501, 2);
+      await expect(exportErasureExclusions(source)).rejects.toThrow(refused);
+    } finally {
+      await db?.destroy();
+      await source?.end();
+      await target?.end();
+      for (const name of Object.values(names)) await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+      await admin.end();
+      await rm(temporary, { recursive: true, force: true });
+    }
+  },
+  30000,
+);
