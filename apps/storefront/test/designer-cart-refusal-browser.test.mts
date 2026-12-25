@@ -19,8 +19,8 @@ import {
 /**
  * A first Add to cart that Shopify refuses as sold out, followed by its HTML bot check on the next cart reads
  * (observed natively on 24 November 2026). Within the read retries the buyer is told about stock and can add again.
- * A refused add can still land in part ("Only 50 items were added"), so a cart that stays unreadable leaves the
- * write pending for repair, and the next readable cart without the line settles it.
+ * A refused add can still land in part ("Only 50 items were added"), so with a cart that stays unreadable the
+ * outcome is unknown. Shopify did answer, so nothing is in flight: the buyer goes on with the cart as it is.
  */
 const config: BuyerConfig = {
   ...blueShirtConfig,
@@ -51,6 +51,8 @@ type Scenario = {
   /** Makes the cart readable while the variant stays sold out. */
   unblock: () => void;
   cartItems: () => AjaxItem[];
+  /** The pieces per design of the last offer that was asked for. */
+  asked: () => number[];
   mount: () => Promise<void>;
 };
 
@@ -189,6 +191,13 @@ async function withRefusedAdd(
             expiresAt: new Date(Date.now() + 3600000).toISOString(),
           },
         });
+      if (path.endsWith('/cart-state')) {
+        const quantity = items.reduce((sum, item) => sum + item.quantity, 0);
+        const [group] = required(lastProposal).groups;
+        return route.fulfill({
+          json: { groups: [{ ...group, variants: [{ variantId: '222', quantity }] }], repairRequired: false },
+        });
+      }
       if (path.endsWith('/quote-proposals')) {
         proposals++;
         const proposal = BuyerProposalRequestSchema.parse(body);
@@ -270,6 +279,8 @@ async function withRefusedAdd(
         checksLeft = 0;
       },
       cartItems: () => items,
+      asked: () =>
+        required(lastProposal).groups.map(({ variants }) => variants.reduce((sum, { quantity }) => sum + quantity, 0)),
       mount,
     });
   } finally {
@@ -388,24 +399,27 @@ test('a sold-out add followed by two bot-checked cart reads is a stock refusal; 
   });
 });
 
-async function assertPendingRepair(page: Page, ui: FrameLocator) {
+async function assertUnknownOutcome(page: Page, ui: FrameLocator) {
   await ui.getByText(reviewCopy).filter({ visible: true }).first().waitFor();
   await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).waitFor();
   assert.equal(await ui.getByText(soldOutCopy).filter({ visible: true }).count(), 0, 'never told it was refused');
-  const intent = await page.evaluate(() => sessionStorage.getItem('insignia-cart-intent-v1'));
-  assert.equal(JSON.parse(intent ?? 'null')?.phase, 'pending', 'the write stays pending for repair');
+  assert.equal(
+    await page.evaluate(() => sessionStorage.getItem('insignia-cart-intent-v1')),
+    'null',
+    'Shopify answered every write, so nothing is left open',
+  );
   assert.equal(new URL(page.url()).pathname, '/');
 }
 
-test('a sold-out add whose cart stays bot-checked waits for repair; Retry with a readable empty cart lets Add proceed', async () => {
+test('a sold-out add whose cart stays bot-checked has an unknown outcome; Retry with a readable empty cart lets Add proceed', async () => {
   await withRefusedAdd(-1, async ({ page, ui, addCalls, restock }) => {
     await designTwo(ui);
     await reviewTwo(ui);
     await addToCart(ui).click();
-    await assertPendingRepair(page, ui);
+    await assertUnknownOutcome(page, ui);
     assert.equal(addCalls(), 1);
     restock();
-    // The cart reads back empty: Retry clears the panel and the next Add settles the refusal and adds again.
+    // The cart reads back empty: Retry clears the panel and the next Add adds again.
     await ui.getByRole('button', { name: 'Retry', exact: true }).click();
     await ui.getByText(reviewCopy).filter({ visible: true }).first().waitFor({ state: 'detached' });
     // The unresolved accepted set was dropped: the first Add prepares a fresh review, the next one adds it.
@@ -424,7 +438,7 @@ test('a sold-out add whose cart stays bot-checked lets Add proceed after a reloa
     await designTwo(ui);
     await reviewTwo(ui);
     await addToCart(ui).click();
-    await assertPendingRepair(page, ui);
+    await assertUnknownOutcome(page, ui);
     restock();
     await page.reload();
     await mount();
@@ -440,14 +454,44 @@ test('a sold-out add whose cart stays bot-checked lets Add proceed after a reloa
   });
 });
 
-test('a refused add that landed in part while the cart is bot-checked is repaired, never reported as refused', async () => {
+test('after a refused add that landed in part, Retry goes on with the cart as it is and Add works', async () => {
+  await withRefusedAdd(
+    -1,
+    async ({ page, ui, addCalls, restock, cartItems, asked }) => {
+      await designTwo(ui);
+      await reviewTwo(ui);
+      await addToCart(ui).click();
+      await assertUnknownOutcome(page, ui);
+      const [landed] = cartItems();
+      restock();
+      await ui.getByRole('button', { name: 'Retry', exact: true }).click();
+      await ui.getByText(reviewCopy).filter({ visible: true }).first().waitFor({ state: 'detached' });
+      assert.deepEqual(cartItems(), [landed], 'Retry writes nothing');
+      await addToCart(ui).click();
+      await ui.getByText('We updated your review.', { exact: false }).filter({ visible: true }).first().waitFor();
+      // The landed piece counts as an item of the cart, so the new review shows it beside the design.
+      assert.deepEqual(asked(), [1, 2]);
+      await addToCart(ui).click();
+      await page.waitForURL('**/cart', { timeout: 15_000 });
+      assert.equal(addCalls(), 2);
+      assert.equal(
+        new Set(cartItems().map(({ properties }) => String(properties._insignia_line_v3).slice(0, 200))).size,
+        1,
+      );
+      assert.ok(!cartItems().includes(required(landed)), 'the line of the earlier set is replaced');
+    },
+    { landed: 1 },
+  );
+});
+
+test('a refused add that landed in part while the cart is bot-checked can be removed, and is never reported as refused', async () => {
   await withRefusedAdd(
     -1,
     async ({ page, ui, addCalls, unblock, cartItems }) => {
       await designTwo(ui);
       await reviewTwo(ui);
       await addToCart(ui).click();
-      await assertPendingRepair(page, ui);
+      await assertUnknownOutcome(page, ui);
       assert.equal(cartItems()[0]?.quantity, 1, 'one signed unit sits in the cart');
       assert.equal(await ui.getByText('Only 1 items were added').count(), 0);
       // Once the cart can be read, the repair review finds the landed line and removes it.

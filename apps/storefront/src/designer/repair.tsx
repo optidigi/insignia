@@ -7,8 +7,9 @@ import { repairFailureView } from './repair-failure';
 
 export type RepairAction = 'remove-all' | 'confirm' | 'retry';
 /**
- * An unknown cart write blocks this tab until the buyer confirms a removal, even with no visible line (#339). Removal
- * is the only remedy, so it is the primary action and the help says why it is needed.
+ * A cart write whose outcome is unknown, even with no visible line (#339). For one that Shopify didn't answer, removal
+ * is the only remedy, so it is the primary action and the help says why it is needed. After an answered one Retry is
+ * enough: it goes on with the cart as it is.
  */
 export function DesignerRepair({
   locale,

@@ -4,7 +4,7 @@ import {
   BuyerDraftGroupSchema,
   BuyerProposalRequestSchema,
 } from '@insignia/contracts';
-import type { FrameLocator, Locator, Page, Request as PlaywrightRequest } from 'playwright';
+import type { FrameLocator, Locator, Page, Request as PlaywrightRequest, Route } from 'playwright';
 
 type ObservedCartRequest = {
   idempotencyKey: string;
@@ -3091,6 +3091,159 @@ test('a chosen size that sells out while the Designer is open leads back to Quan
       assert.deepEqual(proposal.groups[0]?.variants, [{ variantId: '222', quantity: 1 }]);
   });
 });
+
+/**
+ * An item with 2 x M and 1 x L in the cart, whose L was taken off the Online Store afterwards. As measured on staging,
+ * 25 December 2026: an add with such a size is refused as a whole, in the same shape as a stock refusal, and the first
+ * change of any line of the product takes it out of the cart.
+ */
+async function withSizeOffTheStore(
+  run: (
+    context: RetainedScenario & { cart(): [variant: number, quantity: number, oldSet: boolean][] },
+  ) => Promise<void>,
+) {
+  await withRetainedBuyer(async (context) => {
+    const { page, host, trigger, configure, group } = context;
+    configure({
+      ...structuredClone(config),
+      variants: ['M', 'L'].map((size, index) => ({
+        id: String(222 + index),
+        label: `Blue / ${size}`,
+        available: true,
+        selectedOptions: [
+          { name: 'Color', value: 'Blue' },
+          { name: 'Size', value: size },
+        ],
+        baseUnitMinor: '2000',
+      })),
+    });
+    const { carriers } = lineCarriers(
+      ['222', '223'].map((variantId) => ({ variantId, unitMinor: '1000' })),
+      { set: 40 },
+    );
+    let writes = 0;
+    let items: AjaxItem[] = [
+      {
+        key: 'm',
+        variant_id: 222,
+        product_id: 111,
+        quantity: 2,
+        properties: { _insignia_line_v3: required(carriers[0]) },
+      },
+      {
+        key: 'l',
+        variant_id: 223,
+        product_id: 111,
+        quantity: 1,
+        properties: { _insignia_line_v3: required(carriers[1]) },
+      },
+    ];
+    const answer = (route: Route) => route.fulfill({ json: { items, attributes: {}, currency: 'EUR' } });
+    await page.route('**/cart.js', answer);
+    await page.route('**/cart/add.js', (route) => {
+      const added = required(ajaxBody(route.request().postDataJSON()).items);
+      if (added.some(({ id }) => String(id) === '223'))
+        return route.fulfill({
+          status: 422,
+          json: { status: 422, message: 'Cart Error', description: 'Cannot find variant' },
+        });
+      items.push(
+        ...added.map(({ id, quantity, properties }) => ({
+          key: `new-${writes++}`,
+          variant_id: Number(id),
+          product_id: 111,
+          quantity,
+          properties,
+        })),
+      );
+      return answer(route);
+    });
+    await page.route('**/cart/change.js', (route) => {
+      const body = ajaxBody(route.request().postDataJSON());
+      items = items.flatMap((item) => {
+        if (item.variant_id === 223) return [];
+        if (item.key !== body.id) return [item];
+        return [
+          {
+            ...item,
+            key: `changed-${writes++}`,
+            quantity: body.quantity ?? item.quantity,
+            properties: body.properties ?? item.properties,
+          },
+        ];
+      });
+      return answer(route);
+    });
+    await page.route('**/cart/update.js', (route) => {
+      const { updates } = ajaxBody(route.request().postDataJSON());
+      items = items.flatMap((item) => {
+        const quantity = updates?.[item.key] ?? item.quantity;
+        return quantity && item.variant_id !== 223 ? [{ ...item, quantity }] : [];
+      });
+      return answer(route);
+    });
+    await page.route('**/apps/insignia/v1/cart-state*', (route) =>
+      route.fulfill({
+        json: {
+          groups: [
+            {
+              ...group,
+              variants: items.map(({ variant_id, quantity }) => ({ variantId: String(variant_id), quantity })),
+            },
+          ],
+          labels: { '111': 'Synthetic shirt' },
+          quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          repairRequired: false,
+        },
+      }),
+    );
+    await reopenOwned(page, trigger, host);
+    await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    await sizeField(host, 'L').waitFor();
+    await run({
+      ...context,
+      cart: () =>
+        items.map(({ variant_id, quantity, properties }) => [
+          Number(variant_id),
+          quantity,
+          carriers.includes(String(properties._insignia_line_v3)),
+        ]),
+    });
+  });
+}
+const needsReview = (host: FrameLocator) =>
+  host.getByRole('region', { name: 'Your customization needs review', exact: true });
+const reviewAndUpdate = async (host: FrameLocator) => {
+  await host.getByRole('button', { name: 'Review', exact: true }).last().click();
+  await applyButton(host).click();
+};
+
+for (const edited of ['M', 'L'] as const)
+  test(`an item with a size that left the Online Store: after Retry the shopper lowers that size and updates (${edited} edited)`, async () => {
+    await withSizeOffTheStore(async ({ page, host, cart }) => {
+      await sizeField(host, edited).fill('3');
+      await reviewAndUpdate(host);
+      await needsReview(host).waitFor();
+      assert.deepEqual(cart(), [[222, 2, true]], 'Shopify took L out; M is as it was');
+      await host.getByRole('button', { name: 'Retry', exact: true }).click();
+      await needsReview(host).waitFor({ state: 'detached' });
+      // The first press shows the terms for the cart as it is now, the second one asks Shopify again.
+      await applyButton(host).click();
+      await host.getByText('We updated your review.', { exact: false }).filter({ visible: true }).first().waitFor();
+      await applyButton(host).click();
+      await host.getByText('Cannot find variant', { exact: true }).filter({ visible: true }).first().waitFor();
+      assert.deepEqual(cart(), [[222, 2, true]], 'the cart is as it was');
+      await host.getByRole('button', { name: 'Edit quantities', exact: true }).click();
+      // Edit moves the focus to the first size, M, one frame later. A fill during that frame would type into M.
+      await host.locator('input:focus').and(sizeField(host, 'M')).waitFor();
+      await sizeField(host, 'L').fill('0');
+      await host.getByRole('button', { name: 'Review', exact: true }).last().click();
+      const handoff = nativeCartHandoff(page);
+      await applyButton(host).click();
+      await handoff;
+      assert.deepEqual(cart(), [[222, edited === 'M' ? 3 : 2, false]]);
+    });
+  });
 
 /** An edited cart line (3 x M) whose first Add to cart is declined because `soldOut` sizes sold out during Review. */
 async function withDeclinedEdit(

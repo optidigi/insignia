@@ -112,7 +112,7 @@ export function createLiveDesignerPorts(input: {
   onPriceRefresh?(source: BuyerConfig, request?: CartRequest): void;
   /** The product can't be customized anymore; `error` says why. */
   onUnavailable?(error: unknown): void;
-  /** An unknown cart write blocks this tab until the buyer confirms a removal, even with no visible line (#339). */
+  /** The cart may hold part of a write. One without an answer also blocks this tab until a confirmed removal (#339). */
   onUnresolvedWrite?(request: CartRequest): void;
   onReview?(review: DesignerQuoteReview, request?: CartRequest): void;
   /** The quantities of the edited design's own cart line changed outside the Designer (#397). */
@@ -700,7 +700,7 @@ export function createLiveDesignerPorts(input: {
             issuedSignatures.delete(request.idempotencyKey);
           }
           if (reason === 'mutation_unresolved') {
-            // An unknown write blocks this tab until the buyer confirms a repair, even with no visible line (#339).
+            // The buyer looks at the cart first, even with no visible line: part of the write may be in it (#339).
             input.onUnresolvedWrite?.(request);
           } else if (reason === 'cart_changed' || reason === 'vector_mismatch') {
             request.onPreparing?.();
