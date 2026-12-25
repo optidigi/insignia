@@ -674,7 +674,7 @@ test('the editor says whether the setup is published at every width, on either t
   await publish.evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
   await f.page
     .locator('s-modal')
-    .filter({ hasText: 'Publish setup' })
+    .filter({ hasText: 'Publish customization?' })
     .getByRole('button', { name: 'Publish', exact: true })
     .click();
   await status.filter({ visible: true, hasText: 'Published' }).waitFor();

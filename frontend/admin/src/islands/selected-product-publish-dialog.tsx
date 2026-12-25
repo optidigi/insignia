@@ -63,7 +63,6 @@ export default function ProductPublishDialog({
               : 'editor:placementWorkflowPreview.publishErrors.storageError',
       )
     : '';
-  const placementCount = review.product.views.reduce((sum, item) => sum + item.placements.length, 0);
   // Shoppers see these names as written, so one still at its default is worth a look (T2-6).
   const defaultNames = defaultNamesIn(review.product, [
     translateUi('editor:placementWorkflowPreview.defaultNames.view'),
@@ -124,20 +123,6 @@ export default function ProductPublishDialog({
                 {translateUi('editor:placementWorkflowPreview.productNotActive')}
               </s-banner>
             )}
-            <div class="placement-publish-summary">
-              {review.product.views[0]?.imageUrl && (
-                <s-thumbnail src={review.product.views[0].imageUrl} size="small" alt="" />
-              )}
-              <div class="placement-publish-summary-copy">
-                <s-text type="strong">{review.product.title}</s-text>
-                <s-text color="subdued">
-                  {translateUi('editor:placementWorkflowPreview.publishSummary', {
-                    views: new Intl.NumberFormat(formatLocale).format(review.product.views.length),
-                    placements: new Intl.NumberFormat(formatLocale).format(placementCount),
-                  })}
-                </s-text>
-              </div>
-            </div>
             {defaultNames.length > 0 && (
               <s-banner tone="warning" data-default-names="">
                 {translateUi('editor:placementWorkflowPreview.defaultNamesNotice', {
@@ -183,29 +168,18 @@ export default function ProductPublishDialog({
                   <s-paragraph>{translateUi('editor:placementWorkflowPreview.realReplacesPublished')}</s-paragraph>
                 )}
                 {production && !published && (
-                  <s-unordered-list data-publish-limit="">
-                    <s-list-item>
+                  <>
+                    <s-paragraph data-publish-limit="">
                       {translateUi('editor:placementWorkflowPreview.realPublishCustomizedOnly')}
-                    </s-list-item>
-                    {/* Turning customization on takes the product off sale while its rules are written (publication-flow.md). */}
-                    {!hiddenInShopify && (
-                      <s-list-item data-unavailable-meanwhile="">
-                        {translateUi('editor:placementWorkflowPreview.unavailableMeanwhile')}
-                      </s-list-item>
+                      {/* Turning customization on takes the product off sale while its rules are written (publication-flow.md). */}
+                      {!hiddenInShopify && ` ${translateUi('editor:placementWorkflowPreview.unavailableMeanwhile')}`}
+                    </s-paragraph>
+                    {!companyPrices && (
+                      <s-paragraph data-no-companies="">
+                        {translateUi('editor:placementWorkflowPreview.realPublishNoCompanyBuyers')}
+                      </s-paragraph>
                     )}
-                    <s-list-item>
-                      {translateUi(
-                        companyPrices
-                          ? 'editor:placementWorkflowPreview.realPublishCompanyBuyers'
-                          : 'editor:placementWorkflowPreview.realPublishNoCompanyBuyers',
-                      )}
-                    </s-list-item>
-                    {companyPrices && (
-                      <s-list-item>
-                        {translateUi('editor:placementWorkflowPreview.realPublishCompanyDrafts')}
-                      </s-list-item>
-                    )}
-                  </s-unordered-list>
+                  </>
                 )}
               </>
             )}

@@ -82,7 +82,7 @@ test('#466: a reopened editor follows restoring to restored, keeps local edits a
   assert.equal(await publishDisabled(f.page), false, 'Publish is enabled again');
   assert.equal(await done.locator('s-button').count(), 0, 'the notice holds no focus target');
   await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  await f.page.locator('s-modal').filter({ hasText: 'Publish setup' }).waitFor();
+  await f.page.locator('s-modal').filter({ hasText: 'Publish customization?' }).waitFor();
 });
 
 test('#466: an unanswered publish that was abandoned settles its journal and allows Publish again', {
@@ -91,7 +91,7 @@ test('#466: an unanswered publish that was abandoned settles its journal and all
   const f = await serverState(t, 'DRAFT');
   await f.open();
   await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   const unanswered = f.page.waitForEvent(
     'requestfailed',
     (request) => request.method() === 'POST' && JSON.parse(request.postData() ?? '{}').action === 'publish',

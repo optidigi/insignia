@@ -62,7 +62,7 @@ async function timedPublication(t: TestContext, remainingMs: number, workMs: num
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await modal.getByRole('button', { name: 'Publish', exact: true }).waitFor();
   await f.page.evaluate((ms) => window.syntheticTokenRemaining(ms), remainingMs);
   const clicked = Date.now();

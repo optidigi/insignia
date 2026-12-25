@@ -577,7 +577,6 @@ export interface AdminMessageTable {
   'editor:placementMethodManager.fixedPriceHeading': { methodName: string };
   'editor:placementMethodManager.forPlacement': { placementName: string };
   'editor:placementMethodManager.free': object;
-  'editor:placementMethodManager.freePriceDetails': object;
   'editor:placementMethodManager.leaveAPriceBlankToMarkTheSizeNotOfferedEnter0ToMakeItFree': object;
   'editor:placementMethodManager.loadingMethodLibrary': object;
   'editor:placementMethodManager.methodAddFailed': object;
@@ -1043,7 +1042,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publishPreview': object;
   'editor:placementWorkflowPreview.publishQuestions.publishPreview': object;
   'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview': object;
-  'editor:placementWorkflowPreview.publishSummary': { placements: string; views: string };
   'editor:placementWorkflowPreview.realCapacityExceeded': object;
   'editor:placementWorkflowPreview.realCurrencyReview': { currency: string };
   'editor:placementWorkflowPreview.realDraftChanged': object;
@@ -1057,8 +1055,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.realPublicationPending': object;
   'editor:placementWorkflowPreview.realPublicationProgress': object;
   'editor:placementWorkflowPreview.realPublish': object;
-  'editor:placementWorkflowPreview.realPublishCompanyBuyers': object;
-  'editor:placementWorkflowPreview.realPublishCompanyDrafts': object;
   'editor:placementWorkflowPreview.realPublishCustomizedOnly': object;
   'editor:placementWorkflowPreview.realPublished': object;
   'editor:placementWorkflowPreview.realPublishNoCompanyBuyers': object;
@@ -1166,7 +1162,6 @@ export interface AdminMessageTable {
   'editor:variantPanel.alsoVariesBy': object;
   'editor:variantPanel.applyGrouping': object;
   'editor:variantPanel.cancel': object;
-  'editor:variantPanel.change': object;
   'editor:variantPanel.checkAlignment': object;
   'editor:variantPanel.checkEachPhoto': object;
   'editor:variantPanel.chooseAnOption': object;
@@ -1221,7 +1216,7 @@ export interface AdminMessageTable {
   'editor:variantPanel.useOneImage': object;
   'editor:variantPanel.useSharedImage': object;
   'editor:variantPanel.variants': { count: number; formattedCount: string };
-  'editor:variantPanel.viewImages': { viewName: string };
+  'editor:variantPanel.viewImages': object;
   'exports:artworkArchive.action': object;
   'exports:artworkArchive.actionAccessible': object;
   'exports:artworkArchive.attentionSummary': { count: number; formattedCount: string };

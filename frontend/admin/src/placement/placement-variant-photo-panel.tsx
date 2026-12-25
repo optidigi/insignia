@@ -257,9 +257,7 @@ export default function PlacementVariantPhotoPanel({
       aria-labelledby={headingId}
     >
       <div class="variant-photo-panel__heading">
-        <s-heading id={headingId}>
-          {translateUi('editor:variantPanel.viewImages', { viewName: view?.name ?? '' })}
-        </s-heading>
+        <s-heading id={headingId}>{translateUi('editor:variantPanel.viewImages')}</s-heading>
         {!editingGrouping && setup.options.length > 0 && (
           <s-button variant="tertiary" icon="select" onClick={editGrouping}>
             {groupingNames.length
@@ -363,6 +361,8 @@ export default function PlacementVariantPhotoPanel({
             <div class="variant-photo-panel__filters">
               <s-search-field
                 label={translateUi('editor:variantPanel.findVariantImages')}
+                labelAccessibilityVisibility="exclusive"
+                placeholder={translateUi('editor:variantPanel.findVariantImages')}
                 value={query}
                 onInput={(event) => setQuery(event.currentTarget.value)}
               />
@@ -510,6 +510,15 @@ export default function PlacementVariantPhotoPanel({
                       )}
                     </div>
                   </s-clickable>
+                  {(active || failed) && (
+                    <div class="variant-photo-panel__change">
+                      <s-button
+                        icon="edit"
+                        accessibilityLabel={translateUi('editor:variantPanel.chooseImage', { groupName: group.label })}
+                        onClick={() => onChooseImage([group.key])}
+                      />
+                    </div>
+                  )}
                   <div class="variant-photo-panel__facts">
                     <s-text>{group.label}</s-text>
                     <s-text color="subdued">
@@ -546,15 +555,6 @@ export default function PlacementVariantPhotoPanel({
                         }}
                       >
                         {translateUi('editor:variantPanel.retry')}
-                      </s-button>
-                    )}
-                    {(active || failed) && (
-                      <s-button
-                        variant="tertiary"
-                        accessibilityLabel={translateUi('editor:variantPanel.chooseImage', { groupName: group.label })}
-                        onClick={() => onChooseImage([group.key])}
-                      >
-                        {translateUi('editor:variantPanel.change')}
                       </s-button>
                     )}
                   </div>

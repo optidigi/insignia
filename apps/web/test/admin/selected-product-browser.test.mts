@@ -123,7 +123,7 @@ test('delayed saves fence keyboard, programmatic native/header actions and input
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  assert.equal(await f.page.locator('s-modal').filter({ hasText: 'Publish setup' }).isVisible(), false);
+  assert.equal(await f.page.locator('s-modal').filter({ hasText: 'Publish customization?' }).isVisible(), false);
   assert.equal(f.mutations.filter((entry) => entry.method === 'PUT').length, 1);
   f.release();
   await f.page.waitForFunction(
@@ -157,7 +157,7 @@ test('a publication still in progress is continued automatically, then offers Re
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   const progress = modal.getByText('Publishing. This can take a minute or two; this page updates when it finishes.', {
     exact: true,
@@ -252,7 +252,7 @@ test('an accepted publication left in progress continues automatically until Pub
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await f.page.getByText('Published', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 20000 });
   await modal.waitFor({ state: 'hidden' });
@@ -288,7 +288,7 @@ test('read-only selected views cannot dispatch save/publication through syntheti
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const publish = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const publish = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   if (await publish.isVisible()) {
     await publish
       .getByRole('button', { name: 'Publish', exact: true })
@@ -447,7 +447,7 @@ test('applying Manage methods retires its Shopify backdrop so real clicks reach 
       document.body.append(button);
     });
   await f.page.locator('[data-shopify-host-title-bar-action]').click();
-  await f.page.locator('s-modal').filter({ hasText: 'Publish setup' }).waitFor({ state: 'visible' });
+  await f.page.locator('s-modal').filter({ hasText: 'Publish customization?' }).waitFor({ state: 'visible' });
 });
 
 test('a product method and a same-named library method appear once in Manage methods, across untick, re-tick and Done', {

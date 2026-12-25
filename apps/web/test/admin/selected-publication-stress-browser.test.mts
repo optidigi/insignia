@@ -9,7 +9,7 @@ async function openPublication(page: import('playwright').Page) {
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  return page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  return page.locator('s-modal').filter({ hasText: 'Publish customization?' });
 }
 async function settleFrame(page: import('playwright').Page) {
   await page.evaluate(

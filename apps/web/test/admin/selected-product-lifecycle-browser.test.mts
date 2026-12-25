@@ -28,7 +28,7 @@ async function openPublication(page: Page) {
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  return page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  return page.locator('s-modal').filter({ hasText: 'Publish customization?' });
 }
 const draftConflictText =
   'This draft was saved elsewhere, for example in another tab. Your changes on this page are not saved. Reloading the current draft shows the saved version and discards them.';
@@ -358,7 +358,7 @@ for (const invalid of ['-1', '1.001'])
       .filter({ hasText: 'Copy setup to products' })
       .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
     assert.equal(await modal.isVisible(), true);
-    assert.equal(await f.page.locator('s-modal').filter({ hasText: 'Publish setup' }).count(), 0);
+    assert.equal(await f.page.locator('s-modal').filter({ hasText: 'Publish customization?' }).count(), 0);
     assert.equal(f.mutations.length, 0);
     assert.equal(await storedIntent(f.page), null);
   });

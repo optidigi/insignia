@@ -77,7 +77,7 @@
     "removeLastOption": "Eliminar la última opción",
     "cancel": "Cancelar",
     "applyGrouping": "Aplicar agrupación",
-    "findVariantImages": "Buscar imágenes de variantes",
+    "findVariantImages": "Buscar imágenes",
     "showVariantImages": "Mostrar imágenes de variantes",
     "clear": "Borrar",
     "useOneImage": "Usar una imagen",
@@ -107,7 +107,7 @@
       "shared-failed": "No se pudo usar la imagen compartida. Vuelve a intentarlo."
     },
     "productVariant": "Variante del producto",
-    "viewImages": "Imágenes de {{viewName}}",
+    "viewImages": "Imágenes",
     "alsoVariesBy": "También varía según",
     "additionalOption": "Opción de imagen adicional",
     "onePhotoPerCombination": "Una foto por combinación de {{options}}.",
@@ -125,7 +125,6 @@
     "reviewAlignment": "Revisar la alineación de {{groupName}}",
     "retryImage": "Volver a intentar la imagen de {{groupName}}",
     "chooseImage": "Elegir una imagen para {{groupName}}",
-    "change": "Cambiar",
     "clearSearch": "Borrar búsqueda",
     "showAllImages": "Mostrar todas las imágenes",
     "variants_one": "{{formattedCount}} variante",
@@ -665,8 +664,7 @@
     "variablePriceHeading": "Precios de {{methodName}}",
     "noMethodsAvailable": "No hay técnicas disponibles",
     "selectDecorationMethods": "Seleccionar técnicas de personalización",
-    "fixedPriceDetails": "Este precio se aplica a todas las zonas que usan {{methodName}} en este producto. Los demás productos y los precios predeterminados de la biblioteca no cambian.",
-    "freePriceDetails": "Introduce 0 para que la personalización sea gratis.",
+    "fixedPriceDetails": "Para cada zona con {{methodName}} en este producto. Introduce 0 para que sea gratis.",
     "methodPrice": "Precio de la técnica: {{price}}",
     "useMethodPrice": "Usar el precio de la técnica",
     "useMethodPriceForSize": "Usar el precio de la técnica para {{sizeName}}",
@@ -1116,9 +1114,8 @@
     "placementAccessibilityName": "{{placementName}} · zona de diseño",
     "publishHeadings": {
       "finishSetup": "Termina la configuración antes de publicar",
-      "publishSetup": "Publicar configuración"
+      "publishSetup": "¿Publicar la personalización?"
     },
-    "publishSummary": "Vistas: {{views}} · Zonas de diseño: {{placements}}",
     "publishQuestions": {
       "replacePublishedPreview": "¿Reemplazar la vista previa publicada por esta configuración? Los cambios posteriores permanecerán en un borrador hasta que los publiques.",
       "publishPreview": "¿Publicar esta configuración como vista previa? Los cambios posteriores permanecerán en un borrador hasta que los publiques."
@@ -1166,9 +1163,7 @@
     "realPublicationPending": "La publicación sigue en curso. Continúa la solicitud original para comprobar su estado.",
     "realPublicationProgress": "Publicando. Puede tardar uno o dos minutos; esta página se actualizará cuando termine.",
     "realPublish": "Publicar",
-    "realPublishCustomizedOnly": "Este producto solo se puede comprar personalizado.",
-    "realPublishCompanyBuyers": "Las empresas (B2B) con precios por volumen o reglas de cantidad no pueden comprarlo.",
-    "realPublishCompanyDrafts": "Aprueba pronto los borradores de pedidos de empresas: los diseños pueden eliminarse después de 3 días.",
+    "realPublishCustomizedOnly": "Después, los clientes solo podrán comprar este producto personalizado.",
     "realPublishNoCompanyBuyers": "Las empresas (B2B) todavía no pueden comprarlo.",
     "realReplacesPublished": "Esta configuración reemplaza la activa.",
     "realSaveFailed": "No se pudieron confirmar los cambios. Reintenta la solicitud original antes de guardar otros cambios.",

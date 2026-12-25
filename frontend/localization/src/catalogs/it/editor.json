@@ -376,7 +376,7 @@
     "removeLastOption": "Rimuovi l'ultima opzione",
     "cancel": "Annulla",
     "applyGrouping": "Applica il raggruppamento",
-    "findVariantImages": "Cerca immagini delle varianti",
+    "findVariantImages": "Cerca immagini",
     "showVariantImages": "Mostra le immagini delle varianti",
     "clear": "Cancella",
     "useOneImage": "Usa una sola immagine",
@@ -406,7 +406,7 @@
       "shared-failed": "Non è stato possibile usare l'immagine condivisa. Riprova."
     },
     "productVariant": "Variante del prodotto",
-    "viewImages": "Immagini di {{viewName}}",
+    "viewImages": "Immagini",
     "alsoVariesBy": "Cambia anche in base a",
     "additionalOption": "Opzione immagine aggiuntiva",
     "onePhotoPerCombination": "Una foto per ogni combinazione di {{options}}.",
@@ -424,7 +424,6 @@
     "reviewAlignment": "Controlla l'allineamento di {{groupName}}",
     "retryImage": "Riprova l'immagine di {{groupName}}",
     "chooseImage": "Scegli un'immagine per {{groupName}}",
-    "change": "Modifica",
     "clearSearch": "Cancella la ricerca",
     "showAllImages": "Mostra tutte le immagini",
     "variants_one": "{{formattedCount}} variante",
@@ -572,8 +571,7 @@
     "variablePriceHeading": "Prezzi di {{methodName}}",
     "noMethodsAvailable": "Nessuna tecnica disponibile",
     "selectDecorationMethods": "Seleziona le tecniche di decorazione",
-    "fixedPriceDetails": "Questo prezzo si applica a ogni posizione di questo prodotto che usa {{methodName}}. Le impostazioni predefinite della raccolta e degli altri prodotti restano invariate.",
-    "freePriceDetails": "Inserisci 0 per una decorazione gratuita.",
+    "fixedPriceDetails": "Per ogni posizione con {{methodName}} su questo prodotto. Inserisci 0 per renderla gratuita.",
     "methodPrice": "Prezzo della tecnica: {{price}}",
     "useMethodPrice": "Usa il prezzo della tecnica",
     "useMethodPriceForSize": "Usa il prezzo della tecnica per {{sizeName}}",
@@ -1021,9 +1019,8 @@
     "placementAccessibilityName": "Posizione {{placementName}}",
     "publishHeadings": {
       "finishSetup": "Completa la configurazione prima di pubblicare",
-      "publishSetup": "Pubblica la configurazione"
+      "publishSetup": "Pubblicare la personalizzazione?"
     },
-    "publishSummary": "Viste: {{views}} · Posizioni: {{placements}}",
     "publishQuestions": {
       "replacePublishedPreview": "Sostituire l'anteprima pubblicata con questa configurazione? Le modifiche successive resteranno in bozza fino alla pubblicazione.",
       "publishPreview": "Pubblicare questa configurazione come anteprima? Le modifiche successive resteranno in bozza fino alla pubblicazione."
@@ -1070,9 +1067,7 @@
     "realPublicationPending": "La pubblicazione è ancora in corso. Continua la richiesta originale per verificarne lo stato.",
     "realPublicationProgress": "Pubblicazione in corso. Può richiedere uno o due minuti; questa pagina si aggiornerà al termine.",
     "realPublish": "Pubblica",
-    "realPublishCustomizedOnly": "Questo prodotto può essere acquistato solo personalizzato.",
-    "realPublishCompanyBuyers": "Le aziende (B2B) con prezzi a volume o regole sulle quantità non possono acquistarlo.",
-    "realPublishCompanyDrafts": "Approva presto le bozze di ordini delle aziende: le grafiche possono essere eliminate dopo 3 giorni.",
+    "realPublishCustomizedOnly": "Dopo, i clienti potranno acquistare questo prodotto solo personalizzato.",
     "realPublishNoCompanyBuyers": "Le aziende (B2B) non possono ancora acquistarlo.",
     "realReplacesPublished": "Questa configurazione sostituisce quella online.",
     "realSaveFailed": "Non è stato possibile confermare le modifiche. Riprova la richiesta originale prima di salvare modifiche diverse.",
