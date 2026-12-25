@@ -115,9 +115,8 @@ const config = configSchema.parse({
       y: 45,
       width: 20,
       movementArea: { x: 50, y: 45, width: 40, height: 40 },
-      price: 100,
       dimensions: [10],
-      sizePrices: [100],
+      methodSizePrices: { screen: [200] },
       methodIds: ['screen'],
     },
     ...Array.from({ length: longPickers ? 12 : 0 }, (_, index) => ({
@@ -127,13 +126,12 @@ const config = configSchema.parse({
       x: 50,
       y: 45,
       width: 20,
-      price: 100,
       dimensions: [10],
-      sizePrices: [100],
+      methodSizePrices: { screen: [200] },
       methodIds: ['screen'],
     })),
   ],
-  methods: [{ id: 'screen', label: 'Screen printing', surcharge: 0 }],
+  methods: [{ id: 'screen', label: 'Screen printing' }],
 });
 const artwork: Artwork = {
   id: 'fixture-artwork',

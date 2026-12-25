@@ -60,17 +60,15 @@
       "x": 50,
       "y": 43,
       "width": 6,
-      "price": 1100,
       "dimensions": [6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28],
-      "sizePrices": [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100],
+      "methodSizePrices": { "print": [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2100, 2200] },
       "methodIds": ["print"]
     }
   ],
   "methods": [
     {
       "id": "print",
-      "label": "Screen print",
-      "surcharge": 0
+      "label": "Screen print"
     }
   ],
   "optionPresentation": {

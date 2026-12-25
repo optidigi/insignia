@@ -1,6 +1,6 @@
 # Scenario coverage
 
-These thirteen fictional product records, plus `phone-case-options` ([scenarios](SCENARIOS.md)), exercise the configurable customizer without implying that every merchant sells the same blanks or decoration options. Prices are integer euro cents. Each placement owns its allowed method IDs, size dimensions, and parallel size surcharges. Photo-backed entries map each configured view to a local source image; illustration entries use a generic garment silhouette tinted by the selected colour. The phone-case SVG is an explicitly labelled schematic fixture, not a product photo.
+These thirteen fictional product records, plus `phone-case-options` ([scenarios](SCENARIOS.md)), exercise the configurable customizer without implying that every merchant sells the same blanks or decoration options. Prices are integer euro cents. Each placement owns its allowed method IDs, size dimensions, and a price per method and size. Photo-backed entries map each configured view to a local source image; illustration entries use a generic garment silhouette tinted by the selected colour. The phone-case SVG is an explicitly labelled schematic fixture, not a product photo.
 
 | Scenario | Colours | Sizes | Views | Placements | Methods | What it covers |
 | --- | ---: | ---: | ---: | ---: | --- | --- |

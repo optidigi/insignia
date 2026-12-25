@@ -14,7 +14,7 @@ const product = (count: number, { movable = false, measured = true, scale = 1 } 
         ...designerProduct.positions[0],
         width: 10,
         dimensions: widths.map((width) => width / 10),
-        sizePrices: widths.map(() => 0),
+        methodSizePrices: { print: widths.map(() => 0) },
         sizeLabels: names.slice(0, count),
         sizeBounds: widths.map((_, index) => ({ width: 10 + index, maximumHeight: 10 + index })),
         ...(measured ? { printAreasMm: widths.map((width) => ({ width, height: width * 0.8 })) } : {}),
