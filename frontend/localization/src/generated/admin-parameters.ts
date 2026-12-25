@@ -2297,7 +2297,7 @@ export const adminParameterContracts = {
   'settings:readinessPermissions.orderNeeded': {},
   'settings:readinessPermissions.ordersAndArtwork': {},
   'settings:readinessPermissions.permissionNeeded': {},
-  'settings:readinessPermissions.productPermissionSummary': { productEditing: 'string', publicationSettings: 'string' },
+  'settings:readinessPermissions.productPermissionSummary': { productEditing: 'string' },
   'settings:readinessPermissions.readAccessToCartTransformsAndCheckoutValidationsTheseChecksDoNotChangeYourStore': {},
   'settings:readinessPermissions.requiresShopifyOrderAccess': {},
   'settings:readinessPermissions.staffWrite': {},

@@ -196,6 +196,9 @@ test('one request answers for the app, its scopes and both Functions of a releas
     installation: { id: STORE_INSTALLATION_ID, missingScopes: [] },
   });
   expect(execute).toHaveBeenCalledTimes(1);
+  // A store keeps a scope the app stopped requesting until someone opens the app there.
+  body.data.currentAppInstallation.accessScopes.push({ handle: 'read_publications' });
+  expect((await read()).installation?.missingScopes).toEqual([]);
   body.data.currentAppInstallation.accessScopes = [{ handle: 'read_products' }, { handle: 'read_orders' }];
   expect((await read()).installation?.missingScopes).toEqual([
     'write_products',

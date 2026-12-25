@@ -320,7 +320,6 @@ Web creates it when it is first needed and the scope is granted, at most once pe
 | `read_orders` | Recording customized orders |
 | `write_cart_transforms`, `write_validations` | Installing both Functions |
 | `write_app_proxy` | The storefront's connection to the server |
-| `read_publications` | Nothing any more. Removing it needs a new app version |
 | `unauthenticated_read_product_listings` | The stock check per country. Until a store's staff approve it, the shop-wide Admin check is used |
 
 There are no optional scopes. Insignia doesn't ask for scopes that write orders, inventory, fulfillment, themes or subscriptions. It doesn't ask for `read_all_orders` either: the normal access covers the last 60 days, which is enough for webhooks and the catch-up read. Later events on an older order therefore depend on the webhook alone, and a refused read never means that the order was deleted. Access to protected customer data is a separate Shopify approval.

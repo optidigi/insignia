@@ -19,10 +19,6 @@ The owner plans a server-wide refactor of app and database naming after the App 
 - **Fixed address `10.0.7.250`** (staging `10.250.7.250`). The host artwork inspector reaches the database by IP from `inspection.env`, which infra installs from `secrets/insignia/<env>.files/`. Keep a fixed address or give the inspector another route.
 - **Folder name.** `deployment/m5-runtime` is a historical name for the live runbook and grants.
 
-## Drop the `read_publications` permission
-
-Only the publish hold used it. Removing it takes the app TOMLs, the admin's permission page and a new app version ([scopes](../architecture/implementation-plan.md#scopes)).
-
 ## Rehearsed live restore
 
 The [procedure](../../deployment/m5-runtime/database-restore/README.md) exists and passed on a real production snapshot, in a separate container on the production host ([results](../../deployment/m5-runtime/database-restore/README.md#rehearsals)). Open:

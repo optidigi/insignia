@@ -61,7 +61,7 @@ async function characterize(input: {
       hostName: 'callback-control.invalid',
       apiVersion: ApiVersion.July26,
       isEmbeddedApp: true,
-      scopes: ['write_products', 'read_publications', 'read_product_listings'],
+      scopes: ['write_products', 'read_product_listings'],
       logger: { log: () => {} },
     });
     if (input.desired)

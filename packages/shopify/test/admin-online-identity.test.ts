@@ -38,13 +38,7 @@ function token(overrides: Record<string, unknown> = {}, signingSecret = secret, 
 
 describe('production Shopify online staff adapter with synthetic transport', () => {
   it('matches canonical and redundant Shopify capabilities without granting writes from reads', () => {
-    const observed = [
-      'read_product_listings',
-      'read_publications',
-      'write_cart_transforms',
-      'write_products',
-      'write_validations',
-    ];
+    const observed = ['read_product_listings', 'write_cart_transforms', 'write_products', 'write_validations'];
     expect(
       canonicalAdminAccessScopes([...observed, 'read_products', 'read_cart_transforms', 'read_validations']),
     ).toEqual(observed);
