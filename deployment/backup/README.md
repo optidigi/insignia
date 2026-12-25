@@ -1,53 +1,129 @@
 # Daily encrypted backup and isolated recovery
 
-For current source paths and database identity, use the [infra Insignia configuration](https://github.com/Optidigi/infra/tree/main/apps/insignia). Production data is under `/srv/data/insignia/prod`, runtime secrets are under `/srv/secrets/insignia/prod`, and the database and owner are `insignia`. The pre-migration paths in older receipts describe those historical runs.
+**Nothing here is installed or scheduled in production.** The owner plans a backup job of their own for all apps ([checklist](../../docs/delivery/state.md#owneroperator-checklist)); it reports to the monitor through an [external marker](../alerts/README.md#owner-run-backups-external-marker). This runbook describes Insignia's own tools: an encrypted snapshot of the database and all artwork, a copy elsewhere, and a restore in isolation.
 
-This runbook defines daily encrypted backup, retention and isolated restore mechanics. [Delivery state](../../docs/delivery/state.md) owns installation/qualification status, recovery targets, permissions, remaining actions and exact cleanup deadlines. The operator never starts application services or restores into the running database/bucket. A local test or DB-only safety snapshot is not complete object/off-host recovery evidence.
+Live paths and names are in the [infra configuration](https://github.com/Optidigi/infra/tree/main/apps/insignia): data under `/srv/data/insignia/prod`, secrets under `/srv/secrets/insignia/prod`, database and owner `insignia`.
 
-`node --test scripts/operations/backup.test.mts` exercises actual OpenSSL authenticated encryption/decryption, byte-for-byte original recovery, retention and isolation admission. `node --test scripts/operations/backup-snapshot.test.mts` covers paginated inventory, missing/unaccounted objects and lifecycle/reference behavior. `BACKUP_PG_TOOLS=/path/to/existing/pg18/bin node --test scripts/operations/backup-integration.test.mts` creates and removes its own private Unix-socket PostgreSQL18 cluster, applies all current migrations, runs real snapshot SQL, dumps/encrypts/restores to a new database and imports actual owner exclusions, then runs the existing rich customer/shop erasure and immutable purchase regression.
+**What the tools guarantee**
 
-Populated historical activation records require the shipped bounded validator-namespace correction. Recovery renders pre-data, correction, data and post-data SQL into private tmpfs, then executes them in one PostgreSQL transaction through `psql`; global restore search-path hardening and CHECK constraints remain enabled. The correction preserves helper bodies and actual historical rows and does not advance the restored migration ledger. Specify `--psql` with the matching PostgreSQL18 client where tools are outside PATH. Success and failure both erase decrypted dump/tar/SQL scratch; failed recovery retains HOLD and exposes no service.
+- They never start a service, write to the source database or bucket, or restore into a running database.
+- A backup never extends a deletion deadline. It expires after 7 days, or sooner when the data in it must go sooner.
+- A restore always ends on HOLD. No command here clears it or approves a service for use.
+- Any doubt stops the tool. A failed run gives no success receipt and is never repeated by itself.
 
 ## Prerequisites and exact snapshot contract
 
-Install a reviewed immutable operator/runtime, the Node binary pinned by the qualified artifact and bundled archive dependency notices, util-linux `flock`, OpenSSL supporting CMS AES256-GCM, matching PostgreSQL18 client tools and the existing Node24/privacy import dependencies. Use a dedicated OS account, private mode0700 directories and mode0600 pgpass; source PostgreSQL identity needs the qualified backup read grants only. Use PGHOST/PGPORT/PGUSER/PGDATABASE/PGPASSFILE privately; never supply a connection URI in argv. The recovery identity is a separate isolated schema owner. No new database grants are issued by this operator.
+| Need | Details |
+| --- | --- |
+| Programs | The reviewed runtime package with its own Node, `flock`, PostgreSQL 18 client programs, and an OpenSSL that supports CMS with AES-256-GCM |
+| Account | A separate system user; folders 0700, files 0600 |
+| Database | Read-only backup access, given through `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE` and `PGPASSFILE`. `PGSERVICE`, `PGSERVICEFILE`, `PGHOSTADDR`, `PGOPTIONS`, `DATABASE_URL`, several hosts and connection strings are refused. Never put a connection string on the command line |
+| Artwork bucket | `ARTWORK_R2_ENDPOINT`, `ARTWORK_R2_BUCKET`, `ARTWORK_R2_PREFIX`, and `ARTWORK_STORAGE_PROFILE`: a 0600 file with `accessKeyId` and `secretAccessKey` of a **read-only** credential |
+| Recovery key | An RSA certificate made outside the repository. The backup gets the public certificate only; keep the private key elsewhere. Test its expiry, its replacement and a real decryption before you schedule anything |
+| Plain-text space | tmpfs, without swap or core dumps. Snapshot, archive and encrypted file are there together: **three times the size of all files** |
 
-Provision an RSA recipient certificate outside the repo. Backup receives its public certificate only; keep the private recovery key in separately controlled custody. Qualify certificate expiry, rotation and actual decryption before scheduling. CMS AES256-GCM provides authenticated ciphertext; receipts' SHA256 values detect accidental corruption, not source authenticity. Protect receipts and the snapshot manifest as trusted administrative inputs.
+### 1. Stop the writers
 
-The supplied `backup-snapshot.mts` producer performs a bounded read-only source export using the existing private R2 adapter and its pinned aws4fetch signer. It queries current-schema artwork/merchant-preview references and private-payload deadlines, paginates signed ListObjectsV2 requests under exactly the configured bucket/prefix, rejects duplicate/repeating/oversized inventory, missing required keys and any unaccounted key, reads actual bytes, checks available immutable hashes and writes an exclusive private manifest. Inspection/promotion/deletion/rejection, files due for deletion of an ended installation (its order data ended and no stored product setup uses the photo) or merchant WRITING/RETIRED work must settle before capture. The kept order files and setup photos of an ended installation are captured. Incomplete uploads retain the original collected+24h cleanup deadline; any remaining reusable quarantine for a USABLE asset cannot outlive upload_until and puts capture on HOLD if cleanup is already due. UPLOADING/PREPARING objects are optional until created; retained USABLE originals/previews are required. Referenced active merchant previews retain their live configuration meaning rather than treating the unreferenced abandon deadline as expiry. Before scheduling:
+No Insignia web, worker, inspector, verifier or maintenance job may run from the start of the snapshot until `create` has finished. No script does this for you. Don't let the pause pass a real deletion deadline.
 
-1. Hold actual service exclusion for the whole capture, dump and completion: no Insignia web/worker/inspector/verifier/maintenance writer may run. This repository no longer ships a writer stop/resume wrapper or daily service units; daily orchestration will be designed in [Optidigi/infra](https://github.com/Optidigi/infra). Until then these are manual operator steps, and nothing here is scheduled. Do not pause cleanup across any actual deletion deadline.
-2. Supply PGHOST/PGPORT/PGUSER/PGDATABASE/PGPASSFILE for the source backup identity; alternate PGSERVICE/PGSERVICEFILE/PGHOSTADDR/PGOPTIONS/DATABASE_URL, multihost inputs and URI-style database overrides are rejected before any Docker effect, direct dump or exporter credential/provider read so Node pg and libpq cannot select different sources; `ARTWORK_R2_ENDPOINT`, `ARTWORK_R2_BUCKET`, `ARTWORK_R2_PREFIX` and a mode0600 `ARTWORK_STORAGE_PROFILE` containing accessKeyId/secretAccessKey for a separately qualified **read-only** scoped R2 credential. The exporter permits HTTPS account R2 endpoints only, validates key/prefix syntax and never PUTs/DELETEs objects. Configure the dedicated rewrite allocation explicitly; do not point it at another application's bucket. Invoke `node scripts/operations/backup-snapshot.mts EMPTY_PRIVATE_TMPFS_DIRECTORY NEW_MANIFEST PRIVATE_QUIESCENCE_FILE`. The finite mode0600 quiescence file is `{id, startedAt, until}` and must represent actual externally held service exclusion. CLI capture rejects nonempty/nonprivate/non-tmpfs destinations.
-3. The producer supplies a manifest with `format: insignia-offline-object-snapshot-v1`, `quiesced: true`, `capturedAt` (UTC, at most one hour old), `databaseExpiresAt` (earliest applicable deletion deadline of private database payloads), `absoluteExpiresAt` (earliest original private collection+6calendar months), explicit `promisedCleanupAt` (UTC or reviewed null), and `objects: [{key, sha256, expiresAt}]`, plus the finite quiescence identity/window. Keys are relative exact object keys; SHA256 is of actual bytes. Expiry is the existing deletion deadline, never a newly invented backup lifetime. Reject a manifest that omits retained objects or deadlines. Empty objects is legitimate only for a truly empty qualified source.
+Uploads that are being inspected, moved, refused or deleted, and merchant photos being written or retired, must finish first; the snapshot refuses them otherwise. Write a 0600 file that describes the pause: `{"id": …, "startedAt": …, "until": …}`.
 
-`create --store PRIVATE_STORE --scratch PRIVATE_TMPFS --objects SNAPSHOT_DIR --object-manifest MANIFEST --recipient PUBLIC_CERT` validates paths, hashes and deadlines, obtains a PostgreSQL custom dump, archives actual object bytes, encrypts and writes fsynced ciphertext plus immutable mode0600 intent/completion receipts. Source checksums are checked again after copying. The same quiescence window must cover capture, dump and final completion; expiry/window are rechecked after work. Receipts include start/completion times and database dump SHA256; restore checks archive/receipt UUID names and extracted dump integrity. A global file lock prevents overlapping create/prune. No success receipt is emitted after tool failure. Receipts publish atomically without replacement; malformed independent sidecars cannot block valid expired artifacts from being pruned, but retain an explicit failure for operator inspection. Failed or interrupted intents are distinguishable from completed snapshots. The operator enforces tmpfs for plaintext scratch and source snapshots; configure no swap/core dumps and sufficient bounded capacity; raw DB/object bytes exist there temporarily. Systemd `/run` is expected to satisfy this on a qualified host. Linux stat/statfs verify filesystem type before work. A killed process can leave plaintext scratch files: the operator must remove them before restarting; service restart removes its RuntimeDirectory.
+### 2. Take the snapshot
 
-The owner-approved isolated encrypted archive exception permits seven days even when ordinary payload/object expiry occurs sooner. Each **new** snapshot expires at start+7days, capped by `absoluteExpiresAt` derived from original private collection+**six calendar months** in PostgreSQL and any already-promised `promisedCleanupAt`. The exporter requires BACKUP_PROMISED_CLEANUP_AT: an exact UTC cutoff, or `none` only after reviewing that no earlier recorded cutoff applies. Existing receipts/archives are never extended or rewritten. Inner databaseExpiresAt and each object's existing expiry remain unchanged, and neither source cleanup nor actual promised deadlines are relaxed. A shorter absolute/promise cap physically expires the whole ciphertext archive. Normal original/private live expiry is deferred only inside this encrypted isolated copy, with mandatory actual erasure **and expiry** replay before any restored access.
+```sh
+BACKUP_PROMISED_CLEANUP_AT=none \
+node scripts/operations/backup-snapshot.mts EMPTY_PRIVATE_TMPFS_DIRECTORY NEW_MANIFEST PRIVATE_QUIESCENCE_FILE
+```
 
-Run local and remote `prune` at least every minute and before recovery. They delete only independently owned expired artifacts; partial-intent archives retain their original deadline. Qualify timer/deletion delay against actual promises and alert on overdue/unknown cleanup. No archive rotation resets original collection or promised cutoff. Financial/purchased facts are dumped unchanged, never zeroed or repriced.
+`BACKUP_PROMISED_CLEANUP_AT` is required: the earliest deletion date promised to anyone, in UTC, or `none` after you checked that there is none.
 
-The supplied prune timers are not enabled automatically. Every `create` needs a fresh qualified snapshot for every run; yesterday's manifest fails. The minute pruning timer must operate independently of backup success. Monitor completion freshness (>24h is failure), nonzero tool exit, stale/incomplete intents, disk capacity, missed pruning and actual deletion. A local ciphertext copy is not disaster recovery. The supplied replica operator implements the off-host path below; its actual destination, custody and runtime must qualify before host-loss/RPO claims. These templates contain no mail transport or credential.
+It lists the bucket prefix, compares it with the database and reads each file (at most 20 MiB). A missing file, a file that no row explains or a wrong checksum stops it. The manifest holds:
+
+| Field | Value |
+| --- | --- |
+| `format`, `quiesced` | `insignia-offline-object-snapshot-v1`, `true` |
+| `capturedAt` | UTC, at most 1 hour old when `create` runs, so each backup needs a new snapshot |
+| `databaseExpiresAt` | The earliest deadline of private data in the database |
+| `absoluteExpiresAt` | Six calendar months after the oldest private data was collected |
+| `promisedCleanupAt` | The date above, or `null` |
+| `objects` | `[{key, sha256, expiresAt}]`, with each file's existing deadline |
+| the pause | Its ID and times |
+
+### 3. Create the backup
+
+```sh
+node scripts/operations/backup.mts create --store PRIVATE_STORE --scratch PRIVATE_TMPFS --objects SNAPSHOT_DIR \
+  --object-manifest MANIFEST --recipient PUBLIC_CERT
+```
+
+Add `--pg-dump` when the PostgreSQL 18 program is not on `PATH`. The command dumps the database, checks every file again, encrypts everything into one archive and writes `UUID.intent.json`, `UUID.cms` and `UUID.json` (the receipt). The answer `BACKUP_CREATED_RESTORE_UNQUALIFIED` is the only sign of success. An archive above 1 GiB is refused: OpenSSL can encrypt up to 2 GiB, but can't decrypt above about 1.5 GiB.
+
+- **Expiry:** 7 days after the start, `absoluteExpiresAt` or `promisedCleanupAt`, whichever comes first. The deadlines of single rows and files stay as they are; inside the encrypted copy they may pass, and the restore applies them.
+- **Checksums** find damage, not forgery. Protect receipts and manifests like other administrative files.
+- **A killed process** can leave plain text in the scratch folder: delete it before you start again.
+
+### 4. Delete expired backups
+
+Run `prune` every minute, and before each restore, independently of whether backups succeed:
+
+```sh
+node scripts/operations/backup.mts prune --store PRIVATE_STORE
+```
+
+`insignia-backup-prune.timer` and `insignia-backup-replica-prune.timer` do this for the store and the [copy elsewhere](#off-host-encrypted-archive-replication); you enable them yourself. A lock keeps `create` and `prune` apart. A damaged receipt doesn't stop the deletion of the others, but the command then fails so that you look at it.
+
+Watch for: no completed backup in 24 hours, a command that fails, an unfinished intent, a full disk, and a prune that didn't run. The [monitor](../alerts/README.md#aggregate-sources) reads the store. These files send no mail.
 
 ## Isolated restore and mandatory HOLD
 
-Use a fresh dedicated PostgreSQL18 cluster on a private Unix socket, with no web/worker/inspector/provider/storage credentials or network access. Set PGHOST to its absolute socket directory and PGDATABASE to a **new** `insignia_recovery_[a-z0-9_]` database name; unset DATABASE_URL/PGSERVICE/PGSERVICEFILE/PGHOSTADDR. Restore rejects alternate host authority and multihost lists and sanitizes all child libpq environments, including PGOPTIONS. `createdb` refuses an existing target. The name/socket admission is not a network sandbox: independently enforce isolation and verify there are no connected services. The host must retain original database roles/ACL definitions separately; the dump restores database objects/ACLs and does not invent cluster roles or grants.
+To put a database back into service, use the [database restore](../m5-runtime/database-restore/README.md). It takes an encrypted backup through this procedure first.
 
-Run `restore --artifact CIPHERTEXT --receipt RECEIPT --identity PRIVATE_KEY --destination EMPTY_PRIVATE_TMPFS --exclusions LATEST_PRIVATE_EXCLUSIONS`, selecting matching PostgreSQL tools if needed. This rejects expired/corrupt archives, unsafe members and network/normal-runtime target names. It decrypts and validates historical staged object bytes without resetting original deadlines, restores once with exit-on-error/single transaction, then invokes the existing owner-only `scripts/privacy/restore-exclusions.mts import` against that isolated target. It next executes `backup-expiry.mts` under the offline restored schema owner: current buyer/purchase expiry functions, source-bound webhook expiry functions, expired generic transport payload erasure, and inaccessible artwork/merchant-preview deletion staging. The loop drains current inactive-generation cleanup as well as timed expiry; no historical expiry/collection or economic fact is rewritten. The typed operator removes expired/fenced actual staged object files, removes decrypted tar/database scratch and filters excluded object entries from the staging manifest before writing the sanitized result. This is execution, not a marker-only replay claim. A failure leaves HOLD and requires bounded private tmpfs cleanup; no failed plaintext scratch is granted seven-day retention. Supply a **fresh authoritative** exclusions export (coverage must be after backup completion and at most15minutes old at admission) kept separately from backups, with qualified completeness and continuity through source shutdown. Its checksum alone proves neither freshness nor authenticity. A failed step leaves the target and HOLD marker for inspection; do not retry by overwriting it. Start with a different new target after diagnosis.
+1. **Isolate.** Start a new PostgreSQL 18 cluster on a private Unix socket, without network and without any web, worker, inspector or storage credential. The command checks the database name and the socket; it can't check the isolation.
+2. **Set the target:** `PGHOST` is the absolute socket folder (0700, yours) and `PGDATABASE` a **new** name, `insignia_recovery_` plus 1 to 40 of `a-z 0-9 _`. Unset `DATABASE_URL`, `PGSERVICE`, `PGSERVICEFILE` and `PGHOSTADDR`. The user owns the schema there. The dump holds grants but no roles: keep the role definitions separately and create them first.
+3. **Export the erasures** from the authoritative database, after the backup completed and at most **15 minutes** before the restore ([how](../../scripts/privacy/restore-exclusions.md)). Export and backup must have the same migrations: this command applies none, so the import refuses a backup from before a later migration.
+4. **Restore:**
+   ```sh
+   node scripts/operations/backup.mts restore --artifact UUID.cms --receipt UUID.json --identity PRIVATE_KEY \
+     --destination EMPTY_PRIVATE_TMPFS --exclusions LATEST_PRIVATE_EXCLUSIONS
+   ```
+   `--createdb`, `--pg-restore`, `--psql` and `--node` name programs outside `PATH`.
 
-Success still reports `HOLD_STORAGE_ERASURE_AND_AUTHORITY_REQUALIFICATION`. Objects are staged only, never uploaded or made available. Actual erasure+expiry replay has run, but real storage cleanup/authority/public readiness still requires separate qualification. Reconcile remaining staged objects against restored erasure fences AND current expiry/retention before any private-bucket import; remove erased/expired objects and execute existing cleanup to terminal state without changing purchase/economic history. Requalify roles/secrets/rotation, installation/provider state, release authority, schema/runtime image identity, originals/previews and actual private storage cleanup. Never restore into the active bucket or replay external mutations. The latest pending/blocked privacy requests preserve their meaning. Do not expose service until independent recovery acceptance; no command here removes HOLD.
+It checks and decrypts the archive, restores it in one transaction (with a small fix for the search path of old validation rows), imports the erasures, applies every expiry and removes the expired and erased files from the destination. Plain-text dumps are deleted after success and failure alike.
 
-Closure evidence and remaining native actions belong to the [current checklist](../../docs/delivery/state.md). Restore acceptance must observe actual object reconciliation/reimport, preserved purchase facts, off-host loss recovery, measured RPO/RTO, interruption/deletion behavior and key custody; no procedure here clears HOLD or grants production access.
+- **Success** reports `HOLD_STORAGE_ERASURE_AND_AUTHORITY_REQUALIFICATION`. The files are only in the destination folder: nothing was uploaded.
+- **Failure** leaves the database and `HOLD.json` for inspection. Don't retry on the same target: find the cause, then start with a new name and an empty folder.
+
+Before anything may use the restored copy: compare the remaining files with the erasures and expiry dates before you import them into a private bucket, never the active one; finish the storage cleanup; and check roles, secrets, installations at Shopify, the release profile and that schema and images match. Never repeat changes at Shopify or another provider. Purchase facts stay as they were.
 
 ## Off-host encrypted archive replication
 
-`backup-replica.mts` uses the existing pinned aws4fetch signer, resolved from the real storage package path. It streams **only completed encrypted `.cms` archives**, with original source receipt SHA256, byte length and expiry, up to 1 GiB. `create` refuses a larger archive: OpenSSL encrypts one of up to 2 GiB but cannot decrypt it above about 1.5 GiB, and holds it in memory about twice. The snapshot, the archive and the ciphertext are in tmpfs together, three times the size of all files. It never sends raw database dumps, originals, signing/decryption keys or source bucket credentials. `node --test scripts/operations/backup-replica.test.mts` covers the injected HTTP transport boundary: actual ciphertext byte/hash roundtrip; deadline-before-body ordering; remote completion/readback; lost upload response/no redispatch; foreign/conflicting objects; expired/corrupt restore refusal; and owned expiry pruning. These are local transport fixtures, not actual provider qualification.
+A backup on the same host doesn't survive losing the host. `backup-replica.mts` copies **only the encrypted archives**, never dumps, artwork or keys, to a separate private bucket or prefix:
 
-Provision a separate explicitly authorized private backup bucket or disjoint prefix and credential profile. No bucket/resource grant is inferred by this source or the example. Source and target namespaces must be declared separately and must not overlap. Grant the replica operator only target list/read/create/delete authority; source object credentials remain separate. Require an exclusively controlled immutable target prefix: no other actor may overwrite its objects. The script never assumes conditional DeleteObject support. Conditional create-once PUT is documented by [Cloudflare R2 extensions](https://developers.cloudflare.com/r2/api/s3/extensions/); the signer is used directly with one fetch, without AWS retry dispatch.
+```sh
+node scripts/operations/backup-replica.mts replicate CONFIG
+node scripts/operations/backup-replica.mts prune CONFIG
+node scripts/operations/backup-replica.mts download CONFIG UUID NEW_PRIVATE_DIRECTORY
+```
 
-Install a mode0600 populated `backup-replica.json` from the invalid-placeholder example, mode0600 credentials, and mode0700 durable replica journalDirectory. `replicate CONFIG` accepts only private completed local receipts and same-UUID matching archive files. It writes a local immutable reservation before dispatch, then a remote `UUID/intent.json` with the **original expiry** before the archive. Every PUT uses `If-None-Match: *`; conflicting objects are never overwritten. It verifies remote archive actual streamed SHA256/size and exact intent/completion receipt, then atomically publishes a local `UUID.complete.json` with source hash/size/expiry/completion time, actual configured remote identity and verified replication completion time. A request-sent response alone cannot create this marker.
+**Set up.** Fill in [`backup-replica.example.json`](backup-replica.example.json) as a 0600 file, with its credentials in another 0600 file and a lasting 0700 `journalDirectory`. Source and target may not overlap, and nobody else may write to the target prefix. The credential may list, read, create and delete there and nowhere else. It is not the source's credential.
 
-A lost or failed write leaves its original local/remote intent and HOLD. A second invocation never resends an unsettled mutation, even after a negative GET; a complete matching remote receipt+intent+actual ciphertext readback may settle an already committed copy using **read-only** evidence. Preserve unresolved reservations for operator settlement. Do not generate a new UUID simply to retry an unknown copy. Run replication after the writers have resumed. Without replication no off-host completion is claimed. When replication is required, configure the heartbeat collector to require the exact matching verified replica completion marker before it treats a local backup as fresh.
+**Replicate** after the writers run again. It records its intent locally and at the target, with the original expiry, before it sends the archive. Every write uses [`If-None-Match: *`](https://developers.cloudflare.com/r2/api/s3/extensions/), so nothing is overwritten. It then reads the copy back, compares checksum and size, and only then writes `UUID.complete.json`.
 
-`prune CONFIG` paginates only the allocated backup prefix, preserves unknown/orphan/conflicting identities on HOLD, and prunes independently valid expired archives without extending source deadlines. A remote conditional deletion intent precedes deletes. Delete errors/unknown responses leave the deletion marker on HOLD rather than retrying an uncertain mutation. Expired intent-only copies with no committed archive remain held because absence cannot prove a prior PUT will never commit. Exact remote intent and atomic archive ownership metadata (UUID/source SHA/original expiry) qualify deletion; payload corruption cannot extend a known-owned archive's retention. Unknown/conflicting ownership metadata remains HOLD. Ciphertext is deleted before metadata. Minute pruning atomically writes private `replicaJournalDirectory/retention.json`: exact remoteIdentity plus observedAt with overdueCount null before work (including failed credentials/provider work), and0 only after fully qualified success. Required-replica heartbeat must treat missing/stale/null retention evidence as unknown; DB/local deletion success cannot mask a held remote copy, and the collector must match the configured exact remoteIdentity to prevent evidence from a different namespace refreshing health. Enable the separate minute replica pruning timer with alerting for missed/overdue/held cleanup; native deadline compliance is still an observed operational requirement, not proved by a timer template.
+**A write without a clear answer is never sent again.** It stays on HOLD (`HOLD_REPLICA_OPERATOR_SETTLEMENT`). A later run may settle it by reading a complete, matching copy. Keep unresolved records for the operator, and don't make a new backup only to get around one.
 
-`download CONFIG UUID NEW_PRIVATE_DIRECTORY` validates live completed remote identity and actual ciphertext SHA/size, writes a new mode0600 encrypted archive/source receipt plus HOLD marker, and never decrypts or imports objects. Supply the retrieved `.cms` and original source `.json` to the existing isolated restore with a **different empty private tmpfs destination**, private recovery key and fresh authoritative exclusions. Private source data remains unavailable until erasure/expiry/provider/runtime requalification. Qualify loss-recovery timing, scoped remote credentials, conditional-write behavior, retention/deletion interruption and separate key custody under the current checklist before claiming disaster recovery.
+**Prune** deletes only expired archives that are provably its own, the archive before its records. An unknown, conflicting or half-written copy, or a deletion without a clear answer, stays on HOLD. Each run writes `retention.json`: `overdueCount` is `null` until everything succeeded, then `0`. The monitor treats `null`, a missing file or one older than 2 minutes as unknown.
+
+**Download** checks the copy and writes the archive, its receipt and a HOLD marker to a new folder. It decrypts nothing. Continue with the [isolated restore](#isolated-restore-and-mandatory-hold), with another empty tmpfs folder as the destination.
+
+## Before you rely on it
+
+Not proven: a real provider, a recovery after losing the host, how long both take, interrupted deletions at the provider and the custody of the key. The [checklist](../../docs/delivery/state.md#owneroperator-checklist) says what closes this.
+
+Local tests:
+
+```sh
+node --test scripts/operations/backup.test.mts scripts/operations/backup-snapshot.test.mts scripts/operations/backup-replica.test.mts
+BACKUP_PG_TOOLS=/path/to/pg18/bin node --test scripts/operations/backup-integration.test.mts
+```
+
+The second starts its own private PostgreSQL 18, and does a real dump, encryption, restore, import of erasures and expiry. The replica test uses a simulated provider.
