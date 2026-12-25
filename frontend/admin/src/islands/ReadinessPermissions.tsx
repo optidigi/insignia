@@ -5,13 +5,11 @@ import {
   initialPermissionState,
   type PermissionNeeds,
   type PermissionOperation,
+  permissionNeeds,
   permissionReducer,
-  withImpliedReadScopes,
+  type ScopeDetail,
 } from './permissions-state';
 
-const readinessScopes = ['read_cart_transforms', 'read_validations'];
-const productAppScopes = ['write_products', 'read_publications'];
-type ScopeDetail = { granted: string[]; optional: string[]; required: string[] };
 type ReadinessPermissionsProps = {
   inspect: () => Promise<unknown>;
   onCheckStart?: () => void;
@@ -79,20 +77,7 @@ export default function ReadinessPermissions({
     return mounted.current && sequence.current === attempt;
   }
   async function queryScopeNeeds(attempt: number): Promise<PermissionNeeds> {
-    const detail = await bounded(() => api().query(), 10_000);
-    if (
-      !Array.isArray(detail.granted) ||
-      !Array.isArray(detail.optional) ||
-      !detail.granted.every((scope) => typeof scope === 'string') ||
-      !detail.optional.every((scope) => typeof scope === 'string')
-    )
-      throw new Error('Invalid scope response');
-    const granted = withImpliedReadScopes(detail.granted);
-    const checkout = readinessScopes.filter((scope) => !granted.includes(scope));
-    const product = productAppScopes.filter((scope) => !granted.includes(scope));
-    if ([...checkout, ...product].some((scope) => !detail.optional.includes(scope)))
-      throw new Error('Permissions unavailable');
-    const needs = { checkout, product };
+    const { granted, ...needs } = permissionNeeds(await bounded(() => api().query(), 10_000));
     if (owns(attempt)) dispatch({ type: 'scopes-observed', attempt, needs, granted });
     return needs;
   }

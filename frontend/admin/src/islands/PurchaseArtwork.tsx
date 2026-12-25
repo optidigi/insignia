@@ -55,10 +55,8 @@ function Placement({
   latestVersion,
   onConflict,
   onJumpTarget,
-  timeZone,
 }: {
   purchase: PurchaseView;
-  timeZone?: string;
   group: PurchaseGroup;
   placement: PurchaseGroup['placements'][number];
   changed: (view: PurchaseView) => void;
@@ -92,7 +90,6 @@ function Placement({
     placement.currentExpiresAt && Date.parse(placement.currentExpiresAt) < Date.parse(group.payloadExpiresAt)
       ? placement.currentExpiresAt
       : group.payloadExpiresAt;
-  const deletionWarning = artworkDeletionWarning(accessExpiresAt, Date.now());
   const [preview, setPreview] = useState<{
     url: string;
     expiresAt: string;
@@ -351,15 +348,6 @@ function Placement({
           </s-grid>
         </s-query-container>
         {retentionExpired && <s-text color="subdued">{t('orders:purchaseArtwork.placement.retentionEnded')}</s-text>}
-        {assetUsable && !retentionExpired && deletionWarning && (
-          <s-banner tone={deletionWarning}>
-            {t('orders:purchaseArtwork.placement.deleteSoon', {
-              date: formatShopDateTime(formatLocale, accessExpiresAt, timeZone, (date) =>
-                t('orders:artworkHistory.dateUtc', { date }),
-              ),
-            })}
-          </s-banner>
-        )}
         {canAttach && replacing && (
           <s-box background="subdued" padding="base" borderRadius="base">
             <s-stack gap="small">
@@ -487,6 +475,20 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
         placement.currentAssetId && placement.currentExpiresAt ? [Date.parse(placement.currentExpiresAt)] : [],
       ),
     ]) ?? [];
+  /** The first day a file of this order is deleted. */
+  const deletion = Math.min(
+    ...(purchase?.groups.flatMap((group) =>
+      group.placements.flatMap((placement) =>
+        placement.currentAssetId && !placement.expired && placement.currentExpiresAt
+          ? [Math.min(Date.parse(placement.currentExpiresAt), Date.parse(group.payloadExpiresAt))].filter(
+              (time) => time > now,
+            )
+          : [],
+      ),
+    ) ?? []),
+  );
+  const deletesAt = Number.isFinite(deletion) ? new Date(deletion).toISOString() : null;
+  const deletionWarning = deletesAt && artworkDeletionWarning(deletesAt, Date.now());
   const nextExpiry = Math.min(...retentionDeadlines.filter((deadline) => deadline > now));
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
@@ -844,6 +846,11 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
               {purchase.priceDiffers && (
                 <s-banner tone="warning">{t('orders:purchaseArtwork.warnings.priceDiffers')}</s-banner>
               )}
+              {deletesAt && deletionWarning && (
+                <s-banner tone={deletionWarning}>
+                  {t('orders:purchaseArtwork.warnings.deleteSoon', { date: recordDate(deletesAt) })}
+                </s-banner>
+              )}
               <s-stack gap="base">
                 {missingArtwork.length > 0 && (
                   <s-banner tone="warning" heading={t('orders:purchaseArtwork.warnings.artworkNeededHeading')}>
@@ -949,7 +956,6 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                                 <Placement
                                   key={placement.id}
                                   purchase={purchase}
-                                  timeZone={purchase.timeZone}
                                   group={group}
                                   placement={placement}
                                   changed={acceptArtworkChange}

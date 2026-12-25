@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
 import {
   initialPermissionState,
+  permissionNeeds,
   permissionReducer,
   withImpliedReadScopes,
 } from '../../src/islands/permissions-state.ts';
@@ -44,4 +45,15 @@ test('a declined permission blocks product access only when the access read depe
     });
     assert.equal(declined.blocked, blocked, [...product, ...checkout].join());
   }
+});
+
+test('a missing permission counts only when Shopify lets Insignia ask for it', () => {
+  const all = ['write_products', 'read_publications', 'write_cart_transforms', 'write_validations'];
+  const missing = (granted: string[], optional: string[] = []) => {
+    const { checkout, product } = permissionNeeds({ granted, optional });
+    return [...checkout, ...product];
+  };
+  assert.deepEqual(missing(all), []);
+  assert.deepEqual(missing(all.slice(1), ['write_products']), ['write_products']);
+  assert.throws(() => missing(all.slice(1)));
 });

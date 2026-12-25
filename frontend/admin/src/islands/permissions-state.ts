@@ -39,6 +39,20 @@ export function accessReadBlocked(needs: PermissionNeeds): boolean {
 export function withImpliedReadScopes(scopes: string[]): string[] {
   return scopes.flatMap((scope) => (scope.startsWith('write_') ? [scope, `read_${scope.slice(6)}`] : [scope]));
 }
+export type ScopeDetail = { granted: string[]; optional: string[] };
+const isScopes = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((scope) => typeof scope === 'string');
+/** What Insignia misses. Throws when Shopify's answer is not valid or a missing permission can't be asked for. */
+export function permissionNeeds(detail: ScopeDetail): PermissionNeeds & { granted: string[] } {
+  if (!isScopes(detail.granted) || !isScopes(detail.optional)) throw new Error('Invalid scope response');
+  const granted = withImpliedReadScopes(detail.granted);
+  const missing = (scopes: string[]) => scopes.filter((scope) => !granted.includes(scope));
+  const checkout = missing(['read_cart_transforms', 'read_validations']);
+  const product = missing(['write_products', 'read_publications']);
+  if ([...checkout, ...product].some((scope) => !detail.optional.includes(scope)))
+    throw new Error('Permissions unavailable');
+  return { checkout, product, granted };
+}
 export function initialPermissionState(): PermissionState {
   return {
     phase: 'idle',

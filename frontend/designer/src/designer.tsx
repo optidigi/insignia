@@ -1,4 +1,4 @@
-import { ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_MEGAPIXELS, ARTWORK_MAX_MIB } from '@insignia/contracts';
+import { ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_MEGAPIXELS, ARTWORK_MAX_MIB, BUYER_CART_CAPACITY } from '@insignia/contracts';
 import type { SupportedLanguage } from '@insignia/ui-localization/core';
 import { selectedLanguagePreference } from '@insignia/ui-localization/core';
 import { type CustomerWordingOverlay, customerMessage } from '@insignia/ui-localization/customer';
@@ -77,6 +77,8 @@ import { type ValidationIssue, ValidationSummary } from './validation-summary';
 
 /** How long the cart may take to open by itself before the buyer is offered to open it. */
 const CART_OPENING_MS = 4_000;
+/** From here Quantities says how much of the cart's limit is used. */
+const CART_LINES_NEAR = BUYER_CART_CAPACITY.variants - 4;
 
 export interface ClosedDesignerProps {
   completion: CartReceipt | null;
@@ -717,6 +719,21 @@ function DesignerSession({
     (sum, value) => sum + (isValidQuantity(value ?? 0, config.maxQuantity) ? (value ?? 0) : 0),
     0,
   );
+  const [otherCartLines, setOtherCartLines] = useState(0);
+  useEffect(() => {
+    if (step !== 1 || !designerOpen || suspended || !ports.cart.otherLines) return;
+    const reading = new AbortController();
+    ports.cart
+      .otherLines({ requestId: editing ?? '', signal: reading.signal })
+      .then((lines) => {
+        if (!reading.signal.aborted) setOtherCartLines(lines);
+      })
+      // Then only this design counts here; adding to the cart checks the whole cart again.
+      .catch(() => {});
+    return () => reading.abort();
+  }, [step, designerOpen, suspended, editing, ports]);
+  /** Every option with a quantity becomes one line in the cart. */
+  const cartLines = otherCartLines + Object.values(quantities).filter((value) => (value ?? 0) > 0).length;
   function colorQuantity(id: ColorId): number {
     return sizes.reduce((sum, size) => {
       const value = quantities[`${id}:${size.id}`] ?? 0;
@@ -2119,17 +2136,15 @@ function DesignerSession({
                                 })}
                               </fieldset>
                             )}
-                            {(p.artworkId !== null || prints.length > 1) && (
-                              <div className="print-card-bottom">
-                                <button type="button" onClick={() => removePrint(p.id)}>
-                                  {t(
-                                    p.artworkId !== null
-                                      ? 'customer:artwork.removeArtwork'
-                                      : 'customer:quantities.remove',
-                                  )}
-                                </button>
-                              </div>
-                            )}
+                            <div className="print-card-bottom">
+                              <button type="button" onClick={() => removePrint(p.id)}>
+                                {t(
+                                  p.artworkId !== null
+                                    ? 'customer:artwork.removeArtwork'
+                                    : 'customer:quantities.remove',
+                                )}
+                              </button>
+                            </div>
                           </PrintPanel>
                         </article>
                       );
@@ -2172,6 +2187,18 @@ function DesignerSession({
                     }}
                     onAddRow={() => openModal({ kind: 'colors', mode: 'add' })}
                   />
+                  <p className="quantity-cart-limit" role="status">
+                    {cartLines >= CART_LINES_NEAR &&
+                      t(
+                        cartLines > BUYER_CART_CAPACITY.variants
+                          ? 'customer:quantities.cartLinesExceeded'
+                          : 'customer:quantities.cartLinesUsed',
+                        {
+                          formattedCount: new Intl.NumberFormat(formatLocale).format(cartLines),
+                          formattedMax: new Intl.NumberFormat(formatLocale).format(BUYER_CART_CAPACITY.variants),
+                        },
+                      )}
+                  </p>
                   {config.productionOptions?.map((option) => (
                     <div className="review-section floating-select" key={option.id}>
                       <label htmlFor={`production-${option.id}`}>{option.label}</label>

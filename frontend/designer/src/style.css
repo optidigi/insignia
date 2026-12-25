@@ -2141,6 +2141,15 @@ button svg {
   border-color: var(--danger);
   background: var(--surface-danger);
 }
+.quantity-cart-limit {
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 10px 0 0;
+}
+.quantity-cart-limit:empty {
+  margin: 0;
+}
 .quantity-error,
 .upload-error {
   color: var(--danger);

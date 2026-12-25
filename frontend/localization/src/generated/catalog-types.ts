@@ -1969,7 +1969,6 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.placement.attach': object;
   'orders:purchaseArtwork.placement.attachFailed': object;
   'orders:purchaseArtwork.placement.changed': object;
-  'orders:purchaseArtwork.placement.deleteSoon': { date: string };
   'orders:purchaseArtwork.placement.download': object;
   'orders:purchaseArtwork.placement.fallback': { formattedNumber: string };
   'orders:purchaseArtwork.placement.lowResolution': object;
@@ -2020,6 +2019,7 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.verification.placementDetailsMissing': object;
   'orders:purchaseArtwork.verification.recordedWithoutDesign': object;
   'orders:purchaseArtwork.warnings.artworkNeededHeading': object;
+  'orders:purchaseArtwork.warnings.deleteSoon': { date: string };
   'orders:purchaseArtwork.warnings.missingArtwork': { count: number; formattedCount: string };
   'orders:purchaseArtwork.warnings.missingArtworkExact': { formattedCount: string };
   'orders:purchaseArtwork.warnings.orderCancelledBody': object;
@@ -2954,6 +2954,8 @@ export interface CustomerMessageTable {
   'customer:postOrder.title': object;
   'customer:postOrder.unavailable': object;
   'customer:quantities.addOption': object;
+  'customer:quantities.cartLinesExceeded': { formattedCount: string; formattedMax: string };
+  'customer:quantities.cartLinesUsed': { formattedCount: string; formattedMax: string };
   'customer:quantities.checkQuantity': object;
   'customer:quantities.decreaseQuantity': { quantityName: string };
   'customer:quantities.fieldLabel': { rowName: string; sizeLabel: string };
