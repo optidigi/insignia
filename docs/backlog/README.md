@@ -50,10 +50,6 @@ The owner plans a server-wide refactor of app and database naming after the App 
 - **Fixed address `10.0.7.250`** (staging `10.250.7.250`). The host artwork inspector reaches the database by IP from `inspection.env`, which infra installs from `secrets/insignia/<env>.files/`. Keep a fixed address or give the inspector another route.
 - **Folder name.** `deployment/m5-runtime` is a historical name for the live runbook and grants.
 
-## Stop asking Shopify for the Market in both Functions
-
-Shopify deprecated `localization.market`. Both Functions still query it for one reason: a cart line signed without its base price is valid only in its own Market ([other countries](../architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price)). When every environment has run a release profile with `maxLineFlags` 1 or 3 for more than three days, no such line can still be bought. Production has since 23 December, 10:34 UTC. Then remove the field from both queries and let the Functions reject lines without base prices; purchase reconciliation keeps reading them. Drop the value 0 of `maxLineFlags` in the same step.
-
 ## Products held for the operator
 
 A gap that the [publication flow](../architecture/publication-flow.md#known-gaps) lists and nobody has hit yet:
@@ -69,7 +65,7 @@ The [procedure](../../deployment/m5-runtime/database-restore/README.md) exists a
 
 ## Technical audit items
 
-IDs are from the 26 November audit; the [record](../history/technical-audit-2026-11-26.md) holds the measurements behind each. INS-11, 15, 26, 39 and 43 were decided as "keep as is" there: check that decision before changing the signing freshness, historical economics, Rust v2 fixtures, safe-read retries or the calibration basis.
+IDs are from the 26 November audit; the [record](../history/technical-audit-2026-11-26.md) holds the measurements behind each. INS-11, 15, 39 and 43 were decided as "keep as is" there: check that decision before changing the signing freshness, historical economics, safe-read retries or the calibration basis.
 
 | ID | Open work |
 | --- | --- |

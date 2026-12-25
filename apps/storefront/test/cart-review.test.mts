@@ -19,7 +19,6 @@ const signedSet = (context: Parameters<typeof lineCarriers>[1] = {}): CartJsLine
   }));
 const here = { currency: 'EUR', country: 'DE', marketId: 'gid://shopify/Market/42' };
 const [first, second] = signedSet() as [CartJsLine, CartJsLine];
-const based = signedSet({ signsBase: true });
 const lost = (lines: CartJsLine[]) => lines.map((line) => ({ ...line, original_price: 900 }));
 const carrier = String(first.properties?.[LINE]);
 /** The line with one carrier byte replaced. */
@@ -33,16 +32,20 @@ const reasons: [string, CartJsLine[], Parameters<typeof cartReviewReason>[1], Re
   ['an empty cart', [], here, undefined],
   ['a set at its signed prices', [first, second], here, undefined],
   ['a removed line and a changed quantity', [{ ...second, quantity: 9 }], here, undefined],
-  // Checkout refuses another currency at any price, and another country unless the set signs its base prices.
-  ['another currency at the signed prices', based, { ...here, currency: 'USD' }, 'context'],
-  ['another country at the signed prices', [first, second], { ...here, country: 'FR' }, 'context'],
-  ['another Market at the signed prices', [first, second], { ...here, marketId: '43' }, 'context'],
-  ['another country and Market at signed base prices', based, { ...here, country: 'FR', marketId: '43' }, undefined],
-  ['a price lost to another country with signed base prices', lost(based), { ...here, country: 'FR' }, 'context'],
-  ['a price lost at home with signed base prices', lost(based), here, 'changed'],
+  // Checkout refuses another currency at any price, and another country only where a garment costs something else.
+  ['another currency at the signed prices', [first, second], { ...here, currency: 'USD' }, 'context'],
   [
-    'a lapsed set with signed base prices in another country',
-    lost(signedSet({ signsBase: true, validThroughDay: TODAY })),
+    'another country and Market at the signed prices',
+    [first, second],
+    { ...here, country: 'FR', marketId: '43' },
+    undefined,
+  ],
+  ['prices lost to another country', lost([first, second]), { ...here, country: 'FR' }, 'context'],
+  ['prices lost to another Market', lost([first, second]), { ...here, marketId: '43' }, 'context'],
+  ['prices lost at home', lost([first, second]), here, 'changed'],
+  [
+    'a lapsed set in another country',
+    lost(signedSet({ validThroughDay: TODAY })),
     { ...here, country: 'FR' },
     'expired',
   ],
@@ -102,7 +105,7 @@ test('only a customized line whose signed price is not shown needs review', () =
     ['magic', 0, 0],
     ['version', 4, 2],
     ['unknown flags', 5, 2],
-    ['a base price that is not there', 5, 1],
+    ['no base price', 5, 0],
     ['no lines', 60, 0],
     ['too many lines', 60, 33],
     ['another proof depth', 61, 2],

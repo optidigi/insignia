@@ -46,7 +46,6 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
   input.shop.publicConfig.value = compact(config).toString();
   input.shop.localTime.date = '2026-12-13';
   input.localization.country.isoCode = header.country;
-  input.localization.market.id = `gid://shopify/Market/${header.marketId}`;
   input.cart.buyerIdentity = buyerOf(header.flags === COMPANY_FLAGS_V3 ? header.marketId : undefined);
   const model = required(input.cart.lines[0]);
   input.cart.lines = [];
@@ -57,7 +56,6 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
     const quantity = BigInt(record.unitMinor) > 1n << 40n ? 1 : 1 + (index % 3);
     line.id = `gid://shopify/CartLine/${index + 1}`;
     line.line = { value: required(entry.carriers[index]) };
-    line.legacy = null;
     line.quantity = quantity;
     line.merchandise.id = `gid://shopify/ProductVariant/${record.variantId}`;
     line.merchandise.product.policy = { value: `${header.generationHex}:1:required` };
@@ -65,7 +63,7 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
     line.cost.subtotalAmount ??= { currencyCode: header.currency };
     line.cost.amountPerQuantity.currencyCode = header.currency;
     if (target === 'validation') line.cost.subtotalAmount.amount = money(BigInt(quantity) * BigInt(record.unitMinor));
-    else line.cost.amountPerQuantity.amount = money(record.baseMinor ?? '1');
+    else line.cost.amountPerQuantity.amount = money(required(record.baseMinor));
     line.cost.subtotalAmount.currencyCode = header.currency;
     input.cart.lines.push(line);
   }
@@ -73,7 +71,6 @@ export function makeInput(target: Target, entry: ReplayCase): FunctionInput {
     const line = structuredClone(model);
     line.id = `gid://shopify/CartLine/${entry.records.length + index + 1}`;
     line.line = null;
-    line.legacy = null;
     line.quantity = 1;
     line.merchandise.id = `gid://shopify/ProductVariant/${100000 + index}`;
     line.merchandise.product.policy = null;
@@ -183,15 +180,6 @@ export function productionVectors(runner: string) {
       reordered.cart.lines.reverse();
       replay(target, `${entry.name}-reordered`, reordered, target === 'transform' ? count : 0, entry);
       const alterations: Record<string, (input: FunctionInput) => void> = {
-        // Another country or Market refuses only a set without base prices; `countries` below covers the others.
-        ...(entry.header.flags === 0 && {
-          country: (input) => {
-            input.localization.country.isoCode = entry.header.country === 'US' ? 'DE' : 'US';
-          },
-          market: (input) => {
-            input.localization.market.id = 'gid://shopify/Market/43';
-          },
-        }),
         currency: (input) => {
           const cost = required(input.cart.lines[0]).cost,
             currency = entry.header.currency === 'USD' ? 'EUR' : 'USD';
@@ -212,9 +200,6 @@ export function productionVectors(runner: string) {
         },
         'missing-carrier': (input) => {
           required(input.cart.lines[0]).line = null;
-        },
-        'legacy-v2-line': (input) => {
-          required(input.cart.lines[0]).legacy = { value: 'AAEAIAAAAAAAAQAAAAEAAAAAAAAL2g' };
         },
         'expired-d-plus-3': (input) => {
           input.shop.localTime.date = '2026-12-16';
@@ -259,6 +244,19 @@ export function productionVectors(runner: string) {
       changed.shop.publicConfig.value = compact(config).toString();
       replay(target, `${entry.name}-key-out-of-window`, changed, target === 'transform' ? 0 : 1);
     }
+  // Neither Function accepts a correctly signed set without base prices.
+  for (const target of TARGETS) {
+    const plain = vectors.withoutBasePrices,
+      input = makeInput(target, required(vectors.cases.find((entry) => entry.name === 'two_lines')));
+    for (const [index, line] of input.cart.lines.entries()) {
+      const record = required(plain.records[index]);
+      line.quantity = 1;
+      line.line = { value: required(plain.carriers[index]) };
+      line.merchandise.id = `gid://shopify/ProductVariant/${record.variantId}`;
+      if (target === 'validation') required(line.cost.subtotalAmount).amount = money(record.unitMinor);
+    }
+    replay(target, 'without-base-prices', input, target === 'transform' ? 0 : 1);
+  }
   // Every shared negative vector also fails through both complete Functions.
   const five = required(vectors.cases.find((entry) => entry.name === 'five_lines'));
   for (const target of TARGETS)
@@ -312,7 +310,6 @@ export function productionVectors(runner: string) {
       const input = makeInput(target, entry),
         model = required(input.cart.lines[0]);
       input.localization.country.isoCode = country.country;
-      input.localization.market.id = `gid://shopify/Market/${country.marketId}`;
       input.cart.buyerIdentity = buyerOf('companyLocationId' in country ? country.companyLocationId : undefined);
       input.cart.lines = country.lines.map((line, index) => {
         const next = structuredClone(model);

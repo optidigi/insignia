@@ -1,10 +1,32 @@
 //! Cart-line v3 authorization and app-owned product-policy classification.
 pub mod capacity;
+mod currency;
+mod key;
 mod line_v3;
 pub mod product_policy;
-mod whole;
+pub use currency::*;
+pub use key::*;
 pub use line_v3::*;
-pub use whole::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    Encoding,
+    Header,
+    UnsupportedCurrency,
+    UnknownKey,
+    Signature,
+    Context,
+    Expired,
+    Incomplete,
+    Duplicate,
+    Line,
+    MissingPrice,
+    Overflow,
+    /// A line does not carry the cart's single signed prefix.
+    MixedSet,
+    /// Merkle inclusion does not reproduce the signed root.
+    Proof,
+}
 
 pub fn parse_decimal_minor(value: &str, exponent: u8) -> Result<u64, Error> {
     if exponent > 3 || value.is_empty() || value.bytes().any(|c| !(c.is_ascii_digit() || c == b'.'))
@@ -133,7 +155,9 @@ struct PublicConfigJson {
     epoch: u32,
     max_buckets: u16,
     max_physical_quantity: u32,
-    allow_no_market: bool,
+    /// Not read. The server still writes it, because Functions from before 26 December 2026 require it.
+    #[serde(default, rename = "allowNoMarket")]
+    _allow_no_market: serde::de::IgnoredAny,
     keys: Vec<PublicKeyJson>,
 }
 
@@ -153,7 +177,6 @@ pub struct PublicConfig {
     pub epoch: u32,
     pub max_buckets: u16,
     pub max_physical_quantity: u32,
-    pub allow_no_market: bool,
     pub keys: Vec<VerificationKey>,
 }
 
@@ -189,7 +212,6 @@ pub fn parse_public_config(value: &str) -> Result<PublicConfig, Error> {
         epoch: parsed.epoch,
         max_buckets: parsed.max_buckets,
         max_physical_quantity: parsed.max_physical_quantity,
-        allow_no_market: parsed.allow_no_market,
         keys,
     })
 }

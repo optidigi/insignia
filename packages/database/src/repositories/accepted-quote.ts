@@ -159,7 +159,7 @@ export function validateAuthorizationMetadata(value: StoredResult): void {
     throw new Error('persisted authorization header does not match immutable quote');
   if (authorization.members.length !== header.count)
     throw new Error('persisted authorization member does not match immutable quote');
-  const priced = header.flags ? linearLineRecordsV3(quote.economics, true) : [];
+  const priced = linearLineRecordsV3(quote.economics);
   for (const [index, { lineIndex, carrier }] of authorization.members.entries()) {
     if (lineIndex !== index) throw new Error('authorization member order mismatch');
     const decoded = decodeLineCarrierV3(carrier);

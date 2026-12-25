@@ -138,7 +138,7 @@ function fixture(authority?: {
     },
     clock: () => new Date(clock),
     maxObservationAgeMs: 30000,
-    maxLineFlags: 0,
+    maxLineFlags: 1,
   };
   return {
     input,
@@ -1541,6 +1541,7 @@ test('production buyer checks the price currency, not the Market, before Lean pr
           index,
           variantId: line.variantId,
           unitMinor: line.unitPriceMinor,
+          baseMinor: line.unitPriceMinor,
         })),
         acceptedDay,
         {
