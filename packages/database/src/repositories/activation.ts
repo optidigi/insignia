@@ -1,6 +1,5 @@
 import {
   type ActivationCandidate,
-  type ActivationEvidence,
   ActivationFenceError,
   type ActivationIdentity,
   type ActivationSession,
@@ -21,11 +20,8 @@ import { createTenantRepository } from './tenant.js';
 export class PgActivationStore implements ActivationStore {
   constructor(
     private readonly database: Kysely<Database>,
-    private readonly appClientId: string,
     private readonly beforeWrite?: () => boolean,
-  ) {
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(appClientId)) throw new Error('Invalid trusted app client identity');
-  }
+  ) {}
   private async load(tx: Transaction<Database>, identity: ActivationIdentity): Promise<ActivationCandidate> {
     const shop = await tx
       .selectFrom('shops')
@@ -34,11 +30,10 @@ export class PgActivationStore implements ActivationStore {
       .forUpdate()
       .executeTakeFirst();
     if (!shop?.shopify_shop_id) throw new ActivationFenceError('Shop unavailable');
-    const scope = await createTenantRepository(tx).lockActiveAuthorizationScope({
-      shopId: identity.shopId,
-      installationGeneration: shop.current_generation,
-    });
-    if (!scope) throw new ActivationFenceError('Installation inactive');
+    const target = { shopId: identity.shopId, installationGeneration: shop.current_generation };
+    const scope = await createTenantRepository(tx).lockActiveAuthorizationScope(target);
+    const provider = await createTenantRepository(tx).getActiveProviderScope(target);
+    if (!scope || !provider) throw new ActivationFenceError('Installation inactive');
     const config = await tx
       .selectFrom('product_configs')
       .selectAll()
@@ -155,7 +150,7 @@ export class PgActivationStore implements ActivationStore {
       revisionHash: revision.contentHash,
       operationSequence: operation.operation_sequence,
       scope,
-      appClientId: this.appClientId,
+      externalInstallationId: provider.externalInstallationId,
       shopifyShopId: expected.shopifyShopId,
       productId: `gid://shopify/Product/${expected.productId}`,
       mode: expected.mode,
@@ -176,35 +171,9 @@ export class PgActivationStore implements ActivationStore {
       };
       return action({
         candidate,
-        commit: async (evidence: ActivationEvidence) => {
-          if (
-            candidate.phase !== 'activation-pending' ||
-            candidate.status !== 'observed' ||
-            evidence.shopId !== identity.shopId ||
-            evidence.configId !== identity.configId ||
-            evidence.operationId !== identity.operationId ||
-            evidence.revisionId !== candidate.revisionId ||
-            evidence.revisionHash !== candidate.revisionHash ||
-            evidence.operationSequence !== candidate.operationSequence ||
-            evidence.installationGeneration !== candidate.scope.installationGeneration ||
-            evidence.authorizationGeneration !== candidate.scope.authorizationGeneration ||
-            evidence.authorizationEpoch !== candidate.scope.authorizationEpoch ||
-            evidence.selectedKeyId !== candidate.selectedKeyId ||
-            evidence.desiredProjectionDigest !== candidate.desiredProjectionDigest ||
-            evidence.observedProjectionDigest !== candidate.observedProjectionDigest ||
-            evidence.observedProjectionDigest !== evidence.desiredProjectionDigest
-          )
-            throw new ActivationFenceError('Activation commit binding mismatch');
-          const digest = activationDigest(evidence);
+        commit: async () => {
           authorized();
-          await sql`INSERT INTO m5_activation_evidence (shop_id, config_id, operation_id, revision_id,
-            installation_generation, operation_sequence, authorization_generation, authorization_epoch, selected_key_id, evidence_digest, evidence)
-            VALUES (${identity.shopId}, ${identity.configId}, ${identity.operationId}, ${evidence.revisionId},
-              ${evidence.installationGeneration}::bigint, ${evidence.operationSequence}::bigint, ${evidence.authorizationGeneration}::uuid,
-              ${evidence.authorizationEpoch}, ${evidence.selectedKeyId}, ${digest}, ${JSON.stringify(evidence)}::jsonb)`.execute(
-            tx,
-          );
-          await sql`UPDATE m4_publication_progress SET phase='active', activation_evidence=${digest}, version=version+1
+          await sql`UPDATE m4_publication_progress SET phase='active', version=version+1
             WHERE shop_id=${identity.shopId} AND config_id=${identity.configId} AND operation_id=${identity.operationId}`.execute(
             tx,
           );

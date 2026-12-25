@@ -46,7 +46,6 @@ export type PublicationState =
   /** Recorded; nothing is written to Shopify yet. */
   | 'PUBLISH_REQUESTED'
   | 'REMOTE_PENDING'
-  | 'ACTIVATION_WAITING_RELEASE'
   | 'ACTIVE'
   /** Ended, because a field holds a value Insignia didn't write. Publish again. */
   | 'CONFLICT'

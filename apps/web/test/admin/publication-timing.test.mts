@@ -16,7 +16,7 @@ test('publish timing nests spans in call order and reports integer milliseconds 
       time.advance(5);
       await publicationStage('preparation', async () => {
         time.advance(2);
-        await publicationStage('release-collect', async () => time.advance(4.7));
+        await publicationStage('release-check', async () => time.advance(4.7));
       });
       await publicationStage('command', async () => time.advance(1));
       return 'done';
@@ -39,7 +39,7 @@ test('publish timing nests spans in call order and reports integer milliseconds 
       truncated: false,
       spans: [
         { id: 1, parentId: null, stage: 'preparation', offsetMs: 5, durationMs: 6, outcome: 'success' },
-        { id: 2, parentId: 1, stage: 'release-collect', offsetMs: 7, durationMs: 4, outcome: 'success' },
+        { id: 2, parentId: 1, stage: 'release-check', offsetMs: 7, durationMs: 4, outcome: 'success' },
         { id: 3, parentId: null, stage: 'command', offsetMs: 11, durationMs: 1, outcome: 'success' },
       ],
     },

@@ -2,7 +2,7 @@
  * bounded catalog reads and durable config/publication commands. None of these
  * ports may trust a shop, product or staff identity from the browser body. */
 
-import type { ExpectedFunctionBuild } from '@insignia/application';
+import type { StoreRelease } from '@insignia/application';
 import type {
   IncludedProductsPage,
   MethodConfiguration,
@@ -10,7 +10,7 @@ import type {
   VersionedMethodConfiguration,
 } from '@insignia/contracts';
 import type { LivePriceUse } from '@insignia/database';
-import type { CatalogProductIdentity, FunctionOwnership } from '@insignia/shopify';
+import type { CatalogProductIdentity } from '@insignia/shopify';
 import type { CatalogProduct, CommandOutcome, ConfigView } from '../../shared/admin-view.js';
 import type { BillingView } from '../../shared/billing-view.js';
 import type { MerchantMediaService } from './merchant-media.js';
@@ -156,8 +156,7 @@ export interface AdminServices {
     canEdit: boolean;
     ianaTimezone: string;
     merchantDay: number;
-    functions: FunctionOwnership;
-    trustedRelease: { recordId: string; activeAppVersionRef: string; expectedBuild: ExpectedFunctionBuild } | null;
+    store: StoreRelease;
     signingKeyPresent: boolean;
     publicConfigPresent: boolean;
     commercialConfigured: boolean;

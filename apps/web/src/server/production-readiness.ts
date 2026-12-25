@@ -1,7 +1,6 @@
 import {
   type AcceptedQuote,
   assertQuoteIssuanceReady,
-  type FunctionArtifactReadinessPorts,
   type QuoteReadinessObservation,
   SigningKeyLifecycle,
   type SigningKeyStore,
@@ -11,33 +10,10 @@ import { createObservability } from '@insignia/observability';
 import {
   createFunctionOwnershipReconciler,
   createPublicationAdminAdapter,
-  expectedFunctionOwnership,
+  expectedReleaseFunctions,
+  type FunctionBuild,
   type PublicationAdminTransport,
 } from '@insignia/shopify';
-
-/**
- * The release evidence (or Function observation) read before the signing fence lapsed before the
- * signing instant. Nothing was signed or stored; repeating the request reads a newer record (#345).
- */
-export class ReleaseEvidenceExpiredError extends Error {
-  constructor() {
-    super('Release evidence expired before signing');
-    this.name = 'ReleaseEvidenceExpiredError';
-  }
-}
-/** When the evidence observed before the fence stops satisfying the signing-time freshness rule. */
-function evidenceLapsesAt(attestation: unknown, observation: unknown, maxObservationAgeMs: number): number {
-  const instant = (value: unknown, field: string) =>
-    value && typeof value === 'object' ? Date.parse(String(Reflect.get(value, field))) : Number.NaN;
-  return Math.min(
-    ...[
-      instant(attestation, 'expiresAt'),
-      instant(attestation, 'observedAt') + maxObservationAgeMs,
-      instant(attestation, 'targetObservedAt') + maxObservationAgeMs,
-      instant(observation, 'observedAt') + maxObservationAgeMs,
-    ].filter(Number.isFinite),
-  );
-}
 
 /**
  * Quote issuance fails closed while the published Function config differs from the expected
@@ -77,6 +53,13 @@ const publicConfigDrift = createPublicConfigDriftTracker((shopId, persistedMs) =
   } catch {}
 });
 
+/** Every read finishes before the first failure is reported. */
+async function allSettled<T extends readonly unknown[]>(reads: { [K in keyof T]: Promise<T[K]> }): Promise<T> {
+  const settled = await Promise.allSettled(reads);
+  for (const result of settled) if (result.status === 'rejected') throw result.reason;
+  return settled.map((result) => (result as PromiseFulfilledResult<unknown>).value) as unknown as T;
+}
+
 /** Configuration readiness uses actual scope/day/publication facts without manufacturing a quote. */
 export type QuoteReadinessTarget = Pick<
   AcceptedQuote,
@@ -88,10 +71,9 @@ export type QuoteReadinessTarget = Pick<
   | 'effectiveRevisions'
 >;
 
-/** No default deployment trust: Admin object observations alone cannot attest deployed Wasm identity. */
 export function createProductionQuoteReadiness(input: {
   core: {
-    tenants: Pick<DurableCore['tenants'], 'getActiveAuthorizationScope'>;
+    tenants: Pick<DurableCore['tenants'], 'getActiveAuthorizationScope' | 'getActiveProviderScope'>;
     signingKeys: SigningKeyStore;
     acceptedQuotes: {
       getEffective(
@@ -106,14 +88,14 @@ export function createProductionQuoteReadiness(input: {
   };
   selectedKeyId: number;
   appId: string;
-  /** Only the app key: expected Function queries come from the trusted release record. */
-  expectedFunctions: { appKey: string };
+  appClientId: string;
+  /** The running release's Function build. */
+  functions: FunctionBuild;
   transport: PublicationAdminTransport;
   maxObservationAgeMs: number;
   clock?: () => Date;
-  artifactPorts?: FunctionArtifactReadinessPorts;
   /** Names a provider read in the caller's request timing (buyer `proposalStage`). */
-  stage?<T>(name: 'release-read' | 'public-config' | 'function-ownership', run: () => Promise<T>): Promise<T>;
+  stage?<T>(name: 'public-config' | 'function-ownership', run: () => Promise<T>): Promise<T>;
 }): {
   observe(input: { quote: QuoteReadinessTarget }): Promise<QuoteReadinessObservation>;
   assertReady(input: { quote: QuoteReadinessTarget }): Promise<void>;
@@ -123,23 +105,22 @@ export function createProductionQuoteReadiness(input: {
   const now = input.clock ?? (() => new Date());
   const functions = createFunctionOwnershipReconciler({ transport: input.transport, clock: now });
   const stage = input.stage ?? ((_name, run) => run());
-  /** Provider and release IO before the signing fence. Active artifact ports may refresh expired
-   * release evidence synchronously; nothing here is retained beyond the returned single check. */
+  /** Provider reads before the signing fence; nothing here is retained beyond the returned single check. */
   async function observe(quote: QuoteReadinessTarget): Promise<QuoteReadinessObservation> {
-    if (!input.artifactPorts) throw new Error('Function artifact trusted evidence and expected build ports missing');
-    const artifactPorts = input.artifactPorts;
     const scope = {
       shopId: quote.shopId,
       installationGeneration: quote.installationGeneration,
       authorizationGeneration: quote.authorizationGeneration,
       authorizationEpoch: quote.authorizationEpoch,
     };
-    const active = await input.core.tenants.getActiveAuthorizationScope({
-      shopId: quote.shopId,
-      installationGeneration: quote.installationGeneration,
-    });
+    const target = { shopId: quote.shopId, installationGeneration: quote.installationGeneration };
+    const [active, provider] = await Promise.all([
+      input.core.tenants.getActiveAuthorizationScope(target),
+      input.core.tenants.getActiveProviderScope(target),
+    ]);
     if (
       !active ||
+      !provider ||
       active.authorizationGeneration !== scope.authorizationGeneration ||
       active.authorizationEpoch !== scope.authorizationEpoch
     )
@@ -150,52 +131,21 @@ export function createProductionQuoteReadiness(input: {
       shopifyShopId: `gid://shopify/Shop/${active.shopifyShopId}`,
       appId: input.appId,
     };
-    const artifactScope = {
-      shopId: quote.shopId,
-      installationGeneration: quote.installationGeneration,
-      appClientId: input.expectedFunctions.appKey,
-    };
-    // Drain both release reads before reporting either failure. Each observation times its own wait,
-    // also when it joins a read or collection another request started.
-    const artifacts = stage('release-read', () =>
-      Promise.allSettled([
-        Promise.resolve().then(() => artifactPorts.expectedBuild.read(artifactScope)),
-        Promise.resolve().then(() => artifactPorts.trustedEvidence.read(artifactScope)),
-      ]).then(([build, evidence]) => {
-        if (build.status === 'rejected') throw build.reason;
-        if (evidence.status === 'rejected') throw evidence.reason;
-        return [build.value, evidence.value] as const;
-      }),
-    );
-    const functionObservation = artifacts.then(([expectedBuild]) => {
-      if (!expectedBuild) throw new Error('Function artifact expected build unavailable');
-      return stage('function-ownership', () =>
-        functions.read(tenant, expectedFunctionOwnership(input.expectedFunctions.appKey, expectedBuild)),
-      );
-    });
-    const settled = await Promise.allSettled([
+    const [observed, release, effective] = await allSettled([
       stage('public-config', () => admin.read({ ...tenant, field: 'public_config' })).then((value) => {
         if (!value) throw new Error('Public Function config missing');
         // Timestamp the completed observation, not the later end of unrelated IO.
         return { value: value.value, observedAt: now() };
       }),
-      artifacts,
-      functionObservation,
+      stage('function-ownership', () =>
+        functions.readRelease(tenant, expectedReleaseFunctions(input.appClientId, input.functions)),
+      ),
       Promise.all(
         quote.effectiveRevisions.map((revision) =>
           input.core.acceptedQuotes.getEffective(quote.shopId, revision.productId),
         ),
       ),
     ]);
-    for (const result of settled) if (result.status === 'rejected') throw result.reason;
-    const [observed, [expectedBuild, attestation], owned, effective] = settled.map(
-      (result) => (result as PromiseFulfilledResult<unknown>).value,
-    ) as [
-      { value: string; observedAt: Date },
-      [Awaited<ReturnType<typeof artifactPorts.expectedBuild.read>>, unknown],
-      Awaited<ReturnType<typeof functions.read>>,
-      Awaited<ReturnType<typeof input.core.acceptedQuotes.getEffective>>[],
-    ];
     const effectiveRevision =
       quote.effectiveRevisions.length > 0 &&
       effective.every((row, index) => {
@@ -211,44 +161,26 @@ export function createProductionQuoteReadiness(input: {
       });
     return {
       // Inside the fence: stored signing-key configuration only. Every observation's freshness
-      // (public config, Function ownership and the 30-second release record) is applied at this instant.
+      // (public config and the store's app, scopes and Functions) is applied at this instant.
       async assertCurrent() {
         const desired = await keys.desiredPublicConfig(scope, now());
-        const signingAt = now();
-        const check = (at: Date) =>
+        try {
           assertQuoteIssuanceReady({
             scope,
             selectedKeyId: input.selectedKeyId,
             acceptedDay: quote.acceptedDay,
             desired,
             observed,
-            now: at,
+            now: now(),
             maxObservationAgeMs: input.maxObservationAgeMs,
-            functions: owned,
+            release,
+            externalInstallationId: provider.externalInstallationId,
             effectiveRevision,
-            artifact: { appClientId: artifactScope.appClientId, expectedBuild, attestation },
           });
-        try {
-          check(signingAt);
           publicConfigDrift.clear(scope.shopId);
         } catch (error) {
           if (error instanceof Error && error.name === 'PublicConfigDriftError')
             publicConfigDrift.observe(scope.shopId, now());
-          // Retryable only when the lapse is the sole failure: the same check, just before the
-          // evidence lapsed, passes. A changed or mismatched release stays a hard failure.
-          const lapse = evidenceLapsesAt(attestation, owned.observation, input.maxObservationAgeMs);
-          if (
-            error instanceof Error &&
-            error.message === 'Function artifact evidence invalid or mismatched' &&
-            +signingAt >= lapse
-          ) {
-            try {
-              check(new Date(Math.min(+signingAt, lapse) - 1));
-            } catch {
-              throw error;
-            }
-            throw new ReleaseEvidenceExpiredError();
-          }
           throw error;
         }
       },

@@ -1,17 +1,8 @@
-import { createHash, generateKeyPairSync } from 'node:crypto';
-import { describe, expect, test, vi } from 'vitest';
-import { createProductionQuoteReadiness } from '../../../apps/web/src/server/production-readiness.js';
+import { describe, expect, test } from 'vitest';
 import {
   assertProductionFunctionArtifactReady,
   parseFunctionArtifactAttestation,
 } from '../src/keys/artifact-attestation.js';
-import { publicKeyFingerprint } from '../src/keys/crypto.js';
-import { buildPublicConfig } from '../src/keys/public-config.js';
-import { assertQuoteIssuanceReady } from '../src/keys/readiness.js';
-
-type ProductionReadinessInput = Parameters<typeof createProductionQuoteReadiness>[0];
-type PublicationAdminRequest = Parameters<ProductionReadinessInput['transport']['execute']>[0];
-type AcceptedQuote = Parameters<ReturnType<typeof createProductionQuoteReadiness>['assertReady']>[0]['quote'];
 
 const scope = {
   shopId: 'shop-a',
@@ -19,223 +10,6 @@ const scope = {
   authorizationGeneration: '11111111-1111-4111-8111-111111111111',
   authorizationEpoch: 0,
 };
-const publicKey = generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
-const desired = buildPublicConfig({
-  scope,
-  keys: [{ id: 7, publicKey, state: 'active', firstDay: 100, lastDay: 104 }],
-});
-
-const productionComposition = (profile?: 2) => {
-  const value = release();
-  const queries = { transform: 'query Transform { shop { id } }', validation: 'query Validation { shop { id } }' };
-  for (const surface of ['transform', 'validation'] as const) {
-    const digest = createHash('sha256').update(queries[surface]).digest('hex');
-    value.expectedBuild[surface].inputQuerySha256 = digest;
-    value.attestation[surface].inputQuerySha256 = digest;
-  }
-  if (profile === 2) {
-    const targetModules = targetRelease().expectedBuild.targetModules;
-    Object.assign(value.expectedBuild, { schemaVersion: 2, targetModules });
-    Object.assign(value.attestation, {
-      schemaVersion: 2,
-      targetModules: structuredClone(targetModules),
-      targetObservedAt: value.attestation.observedAt,
-    });
-  }
-  const shopId = 'gid://shopify/Shop/101';
-  const execute = vi.fn(async (request: PublicationAdminRequest) => {
-    if (request.operation === 'read_shop')
-      return {
-        status: 200,
-        body: {
-          data: {
-            shop: {
-              id: shopId,
-              field: {
-                owner: { id: shopId },
-                namespace: 'app--12345',
-                key: 'insignia_public_config_v2',
-                type: 'json',
-                value: desired.value,
-                compareDigest: 'a'.repeat(64),
-              },
-            },
-          },
-        },
-      };
-    if (request.operation !== 'function_ownership') throw new Error('Mutation forbidden in readiness');
-    return {
-      status: 200,
-      body: {
-        data: {
-          shop: { id: shopId },
-          shopifyFunctions: {
-            pageInfo: { hasNextPage: false },
-            nodes: (['transform', 'validation'] as const).map((surface) => ({
-              id: value.expectedBuild[surface].functionId,
-              handle: value.expectedBuild[surface].handle,
-              apiType: value.expectedBuild[surface].apiType,
-              apiVersion: '2026-07',
-              appKey: 'client-a',
-              inputQuery: profile === 2 ? null : queries[surface],
-            })),
-          },
-          cartTransforms: {
-            pageInfo: { hasNextPage: false },
-            nodes: [{ functionId: 'function-transform', blockOnFailure: true }],
-          },
-          validations: {
-            pageInfo: { hasNextPage: false },
-            nodes: [
-              {
-                enabled: true,
-                blockOnFailure: true,
-                shopifyFunction: {
-                  id: 'function-validation',
-                  handle: 'insignia-experimental-v2-validation',
-                  appKey: 'client-a',
-                },
-              },
-            ],
-          },
-        },
-      },
-    };
-  });
-  const revision = {
-    productId: 'gid://shopify/Product/202',
-    configId: 'config-a',
-    operationId: 'operation-a',
-    revisionId: 'revision-a',
-    contentHash: 'c'.repeat(64),
-  };
-  const unexpected = async (): Promise<never> => {
-    throw new Error('Unexpected readiness fixture boundary');
-  };
-  const core: ProductionReadinessInput['core'] = {
-    tenants: {
-      getActiveAuthorizationScope: async () => ({
-        ...scope,
-        shopifyShopId: '101',
-        shopDomain: 'synthetic.myshopify.com',
-      }),
-    },
-    signingKeys: {
-      createPending: unexpected,
-      activate: unexpected,
-      scheduleRetirement: unexpected,
-      rewrap: unexpected,
-      revoke: unexpected,
-      destroy: unexpected,
-      destroyInactiveInstallationKeys: unexpected,
-      incrementEpoch: unexpected,
-      getActiveScope: async () => scope,
-      list: async () => [
-        {
-          ...scope,
-          id: 7,
-          keyId: 7,
-          privateEnvelope: null,
-          wrappingKeyId: null,
-          publicKey,
-          publicKeyFingerprint: publicKeyFingerprint(publicKey),
-          state: 'active',
-          firstDay: 100,
-          lastDay: 104,
-        },
-      ],
-    },
-    acceptedQuotes: {
-      getEffective: async () => ({
-        configId: 'config-a',
-        operationId: 'operation-a',
-        config: { revisionId: 'revision-a', revisionContentHash: 'c'.repeat(64) },
-      }),
-    },
-  };
-  const input = {
-    core,
-    ring: { currentKeyId: 'unused', keys: {} },
-    selectedKeyId: 7,
-    appId: '12345',
-    expectedFunctions: {
-      appKey: 'client-a',
-      transformInputQuerySha256: value.expectedBuild.transform.inputQuerySha256,
-      validationInputQuerySha256: value.expectedBuild.validation.inputQuerySha256,
-    },
-    transport: { execute },
-    maxObservationAgeMs: 30_000,
-    clock: () => value.now,
-    artifactPorts: {
-      expectedBuild: { read: vi.fn(async () => value.expectedBuild) },
-      trustedEvidence: { read: vi.fn(async (): Promise<unknown> => value.attestation) },
-    },
-  };
-  const quote: AcceptedQuote = { ...scope, acceptedDay: 102, effectiveRevisions: [revision] };
-  return { input, quote, value, execute };
-};
-
-describe('production composition artifact boundary', () => {
-  test('default composition fails closed without trusted evidence/build ports', async () => {
-    const { input, quote, execute } = productionComposition();
-    await expect(
-      createProductionQuoteReadiness({ ...input, artifactPorts: undefined }).assertReady({ quote }),
-    ).rejects.toThrow('ports missing');
-    expect(execute).not.toHaveBeenCalled();
-  });
-  test.each([undefined, 2] as const)(
-    'profile %s consumes trusted ports and actual read-only observations',
-    async (profile) => {
-      const { input, quote } = productionComposition(profile);
-      await expect(createProductionQuoteReadiness(input).assertReady({ quote })).resolves.toBeUndefined();
-      const expectedScope = { shopId: 'shop-a', installationGeneration: '7', appClientId: 'client-a' };
-      expect(input.artifactPorts.expectedBuild.read).toHaveBeenCalledWith(expectedScope);
-      expect(input.artifactPorts.trustedEvidence.read).toHaveBeenCalledWith(expectedScope);
-    },
-  );
-  test.each(['SOURCE_ONLY', 'DEV_PREVIEW_OBSERVED'])(
-    'rejects %s injected evidence in production',
-    async (evidenceKind) => {
-      const { input, quote, value } = productionComposition();
-      input.artifactPorts.trustedEvidence.read.mockResolvedValue({
-        ...value.attestation,
-        evidenceKind,
-        appVersionRef: null,
-        devPreviewRef: evidenceKind === 'DEV_PREVIEW_OBSERVED' ? 'preview-a' : null,
-      });
-      await expect(createProductionQuoteReadiness(input).assertReady({ quote })).rejects.toThrow('RELEASE_BOUND');
-    },
-  );
-  test('an independent expected build mismatch rejects even coherent supplied artifact evidence', async () => {
-    const { input, quote, value } = productionComposition();
-    value.expectedBuild.sourceCommit = 'f'.repeat(40);
-    await expect(createProductionQuoteReadiness(input).assertReady({ quote })).rejects.toThrow('Function artifact');
-  });
-  test('missing trusted evidence and unavailable expected build reject', async () => {
-    const first = productionComposition();
-    first.input.artifactPorts.trustedEvidence.read.mockResolvedValue(null);
-    await expect(createProductionQuoteReadiness(first.input).assertReady({ quote: first.quote })).rejects.toThrow(
-      'Function artifact',
-    );
-    const second = productionComposition();
-    second.input.artifactPorts.expectedBuild.read.mockRejectedValue(new Error('Build source unavailable'));
-    await expect(createProductionQuoteReadiness(second.input).assertReady({ quote: second.quote })).rejects.toThrow(
-      'Build source unavailable',
-    );
-  });
-});
-const ready = () => ({
-  scope,
-  selectedKeyId: 7,
-  acceptedDay: 102,
-  desired,
-  observed: { value: desired.value, observedAt: new Date('2026-09-30T10:00:00Z') },
-  now: new Date('2026-09-30T10:00:01Z'),
-  maxObservationAgeMs: 30_000,
-  functions: { transform: 'present' as const, validation: 'present' as const, runtimeIdentity: 'verified' as const },
-  effectiveRevision: true,
-});
-
 const build = () => ({
   schemaVersion: 1 as const,
   shopId: scope.shopId,
@@ -299,20 +73,6 @@ const release = () => {
     },
   };
 };
-const productionReady = () => {
-  const value = release();
-  return {
-    ...ready(),
-    functions: {
-      transform: 'present' as const,
-      validation: 'present' as const,
-      runtimeIdentity: 'unverifiable' as const,
-      observation: value.observation,
-    },
-    artifact: { appClientId: 'client-a', expectedBuild: value.expectedBuild, attestation: value.attestation },
-  };
-};
-
 const targetRelease = () => {
   const legacy = release();
   const targetModules = {
@@ -385,93 +145,13 @@ describe('Function artifact readiness authority', () => {
       expect(() => assertProductionFunctionArtifactReady(value)).toThrow('Function artifact');
     }
   });
-  test('a caller-set runtime identity flag cannot replace trusted artifact evidence', () => {
-    expect(() => assertQuoteIssuanceReady(ready())).toThrow('Function artifact');
-  });
   test('matching dev-preview evidence does not permit production', () => {
     expect(() => assertProductionFunctionArtifactReady(diagnostic())).toThrow('RELEASE_BOUND');
-  });
-  test('independent release-bound evidence and current owned active pair permit production readiness', () => {
-    expect(() => assertQuoteIssuanceReady(productionReady())).not.toThrow();
-  });
-  test.each(['transform', 'validation'] as const)(
-    'a new store’s %s deployment without blockOnFailure refuses signing with its own reason',
-    (surface) => {
-      const value = productionReady();
-      value.functions = { ...value.functions, [surface]: 'non_blocking' };
-      expect(() => assertQuoteIssuanceReady(value)).toThrow('Function blocking not yet enabled');
-    },
-  );
-  test('dev-preview evidence cannot authorize quote signing with an active pair and otherwise valid prerequisites', () => {
-    const value = productionReady();
-    const preview = diagnostic();
-    expect(() =>
-      assertQuoteIssuanceReady({
-        ...value,
-        artifact: { appClientId: 'client-a', expectedBuild: preview.expectedBuild, attestation: preview.attestation },
-      }),
-    ).toThrow('RELEASE_BOUND');
   });
   test('source-only evidence does not permit production', () => {
     const value = diagnostic();
     const attestation = { ...value.attestation, evidenceKind: 'SOURCE_ONLY', appVersionRef: null, devPreviewRef: null };
     expect(() => assertProductionFunctionArtifactReady({ ...value, attestation })).toThrow('RELEASE_BOUND');
-  });
-  test.each([
-    ['sourceCommit', 'f'.repeat(40)],
-    ['appClientId', 'other-app'],
-    ['appVersionRef', 'other-release'],
-    ['shopId', 'shop-b'],
-    ['installationGeneration', '6'],
-    ['observedAt', '2026-09-30T09:00:00Z'],
-    ['expiresAt', '2026-09-30T10:00:01Z'],
-  ])('production rejects stale or mismatched attested %s', (field, changed) => {
-    const value = productionReady();
-    Object.assign(value.artifact.attestation, { [field]: changed });
-    expect(() => assertQuoteIssuanceReady(value)).toThrow('Function artifact');
-  });
-  test.each(['transform', 'validation'] as const)(
-    'production rejects changed %s artifact or current observation',
-    (surface) => {
-      for (const [field, changed] of [
-        ['functionId', 'other-function'],
-        ['handle', 'other-handle'],
-        ['apiVersion', '2026-04'],
-        ['inputQuerySha256', 'f'.repeat(64)],
-        ['wasmSha256', 'f'.repeat(64)],
-      ] as const) {
-        const value = productionReady();
-        Object.assign(value.artifact.attestation[surface], { [field]: changed });
-        expect(() => assertQuoteIssuanceReady(value), `attested ${surface} ${field}`).toThrow('Function artifact');
-        if (field !== 'wasmSha256') {
-          const current = productionReady();
-          Object.assign(current.functions.observation[surface], { [field]: changed });
-          expect(() => assertQuoteIssuanceReady(current), `observed ${surface} ${field}`).toThrow('Function artifact');
-        }
-      }
-    },
-  );
-  test('release-bound evidence does not bypass config, key, revision or deployment prerequisites', () => {
-    const value = productionReady();
-    expect(() => assertQuoteIssuanceReady({ ...value, observed: { ...value.observed, value: '{}' } })).toThrow(
-      'Public Function config',
-    );
-    expect(() => assertQuoteIssuanceReady({ ...value, now: new Date('2026-09-30T10:01:00Z') })).toThrow(
-      'Public Function config',
-    );
-    expect(() => assertQuoteIssuanceReady({ ...value, scope: { ...scope, authorizationEpoch: 1 } })).toThrow(
-      'Signing scope',
-    );
-    expect(() => assertQuoteIssuanceReady({ ...value, selectedKeyId: 8 })).toThrow('Signing key');
-    expect(() => assertQuoteIssuanceReady({ ...value, acceptedDay: 103 })).toThrow('Signing key');
-    expect(() => assertQuoteIssuanceReady({ ...value, effectiveRevision: false })).toThrow('revision is not active');
-    for (const surface of ['transform', 'validation'] as const) {
-      for (const status of ['missing', 'duplicate', 'drift', 'unknown'] as const) {
-        expect(() =>
-          assertQuoteIssuanceReady({ ...value, functions: { ...value.functions, [surface]: status } }),
-        ).toThrow('Function pair');
-      }
-    }
   });
   test('attestation parsing creates a deeply frozen independent snapshot', () => {
     const source = release().attestation;

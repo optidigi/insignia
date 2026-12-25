@@ -165,8 +165,8 @@ export async function createLivePriceVersions(
     JOIN publication_operations o ON o.shop_id=c.shop_id AND o.config_id=c.config_id
       AND o.operation_id=c.effective_operation_id`.execute(tx);
   await sql`INSERT INTO m4_publication_progress (shop_id,config_id,operation_id,phase,mode,last_observed,
-      last_observed_at,activation_evidence)
-    SELECT m.shop_id,m.config_id,v.id,'active',m.mode,m.last_observed,m.last_observed_at,m.activation_evidence
+      last_observed_at)
+    SELECT m.shop_id,m.config_id,v.id,'active',m.mode,m.last_observed,m.last_observed_at
     FROM ${map} JOIN product_configs c ON c.shop_id=${shopId} AND c.config_id=v.config
     JOIN m4_publication_progress m ON m.shop_id=c.shop_id AND m.config_id=c.config_id
       AND m.operation_id=c.effective_operation_id`.execute(tx);

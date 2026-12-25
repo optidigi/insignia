@@ -209,7 +209,10 @@ function shopperChecks() {
         externalInstallationId: null,
       }),
       getActiveAuthorizationScope: current,
-      getActiveProviderScope: current,
+      getActiveProviderScope: async (input) => {
+        const found = await current(input);
+        return found && { ...found, externalInstallationId: null };
+      },
     },
     acceptedQuotes: { getEffective: async () => effectiveRevision() },
     configs: {
@@ -252,11 +255,9 @@ function shopperChecks() {
     entitlementPolicy,
     credentials,
     readSubscription: read,
-    artifactPorts: { expectedBuild: { read: async () => null }, trustedEvidence: { read: async () => null } },
-    expectedFunctions: { appKey: 'synthetic-app-key' },
     clock,
     maxObservationAgeMs: 30_000,
-    maxLineFlags: 1,
+    releaseProfile: { functions: PRODUCTION.functions, maxLineFlags: 1 },
   });
   /** `allowed` means the check let the shopper through: this fixture stops right after it, at the catalog. */
   const open = async () => {
@@ -418,7 +419,6 @@ test('the server asks Shopify with the app and shop only, and logs each use of t
   await createBuyerBootstrap(buyerEnvironment(), {
     clock: () => now,
     createCore: () => core,
-    releaseCollector: { collect: async ({ requestId }) => ({ requestId, state: 'STOPPED', recordId: null }) },
     createServices: (input) => {
       composition = input;
       return {} as never;

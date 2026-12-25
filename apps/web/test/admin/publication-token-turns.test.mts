@@ -7,7 +7,9 @@ import { build } from 'esbuild';
 import { Pool } from 'pg';
 import type { createMerchantCatalog } from '../../src/server/admin/merchant-catalog.ts';
 import type { createPublicationActivation } from '../../src/server/admin/publication-activation.ts';
+import { createPublicationAuthority } from '../../src/server/admin/publication-authority.ts';
 import type { createStaffSessions } from '../../src/server/admin/staff-session.ts';
+import { SYNTHETIC_INSTALLATION_ID, syntheticStoreRelease } from './support/synthetic-activation.mts';
 
 // About 60 publishes a test: the model's Shopify answers at once.
 process.env.PUBLICATION_LATENCY_MS = '1';
@@ -62,7 +64,7 @@ async function store(t: TestContext) {
     actor: NonNullable<Awaited<ReturnType<ReturnType<typeof createStaffSessions>['authenticate']>>>;
   }>();
   const f = await firstPublication(core, {
-    async compose({ shopId, providerShop, appId, clientId, count }) {
+    async compose({ shopId, providerShop, appId, count }) {
       const scope = await core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration: '1' });
       assert.ok(scope);
       const shop = scope.shopDomain;
@@ -71,7 +73,7 @@ async function store(t: TestContext) {
         shopId,
         shopifyShopId: providerShop,
         currentGeneration: '1',
-        externalInstallationId: 'gid://shopify/AppInstallation/1',
+        externalInstallationId: SYNTHETIC_INSTALLATION_ID,
       };
       const scopes = ['read_products', 'write_products'];
       const sessions = modules.createStaffSessions({
@@ -148,60 +150,14 @@ async function store(t: TestContext) {
       const actor = await signIn();
       assert.ok(actor);
       composed.resolve({ sessions, actor });
-      const sha = (digit: string) => digit.repeat(64);
-      const functionIdentity = (kind: 'transform' | 'validation') => ({
-        functionId: `gid://shopify/ShopifyFunction/${kind === 'transform' ? 1 : 2}`,
-        handle: `synthetic-${kind}`,
-        apiType: kind === 'transform' ? ('cart_transform' as const) : ('cart_checkout_validation' as const),
-        apiVersion: '2026-07',
-        inputQuerySha256: sha('b'),
-      });
-      const artifact = { shopId, installationGeneration: '1', appClientId: clientId };
-      const expected = {
-        ...artifact,
-        schemaVersion: 1 as const,
-        sourceCommit: 'd'.repeat(40),
-        appVersionRef: 'synthetic-release',
-        devPreviewRef: null,
-        transform: { ...functionIdentity('transform'), wasmSha256: sha('c') },
-        validation: { ...functionIdentity('validation'), wasmSha256: sha('c') },
-      };
-      const { createServerActivationReadiness } = await import('../../src/server/admin/release-evidence.ts');
       return modules.createPublicationActivation({
         core,
-        app: { appId, appClientId: clientId },
-        releaseProfile: { name: 'production' } as never,
+        appId,
         sessions,
-        authority: { mayWrite: () => true, verify: async () => true } as never,
-        readiness: createServerActivationReadiness(
-          {
-            expectedBuild: { read: async () => expected },
-            observeFunctions: async () => ({
-              transform: 'present',
-              validation: 'present',
-              observation: {
-                ...artifact,
-                observedAt: new Date().toISOString(),
-                transform: functionIdentity('transform'),
-                validation: functionIdentity('validation'),
-              },
-            }),
-            currentDay: () => 20727,
-          },
-          {
-            read: async () => ({
-              version: 'm5-trusted-release-v1',
-              recordId: 'synthetic-release-1',
-              activeAppVersionRef: 'synthetic-release',
-              attestation: {
-                ...expected,
-                evidenceKind: 'RELEASE_BOUND',
-                observedAt: new Date().toISOString(),
-                expiresAt: new Date(Date.now() + 25_000).toISOString(),
-              },
-            }),
-          },
-        ),
+        authority: createPublicationAuthority({
+          sessions,
+          observe: async () => syntheticStoreRelease(shopId, new Date()),
+        }),
       })(actor);
     },
   });

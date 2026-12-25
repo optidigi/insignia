@@ -6,7 +6,6 @@ import {
   type CurrencyConversion,
   createArtworkUsabilityPort,
   type EntitlementPolicyConfig,
-  type FunctionArtifactReadinessPorts,
   type KeyScope,
   planIncludedProducts,
   projectEntitlement,
@@ -69,14 +68,8 @@ export type ProductionBuyerInputs = {
   entitlementPolicy: EntitlementPolicyConfig;
   credentials: AdminCredentialSource;
   readSubscription(target: SubscriptionTarget): Promise<ActiveSubscriptionSnapshot>;
-  /** Background release-evidence refresh while buyers are active; never request-path authority. */
-  releaseRefresh?(scope: Scope, activeUntil: Date): void;
-  artifactPorts: FunctionArtifactReadinessPorts;
-  /** Only the app key: expected Function queries come from the trusted release record. */
-  expectedFunctions: { appKey: string };
   maxObservationAgeMs: number;
-  /** The active release profile's `maxLineFlags`. */
-  maxLineFlags: RuntimeReleaseProfile['maxLineFlags'];
+  releaseProfile: Pick<RuntimeReleaseProfile, 'functions' | 'maxLineFlags'>;
   /** Current provider inventory eligibility, not a guessed boolean from product status or variant existence. */
   readVariantAvailability?(
     target: Scope & { productId: string; variantIds: readonly string[] },
@@ -91,7 +84,7 @@ export type ProductionBuyerInputs = {
   fetchImpl?: typeof fetch;
 };
 
-/** Composition only: actual offline credentials, wrapping keys, commercial policy and trusted evidence
+/** Composition only: actual offline credentials, wrapping keys and commercial policy
  * must be supplied by the server bootstrap. Missing authority never becomes a diagnostic success. */
 export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   const required = (key: string) => {
@@ -114,9 +107,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     !Array.isArray(input.entitlementPolicy.plans) ||
     typeof input.credentials?.acquire !== 'function' ||
     typeof input.readSubscription !== 'function' ||
-    typeof input.artifactPorts?.expectedBuild?.read !== 'function' ||
-    typeof input.artifactPorts?.trustedEvidence?.read !== 'function' ||
-    input.expectedFunctions?.appKey !== apiKey ||
+    !input.releaseProfile?.functions ||
     (input.readVariantAvailability !== undefined && typeof input.readVariantAvailability !== 'function') ||
     (input.readMarketAvailability !== undefined && typeof input.readMarketAvailability !== 'function') ||
     !Number.isSafeInteger(input.maxObservationAgeMs) ||
@@ -281,25 +272,11 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           core: input.core,
           selectedKeyId: selected.id,
           appId,
-          expectedFunctions: input.expectedFunctions,
+          appClientId: apiKey,
+          functions: input.releaseProfile.functions,
           transport: createPublicationAdminHttpTransport({ credentials: credentialSource, fetchImpl }),
           maxObservationAgeMs: input.maxObservationAgeMs,
           stage: proposalStage,
-          // Release evidence is observed before the fence; at signing only its freshness is applied.
-          artifactPorts: {
-            expectedBuild: {
-              read: async (target) => {
-                assertOutsideSigningFence('Release evidence read');
-                return input.artifactPorts.expectedBuild.read(target);
-              },
-            },
-            trustedEvidence: {
-              read: async (target) => {
-                assertOutsideSigningFence('Release evidence read');
-                return input.artifactPorts.trustedEvidence.read(target);
-              },
-            },
-          },
           clock,
         });
         composed = createQuoteAuthorityPorts({
@@ -317,7 +294,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           storeConversions,
           artwork,
           signing: { keyId: selected.id, signer },
-          maxLineFlags: input.maxLineFlags,
+          maxLineFlags: input.releaseProfile.maxLineFlags,
           readiness,
           clock,
           fetchImpl,
@@ -378,14 +355,14 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         findCompleted: async (target) => (await compose()).store.findCompleted(target),
         async accept(target, commit) {
           const ports = await compose();
-          // Provider, credential and release reads completed before this fence. Inside it only stored
+          // Provider and credential reads completed before this fence. Inside it only stored
           // facts (on the fence connection) and the signer run; provider IO is refused (#390).
           return proposalStage('persistence', () => ports.store.accept(target, () => runSigningFence(commit)));
         },
       },
       // Renewal, like acceptance, re-prices and observes readiness before its fence (#386); its signing
-      // callback runs in the same signing-fence context, so no provider request, credential acquisition
-      // or release read can start under the shop lock.
+      // callback runs in the same signing-fence context, so no provider request or credential acquisition
+      // can start under the shop lock.
       renewalStore: {
         getOwned: (target) => input.core.renewalQuotes.getOwned(target),
         findCompleted: (target) => input.core.renewalQuotes.findCompleted(target),
@@ -488,7 +465,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     core: input.core,
     guest,
     ports,
-    releaseRefresh: input.releaseRefresh,
     recordEligibilityFailure: (failure) =>
       webObservability.logger.warn('buyer_eligibility_products_failed', { eligibilityFailure: failure }),
     ...((tieredCatalog || limitedPlan) && {
@@ -657,7 +633,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       }
       return {
         title: product.title,
-        ...(input.maxLineFlags === 3 && { handle: product.handle }),
+        ...(input.releaseProfile.maxLineFlags === 3 && { handle: product.handle }),
         ...(context && {
           currency: [...prices.values()][0]?.currency,
           conversions: pricesResult.value.map((snapshot) => snapshot.conversion),

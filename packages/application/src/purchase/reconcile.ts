@@ -13,12 +13,13 @@ import {
 } from '@insignia/cart-authorization';
 import { localDay } from '../quote/accept-quote.js';
 import { isAcceptedShopifyApiVersion } from '../shopify/api-version.js';
-import type {
-  HistoricalPurchaseOffer,
-  PurchaseBinding,
-  PurchaseBindingEvidence,
-  PurchasePorts,
-  VerifiedOrder,
+import {
+  CheckoutUnverifiedError,
+  type HistoricalPurchaseOffer,
+  type PurchaseBinding,
+  type PurchaseBindingEvidence,
+  type PurchasePorts,
+  type VerifiedOrder,
 } from './model.js';
 
 /** Plain engineering bound shared with the Functions; quantity itself is not signed. */
@@ -351,6 +352,7 @@ export async function reconcilePurchase(
       bindings.push(await verifyOffer(order, offer, prefix, lines, ports.checkout));
     }
   } catch (error) {
+    if (error instanceof CheckoutUnverifiedError) throw error;
     bindings.length = 0;
     exception = error instanceof Error ? error.message : 'PURCHASE_BINDING_FAILED';
   }

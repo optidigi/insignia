@@ -121,10 +121,10 @@ test('real populated dump restores atomically with erasure/expiry replay, unchan
       { cwd: join(root, 'packages/database'), env: { ...env, DATABASE_URL: url } },
     );
     const historicalSQL =
-      'SELECT jsonb_agg(to_jsonb(e) ORDER BY shop_id,config_id,operation_id)::text FROM m5_activation_evidence e';
+      'SELECT jsonb_agg(to_jsonb(e) ORDER BY shop_id,config_id,operation_id)::text FROM publication_operations e';
     const at = (sql: string) => run([join(tools, 'psql'), '-X', '-Atc', sql]);
     const historical = at(historicalSQL);
-    assert(array(JSON.parse(historical)).length > 0, 'populated activation evidence required');
+    assert(array(JSON.parse(historical)).length > 0, 'populated publications required');
     nodeFixture('snapshot-read');
     nodeFixture('seed-objects');
     const exclusions = join(stage, 'exclusions.json'),

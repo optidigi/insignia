@@ -61,6 +61,7 @@ describe('M3-002 PostgreSQL 18 runtime invariants', () => {
         shopDomain: domain,
         shopifyShopId,
         installationGeneration: '1',
+        externalInstallationId: null,
       });
       expect(
         await core.tenants.getActiveProviderScope({ shopId: randomUUID(), installationGeneration: '1' }),

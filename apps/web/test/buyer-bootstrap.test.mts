@@ -2,33 +2,24 @@ type Dependencies = NonNullable<Parameters<typeof createBuyerBootstrap>[1]>;
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PRODUCTION, STAGING } from '../../../scripts/release/profile-fixture.mts';
+import { STAGING } from '../../../scripts/release/profile-fixture.mts';
 import { createBuyerBootstrap } from '../src/server/buyer/bootstrap.ts';
-import { proposalDiagnostics, proposalTiming } from '../src/server/buyer/diagnostics.ts';
 import { createProductionBuyerServices } from '../src/server/buyer/production.ts';
 import { runSigningFence } from '../src/server/buyer/signing-fence.ts';
-import {
-  buyerFixture,
-  coreFixture,
-  buyerEnvironment as environment,
-  releaseEvidenceFixture,
-  required,
-} from './http-fixtures.mts';
+import { buyerFixture, coreFixture, buyerEnvironment as environment, required } from './http-fixtures.mts';
 
-const legacyExpectedFunctions = {
-  appKey: 'synthetic-app',
-  transformInputQuerySha256: 'a'.repeat(64),
-  validationInputQuerySha256: 'b'.repeat(64),
-  observationVersion: 2,
-};
 function seam() {
   let allocated = 0,
     closed = 0,
     composition: Parameters<NonNullable<Dependencies['createServices']>>[0] | undefined;
-  const readers: Parameters<ReturnType<typeof coreFixture>['trustedReleaseRecords']['read']>[0][] = [];
   const core = coreFixture({
     tenants: {
-      getActiveProviderScope: async (scope) => ({ ...scope, shopDomain: 'owned.myshopify.com', shopifyShopId: '11' }),
+      getActiveProviderScope: async (scope) => ({
+        ...scope,
+        shopDomain: 'owned.myshopify.com',
+        shopifyShopId: '11',
+        externalInstallationId: 'gid://shopify/AppInstallation/12',
+      }),
       getActiveAuthorizationScope: async (scope) => ({
         ...scope,
         shopDomain: 'owned.myshopify.com',
@@ -59,19 +50,12 @@ function seam() {
       markRefusedReauthRequired: async () => 'marked',
       markAccessRejected: async () => 'stale',
     },
-    trustedReleaseRecords: {
-      read: async (target) => {
-        readers.push(target);
-        return null;
-      },
-    },
     close: async () => {
       closed++;
     },
   });
   const services = buyerFixture({});
   const dependencies: Dependencies = {
-    releaseCollector: { collect: async ({ requestId }) => ({ requestId, state: 'STOPPED', recordId: null }) },
     createCore: (options) => {
       allocated++;
       assert.equal(options.max, 10);
@@ -87,7 +71,6 @@ function seam() {
     dependencies,
     services,
     core,
-    readers,
     stats: () => ({ allocated, closed }),
     getComposition: () => composition,
   };
@@ -112,24 +95,13 @@ test('missing or malformed actual resources fail before core allocation without 
     { INSIGNIA_CREDENTIAL_KEY_BASE64: 'invalid' },
     { INSIGNIA_PARTNER_ACCESS_TOKEN: undefined },
     { INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: '{}' },
-    { INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON: JSON.stringify({ ...legacyExpectedFunctions, appKey: 'other' }) },
-    { INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON: JSON.stringify({ appKey: 'other' }) },
-    { INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON: JSON.stringify({}) },
-    { INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON: JSON.stringify({ appKey: 'synthetic-app', unknown: true }) },
-    { INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON: JSON.stringify({ ...legacyExpectedFunctions, observationVersion: 1 }) },
-    {
-      INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON: JSON.stringify({
-        ...legacyExpectedFunctions,
-        validationInputQuerySha256: 'X',
-      }),
-    },
   ]) {
     const value = seam();
     assert.equal(await createBuyerBootstrap({ ...environment(), ...update }, value.dependencies), undefined);
     assert.deepEqual(value.stats(), { allocated: 0, closed: 0 });
   }
 });
-test('enabled bootstrap binds existing credential lifecycle and immutable trusted release reads to concrete provider ports', async () => {
+test('enabled bootstrap binds the existing credential lifecycle to concrete provider ports', async () => {
   const value = seam(),
     env = environment();
   assert.equal(await createBuyerBootstrap(env, value.dependencies), value.services);
@@ -140,18 +112,6 @@ test('enabled bootstrap binds existing credential lifecycle and immutable truste
   assert(credential.kind === 'usable');
   assert.equal(credential.shopDomain, 'owned.myshopify.com');
   assert.equal(credential.kind, 'usable');
-  const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'synthetic-app' };
-  assert.equal(await composition.artifactPorts.expectedBuild.read(scope), null);
-  assert.equal(await composition.artifactPorts.trustedEvidence.read(scope), null);
-  assert.equal(value.readers.length, 4, 'Each missing lookup rechecks evidence before requesting collection');
-  for (const reader of value.readers) {
-    assert.equal(reader.expectedActiveAppVersionRef, PRODUCTION.activeVersionRef);
-    assert.equal(reader.scope.shopId, scope.shopId);
-    assert.equal(reader.scope.installationGeneration, scope.installationGeneration);
-    assert.equal(reader.scope.appClientId, scope.appClientId);
-  }
-  assert.equal(await composition.artifactPorts.expectedBuild.read({ ...scope, appClientId: 'other' }), null);
-  assert.equal(value.readers.length, 4);
 });
 test('a production composition failure closes its dedicated core and exposes no provider secret', async () => {
   const value = seam();
@@ -162,7 +122,7 @@ test('a production composition failure closes its dedicated core and exposes no 
   assert.deepEqual(value.stats(), { allocated: 1, closed: 1 });
 });
 
-test('bootstrap uses configured Partner transport and passes stored release evidence without restamping', async () => {
+test('bootstrap uses the configured Partner transport', async () => {
   const value = seam(),
     env = environment();
   let subscriptions = 0;
@@ -179,10 +139,6 @@ test('bootstrap uses configured Partner transport and passes stored release evid
     });
     return new Response(JSON.stringify({ data: { activeSubscription: null } }));
   };
-  const evidence = releaseEvidenceFixture();
-  const expectedBuild = evidence.expectedBuild,
-    attestation = evidence.record.attestation;
-  value.core.trustedReleaseRecords = { read: async () => evidence };
   await createBuyerBootstrap(env, value.dependencies);
   const ports = required(value.getComposition());
   const observed = await ports.readSubscription({
@@ -193,20 +149,14 @@ test('bootstrap uses configured Partner transport and passes stored release evid
   });
   assert.equal(observed.active, false);
   assert.equal(subscriptions, 1);
-  const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'synthetic-app' };
-  assert.equal(await ports.artifactPorts.expectedBuild.read(scope), expectedBuild);
-  assert.equal(await ports.artifactPorts.trustedEvidence.read(scope), attestation);
-  assert.equal(attestation.observedAt, '2000-01-01T00:00:00.000Z');
 });
 
-test('M8 buyer bootstrap reads the selected release without enabling buyer mode or trusting arbitrary version text', async () => {
+test('buyer services get the selected release profile, and no server starts on a version instead of a profile name', async () => {
   const controls = seam();
   const env = { ...environment(), INSIGNIA_RELEASE_PROFILE: STAGING.name };
   assert.equal(await createBuyerBootstrap(env, controls.dependencies), controls.services);
   const input = required(controls.getComposition());
-  const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'synthetic-app' };
-  assert.equal(await input.artifactPorts.expectedBuild.read(scope), null);
-  assert.equal(required(controls.readers.at(-1)).expectedActiveAppVersionRef, STAGING.activeVersionRef);
+  assert.deepEqual(input.releaseProfile, STAGING);
   await input.core.close();
   const denied = seam();
   assert.equal(
@@ -224,108 +174,6 @@ test('a missing release profile keeps the buyer services unavailable', async () 
     const { dependencies } = seam();
     dependencies.createServices = createProductionBuyerServices;
     assert.equal(await createBuyerBootstrap({ ...environment(), ...change }, dependencies), undefined);
-  }
-});
-
-test('buyer release reads recover expired evidence through one independent collection and durable reread', async () => {
-  const value = seam();
-  const now = new Date('2026-10-13T22:00:05.000Z');
-  value.dependencies.clock = () => now;
-  const source = releaseEvidenceFixture('2026-10-13T22:00:00.000Z', '2026-10-13T22:00:30.000Z');
-  const expectedBuild = { ...source.expectedBuild, appVersionRef: STAGING.activeVersionRef };
-  const attestation = { ...source.record.attestation, appVersionRef: STAGING.activeVersionRef };
-  const recordId = '22222222-2222-4222-8222-222222222222';
-  let appended = false,
-    collections = 0;
-  value.core.trustedReleaseRecords = {
-    read: async () =>
-      appended ? { ...source, expectedBuild, record: { ...source.record, recordId, attestation } } : null,
-  };
-  value.dependencies.releaseCollector = {
-    async collect(request) {
-      collections++;
-      assert.equal(request.expectedActiveAppVersionRef, STAGING.activeVersionRef);
-      assert.equal(request.binding.externalInstallationId, 'gid://shopify/AppInstallation/12');
-      assert.deepEqual(Object.keys(request).sort(), [
-        'binding',
-        'deadlineMs',
-        'expectedActiveAppVersionRef',
-        'requestId',
-      ]);
-      assert.ok(request.deadlineMs <= +now + 300000);
-      await new Promise((resolve) => setImmediate(resolve));
-      appended = true;
-      return { requestId: request.requestId, state: 'COMPLETE', recordId };
-    },
-  };
-  await createBuyerBootstrap({ ...environment(), INSIGNIA_RELEASE_PROFILE: STAGING.name }, value.dependencies);
-  const ports = required(value.getComposition()).artifactPorts;
-  const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'synthetic-app' };
-  const result = await Promise.all([ports.expectedBuild.read(scope), ports.trustedEvidence.read(scope)]);
-  assert.deepEqual(result, [expectedBuild, attestation]);
-  assert.equal(collections, 1);
-  assert.equal(attestation.observedAt, '2026-10-13T22:00:00.000Z');
-});
-
-test('buyer collection deadline respects real credential expiry and does not collect an unusable grant', async () => {
-  const now = new Date('2026-10-13T22:00:00.000Z');
-  for (const remaining of [45000, 30000]) {
-    const value = seam();
-    value.dependencies.clock = () => now;
-    value.core.credentials.acquire = async () => ({
-      kind: 'usable',
-      accessToken: 'synthetic-offline-token',
-      credentialVersion: '1',
-      accessExpiresAt: new Date(+now + remaining),
-    });
-    let calls = 0;
-    value.dependencies.releaseCollector = {
-      async collect(request) {
-        calls++;
-        assert.equal(request.deadlineMs, +now + 15000);
-        return { requestId: request.requestId, state: 'STOPPED', recordId: null };
-      },
-    };
-    await createBuyerBootstrap(environment(), value.dependencies);
-    const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'synthetic-app' };
-    assert.equal(await required(value.getComposition()).artifactPorts.expectedBuild.read(scope), null);
-    assert.equal(calls, remaining === 45000 ? 1 : 0);
-  }
-});
-
-test('buyer release collection cannot survive authorization or installation drift', async () => {
-  for (const drift of ['authorization', 'installation']) {
-    const value = seam();
-    let changed = false;
-    const original = value.core.tenants.getActiveAuthorizationScope;
-    value.core.tenants.getActiveAuthorizationScope = async (scope) => ({
-      ...required(await original(scope)),
-      authorizationEpoch: changed && drift === 'authorization' ? 1 : 0,
-    });
-    value.core.tenants.getManagedInstallationState = async () => ({
-      active: true,
-      shopDomain: 'owned.myshopify.com',
-      shopifyShopId: '11',
-      shopId: 'tenant',
-      currentGeneration: '1',
-      externalInstallationId:
-        changed && drift === 'installation' ? 'gid://shopify/AppInstallation/99' : 'gid://shopify/AppInstallation/12',
-    });
-    value.dependencies.releaseCollector = {
-      async collect(request) {
-        changed = true;
-        return { requestId: request.requestId, state: 'COMPLETE', recordId: '22222222-2222-4222-8222-222222222222' };
-      },
-    };
-    await createBuyerBootstrap(environment(), value.dependencies);
-    await assert.rejects(
-      required(value.getComposition()).artifactPorts.expectedBuild.read({
-        shopId: 'tenant',
-        installationGeneration: '1',
-        appClientId: 'synthetic-app',
-      }),
-      /Buyer release authority changed/,
-    );
   }
 });
 
@@ -398,14 +246,10 @@ test('Lean buyer rejects a hybrid commercial policy before allocating runtime re
 test('buyer bootstrap accepts bounded formatted JSON configuration used by the deployed merchant policy', async () => {
   const value = seam();
   const env = environment();
-  for (const key of ['INSIGNIA_M5_ENTITLEMENT_POLICY_JSON', 'INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON'] as const)
-    env[key] = `\n${JSON.stringify(JSON.parse(env[key]), null, 2)}\n`;
+  const policy = JSON.parse(env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON);
+  env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON = `\n${JSON.stringify(policy, null, 2)}\n`;
   assert.equal(await createBuyerBootstrap(env, value.dependencies), value.services);
-  assert.deepEqual(
-    required(value.getComposition()).entitlementPolicy,
-    JSON.parse(env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON),
-  );
-  assert.deepEqual(required(value.getComposition()).expectedFunctions, { appKey: 'synthetic-app' });
+  assert.deepEqual(required(value.getComposition()).entitlementPolicy, policy);
   for (const invalid of ['\n', '\nnot-json\n', '[{}]', ' '.repeat(16385)]) {
     const denied = seam();
     assert.equal(
@@ -414,108 +258,6 @@ test('buyer bootstrap accepts bounded formatted JSON configuration used by the d
     );
     assert.deepEqual(denied.stats(), { allocated: 0, closed: 0 });
   }
-});
-
-test('legacy expected-Function query fields are accepted and ignored; the trusted release record supplies queries', async () => {
-  const value = seam();
-  const env = { ...environment(), INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON: JSON.stringify(legacyExpectedFunctions) };
-  assert.equal(await createBuyerBootstrap(env, value.dependencies), value.services);
-  assert.deepEqual(required(value.getComposition()).expectedFunctions, { appKey: 'synthetic-app' });
-});
-
-test('acceptance release ports share one record read and background refresh collects ahead of expiry', async () => {
-  const value = seam();
-  let now = new Date('2026-10-13T22:00:05.000Z');
-  value.dependencies.clock = () => now;
-  const timers: { run: () => void; delayMs: number }[] = [];
-  value.dependencies.releaseRefreshTimer = (run, delayMs) => {
-    timers.push({ run, delayMs });
-    return {};
-  };
-  const source = releaseEvidenceFixture('2026-10-13T22:00:00.000Z', '2026-10-13T22:00:30.000Z');
-  let observedAt = Date.parse('2026-10-13T22:00:00.000Z'),
-    reads = 0,
-    collections = 0;
-  const recordId = '22222222-2222-4222-8222-222222222222';
-  const evidence = () => ({
-    ...source,
-    record: {
-      ...source.record,
-      recordId,
-      attestation: {
-        ...source.record.attestation,
-        observedAt: new Date(observedAt).toISOString(),
-        expiresAt: new Date(observedAt + 30000).toISOString(),
-      },
-    },
-  });
-  // The stored reader keeps its exact 30 s rule; it is evaluated at the instant it is given.
-  value.core.trustedReleaseRecords = {
-    read: async (target) => {
-      reads++;
-      return +target.now - observedAt <= 30000 ? evidence() : null;
-    },
-  };
-  value.dependencies.releaseCollector = {
-    async collect(request) {
-      collections++;
-      observedAt = +now;
-      return { requestId: request.requestId, state: 'COMPLETE', recordId };
-    },
-  };
-  await createBuyerBootstrap(environment(), value.dependencies);
-  const input = required(value.getComposition());
-  const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'synthetic-app' };
-  const [build, attestation] = await Promise.all([
-    input.artifactPorts.expectedBuild.read(scope),
-    input.artifactPorts.trustedEvidence.read(scope),
-  ]);
-  assert.ok(build && attestation);
-  assert.equal(reads, 1, 'one stored read serves both release ports of an observation');
-  assert.equal(collections, 0);
-
-  // A proposal touches the refresher; nothing runs on the request path.
-  required(input.releaseRefresh)({ shopId: 'tenant', installationGeneration: '1' }, new Date(+now + 300000));
-  assert.equal(collections, 0);
-  assert.equal(timers.length, 1);
-  // The 5 s old record is fresh enough: no collection, next check when it turns 22 s old.
-  required(timers.shift()).run();
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(collections, 0);
-  assert.equal(required(timers[0]).delayMs, 25000);
-  now = new Date(+now + 25000);
-  required(timers.shift()).run();
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(collections, 1, 'a 30 s-near record is collected ahead of expiry');
-  assert.equal(observedAt, +now);
-  await input.core.close();
-});
-
-test('an acceptance that finds the release record stale collects synchronously and fails closed without one', async () => {
-  const value = seam();
-  const now = new Date('2026-10-13T22:01:00.000Z');
-  value.dependencies.clock = () => now;
-  let collections = 0;
-  value.core.trustedReleaseRecords = { read: async () => null };
-  value.dependencies.releaseCollector = {
-    async collect(request) {
-      collections++;
-      return { requestId: request.requestId, state: 'STOPPED', recordId: null };
-    },
-  };
-  await createBuyerBootstrap(environment(), value.dependencies);
-  const input = required(value.getComposition());
-  const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'synthetic-app' };
-  const timing = await proposalDiagnostics(async () => {
-    assert.equal(await input.artifactPorts.trustedEvidence.read(scope), null);
-    return proposalTiming('22222222-2222-4222-8222-222222222222', 'acceptance', 'failure');
-  });
-  assert.equal(collections, 1, 'the stale record triggered one synchronous collection');
-  // The timing names the slow sub-call: the collection this request started (#345).
-  assert.deepEqual(
-    required(timing).spans.map((span) => [span.stage, span.outcome]),
-    [['release-collect', 'success']],
-  );
 });
 
 test('bootstrap reuses one Partner subscription read per shop for 60 s', async () => {

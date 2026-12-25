@@ -1,9 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { ExpectedFunctionBuild } from '@insignia/application';
 import { describe, expect, test, vi } from 'vitest';
-import { createFunctionOwnershipReconciler, expectedFunctionOwnership } from '../src/function-ownership.js';
+import {
+  createFunctionOwnershipReconciler,
+  expectedFunctionOwnership,
+  expectedReleaseFunctions,
+} from '../src/function-ownership.js';
 import type { PublicationAdminRequest } from '../src/publication-admin.js';
+import { RUNTIME_RELEASE_PROFILES } from '../src/runtime-release-profile.js';
 import { required } from './fixture-assertions.js';
+import { STORE_INSTALLATION_ID, storeBody } from './store-body.js';
 
 const tenant = {
   shopId: 'shop-internal-1',
@@ -332,4 +338,33 @@ describe('Function API version follows the release build (2026-07 to 2026-10)', 
       validation: 'unknown',
     });
   });
+});
+
+test('one request answers for the app, its scopes and both Functions of a release', async () => {
+  const build = required(RUNTIME_RELEASE_PROFILES[0]).functions;
+  const body = storeBody({ ...tenant, appKey: expected.appKey, apiVersion: build.apiVersion });
+  const execute = vi.fn(async (_request: PublicationAdminRequest) => ({ status: 200, body }));
+  const read = () =>
+    createFunctionOwnershipReconciler({
+      transport: { execute },
+      clock: () => new Date('2026-09-30T10:00:00Z'),
+    }).readRelease(tenant, expectedReleaseFunctions(expected.appKey, build));
+  expect(await read()).toEqual({
+    shopId: tenant.shopId,
+    installationGeneration: tenant.installationGeneration,
+    observedAt: '2026-09-30T10:00:00.000Z',
+    transform: 'present',
+    validation: 'present',
+    installation: { id: STORE_INSTALLATION_ID, missingScopes: [] },
+  });
+  expect(execute).toHaveBeenCalledTimes(1);
+  body.data.currentAppInstallation.accessScopes = [{ handle: 'read_products' }, { handle: 'read_orders' }];
+  expect((await read()).installation?.missingScopes).toEqual([
+    'write_products',
+    'write_cart_transforms',
+    'write_validations',
+    'write_app_proxy',
+  ]);
+  body.data.currentAppInstallation.app.id = 'gid://shopify/App/999';
+  expect((await read()).installation).toBeNull();
 });

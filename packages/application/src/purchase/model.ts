@@ -103,7 +103,15 @@ export type PurchaseBindingEvidence =
  * No browser input, mode flag or source name alone may implement this port.
  * Admission accepts the documented historical enforcement uncertainty, not an execution receipt.
  */
+/** The store could not be verified for an order that otherwise qualifies: the order is read again later. */
+export class CheckoutUnverifiedError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('CHECKOUT_UNVERIFIED', options);
+    this.name = 'CheckoutUnverifiedError';
+  }
+}
 export interface SupportedCheckoutPurchasePort {
+  /** Null: this order can never be admitted. Throws `CheckoutUnverifiedError` when the store is not verified now. */
   admit(input: { order: VerifiedOrder }): Promise<{
     creatorAppId: string;
     enforcementObservedAt: string;

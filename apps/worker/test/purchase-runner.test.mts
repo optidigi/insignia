@@ -1,4 +1,4 @@
-import type { HistoricalPurchaseOffer, VerifiedOrder } from '@insignia/application';
+import { CheckoutUnverifiedError, type HistoricalPurchaseOffer, type VerifiedOrder } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import { signedOrderFixture } from '../../../packages/application/test/signed-order-fixture.ts';
 import { orderFixture } from './support/order-fixture.mts';
@@ -46,13 +46,9 @@ function signed(offerGeneration: '1' | '2') {
   return { order: customized, offer };
 }
 
-/** A runner whose release preparation rejects until `prepare()`, as on a store without its checkout Functions. */
-function unpreparedRunner(
-  read: (target: { orderId: string }, count: number) => VerifiedOrder,
-  offer: HistoricalPurchaseOffer | null = null,
-) {
+/** A runner whose checkout admission rejects until `verify()`, as on a store without its checkout Functions. */
+function unverifiedRunner(read: () => VerifiedOrder, offer: HistoricalPurchaseOffer | null = null) {
   const calls: string[] = [];
-  const reads = new Map<string, number>();
   const facts: Observation[] = [];
   const hint = {
     attempts: 0,
@@ -74,7 +70,7 @@ function unpreparedRunner(
     cursor: null,
     claimToken: 'token',
   };
-  let prepared = false;
+  let verified = false;
   const runner = createPurchaseRunner({
     core: durableCoreFixture({
       purchases: {
@@ -103,12 +99,9 @@ function unpreparedRunner(
     checkout: {
       admit: async ({ order }) => {
         calls.push('admit');
+        if (!verified) throw new CheckoutUnverifiedError();
         return { creatorAppId: origin.creatorAppId, enforcementObservedAt: order.observedAt };
       },
-    },
-    prepareRelease: async (target) => {
-      calls.push(`prepare:${target.orderId}`);
-      if (!prepared) throw Error('PURCHASE_RELEASE_UNAVAILABLE');
     },
     orders: {
       async changes() {
@@ -123,10 +116,8 @@ function unpreparedRunner(
         };
       },
       async read(target) {
-        const count = (reads.get(target.orderId) ?? 0) + 1;
-        reads.set(target.orderId, count);
         calls.push(`order:${target.orderId}`);
-        return { ...read(target, count), ...target };
+        return { ...read(), ...target };
       },
     },
   });
@@ -134,16 +125,15 @@ function unpreparedRunner(
     runner,
     calls,
     facts,
-    prepare: () => {
-      prepared = true;
+    verify: () => {
+      verified = true;
     },
   };
 }
 
-test('without release evidence, orders with no Insignia customization still complete discovery', async () => {
-  const { runner, calls, facts } = unpreparedRunner(() => orderFixture({ lines: [plainLine], totalPriceMinor: '100' }));
+test('orders with no Insignia customization complete discovery without a look at the store', async () => {
+  const { runner, calls, facts } = unverifiedRunner(() => orderFixture({ lines: [plainLine], totalPriceMinor: '100' }));
   assert.equal(await runner.discoverChanges(), 2);
-  // Release evidence is only required by the binding that admits a customized order.
   assert.deepEqual(calls, [
     'order:gid://shopify/Order/1',
     'fact:gid://shopify/Order/1',
@@ -157,49 +147,29 @@ test('without release evidence, orders with no Insignia customization still comp
   );
 });
 
-test('an order whose binding reaches checkout admission fails closed without release evidence', async () => {
+test('a customized order of a store that cannot be verified is not stored, and is tried again', async () => {
   const { order, offer } = signed('2');
-  const { runner, calls, facts } = unpreparedRunner(() => order, offer);
+  const { runner, calls, facts, verify } = unverifiedRunner(() => order, offer);
   assert.equal(await runner.discoverChanges(), 0);
-  // A dry run on the observation finds that admission is needed; nothing is admitted or stored.
-  assert.deepEqual(calls, [
-    'order:gid://shopify/Order/1',
-    'offer',
-    'prepare:gid://shopify/Order/1',
-    'discovery-failed',
-  ]);
+  assert.deepEqual(calls, ['order:gid://shopify/Order/1', 'offer', 'admit', 'discovery-failed']);
   calls.length = 0;
   await assert.rejects(runner.processInbox('inbox'), /PURCHASE_RECONCILIATION_UNAVAILABLE/);
-  assert.deepEqual(calls, ['order:gid://shopify/Order/1', 'offer', 'prepare:gid://shopify/Order/1', 'recover']);
-  assert.deepEqual(facts, []);
-});
-
-test('once prepared, an order is observed again after collection and only then admitted', async () => {
-  const { order, offer } = signed('2');
-  const { runner, calls, facts, prepare } = unpreparedRunner(
-    (_, count) => ({ ...order, observedAt: `2027-01-01T00:0${count}:00.000Z` }),
-    offer,
-  );
-  prepare();
+  assert.deepEqual(calls, ['order:gid://shopify/Order/1', 'offer', 'admit', 'recover']);
+  assert.equal(facts.length, 0);
+  calls.length = 0;
+  verify();
   await runner.processInbox('inbox');
-  assert.deepEqual(calls, [
-    'order:gid://shopify/Order/1',
-    'offer',
-    'prepare:gid://shopify/Order/1',
-    'order:gid://shopify/Order/1',
-    'offer',
-    'admit',
-    'fact:gid://shopify/Order/1',
-  ]);
-  // The stored observation is the read that follows collection, never the earlier one.
-  assert.equal(facts[0]?.order.observedAt, '2027-01-01T00:02:00.000Z');
-  assert.equal(facts[0]?.exception, null);
-  assert.equal(facts[0]?.bindings[0]?.evidence?.kind, 'signed_offer_order_match');
+  // One order read and one look at the store admit it.
+  assert.deepEqual(calls, ['order:gid://shopify/Order/1', 'offer', 'admit', 'fact:gid://shopify/Order/1']);
+  assert.deepEqual(
+    facts.map((fact) => [fact.exception, fact.bindings[0]?.evidence?.kind]),
+    [[null, 'signed_offer_order_match']],
+  );
 });
 
-test("an earlier installation's customized order is recorded unbound without release evidence and never blocks the window", async () => {
+test("an earlier installation's customized order is recorded unbound without a look at the store and never blocks the window", async () => {
   const { order, offer } = signed('1');
-  const { runner, calls, facts } = unpreparedRunner(() => order, offer);
+  const { runner, calls, facts } = unverifiedRunner(() => order, offer);
   assert.equal(await runner.discoverChanges(), 2);
   assert.deepEqual(calls, [
     'order:gid://shopify/Order/1',
@@ -220,9 +190,9 @@ test("an earlier installation's customized order is recorded unbound without rel
   );
 });
 
-test('a customized order whose binding fails before admission needs no release evidence', async () => {
+test('a customized order whose binding fails before admission needs no look at the store', async () => {
   const { order } = signed('2');
-  const { runner, calls, facts } = unpreparedRunner(() => order, null);
+  const { runner, calls, facts } = unverifiedRunner(() => order, null);
   await runner.processInbox('inbox');
   assert.deepEqual(calls, ['order:gid://shopify/Order/1', 'offer', 'fact:gid://shopify/Order/1']);
   assert.equal(facts[0]?.exception, 'AUTHORIZATION_HISTORY_UNAVAILABLE');

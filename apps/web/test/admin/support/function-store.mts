@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { PublicationAdminTransport } from '@insignia/shopify';
+import { PRODUCTION } from '../../../../../scripts/release/profile-fixture.mts';
 
 /** A store whose own deployments are the only state, as on Shopify, for the automatic Function setup tests. */
 export const tenant = {
@@ -66,10 +67,15 @@ export function store(
                   handle: 'insignia-experimental-v2-transform',
                   appKey: expected.appKey,
                   apiType: 'cart_transform',
-                  apiVersion: '2026-07',
+                  apiVersion: PRODUCTION.functions.apiVersion,
                   inputQuery: null,
                 },
-                { ...functionRef, apiType: 'cart_checkout_validation', apiVersion: '2026-07', inputQuery: null },
+                {
+                  ...functionRef,
+                  apiType: 'cart_checkout_validation',
+                  apiVersion: PRODUCTION.functions.apiVersion,
+                  inputQuery: null,
+                },
               ]),
               cartTransforms: connection([
                 ...(state.transform ? [transform()] : []),

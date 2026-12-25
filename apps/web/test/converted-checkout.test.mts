@@ -88,7 +88,7 @@ async function buy(country: string, currency: string, own: string, others: strin
       getShopByDomain: async () => ({ ...provider, currentGeneration: '1' }),
       getCurrentAdminInstallation: async () => ({ active: true, generation: '1', externalInstallationId: null }),
       getActiveAuthorizationScope: async () => ({ ...provider, ...authority }),
-      getActiveProviderScope: async () => provider,
+      getActiveProviderScope: async () => ({ ...provider, externalInstallationId: null }),
     },
     configs: {
       getRevisionGeometry: async () => ({
@@ -237,8 +237,6 @@ async function buy(country: string, currency: string, own: string, others: strin
     entitlementPolicy: { policyVersion: 'synthetic', maxAgeMs: 300_000, plans: [] },
     credentials,
     readSubscription: () => assert.fail('configuration reads no subscription'),
-    artifactPorts: { expectedBuild: { read: async () => null }, trustedEvidence: { read: async () => null } },
-    expectedFunctions: { appKey: 'synthetic-app-key' },
     readVariantAvailability: async (target) => ({
       ...scope,
       productId: target.productId,
@@ -249,7 +247,7 @@ async function buy(country: string, currency: string, own: string, others: strin
     clock: () => now,
     fetchImpl,
     maxObservationAgeMs: 30_000,
-    maxLineFlags: 1,
+    releaseProfile: { functions: PRODUCTION.functions, maxLineFlags: 1 },
   }).config(new Request(`https://app.invalid/v1/config?${new URLSearchParams({ ...query, signature })}`));
   const configReads = reads.splice(0);
 

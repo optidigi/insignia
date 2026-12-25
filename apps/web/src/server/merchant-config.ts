@@ -25,6 +25,7 @@ import type { ConfigRejectionCode, PublicationProblem, PublishEligibilityCode } 
 import { projectPublicationState } from './admin/activation-state.ts';
 import { configStage } from './admin/config-timing.ts';
 import type { AdminActor as Actor, CatalogProduct } from './admin/contracts.js';
+import { StoreNotVerifiedError } from './admin/publication-authority.ts';
 import { PLACES_TAKEN_REASON } from './admin/publication-features.ts';
 import { publicationStage } from './admin/publication-timing.ts';
 import {
@@ -134,7 +135,10 @@ function settle<T>(read: Promise<T>): () => Promise<T> {
     return result.value;
   };
 }
-type Publication = Pick<ReturnType<DurableCore['productionPublications']['create']>, 'prepare' | 'advance'>;
+type Publication = Pick<
+  ReturnType<DurableCore['productionActivations']['create']>['publications'],
+  'prepare' | 'advance'
+>;
 /** Within one publish request, an allowed subscription check for the same draft is reused for this
  * long instead of being read again before every publication step (#436). */
 const PUBLICATION_ELIGIBILITY_REUSE_MS = 30_000;
@@ -1713,6 +1717,9 @@ export function createMerchantConfigService(input: {
             message: 'Insignia is still preparing this product. Publish again shortly.',
           };
         const resend = resendWhenSessionEnds(actor);
+        // The publish stays as it is, to continue once the store matches.
+        if (!resend && error instanceof StoreNotVerifiedError)
+          return { kind: 'invalid', code: 'PUBLICATION_UNAVAILABLE', message: `${error.message}. Contact support.` };
         if (!resend) throw error;
         const receipt = await core.commands.lookup(publishCommand(actor, productId, data)).catch(() => null);
         const committed =

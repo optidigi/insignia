@@ -48,7 +48,6 @@ export async function fixture(
     selectedBrowser?: boolean;
     clock?: () => Date;
     readiness?: QuoteAuthorityPorts['readiness'];
-    releaseRefresh?: (scope: { shopId: string; installationGeneration: string }, activeUntil: Date) => void;
     artworkRetentionDays?: number;
     /** The shop's IANA time zone as the provider reports it; UTC by default. */
     timezone?: string;
@@ -301,7 +300,6 @@ export async function fixture(
       core,
       guest,
       ports,
-      releaseRefresh: options.releaseRefresh,
       clock: () => now,
       availability: options.narrowAvailability
         ? async (_scope, productId, selectedIds, context) =>

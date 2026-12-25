@@ -1,10 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAdminReadCredentialSource, SigningKeyLifecycle } from '@insignia/application';
-import { createDemandDrivenReleaseReader } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { createProductionBuyerServices } from '../../../apps/web/src/server/buyer/production.ts';
@@ -13,19 +12,19 @@ import { fixture } from '../../../apps/web/test/support/buyer-fixture.mts';
 import { credentialLifecycle } from '../../../apps/worker/src/handlers.ts';
 import { createSignerServer } from '../../../apps/worker/src/signer/server.ts';
 import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
+import { STORE_INSTALLATION_ID, storeBody } from '../../shopify/test/store-body.ts';
 import { createDurableCore } from '../dist/durable-core.js';
 import { createSignerKeyStore } from '../dist/signer-store.js';
 
 // Diagnostic only: real PostgreSQL repositories and production buyer composition;
-// all Shopify/provider facts and release identity are explicitly synthetic.
+// all Shopify facts are explicitly synthetic.
 describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance composition', () => {
   for (const mode of [
     'current',
-    'missing-release',
     'near-expiry',
     'credential-expiring-after-preparation',
-    'release-expired-after-preparation',
-    'release-mismatched-and-expired-after-preparation',
+    'store-read-expired-after-preparation',
+    'store-mismatch-and-expired-after-preparation',
     'price-drift-before-acceptance',
     'price-drift-after-preparation',
     'entitlement-failure-during-acceptance',
@@ -39,7 +38,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
       const keys = { currentKeyId: 'composition', keys: { composition: Buffer.alloc(32, 23) } };
       // The signing fence (acceptance or renewal) the current async context runs in, if any.
       const fence = new AsyncLocalStorage<'acceptance' | 'renewal'>();
-      // Provider IO, credential acquisition, release reads and pool checkouts observed inside a fence (#386, #390).
+      // Provider IO, credential acquisition and pool checkouts observed inside a fence (#386, #390).
       const fenceReads: string[] = [];
       const noteRead = (name: string) => {
         const inside = fence.getStore();
@@ -58,11 +57,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
         return Reflect.apply(connect, corePool, args);
       }) as typeof corePool.connect;
       const core = createDurableCore(corePool, { credentialKeys: keys });
-      const append = new Pool({
-        connectionString: process.env.DATABASE_URL,
-        max: 1,
-        options: '-c lock_timeout=500ms -c statement_timeout=2000ms',
-      });
       // The server owns a long-lived core. This fixture must let rejected
       // parallel reads finish before destroying its short-lived database pool.
       const pendingReads = new Set<Promise<unknown>>();
@@ -80,6 +74,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
       const credentialErrors: unknown[] = [];
       try {
         await f.pool.query('UPDATE shops SET shop_domain=$2 WHERE shop_id=$1', [f.shopId, `${f.shopId}.myshopify.com`]);
+        await f.pool.query('UPDATE installation_generations SET external_installation_id=$2 WHERE shop_id=$1', [
+          f.shopId,
+          STORE_INSTALLATION_ID,
+        ]);
         const scope = await core.tenants.getActiveAuthorizationScope({ shopId: f.shopId, installationGeneration: '1' });
         if (!scope) throw new Error('fixture scope missing');
         const lifecycle = new SigningKeyLifecycle(core.signingKeys, keys);
@@ -133,102 +131,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
           noteRead('credential');
           return trackRead(acquireActive(target));
         };
-        const query = { transform: 'synthetic-transform-input', validation: 'synthetic-validation-input' };
-        const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-        const build = {
-          schemaVersion: 1 as const,
-          shopId: f.shopId,
-          installationGeneration: '1',
-          appClientId: 'synthetic-app',
-          sourceCommit: 'a'.repeat(40),
-          appVersionRef: PRODUCTION.activeVersionRef,
-          devPreviewRef: null,
-          transform: {
-            functionId: 'synthetic-transform',
-            handle: 'insignia-experimental-v2-transform',
-            apiType: 'cart_transform' as const,
-            apiVersion: '2026-07',
-            inputQuerySha256: hash(query.transform),
-            wasmSha256: 'b'.repeat(64),
-          },
-          validation: {
-            functionId: 'synthetic-validation',
-            handle: 'insignia-experimental-v2-validation',
-            apiType: 'cart_checkout_validation' as const,
-            apiVersion: '2026-07',
-            inputQuerySha256: hash(query.validation),
-            wasmSha256: 'c'.repeat(64),
-          },
-        };
-        const releaseObservedAt = Date.now();
-        const record = {
-          version: 'm5-trusted-release-v1' as const,
-          recordId: randomUUID(),
-          activeAppVersionRef: build.appVersionRef,
-          attestation: {
-            ...build,
-            evidenceKind: 'RELEASE_BOUND' as const,
-            observedAt: new Date(releaseObservedAt).toISOString(),
-            expiresAt: new Date(releaseObservedAt + 30000).toISOString(),
-          },
-        };
-        let missing = false;
-        let collections = 0;
         let amount = '10.00';
-        let appendError: unknown;
-        const reader = createDemandDrivenReleaseReader({
-          records: {
-            read: async () =>
-              missing
-                ? null
-                : {
-                    record,
-                    expectedBuild: build,
-                    activeVersionEvidenceSha256: 'd'.repeat(64),
-                    evidenceDigest: 'e'.repeat(64),
-                  },
-          },
-          binding: {
-            ...build,
-            authorizationGeneration: scope.authorizationGeneration,
-            authorizationEpoch: scope.authorizationEpoch,
-            externalInstallationId: 'synthetic-installation',
-          },
-          releaseProfile: PRODUCTION.name,
-          isCurrent: async () => {},
-          deadline: () => Date.now() + 10000,
-          collector: {
-            collect: async ({ requestId }) => {
-              noteRead('release-collect');
-              collections++;
-              try {
-                // Same real FK boundary as release-append.mjs; no provider or native effects.
-                await append.query(
-                  `INSERT INTO trusted_release_records(record_id,shop_id,installation_generation,app_client_id,
-                active_app_version_ref,expected_build,trusted_record,active_version_observed_at,active_version_evidence_sha256,evidence_digest)
-                VALUES($1,$2,1,$3,$4,$5,$6,$7,$8,$9)`,
-                  [
-                    record.recordId,
-                    f.shopId,
-                    build.appClientId,
-                    build.appVersionRef,
-                    build,
-                    record,
-                    record.attestation.observedAt,
-                    'd'.repeat(64),
-                    'e'.repeat(64),
-                  ],
-                );
-                missing = false;
-                return { requestId, recordId: record.recordId, state: 'COMPLETE' as const };
-              } catch (error) {
-                appendError = error;
-                throw error;
-              }
-            },
-          },
-        });
+        // How far the buyer server's clock has moved past the reads it did before the signing fence.
+        let elapsedMs = 0;
         const shopGid = `gid://shopify/Shop/${scope.shopifyShopId}`;
+        const { functions } = PRODUCTION;
+        const store = storeBody({
+          shopifyShopId: shopGid,
+          appId: '7',
+          appKey: 'synthetic-app',
+          apiVersion: functions.apiVersion,
+        });
         // Signing goes through a real signer process boundary (Unix socket); web holds no key.
         const signerStore = createSignerKeyStore(new Pool({ connectionString: process.env.DATABASE_URL, max: 2 }));
         const signerDirectory = await mkdtemp(join(tmpdir(), 'insignia-composition-signer-'));
@@ -256,7 +169,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             },
           },
           env: {
-            SHOPIFY_CLIENT_ID: build.appClientId,
+            SHOPIFY_CLIENT_ID: 'synthetic-app',
             SHOPIFY_CLIENT_SECRET: 'synthetic-private-secret',
             APP_URL: 'https://synthetic.invalid',
             ARTWORK_PROXY_PATH_PREFIX: '/apps/insignia',
@@ -277,28 +190,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
           },
           credentials,
           maxObservationAgeMs: 30000,
-          maxLineFlags: 1,
-          expectedFunctions: { appKey: build.appClientId },
-          artifactPorts: {
-            expectedBuild: {
-              read: async (scope) => {
-                noteRead('release-read');
-                return (
-                  (await reader.read({ scope, expectedActiveAppVersionRef: build.appVersionRef, now: new Date() }))
-                    ?.expectedBuild ?? null
-                );
-              },
-            },
-            trustedEvidence: {
-              read: async (scope) => {
-                noteRead('release-read');
-                return (
-                  (await reader.read({ scope, expectedActiveAppVersionRef: build.appVersionRef, now: new Date() }))
-                    ?.record.attestation ?? null
-                );
-              },
-            },
-          },
+          releaseProfile: { functions, maxLineFlags: 1 },
+          clock: () => new Date(Date.now() + elapsedMs),
           readSubscription: async () => {
             noteRead('subscription');
             if (mode === 'entitlement-failure-during-acceptance' && accepting)
@@ -399,51 +292,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
                   },
                 },
               };
-            else if (body.query.includes('InsigniaOwnedFunctions'))
-              data = {
-                shop: { id: shopGid },
-                shopifyFunctions: {
-                  nodes: [build.transform, build.validation].map((item) => ({
-                    id: item.functionId,
-                    handle: item.handle,
-                    appKey: build.appClientId,
-                    apiVersion: item.apiVersion,
-                    apiType: item.apiType,
-                    inputQuery: item.apiType === 'cart_transform' ? query.transform : query.validation,
-                  })),
-                  pageInfo: { hasNextPage: false },
-                },
-                cartTransforms: {
-                  nodes: [
-                    {
-                      id: 'synthetic-transform-installation',
-                      functionId: build.transform.functionId,
-                      blockOnFailure: true,
-                    },
-                  ],
-                  pageInfo: { hasNextPage: false },
-                },
-                validations: {
-                  nodes: [
-                    {
-                      id: 'synthetic-validation-installation',
-                      enabled: true,
-                      blockOnFailure: true,
-                      shopifyFunction: {
-                        id: build.validation.functionId,
-                        handle: build.validation.handle,
-                        appKey: build.appClientId,
-                      },
-                    },
-                  ],
-                  pageInfo: { hasNextPage: false },
-                },
-              };
+            else if (body.query.includes('InsigniaOwnedFunctions')) data = store.data;
             else throw new Error(`Unexpected synthetic read: ${body.query.slice(0, 60)}`);
             return Response.json({ data });
           },
         });
         const proposal = await services.propose(f.scope, f.body);
+        if (mode === 'store-mismatch-and-expired-after-preparation')
+          store.data.currentAppInstallation.accessScopes = [{ handle: 'read_products' }];
         const artwork = f.body.groups[0]?.design.placements[0]?.artwork;
         if (artwork?.kind !== 'revision') throw new Error('fixture artwork missing');
         // The state a committed customer-privacy erasure leaves (customer_privacy_fence_asset).
@@ -452,7 +308,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             "UPDATE artwork_assets SET state='DELETING',updated_at=clock_timestamp() WHERE shop_id=$1 AND asset_id=$2",
             [f.shopId, artwork.revisionId],
           );
-        if (mode === 'missing-release') missing = true;
         if (mode === 'near-expiry')
           await f.pool.query(
             "UPDATE shop_credentials SET access_expires_at=clock_timestamp()+interval '20 seconds' WHERE shop_id=$1",
@@ -463,24 +318,20 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
         core.acceptedQuotes.accept = async (input, commit) => {
           fenceEntries++;
           // Changes after the single pre-fence provider pass. Provider facts are not re-read under
-          // the lock (owner decision 10 Nov 2026); stored release freshness is applied at signing.
+          // the lock (owner decision 10 Nov 2026); the store read's freshness is applied at signing.
           if (mode === 'credential-expiring-after-preparation')
             await f.pool.query(
               "UPDATE shop_credentials SET access_expires_at=clock_timestamp()+interval '20 seconds' WHERE shop_id=$1",
               [f.shopId],
             );
           if (
-            (mode === 'release-expired-after-preparation' ||
-              mode === 'release-mismatched-and-expired-after-preparation') &&
+            (mode === 'store-read-expired-after-preparation' ||
+              mode === 'store-mismatch-and-expired-after-preparation') &&
             fenceEntries === 1
           ) {
-            // Lapse after the pre-fence observations completed, before the signing instant.
-            await new Promise((resolve) => setTimeout(resolve, 5));
-            record.attestation.expiresAt = new Date(Date.now() - 1).toISOString();
+            // The reads before the fence have aged past 30 seconds at the signing instant.
+            elapsedMs = 31_000;
           }
-          // A changed release is a mismatch whether or not it has also lapsed: never retryable (#345).
-          if (mode === 'release-mismatched-and-expired-after-preparation')
-            record.attestation.sourceCommit = 'f'.repeat(40);
           if (mode === 'price-drift-after-preparation') amount = '11.00';
           // Committed after the pre-fence artwork read, before the fence: noticed at signing (#390).
           if (mode === 'artwork-erased-after-preparation') await eraseArtwork();
@@ -503,8 +354,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             idempotencyKey: acceptanceKey,
           });
           if (
-            mode === 'release-expired-after-preparation' ||
-            mode === 'release-mismatched-and-expired-after-preparation' ||
+            mode === 'store-read-expired-after-preparation' ||
+            mode === 'store-mismatch-and-expired-after-preparation' ||
             mode === 'price-drift-before-acceptance' ||
             mode === 'entitlement-failure-during-acceptance' ||
             mode === 'artwork-erased-after-preparation'
@@ -512,20 +363,20 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             if (mode === 'price-drift-before-acceptance')
               await expect(acceptance).rejects.toMatchObject({ acceptanceOutcome: 'declined' });
             // Lapsed between the pre-fence read and signing: a retryable class, never a mismatch (#345).
-            else if (mode === 'release-expired-after-preparation')
-              await expect(acceptance).rejects.toMatchObject({ name: 'ReleaseEvidenceExpiredError' });
+            else if (mode === 'store-read-expired-after-preparation')
+              await expect(acceptance).rejects.toMatchObject({ name: 'StaleStoreObservationError' });
             // The stored artwork check inside the fence maps to the buyer's re-upload answer (#358), not 503.
             else if (mode === 'artwork-erased-after-preparation')
               await expect(acceptance).rejects.toMatchObject({ name: 'BuyerRejectedError', code: 'ARTWORK_EXPIRED' });
-            else if (mode === 'release-mismatched-and-expired-after-preparation')
+            else if (mode === 'store-mismatch-and-expired-after-preparation')
               await expect(acceptance).rejects.toMatchObject({
-                name: 'Error',
-                message: 'Function artifact evidence invalid or mismatched',
+                name: 'StoreReleaseError',
+                reason: 'scopes',
               });
             else await expect(acceptance).rejects.toThrow();
             expect(fenceEntries).toBe(
-              mode === 'release-expired-after-preparation' ||
-                mode === 'release-mismatched-and-expired-after-preparation' ||
+              mode === 'store-read-expired-after-preparation' ||
+                mode === 'store-mismatch-and-expired-after-preparation' ||
                 mode === 'artwork-erased-after-preparation'
                 ? 1
                 : 0,
@@ -555,11 +406,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
               f.shopId,
             ]);
             expect(applications.rows).toEqual([]);
-            if (mode === 'release-expired-after-preparation') {
-              // Nothing was signed or stored: the BUSY retry of the same key reads a fresh record and signs.
-              const renewedAt = Date.now();
-              record.attestation.observedAt = new Date(renewedAt).toISOString();
-              record.attestation.expiresAt = new Date(renewedAt + 30000).toISOString();
+            if (mode === 'store-read-expired-after-preparation') {
+              // Nothing was signed or stored: the BUSY retry of the same key reads the store again and signs.
               const retried = await services.accept(f.scope, proposal.proposalId, {
                 hash: proposal.hash,
                 idempotencyKey: acceptanceKey,
@@ -591,7 +439,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             }
             expect(refreshes).toBe(mode === 'near-expiry' ? 1 : 0);
             // Renewal prices and observes readiness before its fence, like acceptance; inside it only
-            // stored-fact checks and signing run, so no shared release read can start there (#386).
+            // stored-fact checks and signing run, so no provider read can start there (#386).
             const renew = core.renewalQuotes.renew.bind(core.renewalQuotes);
             core.renewalQuotes.renew = async (input, commit) => {
               if (mode === 'renewal-artwork-erased-after-preparation') await eraseArtwork();
@@ -623,18 +471,16 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             }
             if (mode === 'price-drift-after-preparation') expect(accepted.buckets.length).toBeGreaterThan(0);
           }
-          expect(collections).toBe(mode === 'missing-release' ? 1 : 0);
-          // No provider request, credential acquisition, release read or second pool connection inside either fence.
+          // No provider request, credential acquisition or second pool connection inside either fence.
           expect(fenceReads).toEqual([]);
         } catch (error) {
-          if (appendError) console.error('Synthetic release append error', appendError);
           if (credentialErrors.length) console.error('Synthetic credential errors', credentialErrors);
           throw error;
         }
       } finally {
         // A completed scope read can start its credential read; drain to quiescence.
         while (pendingReads.size) await Promise.allSettled([...pendingReads]);
-        await Promise.all([core.close(), append.end()]);
+        await core.close();
         for (const close of cleanup.reverse()) await close();
       }
     }, 15000);

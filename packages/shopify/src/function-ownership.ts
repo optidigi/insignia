@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type ExpectedFunctionBuild, isAcceptedShopifyApiVersion } from '@insignia/application';
+import { type ExpectedFunctionBuild, isAcceptedShopifyApiVersion, type StoreRelease } from '@insignia/application';
 import { jsonObject } from './json-object.js';
 import {
   FUNCTION_OWNERSHIP_QUERY,
@@ -7,6 +7,7 @@ import {
   type PublicationAdminTransport,
   type PublicationTenant,
 } from './publication-admin.js';
+import { type FunctionBuild, REQUIRED_SCOPES } from './runtime-release-profile.js';
 
 /** `non_blocking`: exactly our deployment, enabled, but without `blockOnFailure` (a new store's first
  * deployments until Shopify runs them, spec §6.2). Never `present`, so nothing is signed or published. */
@@ -87,6 +88,33 @@ export function expectedFunctionOwnership(appKey: string, build: ExpectedFunctio
     apiVersions: { transform: build.transform.apiVersion, validation: build.validation.apiVersion },
   };
 }
+/** What a store running this release's Functions must show. */
+export function expectedReleaseFunctions(appKey: string, build: FunctionBuild): ExpectedFunctionOwnership {
+  return {
+    appKey,
+    observationVersion: 2,
+    transformInputQuerySha256: build.transform.inputQuerySha256,
+    validationInputQuerySha256: build.validation.inputQuerySha256,
+    apiVersions: { transform: build.apiVersion, validation: build.apiVersion },
+  };
+}
+/** The store's installation of exactly this app, with the required scopes it lacks. */
+function installationOf(value: unknown, appId: string, appKey: string): StoreRelease['installation'] {
+  const installation = jsonObject(value);
+  const app = jsonObject(installation?.app);
+  if (
+    typeof installation?.id !== 'string' ||
+    app?.id !== `gid://shopify/App/${appId}` ||
+    app.apiKey !== appKey ||
+    !Array.isArray(installation.accessScopes)
+  )
+    return null;
+  const granted = new Set(installation.accessScopes.map((scope: unknown) => jsonObject(scope)?.handle));
+  return Object.freeze({
+    id: installation.id,
+    missingScopes: Object.freeze(REQUIRED_SCOPES.filter((scope) => !granted.has(scope))),
+  });
+}
 const unknown: FunctionOwnership = {
   transform: 'unknown',
   validation: 'unknown',
@@ -134,6 +162,7 @@ export function createFunctionOwnershipReconciler(config: {
   async function observe(
     tenant: PublicationTenant,
     expected: ExpectedFunctionOwnership,
+    onInstallation?: (installation: StoreRelease['installation']) => void,
   ): Promise<FunctionDeploymentOwnership> {
     {
       if (
@@ -171,6 +200,7 @@ export function createFunctionOwnershipReconciler(config: {
       if (envelope.errors !== undefined) throw new PublicationAdminError('graphql_error');
       const data = jsonObject(envelope.data);
       if (!data || jsonObject(data.shop)?.id !== tenant.shopifyShopId) return { ...unknown, deployments: null };
+      onInstallation?.(installationOf(data.currentAppInstallation, tenant.appId, expected.appKey));
       const functions = nodes(data.shopifyFunctions);
       const transforms = nodes(data.cartTransforms);
       const validations = nodes(data.validations);
@@ -302,6 +332,21 @@ export function createFunctionOwnershipReconciler(config: {
       return ownership;
     },
     /** The same read, with each owned deployment's ID, creation time and blocking flag. */
-    readDeployments: observe,
+    readDeployments: (tenant: PublicationTenant, expected: ExpectedFunctionOwnership) => observe(tenant, expected),
+    /** The same read, for `assertStoreRelease`. */
+    async readRelease(tenant: PublicationTenant, expected: ExpectedFunctionOwnership): Promise<StoreRelease> {
+      let installation: StoreRelease['installation'] = null;
+      const { transform, validation } = await observe(tenant, expected, (value) => {
+        installation = value;
+      });
+      return Object.freeze({
+        shopId: tenant.shopId,
+        installationGeneration: tenant.installationGeneration,
+        observedAt: (config.clock ?? (() => new Date()))().toISOString(),
+        transform,
+        validation,
+        installation,
+      });
+    },
   };
 }

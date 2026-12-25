@@ -1,14 +1,3 @@
-exports[`a fresh release record needs no Function check, and a publish refreshes nothing when that is off 1`] = `
-{
-  "first": [
-    "sql select shops",
-    "release read"
-  ],
-  "later": [],
-  "publish": []
-}
-`;
-
 exports[`the admin composition does the same work, in the same order, with the same log lines 1`] = `
 {
   "authenticate: first request of a new store": [
@@ -150,10 +139,8 @@ exports[`the admin composition does the same work, in the same order, with the s
     "log info admin_authentication TENANT_RECONCILIATION_SUCCEEDED catalog success",
     "log info admin_authentication AUTHENTICATION_SUCCEEDED catalog success"
   ],
-  "technical readiness without a release record": [
-    "sql select shops",
-    "release read",
-    "sql select shops",
+  "technical readiness": [
+    "sql select shops x2",
     "shopify InsigniaOwnedFunctions",
     "sql select shops",
     "shopify InsigniaReadPublicConfig",
@@ -162,9 +149,7 @@ exports[`the admin composition does the same work, in the same order, with the s
     "sql select shops"
   ],
   "two draft writes on a new store": [
-    "sql select shops",
-    "release read",
-    "sql select shops",
+    "sql select shops x2",
     "shopify InsigniaOwnedFunctions",
     "exchange online",
     "log info admin_authentication ONLINE_EXCHANGE_SUCCEEDED catalog success",
@@ -216,37 +201,29 @@ exports[`the admin composition does the same work, in the same order, with the s
   ],
   "a later draft write": [],
   "publish while the store is preparing": [
-    "sql select shops",
-    "release read",
-    "sql select shops",
+    "sql select shops x3",
+    "shopify InsigniaOwnedFunctions",
+    "sql select shops x2",
     "shopify InsigniaOwnedFunctions",
     "sql select shops x2",
     "shopify InsigniaOwnedFunctions",
     "log warn store_functions_blocking WAITING",
     "log warn publication_preparation_stopped FUNCTIONS_PREPARING"
   ],
-  "publish without a collected release": [
-    "sql select shops",
-    "release read",
-    "sql select shops",
-    "shopify InsigniaOwnedFunctions",
-    "sql select shops x5",
-    "release read x2",
-    "release collect generation 1 epoch 0 for 300s",
+  "publish in a store without every scope": [
     "sql select shops x3",
+    "shopify InsigniaOwnedFunctions",
+    "sql select shops x2",
+    "shopify InsigniaOwnedFunctions",
+    "sql select shops x2",
+    "shopify InsigniaOwnedFunctions",
+    "sql select shops",
     "log warn publication_preparation_stopped RELEASE_VERIFICATION"
   ],
-  "publish that collects a release, then signs": [
-    "sql select shops",
-    "release read",
-    "sql select shops",
-    "shopify InsigniaOwnedFunctions",
-    "sql select shops x4",
-    "release read x2",
-    "release collect generation 1 epoch 0 for 300s",
+  "publish that finds the store ready, then signs": [
     "sql select shops x3",
-    "release read",
-    "sql select shops x4",
+    "shopify InsigniaOwnedFunctions",
+    "sql select shops x3",
     "sql select signing_key_scope x2",
     "sql select signing_keys",
     "exchange online",
@@ -259,35 +236,30 @@ exports[`the admin composition does the same work, in the same order, with the s
     "shopify InsigniaReadPublicConfig",
     "sql select shops x2",
     "sql select signing_key_scope",
-    "release read",
+    "sql select shops x2",
+    "sql select signing_key_scope",
+    "shopify InsigniaOwnedFunctions",
+    "sql select shops x2",
+    "sql select signing_key_scope",
     "log warn publication_preparation_stopped SIGNING_RELEASE_READINESS",
     "sql select shops"
   ],
   "advance a publication": [
-    "sql select shops x5",
-    "release read",
-    "sql select shops x3",
+    "sql select shops x2",
+    "shopify InsigniaOwnedFunctions",
+    "sql select shops",
     "sql begin",
     "sql select shops for update x2",
+    "sql select shops",
     "sql select product_configs for update",
     "sql select publication_operations for update",
     "sql select m4_publication_progress for update",
     "sql rollback"
   ],
-  "advance without a release": [
-    "sql select shops x4",
-    "release read x2",
-    "release collect generation 1 epoch 0 for 300s",
-    "sql select shops x3"
-  ],
-  "background release refresh during a publish": [
-    "release read",
-    "sql select shops x5",
-    "release read 13s ahead x2",
-    "release collect generation 1 epoch 0 for 300s",
-    "sql select shops x3",
-    "release read 13s ahead",
-    "sql select shops x3"
+  "advance after the store lost a scope": [
+    "sql select shops x2",
+    "shopify InsigniaOwnedFunctions",
+    "sql select shops"
   ],
   "catalog list": [
     "sql select shops",

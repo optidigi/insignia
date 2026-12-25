@@ -278,16 +278,10 @@ export interface AdminMessageTable {
   'editor:configuration.publication.draftDescriptionActive': object;
   'editor:configuration.publication.draftDescriptionNew': object;
   'editor:configuration.publication.effectiveRevision': { revision: string };
-  'editor:configuration.publication.functionReadiness': { readiness: string };
   'editor:configuration.publication.latestRevision': { revision: string };
   'editor:configuration.publication.needsAttention': object;
   'editor:configuration.publication.no': object;
-  'editor:configuration.publication.readiness.ACTIVATION_PENDING': object;
-  'editor:configuration.publication.readiness.RELEASE_BOUND': object;
-  'editor:configuration.publication.readiness.RELEASE_BOUND_REQUIRED': object;
-  'editor:configuration.publication.readiness.unknown': object;
   'editor:configuration.publication.reasonUnavailable': object;
-  'editor:configuration.publication.states.ACTIVATION_WAITING_RELEASE': object;
   'editor:configuration.publication.states.ACTIVE': object;
   'editor:configuration.publication.states.CONFLICT': object;
   'editor:configuration.publication.states.DRAFT': object;

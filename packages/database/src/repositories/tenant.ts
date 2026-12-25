@@ -358,7 +358,13 @@ export function createTenantRepository(executor: DatabaseExecutor) {
         .innerJoin('installation_generations as i', (join) =>
           join.onRef('i.shop_id', '=', 'shops.shop_id').onRef('i.generation', '=', 'shops.current_generation'),
         )
-        .select(['shops.shop_id', 'shops.shop_domain', 'shops.shopify_shop_id', 'shops.current_generation'])
+        .select([
+          'shops.shop_id',
+          'shops.shop_domain',
+          'shops.shopify_shop_id',
+          'shops.current_generation',
+          'i.external_installation_id',
+        ])
         .where('shops.shop_id', '=', input.shopId)
         .where('shops.current_generation', '=', input.installationGeneration)
         .where('i.deactivated_at', 'is', null)
@@ -369,6 +375,7 @@ export function createTenantRepository(executor: DatabaseExecutor) {
         shopDomain: row.shop_domain,
         shopifyShopId: row.shopify_shop_id,
         installationGeneration: row.current_generation,
+        externalInstallationId: row.external_installation_id,
       };
     },
     async getShop(shopId: string): Promise<ShopRecord | null> {

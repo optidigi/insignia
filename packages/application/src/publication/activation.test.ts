@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { ExpectedFunctionBuild, FunctionArtifactScope } from '../keys/artifact-attestation.js';
 import { publicKeyFromSeed } from '../keys/crypto.js';
 import { buildPublicConfig } from '../keys/public-config.js';
+import type { StoreRelease } from '../keys/store-release.js';
 import {
   type ActivationCandidate,
-  type ActivationEvidence,
   ActivationFenceError,
   activationDigest,
   createPublicationActivation,
@@ -43,7 +42,7 @@ function fixture() {
     revisionHash: 'a'.repeat(64),
     operationSequence: '1',
     scope,
-    appClientId: 'a'.repeat(32),
+    externalInstallationId: 'gid://shopify/AppInstallation/9',
     shopifyShopId: 'gid://shopify/Shop/1',
     productId: 'gid://shopify/Product/42',
     mode: 'required',
@@ -55,24 +54,9 @@ function fixture() {
     publicConfig: publicConfig(30000),
     selectedKeyId: 7,
   };
-  const evidence: ActivationEvidence[] = [];
-  const artifactScope = { shopId: scope.shopId, installationGeneration: '1', appClientId: candidate.appClientId };
-  const object = { apiVersion: '2026-07', inputQuerySha256: 'a'.repeat(64) };
-  const transform = { ...object, functionId: 't', handle: 't', apiType: 'cart_transform' as const };
-  const validation = { ...object, functionId: 'v', handle: 'v', apiType: 'cart_checkout_validation' as const };
-  const build: ExpectedFunctionBuild = {
-    ...artifactScope,
-    schemaVersion: 1,
-    sourceCommit: 'c'.repeat(40),
-    appVersionRef: 'synthetic-release',
-    devPreviewRef: null,
-    transform: { ...transform, wasmSha256: 'b'.repeat(64) },
-    validation: { ...validation, wasmSha256: 'b'.repeat(64) },
-  };
+  const commits: Date[] = [];
   const state = {
-    attestation: undefined as unknown,
-    observation: {} as Partial<FunctionArtifactScope & { observedAt: string }>,
-    validation: 'present' as 'present' | 'missing',
+    release: {} as Partial<StoreRelease> | null,
     projection: projection as unknown,
     projectionFails: false,
     storeFails: undefined as Error | undefined,
@@ -80,11 +64,13 @@ function fixture() {
     /** What a synchronous calendar computation costs. */
     calendar: () => {},
   };
-  const released = () => ({
-    ...build,
-    evidenceKind: 'RELEASE_BOUND',
+  const release = (): StoreRelease => ({
+    shopId: scope.shopId,
+    installationGeneration: '1',
     observedAt: clock.toISOString(),
-    expiresAt: '2026-10-03T12:00:00.000Z',
+    transform: 'present',
+    validation: 'present',
+    installation: { id: 'gid://shopify/AppInstallation/9', missingScopes: [] },
   });
   const activation = createPublicationActivation({
     now: readClock,
@@ -94,27 +80,15 @@ function fixture() {
         if (state.storeFails) throw state.storeFails;
         return action({
           candidate,
-          commit: async (value) => {
-            evidence.push(value);
+          commit: async () => {
+            commits.push(new Date(clock));
           },
         });
       },
     },
     readiness: {
       beforeWrite: () => state.authorized,
-      expectedBuild: { read: async () => build },
-      trustedEvidence: { read: async () => (state.attestation === undefined ? released() : state.attestation) },
-      observeFunctions: async () => ({
-        transform: 'present',
-        validation: state.validation,
-        observation: {
-          ...artifactScope,
-          observedAt: clock.toISOString(),
-          transform,
-          validation,
-          ...state.observation,
-        },
-      }),
+      storeRelease: () => state.release && { ...release(), ...state.release },
       observeProjection: async () => {
         if (state.projectionFails) throw new Error('throttled');
         return { projection: state.projection, observedAt: clock.toISOString() };
@@ -127,8 +101,7 @@ function fixture() {
   });
   return {
     state,
-    build,
-    evidence,
+    commits,
     advance: async () =>
       (await activation.advance({ shopId: scope.shopId, configId: 'config', operationId: 'operation' })).kind,
     set candidate(value: Partial<ActivationCandidate>) {
@@ -153,18 +126,7 @@ describe('publication activation', () => {
   it('commits the exact observed publication once every premise holds', async () => {
     const f = fixture();
     expect(await f.advance()).toBe('ACTIVE');
-    expect(f.evidence).toEqual([
-      expect.objectContaining({
-        version: 'm5-activation-evidence-v3',
-        decisionVersion: 3,
-        revisionId: 'revision',
-        operationSequence: '1',
-        selectedKeyId: 7,
-        observedProjectionDigest: activationDigest({ synthetic: true }),
-        artifactEvidenceRef: 'synthetic-release',
-        createdAt: now.toISOString(),
-      }),
-    ]);
+    expect(f.commits).toEqual([now]);
   });
   it('answers for a publication that is live, or has fields to write, without a decision', async () => {
     const f = fixture();
@@ -172,45 +134,42 @@ describe('publication activation', () => {
     expect(await f.advance()).toBe('PENDING');
     f.candidate = { phase: 'active', status: 'activated' };
     expect(await f.advance()).toBe('ACTIVE');
-    expect(f.evidence).toEqual([]);
+    expect(f.commits).toEqual([]);
   });
   it.each([
-    ['no release record', { attestation: null }],
-    ['a record that names only the source', { attestation: { evidenceKind: 'SOURCE_ONLY' } }],
-    ['a record of a development preview', { attestation: { evidenceKind: 'DEV_PREVIEW_OBSERVED' } }],
-    ['a stale look at the Functions', { observation: { observedAt: '2026-10-01T11:00:00.000Z' } }],
-    ['a Function without an enabled deployment', { validation: 'missing' as const }],
-    ['no release record and no answer from Shopify', { attestation: null, projectionFails: true }],
-  ])('waits for the release with %s', async (_name, change) => {
+    ['a Function without an enabled deployment', { validation: 'missing' }, 'functions'],
+    ['a Function of another build', { transform: 'unknown' }, 'functions'],
+    ['a disabled Function', { validation: 'drift' }, 'functions'],
+    ['a Function that does not block', { transform: 'non_blocking' }, 'functions_not_blocking'],
+    [
+      'a missing scope',
+      { installation: { id: 'gid://shopify/AppInstallation/9', missingScopes: ['write_products'] } },
+      'scopes',
+    ],
+    ['another app', { installation: null }, 'installation'],
+    [
+      'another installation',
+      { installation: { id: 'gid://shopify/AppInstallation/8', missingScopes: [] } },
+      'installation',
+    ],
+    ['another generation', { installationGeneration: '2' }, 'installation'],
+  ] as const)('refuses to go live in a store with %s', async (_name, release, reason) => {
     const f = fixture();
-    Object.assign(f.state, change);
-    expect(await f.advance()).toBe('WAITING_RELEASE');
-    expect(f.evidence).toEqual([]);
-  });
-  it.each([
-    ['sourceCommit', 'f'.repeat(40)],
-    ['appVersionRef', 'another-release'],
-  ])('waits for the release when the record has another %s', async (field, value) => {
-    const f = fixture();
-    f.state.attestation = {
-      ...f.build,
-      evidenceKind: 'RELEASE_BOUND',
-      observedAt: now.toISOString(),
-      expiresAt: '2026-10-02T12:00:00.000Z',
-      [field]: value,
-    };
-    expect(await f.advance()).toBe('WAITING_RELEASE');
-    expect(f.evidence).toEqual([]);
+    f.state.release = release;
+    await expect(f.advance()).rejects.toMatchObject({ name: 'StoreReleaseError', reason });
+    expect(f.commits).toEqual([]);
   });
   it.each([
     ['the fields read back differently', { projection: { synthetic: 'changed' } }],
     ['the read fails', { projectionFails: true }],
+    ['the look at the store is stale', { release: { observedAt: '2026-10-01T11:59:58.000Z' } }],
+    ['nobody looked at the store', { release: null }],
     ['the publication changed under its lock', { storeFails: new ActivationFenceError('superseded') }],
   ])('leaves the next step to find out why when %s', async (_name, change) => {
     const f = fixture();
     Object.assign(f.state, change);
     expect(await f.advance()).toBe('PENDING');
-    expect(f.evidence).toEqual([]);
+    expect(f.commits).toEqual([]);
   });
   it('passes any other failure on, and commits nothing for a request that lost its authority', async () => {
     const f = fixture();
@@ -219,7 +178,7 @@ describe('publication activation', () => {
     f.state.storeFails = undefined;
     f.state.authorized = false;
     await expect(f.advance()).rejects.toThrow('Activation authority expired');
-    expect(f.evidence).toEqual([]);
+    expect(f.commits).toEqual([]);
   });
   it('refuses a key that does not cover the whole time an offer is valid', async () => {
     const f = fixture();
@@ -240,13 +199,13 @@ describe('the decision clock', () => {
     const f = fixture();
     f.state.calendar = () => f.tick(2000);
     await expect(f.advance()).rejects.toThrow('Activation calendar calculation exceeded decision budget');
-    expect(f.evidence).toEqual([]);
+    expect(f.commits).toEqual([]);
   });
   it('refuses a decision whose window reaches merchant midnight', async () => {
     const f = fixture();
     f.clock = new Date('2026-10-01T23:59:59.999Z');
     await expect(f.advance()).rejects.toThrow('Merchant day changed during activation decision');
-    expect(f.evidence).toEqual([]);
+    expect(f.commits).toEqual([]);
   });
   it('a midnight at any clock read never commits with a key that is a day short', async () => {
     let committed = 0;
@@ -256,9 +215,9 @@ describe('the decision clock', () => {
       f.keyUntil(dayOf(now) + 2);
       f.onClockRead(read, () => f.tick(1));
       await f.advance().catch((error: unknown) => expect(error).toBeInstanceOf(Error));
-      for (const value of f.evidence) {
+      for (const value of f.commits) {
         committed++;
-        expect(dayOf(new Date(value.createdAt)) + 2).toBeLessThanOrEqual(dayOf(now) + 2);
+        expect(dayOf(value) + 2).toBeLessThanOrEqual(dayOf(now) + 2);
       }
     }
     expect(committed).toBe(0);

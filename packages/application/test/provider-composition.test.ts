@@ -40,6 +40,7 @@ describe('cross-package provider composition', () => {
         installationGeneration,
         shopifyShopId: '456',
         shopDomain: 'fixture.myshopify.com',
+        externalInstallationId: null,
       }),
     };
     const bound = await bindProviderSubscription(raw, { appId, shopId, tenantShopId, installationGeneration }, tenants);

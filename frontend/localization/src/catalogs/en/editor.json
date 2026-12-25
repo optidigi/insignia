@@ -64,7 +64,6 @@
         "DRAFT": "Draft only",
         "PUBLISH_REQUESTED": "Publishing changes",
         "REMOTE_PENDING": "Updating product settings in Shopify",
-        "ACTIVATION_WAITING_RELEASE": "Publishing paused while app setup is verified",
         "ACTIVE": "Active",
         "CONFLICT": "Product changed in Shopify; review before publishing",
         "FAILED": "Publishing failed; the previous published settings are unchanged"
@@ -77,14 +76,7 @@
       "effectiveRevision": "Effective revision: {{revision}}",
       "reasonUnavailable": "A publication reason is available for support review.",
       "yes": "Yes",
-      "no": "No",
-      "functionReadiness": "Function readiness: {{readiness}}",
-      "readiness": {
-        "RELEASE_BOUND": "Release connected",
-        "RELEASE_BOUND_REQUIRED": "Release connection required",
-        "ACTIVATION_PENDING": "Activation pending",
-        "unknown": "Not available"
-      }
+      "no": "No"
     },
     "productStatus": {
       "label": "Product status: {{status}}",
