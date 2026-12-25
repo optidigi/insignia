@@ -12,7 +12,10 @@ test('a failed read of the methods keeps the general message and its Retry', { t
   await f.page.getByRole('button', { name: 'Retry' }).waitFor();
 });
 
-const customizedOnly = 'This product can only be bought customized.';
+const customizedOnly = [
+  'This product can only be bought customized.',
+  'It’s unavailable for a moment while publishing.',
+];
 const storeCurrency =
   'Prices are in your store currency. Shoppers who pay in another currency see them converted at Shopify’s rate.';
 
@@ -35,7 +38,7 @@ test('the first publish says the product is only sold customized; replacing a li
 }, async (t) => {
   const f = await fixture(t);
   await f.open();
-  assert.deepEqual(await lines(await openReview(f.page)), [customizedOnly, 'Companies (B2B) can’t buy it yet.']);
+  assert.deepEqual(await lines(await openReview(f.page)), [...customizedOnly, 'Companies (B2B) can’t buy it yet.']);
   const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
   await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
@@ -43,7 +46,7 @@ test('the first publish says the product is only sold customized; replacing a li
   await editName(f.page, 'Left chest');
   await clickPublish(f.page);
   await modal.getByText('This replaces the live setup.', { exact: true }).waitFor();
-  assert.equal(await f.page.locator('[data-publish-limit]').count(), 0);
+  assert.equal(await f.page.locator('[data-publish-limit], [data-unavailable-meanwhile]').count(), 0);
 });
 
 test('once checkout sells at company prices, the first publish names only the companies that stay out', {
@@ -62,7 +65,7 @@ test('once checkout sells at company prices, the first publish names only the co
   });
   await f.open();
   assert.deepEqual(await lines(await openReview(f.page)), [
-    customizedOnly,
+    ...customizedOnly,
     'Companies (B2B) with volume prices or quantity rules can’t buy it.',
     'Approve company draft orders quickly: artwork may be deleted after 3 days.',
   ]);

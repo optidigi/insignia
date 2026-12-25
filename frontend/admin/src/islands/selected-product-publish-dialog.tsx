@@ -187,6 +187,11 @@ export default function ProductPublishDialog({
                     <s-list-item>
                       {translateUi('editor:placementWorkflowPreview.realPublishCustomizedOnly')}
                     </s-list-item>
+                    {!hiddenInShopify && (
+                      <s-list-item data-unavailable-meanwhile="">
+                        {translateUi('editor:placementWorkflowPreview.unavailableMeanwhile')}
+                      </s-list-item>
+                    )}
                     <s-list-item>
                       {translateUi(
                         companyPrices

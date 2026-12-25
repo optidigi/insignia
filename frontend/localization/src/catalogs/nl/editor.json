@@ -376,6 +376,7 @@
     "realPublicationBlocked": "De publicatie moet worden beoordeeld.",
     "publicationStopped": "Het publiceren is gestopt voordat het klaar was. Tot het is afgerond, kunnen klanten dit product mogelijk niet kopen.",
     "publicationStoppedContinue": "Als je doorgaat, wordt de versie gepubliceerd waarmee het publiceren begon. Latere wijzigingen blijven in je concept.",
+    "unavailableMeanwhile": "Tijdens het publiceren is het even niet beschikbaar.",
     "publicationEnded": "Het publiceren is niet afgerond. Publiceer opnieuw; tot die tijd kunnen klanten dit product mogelijk niet kopen.",
     "publicationFieldsChanged": "Dit is niet afgerond, omdat iets anders de Insignia-velden van dit product in Shopify heeft gewijzigd. Probeer het opnieuw. Stopt het weer, neem dan contact op met support via {{email}}.",
     "takeOff": {
@@ -414,7 +415,7 @@
       "giftCard": "Shopify ondersteunt geen personalisatie van cadeaubonnen, dus je kunt dit product niet instellen of publiceren.",
       "planFeatureRequired": "Je Insignia-abonnement bevat niet alles wat deze configuratie gebruikt. Controleer je abonnement bij Facturering en publiceer daarna opnieuw.",
       "logoLaterPlanRequired": "Bestellen zonder ontwerp vereist Insignia Pro. Zet ‘Bestellen zonder ontwerp toestaan’ uit voor dit product of stap bij Facturering over op Insignia Pro en publiceer daarna opnieuw.",
-      "publicationUnavailable": "Publiceren is op dit moment niet mogelijk voor deze winkel. Probeer het over een paar minuten opnieuw. Blijft dit gebeuren, controleer dan in Shopify bij Instellingen > Checkout of de checkoutregel ‘Insignia’ aanstaat, of neem contact op met support.",
+      "publicationUnavailable": "Publiceren is op dit moment niet mogelijk voor deze winkel, dus er is niets gepubliceerd. Probeer het over een paar minuten opnieuw. Blijft dit gebeuren, neem dan contact op met support.",
       "storePreparing": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Dit duurt tot 30 minuten. Publiceer daarna opnieuw.",
       "storePreparingAt_one": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Je kunt vanaf {{time}} opnieuw publiceren.",
       "storePreparingAt_other": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Je kunt vanaf {{time}} opnieuw publiceren.",

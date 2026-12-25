@@ -1141,6 +1141,7 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.takeOff.setupKept': {},
   'editor:placementWorkflowPreview.takeOff.stopped': {},
   'editor:placementWorkflowPreview.tryReloadingPage': {},
+  'editor:placementWorkflowPreview.unavailableMeanwhile': {},
   'editor:placementWorkflowPreview.undo': {},
   'editor:placementWorkflowPreview.unnamedPlacement': {},
   'editor:placementWorkflowPreview.unnamedSize': {},

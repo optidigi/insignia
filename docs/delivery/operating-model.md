@@ -61,6 +61,8 @@ for streaming images, off-host rollback custody and post-deploy cleanup.
 
 ## UI state and effects
 
+**The owner approves every visible change first** (owner, 25 December 2026): a screen, layout, control or text that merchants or shoppers see. Show it running on a local or staging page they can open, before and after, for one bounded change at a time. Merge only after their yes. This holds for reviews and clean-ups too; a fault in the UI is reported with a proposal.
+
 Reuse the selected presentation, reducers and existing real service ports. Use a reducer or explicit state machine when related transitions, asynchronous work or recovery would otherwise create conflicting flags. Keep simple independent controls local; a new state framework is not a default requirement.
 
 Give each state value one owner. Derive values from existing state where possible. Keep reducers pure; place IO, timers and cancellation in the existing effect/service layer. Fence late completions by the current operation or generation, preserve unresolved-write identity and retire obsolete work. Keep preparation/loading distinct from actual mutation and retain useful retry, close and resume behavior.

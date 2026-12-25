@@ -1113,6 +1113,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.takeOff.setupKept': object;
   'editor:placementWorkflowPreview.takeOff.stopped': object;
   'editor:placementWorkflowPreview.tryReloadingPage': object;
+  'editor:placementWorkflowPreview.unavailableMeanwhile': object;
   'editor:placementWorkflowPreview.undo': object;
   'editor:placementWorkflowPreview.unnamedPlacement': object;
   'editor:placementWorkflowPreview.unnamedSize': object;
