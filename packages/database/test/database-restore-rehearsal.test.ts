@@ -79,7 +79,6 @@ let admin: Pool;
 let state: RestoreState;
 let changes: Awaited<ReturnType<ReturnType<typeof databaseRestoreFixture>['after']>>;
 let directory: string;
-const created: string[] = [];
 
 beforeAll(async () => {
   if (!tools) {
@@ -88,10 +87,6 @@ beforeAll(async () => {
   }
   directory = await mkdtemp(join(tmpdir(), 'database-restore-'));
   admin = connect({ connectionString: process.env.DATABASE_URL, max: 1 });
-  if (!(await admin.query("SELECT 1 FROM pg_roles WHERE rolname='insignia_release_owner'")).rowCount) {
-    await admin.query('CREATE ROLE insignia_release_owner NOLOGIN');
-    created.push('insignia_release_owner');
-  }
   await admin.query(`CREATE DATABASE ${saved}`);
   const pool = connect({ connectionString: address(saved), max: 4 });
   try {
@@ -101,8 +96,6 @@ beforeAll(async () => {
       await pool.query('INSERT INTO public.schema_migrations VALUES($1)', [migration.version]);
     }
     await installQueue(address(saved));
-    // As on production, where this table does not belong to the schema owner.
-    await pool.query('ALTER TABLE public.trusted_release_records OWNER TO insignia_release_owner');
     const fixture = databaseRestoreFixture(pool);
     state = await fixture.before();
     // As every production deploy does.
@@ -115,7 +108,6 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!admin) return;
   for (const database of [copy, saved]) await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
-  for (const role of created) await admin.query(`DROP ROLE ${role}`);
   await admin.end();
   await rm(directory, { recursive: true, force: true });
 });
@@ -156,7 +148,6 @@ rehearse('step 5: carries tokens, keys, publications, quotes and files, and leav
     'SELECT array_agg(key_id||state ORDER BY key_id) FROM signing_keys WHERE shop_id=$1',
     'SELECT revision_id FROM m5_current_publication_pointer WHERE shop_id=$1',
     'SELECT count(*) FROM accepted_quotes WHERE shop_id=$1',
-    'SELECT count(*) FROM trusted_release_records WHERE shop_id=$1',
     // Both orders with their designs and files, each still with the deadline the order gave it.
     'SELECT jsonb_agg(to_jsonb(p) ORDER BY purchase_id) FROM purchase_design_payloads p WHERE shop_id=$1',
     'SELECT jsonb_agg(to_jsonb(a) ORDER BY asset_id) FROM artwork_assets a WHERE shop_id=$1',
@@ -165,13 +156,6 @@ rehearse('step 5: carries tokens, keys, publications, quotes and files, and leav
     const [restored, present] = await same(query, [sale.shopId]);
     expect(restored, query).toEqual(present);
   }
-  // New rows do not collide with carried ones.
-  expect(
-    await value(
-      copy,
-      "SELECT nextval('trusted_release_records_record_seq_seq')>max(record_seq) FROM trusted_release_records",
-    ),
-  ).toBe(true);
   // A shop that came after the copy is there; an erased one still waits for step 6.
   for (const shopId of [changes.added, changes.addedAndErased.shopId])
     expect(await value(copy, 'SELECT count(*) FROM shops WHERE shop_id=$1', [shopId])).toBe('1');

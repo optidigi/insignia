@@ -7,22 +7,15 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { createGunzip } from 'node:zlib';
-import tar from 'tar-stream';
 import { QUEUE_SCHEMA_VERSION } from '../../apps/worker/src/queue-contract.ts';
 import { resolveRuntimeReleaseProfile, SHOPIFY_APPS } from '../../packages/shopify/src/runtime-release-profile.ts';
 
-/** The six images `images.yml` publishes per commit as `sha-<commit>`. */
-export const IMAGES = ['web', 'worker', 'verifier', 'heartbeat', 'inspector-host', 'site'] as const;
+/** The five images `images.yml` publishes per commit as `sha-<commit>`. */
+export const IMAGES = ['web', 'worker', 'heartbeat', 'inspector-host', 'site'] as const;
 type ImageName = (typeof IMAGES)[number];
 const REPOSITORY = 'ghcr.io/optidigi/insignia';
-/** What the infra tracker's DERIVE_VERIFIER_MANIFEST_SHA256 hashes inside VERIFIER_IMAGE. */
-const VERIFIER_MANIFEST_PATH = '/srv/insignia/verifier/manifest.json';
-const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 export type Check = { label: string; ok: boolean; details: string[] };
 
@@ -57,7 +50,6 @@ export function checkPromotion(input: {
   releaseProfile: string;
   /** Manifest digest per image; absent when `sha-<commit>` does not exist. */
   images: ReadonlyMap<ImageName, string>;
-  verifierManifestSha256: string | undefined;
 }): { checks: Check[]; pins?: string[] } {
   const checks: Check[] = [];
   const tag = `sha-${input.commit}`;
@@ -69,15 +61,6 @@ export function checkPromotion(input: {
     ok: !missingImages.length,
     details: missingImages.length ? missingImages : IMAGES.map((name) => `insignia-${name} ${input.images.get(name)}`),
   });
-  checks.push(
-    input.verifierManifestSha256
-      ? { label: 'verifier manifest', ok: true, details: [`sha256 ${input.verifierManifestSha256}`] }
-      : {
-          label: 'verifier manifest',
-          ok: false,
-          details: [`could not read ${VERIFIER_MANIFEST_PATH} from the verifier image`],
-        },
-  );
 
   const applied = new Set(input.ledger);
   const versions = new Map(input.migrations.map((name) => [name.slice(0, name.indexOf('_')), name]));
@@ -134,8 +117,6 @@ export function checkPromotion(input: {
         `WEB_IMAGE=${at('web')}`,
         `WORKER_IMAGE=${at('worker')}`,
         `SIGNER_IMAGE=${at('worker')}`,
-        `VERIFIER_IMAGE=${at('verifier')}`,
-        `VERIFIER_MANIFEST_SHA256=${input.verifierManifestSha256}`,
         `HEARTBEAT_IMAGE=${at('heartbeat')}`,
         `INSPECTOR_IMAGE=${at('inspector-host')}`,
         `INSIGNIA_RELEASE_PROFILE=${input.releaseProfile}`,
@@ -155,90 +136,28 @@ const MANIFEST_TYPES = [
 /** GHCR reads (GET only). App packages are private, so `token` is a GitHub token with read:packages. */
 export function readRegistry(input: { fetch?: typeof fetch; token?: string } = {}) {
   const get = input.fetch ?? fetch;
-  const tokens = new Map<string, Promise<string>>();
-  const bearer = (name: ImageName) => {
-    let token = tokens.get(name);
-    if (!token) {
-      token = (async () => {
-        const response = await get(`https://ghcr.io/token?scope=repository:optidigi/insignia-${name}:pull`, {
-          headers: input.token ? { authorization: `Basic ${Buffer.from(`x:${input.token}`).toString('base64')}` } : {},
-        });
-        const body = (await response.json().catch(() => ({}))) as { token?: unknown };
-        if (!response.ok || typeof body.token !== 'string')
-          throw new Error(`GHCR refused a pull token for insignia-${name}: set GHCR_TOKEN (read:packages)`);
-        return body.token;
-      })();
-      tokens.set(name, token);
-    }
-    return token;
-  };
-  const request = async (name: ImageName, path: string, accept?: string) => {
-    const headers: Record<string, string> = { authorization: `Bearer ${await bearer(name)}` };
-    if (accept) headers.accept = accept;
-    const response = await get(`https://ghcr.io/v2/optidigi/insignia-${name}/${path}`, { headers });
-    if (response.status === 404) return undefined;
-    if (!response.ok) throw new Error(`GHCR ${response.status} for insignia-${name}/${path}`);
-    return response;
-  };
-  const manifest = async (name: ImageName, reference: string) => {
-    const response = await request(name, `manifests/${reference}`, MANIFEST_TYPES);
-    return response && Buffer.from(await response.arrayBuffer());
+  const bearer = async (name: ImageName) => {
+    const response = await get(`https://ghcr.io/token?scope=repository:optidigi/insignia-${name}:pull`, {
+      headers: input.token ? { authorization: `Basic ${Buffer.from(`x:${input.token}`).toString('base64')}` } : {},
+    });
+    const body = (await response.json().catch(() => ({}))) as { token?: unknown };
+    if (!response.ok || typeof body.token !== 'string')
+      throw new Error(`GHCR refused a pull token for insignia-${name}: set GHCR_TOKEN (read:packages)`);
+    return body.token;
   };
   return {
     /** The digest infra pins: sha256 of the manifest bytes, as images.yml computes it. */
     async manifestDigest(name: ImageName, tag: string): Promise<string | undefined> {
-      const bytes = await manifest(name, tag);
-      return bytes && `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-    },
-    /** Same result as the infra tracker's image_file_sha256: sha256 of one file in the image, from the newest
-     * layer that holds it; undefined when it is missing or empty. */
-    async fileSha256(name: ImageName, tag: string, path: string): Promise<string | undefined> {
-      let parsed = JSON.parse(String((await manifest(name, tag)) ?? 'null')) as {
-        layers?: { digest: string }[];
-        manifests?: { digest: string; platform?: { os?: string; architecture?: string } }[];
-      } | null;
-      const platform = parsed?.manifests?.find(
-        (m) => m.platform?.os === 'linux' && m.platform.architecture === 'amd64',
-      );
-      if (platform) parsed = JSON.parse(String(await manifest(name, platform.digest)));
-      const wanted = path.replace(/^\/+/, '');
-      const slash = wanted.lastIndexOf('/');
-      const whiteout = `${wanted.slice(0, slash + 1)}.wh.${wanted.slice(slash + 1)}`;
-      for (const layer of [...(parsed?.layers ?? [])].reverse()) {
-        const response = await request(name, `blobs/${layer.digest}`);
-        if (!response?.body) throw new Error(`GHCR layer ${layer.digest} of insignia-${name} unavailable`);
-        const found = await findInLayer(Readable.fromWeb(response.body as never), wanted, whiteout);
-        if (found === null) return undefined;
-        if (found !== undefined) return found === EMPTY_SHA256 ? undefined : found;
-      }
-      return undefined;
+      const response = await get(`https://ghcr.io/v2/optidigi/insignia-${name}/manifests/${tag}`, {
+        headers: { authorization: `Bearer ${await bearer(name)}`, accept: MANIFEST_TYPES },
+      });
+      if (response.status === 404) return undefined;
+      if (!response.ok) throw new Error(`GHCR ${response.status} for insignia-${name}:${tag}`);
+      return `sha256:${createHash('sha256')
+        .update(Buffer.from(await response.arrayBuffer()))
+        .digest('hex')}`;
     },
   };
-}
-
-/** sha256 of `wanted` in one gzip tar layer; null when the layer deletes it; undefined when absent. */
-async function findInLayer(body: Readable, wanted: string, whiteout: string): Promise<string | null | undefined> {
-  const extract = tar.extract();
-  let result: string | null | undefined;
-  extract.on('entry', (header, stream, next) => {
-    const name = header.name.replace(/^\.?\/+/, '');
-    if (result === undefined && name === wanted && header.type === 'file') {
-      const hash = createHash('sha256');
-      stream.on('data', (chunk: unknown) => {
-        hash.update(chunk as Buffer);
-      });
-      stream.on('end', () => {
-        result = hash.digest('hex');
-        next();
-      });
-      return;
-    }
-    if (result === undefined && name === whiteout) result = null;
-    stream.on('end', next);
-    stream.resume();
-  });
-  await pipeline(body, createGunzip(), extract);
-  return result;
 }
 
 async function main() {
@@ -284,9 +203,6 @@ async function main() {
     const digest = await registry.manifestDigest(name, `sha-${commit}`);
     if (digest) images.set(name, digest);
   }
-  const verifierManifestSha256 = images.has('verifier')
-    ? await registry.fileSha256('verifier', `sha-${commit}`, VERIFIER_MANIFEST_PATH)
-    : undefined;
   const result = checkPromotion({
     commit,
     migrations,
@@ -294,7 +210,6 @@ async function main() {
     queueVersion,
     releaseProfile: values['release-profile'],
     images,
-    verifierManifestSha256,
   });
   for (const check of result.checks) {
     console.log(`[${check.ok ? 'ok' : 'FAIL'}] ${check.label}`);

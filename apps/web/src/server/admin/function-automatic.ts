@@ -104,8 +104,8 @@ export async function ensureStoreFunctions(input: {
         return { state: promoted.outcome };
     }
   }
-  const transform = owned.observation?.transform?.functionId;
-  const validation = owned.observation?.validation?.functionId;
+  const transform = owned.functionIds.transform;
+  const validation = owned.functionIds.validation;
   // Another app's cart transform or validation is never ours to work around, and creation would refuse it on
   // every attempt: decided here, before any confirmation or write, and left to the owner.
   if (

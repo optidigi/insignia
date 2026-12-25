@@ -630,8 +630,8 @@ test('durable editor CAS, exact-key replay, independent products, immutable geom
         [shopId, created.configId, published.revisionId, published.revisionId, {}, digest, 'activated'],
       );
       await sql.query(
-        'INSERT INTO m4_publication_progress (shop_id,config_id,operation_id,phase,mode,activation_evidence) VALUES ($1,$2,$3,$4,$5,$6)',
-        [shopId, created.configId, published.revisionId, 'active', 'required', 'synthetic-reviewed-test'],
+        'INSERT INTO m4_publication_progress (shop_id,config_id,operation_id,phase,mode) VALUES ($1,$2,$3,$4,$5)',
+        [shopId, created.configId, published.revisionId, 'active', 'required'],
       );
       await sql.query(
         'UPDATE product_configs SET effective_revision_id=$1,effective_operation_id=$2,publication_sequence=1 WHERE shop_id=$3 AND config_id=$4',

@@ -32,13 +32,6 @@ DO $$ BEGIN
     AND has_function_privilege('insignia_runtime',p.oid,'EXECUTE')) THEN
     RAISE EXCEPTION 'unqualified_web_security_definer';
   END IF;
-  IF NOT has_table_privilege('insignia_runtime','public.trusted_release_records','SELECT') OR
-    has_table_privilege('insignia_runtime','public.trusted_release_records','INSERT,UPDATE,DELETE,TRUNCATE') OR
-    EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid='public.trusted_release_records'::regclass
-      AND a.attnum>0 AND NOT a.attisdropped AND
-      (has_column_privilege('insignia_runtime',a.attrelid,a.attnum,'INSERT') OR has_column_privilege('insignia_runtime',a.attrelid,a.attnum,'UPDATE'))) THEN
-    RAISE EXCEPTION 'unqualified_web_release_authority';
-  END IF;
   IF EXISTS(SELECT 1 FROM pg_class c WHERE c.oid IN
     ('public.purchase_orders'::regclass,'public.purchase_bindings'::regclass,'public.purchase_lines'::regclass,
      'public.purchase_design_payloads'::regclass,'public.purchase_observations'::regclass,

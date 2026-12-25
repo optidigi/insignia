@@ -24,7 +24,7 @@ Live paths and names are in the [infra configuration](https://github.com/Optidig
 
 ### 1. Stop the writers
 
-No Insignia web, worker, inspector, verifier or maintenance job may run from the start of the snapshot until `create` has finished. No script does this for you. Don't let the pause pass a real deletion deadline.
+No Insignia web, worker, inspector or maintenance job may run from the start of the snapshot until `create` has finished. No script does this for you. Don't let the pause pass a real deletion deadline.
 
 Uploads that are being inspected, moved, refused or deleted, and merchant photos being written or retired, must finish first; the snapshot refuses them otherwise. Write a 0600 file that describes the pause: `{"id": …, "startedAt": …, "until": …}`.
 

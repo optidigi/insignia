@@ -128,7 +128,7 @@ One infra tracker commit moves the app and site pins together. The infra deploy 
 
 Long-lived staging development stores: `insignia-staging-us-review` and `insignia-staging-u8gmwyhx`. The test stores are in the [active assignment](#active-assignment).
 
-**Staging boundaries.** The Shopify Admin API IP allowlist stays enforced on staging, as on production; manual Admin calls from the host must use IPv4 ([runtime README](../../deployment/m5-runtime/README.md)). Staging and production run the same per-store verifier image with their own release profiles. Reconcile journals before a verifier rollback across journal versions. See the [verifier runbook](../../deployment/release-verifier/README.md).
+**Staging boundaries.** The Shopify Admin API IP allowlist stays enforced on staging, as on production; manual Admin calls from the host must use IPv4 ([runtime README](../../deployment/m5-runtime/README.md)). Staging and production run the same per-store verifier image with their own release profiles. Reconcile journals before a verifier rollback across journal versions. See the [verifier runbook](https://github.com/optidigi/insignia/blob/061e201be7de6f7b3e2853e36364f518ba99bed4/deployment/release-verifier/README.md).
 
 ### Production custody
 

@@ -96,7 +96,7 @@ await setup.query(
   [shopId, configId, finalRevision],
 );
 await setup.query(
-  `INSERT INTO m4_publication_progress(shop_id,config_id,operation_id,mode,phase,activation_evidence) VALUES($1,$2,$3,'optional','active','synthetic-historical-benchmark')`,
+  `INSERT INTO m4_publication_progress(shop_id,config_id,operation_id,mode,phase) VALUES($1,$2,$3,'optional','active')`,
   [shopId, configId, finalRevision],
 );
 // Newer publishes that ended without going live: a 50k tail the reads below must not walk.

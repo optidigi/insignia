@@ -100,8 +100,8 @@ DO $$ BEGIN
   GRANT INSERT(shop_id, config_id, operation_id, revision_id, installation_generation, operation_sequence,
     expected_projection, expected_projection_digest, status, acknowledged_at, observed_at, observed_projection,
     observed_projection_digest, activated_at) ON public.publication_operations TO insignia_queue_consume;
-  GRANT INSERT(shop_id, config_id, operation_id, phase, mode, last_observed, last_observed_at,
-    activation_evidence) ON public.m4_publication_progress TO insignia_queue_consume;
+  GRANT INSERT(shop_id, config_id, operation_id, phase, mode, last_observed, last_observed_at)
+    ON public.m4_publication_progress TO insignia_queue_consume;
   GRANT UPDATE(publication_sequence, waiting_prices) ON public.product_configs TO insignia_queue_consume;
   GRANT UPDATE(revision_id, source_draft_version, updated_at) ON public.m5_current_publication_pointer
     TO insignia_queue_consume;

@@ -70,8 +70,7 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('config', 'product_configs', 'replace'), ('config', 'config_revisions', 'replace'),
   ('config', 'config_revision_geometry', 'replace'), ('config', 'config_revision_presentation', 'replace'),
   ('config', 'config_revision_preview_assets', 'replace'), ('config', 'publication_operations', 'replace'),
-  ('config', 'm4_publication_progress', 'replace'), ('config', 'm5_activation_evidence', 'replace'),
-  ('config', 'm5_current_publication_pointer', 'replace'), ('config', 'method_catalog', 'replace'),
+  ('config', 'm4_publication_progress', 'replace'), ('config', 'm5_current_publication_pointer', 'replace'), ('config', 'method_catalog', 'replace'),
   ('config', 'merchant_preferences', 'replace'),
   ('quotes', 'accepted_quotes', 'add'), ('quotes', 'quote_authorization_sets', 'add'),
   ('quotes', 'quote_authorization_renewals', 'add'),
@@ -82,7 +81,7 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('orders', 'purchase_refund_facts', 'replace'), ('orders', 'purchase_artwork_events', 'replace'),
   ('orders', 'purchase_order_labels', 'replace'), ('orders', 'm9_order_usage', 'replace'),
   ('orders', 'm9_usage_delivery_intents', 'replace'),
-  ('receipts', 'trusted_release_records', 'add'), ('receipts', 'inbox_messages', 'add'), ('receipts', 'shopify_webhook_deliveries', 'add'),
+  ('receipts', 'inbox_messages', 'add'), ('receipts', 'shopify_webhook_deliveries', 'add'),
   ('receipts', 'webhook_obligation_facts', 'add'), ('receipts', 'shopify_expired_transport', 'add'),
   ('receipts', 'uninstall_delivery_authority', 'add'), ('receipts', 'generic_uninstall_scopes', 'add'),
   ('receipts', 'generic_uninstall_dispositions', 'add');
@@ -172,7 +171,6 @@ UPDATE public.artwork_assets SET expires_at = least(expires_at, clock_timestamp(
     AND collected_at < clock_timestamp();
 SET LOCAL session_replication_role = origin;
 SELECT setval('public.uninstall_destination_events_event_id_seq', max(event_id)) FROM public.uninstall_destination_events;
-SELECT setval('public.trusted_release_records_record_seq_seq', max(record_seq)) FROM public.trusted_release_records;
 
 -- The guards were off, so prove every foreign key of the whole schema.
 DO $$ DECLARE f record; broken bigint; failures text := ''; BEGIN

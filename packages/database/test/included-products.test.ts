@@ -351,8 +351,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
           ${final ? sql`now(),now(),${projection}::jsonb,repeat('b',64),now()` : sql`NULL,NULL,NULL,NULL,NULL`},
           ${stage === 'ended' ? sql`now(),'publication-premise-changed'` : sql`NULL,NULL`}
         FROM product_configs WHERE shop_id=${shopId} AND config_id=${config}`.execute(tx);
-      await sql`INSERT INTO m4_publication_progress(shop_id,config_id,operation_id,phase,mode,activation_evidence)
-        VALUES(${shopId},${config},${id},${final ? 'active' : stage === 'ended' ? 'policy-written' : 'prepared'},${mode},'e')`.execute(
+      await sql`INSERT INTO m4_publication_progress(shop_id,config_id,operation_id,phase,mode)
+        VALUES(${shopId},${config},${id},${final ? 'active' : stage === 'ended' ? 'policy-written' : 'prepared'},${mode})`.execute(
         tx,
       );
       if (final)

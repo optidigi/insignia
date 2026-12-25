@@ -14,7 +14,6 @@ type Overrides = {
   purchases?: Partial<DurableCore['purchases']>;
   buyers?: Partial<DurableCore['buyers']>;
   renewalQuotes?: Partial<DurableCore['renewalQuotes']>;
-  trustedReleaseRecords?: Partial<DurableCore['trustedReleaseRecords']>;
   signingKeys?: Partial<DurableCore['signingKeys']>;
   productionActivations?: Partial<DurableCore['productionActivations']>;
   livePrices?: Partial<DurableCore['livePrices']>;
@@ -160,10 +159,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       findCompleted: unexpected,
       renew: unexpected,
       ...overrides.renewalQuotes,
-    },
-    trustedReleaseRecords: {
-      read: unexpected,
-      ...overrides.trustedReleaseRecords,
     },
     signingKeys: {
       getActiveScope: unexpected,

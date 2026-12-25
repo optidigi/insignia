@@ -7,15 +7,13 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
 // Runtime and packaging code asserts the exact Node version it runs on. A Node update that misses
-// one of these pins passes CI and then fails only where that code runs: on 1 Dec 2026 the
-// verifier's collection launch still asserted v24.22.3 after the Node 26 update and every buyer
-// release-evidence request was refused in production.
+// one of these pins passes CI and then fails only where that code runs, as in production on
+// 1 Dec 2026.
 
 /** The only source files allowed to spell the exact runtime. Each declares one named constant that
  * everything else imports, because it is a self-contained packaged boundary (or the host-side one). */
 const RUNTIME_CONSTANTS = new Map([
   ['scripts/runtime/node-runtime.mts', 'PINNED_NODE_VERSION'],
-  ['deployment/release-verifier/artifact.mts', 'VERIFIER_NODE_VERSION'],
   ['deployment/artwork-inspector/start.mts', 'INSPECTOR_NODE_VERSION'],
 ]);
 
@@ -73,7 +71,7 @@ test('exact Node runtime literals in code exist only as the declared constants a
 test('every image base and engine pin equals .node-version', async () => {
   const version = (await pinned()).slice(1);
   const images = grep(String.raw`^FROM[[:space:]]+([^[:space:]]+/)?node[:@]`, '*Dockerfile*', '*Containerfile*');
-  assert.ok(images.length >= 4, 'node_image_pins_not_found');
+  assert.ok(images.length >= 3, 'node_image_pins_not_found');
   const nodeImagePin =
     /^FROM public\.ecr\.aws\/docker\/library\/node:(\d+\.\d+\.\d+)-bookworm-slim@sha256:[0-9a-f]{64}$/;
   const pins = [

@@ -105,7 +105,7 @@ function workflowSafety(source: string) {
     JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['check:database'],
     'corepack pnpm db:migrate && corepack pnpm db:migrate && corepack pnpm test:database',
   );
-  for (const kept of ['scripts/release/collector.test.mts', 'scripts/database/owner-settlement.test.mts'])
+  for (const kept of ['scripts/release/promote-check.test.mts', 'scripts/database/owner-settlement.test.mts'])
     assert.ok(qualification.includes(kept), kept);
   // web-backend runs every apps/web non-browser test, including the webhook quarantine and uninstall authority tests.
   const backend = stepsOf(source, 'web-backend').block;

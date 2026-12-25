@@ -1,5 +1,5 @@
 /** The only list of release profiles, and what each expects of a store. Web and worker read it from this package; the
- * release scripts read this source file (scripts/release/profiles.mts), so it stays free of imports. Selecting a profile
+ * release scripts read this source file, so it stays free of imports. Selecting a profile
  * grants nothing: web and worker compare it with what Shopify shows for the store (`assertStoreRelease`). */
 
 /** The Shopify app a release profile's versions belong to. A profile binds versions of exactly
@@ -74,7 +74,8 @@ interface ReleaseProfileEntry {
   readonly maxLineFlags: 1 | 3;
 }
 /** The running release of each environment, and its rollback if this server can sign for it. Older images carry their own
- * list. To register a release, follow deployment/release-verifier/README.md, "Adding a release profile". */
+ * list. To register a release, follow deployment/m5-runtime/README.md, "Adding a release
+ * profile". */
 const entries = [
   {
     name: 'prod-staging21b-6dab481b-20261223',
@@ -114,22 +115,9 @@ export function resolveRuntimeReleaseProfile(name: unknown): RuntimeReleaseProfi
   return profile;
 }
 
-/** The app identity of the reviewed profile whose sole Active version is `activeVersionRef`.
- * Version ids are global in Shopify, so a version names one app. */
-export function runtimeReleaseAppForVersion(activeVersionRef: string): ShopifyAppIdentity {
-  const apps = new Set(
-    RUNTIME_RELEASE_PROFILES.filter((profile) => profile.activeVersionRef === activeVersionRef).map(
-      (profile) => profile.app,
-    ),
-  );
-  if (apps.size !== 1) throw new Error('Reviewed runtime release version required');
-  const [app] = apps;
-  return app as ShopifyAppIdentity;
-}
-
 /** Startup check: the deployment's Shopify app (`SHOPIFY_CLIENT_ID`, `INSIGNIA_SHOPIFY_APP_ID`) must be
  * the app the selected release profile's versions belong to. A staging app with a production profile
- * (or the reverse) would otherwise verify and admit against the wrong app's releases. */
+ * (or the reverse) would otherwise sign and admit against the wrong app's releases. */
 export function assertRuntimeAppIdentity(
   profile: { readonly app: ShopifyAppIdentity },
   env: { readonly SHOPIFY_CLIENT_ID?: string | undefined; readonly INSIGNIA_SHOPIFY_APP_ID?: string | undefined },

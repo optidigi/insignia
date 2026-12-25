@@ -19,10 +19,10 @@
 ## Live layout
 
 - **Configuration.** `/srv/stacks` on the host is a read-only checkout of infra; local edits are thrown away. The app is `/srv/stacks/apps/insignia/compose.yaml` with `prod.env` and `staging.env` beside it. `infra-sync` runs every minute and calls `bin/deploy` for what changed.
-- **Projects.** `insignia-prod` runs `db`, `signer`, `web`, `worker`, `verifier`, `heartbeat` and `snapshot`. `insignia-staging` runs the same without `heartbeat` and `snapshot`. Containers are named `insignia-<env>-<service>-1`.
+- **Projects.** `insignia-prod` runs `db`, `signer`, `web`, `worker`, `heartbeat` and `snapshot`. `insignia-staging` runs the same without `heartbeat` and `snapshot`. Containers are named `insignia-<env>-<service>-1`.
 - **Data.** `/srv/data/insignia/<env>` with `postgres/`, `runtime-state/`, `monitor/` and `artwork-inspector/`. Production's is the LUKS2 volume `/dev/mapper/insignia`. Every bind uses `create_host_path: false`, so an unmounted volume stops container creation instead of creating empty folders.
-- **Secrets.** `/srv/secrets/insignia/<env>`: `app.env`, and `files/` for the R2 and email profiles, verifier startup file, monitor database file, relay secret and signing wrapping key. Infra keeps them encrypted under `secrets/insignia/`. Do not create substitute credentials.
-- **Database.** Database and owner role `insignia`. Production keeps the address `10.0.7.250` for the host inspector and the alias `insignia-rewrite-m5-019-database` for the verifier. For example: `docker exec -it insignia-prod-db-1 psql -U insignia -d insignia`.
+- **Secrets.** `/srv/secrets/insignia/<env>`: `app.env`, and `files/` for the R2 and email profiles, monitor database file, relay secret and signing wrapping key. Infra keeps them encrypted under `secrets/insignia/`. Do not create substitute credentials.
+- **Database.** Database and owner role `insignia`. Production keeps the address `10.0.7.250` for the host inspector. For example: `docker exec -it insignia-prod-db-1 psql -U insignia -d insignia`.
 - **Artwork inspector.** Infra's `bin/insignia-inspector <env>` installs the CI-built package from GHCR as the user unit `insignia-<env>-inspector.service` ([inspector README](../artwork-inspector/README.md)).
 - **Compose by hand.** Deploys go through infra. When a step here needs Compose itself, run it as root exactly as `bin/deploy` does:
   ```sh
@@ -48,7 +48,6 @@
 - **Release binding.** For each release, read the asset URL from a live Shopify product page and compare the CDN bytes with the qualified build. Shopify's manifest declares the production R2 origin.
 - **Artwork bucket** `insignia-production` (EU), prefix `artwork`.
 - **Web grants on `buyer_visitor_admission`:** `SELECT, INSERT, DELETE` and `UPDATE(window_at,issued_at)`, as in [web-runtime-grants.sql](../m8-journey/web-runtime-grants.sql). The worker has no access.
-- **Any installed store (#520):** the verifier verifies the store a request names, with that store's own offline token (its startup file carries the credential wrapping key; see the [verifier README](../release-verifier/README.md)). Web and worker check each store themselves ([store check](../../docs/architecture/implementation-plan.md#store-check)) and don't read its records.
 - **`INSIGNIA_STORE_SETUP_ENABLED=1`** in web (#520, changed by #956): for a store with no cart transform or validation, web creates both without blocking at the first staff draft create or save (the first publish is the fallback) and turns blocking on at a later publish ([spec §6.2](../../docs/architecture/implementation-plan.md#62-function-installation-and-projections)). A first publish also creates the store's first non-expiring signing key, with the publishing staff member's verified session. Foreign or other partial Function deployments, revoked or retired keys and an owner's pending rotation are left to the owner. Unset (or any other value), web does none of this; remove it to stop automatic setup.
 - **Worker health host.** The worker serves `/live`, `/ready` and `/metrics` on port 4301. `INSIGNIA_WORKER_HEALTH_HOST` accepts only `127.0.0.1` (default) and `0.0.0.0`; anything else is a startup error. Infra sets `0.0.0.0` and publishes the port on the host loopback only (`127.0.0.1:9464`, staging `9465`) for the heartbeat's availability probe ([alerts README](../alerts/README.md#vps-producer-and-aggregate-sources)). Never publish it on a public interface.
 - **Plans.** The current plan mapping is [monthly-plan-entitlement-policy-candidate.json](../m8-journey/monthly-plan-entitlement-policy-candidate.json); infra's Compose file carries the deployed policy. [`entitlement-policy.json`](entitlement-policy.json) is the historical Standard-only policy. For plan handles, listing prices, legacy annual contracts and downgrades follow the [monthly plan rollout](../m8-journey/monthly-plan-rollout.md), and verify effective pricing and access on the authorized test store.
@@ -60,7 +59,7 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 - **Queue schema.** Web and worker accept exactly one: 49 with pg-boss 12.42.1, 48 with 12.40.0 to 12.41.0, 43 before that. Change the schema with the images: [49 and 48](#roll-back-from-queue-49-to-48).
 - **Web** images up to `bf512171` are not rollback targets (#374): they cannot start a session for a visitor with a trusted address on schema 61 and later.
 - **Worker:** do not roll it back alone to an image from before #371 while sessions above the old quotas exist.
-- **Sets with header flags 1 or 3**, for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price) and [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices): a web, worker or signer image from before a value can't read such a set, so an older worker can't verify an order that used one, and Functions from before it refuse it at checkout. The release profile's `maxLineFlags` allows them ([order](../release-verifier/README.md#adding-a-release-profile)): staging signs up to 3, production 1 since 23 December 2026. Once one exists, prefer fixing forward. To go back anyway, first select a profile with a lower `maxLineFlags` and wait until the last set has expired (three days), so that no cart holds one. That doesn't cover orders: a payment, refund or edit weeks later (a company with payment terms pays that late) makes the older worker read the order again and record a verification exception (`INVALID_ORDER_CARRIERS`). So roll the worker back only when no order used such a set, or fix forward. Count the sets per value (read-only); no row for a value means no order can have one:
+- **Sets with header flags 1 or 3**, for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price) and [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices): a web, worker or signer image from before a value can't read such a set, so an older worker can't verify an order that used one, and Functions from before it refuse it at checkout. The release profile's `maxLineFlags` allows them ([order](#adding-a-release-profile)): staging signs up to 3, production 1 since 23 December 2026. Once one exists, prefer fixing forward. To go back anyway, first select a profile with a lower `maxLineFlags` and wait until the last set has expired (three days), so that no cart holds one. That doesn't cover orders: a payment, refund or edit weeks later (a company with payment terms pays that late) makes the older worker read the order again and record a verification exception (`INVALID_ORDER_CARRIERS`). So roll the worker back only when no order used such a set, or fix forward. Count the sets per value (read-only); no row for a value means no order can have one:
 
   ```sql
   SELECT get_byte(decode(translate(left(envelope_carrier, 8), '-_', '+/'), 'base64'), 5) AS flags, count(*)
@@ -74,7 +73,6 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 - **Products published without a measurement** (#1258): a server from before it can't customize them, and the upload links of their orders are unavailable, until you roll forward or the merchant measures and publishes again.
 - **Products with more than 100 variant photos or positions** (#1302): a storefront file from before #1317 can't open the Designer for them, and a server from before it can't read them. So put the storefront file with #1317 live in every store before a server that can save such a product, on staging and on production. It is live when the theme source commit of the Active version in the [delivery state](../../docs/delivery/state.md) contains #1317: `git merge-base --is-ancestor <commit of #1317 on main> <theme source>` exits 0. Once such a product is published, don't roll Shopify or the server back past #1317; fix forward instead. With an older Shopify version, that product's Designer says that it couldn't load, so nobody can order the product until the newer version is back. With that product in the cart, no other customized item can be added or changed either, until the shopper removes it; checkout keeps working. A server from between #1317 and #1318 still sells the product, but refuses to save it, and refuses each change to a method that it uses.
 - **Theme binding.** A server image older than the binding of the running profile cannot start with it: put the profile and then Shopify back first ([rollback](#activate-a-production-shopify-version)).
-- **Verifier** journals are not readable by images from before 1 December ([verifier README](../release-verifier/README.md#journals)).
 
 Old images keep working on newer application schemas except as listed. Migrate down only through the [guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner), and only after the old images are back. Both environments have every migration listed here.
 
@@ -109,6 +107,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 | 104 larger artwork | Apply before the images: a web with it can't start any upload without it. After a file over 5 MiB is stored, an older inspector refuses such a file that still waits, an older web can't download it for staff, and an older backup package fails the whole backup. | Refuses while a file over 5 MiB or an upload link of over 5 minutes is on record. |
 | 105 provisional signing sets removed | Apply after the images: a web from before it reads the dropped columns and fails every acceptance, renewal and cart read without them. Staging applies it before the new images start, so those fail there until the deploy ends. | Migrate down before an older web returns, for the same reason. The columns come back empty, so every set counts as ordinary. |
 | 106 no publish hold | Images from before it can't publish, list products or run the `snapshot` queries on this schema: put them back and migrate down right after. A publish that is unfinished then goes on in the old image. | Puts the hold tables back, with every finished publish as they recorded it. The migration leaves the two unused roles, because roles belong to the whole server; once no older image is needed, on each database: `DROP OWNED BY insignia_publication_hold, insignia_publication_operator`, then `DROP ROLE` both. |
+| 108 no release records | Apply after the images. Web and worker from before migration 107 sign, publish and admit only with the records of the old release verifier, and those are gone. Images from 107 on work on either schema. | Puts empty tables back, without the verifier or its roles, so it doesn't bring an image from before 107 back: fix forward. The roles belong to the whole server; once the verifier is gone, on each database: `DROP OWNED BY insignia_release_operator, insignia_release_owner`, then `DROP ROLE` both. |
 
 ## Production artifact custody
 
@@ -133,13 +132,27 @@ Old images keep working on newer application schemas except as listed. Migrate d
    - Run `pnpm install --frozen-lockfile --ignore-scripts --filter @insignia/order-card`, then `shopify app build --config <toml> --skip-dependencies-installation` with the pinned CLI.
    - Do this twice in separate folders. The two `.js` files must be equal; only the `.js.map` differs.
    - Put the extension with this `dist/` in the package, with its `node_modules` reachable. After creating the candidate, compare the file with `.shopify/deploy-bundle/<card uid>/dist/insignia-order-card.js`.
-2. Read the candidate back through App Management: one new version, still inactive; the Active version and its modules unchanged; the same module registrations (uuid and identifier) in both versions, plus one for the order card in an app's first version with it; only the expected modules changed. Function modules must keep identical config, including `module_wasm_size_bytes`. Record the binding's `moduleHash` ([method](../release-verifier/README.md#adding-a-release-profile)).
-3. Bind it while it is inactive, in a PR from a `release/` branch in this repository so Runtime retains the qualified archives. It holds one release profile entry and one binding file ([steps](../release-verifier/README.md#adding-a-release-profile)). On the binding tree, run the native purchase qualification tests to check that the worker admits a store with this version.
+2. Read the candidate back through App Management: one new version, still inactive; the Active version and its modules unchanged; the same module registrations (uuid and identifier) in both versions, plus one for the order card in an app's first version with it; only the expected modules changed. Function modules must keep identical config, including `module_wasm_size_bytes`. Record the binding's `moduleHash` ([method](#adding-a-release-profile)).
+3. Bind it while it is inactive, in a PR from a `release/` branch in this repository so Runtime retains the qualified archives. It holds one release profile entry and one binding file ([steps](#adding-a-release-profile)). On the binding tree, run the native purchase qualification tests to check that the worker admits a store with this version.
 4. Let the binding reach the running images (staging `:main`; production `:stable`). The new profile stays unused until the environment selects it.
-5. Release the candidate with exactly one `app release`, then switch `INSIGNIA_RELEASE_PROFILE` for web, worker and verifier in one infra change. On production, follow [Activate a production Shopify version](#activate-a-production-shopify-version).
+5. Release the candidate with exactly one `app release`, then switch `INSIGNIA_RELEASE_PROFILE` for web and worker in one infra change. On production, follow [Activate a production Shopify version](#activate-a-production-shopify-version).
 6. Check that a store gets a signed price and that the worker admits its order.
 
-**Signing pause.** Creating the candidate changes nothing at runtime. In step 5 signing, publishing and purchase admission stop only when the two versions differ in something Shopify shows ([store check](../../docs/architecture/implementation-plan.md#store-check)): the Functions' API version or a required scope. Then they wait until the app version and the running profile agree, about a minute in either order. Prices that are already signed keep working and the worker retries waiting orders.
+### Adding a release profile
+
+[`runtime-release-profile.ts`](../../packages/shopify/src/runtime-release-profile.ts) lists the running and the rollback release of each environment, with what the [store check](../../docs/architecture/implementation-plan.md#store-check) expects of a store. There is no default: web and worker refuse a missing or unknown name, and a Shopify app that isn't the profile's. For a new version, in one PR:
+
+- Add an entry, as the first of its app: `name` (production: the version tag; staging: `staging-` plus the version tag), `activeVersionRef` (the version's ID), `functions` (the Function build it runs), `app`, `admitsPurchases` (whether the worker may admit purchases made under it) and `maxLineFlags` (the highest header `flags` its Functions accept: 1 for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price), 3 also for [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices)). For production not 3 before a [draft approved after its signed days](../../docs/architecture/implementation-plan.md#company-buyers-shopify-b2b) has kept its price and design.
+- Add `<version tag>-release-binding.json` here, with the readback of the inactive version. `scripts/release/profiles.test.mts` fails unless every entry has its binding file and the two agree.
+- Only for a new Function build: add its constant in the same file (source commit, API version, input-query hashes) and the header flags it reads in `profiles.test.mts`. `CURRENT_FUNCTION_BUILD` in [`profiles.mts`](../../scripts/release/profiles.mts) always describes the current source.
+- Only for other scopes: change `REQUIRED_SCOPES` in the same file. All profiles share it, so a scope that a running version doesn't request yet stops signing for its stores.
+- Delete the entry and binding file of a release that is no longer the running or rollback release of its environment. Images already built keep their own list.
+
+A binding's `moduleHash` is the SHA-256 of the canonical JSON (keys sorted at every level, no whitespace) of one object built from the version's App Management modules (`appVersionByTag(...).appModuleVersions`): each key is `<handle>|<specification.identifier>` and each value is `{"uuid": registrationUuid, "userIdentifier": registrationId, "config": config}`.
+
+### Signing pause
+
+Creating the candidate changes nothing at runtime. In step 5 signing, publishing and purchase admission stop only when the two versions differ in something Shopify shows ([store check](../../docs/architecture/implementation-plan.md#store-check)): the Functions' API version or a required scope. Then they wait until the app version and the running profile agree, about a minute in either order. Prices that are already signed keep working and the worker retries waiting orders.
 
 **Native staging.** Staging must retain the prior qualified theme manifest's UID/name. The repository's `extensions/insignia-theme/shopify.extension.toml` is explicitly local-preview configuration, not the native registration manifest. Copy reviewed blocks/snippets/locales and exact CI assets into fresh staging while preserving that native manifest, original Function targets and `.shopify/project.json`; omit cached deploy bundles. Compare every module identity and non-theme configuration before release, not only file hashes.
 
@@ -242,19 +255,18 @@ Before you select effects, privately freeze the prior images, applied migration 
 
 ## Preserve the existing topology
 
-Infra's [compose.yaml](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) is the whole runtime. A release changes only image pins, `INSIGNIA_RELEASE_PROFILE` and the verifier manifest; any other change is a reviewed infra change first. Keep:
+Infra's [compose.yaml](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) is the whole runtime. A release changes only image pins and `INSIGNIA_RELEASE_PROFILE`; any other change is a reviewed infra change first. Keep:
 
 - the web command `/usr/local/bin/node /srv/insignia/web/dist/server/entry.mjs`, `init: true`, non-root users, read-only root filesystems, `cap_drop: ALL` and the bounded stop grace. Web's `stop_grace_period` must stay at 40 s: web waits up to 35 s for running publishes ([below](#web-during-a-deploy));
 - the single host rule, the database address, aliases and data binds;
 - the signer on the private network only, without port or router labels;
 - the worker on the private network plus its own egress network, without the proxy network, capabilities or a writable code mount. Its offline-credential refresh needs outbound DNS and TLS, which a rendered file cannot prove;
-- the release-verification directory, mounted read-only in web and worker, with host-path creation disabled. Collector credentials, append custody and the receiver stay outside the app containers. After recreating web, inspect the actual verifier binding and obtain fresh observations before admission; old evidence keeps its real expiry.
 
 ### Web during a deploy
 
 Compose stops the old web container before it starts the new one, so the app is down for a moment on every deploy: about 6 seconds on staging on 20 December 2026, from the stop signal until the new container was healthy. Until then Traefik has no route to web.
 
-When publishes are running, web first lets them finish, for at most 35 seconds, and keeps serving: it stays healthy and Traefik keeps routing to it ([what happens to a publish](../../docs/architecture/publication-flow.md#when-web-stops)). That moves the short downtime; it does not lengthen it. The other replaced containers do not wait for web, from Docker Compose 5.7.0 on (the host has 5.8.1; older versions stop every replaced service before they start any): no service in infra's Compose file depends on another, so the signer and the verifier are back within seconds while web still waits.
+When publishes are running, web first lets them finish, for at most 35 seconds, and keeps serving: it stays healthy and Traefik keeps routing to it ([what happens to a publish](../../docs/architecture/publication-flow.md#when-web-stops)). That moves the short downtime; it does not lengthen it. The other replaced containers do not wait for web, from Docker Compose 5.7.0 on (the host has 5.8.1; older versions stop every replaced service before they start any): no service in infra's Compose file depends on another, so the signer is back within seconds while web still waits.
 
 Such a stop logs one `web_publications_drained` line, at warn level with `cut_off` when a publish did not finish. The merchant can [continue it](#unfinished-publishes).
 
@@ -265,7 +277,7 @@ Owner decision, 11 November 2026: Insignia's origin admits only traffic that cam
 - The host publishes no web port. Cloudflare Tunnel (`cloudflared`) is the only way in and hands requests to Traefik on the `edge` network.
 - Both Insignia routers (`insignia-web` and `insignia-uninstall-private`, staging `insignia-staging-…`) carry the middleware `cloudflare-only@file`. It admits only the `edge` network's addresses and matches the TCP peer, so a client-supplied `X-Forwarded-For` cannot satisfy it. It is defined in infra's [middlewares.yml](https://github.com/Optidigi/infra/blob/main/platform/traefik/dynamic/middlewares.yml).
 - The uninstall router keeps access logs and tracing off.
-- Container health checks do not pass through a router, and the verifier uses its socket.
+- Container health checks do not pass through a router.
 
 Change it only through an infra pull request. Afterwards check that a storefront app-proxy request succeeds and that the host still answers no web request sent to its own address.
 
@@ -484,20 +496,19 @@ CI artifacts expire after three days, so rollback images are also kept in privat
 | --- | --- |
 | `ghcr.io/optidigi/insignia-web:sha-<commit>` | `web-image.tar` (`m5-web-image-…`) |
 | `ghcr.io/optidigi/insignia-worker:sha-<commit>` | `worker-image.tar` (`m5-024-worker-image-…`); the signer runs from a worker image |
-| `ghcr.io/optidigi/insignia-verifier:sha-<commit>` | `verifier-image.tar` (`release-verifier-…`) |
 | `ghcr.io/optidigi/insignia-heartbeat:sha-<commit>` | `heartbeat-image.tar` (`operations-runtime-…`) |
 | `ghcr.io/optidigi/insignia-inspector-host:sha-<commit>` | `inspector.tar` (`artwork-inspector-…`), wrapped unchanged in a `FROM scratch` image |
 | `ghcr.io/optidigi/insignia-site:sha-<commit>` | `site-image.tar` (`site-image-…`), the marketing site built and smoke-tested by the runtime `site` job |
 
-`<commit>` is the full `main` commit SHA. The five app images also keep the plain `<commit>` tag (same digest); images from before 11 December 2026 have only that one. `skopeo copy --preserve-digests` pushes each OCI archive as is, and the job fails unless the registry's manifest digest equals the archive's single manifest digest, which is the `manifestId` that `qualifyImageArchive` in [image-identity.mts](../../scripts/runtime/image-identity.mts) records and the image ID Docker shows after loading the archive. The job summary lists each pushed digest. Only this workflow and the release workflow have `packages: write` (custody also has `actions: read` to fetch the run's artifacts). The source run must hold all six archives. Only a docs-route push run publishes nothing (a docs-only commit builds no images); a marked run that no longer qualifies, a full-route push run without its archives, or a source run missing any archive fails before pushing. After "Re-run failed jobs", custody takes each archive from the newest attempt that produced it. The app packages must stay private (the job checks this); `insignia-site` is public on purpose.
+`<commit>` is the full `main` commit SHA. The four app images also keep the plain `<commit>` tag (same digest); images from before 11 December 2026 have only that one. `skopeo copy --preserve-digests` pushes each OCI archive as is, and the job fails unless the registry's manifest digest equals the archive's single manifest digest, which is the `manifestId` that `qualifyImageArchive` in [image-identity.mts](../../scripts/runtime/image-identity.mts) records and the image ID Docker shows after loading the archive. The job summary lists each pushed digest. Only this workflow and the release workflow have `packages: write` (custody also has `actions: read` to fetch the run's artifacts). The source run must hold all six archives. Only a docs-route push run publishes nothing (a docs-only commit builds no images); a marked run that no longer qualifies, a full-route push run without its archives, or a source run missing any archive fails before pushing. After "Re-run failed jobs", custody takes each archive from the newest attempt that produced it. The app packages must stay private (the job checks this); `insignia-site` is public on purpose.
 
 ### Release channels
 
 App and marketing site are one product with one release and one git tag, the same convention as the other Optidigi repositories:
 
-- **Staging (`:main`).** After each custody run, a serialized `main` job finds the newest main commit (first-parent, last 50) whose six `sha-<commit>` images all exist, checks all six first and then moves `:main` for all six to that commit, so staging app and site come from the same commit. The job converges: it always aims at the newest complete commit, so overlapping runs cannot move `:main` back, and if a move fails partway (some images moved, others not) the next run finishes it. On the host, the infra tracker checks `:main` every 5 minutes and infra-sync runs every minute, so a merge runs on staging about 12 minutes later.
-- **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) re-tags the six `sha-<commit>` images of one commit as `:stable` (no rebuild) and moves the git tag `stable` to it. When the chosen commit has no full set (a docs-only commit, or one from before 11 December 2026), it releases the newest earlier commit that has all six. It runs only when started by hand or by a `v*` tag, so a rollback stays in place until someone releases again. Changes to Shopify Functions, extensions, app config or release profiles need their Shopify app version deployed before the server release.
-- **Rollback.** Release an older commit (Actions → release, `commit=<sha>`); the app and the site roll back together. Only commits published with all six `sha-` images qualify, so `release.yml` cannot go back further than `bcd0565` (11 December 2026). Check the [rollback limits](#rollback-limits) and run the [promote check](#promote-to-production) for the older commit first, reading its result [as for a rollback](#promote-check-for-a-rollback).
+- **Staging (`:main`).** After each custody run, a serialized `main` job finds the newest main commit (first-parent, last 50) whose five `sha-<commit>` images all exist, checks all five first and then moves `:main` for all five to that commit, so staging app and site come from the same commit. The job converges: it always aims at the newest complete commit, so overlapping runs cannot move `:main` back, and if a move fails partway (some images moved, others not) the next run finishes it. On the host, the infra tracker checks `:main` every 5 minutes and infra-sync runs every minute, so a merge runs on staging about 12 minutes later.
+- **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) re-tags the five `sha-<commit>` images of one commit as `:stable` (no rebuild) and moves the git tag `stable` to it. When the chosen commit has no full set (a docs-only commit, or one from before 11 December 2026), it releases the newest earlier commit that has all five. It runs only when started by hand or by a `v*` tag, so a rollback stays in place until someone releases again. Changes to Shopify Functions, extensions, app config or release profiles need their Shopify app version deployed before the server release.
+- **Rollback.** Release an older commit (Actions → release, `commit=<sha>`); the app and the site roll back together. Only commits published with all five `sha-` images qualify, so `release.yml` cannot go back further than `bcd0565` (11 December 2026). Check the [rollback limits](#rollback-limits) and run the [promote check](#promote-to-production) for the older commit first, reading its result [as for a rollback](#promote-check-for-a-rollback).
 - **`site-stable`.** The old site release is gone. Its git tag still exists, nothing reads it, and the operator deletes it after the Shopify App Store review.
 
 **Migrations.** Moving `:main` or `:stable` changes images only; migrations are applied separately, in timestamp order, on staging before production. Write them by the [migration rules](../../packages/database/README.md#writing-a-migration).
@@ -527,13 +538,12 @@ Production follows `:stable`. Agents may move it to a staging-verified commit on
 
 [promote-check.mts](../../scripts/release/promote-check.mts) is a read-only preflight for one commit. It writes nothing and never connects to a database. It checks that:
 
-- all six `sha-<commit>` images exist in GHCR;
-- the verifier image's code manifest can be read;
+- all five `sha-<commit>` images exist in GHCR;
 - the production ledger has exactly the commit's migrations, and lists any missing ones in the order to apply them;
 - the production queue reports exactly one version and it matches the schema required by that commit's web and worker ([queue upgrade](#upgrade-the-queue-schema-from-48-to-49));
 - the release profile exists in the commit and belongs to the production app.
 
-When every check passes, it prints the `apps/insignia/prod.env` pins the release should produce, to compare with what the infra tracker writes. `VERIFIER_MANIFEST_SHA256` is derived the same way as the tracker's `DERIVE` line. It exits 1 and lists every mismatch otherwise.
+When every check passes, it prints the `apps/insignia/prod.env` pins the release should produce, to compare with what the infra tracker writes. It exits 1 and lists every mismatch otherwise.
 
 1. On the production host, read the application ledger and queue version in read-only sessions. Copy both files to where you run step 2.
    ```sh
@@ -551,8 +561,8 @@ When every check passes, it prints the `apps/insignia/prod.env` pins the release
      --ledger ~/prod-ledger.txt --queue-version ~/prod-queue-version.txt
    ```
 3. Apply any missing application migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's [notes](#notes-for-a-new-migration) say whether it goes before or after the images. If the queue version differs, hold promotion and follow the [queue upgrade or rollback](#upgrade-the-queue-schema-from-48-to-49). Refresh both readbacks before rerunning the check.
-4. Release the commit: `gh workflow run release.yml -f commit=<commit>`. It moves `:stable` for all six images, and within minutes the infra tracker writes the app and site pins to infra and production restarts on them. Don't edit the pins by hand. Edit infra `prod.env` by hand only to change the release profile ([Activate a production Shopify version](#activate-a-production-shopify-version)).
-5. Verify production after the release: compare the pins the tracker wrote with the printed ones, then read back the running image IDs, the Shopify Active version and the verifier record against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). A new production Shopify version has its [own steps](#activate-a-production-shopify-version).
+4. Release the commit: `gh workflow run release.yml -f commit=<commit>`. It moves `:stable` for all five images, and within minutes the infra tracker writes the app and site pins to infra and production restarts on them. Don't edit the pins by hand. Edit infra `prod.env` by hand only to change the release profile ([Activate a production Shopify version](#activate-a-production-shopify-version)).
+5. Verify production after the release: compare the pins the tracker wrote with the printed ones, then read back the running image IDs and the Shopify Active version against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). A new production Shopify version has its [own steps](#activate-a-production-shopify-version).
 
 #### Promote check for a rollback
 
@@ -562,11 +572,11 @@ Additive migrations stay applied when images roll back, so for an older commit t
 - the line does not also say `not applied`;
 - every other line passes, the queue schema included.
 
-The digests to release are then in the check's own `images` and `verifier manifest` lines.
+The digests to release are then in the check's own `images` line.
 
 ### Activate a production Shopify version
 
-The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may activate a production Shopify version. The verifier compares each store's Functions with the runtime profile. After releasing an approved candidate in Shopify, switch the profile in one infra commit. Production Staging 21b is Active. A Shopify rollback to Staging 15 (v15) with its own profile works only while production runs an image that still has that profile, as `3ee3ab1d` does. Later images always sign base prices, which its Functions refuse. After that, fix forward until a next version is Active and Staging 21b is its rollback. [Delivery state](../../docs/delivery/state.md#deployed-identities)
+The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may activate a production Shopify version. After releasing an approved candidate in Shopify, switch the profile in one infra commit. Production Staging 21b is Active. A Shopify rollback to Staging 15 (v15) with its own profile works only while production runs an image that still has that profile, as `3ee3ab1d` does. Later images always sign base prices, which its Functions refuse. After that, fix forward until a next version is Active and Staging 21b is its rollback. [Delivery state](../../docs/delivery/state.md#deployed-identities)
 
 |  | Staging 15 (rollback target of image `3ee3ab1d`) | Staging 21b (Active) |
 | --- | --- | --- |
@@ -598,7 +608,7 @@ Use the candidate and currently Active identities for each new activation, and u
    ```
    Always pass `--allow-updates`: without it, Shopify CLI 5.2.2 refuses a non-interactive release that changes extensions, and releases nothing.
 2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config matches the candidate `moduleHash` recorded before activation.
-3. Merge the infra PR at once and let infra-sync deploy it (it runs every minute). It recreates web, worker and verifier with the new profile.
+3. Merge the infra PR at once and let infra-sync deploy it (it runs every minute). It recreates web and worker with the new profile.
 4. Signing pauses only when the versions differ in something the [store check](../../docs/architecture/implementation-plan.md#store-check) compares; then until both agree.
 
 Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buyer issuance and defers purchase processing around a switch. Its [README](https://github.com/Optidigi/infra#readme) says how to set and clear it.
@@ -607,7 +617,7 @@ Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buy
 - Missing `INSIGNIA_RELEASE_PROFILE` in web: it starts without a word and `/live` stays 200, but every admin and buyer route that needs its services answers 503 until web restarts with a valid value. Staff order and artwork routes answer 401 instead, because they cannot sign anyone in. No log line names the cause. A worker with purchases enabled exits at start instead. An empty or unknown value stops both at start.
 
 **Verify:**
-- Web, worker and verifier (its command) run the candidate profile. The switch is done only when `/var/lib/infra/last-sync.json` on the host shows the infra commit with an empty `failed`; the containers can be healthy before that.
+- Web and worker run the candidate profile. The switch is done only when `/var/lib/infra/last-sync.json` on the host shows the infra commit with an empty `failed`; the containers can be healthy before that.
 - The storefront serves the candidate's theme asset version and every served asset hash matches the candidate package.
 - On the production development fixtures an NL/EUR test order may be paid with the test payment method ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)); its order webhooks must be processed and the purchase recorded.
 - A sold-out product shows the #901 sold-out Customise state.
@@ -625,14 +635,12 @@ Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buy
   | --- | --- | --- |
   | Web | `sha256:163c0aa7256c660d9055757dafc9ff996cdd67822a2e2171ebf71e5857a50482` | `sha256:f962425e15adda88982a1d1b24b18d0374fd3f022017192e68be8a056a30d671` |
   | Worker and signer | `sha256:e593ea4371a425706b186e0c88e105e6cd562e275244b8f1483cf8afa279d222` | `sha256:2d06ee97da3abc2ebd7266cbe631a4b563411bfb73d1c6822aa128e7d34cf31a` |
-  | Verifier | `sha256:31ad59a91d3fd0abab1544b47ef8f04ee873621d2220ff7e41b221eaf0353bc1` | `sha256:a72b745d75806ddffe29ad7548e6bad17baf4b2107f86f53026a3fc2f1f01b53` |
-  | Verifier code manifest | `27d2d72f740cce5921f391a0877850867d493fbe0715cee74d6b38ae924f06f9` | `541de5f9b31a7273fd2f0d28dd4d22e12f3b0e7546d5710ffffe184f333b844b` |
   | Monitor | `sha256:61e5fd79cc434db17d7338356964935cc98fcf814e61169d9d76376426b42618` | `sha256:34ed32cc5b1ef1af55e8c8aaf28920419bf1e227f28ce6729842d87c0c7e6699` |
   | Host inspector | `sha256:af01c45059f8e3a3e9e5d880ab731ee9d99ed6c593379f57e2f54c69d92dfa60` | `sha256:e8ac7e57e9523bee20733cdc3b5ef588b279ab0ff533a184e0b3f184aceebde0` |
   | Site | `sha256:8a5f4ece2465c232e7296411890fb9aa7beefe9a5be08cc8ce102f6768fbe967` | `sha256:5c6641327ec7eecd738732b7c1f1753bf86894c811f884474a16defc49bb0b23` |
 
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
-- Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Check service health.
+- Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web and worker run the restored profile. Check service health.
 
 ## Apply a migration through the guarded schema owner
 
@@ -837,7 +845,7 @@ The upgrade changes no data, so a checkpoint restore is only for an unexpected f
 1. Qualify exact candidate CI/artifact/Compose identity, current privileges, same-database endpoints, actual schema and current source compatibility. Verify any existing permission covers named services/effects; group genuinely missing owner inputs once. Secret-bearing renders, tokens and credentials stay private.
 2. Take a recoverable authorized backup and verify rollback images, configuration and protected-fact hashes in off-host custody. Account for pending/ambiguous operations, installation generations and actual cleanup deadlines before draining any writer.
 3. Through the existing private channel, supply only independently qualified runtime identity, webhook/wrapping keys, scoped storage profile, Partner reads, signing/public configuration and current recurring-only entitlement mapping. Historical JSON is evidence/configuration for its actual consumer, not new provider/commercial authority. Verify effective values privately, including scopes/expiry; presence of keys is insufficient.
-4. Render/compare the real host model, then perform only the allocated service recreation (`--no-deps` for a web-only change). Verify exact image/configuration, restricted roles, private readiness, current independent release/installation/Function admission, protected facts/services and graceful stop/restart. Stop on drift, failed readiness or unresolved external effect.
+4. Render/compare the real host model, then perform only the allocated service recreation (`--no-deps` for a web-only change). Verify exact image/configuration, restricted roles, private readiness, the current store check, protected facts/services and graceful stop/restart. Stop on drift, failed readiness or unresolved external effect.
 5. If qualification fails, quiesce affected consumers and reconcile effects before restoring prior compatible images/configuration. Preserve append migrations, immutable records, inbox/queues and sealed evidence. Database restoration is a separately qualified operation, never automatic down migration. Remove owned temporary artifacts and superseded Insignia tags after verification. Preserve active custody and shared networks.
 
 ### Restore the production database
@@ -855,7 +863,7 @@ To look inside a backup archive without any effect on production, restore it int
 
 ## Credential rotation procedure
 
-The [current checklist](../../docs/delivery/state.md) records authorization, status and closure evidence for actual credential cutover. This procedure requires a complete consumer/recovery inventory and private custody channel. Identify web/worker/inspector/verifier/backup/monitor/recovery consumers and their active startup dependencies; include storage/provider credentials only when separately allocated. Local rehearsals are not deployed credential rotation.
+The [current checklist](../../docs/delivery/state.md) records authorization, status and closure evidence for actual credential cutover. This procedure requires a complete consumer/recovery inventory and private custody channel. Identify web/worker/inspector/backup/monitor/recovery consumers and their active startup dependencies; include storage/provider credentials only when separately allocated. Local rehearsals are not deployed credential rotation.
 
 The owner allocation must name credentials/resources, permitted role/password/profile effects, private delivery, bounded drain/reconnect/rollback and cleanup ownership. Prepare new private credentials, rehearse exact consumers against an isolated target, and freeze old identity/grants/configuration and protected-fact hashes. Under that allocation, drain only identified consumers, cut over private configuration atomically, and verify each actual new connection/readiness/least-privilege path. Independently prove old credentials are rejected and retained facts, schema pins, installation/generation fences and unrelated services are unchanged. Reconcile any unknown operation before retry. Retire old private copies only after active-reference/mount checks and real retention accounting; permanent configuration custody does not extend credential/data lifetimes.
 
