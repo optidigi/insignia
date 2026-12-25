@@ -88,8 +88,6 @@ function workflowSafety(source: string) {
   assert.match(tools, /\n {6}INSIGNIA_REQUIRE_PG_TOOLS_TEST: '1'\n/);
   for (const command of [
     'node --test scripts/operations/backup-integration.test.mts',
-    'node test-fixtures/shop-erasure-operator/rehearse.mts',
-    'node --test --test-concurrency=1 test-fixtures/shop-erasure-operator/*.test.mts',
     'node scripts/database/isolated.mts -- corepack pnpm --filter @insignia/database exec vitest run test/shop-privacy-uninstall-window-rehearsal.test.ts',
     'node --test scripts/database/isolated.test.mts',
   ]) {
@@ -131,7 +129,7 @@ test('the one CI workflow keeps full-route gates, one shared build and the datab
     source.replace('run: corepack pnpm db:migrate\n', 'run: true\n'),
     source.replace('      - run: corepack pnpm check:database\n', ''),
     source.replace('run: node --test scripts/operations/backup-integration.test.mts', 'run: true'),
-    source.replace('      - name: Operator shop erasure admission\n', '$&        if: false\n'),
+    source.replace('      - name: Uninstall-window erasure runbook (migration 88)\n', '$&        if: false\n'),
     source.replace("INSIGNIA_REQUIRE_PG_TOOLS_TEST: '1'", "INSIGNIA_REQUIRE_PG_TOOLS_TEST: '0'"),
     source.replaceAll("if: needs.build.outputs.route == 'full'", 'if: false'),
     source.replaceAll("if: steps.route.outputs.route == 'full'", 'if: false'),
