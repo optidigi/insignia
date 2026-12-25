@@ -11,15 +11,9 @@ Renovate opens dependency PRs daily (lock file maintenance weekly) under the [sh
 - A security update for the Function build or pg-boss opens at once, without that approval. A person still merges it. pg-boss first needs its [queue schema step](../../deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49).
 - Merged updates reach staging by themselves. Production gets them with the next [release by hand](../../deployment/m5-runtime/README.md#promote-to-production).
 
-## Split the five largest functions
-
-Tracked in [#1212](https://github.com/optidigi/insignia/issues/1212), which holds the sizes, order and done criteria. The owner deferred it until after the App Store review (21 December).
-
-The product editor, the Designer, the merchant config service, the placement canvas and the setup-copy dialog each keep most of their work in one function of 1,000 to 3,300 lines. They work and are tested, but every change there is slower and riskier. The Designer goes last, because it needs a new Shopify version.
-
 ## Small points from the test rounds
 
-Found on [22 and 23 December](../history/delivery-2026-12-22.md#test-rounds) and left until after the App Store review. Two larger wishes have their own issue: a fixed surcharge per currency ([#1222](https://github.com/optidigi/insignia/issues/1222)) and photos over 5 MB ([#1268](https://github.com/optidigi/insignia/issues/1268)).
+Found on [22 and 23 December](../history/delivery-2026-12-22.md#test-rounds).
 
 **Product setup**
 
@@ -37,7 +31,7 @@ Found on [22 and 23 December](../history/delivery-2026-12-22.md#test-rounds) and
 
 **Storefront**
 
-- Volume prices for companies are refused ([#1228](https://github.com/optidigi/insignia/issues/1228), step C).
+- Volume prices for companies are refused.
 - The merchant's own text for an unsupported country isn't used when the refusal comes before the configuration is read.
 - When several designs open again together, a product that can't be customized right now doesn't get its own message.
 - Two designs on the same placement read the same in the cart and checkout. The cart image shows the product without the artwork.
