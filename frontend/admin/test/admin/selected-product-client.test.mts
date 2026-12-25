@@ -533,7 +533,13 @@ test('a publication validation rejection is durably fenced before local custody 
 // The plan refusals (Free's taken product slot, a missing plan feature, orders without artwork) are too: the
 // merchant chooses this product for Free, changes the setup or upgrades.
 const planRefusals = ['FREE_PRODUCT_TAKEN', 'PLAN_FEATURE_REQUIRED', 'LOGO_LATER_PLAN_REQUIRED'];
-for (const code of ['PUBLICATION_UNAVAILABLE', 'STORE_PREPARING', 'STORE_SETUP_INTERRUPTED', ...planRefusals])
+for (const code of [
+  'PUBLICATION_UNAVAILABLE',
+  'STORE_PREPARING',
+  'STORE_SETUP_INTERRUPTED',
+  'STORE_FUNCTIONS_UNAVAILABLE',
+  ...planRefusals,
+])
   test(`a definite first publish refusal (${code}) stays actionable when reconciliation is unavailable`, async () => {
     const f = fixture();
     let saved = false;
@@ -939,6 +945,69 @@ for (const outcome of ['ACTIVE', 'FAILED', 'CONFLICT'] as const)
     assert.equal(client.adoptObservation(later), true);
     assert.equal(client.hasPending(), false);
   });
+
+test('the tab that published hands its request over once the server shows it as stopped, also after a reload', async () => {
+  for (const reload of [false, true]) {
+    const f = fixture();
+    let saved = false,
+      quiet = false;
+    const request = async (path: string, init?: RequestInit) => {
+      if (path.endsWith('preferences')) return preferences;
+      if (init?.method === 'PUT') {
+        saved = true;
+        return { kind: 'saved', draftVersion: '2' };
+      }
+      if (init) throw new Error('Admin request timed out');
+      const value = configView(saved ? '2' : '1');
+      if (saved)
+        Object.assign(value.config.publication, {
+          state: 'REMOTE_PENDING',
+          revisionId: 'new-revision',
+          sourceDraftVersion: '2',
+          requestKey: `${key}:publish`,
+          quiet,
+        });
+      return value;
+    };
+    const open = () =>
+      createSelectedProductClient({ productId: product.id, storage: f.storage, newKey: () => key, request });
+    let client = open();
+    await client.load();
+    await assert.rejects(client.publish(setup), /timed out/);
+    client.adoptObservation(await client.peek());
+    assert.equal(client.hasPendingPublication(), true, 'it may still be running');
+    quiet = true;
+    if (reload) {
+      client = open();
+      await client.load();
+    } else client.adoptObservation(await client.peek());
+    assert.equal(client.hasPending(), false);
+  }
+});
+
+test('a recorded publish that the store stops leaves its request to the server', async () => {
+  const f = fixture();
+  let saved = false;
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    newKey: () => key,
+    request: async (path, init) => {
+      if (path.endsWith('preferences')) return preferences;
+      if (init?.method === 'PUT') {
+        saved = true;
+        return { kind: 'saved', draftVersion: '2' };
+      }
+      if (init && JSON.parse(String(init.body)).action === 'reconcile')
+        return { kind: 'resolved', publicationRecorded: true };
+      if (init) throw Object.assign(new Error('Refused'), { status: 422, code: 'STORE_FUNCTIONS_UNAVAILABLE' });
+      return configView(saved ? '2' : '1');
+    },
+  });
+  await client.load();
+  await assert.rejects(client.publish(setup), /Refused/);
+  assert.equal(client.hasPending(), false);
+});
 
 /** #468: a publish whose staff session ended between steps; the server answers `resend` `stops` times. */
 function continuingPublication(stops: number, retryAfterMs?: number) {

@@ -24,6 +24,7 @@ import {
   configRejectionNeedsReload,
   configRejectionText,
   configRejectionTone,
+  isStoppedByStore,
   publishBlockedText,
 } from '../shared/config-rejection';
 import { SUPPORT_EMAIL } from '../shared/help-links';
@@ -92,7 +93,7 @@ type Remote =
   | 'unsettled'
   | 'failed'
   | 'conflict'
-  /** `continued`: the refusal of a stopped publish this tab sent again (#1161), not of this tab's own edit. */
+  /** `continued`: the refusal of a publish the server keeps for Continue (#1161), not of this tab's own edit. */
   | { kind: 'rejected'; rejection: ConfigRejection; continued?: ContinuedRefusal };
 type FinishedKey = 'takeOff.done' | 'takeOff.failed' | 'realPublished';
 type Client = ReturnType<typeof createSelectedProductClient>;
@@ -676,6 +677,8 @@ function SelectedProductContainer({
     // into view, then move focus to it. Focus is best effort: it waits two frames for an in-page review to close, but a
     // review the Shopify host owns closes outside this frame on its own schedule.
     if (!rejected) return;
+    // The product now shows the publish this refusal stopped, read often until it can be continued.
+    if (typeof remote === 'object' && remote.continued) requestStatusCheck((count) => count + 1);
     return showAfterDialog(() => {
       // A refused Continue can come minutes after the click, when the merchant is working somewhere else.
       const focused = document.activeElement;
@@ -765,21 +768,19 @@ function SelectedProductContainer({
     setContinued('no');
     place.reset();
     setRemote('idle');
-    let rejection: ConfigRejection | null = null;
+    let refused: Remote | null = null;
     try {
       await owned.takeOff();
     } catch (error) {
       // A refusal says why. After any other failure the status read shows what became of it.
-      rejection = configRejectionFrom(error);
+      const rejection = configRejectionFrom(error);
+      refused = rejection && rejectedRemote(rejection, error);
     }
     const fresh = await owned.peek().catch(() => null);
     if (client.current !== owned) return;
     if (fresh && owned.adoptObservation(fresh)) showPublication(fresh);
-    setTakeOff(rejection ? 'idle' : 'sent');
-    if (rejection) {
-      const refused: Remote = { kind: 'rejected', rejection };
-      setRemote((previous) => (previous === 'idle' ? refused : previous));
-    }
+    setTakeOff(refused ? 'idle' : 'sent');
+    if (refused) setRemote((previous) => (previous === 'idle' ? refused : previous));
   }
   function isDraftConflict(error: unknown): boolean {
     return !!error && typeof error === 'object' && 'status' in error && error.status === 409 && !isShopifyBusy(error);
@@ -788,12 +789,15 @@ function SelectedProductContainer({
   function changedNothing(owned: Client, error: unknown): boolean {
     return isShopifyBusy(error) && !owned.hasPending() && !owned.isUnverified();
   }
+  function rejectedRemote(rejection: ConfigRejection, error: unknown): Remote {
+    return { kind: 'rejected', rejection, ...(isStoppedByStore(error) ? { continued: 'refused' } : {}) };
+  }
   /** A write that is still unresolved stays pending; a server rejection is final; anything else is `otherwise`. */
   function failedRemote(owned: Client, error: unknown, otherwise: 'failed' | 'conflict'): Remote {
     const rejection = configRejectionFrom(error);
     if (owned.hasPending() && rejection?.code !== 'PUBLICATION_ANCHOR_CONFLICT')
       return owned.hasUnsettledSave() ? 'unsettled' : 'pending';
-    return rejection ? { kind: 'rejected', rejection } : otherwise;
+    return rejection ? rejectedRemote(rejection, error) : otherwise;
   }
   /** A failed check says nothing: the server still refuses a publish that is too early. */
   async function checkPublicationWait() {
@@ -832,7 +836,8 @@ function SelectedProductContainer({
           hasPublished: !!view.config?.publication.activeRevisionId,
           publicationFailed:
             !!view.config &&
-            isMerchantPublicationSettledFailure(view.config.publication.state) &&
+            (isMerchantPublicationSettledFailure(view.config.publication.state) ||
+              isMerchantPublicationStopped(view.config.publication)) &&
             !client.current?.hasPending(),
           publicationProgressing,
           ...(askTakeOff ? { takeOff: askTakeOff } : {}),

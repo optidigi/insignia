@@ -17,6 +17,23 @@ const refusedPlan = {
   status: 422,
   json: { kind: 'invalid', code: 'PLAN_FEATURE_REQUIRED', message: 'Plan unavailable' },
 };
+const storeText = /make sure the “Insignia” checkout rule is on/;
+const refusedStore = {
+  status: 422,
+  json: { kind: 'invalid', code: 'STORE_FUNCTIONS_UNAVAILABLE', message: 'Functions unavailable' },
+};
+async function publishSetup(page: Page) {
+  await editName(page, 'Published name');
+  await page
+    .locator('s-button[slot="primary-action"]')
+    .filter({ hasText: /^Publish$/ })
+    .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  await page
+    .locator('s-modal')
+    .filter({ hasText: 'Publish setup' })
+    .getByRole('button', { name: 'Publish', exact: true })
+    .click();
+}
 const continueButton = (page: Page) => page.getByRole('button', { name: 'Continue publication', exact: true });
 
 /** #1161: one server for several tabs of the same product. Its first publish is cut off halfway,
@@ -30,6 +47,8 @@ function sharedServer(t: TestContext, initial: { state?: PublicationState; quiet
     /** A request refused before its first step records nothing. */
     staysQuiet: false,
     refuseSave: false,
+    /** The first publish is refused after it was recorded, instead of cut off. */
+    refuseFirst: false,
     request: initial.state ? { key: 'original:publish', draftVersion: '1' } : null,
     published: null as SelectedProductSetup | null,
     sent: [] as { key: string | undefined; body: unknown }[],
@@ -67,7 +86,8 @@ function sharedServer(t: TestContext, initial: { state?: PublicationState; quiet
         return route.fulfill({ json: { kind: 'saved', draftVersion: String(server.version) } });
       }
       if (body.action === 'prepare') return route.fulfill({ json: {} });
-      if (body.action === 'reconcile') return route.fulfill({ json: { kind: 'resolved' } });
+      if (body.action === 'reconcile')
+        return route.fulfill({ json: { kind: 'resolved', publicationRecorded: !!server.request } });
       assert.equal(body.action, 'publish');
       server.sent.push({ key: request.headers()['idempotency-key'], body });
       if (!server.request) {
@@ -76,6 +96,7 @@ function sharedServer(t: TestContext, initial: { state?: PublicationState; quiet
           draftVersion: String(body.draftVersion),
         };
         server.state = 'REMOTE_PENDING';
+        if (server.refuseFirst) return route.fulfill(refusedStore);
         return route.abort('connectionreset');
       }
       if (!server.staysQuiet) server.quiet = false;
@@ -92,16 +113,7 @@ test('#1161: another tab continues a stopped publish; its unsaved edits stay and
 }, async (t) => {
   const { server, tab } = sharedServer(t);
   const first = await tab();
-  await editName(first.page, 'Published name');
-  await first.page
-    .locator('s-button[slot="primary-action"]')
-    .filter({ hasText: /^Publish$/ })
-    .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  await first.page
-    .locator('s-modal')
-    .filter({ hasText: 'Publish setup' })
-    .getByRole('button', { name: 'Publish', exact: true })
-    .click();
+  await publishSetup(first.page);
   await first.page.getByText(progress, { exact: true }).first().waitFor();
   assert.equal(await continueButton(first.page).count(), 0, 'the tab that sent it has its own Retry');
   // Leave the editor, so this tab stops sending. The fixture still needs a page to photograph.
@@ -144,6 +156,50 @@ test('#1161: another tab continues a stopped publish; its unsaved edits stay and
   assert.equal(server.published.product.views[0]?.placements[0]?.name, 'Published name');
   assert.equal(server.sent.length, 2);
 });
+
+for (const refuseFirst of [true, false])
+  test(`the tab that published says that it stopped, as any other tab: ${refuseFirst ? 'refused' : 'cut off'}`, {
+    timeout: 90_000,
+  }, async (t) => {
+    const { server, tab } = sharedServer(t);
+    server.refuseFirst = refuseFirst;
+    const { page } = await tab();
+    await publishSetup(page);
+    const modal = page.locator('s-modal').filter({ hasText: 'Publish setup' });
+    if (refuseFirst) {
+      // The reason comes at once; the way to continue once the server counts it as stopped.
+      await page.getByText(storeText).waitFor();
+      await modal.waitFor({ state: 'hidden' });
+    } else await modal.getByText(progress, { exact: true }).waitFor();
+    assert.equal(await continueButton(page).count(), 0);
+    server.quiet = true;
+    const banner = page.locator('s-banner').filter({ hasText: stopped });
+    await banner.waitFor();
+    await modal.waitFor({ state: 'hidden' });
+    assert.equal(await page.getByText(storeText).count(), refuseFirst ? 1 : 0);
+    assert.equal(await page.getByText(/could not be confirmed/).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
+    assert.equal(await storedIntent(page), null);
+    await page.reload();
+    await banner.waitFor();
+    assert.equal(await page.locator('s-banner:visible').count(), 1);
+
+    server.staysQuiet = true;
+    server.answer.resolve(refusedStore);
+    await continueButton(page).click();
+    await page.getByText(storeText).waitFor();
+    await banner.waitFor();
+    server.answer = Promise.withResolvers();
+    await continueButton(page).click();
+    server.state = 'ACTIVE';
+    server.answer.resolve({
+      status: 202,
+      json: { kind: 'accepted', state: 'ACTIVE', revisionId: 'revision-selected-111' },
+    });
+    await page.locator('s-banner[tone="success"]').getByText('Published', { exact: true }).waitFor();
+    assert.equal(await page.getByText(storeText).count(), 0);
+    assert.deepEqual(new Set(server.sent.map(({ key }) => key)).size, 1, 'always the same request');
+  });
 
 test('#1161: read-only staff see that a publish stopped, without the action', { timeout: 60_000 }, async (t) => {
   const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });

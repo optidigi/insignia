@@ -10,7 +10,12 @@ import { placementDraftEqual } from '../placement/placement-draft.mts';
 
 import { authenticatedJson, isShopifyBusy, sendKeyed } from '../shared/admin-request.ts';
 import type { ConfigView, PublicationState } from '../shared/admin-view.ts';
-import { configRejectionFrom, EDIT_PERMISSION_REQUIRED } from '../shared/config-rejection.ts';
+import {
+  configRejectionFrom,
+  EDIT_PERMISSION_REQUIRED,
+  isStoppedByStore,
+  isStoreRefusal,
+} from '../shared/config-rejection.ts';
 import { productNumber } from '../shared/product-number.ts';
 import {
   isMerchantPublicationContinuing,
@@ -389,6 +394,7 @@ export function createSelectedProductClient(input: {
     const observed = MerchantPreferencesViewSchema.parse(await request('/api/admin/preferences'));
     scope = { shop: observed.shop, authority: observed.authority, canEdit: observed.canEdit === true };
     const view = await refresh();
+    handOverStopped(view);
     const intent = pending(); // Scope-mismatched or malformed custody is never discarded.
     if (intent && !('setup' in intent) && observed.canEdit === true) {
       const recorded = await resolveOperation(intent);
@@ -713,6 +719,17 @@ export function createSelectedProductClient(input: {
     if (settled) input.storage.removeItem(key());
     return settled;
   }
+  /** A publish nobody runs any more needs no custody: the server shows its request, and any tab continues it. */
+  function handOverStopped({ config }: ConfigView) {
+    const value = pending();
+    if (
+      config &&
+      value?.stage === 'publish' &&
+      config.publication.requestKey === `${value.key}:publish` &&
+      isMerchantPublicationStopped(config.publication)
+    )
+      input.storage.removeItem(key());
+  }
   /** Finishes an earlier write. Null when the server refused this page's own save of the draft it still has: a Discard
    * whose answer was lost can have closed that save. It is then given up, so that this page's edits get a new one,
    * which the server refuses as well if someone else saved. */
@@ -835,7 +852,7 @@ export function createSelectedProductClient(input: {
           };
           try {
             const recorded = await resolveOperation(asMarker(original));
-            if (!recorded || original.stage !== 'publish') releaseOriginal();
+            if (!recorded || original.stage !== 'publish' || isStoppedByStore(error)) releaseOriginal();
           } catch {
             // A rejected duplicate cannot prove a concurrent original did not commit. Keep custody until the barrier settles.
             const rejection = configRejectionFrom(error);
@@ -849,9 +866,7 @@ export function createSelectedProductClient(input: {
               rejection &&
               (original.stage !== 'publish' ||
                 (!original.acceptedRevisionId &&
-                  (rejection.code === 'PUBLICATION_UNAVAILABLE' ||
-                    rejection.code === 'STORE_PREPARING' ||
-                    rejection.code === 'STORE_SETUP_INTERRUPTED' ||
+                  (isStoreRefusal(error) ||
                     rejection.code === 'FREE_PRODUCT_TAKEN' ||
                     rejection.code === 'PLAN_FEATURE_REQUIRED' ||
                     rejection.code === 'LOGO_LATER_PLAN_REQUIRED') &&
@@ -894,7 +909,7 @@ export function createSelectedProductClient(input: {
       )
         return false;
       current = view;
-      settlePublication(view);
+      if (!settlePublication(view)) handOverStopped(view);
       return true;
     },
     isNewer,

@@ -131,6 +131,18 @@ function invalidItem(path: string | null): 'view' | 'placement' | 'size' | 'meth
   return 'other';
 }
 
+const storeRefusals = new Set<unknown>([
+  'PUBLICATION_UNAVAILABLE',
+  'STORE_PREPARING',
+  'STORE_SETUP_INTERRUPTED',
+  'STORE_FUNCTIONS_UNAVAILABLE',
+] satisfies ConfigRejectionCode[]);
+/** The store can't publish now, so nothing was published. */
+export const isStoreRefusal = (error: unknown): boolean => storeRefusals.has(configRejectionFrom(error)?.code);
+/** As above, for a publish or take-off the server had recorded: it stays there, stopped, for any tab to continue. */
+export const isStoppedByStore = (error: unknown): boolean =>
+  isStoreRefusal(error) && !(error as { noEffect?: boolean }).noEffect;
+
 /** True when saving again cannot help until the merchant reloads the saved draft. */
 export const configRejectionNeedsReload = (rejection: ConfigRejection): boolean =>
   rejection.code !== null && needsReload.has(rejection.code);
@@ -195,6 +207,8 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
     }
     case 'STORE_SETUP_INTERRUPTED':
       return t('editor:placementWorkflowPreview.configRejection.storeSetupInterrupted');
+    case 'STORE_FUNCTIONS_UNAVAILABLE':
+      return t('editor:placementWorkflowPreview.configRejection.storeFunctionsUnavailable', { email: SUPPORT_EMAIL });
     case 'PUBLICATION_ANCHOR_CONFLICT':
       return t('editor:placementWorkflowPreview.configRejection.publicationAnchorConflict');
     case 'INSTALLATION_CHANGED':

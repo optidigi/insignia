@@ -823,6 +823,7 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.configRejection.reloadAndDiscard': {},
   'editor:placementWorkflowPreview.configRejection.shopCurrencyChanged': {},
   'editor:placementWorkflowPreview.configRejection.sizeInvalid': {},
+  'editor:placementWorkflowPreview.configRejection.storeFunctionsUnavailable': { email: 'string' },
   'editor:placementWorkflowPreview.configRejection.storePreparing': {},
   'editor:placementWorkflowPreview.configRejection.storePreparingAt': { count: 'number', time: 'string' },
   'editor:placementWorkflowPreview.configRejection.storeSetupInterrupted': {},
