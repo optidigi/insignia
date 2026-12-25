@@ -18,6 +18,10 @@ const steps = [
     id: 'test',
     href: '/admin/products',
   },
+  {
+    id: 'order-card',
+    href: 'shopify://admin/orders',
+  },
 ] as const;
 
 export default function HomeGettingStarted({
@@ -50,7 +54,9 @@ export default function HomeGettingStarted({
   const { t, formatLocale } = useAdminLocale();
   const completed = guidance.completedSteps ?? [];
   const observed = guidance.observedSteps ?? [];
-  const [expanded, setExpanded] = useState(completed.length < 3 && (guidance.initiallyExpanded ?? true));
+  const [expanded, setExpanded] = useState(
+    completed.length < homeGuidanceStepIds.length && (guidance.initiallyExpanded ?? true),
+  );
   const [activeStep, setActiveStep] = useState<HomeGuidanceStepId | undefined>(() =>
     preferredStep && !completed.includes(preferredStep)
       ? preferredStep
@@ -77,11 +83,11 @@ export default function HomeGettingStarted({
   const toggle = toggleRef ?? localToggle;
   const pendingFocus = useRef<'guide' | null>(null);
   useEffect(
-    () => setExpanded(completed.length < 3 && (guidance.initiallyExpanded ?? true)),
+    () => setExpanded(completed.length < homeGuidanceStepIds.length && (guidance.initiallyExpanded ?? true)),
     [guidance.initiallyExpanded],
   );
   useEffect(() => {
-    if (completed.length === 3) setExpanded(false);
+    if (completed.length === homeGuidanceStepIds.length) setExpanded(false);
   }, [completed.length]);
   useLayoutEffect(() => {
     if (pendingFocus.current === 'guide' && !guidance.dismissed) {
@@ -154,12 +160,17 @@ export default function HomeGettingStarted({
               const detailId = `${contentId}-${step.id}`;
               // Same acknowledgement as the step's checkbox, as an explicit action.
               const markDone = () => {
-                if (completed.length === 2) pendingFocus.current = 'guide';
+                if (completed.length === homeGuidanceStepIds.length - 1) pendingFocus.current = 'guide';
                 onCompleteStep?.(step.id, true);
                 setActiveStep(homeGuidanceStepIds.find((id) => id !== step.id && !completed.includes(id)));
               };
-              // Only the merchant can say the customer test is done; the test itself stays available afterwards.
-              const offerMarkDone = step.id === 'test' && !testBlocked && !complete && !locked && !!onCompleteStep;
+              // Only the merchant can say that these are done; their own action stays available afterwards.
+              const offerMarkDone =
+                (step.id === 'test' || step.id === 'order-card') &&
+                !testBlocked &&
+                !complete &&
+                !locked &&
+                !!onCompleteStep;
               return (
                 <li key={step.id}>
                   {index > 0 && <s-divider />}
@@ -181,7 +192,8 @@ export default function HomeGettingStarted({
                               { step: t(`home:guidance.stepLabels.${step.id}`) },
                             )}
                             onChange={() => {
-                              if (!complete && completed.length === 2) pendingFocus.current = 'guide';
+                              if (!complete && completed.length === homeGuidanceStepIds.length - 1)
+                                pendingFocus.current = 'guide';
                               onCompleteStep?.(step.id, !complete);
                               if (!complete && active)
                                 setActiveStep(
@@ -228,6 +240,7 @@ export default function HomeGettingStarted({
                                 <s-button
                                   variant={urgentElsewhere ? 'secondary' : 'primary'}
                                   href={testBlocked ? undefined : (productCopy?.href ?? step.href)}
+                                  target={step.id === 'order-card' ? '_top' : undefined}
                                   disabled={testBlocked}
                                 >
                                   {actionLabel}

@@ -30,17 +30,21 @@ test('the card on Shopify’s order page: designs, a text, an error, its buttons
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const nl = await texts('nl');
-  let answer: { status: number; json?: OrderCard; body?: string } = { status: 200 };
+  type Answer = { status: number; json?: OrderCard; body?: string } | 'offline';
+  let answers: Answer[] = [];
   const asked: string[] = [];
-  async function card(next: typeof answer) {
-    answer = next;
+  /** The last answer repeats. */
+  async function card(...next: Answer[]) {
+    answers = next;
+    asked.length = 0;
     const page = await browser.newPage();
     await page.route('https://app.example/**', (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === '/')
         return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' });
       asked.push(url.pathname + url.search);
-      return route.fulfill(answer);
+      const answer = answers[Math.min(asked.length, answers.length) - 1];
+      return !answer || answer === 'offline' ? route.abort() : route.fulfill(answer);
     });
     await page.goto('https://app.example/');
     await page.evaluate((translations) => {
@@ -104,8 +108,17 @@ test('the card on Shopify’s order page: designs, a text, an error, its buttons
     buttons: [],
   });
   const failed = { texts: [nl.failed], images: [], buttons: [['Openen in Insignia', 'app:admin/orders']] };
-  for (const status of [403, 404, 503])
+  for (const status of [401, 403, 404]) {
     assert.deepEqual(await card({ status, body: '{"code":"X"}' }), failed, `${status}`);
+    assert.equal(asked.length, 1, `${status} is a definite refusal`);
+  }
+  const loaded = { status: 200, json: { message: 'Geen gepersonaliseerde artikelen', designs: [] } };
+  for (const temporary of ['offline', { status: 409, body: '{"code":"BUSY"}' }, { status: 503, body: '' }] as const) {
+    assert.deepEqual((await card(temporary, loaded)).texts, ['Geen gepersonaliseerde artikelen']);
+    assert.equal(asked.length, 2);
+    assert.deepEqual(await card(temporary), failed);
+    assert.equal(asked.length, 2, 'one more try, never a third');
+  }
 });
 
 test('each language file has every text and names its own language', async () => {

@@ -127,12 +127,14 @@
     "steps": {
       "product": "Configurer un produit",
       "storefront": "Connecter votre thème",
-      "test": "Tester une personnalisation"
+      "test": "Tester une personnalisation",
+      "order-card": "Afficher les personnalisations dans les commandes Shopify"
     },
     "stepLabels": {
       "product": "configuration du produit",
       "storefront": "connexion de la boutique en ligne",
-      "test": "test client"
+      "test": "test client",
+      "order-card": "carte de commande"
     },
     "product": {
       "addTitle": "Ajouter un produit",
@@ -151,6 +153,10 @@
       "action": "Tester un produit",
       "blocked": "Publiez un produit personnalisable et terminez la configuration du thème avant de lancer le test.",
       "markDone": "Marquer comme terminé"
+    },
+    "order-card": {
+      "description": "Sur un ordinateur, ouvrez une commande dans Shopify. Sous « Blocs », cliquez sur « + Bloc », choisissez Insignia, puis épinglez le bloc.",
+      "action": "Ouvrir les commandes"
     },
     "hideAction": "Masquer",
     "showAction": "Afficher",

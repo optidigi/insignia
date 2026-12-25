@@ -1505,6 +1505,8 @@ export interface AdminMessageTable {
   'home:guidance.markIncomplete': { step: string };
   'home:guidance.observedComplete': { step: string };
   'home:guidance.observedNote': object;
+  'home:guidance.order-card.action': object;
+  'home:guidance.order-card.description': object;
   'home:guidance.product.addDescription': object;
   'home:guidance.product.addTitle': object;
   'home:guidance.product.continue': object;
@@ -1514,9 +1516,11 @@ export interface AdminMessageTable {
   'home:guidance.progress': object;
   'home:guidance.show': object;
   'home:guidance.showAction': object;
+  'home:guidance.stepLabels.order-card': object;
   'home:guidance.stepLabels.product': object;
   'home:guidance.stepLabels.storefront': object;
   'home:guidance.stepLabels.test': object;
+  'home:guidance.steps.order-card': object;
   'home:guidance.steps.product': object;
   'home:guidance.steps.storefront': object;
   'home:guidance.steps.test': object;

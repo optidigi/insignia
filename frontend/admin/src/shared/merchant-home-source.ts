@@ -199,9 +199,14 @@ export function homeObservedGuidanceSteps(
   hasPublishedProduct: boolean,
   hasRecordedOrder = false,
 ): HomeGuidanceStepId[] {
-  return homeGuidanceStepIds.filter((step) =>
-    step === 'product' ? hasPublishedProduct : step === 'storefront' ? themeConnected(theme) : hasRecordedOrder,
-  );
+  const done: Record<HomeGuidanceStepId, boolean> = {
+    product: hasPublishedProduct,
+    storefront: themeConnected(theme),
+    test: hasRecordedOrder,
+    // Shopify doesn't tell whether the card is pinned; the merchant ticks this one.
+    'order-card': false,
+  };
+  return homeGuidanceStepIds.filter((step) => done[step]);
 }
 
 /** Merchant acknowledgements and observed facts form one completed list, in step order. */

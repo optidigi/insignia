@@ -111,7 +111,7 @@ export interface HomeGuidance {
   observedSteps?: HomeGuidanceStepId[];
 }
 
-export const homeGuidanceStepIds = ['product', 'storefront', 'test'] as const;
+export const homeGuidanceStepIds = ['product', 'storefront', 'test', 'order-card'] as const;
 export type HomeGuidanceStepId = (typeof homeGuidanceStepIds)[number];
 
 export interface HomeSetupTask {
