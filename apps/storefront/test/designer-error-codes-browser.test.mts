@@ -244,16 +244,16 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     };
   };
   assert.deepEqual(await failUpload({ status: 429, code: 'RATE_LIMITED', retryAfter: 150 }), {
-    message: "You've reached the upload limit. Try again in 3 minutes.",
+    message: 'Upload limit reached. Try again in 3 minutes.',
     actions: ['Close'],
   });
   // The quota counts a day: a wait of hours isn't an hour.
   assert.deepEqual(await failUpload({ status: 429, code: 'RATE_LIMITED', retryAfter: 80000 }), {
-    message: "You've reached the upload limit. Try again later.",
+    message: 'Upload limit reached. Try again in 24 hours.',
     actions: ['Close'],
   });
   assert.deepEqual(await failUpload({ status: 429, code: 'RATE_LIMITED' }), {
-    message: "You've reached the upload limit. Try again later.",
+    message: 'Upload limit reached. Try again in 24 hours.',
     actions: ['Close'],
   });
 

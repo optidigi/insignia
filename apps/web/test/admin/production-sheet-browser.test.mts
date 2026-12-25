@@ -269,6 +269,81 @@ test('a sheet gives every product its own page: variants, quantities, total, the
   assert.ok(words(bag).includes('Missing'));
 });
 
+test('what is refunded or removed gets no page and no photo, and no total counts it', { timeout: 60000 }, async (t) => {
+  const { print } = await printer(t);
+  const shirt: Product = {
+    title: 'Shirt',
+    variants: [
+      ['White / S', 2],
+      ['White / M', 1],
+      ['Black / XL', 1],
+    ],
+    sides: [['Front', [{ name: 'Chest' }]]],
+  };
+  /** The black shirt has its own photo; `counts` are per product and variant. */
+  const refunded = (counts: number[][], change: Partial<PurchaseView> = {}, edited = false) => {
+    const purchase = order([shirt, mug], change);
+    for (const [product, group] of purchase.groups.entries()) {
+      const lines = purchase.lines.filter(({ productId }) => productId === group.productId);
+      for (const [index, count] of required(counts[product]).entries())
+        for (const entry of [required(group.variants[index]), required(lines[index])])
+          if (edited) entry.quantity -= count;
+          else if (count) entry.refundedQuantity = count;
+    }
+    const [group] = purchase.groups;
+    const geometry = required(group).geometry as { views: { variantImages: unknown[] }[] };
+    required(geometry.views[0]).variantImages = [
+      { variantId: '3', image: { revisionId: 'black', width: 100, height: 100 } },
+    ];
+    required(group).imageUrls.black = 'https://private.example/black.png';
+    return purchase;
+  };
+  const seen = (pages: Drawn[][]) =>
+    pages.map((drawn) => {
+      const all = words(drawn);
+      const names = all.slice(all.indexOf('Front') + 1, all.indexOf('Front') + 2);
+      return [all.find((text) => /^\d\. /.test(text)), all[all.indexOf('Total') + 1], names[0], photos(drawn).length];
+    });
+  const whole = await print(refunded([[0, 0, 0], [0]]));
+  assert.deepEqual(seen(whole), [
+    ['1. Shirt', '4', 'White', 2],
+    ['2. Mug', '2', 'P1', 1],
+  ]);
+
+  // The black shirt went off: only the white one is shown, and the list still says what happened.
+  const color = await print(refunded([[0, 0, 1], [0]]));
+  assert.deepEqual(seen(color), [
+    ['1. Shirt', '3', 'White', 1],
+    ['2. Mug', '2', 'P1', 1],
+  ]);
+  const list = words(required(color[0]));
+  assert.deepEqual(list.slice(list.indexOf('Black / XL')).slice(0, 3), ['Black / XL', '1 refunded or removed', '0']);
+
+  const size = await print(refunded([[0, 1, 1], [0]]));
+  assert.deepEqual(seen(size)[0], ['1. Shirt', '2', 'White / S', 1]);
+
+  // A whole design: the other one keeps its number.
+  assert.deepEqual(seen(await print(refunded([[2, 1, 1], [0]]))), [['2. Mug', '2', 'P1', 1]]);
+
+  // Removed by an edit in Shopify, which leaves its own counts.
+  const edited = await print(refunded([[0, 0, 1], [2]], { orderEditedAt: '2026-10-13T12:00:00.000Z' }, true));
+  assert.deepEqual(seen(edited), [['1. Shirt', '3', 'White', 1]]);
+
+  // Nothing left at all: every design stays, held and marked.
+  const nothing = await print(refunded([[2, 1, 1], [2]], { financialStatus: 'REFUNDED' }));
+  assert.deepEqual(
+    seen(nothing).map(([title, total]) => [title, total]),
+    [
+      ['1. Shirt', '0'],
+      ['2. Mug', '0'],
+    ],
+  );
+  for (const drawn of nothing) {
+    assert.ok(words(drawn).some((text) => text.startsWith('Hold: ')));
+    assert.ok(words(drawn).includes('Refunded or removed: don’t make'));
+  }
+});
+
 test('a side stays on one page; only more prints than a page holds show it again on the next', {
   timeout: 60000,
 }, async (t) => {

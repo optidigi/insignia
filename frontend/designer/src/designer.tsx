@@ -668,8 +668,9 @@ function DesignerSession({
       // Whole minutes, rounded up; without Retry-After the one-hour window is the longest wait.
       case 'session-limited':
         return t('customer:artwork.sessionLimited', { count: Math.ceil((retryAfterSeconds ?? 3600) / 60) });
-      // The owner's upload quota: name its wait when the server sent one (#337). It can be up to a day,
-      // and a wait is capped at an hour on its way here (port-failure.ts), so from an hour on it is "later".
+      // The owner's upload quota: name its wait when the server sent one (#337). An upload
+      // counts for 24 hours, and a wait is capped at an hour on its way here (port-failure.ts), so from an hour on, or
+      // without Retry-After, it names those 24 hours, the longest wait.
       case 'rate-limited':
         return retryAfterSeconds && retryAfterSeconds < 3600
           ? t('customer:artwork.uploadRateLimitedWait', { count: Math.ceil(retryAfterSeconds / 60) })

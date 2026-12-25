@@ -11,7 +11,7 @@ import {
   homeGuidanceStepIds,
 } from './merchant-home.ts';
 import { PurchaseListViewSchema } from './purchase-presentation.ts';
-import { hasRefunded, nothingToMake, remainingTotal } from './purchase-remaining.ts';
+import { nothingToMake, remainingTotal } from './purchase-remaining.ts';
 import { offsetCalendarDay, orderCalendarDay, orderDayBoundary } from './purchase-view.ts';
 import { type ThemeSetupStatus, themeConnected } from './storefront-setup.ts';
 
@@ -105,7 +105,6 @@ export function homeOrdersFromResponse(input: unknown, now = Date.now()): Extrac
         productTitles,
         orderCreatedAt: order.orderCreatedAt,
         itemCount: remainingTotal(order.lines),
-        ...(hasRefunded(order.lines) ? { refunded: true as const } : {}),
         ...(order.cancelledAt
           ? { status: 'cancelled' as const }
           : nothingToMake(order.lines)

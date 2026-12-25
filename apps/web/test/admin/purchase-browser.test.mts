@@ -1149,9 +1149,9 @@ test('refunded items are marked and left out of what is still to make, on the or
   const sheets = await sheetPages(page);
   await page.goto(`${base}/admin/orders/${id}`);
   const items = page.locator('.purchase-items');
-  await items.getByText('1 refunded or removed · 2 left to make', { exact: true }).waitFor();
+  await items.getByText('1 refunded or removed · 2 items', { exact: true }).waitFor();
   assert.equal(await items.getByText('Refunded or removed: don’t make', { exact: true }).count(), 2);
-  await page.getByText('2 left to make', { exact: true }).filter({ visible: true }).first().waitFor();
+  await page.getByText('2 items', { exact: true }).filter({ visible: true }).first().waitFor();
   assert.match(await items.innerText(), /135\.00/, 'the paid amount stays that of the ordered quantity');
   const shirt = page.getByRole('region', { name: 'Purchased shirt customization', exact: true });
   await shirt.getByText('Blue / M × 2 (1 refunded or removed) · Blue / L × 0 (2 refunded or removed)').waitFor();
@@ -1175,18 +1175,15 @@ test('refunded items are marked and left out of what is still to make, on the or
   assert.deepEqual(row('1. Purchased shirt'), ['1. Purchased shirt', 'Variant', 'Quantity']);
   assert.deepEqual(row('Blue / M'), ['Blue / M', '1 refunded or removed', '2']);
   assert.deepEqual(row('Blue / L'), ['Blue / L', '2 refunded or removed', '0']);
-  assert.deepEqual(row('Plain mug'), ['Plain mug', '2 refunded or removed', '0']);
   const totals = drawn.flatMap((text, index) => (text === 'Total' ? [drawn[index + 1]] : []));
-  assert.deepEqual(totals, ['2', '0'], 'what is left to make of the shirt and of the mug');
-  assert.equal(drawn.filter((text) => text === 'Refunded or removed: don’t make').length, 1, 'only on the mug');
+  assert.deepEqual(totals, ['2'], 'what is left to make of the shirt; the mug has no page');
+  assert.equal(drawn.filter((text) => /mug|don’t make/.test(text)).length, 0);
   // The logo is twice as wide as high, in an area of 10 by 10 centimetres.
   assert.deepEqual(
     drawn.filter((text) => /\d cm$/.test(text)),
     ['10 × 5 cm', '10 × 5 cm'],
     'the size to print on each side of the shirt',
   );
-  const unmeasured = drawn.filter((text) => text.startsWith('Not measured.')).length;
-  assert.equal(unmeasured, 2, 'on each side of the mug only');
   await page.keyboard.press('Escape');
 
   // One file for both sides, named after both; the payment status is in the merchant's words.
@@ -1601,6 +1598,30 @@ for (const [kind, action, expired] of [
     assert.equal(downloads, 0);
   });
 }
+
+test('sheets for several orders name the order they are at, and leave out what is refunded', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, base, orders, storage, pdf, download } = await openExports(t, 2);
+  const first = required(orders[0]);
+  // The orders share their designs, so only the first one gets its own.
+  first.groups = first.groups.map((group, index) => ({
+    ...group,
+    variants: group.variants.map((variant) => ({ ...variant, ...(index && { refundedQuantity: variant.quantity }) })),
+  }));
+  const progress = new Set<string>();
+  storage.beforeLogo = async () => {
+    progress.add(
+      await page.locator('s-modal[heading="Production sheets"] div[role="status"] > s-stack > s-text').innerText(),
+    );
+  };
+  await page.goto(`${base}/admin/orders`);
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+  await page.getByRole('button', { name: 'Production sheets', exact: true }).press('Enter');
+  await pdf.waitFor();
+  assert.deepEqual([...progress], ['Preparing order 1 of 2', 'Preparing order 2 of 2']);
+  assert.equal(pdfPages(await download('Download PDF')), 3, 'one design of the first order, two of the second');
+});
 
 test('slow logos leave the garment photos of later designs on the production sheet', { timeout: 20000 }, async (t) => {
   const { page, base, storage, delay, open, pdf } = await openExports(t, 1);
