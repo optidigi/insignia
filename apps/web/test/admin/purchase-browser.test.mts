@@ -405,14 +405,14 @@ test('a refused artwork tells the merchant which limit it broke, and the next fi
 }, async (t) => {
   const { page, storage, image, attachable, choose } = await openUploader(t);
   const said = (text: string) => page.getByText(text, { exact: true }).waitFor();
-  await said('Up to 5 MB.');
-  await choose('heavy.svg', Buffer.alloc(5 * 1024 * 1024 + 1));
-  await said('Choose an image no larger than 5 MB.');
+  await said('Up to 20 MB.');
+  await choose('heavy.svg', Buffer.alloc(20 * 1024 * 1024 + 1));
+  await said('Choose an image no larger than 20 MB.');
   assert.equal(storage.admissions, 0, 'a file over the byte limit is never sent');
   for (const [rejection, text] of [
     [
       'DIMENSIONS_TOO_LARGE',
-      'This image is too large (max 12000 px per side and 40 megapixels). Resize it and try again.',
+      'This image is too large (max 12000 px per side and 50 megapixels). Resize it and try again.',
     ],
     ['TOO_LARGE_TO_PROCESS', 'This image is too large to check. Resize it and try again.'],
     ['INSPECTION_REJECTED', "We can't use this file. Save it as a PNG and try again."],
@@ -1287,6 +1287,8 @@ async function openExports(t: TestContext, count: number) {
     /** The place whose logo the shopper changed after the page read the order. */
     changed: undefined as string | undefined,
     denied: false,
+    /** The file behind every logo link. */
+    logo: image,
   };
   const changed = (url: string) => !!storage.changed && new URL(url).searchParams.get('place') === storage.changed;
   const advance = async (ms: number) => {
@@ -1329,8 +1331,8 @@ async function openExports(t: TestContext, count: number) {
         json: {
           url: `https://private.example/logo.png?end=${now() + 300000}`,
           expiresAt: until(300000),
-          sha256: createHash('sha256').update(image).digest('hex'),
-          byteLength: image.byteLength,
+          sha256: createHash('sha256').update(storage.logo).digest('hex'),
+          byteLength: storage.logo.byteLength,
           contentType: 'image/png',
         },
       }),
@@ -1338,7 +1340,7 @@ async function openExports(t: TestContext, count: number) {
   }
   await page.route('https://private.example/**', (r) =>
     now() < Number(new URL(r.request().url()).searchParams.get('end'))
-      ? r.fulfill({ contentType: 'image/png', body: image, headers: { 'Access-Control-Allow-Origin': '*' } })
+      ? r.fulfill({ contentType: 'image/png', body: storage.logo, headers: { 'Access-Control-Allow-Origin': '*' } })
       : r.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' } }),
   );
   await page.addInitScript(() => {
@@ -1435,6 +1437,20 @@ test('a finished artwork ZIP stays past the end of its file links', { timeout: 2
   await page.getByRole('button', { name: 'Download ZIP', exact: true }).waitFor();
   await advance(30 * 60000);
   assert.ok((await download('Download ZIP')).toString('utf8').includes('.png'));
+});
+
+test('an order with four of the largest artwork files downloads as one ZIP', { timeout: 60000 }, async (t) => {
+  const { page, base, orders, storage, open, download } = await openExports(t, 1);
+  storage.logo = Buffer.alloc(20 * 1024 * 1024);
+  const order = required(orders[0]);
+  order.groups = Array.from({ length: 4 }, (_, index) => {
+    const group = required(order.groups[index % 2]);
+    const currentAssetId = `${index}829a06c-e8c5-40aa-9167-4fb47e443231`;
+    return { ...group, index, placements: group.placements.map((placement) => ({ ...placement, currentAssetId })) };
+  });
+  await page.goto(`${base}/admin/orders/${id}`);
+  await open('Download artwork');
+  assert.ok((await download('Download ZIP')).byteLength > 4 * storage.logo.byteLength);
 });
 
 test('a logo that the shopper changed meanwhile gets on no sheet and in no ZIP', { timeout: 20000 }, async (t) => {

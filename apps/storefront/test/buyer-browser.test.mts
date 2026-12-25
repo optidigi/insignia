@@ -2161,12 +2161,12 @@ test('#349, #445: four rejected uploads, then a valid PNG is checked and applied
         "We can't use this file. Save it as a PNG and try again.",
       ],
       [
-        { name: 'huge-noise.png', mimeType: 'image/png', buffer: Buffer.alloc(5 * 1024 * 1024 + 1) },
-        'This file is larger than 5 MB. Try a smaller file.',
+        { name: 'huge-noise.png', mimeType: 'image/png', buffer: Buffer.alloc(20 * 1024 * 1024 + 1) },
+        'This file is larger than 20 MB. Try a smaller file.',
       ],
       [
         { name: 'huge-dimensions.png', mimeType: 'image/png', buffer: png },
-        'This image is too large (max 12000 px per side and 40 megapixels). Resize it and try again.',
+        'This image is too large (max 12000 px per side and 50 megapixels). Resize it and try again.',
       ],
       [
         { name: 'doc.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') },
