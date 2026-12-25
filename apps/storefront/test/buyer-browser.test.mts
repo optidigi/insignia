@@ -3234,6 +3234,8 @@ for (const edited of ['M', 'L'] as const)
       await host.getByText('Cannot find variant', { exact: true }).filter({ visible: true }).first().waitFor();
       assert.deepEqual(cart(), [[222, 2, true]], 'the cart is as it was');
       await host.getByRole('button', { name: 'Edit quantities', exact: true }).click();
+      // Edit moves the focus to the first size, M, one frame later. A fill during that frame would type into M.
+      await host.locator('input:focus').and(sizeField(host, 'M')).waitFor();
       await sizeField(host, 'L').fill('0');
       await host.getByRole('button', { name: 'Review', exact: true }).last().click();
       const handoff = nativeCartHandoff(page);
