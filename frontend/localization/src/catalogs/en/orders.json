@@ -290,6 +290,10 @@
     },
     "payment": {
       "heading": "Payment information",
+      "subtotal": "Subtotal",
+      "discount": "Discount",
+      "shipping": "Shipping",
+      "taxes": "Taxes",
       "originalTotal": "Original order total",
       "firstFullyPaid": "First fully paid",
       "notRecorded": "Not recorded",

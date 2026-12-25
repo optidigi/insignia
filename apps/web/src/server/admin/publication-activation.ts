@@ -7,6 +7,7 @@ import {
   createShopifyAvailabilityHoldV3Port,
   expectedFunctionOwnership,
   type resolveRuntimeReleaseProfile,
+  SHOPIFY_APPS,
 } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
 import type { PublicationAuthority } from './publication-authority.ts';
@@ -90,6 +91,7 @@ export function createPublicationActivation({
     const coordinator = core.productionActivations.create({
       appId,
       appClientId,
+      skipHold: appClientId === SHOPIFY_APPS.staging.appClientId,
       remote,
       availability: inTurn(
         createShopifyAvailabilityHoldV3Port({

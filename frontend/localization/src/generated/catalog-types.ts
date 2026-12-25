@@ -1951,6 +1951,7 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.design.heading': { formattedNumber: string; productName: string };
   'orders:purchaseArtwork.design.noPlacementsHeading': object;
   'orders:purchaseArtwork.design.productUnavailable': object;
+  'orders:purchaseArtwork.payment.discount': object;
   'orders:purchaseArtwork.payment.firstFullyPaid': object;
   'orders:purchaseArtwork.payment.heading': object;
   'orders:purchaseArtwork.payment.notRecorded': object;
@@ -1960,6 +1961,9 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.payment.refundLine': { amount: string; formattedQuantity: string; itemName: string };
   'orders:purchaseArtwork.payment.refundRecords': object;
   'orders:purchaseArtwork.payment.settlementNote': object;
+  'orders:purchaseArtwork.payment.shipping': object;
+  'orders:purchaseArtwork.payment.subtotal': object;
+  'orders:purchaseArtwork.payment.taxes': object;
   'orders:purchaseArtwork.placement.accessFailed': object;
   'orders:purchaseArtwork.placement.ariaLabel': { placementName: string };
   'orders:purchaseArtwork.placement.attach': object;
@@ -2514,6 +2518,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_positioning_moveLeft': object;
   'settings:translations.fields.customer_positioning_moveRight': object;
   'settings:translations.fields.customer_positioning_moveUp': object;
+  'settings:translations.fields.customer_positioning_noCommonArea': object;
   'settings:translations.fields.customer_positioning_noSizeFits': object;
   'settings:translations.fields.customer_positioning_nudgeArtwork': object;
   'settings:translations.fields.customer_positioning_positionReset': object;
@@ -2655,6 +2660,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_theme_switchToLight': object;
   'settings:translations.fields.customer_validation_addArtwork': object;
   'settings:translations.fields.customer_validation_adjustArtworkForPosition': object;
+  'settings:translations.fields.customer_validation_artworkOutsideAreaOfSelection': object;
   'settings:translations.fields.customer_validation_check': object;
   'settings:translations.fields.customer_validation_checkDesign': object;
   'settings:translations.fields.customer_validation_checkIssueCount': object;
@@ -2923,6 +2929,7 @@ export interface CustomerMessageTable {
   'customer:positioning.moveLeft': object;
   'customer:positioning.moveRight': object;
   'customer:positioning.moveUp': object;
+  'customer:positioning.noCommonArea': { rowName: string };
   'customer:positioning.noSizeFits': object;
   'customer:positioning.nudgeArtwork': object;
   'customer:positioning.positionReset': object;
@@ -3064,6 +3071,7 @@ export interface CustomerMessageTable {
   'customer:theme.switchToLight': object;
   'customer:validation.addArtwork': object;
   'customer:validation.adjustArtworkForPosition': { positionName: string };
+  'customer:validation.artworkOutsideAreaOfSelection': { positionName: string; rowName: string };
   'customer:validation.check': object;
   'customer:validation.checkDesign': object;
   'customer:validation.checkIssueCount': { count: number };

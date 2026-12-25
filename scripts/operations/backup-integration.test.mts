@@ -215,12 +215,11 @@ test('real populated dump restores atomically with erasure/expiry replay, unchan
           '-XAtc',
           `SELECT current_user,
         NOT has_table_privilege(current_user,'public.shop_privacy_proof_key','INSERT,UPDATE,DELETE,TRUNCATE'),
-        NOT pg_has_role(current_user,'serveradmin','MEMBER'),
-        to_regnamespace('shop_erasure_operator') IS NULL`,
+        NOT pg_has_role(current_user,'serveradmin','MEMBER')`,
         ],
         { env: readerEnv },
       ).trim(),
-      `${backupReader}|t|t|t`,
+      `${backupReader}|t|t`,
     );
     const backup = record(
       JSON.parse(

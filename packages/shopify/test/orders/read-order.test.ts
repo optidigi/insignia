@@ -672,6 +672,60 @@ describe('independent Shopify order reconciliation', () => {
       'Happy birthday!\nLove from us',
     );
   });
+  it('reads an order with a property that a shopper made too long, and never takes it for a valid one', async () => {
+    const raw = Buffer.alloc(194);
+    raw.write('ISG3', 0, 'ascii');
+    raw.fill(0x33, 44, 60);
+    raw[177] = 4;
+    const carrier = raw.toString('base64url');
+    const ref = {
+      key: '_insignia_ref_v3',
+      value: Buffer.concat([raw.subarray(44, 60), Buffer.of(4)]).toString('base64url'),
+    };
+    const signed = { key: '_insignia_line_v3', value: carrier };
+    const long = (key: string) => ({ key, value: carrier.padEnd(5000, 'A') });
+    const group = (...customAttributes: { key: string; value: string }[]) => ({
+      id: 'gid://shopify/LineItemGroup/701',
+      customAttributes,
+    });
+    const readOrder = async (customAttributes: unknown[], lineItemGroup: unknown = null) => {
+      const d = fixture();
+      const nodes = [line(), { ...line('gid://shopify/LineItem/201'), customAttributes, lineItemGroup }];
+      d.fetchImpl.mockImplementation(
+        async () => new Response(JSON.stringify({ data: { order: { ...order(), lineItems: connection(nodes) } } })),
+      );
+      return readShopifyOrder(target, d);
+    };
+    const read = async (customAttributes: unknown[], lineItemGroup?: unknown) => {
+      const facts = await readOrder(customAttributes, lineItemGroup);
+      expect(facts.lines[0]?.attributes).toEqual(line().customAttributes);
+      const offers = vi.fn();
+      const { exception } = (await reconcilePurchase(target, {
+        orders: { read: async () => ({ ...facts, lines: facts.lines.slice(1) }) },
+        offers: { get: offers },
+        store: { reconcile: async (observation: PurchaseObservation) => observation },
+        checkout: { admit: vi.fn() },
+      })) as PurchaseObservation;
+      expect(offers).not.toHaveBeenCalled();
+      return { attributes: facts.lines[1]?.attributes, exception };
+    };
+    const refused = 'INVALID_ORDER_CARRIERS';
+    const emptied = { ...signed, value: '' };
+    expect(await read([long(signed.key)])).toEqual({ attributes: [emptied], exception: refused });
+    // As Cart Transform leaves it: the shopper's own properties are on the group.
+    expect(await read([ref], group(long(signed.key)))).toEqual({ attributes: [ref, emptied], exception: refused });
+    expect(await read([ref, signed], group(long(signed.key)))).toEqual({
+      attributes: [ref, emptied],
+      exception: refused,
+    });
+    // Another property beside a good carrier changes nothing about that carrier.
+    const beside = await readOrder(
+      [{ key: 'k'.repeat(300), value: '' }, ref],
+      group(signed, long('Note'), long(ref.key)),
+    );
+    expect(beside.lines[1]?.attributes).toEqual([ref, signed]);
+    expect(await read([long('Note')])).toEqual({ attributes: [{ key: 'Note', value: '' }], exception: null });
+  });
   it('reads through a real HTTP wire with the fixed pinned query, credentials and final coherence read', async () => {
     let reads = 0;
     const server = createServer(async (req, res) => {

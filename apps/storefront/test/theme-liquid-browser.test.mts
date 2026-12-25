@@ -117,6 +117,7 @@ async function renderTheme(
         'insignia.cart_review.removed_message_many': '[count] items left & can’t be ordered.',
         'insignia.cart_review.removed_message_named': '[product] left & can’t be ordered.',
         'insignia.cart_review.line_label': 'Customized',
+        'insignia.cart_review.line_more': 'and [count] more',
         'insignia.cart_review.line_review_label': 'Customized · needs review',
         'insignia.cart_review.line_gone_label': 'Can’t be ordered anymore',
         'insignia.cart_review.line_edit_label': 'Edit customization',
@@ -199,6 +200,7 @@ test('rendered theme Liquid retains valid attributes and native Customise placem
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('variant-ids'), '101,102,103');
   assert.equal(await integration.getAttribute('trigger-label'), 'Customise & draw');
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('line-label'), 'Customized');
+  assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('line-more'), 'and [count] more');
   assert.equal(
     await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('unavailable-label'),
     "Isn't available",

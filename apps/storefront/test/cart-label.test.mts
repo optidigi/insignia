@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { type CustomizationGroup, type PublishedConfig, priceProposal } from '../../../packages/domain/dist/index.js';
 import type { DesiredGroup, QuoteProposal } from '../src/buyer.ts';
@@ -22,14 +23,24 @@ test('a label never exceeds what Transform copies: later names are counted, one 
     'Customized',
     Array.from({ length: 30 }, (_, index) => `Placement ${index + 1}`),
   );
-  assert.match(many ?? '', /^Customized: Placement 1, .*Placement 8 \+22$/);
+  assert.match(many ?? '', /^Customized: Placement 1, .*Placement 7 and 23 more$/);
   for (const name of ['x'.repeat(256), '"'.repeat(256), '左胸'.repeat(100), '👕'.repeat(100)]) {
     const cut = cartLabel('Customized', [name, 'Back']);
-    assert.match(cut ?? '', /^Customized: .+… \+1$/u);
+    assert.match(cut ?? '', /^Customized: .+… and 1 more$/u);
     assert.ok(bytes(cut) <= 120 && bytes(cut) > 110, `${bytes(cut)}`);
     assert.doesNotMatch(cut ?? '', /\p{Cs}/u, 'no half character');
   }
   assert.match(cartLabel('Customized', ['👩‍🚀'.repeat(100)]) ?? '', /^Customized: (👩‍🚀)+…$/u, 'no half emoji');
+});
+
+test('in each language the count is in words, fits, and is shown by checkout', () => {
+  for (const locale of ['en.default', 'nl', 'de', 'fr', 'es', 'it']) {
+    const file = new URL(`../../../extensions/insignia-theme/locales/${locale}.json`, import.meta.url);
+    const { line_label, line_more } = JSON.parse(readFileSync(file, 'utf8')).insignia.cart_review;
+    const label = cartLabel(line_label, ['a'.repeat(50), 'b'.repeat(50), 'c'.repeat(50)], line_more);
+    assert.equal(label, `${line_label}: ${'a'.repeat(50)} ${line_more.replace('[count]', '2')}`);
+    assert.equal(shownLabel({ properties: { [LABEL]: label } }), label);
+  }
 });
 
 test('a label found in the cart is written again only when it is a short text', () => {
@@ -40,7 +51,7 @@ test('a label found in the cart is written again only when it is a short text', 
 test('the cart shows a label only when checkout would show it too', () => {
   const shown = (label: unknown) => shownLabel({ properties: { [LABEL]: label } });
   for (const label of [
-    'Customized: Front, Left chest +2',
+    'Customized: Front, Left chest and 2 more',
     'Personnalisé: Manche gauche',
     'Customized: <b>Front</b>',
     'Customized: Front: large',

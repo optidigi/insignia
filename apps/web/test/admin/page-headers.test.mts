@@ -12,7 +12,7 @@ function send(kind?: Parameters<typeof adminPageHeaders>[2]) {
 }
 
 const policy = (img: boolean, connect: string, formAction: "'self'" | "'none'") =>
-  `default-src 'none'; script-src 'self' https://cdn.shopify.com 'sha256-7Kx2FI/YDPBd7xu2wdR0JpTXl3VRA74S2DMe071cLSA=' 'sha256-xKBggZ2csD5Lp4tQr9izOLUTCZc1Nf4gged/rUHQ2+Y='; style-src 'self' 'unsafe-inline' https://cdn.shopify.com; font-src https://cdn.shopify.com; ${img ? "img-src 'self' https: data: blob:; " : ''}connect-src ${connect}; frame-ancestors https://fixture.myshopify.com https://admin.shopify.com; base-uri 'none'; form-action ${formAction}`;
+  `default-src 'none'; script-src 'self' https://cdn.shopify.com 'sha256-jhGSUCvcMvCYqWDeLC25tZj/9bI8dLUE6SEdoepo1gE=' 'sha256-xKBggZ2csD5Lp4tQr9izOLUTCZc1Nf4gged/rUHQ2+Y='; style-src 'self' 'unsafe-inline' https://cdn.shopify.com; font-src https://cdn.shopify.com; ${img ? "img-src 'self' https: data: blob:; " : ''}connect-src ${connect}; frame-ancestors https://fixture.myshopify.com https://admin.shopify.com; base-uri 'none'; form-action ${formAction}`;
 const app = `'self' ${foundations}/icons/ ${foundations}/experimental/`;
 
 test('each kind of admin document gets its own policy and the same privacy headers', () => {

@@ -13,6 +13,7 @@
       "unsupported_message": "La personnalisation n’est pas disponible pour votre pays ou votre devise. Revenez au pays ou à la devise d’avant pour commander vos articles personnalisés.",
       "renew_failed_message": "Les prix n’ont pas pu être renouvelés. Vérifiez vos articles personnalisés avant de passer commande.",
       "line_label": "Personnalisé",
+      "line_more": "et [count] de plus",
       "line_review_label": "Personnalisé · à vérifier",
       "line_gone_label": "Ne peut plus être commandé",
       "line_edit_label": "Modifier la personnalisation",

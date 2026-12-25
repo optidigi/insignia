@@ -35,10 +35,12 @@ export type ProductionActivationOptions = {
   maxObservationAgeMs: number;
   beforeWrite?: () => boolean;
   recoveryAuthority?: TrustedAvailabilityRecoveryAuthorityPort;
+  /** Staging measurement: publish without setting the product to DRAFT. */
+  skipHold?: boolean;
 };
 function createActivation(database: Kysely<Database>, options: ProductionActivationOptions) {
   if (!/^[1-9][0-9]*$/.test(options.appId)) throw new Error('Invalid trusted app identity');
-  const store = new PgActivationStore(database, options.appClientId, options.beforeWrite);
+  const store = new PgActivationStore(database, options.appClientId, options.beforeWrite, options.skipHold);
   const now = options.now ?? (() => new Date());
   const coordinator = createPublicationActivation({
     store,
@@ -79,6 +81,7 @@ function createActivation(database: Kysely<Database>, options: ProductionActivat
     established: async (identity) => {
       const record = await store.read(identity);
       const hold = record?.state.hold;
+      if (options.skipHold && !hold) return { isFresh: () => true };
       if (
         record?.state.kind !== 'HELD' ||
         hold?.version !== 'm5-availability-hold-v3' ||

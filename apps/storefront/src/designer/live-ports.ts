@@ -99,6 +99,8 @@ export function createLiveDesignerPorts(input: {
   storeName: string;
   /** What the store's language calls a customized cart line; starts the line's readable label. */
   lineLabel?: string;
+  /** Its words for the placements that don't fit, with `[count]`. */
+  lineMore?: string;
   fetchImpl?: typeof fetch;
   /**
    * This tab's cart journal and cart-line draft hints. The session capability, draft quantity bases and the
@@ -296,6 +298,7 @@ export function createLiveDesignerPorts(input: {
       proposal,
       new Map([...configs].map(([id, { placements }]) => [id, placements])),
       input.lineLabel ?? 'Customized',
+      input.lineMore,
     );
   /**
    * Brings designs to their products' current publication. One that can't be customized now, or a variant no longer for
