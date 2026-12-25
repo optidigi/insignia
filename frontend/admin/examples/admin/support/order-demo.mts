@@ -244,7 +244,7 @@ export async function createOrderDemo() {
             return true;
           }
           if (assetPath[1] === 'upload' && request.method === 'PUT' && !asset.usable) {
-            asset.original = await body(request, 5 * 1024 * 1024);
+            asset.original = await body(request, 20 * 1024 * 1024);
             json(200, {});
             return true;
           }
@@ -259,7 +259,7 @@ export async function createOrderDemo() {
               !asset.height ||
               asset.width > 12000 ||
               asset.height > 12000 ||
-              asset.width * asset.height > 40000000
+              asset.width * asset.height > 50000000
             )
               throw new Error('Demo image dimensions exceeded');
             asset.preview = bytes;
@@ -287,9 +287,9 @@ export async function createOrderDemo() {
             !['image/svg+xml', 'image/png', 'image/jpeg'].includes(String(declaration.contentType)) ||
             typeof declaration.byteLength !== 'number' ||
             declaration.byteLength < 1 ||
-            declaration.byteLength > 5 * 1024 * 1024
+            declaration.byteLength > 20 * 1024 * 1024
           )
-            throw new Error('Choose SVG, PNG or JPEG up to 5 MB');
+            throw new Error('Choose SVG, PNG or JPEG up to 20 MB');
           if (assets.size >= 15) {
             json(429, { error: 'Reset the demo before uploading more files' });
             return true;

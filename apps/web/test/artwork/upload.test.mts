@@ -113,7 +113,7 @@ test('oversize, inspection rejection and cancelled uploads never expose a previe
     pause: async () => {},
   });
   await assert.rejects(
-    flow.upload(new File([new Uint8Array(5242881)], 'huge.png', { type: 'image/png' }), () => {}),
+    flow.upload(new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'huge.png', { type: 'image/png' }), () => {}),
     { reason: 'file-size-rejected' },
   );
   assert.equal(calls, 0);
@@ -735,7 +735,7 @@ test('a resumed upload waits at most four minutes, and every refusal has a typed
   const refused = createArtworkUpload({ api: async () => assert.fail('refused files are never admitted') });
   for (const [file, reason] of [
     [new File(['x'], 'logo.webp', { type: 'image/webp' }), 'file-format-rejected'],
-    [new File([new Uint8Array(5242881)], 'huge.png', { type: 'image/png' }), 'file-size-rejected'],
+    [new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'huge.png', { type: 'image/png' }), 'file-size-rejected'],
     [new File([], 'empty.png', { type: 'image/png' }), 'file-size-rejected'],
   ] as const)
     await assert.rejects(
