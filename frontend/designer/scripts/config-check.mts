@@ -165,10 +165,7 @@ test('phone-case model and finish labels retain the shared legacy quantity matri
   const model = createProductModel(config);
   assert.equal(model.isSizeAvailable('matte', 'model-a'), true);
   assert.equal(model.isSizeAvailable('gloss', 'model-b'), true);
-  assert.equal(
-    model.printPrice(model.initialPrint('case-back')),
-    config.positions[0].price + config.positions[0].sizePrices[0],
-  );
+  assert.equal(model.printPrice(model.initialPrint('case-back')), 500);
 });
 
 for (const { filename, config } of fixtures) {
@@ -230,7 +227,7 @@ test('optional height envelopes contain tall artwork and preserve legacy sizing 
   assert.equal(boundedModel.printPrice(print), legacyModel.printPrice(print));
 });
 
-test('exact method-by-size tables show unavailable combinations without changing legacy scenarios', () => {
+test('exact method-by-size tables show unavailable combinations and keep the size and method together', () => {
   const candidate = structuredClone(classic!);
   const position = candidate.positions[0];
   assert.ok(position);
@@ -258,8 +255,6 @@ test('exact method-by-size tables show unavailable combinations without changing
     null,
     'changing size never silently switches away from the selected method',
   );
-  const legacyModel = createProductModel(configSchema.parse(classic!));
-  assert.equal(legacyModel.printPrice({ ...legacyModel.initialPrint('left-chest'), size: 2 }), 1250);
 });
 
 test('customer preview includes only the ready placements', () => {
@@ -527,9 +522,9 @@ const invalidCases: [string, (config: import('../src/config').ProductConfig) => 
   [
     'dimension and price mismatch',
     (config) => {
-      config.positions[0].sizePrices.pop();
+      config.positions[0].methodSizePrices.print.pop();
     },
-    'positions.0.sizePrices',
+    'positions.0.methodSizePrices.print',
   ],
   [
     'missing option availability',
@@ -569,9 +564,9 @@ const invalidCases: [string, (config: import('../src/config').ProductConfig) => 
   [
     'fractional cents',
     (config) => {
-      config.positions[0].price = 750.5;
+      config.positions[0].methodSizePrices.print[0] = 750.5;
     },
-    'positions.0.price',
+    'positions.0.methodSizePrices.print.0',
   ],
   [
     'zero physical width',
@@ -703,8 +698,8 @@ test('phone-case schematic is a non-garment portrait fixture with an inset, came
 
   const model = createProductModel(config);
   const print = model.initialPrint(position.id);
-  assert.equal(model.printPrice({ ...print, size: 0 }), position.price + position.sizePrices[0]);
-  assert.equal(model.printPrice({ ...print, size: 2 }), position.price + position.sizePrices[2]);
+  assert.equal(model.printPrice({ ...print, size: 0 }), 500);
+  assert.equal(model.printPrice({ ...print, size: 2 }), 900);
 });
 
 test('classic exposes customer movement only for left chest, without changing its priced size presets', () => {
@@ -714,7 +709,7 @@ test('classic exposes customer movement only for left chest, without changing it
   assert.ok(leftChest?.movementArea);
   assert.equal(rightChest?.movementArea, undefined);
   assert.deepEqual(leftChest.dimensions, [10, 12, 15]);
-  assert.deepEqual(leftChest.sizePrices, [0, 250, 500]);
+  assert.deepEqual(leftChest.methodSizePrices.print, [750, 1000, 1250]);
   assert.deepEqual(leftChest.sizeLabels, ['Small', 'Medium', 'Large']);
   assert.equal(leftChest.movementArea.x, 63);
   assert.equal(leftChest.movementArea.y, 28);
@@ -856,8 +851,9 @@ test('all twelve configured widths retain independent prices', () => {
   const position = config.positions[0];
   assert.equal(position.dimensions.length, 12);
   const print = model.initialPrint(position.id);
+  const prices = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2100, 2200];
   position.dimensions.forEach((_, size) => {
-    assert.equal(model.printPrice({ ...print, size }), position.price + position.sizePrices[size]);
+    assert.equal(model.printPrice({ ...print, size }), prices[size]);
   });
 });
 

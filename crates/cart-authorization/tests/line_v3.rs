@@ -1,7 +1,7 @@
 use cart_authorization::{
     decode_prefix_v3, decode_tail_v3, empty_slot_v3, leaf_hash_v3, node_hash_v3, parse_hex,
     proof_root_v3, ref_v3, verify_lines_v3, CartLineV3, Error, ExpectedContext, Stage,
-    VerificationKey, DOMAIN, DOMAIN_V3, LEAF_LABEL_V3, PREFIX_V3_CHARS,
+    VerificationKey, DOMAIN_V3, LEAF_LABEL_V3, PREFIX_V3_CHARS,
 };
 use serde_json::Value;
 
@@ -46,12 +46,10 @@ fn expected<'a>(c: &'a Context, day: u32) -> ExpectedContext<'a> {
         epoch: 4,
         currency: *b"EUR",
         country: *b"DE",
-        market: 42,
         company_location: None,
         current_day: day,
         max_buckets: 32,
         max_physical_quantity: 10_000,
-        allow_no_market: false,
         keys: &c.keys,
     }
 }
@@ -85,10 +83,6 @@ fn typescript_hash_domains_and_constants_match_rust() {
     assert_eq!(hex(&v["domainHex"]), DOMAIN_V3);
     assert_eq!(hex(&v["leafLabelHex"]), LEAF_LABEL_V3);
     assert_eq!(hex(&v["emptySlotHex"]), empty_slot_v3());
-    assert_ne!(
-        DOMAIN_V3, DOMAIN,
-        "v3 and v2 signatures must be domain separated"
-    );
 }
 
 #[test]
@@ -115,21 +109,17 @@ fn typescript_headers_records_leaves_proofs_and_refs_match_rust() {
                 &carrier[..PREFIX_V3_CHARS],
                 case["prefix"].as_str().unwrap()
             );
-            let tail = decode_tail_v3(
-                &carrier.as_bytes()[PREFIX_V3_CHARS..],
-                h.depth,
-                h.signs_base,
-            )
-            .unwrap();
+            let tail = decode_tail_v3(&carrier.as_bytes()[PREFIX_V3_CHARS..], h.depth).unwrap();
             assert_eq!(
                 tail.record().to_vec(),
                 hex(&case["recordHex"][i]),
                 "{name}/{i}"
             );
             assert_eq!(usize::from(tail.index), i);
-            let base = &case["records"][i]["baseMinor"];
-            assert_eq!(h.signs_base, base.is_string());
-            assert_eq!(tail.base_minor, base.as_str().map(|b| b.parse().unwrap()));
+            assert_eq!(
+                tail.base_minor.to_string(),
+                case["records"][i]["baseMinor"].as_str().unwrap()
+            );
             assert_eq!(
                 leaf_hash_v3(tail.record()).to_vec(),
                 hex(&case["leafHex"][i])
@@ -195,15 +185,12 @@ fn context_window_and_bounds_reject() {
         Some(Error::Expired),
         "valid-through more than two days ahead"
     );
-    for change in 0..6 {
+    for change in 0..3 {
         let mut e = expected(&c, 20800);
         match change {
             0 => e.generation[0] ^= 1,
             1 => e.epoch += 1,
-            2 => e.currency = *b"USD",
-            3 => e.country = *b"US",
-            4 => e.market = 43,
-            _ => e.market = 0,
+            _ => e.currency = *b"USD",
         }
         assert_eq!(
             verify_lines_v3(&one, &e, Stage::Validation).err(),
@@ -253,19 +240,43 @@ fn context_window_and_bounds_reject() {
         verify_lines_v3(&[line(case, 4, 3)], &huge, Stage::Validation).err(),
         Some(Error::Overflow)
     );
-    let mut revoked = context(&v);
-    revoked.keys = [VerificationKey::new_with_admission(
-        7,
-        parse_hex::<32>(v["publicHex"].as_str().unwrap()).unwrap(),
-        true,
-        20800,
-        20802,
-    )
-    .unwrap()];
+}
+
+#[test]
+fn noncanonical_revoked_and_out_of_window_keys_reject() {
+    // y = p + 3 is a noncanonical encoding of the ordinary y = 3 point.
+    // Dalek decompression may accept it; canonical recompression must not.
+    let mut noncanonical = [0xff; 32];
+    noncanonical[0] = 0xf0;
+    noncanonical[31] = 0x7f;
     assert_eq!(
-        verify_lines_v3(&one, &expected(&revoked, 20800), Stage::Validation).err(),
-        Some(Error::UnknownKey)
+        VerificationKey::new(7, noncanonical).err(),
+        Some(Error::Signature)
     );
+
+    let v = vectors();
+    let public = parse_hex::<32>(v["publicHex"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        VerificationKey::new_with_admission(7, public, false, 2, 1).err(),
+        Some(Error::Context)
+    );
+    let one = [line(&v["cases"][3], 0, 1)];
+    for (revoked, first_day, last_day, admitted) in [
+        (true, 0, u32::MAX, false),
+        (false, 20802, 20810, false),
+        (false, 0, 20800, false),
+        (false, 20801, 20801, true),
+    ] {
+        let mut c = context(&v);
+        c.keys = [
+            VerificationKey::new_with_admission(7, public, revoked, first_day, last_day).unwrap(),
+        ];
+        assert_eq!(
+            verify_lines_v3(&one, &expected(&c, 20801), Stage::Validation).err(),
+            (!admitted).then_some(Error::UnknownKey),
+            "{revoked} {first_day} {last_day}"
+        );
+    }
 }
 
 #[test]
@@ -297,6 +308,22 @@ fn shared_negative_vectors_reject_with_the_named_rule() {
             format!("{error:?}"),
             negative["rust"].as_str().unwrap(),
             "{name}"
+        );
+    }
+}
+
+/// A correctly signed set without base prices, as orders from before 23 December 2026 hold. Purchase reconciliation
+/// reads it; checkout does not.
+#[test]
+fn a_set_without_base_prices_is_refused() {
+    let v = vectors();
+    let c = context(&v);
+    let case = &v["withoutBasePrices"];
+    let lines = [line(case, 0, 1), line(case, 1, 1)];
+    for stage in [Stage::Transform, Stage::Validation] {
+        assert_eq!(
+            verify_lines_v3(&lines, &expected(&c, 20800), stage).err(),
+            Some(Error::Header)
         );
     }
 }
@@ -377,7 +404,6 @@ fn shared_country_vectors_follow_the_base_price_rule_in_each_function() {
             .as_bytes()
             .try_into()
             .unwrap();
-        e.market = case["marketId"].as_str().unwrap().parse().unwrap();
         let lines = |price: &str| -> Vec<CartLineV3<'_>> {
             case["lines"]
                 .as_array()
@@ -410,7 +436,6 @@ fn shared_country_vectors_follow_the_base_price_rule_in_each_function() {
             case["transform"] == true && e.country == *b"DE",
             "{name}: unreadable"
         );
-        // Currency stays signed for both kinds of set.
         e.currency = *b"USD";
         for stage in [Stage::Transform, Stage::Validation] {
             assert_eq!(
@@ -440,7 +465,7 @@ fn leaf_node_and_padding_hashes_are_domain_separated() {
     let case = &v["cases"][2]; // three lines, depth 2
     let carrier = case["carriers"][0].as_str().unwrap();
     let prefix = decode_prefix_v3(&carrier.as_bytes()[..PREFIX_V3_CHARS]).unwrap();
-    let mut tail = decode_tail_v3(&carrier.as_bytes()[PREFIX_V3_CHARS..], 2, false).unwrap();
+    let mut tail = decode_tail_v3(&carrier.as_bytes()[PREFIX_V3_CHARS..], 2).unwrap();
     let internal = node_hash_v3(&leaf_hash_v3(tail.record()), &tail.proof[0]);
     tail.depth = 1;
     tail.proof[0] = tail.proof[1];
@@ -481,6 +506,9 @@ fn public_config_admits_the_non_expiring_sentinel() {
         "11".repeat(16),
         v["publicHex"].as_str().unwrap()
     );
-    let parsed = cart_authorization::parse_public_config(&config).unwrap();
-    assert!(parsed.keys[0].admitted(1_000_000));
+    // `allowNoMarket` is not read any more, so a later server may leave it out.
+    for config in [config.replace("\"allowNoMarket\":false,", ""), config] {
+        let parsed = cart_authorization::parse_public_config(&config).unwrap();
+        assert!(parsed.keys[0].admitted(1_000_000));
+    }
 }

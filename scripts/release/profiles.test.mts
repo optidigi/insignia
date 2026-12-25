@@ -134,11 +134,8 @@ const RELEASED_FUNCTION_BUILDS: Record<string, Pick<typeof CURRENT_FUNCTION_BUIL
 };
 
 test('no profile signs header flags that its Function build refuses', () => {
-  // Header flags 1 and then 3 (docs/architecture/CART-LINE-V3.md) came after these builds.
+  // Older builds read no signed base price (docs/architecture/CART-LINE-V3.md), so no server can sign for them.
   const reads: Record<string, number> = {
-    '75db1b4c': 0,
-    '353d1b8e': 0,
-    '4d16bfb6': 0,
     ec2dcfc3: 1,
     '34019d1b': 3,
     aa356e16: 3,

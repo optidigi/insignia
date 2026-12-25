@@ -5,7 +5,6 @@ query CartTransformRunInput {
       id
       quantity
       line: attribute(key: "_insignia_line_v3") { value }
-      legacy: attribute(key: "_insignia_member_v2") { value }
       cost { amountPerQuantity { amount currencyCode } }
       sellingPlanAllocation { sellingPlan { id } }
       merchandise {
@@ -21,7 +20,7 @@ query CartTransformRunInput {
       label: attribute(key: "_customized_label") { value }
     }
   }
-  localization { country { isoCode } market { id } }
+  localization { country { isoCode } }
   shop {
     localTime { date }
     publicConfig: metafield(key: "insignia_public_config_v2") { value }

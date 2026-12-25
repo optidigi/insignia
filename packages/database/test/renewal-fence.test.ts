@@ -133,7 +133,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       signing: {
         keyId: 7,
         signer: {
-          async signWholeQuote(input) {
+          async signLineSet(input) {
             signatures++;
             return {
               keyId: 7,

@@ -14,7 +14,12 @@ const product = {
     { rowId: 'white', columnId: 'large', variantId: '102', available: true },
   ],
   positions: [
-    { ...position, movementArea: { x: 50, y: 50, width: 60, height: 60 }, dimensions: [10, 12], sizePrices: [0, 0] },
+    {
+      ...position,
+      movementArea: { x: 50, y: 50, width: 60, height: 60 },
+      dimensions: [10, 12],
+      methodSizePrices: { print: [0, 0] },
+    },
   ],
 };
 

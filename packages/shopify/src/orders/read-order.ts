@@ -352,24 +352,13 @@ export async function readShopifyOrder(
               const serialized = JSON.stringify([...shared].sort((a, b) => a.key.localeCompare(b.key)));
               if (groups.has(groupId) && groups.get(groupId) !== serialized) return fail('order_changed');
               groups.set(groupId, serialized);
-              const parent = shared.filter(({ value }) => value);
-              // An empty carrier on the parent replaces the child's, so that nothing on this line verifies.
-              const empty = shared.filter(
-                ({ key, value }) => !value && (key === '_insignia_quote_v2' || key === '_insignia_line_v3'),
-              );
-              attributes = [...attributes.filter((own) => !empty.some(({ key }) => key === own.key)), ...empty];
-              const envelope = parent.find((a) => a.key === '_insignia_quote_v2');
-              const childEnvelope = attributes.find((a) => a.key === '_insignia_quote_v2');
-              const member = attributes.find((a) => a.key === '_insignia_member_v2');
-              if (envelope && !member) return fail();
-              if (envelope && childEnvelope && envelope.value !== childEnvelope.value) return fail();
-              // Only associated provider-read parent quote is carried forward. Child
-              // member, original merchandise/economics and signature checks stay exact.
-              if (envelope && member && !childEnvelope) attributes.push(envelope);
-              // Cart-line v3: Transform copies only a short set/index reference to the child. The parent
-              // carrier is carried forward when that reference names it; reconciliation verifies it fully.
-              const lineCarrier = parent.find((a) => a.key === '_insignia_line_v3');
-              if (lineCarrier) {
+              const lineCarrier = shared.find((a) => a.key === '_insignia_line_v3');
+              if (lineCarrier?.value === '') {
+                // An empty carrier on the parent replaces the child's, so that nothing on this line verifies.
+                attributes = [...attributes.filter((a) => a.key !== '_insignia_line_v3'), lineCarrier];
+              } else if (lineCarrier) {
+                // Transform copies only a short set/index reference to the child. The parent carrier is
+                // carried forward when that reference names it; reconciliation verifies it fully.
                 const ref = attributes.find((a) => a.key === '_insignia_ref_v3');
                 const childCarrier = attributes.find((a) => a.key === '_insignia_line_v3');
                 if (!ref || ref.value !== lineRefOf(lineCarrier.value)) return fail();

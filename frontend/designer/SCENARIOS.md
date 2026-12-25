@@ -45,18 +45,17 @@ The minimal fixture is a complete example:
     "x": 50,
     "y": 27,
     "width": 12,
-    "price": 900,
     "dimensions": [12],
-    "sizePrices": [0],
+    "methodSizePrices": { "print": [900] },
     "methodIds": ["print"]
   }],
-  "methods": [{ "id": "print", "label": "Print", "surcharge": 0 }]
+  "methods": [{ "id": "print", "label": "Print" }]
 }
 ```
 
 All prices are integer cents. IDs stay separate from visible labels and cannot contain spaces or colons. Every option group must contain at least one entry. Placements are limited to 32, matching the new Insignia buyer contract. Placement views, placement methods and colour availability must reference existing IDs. Invalid records report the failing field path.
 
-`dimensions` lists widths in centimetres. `sizePrices` contains one additional price for each width in the same order. A placement's configured price, width price and selected method surcharge form its decoration price. The item price is the base price plus all selected placements. These are demo arithmetic rules, not the new Insignia's authoritative quoting integration. All sizes and colours share this item price; variant-specific prices and discounts are outside these fixtures.
+`dimensions` lists widths in centimetres. `methodSizePrices` contains for each method one price per width in the same order, or `null` where that width is unavailable. The item price is the base price plus all selected placements. These are demo arithmetic rules, not the new Insignia's authoritative quoting integration. All sizes and colours share this item price; variant-specific prices and discounts are outside these fixtures.
 
 `methodIds` belongs to each placement. One placement can be embroidery-only while another allows printing, embroidery and heat transfer. A method label can be changed without changing its ID. An optional `artworkLater` boolean on a placement overrides the product default, matching the new Insignia's per-placement artwork policy. This can make one position require artwork while allowing it later for another.
 
@@ -97,7 +96,7 @@ Placement `x`, `y` and `width` are percentages of the square preview image, not 
 | All placements in use | Omit Add artwork |
 | One method or width | Static value |
 | Two to six artwork widths | Wrapping buttons, with four choices in a balanced 2×2 grid |
-| More than six artwork widths | Native Width dropdown showing dimensions and size surcharges |
+| More than six artwork widths | Native Width dropdown showing dimensions and prices |
 | Two methods | Native radio options |
 | Three or more methods | Method dropdown |
 

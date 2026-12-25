@@ -105,8 +105,7 @@ export function orderedGroupVariants(binding: Binding): Variant[][] | null {
 /**
  * Whether each signed design (aligned with `designPayload.request.groups`, signed indices kept) has at least
  * one ordered line. Designs that were not ordered need no artwork and are not production work. When the mapping
- * cannot be verified every design counts as ordered, so readiness stays conservative. Whole-quote v2 orders
- * always contain every design.
+ * cannot be verified every design counts as ordered, so readiness stays conservative.
  */
 export function orderedGroups(binding: Binding): boolean[] {
   const groups = binding.designPayload?.request.groups ?? [];

@@ -2787,12 +2787,11 @@ async function withContextRepair(
           ? {
               product_title: 'Team shirt',
               original_price: 1000,
-              // Signed for Germany with its base price, and still valid.
+              // Signed for Germany, and still valid.
               properties: {
                 _insignia_line_v3: required(
                   lineCarriers([{ variantId: '222', unitMinor: '1000' }], {
                     validThroughDay: Math.floor(Date.now() / 86400000) + 2,
-                    signsBase: true,
                   }).carriers[0],
                 ),
               },
