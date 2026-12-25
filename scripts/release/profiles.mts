@@ -42,12 +42,24 @@ const targetModules = (transform: string, validation: string) => ({
   },
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
- * when the rebuilt Wasm differs. Change it only with a reviewed new build. In this one Validation refuses customized items
- * of a product whose customization was taken off (#1387). Merged as 3c41ce41 (#1390); Staging 23 is the first release
- * that ships it. */
+ * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one no longer asks Shopify for the Market
+ * and refuses a line without a signed base price. No app version runs it yet, so it names no source commit. */
 export const CURRENT_FUNCTION_BUILD = {
-  sourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
   /** Its extensions' `api_version`. */
+  apiVersion: '2026-10' as const,
+  transform: {
+    inputQuerySha256: 'ea82c73f6d7471e7f509774786e06ce5eda11b6448ea3a8d6fdf77070e6e9471',
+    wasmSha256: '2143c6f891fb4894aa995192a958c8fd1e8f1c90cb57cf596de692668ea5a076',
+  },
+  validation: {
+    inputQuerySha256: 'ea207f0d01972648defc43053150516e455a46653f1f5df005c9821f6baf7c74',
+    wasmSha256: 'c389d755c9206d3e36e04af370140ad5739174a2fb79159aa2bb8c0d949fc934',
+  },
+};
+/** Validation refuses customized items of a product whose customization was taken off (#1387). Merged as 3c41ce41 (#1390);
+ * Staging 23 is the first release that ships it. */
+const REMOVED_PRODUCT_BUILD = {
+  sourceCommit: '3c41ce4142d5ffd24acaaedb76a3ee6395d66e4d',
   apiVersion: '2026-10' as const,
   transform: {
     inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520',
@@ -73,20 +85,6 @@ const COMPANY_PRICE_BUILD = {
     wasmSha256: '89df9ffa827a79a183ec8ac43921a6638e0bbe4c489eaef336b8bc14e595ab5b',
   },
 };
-/** Accepts a split signed cart line (owner decision, 21 December 2026; docs/architecture/CART-LINE-V3.md), merged as
- * 75db1b4c (#1198). Staging 13 is the first release that ships it. Currencies: the 43 of the first list. */
-const SPLIT_LINE_BUILD = {
-  sourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
-  apiVersion: '2026-10' as const,
-  transform: {
-    inputQuerySha256: '02ab5bcee805fba94dff9309a2e55cb1998651ca42fdba8564872ba891fd16ac',
-    wasmSha256: 'f9069a887be2b3cbb028de72661cac43a83618d17e6ee37f1468f3f61fd8b9f4',
-  },
-  validation: {
-    inputQuerySha256: '5867e61f07dbb4d6417df401b5ffbc47f0175eca1d00f7792621150713b18d7e',
-    wasmSha256: 'aa62c30bdf85f17577c66677894e3caf67b315e668792881c298a9f6b3812afc',
-  },
-};
 /** Every reviewed Function build the profiles run. Shopify gives each app its own modules for the same Wasm. */
 const functionBuilds = [
   {
@@ -97,16 +95,9 @@ const functionBuilds = [
     },
   },
   {
-    app: SHOPIFY_APPS.production,
-    functions: {
-      ...SPLIT_LINE_BUILD,
-      targetModules: targetModules('45533d90-f2ea-4aa2-9ffc-cc57cf9d032e', 'b4a9ec5e-ae07-4e46-8893-782669405f21'),
-    },
-  },
-  {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...CURRENT_FUNCTION_BUILD,
+      ...REMOVED_PRODUCT_BUILD,
       targetModules: targetModules('ebf7d20b-a1a5-488f-9e80-9bbe85f6a87f', '776e9be4-a128-444c-b8bd-a1f2c45858a6'),
     },
   },

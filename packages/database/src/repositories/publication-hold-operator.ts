@@ -122,7 +122,7 @@ export type OperatorHoldInspection = {
       | null;
     registration: FieldFinding;
     policy: FieldFinding;
-    /** Shop-wide; for information only (design §2.2). */
+    /** Shop-wide; for information only. */
     publicConfig: FieldFinding;
   };
   safeToRestore: boolean;
@@ -154,7 +154,7 @@ export class OperatorCommandError extends Error {
 }
 
 /**
- * #466 part A (design §9): the owner-run, server-only operator command. One shop and config per
+ * #466 part A: the owner-run, server-only operator command. One shop and config per
  * call. It adds no state: `restore` claims through `m5_operator_claim_abandoned_hold` (executable
  * only by the operator role) and then runs B's T2 and T3 unchanged; `resolve` is the existing
  * observation-only resolution with an authority backed by the confirmed command.

@@ -20,12 +20,12 @@ const signed = lineCarriers([
 const fresh = lineCarriers([{ variantId: '42', unitMinor: '3033' }], { set: 2 });
 const carrier = required(signed.carriers[0]);
 const ordinary = { key: '42:ordinary', variant_id: 42, quantity: 3, properties: { Gift: 'Yes' } };
-/** A leftover historical v2 line: still owned, so an apply replaces it. */
+/** A line of an earlier set: an apply replaces it. */
 const old = {
-  key: '42:old-member',
+  key: '42:earlier',
   variant_id: 42,
   quantity: 1,
-  properties: { _insignia_quote_v2: 'old', _insignia_member_v2: 'old-member' },
+  properties: { [LINE]: required(lineCarriers([{ variantId: '42', unitMinor: '3033' }], { set: 3 }).carriers[0]) },
 };
 const desired: [CartBucket] = [
   {
@@ -128,7 +128,7 @@ test('replaces owned lines by current key and applies the exact v3 vector with n
       {
         url: '/nl/cart/update.js',
         method: 'POST',
-        body: { updates: { '42:old-member': 0 } },
+        body: { updates: { '42:earlier': 0 } },
       },
     ],
   );
@@ -139,22 +139,6 @@ test('replaces owned lines by current key and applies the exact v3 vector with n
     remote.requests.slice(1).map((r) => r.url),
     ['/nl/cart.js', '/nl/cart/add.js', '/nl/cart.js', '/nl/cart/update.js'],
   );
-});
-
-test('a leftover v2 quote attribute is cleared inside the removal write, never by an extra request', async () => {
-  const remote = provider([ordinary], undefined, { _insignia_quote_v2: 'stale', Gift: 'keep' });
-  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl });
-  const initial = await cart.read();
-  const result = await cart.apply(desired, { expectedFingerprint: initial.fingerprint });
-  assert.equal(result.status, 'applied');
-  assert.deepEqual(
-    remote.requests.filter((r) => r.method === 'POST').map((r) => [r.url, r.body]),
-    [
-      ['/cart/add.js', { items: [{ id: '42', quantity: 2, properties: { [LINE]: carrier } }] }],
-      ['/cart/update.js', { updates: {}, attributes: { _insignia_quote_v2: '' } }],
-    ],
-  );
-  assert.deepEqual(required(result.cart).attributes, { Gift: 'keep' });
 });
 
 test('lost acknowledgement refetches observed effects but never automatically redispatches', async () => {
@@ -216,8 +200,8 @@ test('inventory clipping never reports exact application success and takes the c
   assert.deepEqual(required(result.cart).customized, [], 'the cart is back at its starting lines');
 });
 
-test('ordinary changes during the removal keep the applied lines; malformed v2 markers are repairable', async () => {
-  const malformed = { ...old, properties: { _insignia_member_v2: '' } };
+test('ordinary changes during the removal keep the applied lines; malformed carriers are repairable', async () => {
+  const malformed = { ...old, properties: { [LINE]: '' } };
   // The removal write's own complete-cart response is the witness.
   const remote = provider([ordinary, malformed], ({ url, items }) => {
     if (url.endsWith('cart/update.js')) required(items[0]).quantity = 8;
@@ -258,12 +242,7 @@ test('remote roots, unsafe variants, duplicate carriers, mixed sets and extra pr
   );
   // Two lines of one set differ only after the shared 236-character prefix.
   assert.equal(required(signed.carriers[1]).slice(0, 236), carrier.slice(0, 236));
-  const invalid: Record<string, string>[] = [
-    { [LINE]: carrier, _insignia_member_v2: 'member-0' },
-    { [LINE]: carrier, Summary: 'x' },
-    { [LINE]: signed.prefix },
-    { _insignia_quote_v2: 'new', _insignia_member_v2: 'member-0' },
-  ];
+  const invalid: Record<string, string>[] = [{ [LINE]: carrier, Summary: 'x' }, { [LINE]: signed.prefix }];
   for (const properties of invalid)
     await assert.rejects(cart.apply([{ ...required(desired[0]), properties }], { expectedFingerprint: '' }), /vector/);
   assert.equal(remote.requests.length, 0);
@@ -881,14 +860,13 @@ test('unchanged before-state is not delivery proof; explicit removal permits fre
   assert.equal(required<CartMutationIntent>(state).abandoned.length, 1);
 });
 
-test('a foreign quote attribute or currency changing during application prevents success; other attributes do not', async () => {
-  for (const changed of ['attributes', 'currency', 'carrier']) {
+test('a currency changing during application prevents success; a cart attribute does not', async () => {
+  for (const changed of ['attributes', 'currency']) {
     const remote = provider(
       [ordinary],
       ({ url, attributes, items, requests }) => {
         if (url.endsWith('cart.js') && requests.some((r) => r.url.endsWith('cart/add.js'))) {
           if (changed === 'attributes') attributes.GiftMessage = 'foreign edit';
-          else if (changed === 'carrier') attributes._insignia_quote_v2 = 'foreign-carrier';
           else return Response.json({ items, attributes, currency: 'USD' });
         }
         return undefined;

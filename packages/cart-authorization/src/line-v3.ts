@@ -1,6 +1,5 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { currencyExponent } from './currency.ts';
-import type { AuthorizationSigner } from './whole-quote.ts';
 
 /**
  * Cart-line authorization v3: one Ed25519 signature per issuance over a header that commits to a
@@ -30,8 +29,28 @@ export const REF_V3_CHARS = 23;
 const U32 = 0xffffffff;
 const U64 = (1n << 64n) - 1n;
 
+export interface SignLineSetInput {
+  message: Buffer;
+  keyId: number;
+  issuanceDay: number;
+  validThroughDay: number;
+  generationHex: string;
+  epoch: number;
+  quoteHex: string;
+  setHex: string;
+}
+export interface SignLineSetResult {
+  keyId: number;
+  publicKeyFingerprint: string;
+  firstValidDay: number;
+  lastValidDay: number;
+  signature: Uint8Array;
+}
+export interface AuthorizationSigner {
+  signLineSet(input: SignLineSetInput): Promise<SignLineSetResult>;
+}
 export interface HeaderV3 {
-  /** 0, 1 or `COMPANY_FLAGS_V3`: they fix the record length, whom the set serves and how checkout treats another country. */
+  /** 1 or `COMPANY_FLAGS_V3`: whom the set serves. 0, without base prices, only on orders from before 23 December 2026. */
   flags: number;
   keyId: number;
   generationHex: string;
@@ -330,9 +349,9 @@ export function encodeLineCarrierV3(prefix: Uint8Array, record: LineRecordV3, pr
 export function lineRefV3(setHex: string, index: number): string {
   return Buffer.concat([hexBytes(setHex, 16, 'set'), Buffer.of(unsigned(index, 0xff, 'index'))]).toString('base64url');
 }
-/** The records decide `flags`: 0 without base prices, 1 with them, and 3 when they are a company's own. */
+/** `flags` is 3 when the prices are a company's own, 1 otherwise. */
 export type HeaderV3Claims = Omit<HeaderV3, 'rootHex' | 'count' | 'flags'> & {
-  /** Signs for this Shopify B2B location instead of `marketId`; needs base prices. */
+  /** Signs for this Shopify B2B location instead of `marketId`. */
   companyLocationId?: string;
 };
 export async function issueLineSetV3(
@@ -352,19 +371,18 @@ export async function issueLineSetV3(
   unsigned(issuanceDay, U32 - 2, 'issuance day');
   if (claims.validThroughDay !== issuanceDay + 2) throw new Error('expiry must be D+2');
   const tree = levels(records);
-  const based = signsBase(at(records, 0));
-  if (companyLocationId !== undefined && !based) throw new Error('a company set signs base prices');
+  if (!signsBase(at(records, 0))) throw new Error('every record signs a base price');
   const header: HeaderV3 = {
     ...claims,
     ...(companyLocationId !== undefined && { marketId: companyLocationId }),
-    flags: companyLocationId !== undefined ? COMPANY_FLAGS_V3 : based ? BASE_PRICE_FLAGS_V3 : 0,
+    flags: companyLocationId !== undefined ? COMPANY_FLAGS_V3 : BASE_PRICE_FLAGS_V3,
     count: records.length,
     rootHex: at(at(tree, tree.length - 1), 0).toString('hex'),
   };
   const message = lineV3SignBytes(header);
   // Capture the records and proofs committed by the root before awaiting the signer.
   const tails = records.map((record) => encodeLineTailV3(record, proofFromLevels(tree, record.index)));
-  const result = await signer.signWholeQuote({
+  const result = await signer.signLineSet({
     message,
     keyId: header.keyId,
     issuanceDay,
@@ -403,31 +421,28 @@ export async function issueLineSetV3(
 /**
  * Lean v3 issuance signs a unit price that holds at any quantity. Refuse economics whose price
  * depends on quantity: setup allocation, quantity-selected components, split buckets or non-linear totals.
- * With `signBasePrice` each record also carries the garment price the quote was calculated from; linear economics
+ * Each record also carries the garment price the quote was calculated from; linear economics
  * list one line per priced variant, in the same order.
  */
-export function linearLineRecordsV3(
-  economics: {
-    groups: readonly {
-      setupMinor: string;
-      setupComponents: readonly unknown[];
-      unitComponents: readonly { selectedMinQuantity: number | null }[];
-      customizationUnitMinor: string;
-      variants: readonly { variantId: string; contextualBaseMinor: string }[];
-    }[];
-    lines: readonly {
-      lineIndex: number;
-      variantId: string;
-      quantity: number;
-      unitPriceMinor: string;
-      setupPerUnitMinor: string;
-      lineTotalMinor: string;
-      canonicalIdentitySha256?: string;
-      productId?: string;
-    }[];
-  },
-  signBasePrice: boolean,
-): LineRecordV3[] {
+export function linearLineRecordsV3(economics: {
+  groups: readonly {
+    setupMinor: string;
+    setupComponents: readonly unknown[];
+    unitComponents: readonly { selectedMinQuantity: number | null }[];
+    customizationUnitMinor: string;
+    variants: readonly { variantId: string; contextualBaseMinor: string }[];
+  }[];
+  lines: readonly {
+    lineIndex: number;
+    variantId: string;
+    quantity: number;
+    unitPriceMinor: string;
+    setupPerUnitMinor: string;
+    lineTotalMinor: string;
+    canonicalIdentitySha256?: string;
+    productId?: string;
+  }[];
+}): LineRecordV3[] {
   if (
     economics.groups.some(
       (g) =>
@@ -437,11 +452,9 @@ export function linearLineRecordsV3(
     )
   )
     throw new Error('v3 requires linear per-unit economics');
-  const garments = signBasePrice
-    ? economics.groups.flatMap((g) =>
-        g.variants.map((v) => ({ ...v, customization: BigInt(g.customizationUnitMinor) })),
-      )
-    : [];
+  const garments = economics.groups.flatMap((g) =>
+    g.variants.map((v) => ({ ...v, customization: BigInt(g.customizationUnitMinor) })),
+  );
   const buckets = new Set<string>();
   return economics.lines.map((line, index) => {
     if (line.lineIndex !== index) throw new Error('lines are not quote-global ordered');
@@ -456,8 +469,6 @@ export function linearLineRecordsV3(
     )
       throw new Error('v3 requires linear per-unit economics');
     buckets.add(key);
-    const record = { index, variantId: line.variantId, unitMinor: line.unitPriceMinor };
-    if (!signBasePrice) return record;
     const garment = at(garments, index);
     if (
       garments.length !== economics.lines.length ||
@@ -465,7 +476,12 @@ export function linearLineRecordsV3(
       BigInt(garment.contextualBaseMinor) + garment.customization !== BigInt(line.unitPriceMinor)
     )
       throw new Error('garment prices do not match the quoted lines');
-    return { ...record, baseMinor: garment.contextualBaseMinor };
+    return {
+      index,
+      variantId: line.variantId,
+      unitMinor: line.unitPriceMinor,
+      baseMinor: garment.contextualBaseMinor,
+    };
   });
 }
 

@@ -108,9 +108,8 @@ test('a valid image over the pixel limit is rejected for its size, not as an uns
   const huge = await sharp({ create: { width: 8000, height: 8000, channels: 3, background: 'white' } })
     .png()
     .toBuffer();
-  assert.ok(huge.length < 5 * 1024 * 1024, 'the fixture is under the 5 MiB file limit');
   await tooLarge(huge, '8000x8000 PNG');
-  // Edge limit: within 40 megapixels (12001 x 1) but over 12000 on one side.
+  // Edge limit: within 50 megapixels (12001 x 1) but over 12000 on one side.
   const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: 'red' } })
     .png()
     .toBuffer();

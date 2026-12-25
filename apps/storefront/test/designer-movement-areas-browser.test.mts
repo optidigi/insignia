@@ -29,7 +29,7 @@ const product = {
       ...designerProduct.positions[0],
       ...place(50),
       dimensions: [10, 25],
-      sizePrices: [0, 0],
+      methodSizePrices: { print: [0, 0] },
       sizeLabels: ['Small', 'Large'],
     },
   ],

@@ -1,10 +1,19 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import type { AcceptedQuote, HistoricalPurchaseOffer, VerifiedOrder } from '@insignia/application';
-import { encodeHeader, encodeMember, wholeQuoteSignBytes } from '@insignia/cart-authorization';
+import {
+  encodeHeaderV3,
+  encodeLineCarrierV3,
+  LINE_ATTRIBUTE,
+  lineRefV3,
+  lineV3SignBytes,
+  merkleProofV3,
+  merkleRootV3,
+  REF_ATTRIBUTE,
+} from '@insignia/cart-authorization';
 
 /**
- * A correctly signed v2 offer and an order that carries it, so a test reaches real binding and checkout
- * admission. The worker tests load this file with plain Node, so it imports only types of this package.
+ * A correctly signed offer and an order that carries it, so a test reaches real binding and checkout
+ * admission. It signs no base prices (flags = 0), as stored orders from before 23 December 2026. The worker tests load this file with plain Node, so it imports only types of this package.
  */
 export function signedOrderFixture() {
   const createdAt = '2026-10-20T10:00:00.000Z';
@@ -14,30 +23,31 @@ export function signedOrderFixture() {
   const generation = '33333333-3333-4333-8333-333333333333';
   const pair = generateKeyPairSync('ed25519');
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  const accepted = [
+    { variantId: '8', quantity: 1, unitMinor: '3034' },
+    { variantId: '8', quantity: 2, unitMinor: '3033' },
+  ];
+  const records = accepted.map(({ variantId, unitMinor }, index) => ({ index, variantId, unitMinor }));
   const header = {
+    flags: 0,
     keyId: 1,
     generationHex: generation.replaceAll('-', ''),
     epoch: 1,
     quoteHex: quoteId.replaceAll('-', ''),
     setHex: setId.replaceAll('-', ''),
-    count: 2,
+    count: records.length,
     currency: 'EUR',
     exponent: 2,
     country: 'DE',
     marketId: '42',
     validThroughDay: day + 2,
-    totalQuantity: 3,
-    totalMinor: '9100',
+    rootHex: merkleRootV3(records).toString('hex'),
   };
-  const members = [
-    { index: 0, variantId: '8', quantity: 1, unitMinor: '3034' },
-    { index: 1, variantId: '8', quantity: 2, unitMinor: '3033' },
-  ];
-  const envelope = Buffer.concat([
-    encodeHeader(header),
-    sign(null, wholeQuoteSignBytes(header, members), pair.privateKey),
-  ]).toString('base64url');
-  const carrierOf = (member: (typeof members)[number]) => encodeMember(member).toString('base64url');
+  const prefix = Buffer.concat([encodeHeaderV3(header), sign(null, lineV3SignBytes(header), pair.privateKey)]);
+  const members = records.map((record, lineIndex) => ({
+    lineIndex,
+    carrier: encodeLineCarrierV3(prefix, record, merkleProofV3(records, lineIndex)),
+  }));
   const quote: AcceptedQuote = {
     schemaVersion: 'm4-accepted-quote-v1',
     acceptedDate: '2026-10-01',
@@ -75,20 +85,20 @@ export function signedOrderFixture() {
       groups: [],
       customizedQuantity: 3,
       totalMinor: '9100',
-      lines: members.map((member) => ({
-        lineIndex: member.index,
+      lines: accepted.map((line, lineIndex) => ({
+        lineIndex,
         shopId: 'shop',
         configRevisionId: 'revision',
         revisionContentHash: 'a'.repeat(64),
         canonicalIdentitySha256: 'b'.repeat(64),
-        unitOrdinalStart: member.index === 0 ? 0 : 1,
-        unitOrdinalEnd: member.index === 0 ? 1 : 3,
+        unitOrdinalStart: lineIndex === 0 ? 0 : 1,
+        unitOrdinalEnd: lineIndex === 0 ? 1 : 3,
         setupPerUnitMinor: '0',
-        lineTotalMinor: (BigInt(member.unitMinor) * BigInt(member.quantity)).toString(),
+        lineTotalMinor: (BigInt(line.unitMinor) * BigInt(line.quantity)).toString(),
         productId: '7',
-        variantId: member.variantId,
-        quantity: member.quantity,
-        unitPriceMinor: member.unitMinor,
+        variantId: line.variantId,
+        quantity: line.quantity,
+        unitPriceMinor: line.unitMinor,
       })),
     },
   };
@@ -101,8 +111,8 @@ export function signedOrderFixture() {
       firstValidDay: day - 1,
       lastValidDay: day + 3,
       validThroughDay: day + 2,
-      envelopeCarrier: envelope,
-      members: members.map((member, lineIndex) => ({ carrier: carrierOf(member), lineIndex })),
+      envelopeCarrier: prefix.toString('base64url'),
+      members,
     },
     issuance: {
       issuedAt: '2026-10-20T08:00:00.000Z',
@@ -135,17 +145,17 @@ export function signedOrderFixture() {
     complete: true,
     financialStatus: 'PAID',
     cancelledAt: null,
-    lines: members.map((member) => ({
-      lineId: `line-${member.index}`,
+    lines: members.map(({ lineIndex, carrier }) => ({
+      lineId: `line-${lineIndex}`,
       productId: 'gid://shopify/Product/7',
       variantId: 'gid://shopify/ProductVariant/8',
-      quantity: member.quantity,
-      currentQuantity: member.quantity,
-      originalUnitPriceMinor: member.unitMinor,
+      quantity: accepted[lineIndex]?.quantity ?? 0,
+      currentQuantity: accepted[lineIndex]?.quantity ?? 0,
+      originalUnitPriceMinor: accepted[lineIndex]?.unitMinor ?? '',
       sellingPlanId: null,
       attributes: [
-        { key: '_insignia_quote_v2', value: envelope },
-        { key: '_insignia_member_v2', value: carrierOf(member) },
+        { key: LINE_ATTRIBUTE, value: carrier },
+        { key: REF_ATTRIBUTE, value: lineRefV3(header.setHex, lineIndex) },
       ],
     })),
     transactions: [

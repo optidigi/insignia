@@ -202,7 +202,7 @@ test('required cart review is diagnosed as a finite expected class without leaki
             key: 'line1',
             variantId: '222',
             quantity: 1,
-            properties: { _insignia_quote_v2: secret },
+            properties: { _insignia_line_v3: secret },
             sellingPlan: null,
           },
         ],

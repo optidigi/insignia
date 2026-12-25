@@ -3,13 +3,13 @@ import { ARTWORK_UPLOAD_LINK_MS } from '@insignia/contracts';
 import { localDay, type QuoteArtworkPort } from '../quote/accept-quote.js';
 
 export const ARTWORK_POLICY = {
-  maxBytes: 5 * 1024 * 1024,
+  maxBytes: 20 * 1024 * 1024,
   /**
    * Admission counts per owner (one buyer session or one merchant upload capability), with
    * shop-wide safety ceilings far above legitimate traffic. An upload is unfinished while its
    * upload link is valid or its completed bytes await inspection.
    */
-  owner: { unfinished: 5, dailyUploads: 30, dailyBytes: 100 * 1024 * 1024 },
+  owner: { unfinished: 5, dailyUploads: 30, dailyBytes: 300 * 1024 * 1024 },
   shop: {
     unfinished: 200,
     dailyUploads: 5_000,
@@ -18,6 +18,8 @@ export const ARTWORK_POLICY = {
     retainedBytes: 200 * 1024 * 1024 * 1024,
   },
   uploadMs: ARTWORK_UPLOAD_LINK_MS,
+  /** How long a link to a stored file works; the privacy policy names it. */
+  readMs: 300_000,
   incompleteMs: 86_400_000,
   retainedMs: 7 * 86_400_000,
   leaseMs: 360_000,
@@ -209,7 +211,7 @@ export function createArtworkService(input: {
     return new Date(Math.min(+normal, +scope.authorityExpiresAt));
   }
   async function readOwned(scope: ArtworkScope, id: string) {
-    bound(scope, datePlus(clock(), ARTWORK_POLICY.uploadMs));
+    bound(scope, datePlus(clock(), ARTWORK_POLICY.readMs));
     const row = await input.store.get(scope, id);
     if (!row) throw new ArtworkError('NOT_FOUND');
     if (row.expiresAt <= clock() || row.state === 'DELETED' || row.state === 'DELETING')
@@ -220,7 +222,7 @@ export function createArtworkService(input: {
     if (!usable(row, clock())) throw new ArtworkError('NOT_USABLE');
     const expiresAt = bound(
       scope,
-      new Date(Math.min(row.expiresAt.getTime(), clock().getTime() + ARTWORK_POLICY.uploadMs)),
+      new Date(Math.min(row.expiresAt.getTime(), clock().getTime() + ARTWORK_POLICY.readMs)),
     );
     return {
       url: await input.storage.presignRead({ key: row.previewKey, expiresAt }),
@@ -308,7 +310,7 @@ export function createArtworkService(input: {
         row.manifest!.mimeType === 'image/svg+xml' ? 'svg' : row.manifest!.mimeType === 'image/png' ? 'png' : 'jpg';
       const expiresAt = bound(
         scope,
-        new Date(Math.min(row.expiresAt.getTime(), clock().getTime() + ARTWORK_POLICY.uploadMs)),
+        new Date(Math.min(row.expiresAt.getTime(), clock().getTime() + ARTWORK_POLICY.readMs)),
       );
       return {
         url: await input.storage.presignRead({

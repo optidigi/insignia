@@ -28,7 +28,7 @@ function record(shopId: string): ArtworkRecord {
     originalKey: `original/${assetId}`,
     previewKey: `preview/${assetId}`,
     collectedAt: now,
-    uploadUntil: new Date(+now + 300000),
+    uploadUntil: new Date(+now + ARTWORK_POLICY.uploadMs),
     expiresAt: new Date(+now + 604800000),
     claimId: null,
     manifest: null,
@@ -342,6 +342,40 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       await db.destroy();
     }
   });
+  it('keeps a 50-megapixel original of 20 MiB sent within 10 minutes, and 300 MiB per owner a day', async () => {
+    const db = await openTestDatabase();
+    try {
+      const { shopId } = await ownTestShop(db);
+      const scope = { shopId, installationGeneration: '1', kind: 'merchant' as const };
+      const manifest: ArtworkManifest = {
+        version: 'm6-inspection-v1',
+        mimeType: 'image/jpeg',
+        byteLength: 20 * 1024 * 1024,
+        sha256: 'c'.repeat(64),
+        width: 10_000,
+        height: 5000,
+        previewSha256: 'd'.repeat(64),
+        previewByteLength: 15,
+      };
+      for (let count = 0; count < 15; count++) {
+        const row = { ...record(shopId), declaredBytes: 20 * 1024 * 1024 };
+        await store.create(row);
+        await store.complete(scope, row.assetId, now);
+        const claim = randomUUID();
+        await store.claim(row.assetId, claim, now, new Date(+now + 60000));
+        await expect(store.prepare(row.assetId, claim, { ...manifest, height: 5001 }, now)).rejects.toMatchObject({
+          code: 'INVALID_INPUT',
+        });
+        await store.prepare(row.assetId, claim, manifest, now);
+        expect(await store.settle(row.assetId, claim, now)).toBe(true);
+      }
+      await expect(store.create({ ...record(shopId), declaredBytes: 1 })).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+      });
+    } finally {
+      await db.destroy();
+    }
+  });
   it("one visitor's abandoned uploads block neither another visitor nor themselves once the links expire", async () => {
     const db = await openTestDatabase();
     try {
@@ -356,7 +390,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       await expect(store.create({ ...record(shopId), ownerHash: visitorB })).resolves.toMatchObject({
         ownerHash: visitorB,
       });
-      // The 5-minute upload link has expired: completion is refused, so the upload no longer counts.
+      // The upload link has expired: completion is refused, so the upload no longer counts.
       const linkExpired = new Date(+now + ARTWORK_POLICY.uploadMs);
       await expect(
         store.create({

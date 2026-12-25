@@ -50,7 +50,7 @@ export interface InlinePositionControlsProps extends SharedProps {
   notice?: string | undefined;
   canUndo: boolean;
   onUndo: () => void;
-  priceForSize?: ((sizeIndex: number) => number | null) | undefined;
+  priceForSize: (sizeIndex: number) => number | null;
 }
 
 interface Point {
@@ -419,7 +419,7 @@ export function InlinePositionControls({
   const hintId = useId();
   const artworkAspectRatio = artwork.width / artwork.height;
   const validSizes = availablePrintSizes(print, photos, artworkAspectRatio).filter(
-    (sizeIndex) => priceForSize?.(sizeIndex) !== null,
+    (sizeIndex) => priceForSize(sizeIndex) !== null,
   );
   const selectedSizeIsValid = validSizes.includes(print.size);
   const imageReady = isPositiveAspect(imageAspectRatio);
@@ -465,12 +465,8 @@ export function InlinePositionControls({
 
   const priceLabel = (sizeIndex: number) => {
     if (config.artworkOnly) return '';
-    if (priceForSize) {
-      const cents = priceForSize(sizeIndex);
-      if (cents === null) return t('customer:chrome.unavailable');
-      return cents > 0 ? `+${money(cents)}` : t('customer:chrome.included');
-    }
-    const cents = position.sizePrices[sizeIndex] ?? 0;
+    const cents = priceForSize(sizeIndex);
+    if (cents === null) return t('customer:chrome.unavailable');
     return cents > 0 ? `+${money(cents)}` : t('customer:chrome.included');
   };
 

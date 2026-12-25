@@ -248,7 +248,7 @@ function shopperChecks() {
       INSIGNIA_SHOPIFY_APP_ID: '7',
       INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
     },
-    signer: { sign: unused, provision: unused, authorizationSigner: () => ({ signWholeQuote: unused }) },
+    signer: { sign: unused, provision: unused, authorizationSigner: () => ({ signLineSet: unused }) },
     entitlementPolicy,
     credentials,
     readSubscription: read,
@@ -256,7 +256,7 @@ function shopperChecks() {
     expectedFunctions: { appKey: 'synthetic-app-key' },
     clock,
     maxObservationAgeMs: 30_000,
-    maxLineFlags: 0,
+    maxLineFlags: 1,
   });
   /** `allowed` means the check let the shopper through: this fixture stops right after it, at the catalog. */
   const open = async () => {
@@ -287,8 +287,8 @@ function shopperChecks() {
     credentials,
     catalogTransport: { execute: unused },
     storeConversions: unused,
-    signing: { keyId: 1, signer: { signWholeQuote: unused } },
-    maxLineFlags: 0,
+    signing: { keyId: 1, signer: { signLineSet: unused } },
+    maxLineFlags: 1,
     readiness: { assertReady: unused },
     clock,
   });

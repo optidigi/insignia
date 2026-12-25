@@ -109,35 +109,14 @@ export function createProductModel(config: ProductConfig, moneyLocale = config.l
   }
 
   function isCombinationAvailable(positionId: PositionId, sizeIndex: number, methodId: Method): boolean {
-    const position = positionFor(positionId);
-    if (
-      !Number.isInteger(sizeIndex) ||
-      position.dimensions[sizeIndex] === undefined ||
-      !position.methodIds.includes(methodId)
-    )
-      return false;
-    const prices = position.methodSizePrices?.[methodId];
-    return prices === undefined || (prices[sizeIndex] !== null && prices[sizeIndex] !== undefined);
+    return typeof positionFor(positionId).methodSizePrices[methodId]?.[sizeIndex] === 'number';
   }
 
   function printPrice(print: Print): number {
-    const position = positionFor(print.id);
-    if (!isCombinationAvailable(print.id, print.size, print.method)) {
+    const price = positionFor(print.id).methodSizePrices[print.method]?.[print.size];
+    if (typeof price !== 'number')
       throw new Error(`Unavailable print option: ${print.id}/${print.method}/${print.size}`);
-    }
-    const exactPrice = position.methodSizePrices?.[print.method]?.[print.size];
-    if (exactPrice !== undefined && exactPrice !== null) return exactPrice;
-    if (exactPrice === null) {
-      throw new Error(`Unavailable print option: ${print.id}/${print.method}/${print.size}`);
-    }
-    const sizePrice = position.sizePrices[print.size];
-    if (!Number.isInteger(print.size) || sizePrice === undefined) {
-      throw new Error(`Unknown print size: ${print.id}/${print.size}`);
-    }
-    if (!position.methodIds.includes(print.method)) {
-      throw new Error(`Method ${print.method} is unavailable at ${print.id}`);
-    }
-    return position.price + sizePrice + methodFor(print.method).surcharge;
+    return price;
   }
 
   function unitPrice(prints: Print[]): number {

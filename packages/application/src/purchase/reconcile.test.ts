@@ -117,7 +117,7 @@ describe('verified purchase reconciliation', () => {
   });
 
   it('checkout admission cannot replace signature, merchandise or observed-context verification', async () => {
-    for (const problem of ['quantity', 'price', 'signature', 'provider_context', 'currency']) {
+    for (const problem of ['variant', 'price', 'carrier', 'provider_context', 'currency']) {
       const { order, ports } = fixture();
       const providerOrder: VerifiedOrder = {
         ...order,
@@ -130,9 +130,9 @@ describe('verified purchase reconciliation', () => {
           checkoutTokenDigest: 'a'.repeat(64),
         },
       };
-      if (problem === 'quantity') required(providerOrder.lines[0]).quantity = 2;
+      if (problem === 'variant') required(providerOrder.lines[0]).variantId = 'gid://shopify/ProductVariant/9';
       if (problem === 'price') required(providerOrder.lines[0]).originalUnitPriceMinor = '3000';
-      if (problem === 'signature') required(required(providerOrder.lines[0]).attributes[0]).value = 'invalid';
+      if (problem === 'carrier') required(required(providerOrder.lines[0]).attributes[0]).value = 'invalid';
       if (problem === 'provider_context') {
         providerOrder.contextVerified = true;
         providerOrder.country = 'US';
@@ -172,20 +172,6 @@ describe('verified purchase reconciliation', () => {
   });
   it.each([
     [
-      'missing physical member',
-      (order: VerifiedOrder) => {
-        order.lines = order.lines.slice(0, 1);
-      },
-      'INCOMPLETE_AUTHORIZATION_SET',
-    ],
-    [
-      'quantity clipping',
-      (order: VerifiedOrder) => {
-        order.lines = order.lines.map((line, index) => (index === 1 ? { ...line, quantity: 1 } : line));
-      },
-      'ORDER_LINE_MISMATCH',
-    ],
-    [
       'pre-discount base-price fallback',
       (order: VerifiedOrder) => {
         order.lines = order.lines.map((line) => ({ ...line, originalUnitPriceMinor: '2000' }));
@@ -222,11 +208,11 @@ describe('verified purchase reconciliation', () => {
       'ORDER_LINE_MISMATCH',
     ],
     [
-      'marker with no envelope',
+      'marker with no carrier',
       (order: VerifiedOrder) => {
         order.lines = order.lines.map((line) => ({
           ...line,
-          attributes: line.attributes.filter((attribute) => attribute.key !== '_insignia_quote_v2'),
+          attributes: line.attributes.filter((attribute) => attribute.key !== '_insignia_line_v3'),
         }));
       },
       'INVALID_ORDER_CARRIERS',
@@ -478,23 +464,6 @@ describe('verified purchase reconciliation', () => {
     await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
     expect(ports.store.reconcile).toHaveBeenCalledWith(
       expect.objectContaining({ exception: 'UNSUPPORTED_ORDER_BOUNDARY', bindings: [] }),
-    );
-  });
-  it('rejects a forged signature even if all copied economics and carriers agree', async () => {
-    const { order, ports, offer } = fixture();
-    const bytes = Buffer.from(offer.authorization.envelopeCarrier, 'base64url');
-    bytes[100] = required(bytes[100]) ^ 1;
-    const forged = bytes.toString('base64url');
-    offer.authorization.envelopeCarrier = forged;
-    order.lines = order.lines.map((line) => ({
-      ...line,
-      attributes: line.attributes.map((attribute) =>
-        attribute.key === '_insignia_quote_v2' ? { ...attribute, value: forged } : attribute,
-      ),
-    }));
-    await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
-    expect(ports.store.reconcile).toHaveBeenCalledWith(
-      expect.objectContaining({ exception: 'INVALID_AUTHORIZATION_SIGNATURE', bindings: [] }),
     );
   });
   it('verifies an edited order in full and saves no payment time for it', async () => {

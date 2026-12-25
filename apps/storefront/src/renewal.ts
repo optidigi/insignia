@@ -3,7 +3,7 @@ import { type AcceptedCart, advisoryFingerprint, cartJournal, createBuyerApi } f
 import type { BuyerSessionStorage } from './buyer-session.ts';
 import { createAjaxCartAdapter } from './cart.ts';
 import { withLabel } from './cart-label.ts';
-import { LEGACY_QUOTE, LINE, PREFIX_CHARS } from './cart-line.ts';
+import { LINE, PREFIX_CHARS } from './cart-line.ts';
 import type { CartJsLine, signedLine } from './cart-review.ts';
 
 /** Signed record index of a v3 line carrier: the first tail byte after the shared prefix
@@ -195,25 +195,4 @@ export async function renewCartPrices(input: RenewalInput): Promise<boolean> {
     .catch(() => {});
   window.dispatchEvent(new CustomEvent('insignia-cart-updated'));
   return true;
-}
-/**
- * Harmless cleanup of a leftover historical v2 cart-level quote attribute once no designed line remains.
- * v3 writes no cart attribute (each line carries its own authorization) and checkout ignores this one;
- * it is cleared only so stale protocol data does not linger. An unresolved Insignia operation in this tab
- * keeps the cart untouched for its own recovery.
- */
-export function clearStaleQuote(cartRoot: string, signal: AbortSignal) {
-  try {
-    // Same key as buyer.ts cartJournal.
-    if (sessionStorage.getItem('insignia-cart-unresolved-v2') === '1') return;
-  } catch {
-    return;
-  }
-  void fetch(`${cartRoot}cart/update.js`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ attributes: { [LEGACY_QUOTE]: '' } }),
-    signal,
-  }).catch(() => {});
 }

@@ -7,7 +7,6 @@ query Input {
       id
       quantity
       line: attribute(key: "_insignia_line_v3") { value }
-      legacy: attribute(key: "_insignia_member_v2") { value }
       cost { sum: subtotalAmount { amount code: currencyCode } }
       plan: sellingPlanAllocation { p: sellingPlan { id } }
       item: merchandise {
@@ -23,7 +22,7 @@ query Input {
       }
     }
   }
-  localization { country { isoCode } language { isoCode } market { id } }
+  localization { country { isoCode } language { isoCode } }
   shop {
     localTime { date }
     publicConfig: metafield(key: "insignia_public_config_v2") { value }

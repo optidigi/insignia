@@ -1,8 +1,8 @@
 # Shopify review resubmission
 
-This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases. Earlier rounds are in the [review evidence through 16 December](../history/shopify-review-through-2026-12-16.md).
+This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases. The dated records behind the checks below are in [Git](https://github.com/optidigi/insignia/tree/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history).
 
-Production has had every market and currency since the [release of 23 December](../history/delivery-2026-12-23.md#production-release-and-staging-21b-activation).
+Production has had every market and currency since the release of 23 December.
 
 **Left to do (owner):**
 1. **Encrypted backups on a separate server.** The privacy page, the terms and the protected customer data answers say that they exist, but no backup job runs yet ([checklist](state.md#owneroperator-checklist)). Set them up first.
@@ -23,31 +23,31 @@ Production has had every market and currency since the [release of 23 December](
 
 Shopify reported the behavior below. The Market switch ([#835](https://github.com/Optidigi/insignia/pull/835)) and Browse files ([#834](https://github.com/Optidigi/insignia/pull/834)) fixes are active on staging and production. Evidence for the current submission:
 
-- [Production checks on Staging 21b](../history/delivery-2026-12-23.md#checks-on-production-stores), 23 December: the Active Shopify version. Part A of the v9 instructions on the reviewer product, Belgium open on the USD store, and a paid EUR test order.
-- [Rehearsal of the v9 instructions](../history/delivery-2026-12-23.md#last-checks-on-staging), 23 December: part B on a new pound store on staging, up to a paid order.
-- [Production checks on v15](../history/delivery-2026-12-21.md#v15-activation), 21 December: the cart on the Horizon theme, a paid EUR test order, a USD cart up to checkout and the Belgium refusal.
-- [Last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon), 21 December: the v8 instructions on a new store. Every step passed; two cart faults on Horizon are fixed in v15.
-- [Last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission), 21 December: new testers and a second self-review on production v14, with every finding fixed and released.
-- [Final test round](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), 21 December: new testers on production, and the v7 instructions followed on a fresh install.
-- [Production checks on v14](../history/delivery-2026-12-21.md#production-checks-on-v14), 21 December.
-- [Self-review against Shopify's requirements](../history/shopify-self-review-2026-12-21.md), 21 December.
-- [Reviewer rehearsal on production v12](../history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12), 20 December: the full instructions on the live app, a fresh install, all country switches, Browse files and a test order.
-- [Country check on the USD production store](../history/delivery-2026-12-20.md#country-check-on-the-usd-production-store), 20 December: the Philippines (USD and PHP), Belgium, Canada and Spain were refused with an empty cart; the United States opened Designer.
-- [v14 Lighthouse checks](../history/delivery-2026-12-21.md#production-lighthouse-version-14), 21 December: within the mobile benchmark on both test stores.
-- [v12 Lighthouse checks](../history/delivery-2026-12-20.md#production-lighthouse-version-12), 20 December: within the mobile benchmark on both test stores.
+- Production checks on Staging 21b, 23 December: the Active Shopify version. Part A of the v9 instructions on the reviewer product, Belgium open on the USD store, and a paid EUR test order.
+- Rehearsal of the v9 instructions, 23 December: part B on a new pound store on staging, up to a paid order.
+- Production checks on v15, 21 December: the cart on the Horizon theme, a paid EUR test order, a USD cart up to checkout and the Belgium refusal.
+- Last short round, 21 December: the v8 instructions on a new store. Every step passed; two cart faults on Horizon are fixed in v15.
+- Last recheck, 21 December: new testers and a second self-review on production v14, with every finding fixed and released.
+- Final test round, 21 December: new testers on production, and the v7 instructions followed on a fresh install.
+- Production checks on v14, 21 December.
+- Self-review against Shopify's requirements, 21 December.
+- Reviewer rehearsal on production v12, 20 December: the full instructions on the live app, a fresh install, all country switches, Browse files and a test order.
+- Country check on the USD production store, 20 December: the Philippines (USD and PHP), Belgium, Canada and Spain were refused with an empty cart; the United States opened Designer.
+- v14 Lighthouse checks, 21 December: within the mobile benchmark on both test stores.
+- v12 Lighthouse checks, 20 December: within the mobile benchmark on both test stores.
 - [Staging 11 buyer checks](#16-december-staging-11-buyer-checks): the Philippines start, USD checkout arrival and a paid EUR test order.
 - [Production v11 readback](#16-december-production-v11-release-readback): the EUR test order and USD checkout.
-- [Production v12 buyer checks](../history/delivery-2026-12-19.md#production-staging-12-activation), 19 December: USD and EUR quote, cart and checkout, and the Belgium refusal, with the gaps listed there.
+- Production v12 buyer checks, 19 December: USD and EUR quote, cart and checkout, and the Belgium refusal, with some gaps.
 - [v11 Lighthouse checks](#16-december-production-lighthouse-version-11): within the mobile benchmark on both test stores.
 - [Public scope evidence](#16-december-public-order-scope-proof).
 
-Earlier checks of the same paths: [staging, 10 December](../history/shopify-review-through-2026-12-16.md#10-december-staging-verification) and [production v10](../history/shopify-review-through-2026-12-16.md#15-december-version-10-reviewer-checks).
+Earlier checks of the same paths: staging, 10 December and production v10.
 
 | Requirement | Reviewer finding and resubmission check |
 | --- | --- |
 | 5.1.2 Storefront localization | The reviewer started in the actual Philippines/USD storefront context and used Shopify's localization selector to switch to the United States, Belgium and Spain. The reviewer observed native buy buttons and a loop when using **Customise**. Repeat those switches with the reviewer product and verify availability against the shop's currency in the buyer's actual country and Market. **Customise** should open Designer and allow the customized purchase path. Every active Market must open; production has done this since 23 December. See the [pricing specification](../architecture/implementation-plan.md#4-pricing-engine). |
 | 2.1.1 Designer artwork | The reviewer reports that **Browse files** closes the Designer artwork uploader without a usable file chooser. Repeat the reviewer flow in Designer and verify that the native chooser opens, a file can be selected and the artwork is added to the design. An earlier live native chooser check passed. The [13 December WebKit check](#13-december-webkit-chooser-check) passed; the native Safari file panel on macOS/iOS is unverified. |
-| 4.5.4 and 4.5.5 Reviewer access | Verify the current reviewer instructions from an independent session. Walk through Shopify Admin and the storefront using the access a reviewer receives. Include any applicable test credentials in the private Shopify instructions and verify that the flow requires no external authentication. The [29 November rehearsal](../history/shopify-review-through-2026-12-16.md#independent-shopify-owner-rehearsal) is evidence for its own setup. |
+| 4.5.4 and 4.5.5 Reviewer access | Verify the current reviewer instructions from an independent session. Walk through Shopify Admin and the storefront using the access a reviewer receives. Include any applicable test credentials in the private Shopify instructions and verify that the flow requires no external authentication. The 29 November rehearsal is evidence for its own setup. |
 
 Earlier December feedback covered embedded launch under browser restrictions, order scopes and artwork
 selection. A fresh dev-store install passed.
@@ -67,7 +67,7 @@ is consistent with teardown. Reopen #790 for HTTP 401 or 403, a 404 during activ
 discovery attempts after the installation generation becomes inactive.
 
 A synthetic 404 preserved the discovery cursor for retry and triggered no forced refresh.
-[#1039](https://github.com/Optidigi/insignia/pull/1039) added bounded HTTP status logging on staging. The [16 December readback](../history/delivery-2026-12-16.md#staging-rollout-and-validation) saw nine cursor advances, zero skips and no natural HTTP failure.
+[#1039](https://github.com/Optidigi/insignia/pull/1039) added bounded HTTP status logging on staging. The 16 December readback saw nine cursor advances, zero skips and no natural HTTP failure.
 The assessment of sustained discovery lag for active stores closed with no new alerts ([#1035](https://github.com/Optidigi/insignia/issues/1035)).
 
 The 1 December Products/Billing fix is deployed in production and was verified on staging. [#781](https://github.com/Optidigi/insignia/pull/781)
@@ -83,7 +83,7 @@ unverified; the owner chose to skip it unless a Mac or iPhone check becomes avai
 
 ### 16 December Staging 11 buyer checks
 
-Shopify confirmed Staging 11 `1299179339777` as the sole Active version of the staging app. Both buyer checks saw the `insignia-staging-11-f6b20fe9` storefront assets. Production was still on v10 `1296795500545` during these checks. [Activation, EUR rebind and staging v10 rollback](../history/delivery-2026-12-16.md#staging-11-activation-and-verification).
+Shopify confirmed Staging 11 `1299179339777` as the sole Active version of the staging app. Both buyer checks saw the `insignia-staging-11-f6b20fe9` storefront assets. Production was still on v10 `1296795500545` during these checks.
 
 | Review area | Staging 11 evidence |
 | --- | --- |
@@ -97,13 +97,13 @@ Shopify confirmed Staging 11 `1299179339777` as the sole Active version of the s
 
 Shopify App Management confirmed v11 `1299267125249` as the sole Active production version. The required and optional scopes matched v10 and the [production manifest](../../shopify.app.prod.toml). The declaration includes `read_orders` and omits `read_all_orders`. The Storefront product-listing scope supports the buyer-Market variant availability check before quoting.
 
-The server promotion and version switch verified service health, all 22 theme assets and fresh admission by web and worker. The initial signed-in USD preview verified matching EN, NL and DE titles, chooser cancellation and retry, a decoded upload and the signed cart at $1,409.90 for two units. No native country selector appeared and the password gate blocked checkout. The test line was removed. The follow-up through Shopify Theme Preview reached checkout with a fresh design and the same total. Belgium and Spain showed the refusal with an empty cart. The theme had no native country selector. Selecting the Philippines in the preview toolbar left the product in US/USD, so the production Philippines context remains unverified. The [staging buyer checks](#16-december-staging-11-buyer-checks) and [production v10 rehearsal](../history/shopify-review-through-2026-12-16.md#15-december-version-10-reviewer-checks) cover their respective releases. [Production switch and rollback](../history/delivery-2026-12-16.md#production-v11-promotion-and-switch).
+The server promotion and version switch verified service health, all 22 theme assets and fresh admission by web and worker. The initial signed-in USD preview verified matching EN, NL and DE titles, chooser cancellation and retry, a decoded upload and the signed cart at $1,409.90 for two units. No native country selector appeared and the password gate blocked checkout. The test line was removed. The follow-up through Shopify Theme Preview reached checkout with a fresh design and the same total. Belgium and Spain showed the refusal with an empty cart. The theme had no native country selector. Selecting the Philippines in the preview toolbar left the product in US/USD, so the production Philippines context remains unverified. The [staging buyer checks](#16-december-staging-11-buyer-checks) and production v10 rehearsal cover their respective releases.
 
 The production NL/EUR test purchase matched the reviewed quote, signed cart and checkout at €25.00 for one customized item. The test gateway confirmed €31.95 including €6.95 shipping. Market availability answered on both proposal and acceptance. All four order webhooks processed on the first attempt.
 
 ### 16 December public order scope proof
 
-At 21:21:01 UTC, both the extensionless and `.html` versions of the public order-scope page returned HTTP 200 after the server-only scope release. Each response matched the released HTML SHA-256 `e37f476db10bf4466532e580c58dac0912d98dbb9543a34898543329db46ad34`. The relative screenshot returned HTTP 200 as `image/png` and matched SHA-256 `e7d109b920be5bf6461e3efaa13aa1cb0c140da5518483a68cb32ceecf7e32bf`. Both files matched staging and Git. The page records the v11 scope readback and dates the historical permission evidence. [Public reviewer page](https://insigniacustomizer.com/review-943780e899a39a0fa1664d29/order-scopes) · [Server-only scope release](../history/delivery-2026-12-16.md#server-only-v11-scope-release).
+At 21:21:01 UTC, both the extensionless and `.html` versions of the public order-scope page returned HTTP 200 after the server-only scope release. Each response matched the released HTML SHA-256 `e37f476db10bf4466532e580c58dac0912d98dbb9543a34898543329db46ad34`. The relative screenshot returned HTTP 200 as `image/png` and matched SHA-256 `e7d109b920be5bf6461e3efaa13aa1cb0c140da5518483a68cb32ceecf7e32bf`. Both files matched staging and Git. The page records the v11 scope readback and dates the historical permission evidence. [Public reviewer page](https://insigniacustomizer.com/review-943780e899a39a0fa1664d29/order-scopes).
 
 ### 16 December production Lighthouse (version 11)
 
@@ -136,18 +136,18 @@ On 13 December, a v2 draft replaced the unfilled 10 December template after an i
 
 - The reviewer storefront is `insignia-rewrite-dev`. It serves the production `1293353353217` assets, has only a United States Market and shows no country selector.
 - On the reviewer product, the Designer labels match the draft, and Placement 1 adds USD 5.00 to the USD 10.00 base.
-- On the Staging 6 USD fixture, choosing Philippines, Belgium or Spain shows Customise disabled as “Sold out”, not the unavailable explanation. Shopify reports every variant unavailable in those Markets. Choosing United States opens the Designer without a redirect. This differs from the [10 December result](../history/shopify-review-through-2026-12-16.md#10-december-staging-verification). [#947](https://github.com/Optidigi/insignia/pull/947) fixes it on [Staging 7](../history/shopify-review-through-2026-12-16.md#13-december-staging-7-unsupported-market-release); production still showed the Staging 6 behaviour on 13 December while its candidate awaited activation.
+- On the Staging 6 USD fixture, choosing Philippines, Belgium or Spain shows Customise disabled as “Sold out”, not the unavailable explanation. Shopify reports every variant unavailable in those Markets. Choosing United States opens the Designer without a redirect. This differs from the 10 December result. [#947](https://github.com/Optidigi/insignia/pull/947) fixes it on Staging 7; production still showed the Staging 6 behaviour on 13 December while its candidate awaited activation.
 
-On 20 December the instructions were followed completely on production v12 ([rehearsal](../history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12)),
+On 20 December the instructions were followed completely on production v12,
 including the storefront password in a private window, and corrected where they were unclear. On
-21 December they were updated for v14 and followed again ([checks](../history/delivery-2026-12-21.md#production-checks-on-v14)).
-The [final round](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes) followed them once more and reworded one step.
-The [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission) followed them again on a new store and added
+21 December they were updated for v14 and followed again.
+The final round followed them once more and reworded one step.
+The last recheck followed them again on a new store and added
 where the buyer sees the price. The result was the private v8 text, and the
-[last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon) followed that text without changes.
+last short round followed that text without changes.
 
 **Current text: v9**, outside Git at `~/insignia-qa/shopify-review/block-v9.txt` on the operator host. It covers every market and currency.
-On 23 December part A was followed literally [on production](../history/delivery-2026-12-23.md#checks-on-production-stores) and part B [on staging](../history/delivery-2026-12-23.md#last-checks-on-staging); every step passed and a few words were made clearer. The store password is only in Shopify. Opening the Shopify admin with a reviewer's own login remains unverified; the November
+On 23 December part A was followed literally on production and part B on staging; every step passed and a few words were made clearer. The store password is only in Shopify. Opening the Shopify admin with a reviewer's own login remains unverified; the November
 rehearsal did that with the instructions saved in Shopify at that time.
 
 ## Other review items
@@ -155,10 +155,10 @@ rehearsal did that with the instructions saved in Shopify at that time.
 | Requirement | Verified and remaining evidence |
 | --- | --- |
 | 1.1.9 Buyer consent | AX showed the item subtotal, customization subtotal and quote before **Add to cart** in USD and EUR. The signed cart and native checkout subtotals matched. The expired quote browser regression requires a new acceptance when terms change. Shopify has yet to confirm how it classifies Insignia's Cart Transform price under the fee guidance. |
-| 1.2.2 Billing lifecycle | The [final rehearsal](../history/shopify-review-through-2026-12-16.md#final-reviewer-rehearsal) verified decline, approval, reinstall and reapproval on monthly Standard at no charge. The earlier annual-plan run is retained at `~/insignia-qa/runs/2026-11-26-billing-lifecycle.QJ2UbX/receipt.md`. |
-| 1.2.3 Plan changes | BC verified distinct Free, Standard and Pro switches in both directions through Shopify's plan selector, with effective Insignia readback and no reinstall. Shopify marked the approvals no-charge on the dev store. The owner has no billed installation for paid invoice evidence. See [BC billing validation](../history/shopify-review-through-2026-12-16.md#deploy-bc-billing-validation). |
-| 3.2.1 Older order scope | The production declaration includes `read_orders`, which provides the standard 60-day order window. `read_all_orders` is absent from both required and optional scopes. Insignia uses the required `unauthenticated_read_product_listings` scope to check buyer-Market variant availability through Shopify's Storefront API. That scope grants product-listing access only. The November fresh-install and access readbacks remain historical proof in the [public reviewer evidence page](../../apps/site/public/review-943780e899a39a0fa1664d29/order-scopes.html). See the [v11 scope readback](#16-december-production-v11-release-readback), [public HTTP and hash proof](#16-december-public-order-scope-proof) and [v10 scope acceptance](../history/shopify-review-through-2026-12-16.md#15-december-version-10-reviewer-checks). |
-| 2.1.1 Customized product | The [final rehearsal](../history/shopify-review-through-2026-12-16.md#final-reviewer-rehearsal) verified USD 30.00 in Designer, native cart and checkout on the exact reviewer product. Earlier test orders and the Canada refusal remain in the release history above. |
+| 1.2.2 Billing lifecycle | The final rehearsal verified decline, approval, reinstall and reapproval on monthly Standard at no charge. The earlier annual-plan run is retained at `~/insignia-qa/runs/2026-11-26-billing-lifecycle.QJ2UbX/receipt.md`. |
+| 1.2.3 Plan changes | BC verified distinct Free, Standard and Pro switches in both directions through Shopify's plan selector, with effective Insignia readback and no reinstall. Shopify marked the approvals no-charge on the dev store. The owner has no billed installation for paid invoice evidence. |
+| 3.2.1 Older order scope | The production declaration includes `read_orders`, which provides the standard 60-day order window. `read_all_orders` is absent from both required and optional scopes. Insignia uses the required `unauthenticated_read_product_listings` scope to check buyer-Market variant availability through Shopify's Storefront API. That scope grants product-listing access only. The November fresh-install and access readbacks remain historical proof in the [public reviewer evidence page](../../apps/site/public/review-943780e899a39a0fa1664d29/order-scopes.html). See the [v11 scope readback](#16-december-production-v11-release-readback), [public HTTP and hash proof](#16-december-public-order-scope-proof) and v10 scope acceptance. |
+| 2.1.1 Customized product | The final rehearsal verified USD 30.00 in Designer, native cart and checkout on the exact reviewer product. Earlier test orders and the Canada refusal remain in the release history above. |
 | 4.5.4 and 4.5.5 Access | QA Optidigi verified the released app with an independent store-owner identity on 29 November. See [current reviewer access status](#private-reviewer-instructions). |
 
 ## Release record
@@ -175,9 +175,7 @@ rehearsal did that with the instructions saved in Shopify at that time.
 
 Automatic shop erasure is live. The [delivery state](state.md#deployed-identities) records live
 completion and isolated restore evidence. On 23 November 2026, three historical drafts were on hold
-because later installations shared those rows ([record](../history/delivery-2026-11-12-to-2026-12-09.md#submission-and-release-evidence)).
-On 10 December all six original shops (12 installations) were erased
-([record](../history/delivery-2026-11-12-to-2026-12-09.md#production-1011-december-2026)). On 19 December
-the last held shop was erased, no other shop was held and the hold warning stopped
-([record](../history/delivery-2026-12-19.md#migration-88-and-the-erasure-on-production)). The [retention decision](shopify-erasure-retention.md) defines
+because later installations shared those rows.
+On 10 December all six original shops (12 installations) were erased. On 19 December
+the last held shop was erased, no other shop was held and the hold warning stopped. The [retention decision](shopify-erasure-retention.md) defines
 what may remain.

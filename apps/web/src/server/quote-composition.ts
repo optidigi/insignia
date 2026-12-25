@@ -47,13 +47,13 @@ type EconomicsInput = Omit<Economics, 'lines'> & {
   lines: readonly (Economics['lines'][number] & { canonicalIdentity?: string })[];
 };
 /** Cart-line v3 signs a per-unit price that holds at any quantity; non-linear economics are refused. */
-function lineRecordsFor(economics: EconomicsInput, signsBasePrices: boolean): LineRecordV3[] {
+function lineRecordsFor(economics: EconomicsInput): LineRecordV3[] {
   // Proposal economics carry the raw design identity, accepted economics its digest: either separates designs.
   const lines = economics.lines.map((line) => ({
     ...line,
     canonicalIdentitySha256: line.canonicalIdentitySha256 ?? line.canonicalIdentity,
   }));
-  return linearLineRecordsV3({ groups: economics.groups, lines }, signsBasePrices).map((record) => ({
+  return linearLineRecordsV3({ groups: economics.groups, lines }).map((record) => ({
     ...record,
     variantId: numericShopifyId(record.variantId),
   }));
@@ -175,7 +175,7 @@ export function createQuoteAuthorityPorts(input: {
     readiness: input.readiness,
     authorization: {
       admit({ economics, capacity }) {
-        lineRecordsFor(economics, input.maxLineFlags > 0);
+        lineRecordsFor(economics);
         const result = admitCandidate(
           economics.lines.map((line) => ({ index: line.lineIndex, quantity: line.quantity })),
           { ordinaryLineHint: capacity.ordinaryLineCount },
@@ -194,7 +194,7 @@ export function createQuoteAuthorityPorts(input: {
       async issue({ quote, window, context = quote }) {
         if (context.companyLocationId !== undefined && input.maxLineFlags < 3)
           throw new BuyerRejectedError('REVIEW_REQUIRED', 'checkout cannot read company prices yet');
-        const records = lineRecordsFor(quote.economics, input.maxLineFlags > 0);
+        const records = lineRecordsFor(quote.economics);
         const setId = ids.setId();
         const validThroughDay = window?.validThroughDay ?? quote.validThroughDay;
         const claims: HeaderV3Claims = {

@@ -1,5 +1,5 @@
 import { keptLabel, withLabel } from './cart-label.ts';
-import { isCustomized, LABEL, LEGACY_QUOTE, LINE, PREFIX_CHARS } from './cart-line.ts';
+import { isCustomized, LABEL, LINE, PREFIX_CHARS } from './cart-line.ts';
 
 /** Ajax is a non-transactional transport. Only Shopify Functions authorize purchase. */
 export type CartBucket = { variantId: string; quantity: number; properties: Record<string, string> };
@@ -157,7 +157,6 @@ function snapshot(value: unknown): CartSnapshot {
   );
   const currency = 'currency' in value && typeof value.currency === 'string' ? value.currency : '';
   const attributes = properties('attributes' in value ? value.attributes : {});
-  if (attributes[LEGACY_QUOTE] === '') delete attributes[LEGACY_QUOTE];
   return {
     items,
     customized: items.filter(isCustomized),
@@ -229,16 +228,9 @@ const digest = async (value: string) =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), (v) =>
     v.toString(16).padStart(2, '0'),
   ).join('');
-/** Digests of every signed set with a carrier in the cart: v3 prefixes and historical v2 quotes. */
+/** Digests of every signed set with a carrier in the cart. */
 async function observedSets(cart: CartSnapshot): Promise<Set<string>> {
-  const carriers = [
-    cart.attributes[LEGACY_QUOTE],
-    ...cart.customized.map((line) => line.properties[LEGACY_QUOTE]),
-    ...cart.customized.map((line) =>
-      Object.hasOwn(line.properties, LINE) ? prefixOf(line.properties[LINE]) : undefined,
-    ),
-  ].filter((v) => typeof v === 'string');
-  return new Set(await Promise.all(carriers.map((v) => digest(String(v)))));
+  return new Set(await Promise.all(cart.customized.map((line) => digest(prefixOf(line.properties[LINE])))));
 }
 const logicalState = (cart: CartSnapshot) => JSON.stringify([cart.currency, normalized(cart.items), cart.attributes]);
 export type CartApplicationLock = { run<T>(action: () => Promise<T>): Promise<T | null> };
@@ -490,8 +482,7 @@ export function createAjaxCartAdapter({
       const observed = await digest(logicalState(current));
       if (prior?.phase === 'pending' && observed === prior.goal) {
         settle(prior);
-        const same =
-          normalized(current.customized) === normalized(desired) && current.attributes[LEGACY_QUOTE] === undefined;
+        const same = normalized(current.customized) === normalized(desired);
         if (!repair)
           return {
             status: same ? 'applied' : 'review_required',
@@ -530,11 +521,8 @@ export function createAjaxCartAdapter({
       if (abandoned.length > TOMBSTONES)
         return { status: 'review_required', cart: current, reason: 'mutation_unresolved' };
       const currency = current.currency;
-      // v3 writes no cart attribute; a leftover v2 quote attribute is cleared with the removal.
-      const attrs = { ...current.attributes };
-      delete attrs[LEGACY_QUOTE];
       const goal = await digest(
-        JSON.stringify([current.currency, normalized([...current.ordinary, ...desired]), stableProperties(attrs)]),
+        JSON.stringify([current.currency, normalized([...current.ordinary, ...desired]), current.attributes]),
       );
       pending = { version: 2, phase: 'pending', before: observed, goal, quote: quoteDigest, abandoned };
       if (observed === goal) {
@@ -594,7 +582,6 @@ export function createAjaxCartAdapter({
         };
       };
       const additions = desired.filter((bucket) => !keptLine(bucket));
-      const legacyQuote = start.attributes[LEGACY_QUOTE] !== undefined;
       const items = (buckets: CartBucket[]) => ({
         items: buckets.map((bucket) => ({
           id: bucket.variantId,
@@ -853,17 +840,11 @@ export function createAjaxCartAdapter({
           changes.push(...parts.map((line, index) => [line.key, index ? 0 : bucket.quantity] as const));
       }
       const updates = Object.fromEntries(changes);
-      if (Object.keys(updates).length || legacyQuote) {
+      if (Object.keys(updates).length) {
         dispatched = true;
         try {
-          // update.js returns the complete post-mutation cart, so it is its own witness. Only a leftover v2
-          // quote attribute is cleared here, in the same request.
-          current = snapshot(
-            await request('cart/update.js', {
-              updates,
-              ...(legacyQuote ? { attributes: { [LEGACY_QUOTE]: '' } } : {}),
-            }),
-          );
+          // update.js returns the complete post-mutation cart, so it is its own witness.
+          current = snapshot(await request('cart/update.js', { updates }));
         } catch (error) {
           return failed('rejected', refusal(error));
         }
@@ -875,10 +856,7 @@ export function createAjaxCartAdapter({
       }
       // Every write above was acknowledged: nothing is in flight. The customized lines are what this
       // application owns; ordinary lines and foreign attributes may change meanwhile (theme drawer, other tab).
-      const mismatch =
-        current.attributes[LEGACY_QUOTE] !== undefined ||
-        current.currency !== currency ||
-        normalized(current.customized) !== normalized(desired);
+      const mismatch = current.currency !== currency || normalized(current.customized) !== normalized(desired);
       settle(mismatch ? own : await succeeded(own, current));
       if (mismatch) return { status: 'review_required', cart: current, reason: 'vector_mismatch' };
       return {

@@ -143,7 +143,6 @@ fn cart_validations_generate_run(
     let reject = || reject_with(review_message(language));
     let relevant = input.cart().lines().iter().any(|line| {
         line.line().is_some()
-            || line.legacy().is_some()
             || match line.item() {
                 schema::run::input::cart::lines::Item::ProductVariant(variant) => {
                     variant.p().r().is_some() || variant.p().s().is_some()
@@ -151,7 +150,6 @@ fn cart_validations_generate_run(
                 _ => false,
             }
     });
-    // A leftover cart attribute is not queried: without a marked line or managed product it is a plain cart.
     if !relevant {
         return Ok(empty());
     }
@@ -175,11 +173,6 @@ fn cart_validations_generate_run(
     let Ok(today) = parse_shop_local_day(input.shop().local_time().date()) else {
         return Ok(reject());
     };
-    // Only a set without base prices (flags = 0) is bound to its Market. `localization.market` is deprecated: stop
-    // querying it when no such set can be in a cart any more.
-    let Ok(market) = parse_gid_suffix(input.localization().market().id(), "Market") else {
-        return Ok(reject());
-    };
     let Ok(company_location) = input
         .cart()
         .buyer_identity()
@@ -201,10 +194,6 @@ fn cart_validations_generate_run(
     let mut off = Vec::new();
     let mut required = Vec::new();
     for line in input.cart().lines() {
-        // A leftover v2 line is no longer a valid authorization: it needs review like any invalid carrier.
-        if line.legacy().is_some() {
-            return Ok(reject());
-        }
         let schema::run::input::cart::lines::Item::ProductVariant(variant) = line.item() else {
             if line.line().is_some() {
                 return Ok(reject());
@@ -298,12 +287,10 @@ fn cart_validations_generate_run(
             epoch: config.epoch,
             currency,
             country,
-            market,
             company_location,
             current_day: today,
             max_buckets: config.max_buckets,
             max_physical_quantity: config.max_physical_quantity,
-            allow_no_market: config.allow_no_market,
             keys: &config.keys,
         };
         if verify_lines_v3(&lines, &expected, Stage::Validation).is_err() {
@@ -504,17 +491,8 @@ mod tests {
             bad["cart"]["lines"][0]["line"] = Value::Null;
             cases.push(("missing carrier on required product", bad));
             let mut bad = input.clone();
-            bad["cart"]["lines"][1]["legacy"] = json!({"value": "AAEAIAAAAAAAAQAAAAEAAAAAAAAL2g"});
-            cases.push(("leftover v2 line", bad));
-            let mut bad = input.clone();
             bad["shop"]["publicConfig"] = Value::Null;
             cases.push(("missing key/config", bad));
-            let mut bad = input.clone();
-            bad["localization"]["country"]["isoCode"] = "US".into();
-            cases.push(("wrong country", bad));
-            let mut bad = input.clone();
-            bad["localization"]["market"]["id"] = "gid://shopify/Market/43".into();
-            cases.push(("wrong market", bad));
             let mut bad = input.clone();
             bad["shop"]["localTime"]["date"] = "2026-12-18".into();
             cases.push(("expired D+3", bad));
@@ -532,7 +510,7 @@ mod tests {
         }
     }
 
-    /// A set with base prices checks out in another country at its signed unit prices, and at nothing else.
+    /// A set checks out in another country at its signed unit prices, and at nothing else.
     #[test]
     fn another_country_checks_out_only_at_the_signed_unit_prices() {
         for step in checkout_steps() {
@@ -629,18 +607,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn leftover_v2_line_needs_review_even_on_an_unmanaged_product() {
-        let mut input = fixture();
-        input["cart"]["lines"].as_array_mut().unwrap().truncate(1);
-        let line = &mut input["cart"]["lines"][0];
-        line["line"] = Value::Null;
-        line["legacy"] = json!({"value": "AAEAIAAAAAAAAQAAAAEAAAAAAAAL2g"});
-        line["merchandise"]["product"]["registration"] = Value::Null;
-        line["merchandise"]["product"]["policy"] = Value::Null;
-        assert!(!accepted(input));
-    }
-
     fn plain(mut input: Value) -> Value {
         for line in input["cart"]["lines"].as_array_mut().unwrap() {
             line["line"] = Value::Null;
@@ -649,11 +615,10 @@ mod tests {
     }
 
     #[test]
-    fn stale_v2_cart_attribute_is_ignored_for_plain_and_signed_carts() {
+    fn plain_and_signed_carts_check_out_by_their_product_policy() {
         for step in checkout_steps() {
             let mut input = fixture();
             input["buyerJourney"]["step"] = step.into();
-            input["cart"]["quote"] = json!({"value": "SVNHMgIAAAc"});
             assert!(accepted(input.clone()), "signed at {step}");
             let mut unmanaged = plain(input.clone());
             for line in unmanaged["cart"]["lines"].as_array_mut().unwrap() {
@@ -891,7 +856,6 @@ mod tests {
         for (path, value) in [
             ("/cart/lines/1/line", json!({"value": null})),
             ("/cart/lines/1/line", json!({"value": "bad"})),
-            ("/cart/lines/1/legacy", json!({"value": "old"})),
             ("/cart/lines/1/cost/subtotalAmount/amount", json!("1.00")),
             ("/shop/localTime/date", json!("2026-12-18")),
             (
@@ -1186,7 +1150,6 @@ mod tests {
         for (path, value) in [
             ("/cart/lines/0/line", json!({"value": "bad"})),
             ("/cart/lines/0/cost/subtotalAmount/amount", json!("1.00")),
-            ("/cart/lines/0/legacy", json!({"value": "old"})),
             ("/shop/localTime/date", json!("2026-12-18")),
             ("/cart/lines/1/line", json!({"value": null})),
             ("/cart/lines/2/merchandise/product/policy", Value::Null),
