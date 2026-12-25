@@ -7,7 +7,7 @@ import {
   type MerchantPreviewRecord,
   type MerchantPreviewStore,
 } from '@insignia/application';
-import type { MerchantMediaDescriptor } from '@insignia/contracts';
+import { MERCHANT_PHOTO_MAX_BYTES, type MerchantMediaDescriptor } from '@insignia/contracts';
 import type { AdminActor } from './contracts.js';
 
 export class MerchantMediaError extends Error {
@@ -135,7 +135,7 @@ export function createMerchantMediaService(input: {
       if (
         !uuid.test(assetId) ||
         bytes.byteLength < png.length ||
-        bytes.byteLength > 5 * 1024 * 1024 ||
+        bytes.byteLength > MERCHANT_PHOTO_MAX_BYTES ||
         !png.every((byte, index) => bytes[index] === byte)
       )
         throw new MerchantMediaError('INVALID_INPUT');

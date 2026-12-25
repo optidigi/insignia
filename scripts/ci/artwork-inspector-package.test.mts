@@ -53,7 +53,7 @@ test('digest-bound inspector package relocates and verifies without starting ins
     assert.ok(service.includes('EnvironmentFile=/srv/data/saas/insignia/artwork-inspector/inspection.env'));
     assert.ok(!service.includes('%h'));
     assert.ok(service.includes('NoNewPrivileges=yes'));
-    assert.ok(service.includes('MemoryMax=512M'));
+    assert.ok(service.includes('MemoryMax=768M'));
     assert.ok(service.includes('KillMode=control-group'));
     assert.ok(service.includes('TimeoutStopSec=infinity'));
     // 16 Nov host edits: bounded restart after a crash, after removing only its own stale readiness socket.

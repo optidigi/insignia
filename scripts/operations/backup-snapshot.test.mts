@@ -24,6 +24,15 @@ test('captures actual referenced original/preview bytes across paginated listing
     const manifest = await captureSnapshot(options);
     assert.equal(manifest.objects.length, 1);
     assert.deepEqual(await readFile(join(directory, 'originals/a')), bytes);
+    const largest = Buffer.alloc(20 * 1024 * 1024);
+    await captureSnapshot({ ...options, directory: join(directory, 'largest'), read: async () => largest });
+    await assert.rejects(
+      captureSnapshot({
+        ...options,
+        directory: join(directory, 'larger'),
+        read: async () => Buffer.concat([largest, bytes]),
+      }),
+    );
     await assert.rejects(captureSnapshot({ ...options, list: async () => ({ keys: ['unaccounted'], next: null }) }));
     await assert.rejects(captureSnapshot({ ...options, list: async () => ({ keys: [], next: null }) }));
   } finally {

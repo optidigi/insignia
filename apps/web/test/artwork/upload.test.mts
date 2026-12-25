@@ -860,7 +860,7 @@ test('an upload ends when its link does, also while it still moves', async (t) =
   }).upload(large(), () => {});
   uploading.catch(() => {});
   await settle();
-  for (let step = 1; step <= 30; step++) {
+  for (let step = 1; step <= 60; step++) {
     report(step);
     t.mock.timers.tick(10_000);
     await settle();

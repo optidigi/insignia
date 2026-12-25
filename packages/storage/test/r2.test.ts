@@ -55,7 +55,7 @@ it('rejects expiry, key escape, unsafe inline originals and remote endpoints', a
       }),
     ).rejects.toThrow();
   }
-  for (const ms of [0, -1000, 301_000])
+  for (const ms of [0, -1000, 601_000])
     await expect(
       storage.presignUpload({
         key: 'quarantine/a',
@@ -64,6 +64,9 @@ it('rejects expiry, key escape, unsafe inline originals and remote endpoints', a
         expiresAt: new Date(now.getTime() + ms),
       }),
     ).rejects.toThrow();
+  await expect(
+    storage.presignRead({ key: 'previews/a.png', expiresAt: new Date(now.getTime() + 301_000) }),
+  ).rejects.toThrow();
   await expect(
     storage.presignRead({ key: 'originals/a', expiresAt: new Date(now.getTime() + 60_000) }),
   ).rejects.toThrow();
@@ -156,7 +159,7 @@ it('keeps unresolved writes unresolved if readback is unavailable', async () => 
   ).rejects.toMatchObject({ code: 'UNAVAILABLE' });
 });
 
-it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 5 * 1024 * 1024 + 1])(
+it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 20 * 1024 * 1024 + 1])(
   'does not issue an upload grant for invalid byte length %s',
   async (byteLength) => {
     await expect(
@@ -169,3 +172,13 @@ it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 5 * 1024 * 1024 + 1])
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   },
 );
+
+it('issues a 10-minute upload link for a 20 MiB original', async () => {
+  const { url } = await createR2ArtworkStorage(config).presignUpload({
+    key: 'quarantine/shop/session',
+    contentType: 'image/jpeg',
+    byteLength: 20 * 1024 * 1024,
+    expiresAt: new Date(now.getTime() + 600_000),
+  });
+  expect(new URL(url).searchParams.get('X-Amz-Expires')).toBe('600');
+});
