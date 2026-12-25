@@ -359,6 +359,7 @@ export function createSelectedProductClient(input: {
     const observed = MerchantPreferencesViewSchema.parse(await request('/api/admin/preferences'));
     scope = { shop: observed.shop, authority: observed.authority, canEdit: observed.canEdit === true };
     const view = await refresh();
+    handOverStopped(view);
     const intent = pending(); // Scope-mismatched or malformed custody is never discarded.
     if (intent && !('setup' in intent) && observed.canEdit === true) {
       const recorded = await resolveOperation(intent);
@@ -667,6 +668,17 @@ export function createSelectedProductClient(input: {
     if (settled) input.storage.removeItem(key());
     return settled;
   }
+  /** A publish nobody runs any more needs no custody: the server shows its request, and any tab continues it. */
+  function handOverStopped({ config }: ConfigView) {
+    const value = pending();
+    if (
+      config &&
+      value?.stage === 'publish' &&
+      config.publication.requestKey === `${value.key}:publish` &&
+      isMerchantPublicationStopped(config.publication)
+    )
+      input.storage.removeItem(key());
+  }
   /** A Discard whose answer was lost can have closed this page's own save. It is then given up, so that the edits
    * get a new one. */
   async function finishEarlier(value: z.infer<typeof journalSchema>) {
@@ -834,7 +846,7 @@ export function createSelectedProductClient(input: {
       )
         return false;
       current = view;
-      settlePublication(view);
+      if (!settlePublication(view)) handOverStopped(view);
       return true;
     },
     isNewer,

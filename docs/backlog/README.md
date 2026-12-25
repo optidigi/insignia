@@ -21,7 +21,7 @@ The owner plans a server-wide refactor of app and database naming after the App 
 
 ## Drop the `read_publications` permission
 
-Only the publish hold used it. Removing it takes the app TOMLs, the admin's permission page and a new app version ([scopes](../architecture/implementation-plan.md#scopes)).
+Only the publish hold used it. Removing it takes the app TOMLs, the admin's permission page and a new app version ([scopes](../specification.md#scopes)).
 
 ## Rehearsed live restore
 

@@ -1,6 +1,6 @@
 # Cart-line v3 wire contract
 
-This document owns the exact bytes that authorize a customized cart line, and what they mean. The [specification](implementation-plan.md#5-signed-cart-authorization-protocol) owns product behavior; [current state](../delivery/state.md#deployed-identities) says what runs where.
+This document owns the exact bytes that authorize a customized cart line, and what they mean. The [specification](../specification.md#5-signed-cart-authorization-protocol) owns product behavior; [current state](../delivery/state.md#deployed-identities) says what runs where.
 
 Each customized cart line carries its own proof. One signature covers one *set*: everything customized in the cart at one acceptance. A cart holds one set at most.
 
@@ -60,7 +60,7 @@ Both Functions, independently, once per cart:
 
 **Transform** is all-or-nothing: any failure returns no operations. It skips a line without a marker, whatever its product, so a plain product that must be customized takes no price from the designs beside it; Validation refuses that cart. **Validation** rejects at checkout steps and allows cart interaction, so the buyer can still repair the cart.
 
-**Purchase reconciliation** verifies independently: the stored set's prefix and carriers, the historical key fingerprint and revocation, one signature, inclusion, one carrier per index, economics line product/variant, signed unit equals the order's original unit price, no selling plan, `1 ≤ quantity` per order line and `≤ 10,000` in total, at least one line and at most `n` distinct indices, currency, installation window and `D ≤ order day ≤ D+2`. It records the ordered quantity; each order line is one purchase line. An order that staff made from a draft may be later than D+2 and have another unit price, which is then the recorded one ([Orders submitted as drafts](implementation-plan.md#company-buyers-shopify-b2b)).
+**Purchase reconciliation** verifies independently: the stored set's prefix and carriers, the historical key fingerprint and revocation, one signature, inclusion, one carrier per index, economics line product/variant, signed unit equals the order's original unit price, no selling plan, `1 ≤ quantity` per order line and `≤ 10,000` in total, at least one line and at most `n` distinct indices, currency, installation window and `D ≤ order day ≤ D+2`. It records the ordered quantity; each order line is one purchase line. An order that staff made from a draft may be later than D+2 and have another unit price, which is then the recorded one ([Orders submitted as drafts](../specification.md#company-buyers-shopify-b2b)).
 
 ## Issuance
 

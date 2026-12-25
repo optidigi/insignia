@@ -932,6 +932,45 @@ for (const outcome of ['ACTIVE', 'FAILED', 'CONFLICT'] as const)
     assert.equal(client.hasPending(), false);
   });
 
+test('the tab that published hands its request over once the server shows it as stopped, also after a reload', async () => {
+  for (const reload of [false, true]) {
+    const f = fixture();
+    let saved = false,
+      quiet = false;
+    const request = async (path: string, init?: RequestInit) => {
+      if (path.endsWith('preferences')) return preferences;
+      if (init?.method === 'PUT') {
+        saved = true;
+        return { kind: 'saved', draftVersion: '2' };
+      }
+      if (init) throw new Error('Admin request timed out');
+      const value = configView(saved ? '2' : '1');
+      if (saved)
+        Object.assign(value.config.publication, {
+          state: 'REMOTE_PENDING',
+          revisionId: 'new-revision',
+          sourceDraftVersion: '2',
+          requestKey: `${key}:publish`,
+          quiet,
+        });
+      return value;
+    };
+    const open = () =>
+      createSelectedProductClient({ productId: product.id, storage: f.storage, newKey: () => key, request });
+    let client = open();
+    await client.load();
+    await assert.rejects(client.publish(setup), /timed out/);
+    client.adoptObservation(await client.peek());
+    assert.equal(client.hasPendingPublication(), true, 'it may still be running');
+    quiet = true;
+    if (reload) {
+      client = open();
+      await client.load();
+    } else client.adoptObservation(await client.peek());
+    assert.equal(client.hasPending(), false);
+  }
+});
+
 function continuingPublication(stops: number, retryAfterMs?: number) {
   const f = fixture();
   let saved = false,

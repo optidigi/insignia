@@ -50,7 +50,7 @@ printed URL. See the [frontend guide](frontend/README.md) for UI ownership and p
 
 ## Project references
 
-- [Specification](docs/architecture/implementation-plan.md) for app behavior and architecture
+- [Specification](docs/specification.md) for app behavior and architecture
 - [Current assignment](docs/delivery/state.md#active-assignment) for release status and open work
 - [Shopify review checklist](docs/delivery/shopify-review-resubmission.md) for live review fixtures and evidence
 - [Deployment runbook](deployment/m5-runtime/README.md) for production operation and recovery

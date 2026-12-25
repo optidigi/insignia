@@ -1,6 +1,6 @@
 # Publication flow
 
-How a publish and a take-off move through the database and Shopify, and what happens when one stops halfway. The [specification](implementation-plan.md) (§6.2) owns the rules; this page shows how the code carries them out.
+How a publish and a take-off move through the database and Shopify, and what happens when one stops halfway. The [specification](../specification.md) (§6.2) owns the rules; this page shows how the code carries them out.
 
 ## The idea
 
@@ -34,7 +34,7 @@ stateDiagram-v2
 
 One record follows a publish: `m4_publication_progress.phase`. Web drives it inside the merchant's request ([`merchant-config.ts`](../../apps/web/src/server/merchant-config.ts) `advancePublish`); no worker takes part.
 
-1. **Before it starts.** Web checks the plan, the shop's currency, the previews, the [store](implementation-plan.md#store-check) and its signing key, and records the new version with the request's key. These are asked once: a publish that has started can always be finished, also when the plan ended meanwhile.
+1. **Before it starts.** Web checks the plan, the shop's currency, the previews, the [store](../specification.md#store-check) and its signing key, and records the new version with the request's key. These are asked once: a publish that has started can always be finished, also when the plan ended meanwhile.
 2. **`prepare`** reads the fields and accepts only values Insignia knows: those of the live publish, of the latest publish when that ended halfway, of an earlier installation, or of a [duplicate](#a-duplicated-product). Anything else is refused with `PUBLICATION_ANCHOR_CONFLICT`.
 3. **Four writes, one per step** ([`production-publication.ts`](../../packages/database/src/repositories/production-publication.ts)). Each step locks the shop, checks that the keys, the installation and the newest publish are still the same, reads the fields, writes one by compare-and-set, and moves the phase only after an exact read-back. No step starts without a fresh store check.
 4. **Going live** ([`activation.ts`](../../packages/application/src/publication/activation.ts)) reads all fields once more and checks the store. In one transaction it then stores the phase `active` and the version buyers get. A SQL trigger refuses a phase that skips a step.
@@ -43,7 +43,7 @@ One record follows a publish: `m4_publication_progress.phase`. Web drives it ins
 
 Every step reads before it writes, so repeating one is safe: a write that already arrived is recognized and not sent again. Two tabs at once take turns under the shop's lock.
 
-The server gives every tab the key of the current request. When nothing was recorded for 20 seconds, the editor says that the publish stopped and offers **Continue publication** to anyone who may edit. That sends the same request again and goes on from the last step.
+The server gives every tab the key of the current request. When nothing was recorded for 20 seconds, the editor says that the publish stopped and offers **Continue publication** to anyone who may edit. That sends the same request again and goes on from the last step. The tab that published offers the same.
 
 | It stops | Product meanwhile | What follows |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ The server gives every tab the key of the current request. When nothing was reco
 | At `pending-written` or `policy-written` | **Can't be bought** | Continue, or repeat it when it had ended |
 | At `ready-written` or `activation-pending` | Follows the new rules, but the new version isn't live. After a first publish it can't be bought yet: customizing opens when it is live, and plain is refused | Continue |
 | A write gets an error or no answer | As above | The next step reads what arrived. After three tries without progress the request ends and the merchant can continue |
-| The store's app, scopes or Functions don't match the release, or can't be read | Before the first write: as it was. Later: as above | Continue once they match |
+| The store's app, scopes or Functions don't match the release, or can't be read | Before the first write: as it was. Later: as above | The same request sets the Functions up again, as a new publish does, and goes on. If that doesn't help, it is refused with the reason and the merchant can continue |
 
 Two things end a publish instead. It then says so, and the merchant publishes again:
 
@@ -69,7 +69,7 @@ Nothing continues a stopped publish by itself. The production monitor mails abou
 - **Refused** with 409 when nothing is live, customization is off already, or another publish is running.
 - **Afterwards** the product counts as not published: the editor shows the draft, and Designer and new offers are closed. On Free it stays the chosen product.
 - **When it stops.** It counts as off only when it is live in the database. One that ended is asked again.
-- **Carts and orders.** With `optional` live, checkout refuses customized items of the product, also while their price is valid, and accepts plain ones. The cart page offers to remove them ([cart items that can't stay](implementation-plan.md#cart-items-that-cant-stay)). When the product is published again, items still in a cart can be ordered until their own last day. Orders keep their own version.
+- **Carts and orders.** With `optional` live, checkout refuses customized items of the product, also while their price is valid, and accepts plain ones. The cart page offers to remove them ([cart items that can't stay](../specification.md#cart-items-that-cant-stay)). When the product is published again, items still in a cart can be ordered until their own last day. Orders keep their own version.
 
 ### Removing a live product's setup
 

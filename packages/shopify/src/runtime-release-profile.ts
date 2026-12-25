@@ -70,7 +70,7 @@ interface ReleaseProfileEntry {
   readonly admitsPurchases: boolean;
   /** The highest header flags its Functions read (docs/architecture/CART-LINE-V3.md), so the server may sign them:
    * 1 signs each garment's own price, 3 also a company's prices for its location. Older Functions refuse such a cart.
-   * In production not 3 before the live check with an order submitted as a draft has passed (implementation plan §5.3, "Company buyers"). */
+   * In production not 3 before the live check with an order submitted as a draft has passed (specification §5.3, "Company buyers"). */
   readonly maxLineFlags: 1 | 3;
 }
 /** The running release of each environment, and its rollback if this server can sign for it. Older images carry their own
