@@ -499,7 +499,7 @@ test('the cart page says that customization was taken off an item, asks once per
     ),
   );
   const notice = page.locator('.insignia-cart-review');
-  await notice.getByText('One customized item can’t be ordered anymore.', { exact: true }).waitFor();
+  await notice.getByText('Cap can’t be ordered anymore. Remove it to check out.', { exact: true }).waitFor();
   assert.deepEqual(await notice.getByRole('button').allInnerTexts(), ['Remove']);
   const said = () => page.locator('.insignia-cart-line-marker').allTextContents();
   await eventually(said, ['Can’t be ordered anymore', 'Customized']);
@@ -538,7 +538,7 @@ test('a page shown again after checkout asks anew, and a cart that is fine or ge
     page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   cart.takeOff([frontTee]);
   await back();
-  await notice.getByText('One customized item can’t be ordered anymore.', { exact: true }).waitFor();
+  await notice.getByText('Blue tee can’t be ordered anymore. Remove it to check out.', { exact: true }).waitFor();
   assert.equal(cart.asked(), 2);
   cart.silence(true);
   await back();
@@ -1010,7 +1010,7 @@ test('what left the cart is not said beside an item that can’t be ordered anym
   await cart.tookOut(2);
   await cart.start(cartPage(items), texts);
   const notice = cart.page.locator('.insignia-cart-review');
-  await notice.getByText('One customized item can’t be ordered anymore.', { exact: true }).waitFor();
+  await notice.getByText('Old tee can’t be ordered anymore. Remove it to check out.', { exact: true }).waitFor();
   assert.equal(await cart.page.getByText('were removed').count(), 0);
   // Once that item is out, the older news doesn't come up after all.
   await cart.change(items.slice(1));

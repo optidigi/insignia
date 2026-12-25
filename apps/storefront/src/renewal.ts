@@ -115,6 +115,24 @@ export async function cartStanding(input: StandingInput) {
     renewable,
   };
 }
+/** What the notice says about them: it names the product when there is only one, and counts the items otherwise. */
+export function goneMessage(
+  host: Element,
+  lines: CartJsLine[],
+  { gone, goneKeys }: { gone: number; goneKeys: string[] },
+) {
+  const titles = lines.filter(({ key }) => key && goneKeys.includes(key)).map((line) => line.product_title);
+  const [title] = titles;
+  return title && titles.every((other) => other === title)
+    ? (host.getAttribute('gone-message') ?? '[product] can’t be ordered anymore. Remove it to check out.').replace(
+        '[product]',
+        () => title,
+      )
+    : (
+        host.getAttribute('gone-message-many') ??
+        '[count] customized items can’t be ordered anymore. Remove them to check out.'
+      ).replace('[count]', gone.toLocaleString(document.documentElement.lang || undefined));
+}
 let last: { cart: string; answer: ReturnType<typeof cartStanding> } | undefined;
 /**
  * `cartStanding`, asked once while the cart stays as it is: a page reads its cart after every change a theme makes. A
