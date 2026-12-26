@@ -9,8 +9,8 @@ Updated 26 December 2026.
 **One hardening round before the resubmission** (owner, 25 December). Everything is built and reviewed on staging first; production gets it in one release with one Shopify app version.
 
 1. **Build: done.** Publishing without the hold, the release verifier or the `read_publications` scope is live on staging. Docs and code comments are shortened.
-2. **Review of everything since the last production commit: done** on 26 December, in five parts, with live checks as merchant and shopper on staging. Its fixes are being merged.
-3. **Staging 28.** Staging 27 lacks the Function, theme and scope changes of #1431, #1435, #1441, #1442, #1447 and #1464. Make the next Shopify app version, activate it on staging, and do the last round there: merchant, shopper, Shopify reviewer and the [open checks](#open-checks).
+2. **Review of everything since the last production commit: done** on 26 December, in five parts, with its fixes merged.
+3. **Last round on Staging 28: done** on 26 December, as merchant, shopper and Shopify reviewer. Its one fault, the customer's upload page after a refresh ([#1477](https://github.com/optidigi/insignia/pull/1477)), is fixed and works on staging. What it could not check is in the [open checks](#open-checks).
 4. **Release**, with company prices (`maxLineFlags` 3). **Condition:** draft #D23 on `insignia-t3-b2b-1222` (staging), submitted by the company customer on 25 December (one item, €545.00), is approved unchanged on 28 December or later, after its signed days, and keeps its price and design. #D19 and #D20, copies by staff, showed on 25 December what [other drafts](../specification.md#company-buyers-shopify-b2b) do. If it fails, production stays at 1. The [order](../../deployment/m5-runtime/README.md#next-production-release) is fixed.
 5. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [encrypted backups](#owneroperator-checklist) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
 
@@ -30,15 +30,10 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 
 Merged changes that were not seen working yet. Remove a line once it is done.
 
-**In the last round on staging:**
-- [#1268](https://github.com/optidigi/insignia/issues/1268): upload a photo of more than 5 MB in the Designer. The server part passed on 25 December.
-- [#1470](https://github.com/optidigi/insignia/pull/1470): a file that the inspector can't process is refused, and another upload right after it works.
-- [#1318](https://github.com/optidigi/insignia/pull/1318): design and buy a product with more than 100 variants.
-- [#1340](https://github.com/optidigi/insignia/pull/1340): the shipping words of Orders and of Shopify's own list are the same in Dutch, and for a Scheduled order.
-- [#1347](https://github.com/optidigi/insignia/pull/1347): in a store with more published products than its plan includes, choose products on Products.
-- [#1381](https://github.com/optidigi/insignia/pull/1381): send artwork through an order's link, change it, then download it as staff. The shopper's page then says that the store has it and shows no Change button. Needs a store that allows orders without artwork.
-- [#1383](https://github.com/optidigi/insignia/pull/1383): a cart whose signed days are over says "Can't be ordered anymore", "Remove it" takes only that item out, and checkout opens after that.
-- [#1414](https://github.com/optidigi/insignia/pull/1414): a variant that the shopper's Market doesn't sell.
+**On staging:**
+- [#1340](https://github.com/optidigi/insignia/pull/1340): the shipping words of Orders and of Shopify's own list are the same in Dutch, and for a Scheduled order. The other states matched in English.
+- [#1383](https://github.com/optidigi/insignia/pull/1383): a cart whose signed days are over says "Can't be ordered anymore", "Remove it" takes only that item out, and checkout opens after that. A cart is ready in `insignia-s5-review-1222`; check it from 29 December.
+- [#1414](https://github.com/optidigi/insignia/pull/1414): a variant that the shopper's Market doesn't sell. No test store has one yet.
 
 **Needs the owner:**
 - **A real iPhone and Android phone:** choosing artwork opens at once and lands on the chosen position ([#1339](https://github.com/optidigi/insignia/pull/1339)); closing the Designer and leaving at once keeps the design ([#1351](https://github.com/optidigi/insignia/pull/1351)); the row of sides slides ([#1372](https://github.com/optidigi/insignia/pull/1372)). In the Shopify app: Orders and Products show blocks ([#1358](https://github.com/optidigi/insignia/pull/1358)), a change made elsewhere appears on the order page ([#1343](https://github.com/optidigi/insignia/pull/1343)), and a tap on a problem mark opens the settings ([#1385](https://github.com/optidigi/insignia/issues/1385)).
@@ -51,7 +46,7 @@ Merged changes that were not seen working yet. Remove a line once it is done.
 **Next Shopify review.** Watch purchase discovery [as described](shopify-review-resubmission.md#during-the-next-review). Shopify has yet to confirm how it classifies the Cart Transform price under its fee guidance ([1.1.9](shopify-review-resubmission.md#other-review-items)).
 
 **Open issues.**
-- [#1268](https://github.com/optidigi/insignia/issues/1268): built; only the [check](#open-checks) is left. Volume prices for companies are not built.
+- Volume prices for companies are not built.
 - Renovate's dashboard [#728](https://github.com/optidigi/insignia/issues/728), with a three-day dependency age gate.
 - Nine GitHub alerts (three for `css-what`, six for `domutils`) stay until `svgo` and `node-html-parser` update them: they only parse our own files at build time.
 
@@ -59,7 +54,7 @@ All other deferred work is in the [backlog](../backlog/README.md).
 
 **Test stores and test orders stay** (owner, 14 December) on both environments until after the resubmission and its final confirmation. One cleanup follows then; don't uninstall or remove any before it. It covers:
 - **Production stores:** `insignia-produsd-1214`, `insignia-prodfresh-1214`, `insignia-review-1220`, `insignia-rv-1221`, `insignia-review-1221b`, `insignia-final-blind-1221`, `insignia-final-nl-1221`, `insignia-final-rv-1221`, `insignia-recheck-rv-1221`, `insignia-recheck-mer-1221`, `insignia-last-rv-1221`, `insignia-last-gbp-1221`, `insignia-prel-gbp-1223`, and the "Philippines" Market added to `insignia-produsd-1214` for a country check.
-- **Staging stores:** `insignia-blind-1214`, `insignia-reg-a-1214`, `insignia-reg-e-1214`, `insignia-v992-1214`, `insignia-embed-1214`, `insignia-s8fresh-1214`, `insignia-free958-1214`, `insignia-blind-1221`, `insignia-t2-gbp-1222`, `insignia-t2-jpy-1222`, `insignia-t3-b2b-1222` (its company contact with the owner's mailbox must go in the cleanup too), `insignia-t4-life-1222`, `insignia-t5-review-1222`, `insignia-t7-nl-1222`, `insignia-r4-keep-1222` (uninstalled on 22 December to follow a real erasure), `insignia-r5-review-1222`, `insignia-s2-shop-1222`, `insignia-s3-edit-1222`, `insignia-s4-back-1222`, `insignia-s5-review-1222`, `insignia-r20-home-1222`, `insignia-checks-1224` and `insignia-r21-review-1223`.
+- **Staging stores:** `insignia-blind-1214`, `insignia-reg-a-1214`, `insignia-reg-e-1214`, `insignia-v992-1214`, `insignia-embed-1214`, `insignia-s8fresh-1214`, `insignia-free958-1214`, `insignia-blind-1221`, `insignia-t2-gbp-1222`, `insignia-t2-jpy-1222`, `insignia-t3-b2b-1222` (its company contact with the owner's mailbox must go in the cleanup too), `insignia-t4-life-1222`, `insignia-t5-review-1222`, `insignia-t7-nl-1222`, `insignia-r4-keep-1222` (uninstalled on 22 December to follow a real erasure), `insignia-r5-review-1222`, `insignia-s2-shop-1222`, `insignia-s3-edit-1222`, `insignia-s4-back-1222`, `insignia-s5-review-1222`, `insignia-r20-home-1222`, `insignia-checks-1224`, `insignia-r21-review-1223` and `insignia-r28-review-1226`.
 - **Orders**, with their test uploads, drafts and published test products: every test order on the stores above, on `insignia-hardening-eu-1125` (the EUR/two-Market fixture), `insignia-staging-u8gmwyhx` and `insignia-staging-us-review`.
 
 **Standing owner decisions.**
@@ -101,8 +96,8 @@ One infra tracker commit moves the app and site pins together. The infra deploy 
 
 **Staging**, Compose project `insignia-staging`, `app-staging.insigniacustomizer.com`. The server follows `:main` automatically. Application schema 108 through `20261225000500`, queue schema 49. There are no `heartbeat` or `snapshot` containers. The [staging deployment route](../../deployment/m5-runtime/README.md#release-channels) applies pending migrations automatically unless they require manual application.
 
-- **Active:** Staging 27 `1311515344897`, sole Active of 27 since 03:58 UTC on 25 December. Profile `staging-insignia-staging-27-0cafc81e` ([infra #113](https://github.com/optidigi/infra/pull/113)), theme source and order card `0cafc81e`, Functions source `3c41ce41`, `maxLineFlags` 3. [Binding](../../deployment/m5-runtime/insignia-staging-27-0cafc81e-release-binding.json).
-- **Candidate:** Staging 28 `1312320684033`, inactive, profile `staging-insignia-staging-28-4aaf9271`. Theme source and order card `4aaf9271`, Functions source `f1e6813c`, `maxLineFlags` 3, without the `read_publications` scope. [Binding](../../deployment/m5-runtime/insignia-staging-28-4aaf9271-release-binding.json). Its rollback is Staging 27. Server images with this binding no longer have the profile of Staging 26.
+- **Active:** Staging 28 `1312320684033`, sole Active of 28 since 02:00 UTC on 26 December. Profile `staging-insignia-staging-28-4aaf9271` ([infra #116](https://github.com/optidigi/infra/pull/116)), theme source and order card `4aaf9271`, Functions source `f1e6813c`, `maxLineFlags` 3, without the `read_publications` scope. [Binding](../../deployment/m5-runtime/insignia-staging-28-4aaf9271-release-binding.json).
+- **Rollback:** Staging 27 `1311515344897`, profile `staging-insignia-staging-27-0cafc81e`. [Binding](../../deployment/m5-runtime/insignia-staging-27-0cafc81e-release-binding.json). Server images with the binding of Staging 28 no longer have the profile of Staging 26.
 
 Long-lived staging development stores: `insignia-staging-us-review` and `insignia-staging-u8gmwyhx`. The test stores are in the [active assignment](#active-assignment).
 
