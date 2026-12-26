@@ -1247,7 +1247,13 @@ test('a buyer config signs all frozen photos and reopens the storage profile on 
   input.core.merchantPreviews.getForRevision = async () => rows;
   const services = createProductionBuyerServices(input);
   const read = async () => {
-    const response = await handleBuyerRequest(new Request(signed()), services, 'config', () => {}, () => {});
+    const response = await handleBuyerRequest(
+      new Request(signed()),
+      services,
+      'config',
+      () => {},
+      () => {},
+    );
     assert.equal(response.status, 200);
     return record(record(await response.json()).imageUrls);
   };
