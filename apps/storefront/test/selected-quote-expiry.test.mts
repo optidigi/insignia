@@ -7,7 +7,7 @@ import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
 import { type AjaxItem, fetchBody, requestUrl, v3Carrier } from './support.mts';
 
 type Proposal = { hash: string; totalMinor: string; status?: number };
-function fixture(proposals: Proposal[]) {
+function fixture(proposals: Proposal[], firstAcceptanceError?: Error) {
   const values = new Map<string, string>();
   let items: AjaxItem[] = [];
   const attributes: Record<string, string> = {};
@@ -70,6 +70,7 @@ function fixture(proposals: Proposal[]) {
       if (path.endsWith('/accept')) {
         const parsed = JSON.parse(String(init.body));
         accepted.push({ id: path.split('/').at(-2)!, hash: parsed.hash, idempotencyKey: parsed.idempotencyKey });
+        if (accepted.length === 1 && firstAcceptanceError) throw firstAcceptanceError;
         return Response.json({
           quoteId: '33333333-3333-4333-8333-333333333333',
           setId: '44444444-4444-4444-8444-444444444444',
@@ -211,4 +212,36 @@ test('a failed re-proposal after expiry accepts nothing and surfaces the existin
   });
   assert.equal(app.accepted.length, 0);
   assert.equal(app.ajaxWrites, 0);
+});
+
+test('a lost acceptance is retried after expiry with the same proposal and key, and a completed retry only returns its receipt', async () => {
+  const lost = new Error('Acceptance response lost');
+  const hash = 'b'.repeat(64);
+  const app = fixture([{ hash, totalMinor: '1500' }], lost);
+  const { cart, review } = app.live.ports;
+  await review!.prepare(app.request);
+  await assert.rejects(cart.commit(app.request), lost);
+  assert.equal(app.ajaxWrites, 0);
+
+  const changedDesign = { ...app.request.design, variants: [{ variantId: '101', quantity: 2 }] };
+  await assert.rejects(cart.commit({ ...app.request, design: changedDesign }), /different design/);
+
+  await afterExpiry(async () => {
+    await assert.rejects(review!.prepare(app.request), /Reconcile the existing authorization/);
+    const retry = { ...app.request, requestId: 'retried' };
+    const receipt = await withWindow(() => cart.commit(retry));
+    assert.equal(receipt.kind, 'applied');
+    assert.equal(receipt.requestId, retry.requestId);
+    const acceptance = { id: app.proposed[0], hash, idempotencyKey: app.request.idempotencyKey };
+    assert.deepEqual(app.accepted, [acceptance, acceptance]);
+    assert.equal(app.proposed.length, 1);
+    assert.equal(app.events.includes('preparing'), false);
+
+    const writes = app.ajaxWrites;
+    assert(writes > 0);
+    const replay = { ...app.request, requestId: 'replayed' };
+    assert.deepEqual(await cart.commit(replay), { ...receipt, requestId: replay.requestId });
+    assert.equal(app.ajaxWrites, writes);
+    assert.equal(app.accepted.length, 2);
+  });
 });

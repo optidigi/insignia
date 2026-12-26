@@ -52,14 +52,26 @@ const labelled = (label: string | undefined) => (label ? { label } : {});
 type Prepared = {
   signature: string;
   proposal: QuoteProposal;
-  groups: DesiredGroup[];
-  baseline: CartSnapshot;
+  baselineFingerprint: string;
   group: DesiredGroup;
   /** What leaves the cart with this design. */
   leaving: { quantity: number; title?: string }[];
   /** This design's own cart line had changed meanwhile. */
   followed: boolean;
 };
+type QuoteAttempt = {
+  acceptanceKey?: string;
+  prepared?: Prepared;
+  /** The review whose Add Shopify refused. The buyer still sees its prices. */
+  refused?: Prepared;
+  issuedSignature?: string;
+  accepted?: AcceptedCart;
+  receipt?: CartReceipt;
+};
+function retireReview(attempt: QuoteAttempt) {
+  delete attempt.prepared;
+  delete attempt.issuedSignature;
+}
 const bareVariantId = (id: string) => id.replace(/^gid:\/\/shopify\/ProductVariant\//, '');
 /** The product's own answer that it can't be customized for this buyer now. Anything else may pass on another try. */
 const notCustomizable = (error: unknown) =>
@@ -212,15 +224,14 @@ export function createLiveDesignerPorts(input: {
   /** Per product, the configuration behind the groups last sent to the server. */
   const configs = new Map<string, BuyerConfig>();
   const designs = new Map<string, DesiredGroup>();
-  const completed = new Map<string, CartReceipt>();
-  const acceptedAttempts = new Map<string, AcceptedCart>();
-  const issuedSignatures = new Map<string, string>();
-  const issuanceAttempted = new Set<string>();
-  /** The server keeps a declined acceptance under its key: the next one for the same request needs its own. */
-  const acceptanceKeys = new Map<string, string>();
-  const prepared = new Map<string, Prepared>();
-  /** The review whose Add Shopify refused. The buyer still sees its prices, so the same ones need no second look. */
-  const refused = new Map<string, Prepared>();
+  const attempts = new Map<string, QuoteAttempt>();
+  function quoteAttempt(key: string) {
+    const existing = attempts.get(key);
+    if (existing) return existing;
+    const attempt: QuoteAttempt = {};
+    attempts.set(key, attempt);
+    return attempt;
+  }
   const reviewSelections = new Map<string, DesiredGroup>();
   /** The designs last named by `cartDesigns`, by the same IDs. */
   const cartSelections = new Map<string, DesiredGroup>();
@@ -379,7 +390,7 @@ export function createLiveDesignerPorts(input: {
   }
   let prepareController: AbortController | undefined;
   async function prepare(request: CartRequest) {
-    if (issuanceAttempted.has(request.idempotencyKey))
+    if (attempts.get(request.idempotencyKey)?.issuedSignature !== undefined)
       throw new Error('Reconcile the existing authorization before preparing a different quote');
     prepareController?.abort();
     const controller = new AbortController();
@@ -396,10 +407,10 @@ export function createLiveDesignerPorts(input: {
       signal.throwIfAborted();
       // Show every owned group even if one cannot currently be repriced; unknown amounts stay unavailable.
       // Re-proposing an expired, displayed design keeps its total visible until the fresh proposal arrives.
-      const displayed = prepared.get(request.idempotencyKey);
+      const { prepared: displayed, refused } = attempts.get(request.idempotencyKey) ?? {};
       const refreshingDisplayed = displayed
         ? displayed.signature === signature(request) && Date.parse(displayed.proposal.expiresAt) <= Date.now()
-        : refused.get(request.idempotencyKey)?.signature === signature(request);
+        : refused?.signature === signature(request);
       reviewSelections.clear();
       const group = currentGroup(request.design, request.configId);
       const exponent = currencyExponent(source.shopCurrency ?? '');
@@ -448,7 +459,7 @@ export function createLiveDesignerPorts(input: {
         signal.throwIfAborted();
         assertCartCapacity(groups, observed.cart.ordinary.length);
         const proposal = await propose(groups, observed.cart, signal);
-        return { labels, proposal, groups, left };
+        return { labels, proposal, left };
       });
       const quoting = Promise.all([saving, proposing]).then(([, quoted]) => quoted);
       quoting.catch(() => {});
@@ -471,7 +482,7 @@ export function createLiveDesignerPorts(input: {
       source = refreshed;
       input.onPriceRefresh?.(refreshed, republished ? undefined : request);
       if (republished) return await prepare(request);
-      const { labels, proposal, groups, left } = await quoting;
+      const { labels, proposal, left } = await quoting;
       signal.throwIfAborted();
       if (
         proposal.currency !== source.shopCurrency ||
@@ -479,18 +490,17 @@ export function createLiveDesignerPorts(input: {
         Date.parse(proposal.expiresAt) <= Date.now()
       )
         throw new Error('Current quote unavailable');
-      prepared.set(request.idempotencyKey, {
+      quoteAttempt(request.idempotencyKey).prepared = {
         signature: signature(request),
         proposal,
-        groups,
-        baseline: observed.cart,
+        baselineFingerprint: observed.cart.fingerprint,
         group,
         leaving: [
           ...leaving.map(({ key, quantity }) => ({ quantity, title: observed.cart.shown.get(key)?.title })),
           ...left.map(({ productId, quantity }) => ({ quantity, title: observed.labels[productId] })),
         ],
         followed,
-      });
+      };
       // A click may already be queued with a pending display ID. Keep its owned
       // edit alias until the next prepare; it grants no purchase authority.
       for (const candidate of proposal.groups)
@@ -524,6 +534,11 @@ export function createLiveDesignerPorts(input: {
       controller.abort();
       if (prepareController === controller) prepareController = undefined;
     }
+  }
+  async function requireReview(request: CartRequest, message: string): Promise<never> {
+    request.onPreparing?.();
+    const presentation = await prepare(request);
+    throw Object.assign(new Error(message), { reviewRequired: true, ...presentation });
   }
   const renewArtwork: NonNullable<DesignerPorts['artwork']['renew']> = async (selected, request) => {
     let assetExpiresAt = selected.assetExpiresAt;
@@ -583,27 +598,28 @@ export function createLiveDesignerPorts(input: {
       async commit(request) {
         // Review saved this design; a late autosave must not race the cart write or re-point it as unfinished.
         autosave.cancel();
-        const issuedSignature = issuedSignatures.get(request.idempotencyKey);
+        const attempt = quoteAttempt(request.idempotencyKey);
+        const { issuedSignature, receipt: completed } = attempt;
         if (issuedSignature !== undefined && issuedSignature !== signature(request))
           throw new Error(
             'The existing authorization belongs to a different design. Reconcile it before applying changes.',
           );
-        const completedReceipt = completed.get(request.idempotencyKey);
-        if (completedReceipt) return { ...completedReceipt, requestId: request.requestId };
+        if (completed) return { ...completed, requestId: request.requestId };
         if (request.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-        let review = prepared.get(request.idempotencyKey);
-        let accepted = acceptedAttempts.get(request.idempotencyKey);
+        let review = attempt.prepared;
+        let accepted = attempt.accepted;
         if (!accepted) {
-          const displayed = review ?? refused.get(request.idempotencyKey);
-          const displayedHash = displayed?.signature === signature(request) ? displayed.proposal.hash : undefined;
+          const displayed = review ?? attempt.refused;
+          const requestSignature = signature(request);
+          const displayedHash = displayed?.signature === requestSignature ? displayed.proposal.hash : undefined;
           if (
             !review ||
-            review.signature !== signature(request) ||
-            (!issuanceAttempted.has(request.idempotencyKey) && Date.parse(review.proposal.expiresAt) <= Date.now())
+            review.signature !== requestSignature ||
+            (attempt.issuedSignature === undefined && Date.parse(review.proposal.expiresAt) <= Date.now())
           ) {
             request.onPreparing?.();
             const presentation = await prepare(request);
-            const fresh = prepared.get(request.idempotencyKey);
+            const fresh = attempt.prepared;
             // An expired or refused proposal for the displayed design is replaced in the same click only when the
             // fresh material hash equals the displayed one: that is the same reviewed terms (owner, 10 Nov 2026).
             if (
@@ -624,29 +640,22 @@ export function createLiveDesignerPorts(input: {
           try {
             current = await cart.read();
           } catch (error) {
-            if (!issuanceAttempted.has(request.idempotencyKey)) request.onPreparing?.();
+            if (attempt.issuedSignature === undefined) request.onPreparing?.();
             throw error;
           }
-          if (!issuanceAttempted.has(request.idempotencyKey) && current.fingerprint !== review.baseline.fingerprint) {
-            request.onPreparing?.();
-            const presentation = await prepare(request);
-            throw Object.assign(new Error('Cart changed; review the refreshed quote'), {
-              reviewRequired: true,
-              ...presentation,
-            });
-          }
+          if (attempt.issuedSignature === undefined && current.fingerprint !== review.baselineFingerprint)
+            return requireReview(request, 'Cart changed; review the refreshed quote');
           // The final user action accepts only the hash displayed by the prepared review.
           request.signal.throwIfAborted();
           request.onMutating?.();
-          issuedSignatures.set(request.idempotencyKey, signature(request));
-          issuanceAttempted.add(request.idempotencyKey);
+          attempt.issuedSignature = signature(request);
           // An acceptance may be ambiguous: keep the exact proposal/key for retry, never re-propose here.
           try {
             accepted = await api.private<AcceptedCart>(
               `quote-proposals/${review.proposal.proposalId}/accept`,
               {
                 hash: review.proposal.hash,
-                idempotencyKey: acceptanceKeys.get(request.idempotencyKey) ?? request.idempotencyKey,
+                idempotencyKey: attempt.acceptanceKey ?? request.idempotencyKey,
               },
               request.signal,
             );
@@ -657,31 +666,24 @@ export function createLiveDesignerPorts(input: {
             const declined = acceptanceOutcome === 'declined';
             if (
               (declined || (status === 409 && code === 'REVIEW_REQUIRED')) &&
-              prepared.get(request.idempotencyKey) === review &&
-              issuedSignatures.get(request.idempotencyKey) === signature(request)
+              attempt.prepared === review &&
+              attempt.issuedSignature === signature(request)
             ) {
               // Republished, or its price or stock changed: nothing was committed. Like a changed cart, retire this
               // proposal and show the current terms, never resend the same acceptance (#337).
-              prepared.delete(request.idempotencyKey);
-              issuanceAttempted.delete(request.idempotencyKey);
-              issuedSignatures.delete(request.idempotencyKey);
-              if (declined) acceptanceKeys.set(request.idempotencyKey, crypto.randomUUID());
-              request.onPreparing?.();
-              const presentation = await prepare(request);
-              throw Object.assign(new Error('Review the current terms before applying them'), {
-                reviewRequired: true,
-                ...presentation,
-              });
+              retireReview(attempt);
+              if (declined) attempt.acceptanceKey = crypto.randomUUID();
+              return requireReview(request, 'Review the current terms before applying them');
             }
             throw error;
           }
-          acceptedAttempts.set(request.idempotencyKey, accepted);
+          attempt.accepted = accepted;
         }
         request.signal.throwIfAborted();
         request.onMutating?.();
         // Cancelling or unmounting ends waits for a throttled cart read, never a cart write in flight.
         const applied = await cart.apply(withLabels(accepted, review?.proposal), {
-          expectedFingerprint: review?.baseline.fingerprint ?? '',
+          expectedFingerprint: review?.baselineFingerprint ?? '',
           signal: request.signal,
         });
         // `late_effects_possible` only repeats that an earlier unknown write was retired by explicit repair:
@@ -695,23 +697,15 @@ export function createLiveDesignerPorts(input: {
             reason === 'rejected'
           ) {
             // Never reapply this accepted set: the baseline is stale, its outcome unknown or Shopify refused it.
-            acceptedAttempts.delete(request.idempotencyKey);
-            if (reason === 'rejected' && review) refused.set(request.idempotencyKey, review);
-            else refused.delete(request.idempotencyKey);
-            prepared.delete(request.idempotencyKey);
-            issuanceAttempted.delete(request.idempotencyKey);
-            issuedSignatures.delete(request.idempotencyKey);
+            delete attempt.accepted;
+            attempt.refused = reason === 'rejected' ? review : undefined;
+            retireReview(attempt);
           }
           if (reason === 'mutation_unresolved') {
             // The buyer looks at the cart first, even with no visible line: part of the write may be in it (#339).
             input.onUnresolvedWrite?.(request);
           } else if (reason === 'cart_changed' || reason === 'vector_mismatch') {
-            request.onPreparing?.();
-            const presentation = await prepare(request);
-            throw Object.assign(new Error('Cart changed; review the refreshed quote'), {
-              reviewRequired: true,
-              ...presentation,
-            });
+            return requireReview(request, 'Cart changed; review the refreshed quote');
           } else if (reason === 'busy') {
             // Another tab or the repair view is applying the cart. The accepted set is kept, so Retry applies it.
             throw Object.assign(new Error('Cart update in progress elsewhere'), { code: 'CART_BUSY' });
@@ -762,7 +756,7 @@ export function createLiveDesignerPorts(input: {
           operation: request.operation,
           authority: 'shopify',
         };
-        completed.set(request.idempotencyKey, receipt);
+        attempt.receipt = receipt;
         input.onApplied?.(accepted.desired);
         window.dispatchEvent(new CustomEvent('insignia-cart-updated'));
         return receipt;
