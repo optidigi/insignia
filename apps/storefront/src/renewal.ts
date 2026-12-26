@@ -115,6 +115,28 @@ export async function cartStanding(input: StandingInput) {
     renewable,
   };
 }
+/**
+ * What the notice and its button say about them: the text names the variant when there is only one, and counts the items
+ * otherwise.
+ */
+export function goneTexts(
+  host: Element,
+  lines: CartJsLine[],
+  { gone, goneKeys }: { gone: number; goneKeys: string[] },
+) {
+  const item = gone === 1 ? lines.find(({ key }) => key === goneKeys[0]) : undefined;
+  const title = item?.title || item?.product_title;
+  const count = gone.toLocaleString(document.documentElement.lang || undefined);
+  return {
+    message: title
+      ? (host.getAttribute('gone-message') ?? '[product] can’t be ordered anymore.').replace('[product]', () => title)
+      : (host.getAttribute('gone-message-many') ?? '[count] items can’t be ordered anymore.').replace('[count]', count),
+    remove:
+      gone > 1
+        ? (host.getAttribute('remove-label-many') ?? 'Remove [count] items').replace('[count]', count)
+        : (host.getAttribute('remove-label') ?? 'Remove item'),
+  };
+}
 let last: { cart: string; answer: ReturnType<typeof cartStanding> } | undefined;
 /**
  * `cartStanding`, asked once while the cart stays as it is: a page reads its cart after every change a theme makes. A

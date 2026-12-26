@@ -97,11 +97,6 @@ test('#1161: another tab continues a stopped publish; its unsaved edits stay and
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  await first.page
-    .locator('s-modal')
-    .filter({ hasText: 'Publish setup' })
-    .getByRole('button', { name: 'Publish', exact: true })
-    .click();
   await first.page.getByText(progress, { exact: true }).first().waitFor();
   assert.equal(await continueButton(first.page).count(), 0, 'the tab that sent it has its own Retry');
   // Leave the editor, so this tab stops sending. The fixture still needs a page to photograph.

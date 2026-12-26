@@ -5,6 +5,9 @@ export type CartJsLine = {
   key?: string;
   product_id?: number;
   variant_id?: number;
+  product_title?: string;
+  /** Shopify’s line title includes the selected variant options in display order. */
+  title?: string;
   quantity?: number;
   original_price?: number;
   properties?: Record<string, unknown>;

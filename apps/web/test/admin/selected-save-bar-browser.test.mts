@@ -105,8 +105,6 @@ test('#441: a publish of a saved draft leaves no "Unsaved changes" bar or save s
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
-  await modal.getByRole('button', { name: /^Publish/ }).click();
   await dispatched;
   await f.page.waitForTimeout(300);
   assert.notEqual(await lastBarEvent(f.page), 'show', 'the draft is saved, so the host bar stays hidden');
@@ -135,8 +133,6 @@ test('#441: publishing with unsaved edits shows no save spinner for a write that
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
-  await modal.getByRole('button', { name: /^Publish/ }).click();
   await dispatched;
   await f.page.waitForTimeout(300);
   assert.equal(await f.page.locator('ui-save-bar button[variant="primary"][loading]').count(), 0);

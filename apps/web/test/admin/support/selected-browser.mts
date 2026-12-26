@@ -284,7 +284,10 @@ type Scenario = {
 async function fixture(t: TestContext, scenario: Scenario = {}) {
   await ensureBrowser();
   const app = scenario.billing ? await ensureMonthlyServer() : server;
-  const context = await browser.newContext({ viewport: { width: 1280, height: 696 }, reducedMotion: 'reduce' });
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 696 },
+    reducedMotion: 'reduce',
+  });
   const page = await context.newPage();
   t.after(async () => {
     const name = t.name.replace(/[^a-z0-9]+/gi, '-').slice(0, 100);

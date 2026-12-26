@@ -20,8 +20,10 @@
   min-width: 0;
 }
 
-.placement-workflow .variant-photo-panel__heading s-button {
+.placement-workflow .variant-photo-panel__group {
   flex: 0 0 auto;
+  /* Its text ends at the panel's edge, as the fields below do. */
+  margin-inline-end: -12px;
 }
 
 .placement-workflow .variant-photo-panel__grouping {
@@ -32,8 +34,8 @@
 }
 
 .placement-workflow .variant-photo-panel__filters {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 8px;
   min-width: 0;
 }
@@ -61,6 +63,19 @@
   min-width: 0;
 }
 
+/* Chosen or pointed at, as in Shopify's own media grid. A touch screen can't point, so there they always show. */
+@media (hover: hover) {
+  .placement-workflow
+    .variant-photo-panel__grid:not(.is-selecting)
+    .variant-photo-panel__card:not(:hover, :focus-within)
+    .variant-photo-panel__select,
+  .placement-workflow
+    .variant-photo-panel__card:not(:hover, :focus-within, .is-previewing)
+    .variant-photo-panel__change {
+    opacity: 0;
+  }
+}
+
 /* Stays in view while the photos scroll under it. */
 .placement-workflow .variant-photo-panel__check {
   position: sticky;
@@ -70,9 +85,10 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
-  padding-block: 8px;
-  background: #fff;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  background: #f7f7f7;
+  border-radius: 8px;
 }
 
 .placement-workflow .variant-photo-panel__check s-text {
@@ -90,6 +106,13 @@
   position: absolute;
   inset-block-start: 8px;
   inset-inline-start: 8px;
+  z-index: 1;
+}
+
+.placement-workflow .variant-photo-panel__change {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
   z-index: 1;
 }
 
@@ -119,16 +142,16 @@
 .placement-workflow .variant-photo-panel__area {
   position: absolute;
   box-sizing: border-box;
-  background: rgb(0 136 255 / 22%);
-  border: 2px solid #1769aa;
-  outline: 1px solid #fff;
+  background: rgb(0 91 211 / 14%);
+  border: 1px solid #005bd3;
+  outline: 1px solid rgb(255 255 255 / 80%);
 }
 
 .placement-workflow .variant-photo-panel__facts {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
   min-width: 0;
   padding-block-start: 6px;
   overflow-wrap: anywhere;

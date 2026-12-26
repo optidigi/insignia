@@ -66,6 +66,7 @@ import {
   clampPlacementRect,
   cloneProductView,
   copyPlacementToView,
+  defaultNamesIn,
   duplicateProductPlacement,
   type EditorPlacement,
   type EditorView,
@@ -85,6 +86,7 @@ import {
   initialPlacementDialogState,
   initialPlacementWorkspaceState,
   measurementErrorReason,
+  type PlacementDialogState,
   placementDialogReducer,
   placementDialogTargetMatches,
   placementWorkspaceReducer,
@@ -147,14 +149,14 @@ export interface ProductEditorAdapter {
   selectionScope: string;
   readOnly?: boolean;
   shopifyStatus?: string;
-  companyPrices?: boolean;
   hasPublished?: boolean;
   setupCopyAllowed?: boolean;
   setupCopyUpgrade?: boolean;
   logoLaterAllowed?: boolean | null;
   publicationBlocked?: boolean;
   publicationWait?: string;
-  checkPublicationWait?(): Promise<void>;
+  /** Whether publishing has to wait. */
+  checkPublicationWait?(): Promise<boolean>;
   publicationFailed?: boolean;
   publicationProgressing?: boolean;
   takeOff?(): void;
@@ -229,6 +231,7 @@ type PlacementOutlineItem = Extract<OutlineItem, { kind: 'placement' }>;
 const uid = () => crypto.randomUUID();
 
 const FEEDBACK_MS = 8000;
+const SLOW_PUBLISH_MS = 10_000;
 
 function finishNameEdit(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.isComposing) return;
@@ -368,6 +371,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [dialog, dispatchDialog] = useReducer(placementDialogReducer, initialPlacementDialogState);
   const methodDialog = dialog.kind === 'method-manager' ? dialog : null;
   const publishReview = dialog.kind === 'publish' ? dialog : null;
+  /** Publishing runs without a window until something needs an answer. */
+  const publishWindow =
+    !!publishReview && (!publishReview.direct || !!publishReview.issues.length || !!publishReview.error);
   const production = adapter.kind === 'production';
   useEffect(() => {
     if (
@@ -381,7 +387,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const hiddenInShopify = adapter.shopifyStatus === 'DRAFT' || adapter.shopifyStatus === 'ARCHIVED';
   const publishSucceeded = {
     kind: 'message',
-    reason: hiddenInShopify ? 'publish-succeeded-not-active' : 'publish-succeeded',
+    reason: hiddenInShopify
+      ? 'publish-succeeded-not-active'
+      : publication?.published
+        ? 'publish-succeeded'
+        : 'publish-succeeded-first',
   } as const;
   // The count outlives this editor: one mounted again after a reload has nothing new to confirm.
   const confirmedPublishes = useRef(adapter.publishedLater);
@@ -438,6 +448,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     (notice.reason === 'draft-saved' ||
       notice.reason === 'changes-discarded' ||
       notice.reason === 'publish-succeeded' ||
+      notice.reason === 'publish-succeeded-first' ||
       notice.reason === 'publish-succeeded-not-active');
   const noticeText = placementNoticeText(notice, product, translateUi, adapter.kind === 'production');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -1685,43 +1696,67 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     const candidate = prepareSelectionChange();
     if (!candidate) return;
     endUndoStep();
-    dispatchDialog({
-      type: 'publish-opened',
+    const review = {
       id: uid(),
       product: structuredClone(canonicalPlacementDecimals(candidate, adapter.currency)),
       revision: adapter.revision(),
       issues: [...publicationIssues(candidate), ...imageLoadIssues(candidate)],
-    });
+    };
+    // Publishing asks nothing when nothing needs an answer: it can be undone with "Take customization off".
+    const direct =
+      production &&
+      !review.issues.length &&
+      !adapter.planFull &&
+      !adapter.publicationWait &&
+      (!!publication?.published ||
+        !defaultNamesIn(review.product, [
+          translateUi('editor:placementWorkflowPreview.defaultNames.view'),
+          translateUi('editor:placementWorkflowPreview.defaultNames.placement'),
+        ]).length);
+    dispatchDialog({ type: 'publish-opened', ...review, direct });
     adapter.planFull?.recheck();
-    if (adapter.checkPublicationWait) {
-      setCheckingWait(true);
-      void adapter.checkPublicationWait().finally(() => setCheckingWait(false));
-    }
-  }
-  async function confirmPublish() {
-    if (adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || locked()) return;
-    if (adapter.publicationWait || adapter.planFull || checkingWait) return;
-    if (!publishReview || dialog.kind !== 'publish' || dialog.id !== publishReview.id) return;
-    const imageIssues = imageLoadIssues(publishReview.product);
-    if (imageIssues.length) {
-      dispatchDialog({ type: 'publish-issues-updated', id: publishReview.id, issues: imageIssues });
+    if (!adapter.checkPublicationWait) {
+      if (direct) void confirmPublish(review);
       return;
     }
-    dispatchDialog({ type: 'publish-issues-updated', id: publishReview.id, issues: [] });
+    setCheckingWait(true);
+    void adapter
+      .checkPublicationWait()
+      .catch(() => false)
+      .then((wait) => {
+        setCheckingWait(false);
+        if (!direct) return;
+        if (wait) dispatchDialog({ type: 'publish-questioned', id: review.id });
+        else void confirmPublish(review);
+      });
+  }
+  async function confirmPublish(
+    review: Pick<Extract<PlacementDialogState, { kind: 'publish' }>, 'id' | 'product' | 'revision'>,
+  ) {
+    if (adapter.readOnly || adapter.publicationBlocked || writeBusyRef.current || locked()) return;
+    if (adapter.publicationWait || adapter.planFull || checkingWait) return;
+    const imageIssues = imageLoadIssues(review.product);
+    if (imageIssues.length) {
+      dispatchDialog({ type: 'publish-issues-updated', id: review.id, issues: imageIssues });
+      return;
+    }
+    dispatchDialog({ type: 'publish-issues-updated', id: review.id, issues: [] });
     writeBusyRef.current = true;
     setWriteBusy(true);
     let result: ProductPublicationResult;
     let shopifyBusy = false;
     let refused = false;
+    // Publishing takes a few seconds. One that takes longer opens the window, which says so.
+    const slow = setTimeout(() => dispatchDialog({ type: 'publish-questioned', id: review.id }), SLOW_PUBLISH_MS);
     try {
-      result = await adapter.publish(publishReview.product, publishReview.revision, settledEarlier);
+      result = await adapter.publish(review.product, review.revision, settledEarlier);
     } catch (error) {
       const rejection = configRejectionFrom(error);
       if (rejection) {
         if (adapter.pending() && rejection.code !== 'PUBLICATION_ANCHOR_CONFLICT')
           result = { status: 'pending' }; // The write may have committed: keep the pending flow.
         else {
-          dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
+          dispatchDialog({ type: 'dialog-closed', id: review.id });
           setNotice(null);
           refused = true;
           result = { status: 'rejected' };
@@ -1731,6 +1766,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         result = { status: 'storage-error', reason: 'write-failed' };
       }
     } finally {
+      clearTimeout(slow);
       writeBusyRef.current = false;
       setWriteBusy(false);
     }
@@ -1747,28 +1783,28 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     if (shopifyBusy && confirmed) adoptSettled(confirmed);
     if (result.status === 'changed') {
       adoptSettled(result.product);
-      dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
+      dispatchDialog({ type: 'dialog-closed', id: review.id });
       setNotice({ kind: 'message', reason: 'draft-changed' });
       return;
     }
     if (result.status === 'rejected' || result.status === 'retry-required') {
       if (confirmed) adoptSettled(confirmed);
-      dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
+      dispatchDialog({ type: 'dialog-closed', id: review.id });
       setNotice(null);
       return;
     }
     if (result.status === 'pending') {
-      dispatchDialog({ type: 'publish-failed', id: publishReview.id, reason: 'pending' });
+      dispatchDialog({ type: 'publish-failed', id: review.id, reason: 'pending' });
       return;
     }
     if (result.status === 'invalid') {
-      dispatchDialog({ type: 'publish-issues-updated', id: publishReview.id, issues: result.issues });
+      dispatchDialog({ type: 'publish-issues-updated', id: review.id, issues: result.issues });
       return;
     }
     if (result.status !== 'published') {
       dispatchDialog({
         type: 'publish-failed',
-        id: publishReview.id,
+        id: review.id,
         reason: result.status === 'conflict' ? 'conflict' : shopifyBusy ? 'busy' : 'storage-error',
       });
       return;
@@ -1776,7 +1812,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     settleWritten(result.state.draft);
     setPublication(result.state);
     setErrors({});
-    dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
+    dispatchDialog({ type: 'dialog-closed', id: review.id });
     setNotice(publishSucceeded);
   }
   /** A measurement is stored for the view's own image, also while an appearance photo is shown. */
@@ -2060,7 +2096,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       onPointerCancelCapture={() => queueMicrotask(endUndoStep)}
     >
       {/* Dialogs stay outside this inert region: a modal must not have an inert ancestor. */}
-      <div class="placement-workflow-content" inert={writeBusy || locked() || adapter.readOnly}>
+      <div
+        class="placement-workflow-content"
+        inert={writeBusy || locked() || adapter.readOnly || !!publishReview?.direct}
+      >
         <span
           class={`placement-announcement ${panel === 'settings' ? 'is-inactive' : ''}`}
           role="status"
@@ -2101,6 +2140,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               writeBusy ||
               locked()
             }
+            loading={!!publishReview && !publishWindow}
             onClick={openPublishReview}
           >
             {translateUi('editor:placementWorkflowPreview.publish')}
@@ -3496,11 +3536,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           </div>
         </main>
       </div>
-      {publishReview && (
+      {publishWindow && (
         <ProductPublishDialog
           review={publishReview}
           production={production}
-          companyPrices={!!adapter.companyPrices}
           published={!!publication?.published}
           hiddenInShopify={hiddenInShopify}
           busy={writeBusy}
@@ -3515,7 +3554,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             }
           }
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: publishReview.id })}
-          onConfirm={confirmPublish}
+          onConfirm={() => void confirmPublish(publishReview)}
           onReviewIssue={reviewPublishIssue}
         />
       )}

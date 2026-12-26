@@ -123,7 +123,7 @@ test('delayed saves fence keyboard, programmatic native/header actions and input
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  assert.equal(await f.page.locator('s-modal').filter({ hasText: 'Publish setup' }).isVisible(), false);
+  assert.equal(await f.page.locator('s-modal').filter({ hasText: 'Publish customization?' }).isVisible(), false);
   assert.equal(f.mutations.filter((entry) => entry.method === 'PUT').length, 1);
   f.release();
   await f.page.waitForFunction(
@@ -157,8 +157,7 @@ test('a publication still in progress is continued automatically, then offers Re
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   const progress = modal.getByText('Publishing. This can take a minute or two; this page updates when it finishes.', {
     exact: true,
   });
@@ -166,7 +165,11 @@ test('a publication still in progress is continued automatically, then offers Re
     'Publication is still processing. Continue the original request to check its status.',
     { exact: true },
   );
-  await progress.waitFor();
+  // A publish that takes long says so.
+  while ((await progress.count()) === 0) {
+    if (inFlight === 0) await f.page.clock.fastForward(1_000);
+    await f.page.waitForTimeout(25);
+  }
   const publishes = () => f.mutations.filter((entry) => entry.key?.endsWith(':publish'));
   // The server answers "accepted, still in progress" every time: the editor re-sends it every 5 s, showing
   // progress rather than a failure, until its five-minute bound.
@@ -252,8 +255,7 @@ test('an accepted publication left in progress continues automatically until Pub
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   await f.page.getByText('Published', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 20000 });
   await modal.waitFor({ state: 'hidden' });
   await f.page.getByText('Shopify: Draft', { exact: true }).waitFor({ timeout: 3000 });
@@ -288,7 +290,7 @@ test('read-only selected views cannot dispatch save/publication through syntheti
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const publish = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const publish = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
   if (await publish.isVisible()) {
     await publish
       .getByRole('button', { name: 'Publish', exact: true })
@@ -447,7 +449,10 @@ test('applying Manage methods retires its Shopify backdrop so real clicks reach 
       document.body.append(button);
     });
   await f.page.locator('[data-shopify-host-title-bar-action]').click();
-  await f.page.locator('s-modal').filter({ hasText: 'Publish setup' }).waitFor({ state: 'visible' });
+  await f.page
+    .locator('.placement-notice')
+    .getByText('Published. Customers now have to customize this product to buy it.', { exact: true })
+    .waitFor();
 });
 
 test('a product method and a same-named library method appear once in Manage methods, across untick, re-tick and Done', {
@@ -646,7 +651,7 @@ test('equal-valued explicit Method edits become dirty metadata and undo restores
   async function makeEqualOverride() {
     await f.page.getByRole('button', { name: 'Edit Printing price', exact: true }).click();
     const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('[data-method-price-field]') });
-    await dialog.getByRole('textbox', { name: /^Price per placement per item/ }).fill('3.50');
+    await dialog.getByRole('textbox', { name: /^Price per placement/ }).fill('3.50');
     await dialog.getByRole('button', { name: 'Done', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
     await f.page.waitForFunction(() => {

@@ -213,7 +213,7 @@ A customer who buys for a company pays the company's own garment price from Shop
 - **The Functions decide.** A set is signed for one company location, or for buyers without one, and is refused for anyone else ([company prices](architecture/CART-LINE-V3.md#company-prices)).
 - **The server** asks Shopify for the price at the location the storefront names. That name proves nothing, so the storefront also sends the garment prices the page showed, and the server quotes only when they equal Shopify's exactly. Otherwise it refuses without saying why. A right guess is confirmed, so a session gets at most 20 refusals ([limits](#82-state-model)).
 - **The storefront** gets `company-location` from the theme's Liquid, never who the customer or company is. The prices come from Shopify's `/products/<handle>.js` in the company's own session. The configuration names the handle only when the page asks for it (`company=1`) and the release profile's `maxLineFlags` is 3.
-- **Refused:** a product with volume prices or a quantity rule for that company, a product outside its catalog, and every product while the handle is missing. Customize then explains it in its own sentence, before any session; Settings doesn't offer that sentence for editing. The first publish review names this limit; below `maxLineFlags` 3 it says that companies can't buy the product yet. When such a product is already in the cart, the Designer names it as the item to remove, because the whole cart is signed together.
+- **Refused:** a product with volume prices or a quantity rule for that company, a product outside its catalog, and every product while the handle is missing. Customize then explains it in its own sentence, before any session; Settings doesn't offer that sentence for editing. The product editor doesn't name this limit (owner, 25 December 2026: no rare cases there). When such a product is already in the cart, the Designer names it as the item to remove, because the whole cart is signed together.
 - **Cart.** Items signed for another location, or added before logging in as a company, need a review, which signs them at the right prices. They are never renewed.
 - **Limits.** Shopify's page gives hundredths, so a company price with a third decimal counts as shown when it is less than one hundredth away; quote and checkout use the exact price. A product sold only to companies stays unavailable, because the stock check asks as a visitor.
 - **Payment terms.** The order is recorded with its design at creation. The automatic email about missing artwork waits for full payment; the merchant can share the upload link before that.
@@ -337,7 +337,7 @@ Every store has one Insignia Cart Transform and one independent validation, both
   - After a check that failed, the early checks rest a minute for that store; a publish always checks at once.
   - A store with another app's cart transform or validation is left to the owner. When only one of ours is missing, as after an interrupted creation, it is created non-blocking.
 - **Nothing customized meanwhile.** Without `blockOnFailure` a Function reads as `non_blocking`, and the [store check](#store-check) refuses to sign or publish. The publish is refused with `STORE_PREPARING` and no effect.
-- **What the merchant sees.** Home and the product editor say that the store is getting ready, why, and from what local time it can publish. The publish review still opens, so the merchant sees what is left to set up, but can't be confirmed. The time is the newest `createdAt` plus the wait; while the creation runs, a provisional time that is never earlier. The review of a product that isn't published also waits while fields of an earlier installation are being removed.
+- **What the merchant sees.** Home and the product editor say that the store is getting ready, why, and from what local time it can publish. The publish window then opens and also lists what is left to set up, but can't be confirmed. The time is the newest `createdAt` plus the wait; while the creation runs, a provisional time that is never earlier. The review of a product that isn't published also waits while fields of an earlier installation are being removed.
 - **The wait is 30 minutes** (`FUNCTION_BLOCKING_WAIT_MS`), from the newest non-blocking Function's own `createdAt` in Shopify, so it survives restarts. Shopify gives no signal that a Function runs.
 - **Blocking is turned on by the next publish** after the wait, never in the background, because the offline token makes no Function change (§6.1). Every write follows a fresh read and is read back:
   1. `validationUpdate` sends title, `enable: true` and `blockOnFailure: true`, because omitted fields become false.
@@ -598,7 +598,7 @@ When the line has left the cart meanwhile, the page loads again, so a link never
 
 **Without a link** on the cart page, one button **Edit customized items** stands above checkout. Other pages have no such button. When something needs attention, every page shows a box with the reason and **Review customized items**.
 
-**Items that can't be ordered anymore** are the exception: only the cart page has a notice, with **Remove it** ([§8.3](#cart-items-that-cant-stay)). Their rows say **Can't be ordered anymore** without a link, but only when the theme writes Shopify's key of the line in the row, as Dawn and Horizon do.
+**Items that can't be ordered anymore** are the exception: only the cart page has a notice, with **Remove** ([§8.3](#cart-items-that-cant-stay)). Their rows say **Can't be ordered anymore** without a link, but only when the theme writes Shopify's key of the line in the row, as Dawn and Horizon do.
 
 **From a product page** the Designer opens that product's design when the cart holds one; an item that needs review comes first.
 
@@ -745,7 +745,7 @@ Every Add signs all customized items of the cart as one set, so an item that can
 - After a confirmed Add, the first view of the cart page in that tab says once what left: "Blue shirt was removed from your cart. It can't be ordered anymore." or "2 items were removed from your cart. They can't be ordered anymore." The Designer itself says nothing about other items. A notice that needs the buyer goes first.
 - A failed read removes nothing.
 - An edited item that has left the cart is added as a new one. A quantity changed in the cart is followed, unless the buyer changed it in the Designer too.
-- While `gone` items are in the cart, only the cart page talks about them: "One customized item can't be ordered anymore." with **Remove it**, which asks the server again and takes out only those lines. With a session the page asks the server once per state of the cart, and again after Back from checkout. Without one it counts only lines whose signed days are over in every time zone.
+- While `gone` items are in the cart, only the cart page talks about them: by product name when it is one product ("Hoodie can't be ordered anymore."), otherwise with their number. The button below it (**Remove item**, or **Remove 3 items**) asks the server again and takes out only those lines. With a session the page asks the server once per state of the cart, and again after Back from checkout. Without one it counts only lines whose signed days are over in every time zone.
 
 **Removing by hand.** One customized item is removed in the cart itself. Removing several is confirmed first, with each product and quantity. Removing everything needs no prices, so it also works when prices can't be shown.
 
@@ -1013,7 +1013,7 @@ Health checks separate a running process, the database, a recent worker pass and
 ### Methods and prices
 
 - Name, description and price of a method in the library fill in for every product that follows them. Whether a product follows is stored explicitly, separately for text and price, never guessed from equal values.
-- A product's own price stays. **Use method price** makes it follow the method again, for all or one size, when the product is linked to the method and the method has a price in the shop's currency.
+- A product's own price stays. An empty price field, or **Use method price** beside a size, makes it follow the method again, when the product is linked to the method and the method has a price in the shop's currency.
 - A copied setup keeps this: what followed the method follows it in the copy. Copies from before that was stored count as own prices.
 - Every method is available on every product. A method added in the editor is a library method.
 - Deleting a method keeps configured copies in drafts; the merchant chooses to keep or remove them before the next publish.
@@ -1035,7 +1035,7 @@ Health checks separate a running process, the database, a recent worker pass and
 
 ### Publishing a setup
 
-- **Every published product requires customization.** There is no optional setting. The first publish review says that the product can then only be bought customized. A first draft changes nothing for shoppers, and later drafts don't change what is live.
+- **Every published product requires customization.** There is no optional setting. **Publish** starts at once: a window opens only when there is something to answer (what is left to set up, default names at the first publish, a full plan, the wait for a new store) or when publishing takes longer than ten seconds. After the first publish the message says that customers now have to customize the product to buy it. A first draft changes nothing for shoppers, and later drafts don't change what is live.
 - The review lists every problem at once, and each button opens the step that solves it. The outline marks each view and placement from the same list: red when something stopped working, grey for a step not taken yet.
 - For a product that is Draft or Archived in Shopify the editor says that customers can't see it; publishing is allowed.
 - Every publish that goes live is confirmed, also when its window was closed earlier.

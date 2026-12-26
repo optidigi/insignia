@@ -23,12 +23,14 @@ async function acknowledgedSave(page: Page) {
   await hostSave(page);
   return response;
 }
-async function openPublication(page: Page) {
-  await page
+const clickPublish = (page: Page) =>
+  page
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  return page.locator('s-modal').filter({ hasText: 'Publish setup' });
+async function openPublication(page: Page) {
+  await clickPublish(page);
+  return page.locator('s-modal').filter({ hasText: 'Publish customization?' });
 }
 const draftConflictText =
   'This draft was saved elsewhere, for example in another tab. Your changes on this page are not saved. Reloading the current draft shows the saved version and discards them.';
@@ -58,8 +60,7 @@ test('a publish paused by changed defaults shows the saved draft without an unsa
   });
   await f.open();
   await editName(f.page, 'Saved during publish review');
-  const modal = await openPublication(f.page);
-  await modal.locator('s-button[slot="primary-action"]').click();
+  await clickPublish(f.page);
   await f.page
     .locator('s-banner')
     .filter({ hasText: 'Inherited defaults changed. Review the saved changes before publishing again.' })
@@ -260,12 +261,10 @@ test('a copied publication anchor shows the support refusal and keeps custody of
   await f.open();
   const ended = f.page.getByText('Publishing didn’t finish.', { exact: false });
   await ended.waitFor();
-  const modal = await openPublication(f.page);
-  await modal.locator('s-button[slot="primary-action"]').click();
+  await clickPublish(f.page);
   await f.page
     .getByText('Contact support to fix this product’s Insignia fields in Shopify before publishing.')
     .waitFor();
-  await modal.waitFor({ state: 'hidden' });
   assert.equal(await ended.count(), 0);
   assert.equal(await f.page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
   assert.ok(await storedIntent(f.page));
@@ -341,7 +340,7 @@ for (const invalid of ['-1', '1.001'])
     await f.open();
     await f.page.getByRole('button', { name: 'Edit Printing price', exact: true }).click();
     const modal = f.page.locator('s-modal').filter({ has: f.page.locator('[data-method-price-field]') });
-    await modal.getByRole('textbox', { name: 'Price per placement per item', exact: true }).fill(invalid);
+    await modal.getByRole('textbox', { name: 'Price per placement', exact: true }).fill(invalid);
     const done = modal.getByRole('button', { name: 'Done', exact: true });
     await done.click();
     await modal
@@ -358,7 +357,7 @@ for (const invalid of ['-1', '1.001'])
       .filter({ hasText: 'Copy setup to products' })
       .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
     assert.equal(await modal.isVisible(), true);
-    assert.equal(await f.page.locator('s-modal').filter({ hasText: 'Publish setup' }).count(), 0);
+    assert.equal(await f.page.locator('s-modal').filter({ hasText: 'Publish customization?' }).count(), 0);
     assert.equal(f.mutations.length, 0);
     assert.equal(await storedIntent(f.page), null);
   });
@@ -571,9 +570,11 @@ for (const state of ['FAILED', 'CONFLICT'] as const)
       return route.fulfill({ json: view });
     });
     await f.open();
-    const modal = await openPublication(f.page);
-    await modal.getByRole('button', { name: 'Publish', exact: true }).click();
-    await modal.waitFor({ state: 'hidden' });
+    await clickPublish(f.page);
+    await f.page
+      .locator('.placement-notice')
+      .getByText(/^Published\./)
+      .waitFor();
     assert.equal(f.mutations.filter(({ body }) => JSON.parse(body).action === 'publish').length, 1);
   });
 
@@ -638,7 +639,6 @@ test('a committed save whose reply was lost is not reported as saved elsewhere b
 /** Confirms the publish review. */
 async function publish(page: Page) {
   const modal = await openPublication(page);
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   return modal;
 }
 
@@ -772,7 +772,6 @@ test('an answered publish failure exposes Retry for the same request', { timeout
   });
   await f.open();
   const modal = await openPublication(f.page);
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await f.page.getByText('Your changes could not be confirmed.', { exact: false }).waitFor();
   await modal.waitFor({ state: 'hidden', timeout: 3000 });
   assert.ok(await storedIntent(f.page), 'The original request must stay available for Retry');
@@ -821,7 +820,6 @@ test('an older ACTIVE revision cannot settle a newer selected publication intent
   });
   await f.open();
   const modal = await openPublication(f.page);
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await f.page
     .getByText('Publication is still processing. Continue the original request to check its status.', { exact: true })
     .waitFor();
@@ -843,7 +841,7 @@ test('an older ACTIVE revision cannot settle a newer selected publication intent
   assert.deepEqual(publishes[1], publishes[0]);
 });
 
-test('the publish confirmation action stays disabled while its publication is in flight and pending (#504)', {
+test('Publish stays busy while its publication is in flight and pending (#504)', {
   timeout: 20000,
 }, async (t) => {
   const f = await fixture(t);
@@ -876,17 +874,14 @@ test('the publish confirmation action stays disabled while its publication is in
   });
   await f.open();
   const modal = await openPublication(f.page);
-  const action = modal.locator('s-button[slot="primary-action"]');
-  await action.click();
   await postReceived;
-  await f.page.waitForFunction(() =>
-    document.querySelector('s-modal s-button[slot="primary-action"][variant="primary"][loading]'),
-  );
-  assert.equal(await action.evaluate((button) => button.hasAttribute('disabled')), true, 'in flight');
+  const publish = f.page.locator('s-page > s-button[slot="primary-action"]');
+  const busy = (button: HTMLElement | SVGElement) => button.hasAttribute('disabled') && button.hasAttribute('loading');
+  assert.equal(await publish.evaluate(busy), true, 'in flight');
   answer?.();
-  await f.page.getByText('Publishing. This can take a minute or two', { exact: false }).first().waitFor();
-  assert.equal(await action.evaluate((button) => button.hasAttribute('disabled')), true, 'pending');
-  assert.equal(await action.evaluate((button) => button.hasAttribute('loading')), true, 'pending');
+  // An answer for another publish settles nothing: the window says so, and the page starts no second one.
+  await modal.getByText('Publication is still processing.', { exact: false }).waitFor();
+  assert.equal(await publish.evaluate((button) => button.hasAttribute('disabled')), true, 'pending');
 });
 
 test('Shopify save state and confirmed discard restore the selected draft without dispatching a write', {
@@ -1197,6 +1192,8 @@ function statusSequence(page: Page, next = false) {
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
     if (path !== '/api/admin/preferences' && path !== '/api/admin/products/111/config') return;
+    // A publish first asks whether the store is still being set up.
+    if (request.postData()?.includes('"prepare"')) return;
     const entry = `${request.method()} ${path.endsWith('/config') ? 'config' : 'preferences'}`;
     sequence.push(entry);
     if (entry === 'GET config' && (next || sequence.includes('POST config'))) resolve?.();
@@ -1219,12 +1216,8 @@ test('#656: a publish settled from its 202 ACTIVE answer reads the product statu
   const f = await fixture(t);
   await f.open();
   await settleFrame(f.page);
-  const modal = await openPublication(f.page);
-  const confirm = modal.getByRole('button', { name: 'Publish', exact: true });
-  // The review first asks whether the store is still being set up; its own request is not part of the sequence.
-  await confirm.click({ trial: true });
   const status = statusSequence(f.page);
-  await confirm.click();
+  await clickPublish(f.page);
   // Long before the 30-second idle poll.
   await within(status.read, 5000, 'a status read after the publish');
   assert.deepEqual(status.sequence, ['PUT config', 'GET config', 'POST config', 'GET preferences', 'GET config']);
@@ -1261,7 +1254,6 @@ test('#656: a status read asked for while another is in flight runs when that on
   await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await heldRead;
   const modal = await openPublication(f.page);
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
   await f.page.waitForFunction(
     () =>
