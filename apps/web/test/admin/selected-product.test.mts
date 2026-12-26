@@ -770,7 +770,33 @@ test('canonical tuple migration preserves only the legacy price label for the ex
     pricingRules: [...legacy.pricingRules, currentPrint],
   });
   assert.deepEqual(ambiguous.labels?.prices, { [migratedOther.id]: 'Other label' });
+
+  const ambiguousWithUnlabeledLegacy = selectedProductDraft(changed, {
+    ...legacy,
+    pricingRules: [currentPrint, ...legacy.pricingRules],
+    labels: { ...legacy.labels, prices: { [currentPrint.id]: 'Current label' } },
+  });
+  assert.deepEqual(ambiguousWithUnlabeledLegacy.labels?.prices, {});
 });
+
+test('only the first retained rule for the same step and method can supply its price label', () => {
+  const draft = selectedProductDraft(setup, previous);
+  const [first, ...rest] = draft.pricingRules;
+  assert(first);
+  const duplicate = { ...first, id: 'legacy-duplicate' };
+  const retained = MerchantDraftSchema.parse({
+    ...draft,
+    pricingRules: [first, duplicate, ...rest],
+    labels: { ...draft.labels, prices: { [duplicate.id]: 'Retained label' } },
+  });
+
+  assert.deepEqual(selectedProductDraft(setup, retained).labels?.prices, {});
+  assert.deepEqual(
+    selectedProductDraft(setup, { ...retained, pricingRules: [duplicate, first, ...rest] }).labels?.prices,
+    { [first.id]: 'Retained label' },
+  );
+});
+
 test('copied retained production choices project into independently saved core definitions and labels', () => {
   const copied = structuredClone(setup);
   copied.product.productionChoices = {
