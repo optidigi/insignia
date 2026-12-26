@@ -124,6 +124,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
   let started = false;
   let workersStarted = false;
   let stopped = false;
+  const workerIds = new Map<string, string>();
   let faulted = false;
   // So a probe that started before a newer fault cannot clear it.
   let faultGeneration = 0;
@@ -329,8 +330,9 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
         }
       },
     );
+    workerIds.set(WEBHOOK_QUEUE, webhookWorkerId);
     try {
-      await boss.work(
+      const refreshWorkerId = await boss.work(
         REFRESH_QUEUE,
         { batchSize: 1, includeMetadata: true },
         async (jobs: QueueAttempt[]) => {
@@ -370,9 +372,11 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
           }
         },
       );
+      workerIds.set(REFRESH_QUEUE, refreshWorkerId);
       workersStarted = true;
     } catch (error) {
       await boss.offWork(WEBHOOK_QUEUE, { id: webhookWorkerId, wait: true });
+      workerIds.delete(WEBHOOK_QUEUE);
       throw error;
     }
   }
@@ -381,8 +385,12 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     if (stopped) return;
     stopped = true;
     try {
-      // pg-boss stops all consumers together before draining their active attempts.
-      if (started) await boss.stop({ graceful: true, timeout: 30_000 });
+      if (started) {
+        // Stop both consumers before waiting. pg-boss 12.42.1 can complete an aborted job if its
+        // forced failure write fails. The process deadline leaves a hung attempt for queue expiry.
+        await Promise.all([...workerIds].map(([name, id]) => boss.offWork(name, { id, wait: true })));
+        await boss.stop({ graceful: true, timeout: 30_000 });
+      }
     } finally {
       started = false;
       workersStarted = false;

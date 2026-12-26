@@ -65,7 +65,7 @@ export async function startWorkerProcess(input: {
       // Stop work first so in-flight jobs finish or are released, then the health server, then the
       // pool.
       input.queue.observability.logger.error('worker_queue_fault_exit', { errorClass: 'QueueRuntimeError' });
-      await settleWithin(input.queue.stop(), input.stopTimeoutMs ?? FAILED_START_STOP_TIMEOUT_MS);
+      await settleWithin(input.queue.stop(), input.stopTimeoutMs ?? WORKER_STOP_TIMEOUT_MS);
       await settleWithin(server.close(), HEALTH_CLOSE_TIMEOUT_MS);
       await settleWithin(fault.cleanup?.() ?? Promise.resolve(), fault.cleanupTimeoutMs ?? CLEANUP_TIMEOUT_MS);
       (fault.exit ?? process.exit)(1);
@@ -96,7 +96,7 @@ export async function startWorkerProcess(input: {
     stopping = true;
     await settleWithin(
       Promise.allSettled([server.close(), input.queue.stop()]),
-      input.stopTimeoutMs ?? FAILED_START_STOP_TIMEOUT_MS,
+      input.stopTimeoutMs ?? WORKER_STOP_TIMEOUT_MS,
     );
     throw error;
   }
@@ -111,7 +111,7 @@ export interface QueueFaultExit {
 }
 
 /** Above pg-boss's own 30 s graceful stop, so a slow but working stop still completes. */
-const FAILED_START_STOP_TIMEOUT_MS = 35_000;
+const WORKER_STOP_TIMEOUT_MS = 35_000;
 const HEALTH_CLOSE_TIMEOUT_MS = 5_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
 
@@ -153,6 +153,27 @@ function settleWithin(promise: Promise<unknown>, timeoutMs: number): Promise<voi
     timeoutMs,
     undefined,
   );
+}
+
+export function installWorkerSignalHandlers(stop: () => Promise<void>): void {
+  let stopping = false;
+  const onSignal = () => {
+    if (stopping) return;
+    stopping = true;
+    const deadline = setTimeout(() => {
+      console.error('Worker shutdown timed out');
+      process.exit(1);
+    }, WORKER_STOP_TIMEOUT_MS);
+    void stop().then(
+      () => clearTimeout(deadline),
+      (error: unknown) => {
+        console.error(error);
+        process.exit(1);
+      },
+    );
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
 }
 
 /** A hung close cannot keep the process alive past `timeoutMs`. */
