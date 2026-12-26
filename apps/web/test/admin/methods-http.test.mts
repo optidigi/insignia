@@ -31,87 +31,53 @@ function request(method = 'GET', body?: unknown, headers: Record<string, string>
   });
 }
 test('method library boundary authenticates reads and validates scoped edits before invoking service', async () => {
-  let calls = 0;
-  const method = { id, name: 'Embroidery', version: '1' };
+  let deletions = 0;
   const services = adminServices({
     appOrigin: 'https://app.example',
     authenticate: async () => actor,
     methods: {
-      list: async (a) => {
+      catalog: async (a) => {
         assert.equal(a, actor);
-        calls++;
-        return { methods: [method] };
+        return { methods: [] };
       },
-      create: async (a, name, key) => {
+      delete: async (a) => {
         assert.equal(a, actor);
-        assert.equal(name, 'Embroidery');
-        assert.equal(key, 'method-key-1');
-        calls++;
-        return { kind: 'created', method };
+        deletions++;
+        return { kind: 'deleted' };
       },
-      rename: async () => ({ kind: 'conflict', message: 'Reload' }),
-      delete: async () => ({ kind: 'deleted' }),
     },
   });
-  let res = await handleAdminRequest(request(), services, { kind: 'methods' });
+  const route = { kind: 'method' as const, methodId: id };
+  const read = new Request('https://app.example/api/admin/methods?view=catalog', {
+    headers: { Authorization: 'Bearer synthetic' },
+  });
+  const res = await handleAdminRequest(read, services, { kind: 'methods' });
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { methods: [method] });
+  assert.deepEqual(await res.json(), { methods: [] });
   assert.equal(res.headers.get('cache-control'), 'private, no-store');
-  res = await handleAdminRequest(request('POST', { name: ' Embroidery ' }), services, { kind: 'methods' });
-  assert.equal(res.status, 201);
+  assert.equal((await handleAdminRequest(request(), services, { kind: 'methods' })).status, 405);
   assert.equal(
-    (await handleAdminRequest(request('POST', { name: 'x'.repeat(81) }), services, { kind: 'methods' })).status,
+    (await handleAdminRequest(request('POST', { name: 'Embroidery' }), services, { kind: 'methods' })).status,
     422,
   );
   assert.equal(
-    (await handleAdminRequest(request('POST', { name: 'Embroidery', shopId: 'other' }), services, { kind: 'methods' }))
-      .status,
+    (await handleAdminRequest(request('PUT', { name: 'Print', version: '1' }), services, route)).status,
     422,
   );
-  assert.equal(
-    (
-      await handleAdminRequest(request('POST', { name: 'Embroidery' }, { Origin: 'https://evil.example' }), services, {
-        kind: 'methods',
-      })
-    ).status,
-    403,
-  );
-  assert.equal(
-    (
-      await handleAdminRequest(
-        request('POST', { name: 'Embroidery' }),
-        adminServices({ ...services, authenticate: async () => ({ ...actor, canEdit: false }) }),
-        { kind: 'methods' },
-      )
-    ).status,
-    403,
-  );
-  assert.equal(
-    (
-      await handleAdminRequest(request('POST', { name: 'Embroidery' }, { Authorization: '' }), services, {
-        kind: 'methods',
-      })
-    ).status,
-    401,
-  );
-  assert.equal(
-    (
-      await handleAdminRequest(request('PUT', { name: 'Print', version: '1' }), services, {
-        kind: 'method',
-        methodId: id,
-      })
-    ).status,
-    409,
-  );
-  assert.equal(
-    (await handleAdminRequest(request('DELETE', { version: '1' }), services, { kind: 'method', methodId: id })).status,
-    200,
-  );
-  assert.equal(
-    (await handleAdminRequest(request('DELETE', { version: '01' }), services, { kind: 'method', methodId: id })).status,
-    422,
-  );
-  assert.equal(calls, 2);
+  assert.equal((await handleAdminRequest(request('DELETE', { version: '1' }), services, route)).status, 200);
+  for (const body of [{ version: '01' }, { version: '1', shopId: 'other' }])
+    assert.equal((await handleAdminRequest(request('DELETE', body), services, route)).status, 422);
+  for (const [headers, status] of [
+    [{ Origin: 'https://evil.example' }, 403],
+    [{ Authorization: '' }, 401],
+  ] as const)
+    assert.equal(
+      (await handleAdminRequest(request('DELETE', { version: '1' }, headers), services, route)).status,
+      status,
+    );
+  const readOnly = adminServices({ ...services, authenticate: async () => ({ ...actor, canEdit: false }) });
+  assert.equal((await handleAdminRequest(request('DELETE', { version: '1' }), readOnly, route)).status, 403);
+  assert.equal(deletions, 1);
 });
 
 test('method authorization drift is denied explicitly without exposing internal scope details', async () => {
@@ -119,12 +85,15 @@ test('method authorization drift is denied explicitly without exposing internal 
     appOrigin: 'https://app.example',
     authenticate: async () => actor,
     methods: {
-      list: async () => {
+      catalog: async () => {
         throw new MethodAuthorizationError('private scope details');
       },
     },
   });
-  const result = await handleAdminRequest(request(), services, { kind: 'methods' });
+  const read = new Request('https://app.example/api/admin/methods?view=catalog', {
+    headers: { Authorization: 'Bearer synthetic' },
+  });
+  const result = await handleAdminRequest(read, services, { kind: 'methods' });
   assert.equal(result.status, 403);
   assert.deepEqual(await result.json(), { error: 'Current tenant installation required' });
 });
@@ -147,9 +116,6 @@ test('rich method commands preserve the selected configuration while enforcing i
     appOrigin: 'https://app.example',
     authenticate: async () => actor,
     methods: {
-      list: async () => ({ methods: [] }),
-      create: async () => ({ kind: 'conflict', message: 'Unused' }),
-      rename: async () => ({ kind: 'conflict', message: 'Unused' }),
       delete: async () => ({ kind: 'deleted' }),
       catalog: async () => ({ methods: [{ configuration, version: '1' }] }),
       saveConfiguration: async (current, value, version, key) => {

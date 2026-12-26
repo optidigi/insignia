@@ -53,9 +53,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     methodCatalog: {
       listConfigurations: async () => [],
       saveConfiguration: async () => null,
-      list: unexpected,
-      create: unexpected,
-      rename: unexpected,
       delete: unexpected,
       ...overrides.methodCatalog,
     },

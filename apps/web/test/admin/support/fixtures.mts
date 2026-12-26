@@ -28,9 +28,7 @@ export function adminServices(overrides: AdminOverrides = {}): AdminServices {
     appOrigin: 'https://app.example',
     authenticate: unexpected,
     ...overrides,
-    methods: overrides.methods
-      ? { list: unexpected, create: unexpected, rename: unexpected, delete: unexpected, ...overrides.methods }
-      : undefined,
+    methods: overrides.methods ? { delete: unexpected, ...overrides.methods } : undefined,
     catalog: {
       list: unexpected,
       get: unexpected,

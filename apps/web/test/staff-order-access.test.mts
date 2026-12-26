@@ -242,7 +242,7 @@ test('order access alone opens no product, method, billing or settings route', a
     authenticate,
     catalog: { list: stop, get: stop, identity: stop },
     configs: { read: stop, create: stop, save: stop, publish: stop },
-    methods: { list: stop, catalog: stop },
+    methods: { catalog: stop },
     billing: stop,
     setupStatus: stop,
     inspectReadiness: stop,
@@ -254,7 +254,6 @@ test('order access alone opens no product, method, billing or settings route', a
     [
       ['products', { kind: 'list' }],
       ['products/7/config', { kind: 'config', productId }],
-      ['methods', { kind: 'methods' }],
       ['methods?view=catalog', { kind: 'methods' }],
       ['billing', { kind: 'billing' }],
       ['setup-status', { kind: 'setup-status' }],

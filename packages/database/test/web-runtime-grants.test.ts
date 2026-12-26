@@ -395,15 +395,24 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       ).replaceAll('insignia_runtime', login);
       await owner.query(methodGrant);
       const templateId = randomUUID();
-      const template = await core.transactions.run((tx) =>
-        core.methodCatalog.create(tx, shopId, templateId, 'Embroidery'),
-      );
-      expect(template).toEqual({ id: templateId, name: 'Embroidery', version: '1' });
+      const template = {
+        id: templateId,
+        name: 'Embroidery',
+        explanation: '',
+        pricing: 'product' as const,
+        amount: '',
+        assignment: 'manual' as const,
+        productIds: [],
+        tags: [],
+        tagMatch: 'any' as const,
+      };
       expect(
-        await core.transactions.run((tx) =>
-          core.methodCatalog.rename(tx, shopId, templateId, '1', 'Thread embroidery'),
-        ),
-      ).toEqual({ id: templateId, name: 'Thread embroidery', version: '2' });
+        await core.transactions.run((tx) => core.methodCatalog.saveConfiguration(tx, shopId, template, null)),
+      ).toEqual({ configuration: template, version: '1' });
+      const renamed = { ...template, name: 'Thread embroidery' };
+      expect(
+        await core.transactions.run((tx) => core.methodCatalog.saveConfiguration(tx, shopId, renamed, '1')),
+      ).toEqual({ configuration: renamed, version: '2' });
       expect(await core.transactions.run((tx) => core.methodCatalog.delete(tx, shopId, templateId, '1'))).toBe(false);
       expect(await core.transactions.run((tx) => core.methodCatalog.delete(tx, shopId, templateId, '2'))).toBe(true);
       await expect(web.query('TRUNCATE method_catalog')).rejects.toMatchObject({ code: '42501' });
@@ -1215,7 +1224,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
             },
             read: async (pool: Pool) => {
               const fresh = createDurableCore(pool);
-              return fresh.transactions.run((tx) => fresh.methodCatalog.list(tx, shopId));
+              return fresh.transactions.run((tx) => fresh.methodCatalog.listConfigurations(tx, shopId));
             },
           },
           {

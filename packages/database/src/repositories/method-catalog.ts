@@ -8,34 +8,8 @@ import {
 import { sql } from 'kysely';
 import type { DatabaseExecutor } from '../client/database.js';
 
-export type MethodTemplate = { id: string; name: string; version: string };
 export function createMethodCatalogRepository(db: DatabaseExecutor) {
   return {
-    async list(shopId: string): Promise<MethodTemplate[]> {
-      return (
-        await sql<MethodTemplate>`SELECT method_id::text AS id,name,version::text FROM method_catalog WHERE shop_id=${shopId} AND deleted_at IS NULL ORDER BY name,method_id LIMIT 100`.execute(
-          db,
-        )
-      ).rows;
-    },
-    async create(shopId: string, id: string, name: string): Promise<MethodTemplate | null> {
-      return (
-        (
-          await sql<MethodTemplate>`INSERT INTO method_catalog(shop_id,method_id,name) SELECT ${shopId},${id}::uuid,${name} WHERE (SELECT count(*) FROM method_catalog WHERE shop_id=${shopId} AND deleted_at IS NULL)<100 ON CONFLICT (shop_id,method_id) DO NOTHING RETURNING method_id::text AS id,name,version::text`.execute(
-            db,
-          )
-        ).rows[0] ?? null
-      );
-    },
-    async rename(shopId: string, id: string, version: string, name: string): Promise<MethodTemplate | null> {
-      return (
-        (
-          await sql<MethodTemplate>`UPDATE method_catalog SET name=${name},configuration=CASE WHEN configuration IS NULL THEN NULL ELSE jsonb_set(configuration,'{name}',to_jsonb(${name}::text)) END,version=version+1,updated_at=clock_timestamp() WHERE shop_id=${shopId} AND method_id=${id}::uuid AND version=${version}::bigint AND deleted_at IS NULL RETURNING method_id::text AS id,name,version::text`.execute(
-            db,
-          )
-        ).rows[0] ?? null
-      );
-    },
     async listConfigurations(shopId: string): Promise<VersionedMethodConfiguration[]> {
       const rows = (
         await sql<{
