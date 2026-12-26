@@ -9,6 +9,9 @@ type Input = Omit<ProductionBuyerInputs, 'core' | 'clock' | 'readVariantAvailabi
 
 import assert from 'node:assert/strict';
 import { createHash, createHmac, createPrivateKey, randomUUID, sign } from 'node:crypto';
+import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildPublicConfig, materialHash, publicKeyFingerprint, publicKeyFromSeed } from '@insignia/application';
 import { decodeLineCarrierV3, issueLineSetV3 } from '@insignia/cart-authorization';
@@ -1176,6 +1179,112 @@ test('production frozen-preview mode never fills an uncaptured revision from the
       target: { productId: '111', revisionId: 'revision' },
     },
   ]);
+});
+
+test('a buyer config signs all frozen photos and reopens the storage profile on the next request', async (t) => {
+  const { input, authority } = catalogFixture();
+  const directory = await mkdtemp(join(tmpdir(), 'insignia-buyer-previews-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const profile = join(directory, 'storage.json');
+  const setProfile = async (json: string) => {
+    const replacement = join(directory, 'replacement.json');
+    await writeFile(replacement, json, { mode: 0o600 });
+    await rename(replacement, profile);
+  };
+  const setCredential = (accessKeyId: string) =>
+    setProfile(JSON.stringify({ accessKeyId, secretAccessKey: 'synthetic-preview-secret' }));
+  await setCredential('preview-initial');
+  Object.assign(input.env, {
+    INSIGNIA_M8_MERCHANT_PREVIEWS_ENABLED: '1',
+    ARTWORK_STORAGE_PROFILE: profile,
+    ARTWORK_R2_ENDPOINT: 'http://localhost',
+    ARTWORK_R2_BUCKET: 'insignia-test',
+    ARTWORK_R2_PREFIX: 'fixture',
+  });
+  const { shopId, installationGeneration } = authority;
+  const imageCount = 12;
+  const rows = Array.from({ length: imageCount }, (_, index) => {
+    const assetId = `ea49c7f9-e500-42bb-9c73-${String(index).padStart(12, '0')}`;
+    return {
+      shopId,
+      installationGeneration,
+      assetId,
+      productId: '111',
+      imageRevisionId: `photo-${index}`,
+      state: 'USABLE' as const,
+      claimId: null,
+      previewKey: `previews/merchant-previews/${shopId}/${installationGeneration}/${assetId}.png`,
+      originalKey: 'originals/merchant.png',
+      collectedAt: input.clock(),
+      abandonAt: new Date(+input.clock() + 300000),
+      manifest: {
+        version: 'm6-inspection-v1' as const,
+        mimeType: 'image/png' as const,
+        byteLength: 3,
+        sha256: 'a'.repeat(64),
+        previewSha256: 'b'.repeat(64),
+        previewByteLength: 8,
+        width: 100,
+        height: 100,
+      },
+    };
+  });
+  input.core.configs.getRevisionGeometry = async () => ({
+    version: 'm5-geometry-v1',
+    contentHash: 'a'.repeat(64),
+    mode: 'required',
+    value: {
+      version: 'm5-geometry-v1',
+      views: rows.map(({ imageRevisionId }, index) => ({
+        id: `view-${index}`,
+        image: { revisionId: imageRevisionId, width: 100, height: 100 },
+        variantImages: [],
+        placements: [],
+      })),
+      steps: [],
+    },
+  });
+  input.core.merchantPreviews.getForRevision = async () => rows;
+  const services = createProductionBuyerServices(input);
+  const read = async () => {
+    const response = await handleBuyerRequest(new Request(signed()), services, 'config', () => {}, () => {});
+    assert.equal(response.status, 200);
+    return record(record(await response.json()).imageUrls);
+  };
+  const assertPhotos = (urls: Record<string, unknown>, accessKeyId: string) => {
+    assert.equal(Object.keys(urls).length, imageCount);
+    for (const { imageRevisionId, previewKey } of rows) {
+      const url = new URL(text(urls[imageRevisionId]));
+      assert.equal(url.pathname, `/insignia-test/fixture/${previewKey}`);
+      assert.equal(url.searchParams.get('X-Amz-Credential')?.split('/')[0], accessKeyId);
+      const lifetime = Number(url.searchParams.get('X-Amz-Expires'));
+      assert.ok(lifetime > 0 && lifetime <= 60);
+    }
+  };
+  assertPhotos(await read(), 'preview-initial');
+
+  // Opt in to timing the same HTTP seam with a warm catalog and real local profile reads and presigns.
+  const requests = Number(process.env.INSIGNIA_PREVIEW_BENCH_REQUESTS ?? 0);
+  if (requests > 0) {
+    for (let index = 0; index < 30; index++) await read();
+    const durations = [];
+    for (let index = 0; index < requests; index++) {
+      const started = performance.now();
+      const urls = await read();
+      durations.push(performance.now() - started);
+      assert.equal(Object.keys(urls).length, imageCount);
+    }
+    durations.sort((a, b) => a - b);
+    t.diagnostic(
+      `${requests} requests, ${imageCount} photos each, p50 ${durations[Math.floor(durations.length / 2)]?.toFixed(2)} ms, ` +
+        `p95 ${durations[Math.ceil(durations.length * 0.95) - 1]?.toFixed(2)} ms`,
+    );
+  }
+
+  await setProfile('invalid JSON');
+  assert.deepEqual(await read(), {});
+  await setCredential('preview-rotated');
+  assertPhotos(await read(), 'preview-rotated');
 });
 
 test('production buyer checks the price currency, not the Market, before Lean pricing on propose, accept and renew', async () => {
