@@ -424,6 +424,10 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     }
   }
 
+  function isDurableReady(): boolean {
+    return started && workersStarted && !workShutdown && !stopped && !faulted && options.credentialKeysReady === true;
+  }
+
   return {
     start,
     ensureWebhookEnqueued,
@@ -437,11 +441,10 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       return boss.schemaVersion();
     },
     async checkDurableReady() {
-      if (!started || !workersStarted || workShutdown || stopped || faulted || options.credentialKeysReady !== true)
-        return false;
+      if (!isDurableReady()) return false;
       try {
         await checkContract();
-        return true;
+        return isDurableReady();
       } catch {
         return false;
       }
@@ -464,7 +467,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       return true;
     },
     get durableReady() {
-      return started && workersStarted && !workShutdown && !stopped && !faulted && options.credentialKeysReady === true;
+      return isDurableReady();
     },
     observability,
   };

@@ -11,10 +11,11 @@ export async function startWorkerProcess(input: {
   queueFault?: QueueFaultExit;
 }) {
   let stopping = false;
+  const isDurableReady = () => !stopping && input.queue.durableReady;
   const server = createWorkerHealthServer({
     observability: input.queue.observability,
-    isDurableReady: () => !stopping && input.queue.durableReady,
-    probeDurableReady: () => (stopping ? Promise.resolve(false) : input.queue.checkDurableReady()),
+    isDurableReady,
+    probeDurableReady: () => (isDurableReady() ? input.queue.checkDurableReady() : Promise.resolve(false)),
     artworkReadiness: input.artworkReadiness,
   });
   try {
@@ -76,7 +77,7 @@ export async function startWorkerProcess(input: {
     return {
       url,
       get durableReady() {
-        return !stopping && input.queue.durableReady;
+        return isDurableReady();
       },
       stopWork() {
         stopping = true;

@@ -22,6 +22,7 @@ import {
   WEBHOOK_QUEUE,
 } from '../dist/runtime.js';
 import { queueBoundaryHandoff } from './queue-handoff-fixture.mts';
+import { barrier } from './support/barrier.mts';
 
 type Call = string | [string, ...unknown[]];
 type FakeBoss = Omit<QueueAdapter, 'getQueue'> & {
@@ -599,4 +600,36 @@ test('queue policy drift, missing queue and wrong schema fail startup; later dri
   boss.getQueue = async () => null;
   assert.equal(await queue.checkDurableReady(), false);
   await queue.stop();
+});
+
+test('a successful queue probe becomes unready when work stops during it', { timeout: 5_000 }, async () => {
+  const boss = fakeBoss();
+  const queue = createPgBossRuntime({ webhookHandoff: queueBoundaryHandoff, boss, credentialKeysReady: true });
+  await queue.start();
+  await queue.work({
+    async processInbox() {
+      return undefined;
+    },
+    async refreshCredential() {
+      return undefined;
+    },
+  });
+  const probeStarted = barrier();
+  const schemaVersion = barrier<number>();
+  boss.schemaVersion = () => {
+    probeStarted.release();
+    return schemaVersion.reached;
+  };
+  const probe = queue.checkDurableReady();
+  try {
+    await probeStarted.reached;
+    await queue.stopWork();
+    assert.equal(queue.durableReady, false);
+    schemaVersion.release(49);
+    assert.equal(await probe, false);
+  } finally {
+    schemaVersion.release(49);
+    await probe;
+    await queue.stop();
+  }
 });

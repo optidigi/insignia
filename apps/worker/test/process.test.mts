@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createObservability } from '@insignia/observability';
 import { createWorkerResources, type QueueFaultExit, startWorkerProcess } from '../dist/process.js';
 import type { PgBossRuntime } from '../dist/runtime.js';
+import { barrier } from './support/barrier.mts';
 import { queueFixture } from './support/queue-fixture.mts';
 
 test('process starts queues and workers before readiness; stop makes readiness unavailable', async () => {
@@ -188,6 +189,39 @@ const idleHandlers = {
     return undefined;
   },
 };
+
+test('a readiness request returns 503 when work stops during its probe', { timeout: 5_000 }, async (t) => {
+  const probeStarted = barrier();
+  const probe = barrier<boolean>();
+  const queue = queueFixture({
+    durableReady: true,
+    async start() {},
+    async work() {},
+    async stopWork() {},
+    async stop() {},
+    checkDurableReady() {
+      probeStarted.release();
+      return probe.reached;
+    },
+  });
+  const running = await startWorkerProcess({ queue, handlers: idleHandlers, port: 0 });
+  t.after(async () => {
+    probe.release(true);
+    await running.stop();
+  });
+  const pending = fetch(`${running.url}/ready`);
+  await probeStarted.reached;
+  await running.stopWork();
+  const live = await fetch(`${running.url}/live`);
+  assert.equal(live.status, 200);
+  assert.deepEqual(await live.json(), { status: 'live', durableReady: false });
+  assert.equal(running.durableReady, false);
+
+  probe.release(true);
+  const response = await pending;
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { status: 'not_ready', durableReady: false });
+});
 
 function faultingQueue(input: {
   probes: boolean[];

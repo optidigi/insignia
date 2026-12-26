@@ -12,16 +12,9 @@ import { installQueue } from '../../../scripts/database/install-queue.mts';
 import { createDurableWorkerHandlers } from '../dist/handlers.js';
 import { createPgBossRuntime, REFRESH_QUEUE, WEBHOOK_QUEUE } from '../dist/runtime.js';
 import { queueBoundaryHandoff } from './queue-handoff-fixture.mts';
+import { barrier } from './support/barrier.mts';
 
 const schema = 'pgboss_m3002_worker';
-
-function barrier<T = void>() {
-  let release!: (value: T) => void;
-  const reached = new Promise<T>((resolve) => {
-    release = resolve;
-  });
-  return { reached, release };
-}
 
 async function waitForQueueCondition(check: () => boolean | Promise<boolean>, message: string): Promise<void> {
   const deadline = Date.now() + 10_000;
@@ -597,10 +590,8 @@ test('a pg-boss error raised while a probe runs keeps the queue faulted', {
   assert.ok(connectionString);
   await installQueue(connectionString, schema);
   const original = PgBoss.prototype.schemaVersion;
-  let boss: PgBoss | undefined;
   let errorMidProbe = false;
   PgBoss.prototype.schemaVersion = function (this: PgBoss) {
-    boss = this;
     const version = original.call(this);
     if (errorMidProbe) this.emit('error', new Error('synthetic fault during probe'));
     return version;
@@ -622,15 +613,15 @@ test('a pg-boss error raised while a probe runs keeps the queue faulted', {
       },
     });
     assert.equal(queue.durableReady, true);
-    assert.ok(boss);
-    boss.emit('error', new Error('synthetic fault'));
-    assert.equal(queue.durableReady, false);
     errorMidProbe = true;
+    assert.equal(await queue.checkDurableReady(), false);
+    assert.equal(queue.durableReady, false);
     assert.equal(await queue.recoverFromFault(), false);
     assert.equal(queue.durableReady, false);
     errorMidProbe = false;
     assert.equal(await queue.recoverFromFault(), true);
     assert.equal(queue.durableReady, true);
+    assert.equal(await queue.checkDurableReady(), true);
   } finally {
     PgBoss.prototype.schemaVersion = original;
     await queue.stop();
