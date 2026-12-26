@@ -1,3 +1,4 @@
-export function itemCount(count: number, formatLocale: string) {
-  return { count, formattedCount: new Intl.NumberFormat(formatLocale).format(count) };
+export function itemCount(count: number, localeOrFormat: string | ((count: number) => string)) {
+  const format = typeof localeOrFormat === 'string' ? new Intl.NumberFormat(localeOrFormat).format : localeOrFormat;
+  return { count, formattedCount: format(count) };
 }
