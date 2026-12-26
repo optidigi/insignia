@@ -112,10 +112,12 @@ for (const engine of [chromium, firefox]) {
     const { page, reads, open } = await fixture(t, { engine });
     const button = page.locator('insignia-buyer > button');
     for (const way of ['mouse', 'keyboard'] as const) {
-      await open(manual());
+      // Firefox can dispatch pointerenter when the new button appears under the pointer.
       await page.mouse.move(0, 0);
+      const firstRead = reads.length;
+      await open(manual());
       assert.deepEqual(await state(page), [ON], 'nothing changes before it');
-      reads.length = 0;
+      assert.deepEqual(reads.slice(firstRead), [], `${way}: no request before intent`);
       if (way === 'mouse') await button.hover();
       else await page.keyboard.press('Tab');
       await turnedOff(page);
@@ -133,7 +135,7 @@ for (const engine of [chromium, firefox]) {
       await page.waitForTimeout(500);
       assert.equal(await button.getAttribute('aria-busy'), null);
       assert.equal(await page.locator('dialog:modal').count(), 0, `${way}: no window`);
-      assert.deepEqual(reads, ['111'], `${way}: only the request the button already made`);
+      assert.deepEqual(reads.slice(firstRead), ['111'], `${way}: only the request the button already made`);
     }
   });
 
