@@ -1791,7 +1791,7 @@ async function expiredCart(t: TestContext, { split = false, session = true, acti
   const origin = new URL(first.url()).origin;
   const context = await required(first.context().browser()).newContext();
   const page = await context.newPage();
-  const old = v3Line({ validThroughDay: utcDay() - 3, signsBase: true });
+  const old = v3Line({ validThroughDay: utcDay() - 3 });
   const custom = (key: string, quantity: number) => ({
     key,
     product_id: 111,
@@ -1882,7 +1882,7 @@ async function expiredCart(t: TestContext, { split = false, session = true, acti
           {
             variantId: '101',
             quantity: 3,
-            properties: { _insignia_line_v3: v3Line({ set: 2, validThroughDay: utcDay() + 2, signsBase: true }) },
+            properties: { _insignia_line_v3: v3Line({ set: 2, validThroughDay: utcDay() + 2 }) },
           },
         ],
         desired: [group],
