@@ -235,16 +235,9 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
       ],
       refunds: [],
     };
-    let checkoutReady = true;
     let readUnavailable = false;
     const runner = createPurchaseRunner({
       core: runtime,
-      checkout: {
-        admit: async ({ order: observed }) =>
-          checkoutReady && observed.checkoutOrigin?.creatorAppId === 'gid://shopify/App/77'
-            ? { creatorAppId: 'gid://shopify/App/77', enforcementObservedAt: observed.observedAt }
-            : null,
-      },
       orders: {
         async read(target) {
           if (readUnavailable) throw new Error('provider unavailable');
@@ -263,8 +256,9 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
                   marketId: null,
                   contextVerified: false,
                   checkoutOrigin: {
-                    creatorAppId: 'gid://shopify/App/77',
-                    sourceName: 'web',
+                    creatorAppId: 'gid://shopify/App/580111',
+                    // Order 905 was made at the point of sale.
+                    sourceName: target.orderId.endsWith('/905') ? 'pos' : 'web',
                     checkoutTokenDigest: 'a'.repeat(64),
                   },
                 }
@@ -514,22 +508,19 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     assert.equal(matched.firstPaidAt, first.firstPaidAt);
     assert.deepEqual(record(required(required(matched.bindings[0])).economics).purchaseEvidence, {
       kind: 'signed_offer_order_match',
-      creatorAppId: 'gid://shopify/App/77',
+      creatorAppId: 'gid://shopify/App/580111',
       checkoutTokenDigest: 'a'.repeat(64),
-      enforcementObservedAt: order.observedAt,
       checkoutContext: null,
     });
     assert.equal(record(required(required(matched.bindings[0])).economics).version, 'm8-purchase-economics-v2');
     assert.equal(record(required(required(matched.bindings[0])).economics).contextSource, 'authorized_quote');
-    checkoutReady = false;
     await runner.processInbox(await deliver('904'));
     const retainedProof = required(await required(runtime).purchases.get(scope, matched.purchaseId));
     assert.deepEqual(required(retainedProof.bindings[0]).economics, required(matched.bindings[0]).economics);
     await runner.processInbox(await deliver('905'));
     const denied = required((await required(runtime).purchases.list(scope)).find((p) => p?.orderId.endsWith('/905')));
     assert.equal(denied.bindings.length, 0);
-    assert.equal(required(denied.observations.at(-1)).exception, 'CHECKOUT_ENFORCEMENT_UNVERIFIED');
-    checkoutReady = true;
+    assert.equal(required(denied.observations.at(-1)).exception, 'CHECKOUT_ORIGIN_UNVERIFIED');
 
     const renewedSet = randomUUID(),
       issuedDay = fixture.quote.acceptedDay + 1;

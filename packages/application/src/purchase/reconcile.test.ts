@@ -30,23 +30,20 @@ describe('verified purchase reconciliation', () => {
     }
   });
 
-  it('binds a qualified checkout offer to actual merchandise without inventing observed localization', async () => {
+  it('binds a signed online store order without inventing observed localization', async () => {
     const { order, ports } = fixture();
     order.country = null;
     order.marketId = null;
     order.contextVerified = false;
     const origin = {
-      creatorAppId: 'gid://shopify/App/77',
+      creatorAppId: 'gid://shopify/App/580111',
       sourceName: 'web',
       checkoutTokenDigest: 'a'.repeat(64),
     };
     const providerOrder: VerifiedOrder = { ...order, checkoutOrigin: origin };
-    const checkout = {
-      admit: vi.fn(async () => ({ creatorAppId: origin.creatorAppId, enforcementObservedAt: order.observedAt })),
-    };
     const observation = await reconcilePurchase(
       { shopId: order.shopId, installationGeneration: '1', orderId: order.orderId },
-      { ...ports, orders: { read: async () => providerOrder }, checkout },
+      { ...ports, orders: { read: async () => providerOrder } },
     );
     expect(observation).toMatchObject({
       exception: null,
@@ -58,7 +55,6 @@ describe('verified purchase reconciliation', () => {
             kind: 'signed_offer_order_match',
             creatorAppId: origin.creatorAppId,
             checkoutTokenDigest: origin.checkoutTokenDigest,
-            enforcementObservedAt: order.observedAt,
             checkoutContext: null,
           },
         },
@@ -67,7 +63,7 @@ describe('verified purchase reconciliation', () => {
     providerOrder.orderId = 'gid://shopify/Order/10';
     const second = await reconcilePurchase(
       { shopId: order.shopId, installationGeneration: '1', orderId: providerOrder.orderId },
-      { ...ports, orders: { read: async () => providerOrder }, checkout },
+      { ...ports, orders: { read: async () => providerOrder } },
     );
     expect(second).toMatchObject({
       exception: null,
@@ -75,80 +71,106 @@ describe('verified purchase reconciliation', () => {
     });
   });
 
-  it('refuses unknown origins, absent or stale enforcement and partial provider context', async () => {
-    for (const problem of [
-      'missing_origin',
-      'pos',
-      'missing_token',
-      'other_creator',
-      'refused',
-      'stale',
-      'partial_context',
-    ]) {
-      const { order, ports } = fixture();
-      const origin = { creatorAppId: 'gid://shopify/App/77', sourceName: 'web', checkoutTokenDigest: 'a'.repeat(64) };
-      const providerOrder: VerifiedOrder = {
-        ...order,
-        country: null,
-        marketId: null,
-        contextVerified: false,
-        checkoutOrigin: origin,
-      };
-      if (problem === 'missing_origin') providerOrder.checkoutOrigin = undefined;
-      if (problem === 'pos') origin.sourceName = 'pos';
-      if (problem === 'missing_token') origin.checkoutTokenDigest = '';
-      if (problem === 'other_creator') origin.creatorAppId = 'gid://shopify/App/88';
-      if (problem === 'partial_context') providerOrder.country = 'DE';
-      const checkout = {
-        admit: async () =>
-          problem === 'refused'
-            ? null
-            : {
-                creatorAppId: 'gid://shopify/App/77',
-                enforcementObservedAt: problem === 'stale' ? '2026-12-31T23:59:00Z' : order.observedAt,
-              },
-      };
-      const observation = await reconcilePurchase(
-        { shopId: order.shopId, installationGeneration: '1', orderId: order.orderId },
-        { ...ports, orders: { read: async () => providerOrder }, checkout },
-      );
-      expect(observation, problem).toMatchObject({ bindings: [], exception: expect.any(String) });
-    }
-  });
-
-  it('checkout admission cannot replace signature, merchandise or observed-context verification', async () => {
-    for (const problem of ['variant', 'price', 'carrier', 'provider_context', 'currency']) {
-      const { order, ports } = fixture();
-      const providerOrder: VerifiedOrder = {
-        ...order,
-        country: null,
-        marketId: null,
-        contextVerified: false,
-        checkoutOrigin: {
-          creatorAppId: 'gid://shopify/App/77',
-          sourceName: 'web',
-          checkoutTokenDigest: 'a'.repeat(64),
-        },
-      };
-      if (problem === 'variant') required(providerOrder.lines[0]).variantId = 'gid://shopify/ProductVariant/9';
-      if (problem === 'price') required(providerOrder.lines[0]).originalUnitPriceMinor = '3000';
-      if (problem === 'carrier') required(required(providerOrder.lines[0]).attributes[0]).value = 'invalid';
-      if (problem === 'provider_context') {
-        providerOrder.contextVerified = true;
-        providerOrder.country = 'US';
-        providerOrder.marketId = '42';
-      }
-      if (problem === 'currency') providerOrder.currency = 'USD';
-      const checkout = {
-        admit: vi.fn(async () => ({ creatorAppId: 'gid://shopify/App/77', enforcementObservedAt: order.observedAt })),
-      };
-      const observation = await reconcilePurchase(
-        { shopId: order.shopId, installationGeneration: '1', orderId: order.orderId },
-        { ...ports, orders: { read: async () => providerOrder }, checkout },
-      );
-      expect(observation, problem).toMatchObject({ bindings: [], exception: expect.any(String) });
-      expect(checkout.admit).not.toHaveBeenCalled();
-    }
+  /** An order as Shopify returns it: without the market and country the buyer saw. */
+  function storefrontOrder(order: VerifiedOrder, origin: Partial<NonNullable<VerifiedOrder['checkoutOrigin']>> = {}) {
+    return Object.assign(order, {
+      country: null,
+      marketId: null,
+      contextVerified: false,
+      checkoutOrigin: {
+        creatorAppId: 'gid://shopify/App/580111',
+        sourceName: 'web',
+        checkoutTokenDigest: 'a'.repeat(64),
+        ...origin,
+      },
+    });
+  }
+  it.each<[string, string, (order: VerifiedOrder) => void]>([
+    [
+      'no origin',
+      'CHECKOUT_ORIGIN_UNVERIFIED',
+      (order) => {
+        order.checkoutOrigin = undefined;
+      },
+    ],
+    ['no creator', 'CHECKOUT_ORIGIN_UNVERIFIED', (order) => storefrontOrder(order, { creatorAppId: null })],
+    [
+      'another app',
+      'CHECKOUT_ORIGIN_UNVERIFIED',
+      (order) => storefrontOrder(order, { creatorAppId: 'gid://shopify/App/88' }),
+    ],
+    ['another source', 'CHECKOUT_ORIGIN_UNVERIFIED', (order) => storefrontOrder(order, { sourceName: 'pos' })],
+    [
+      'no checkout token',
+      'CHECKOUT_ORIGIN_UNVERIFIED',
+      (order) => storefrontOrder(order, { checkoutTokenDigest: null }),
+    ],
+    [
+      'a malformed token',
+      'CHECKOUT_ORIGIN_UNVERIFIED',
+      (order) => storefrontOrder(order, { checkoutTokenDigest: 'a' }),
+    ],
+    [
+      'the draft app with source web',
+      'CHECKOUT_ORIGIN_UNVERIFIED',
+      (order) => storefrontOrder(order, { creatorAppId: 'gid://shopify/App/1354745' }),
+    ],
+    [
+      'the draft source with the online store app',
+      'CHECKOUT_ORIGIN_UNVERIFIED',
+      (order) => storefrontOrder(order, { sourceName: 'shopify_draft_order' }),
+    ],
+    [
+      'a partial context',
+      'CONTEXT_UNVERIFIED',
+      (order) => {
+        order.country = 'DE';
+      },
+    ],
+    [
+      'another context',
+      'ORDER_CONTEXT_MISMATCH',
+      (order) => Object.assign(order, { contextVerified: true, country: 'US', marketId: '42' }),
+    ],
+    [
+      'another variant',
+      'ORDER_LINE_MISMATCH',
+      (order) => {
+        required(order.lines[0]).variantId = 'gid://shopify/ProductVariant/9';
+      },
+    ],
+    [
+      'another price',
+      'ORDER_LINE_MISMATCH',
+      (order) => {
+        required(order.lines[0]).originalUnitPriceMinor = '3000';
+      },
+    ],
+    [
+      'another currency',
+      'ORDER_CONTEXT_MISMATCH',
+      (order) => {
+        order.currency = 'USD';
+      },
+    ],
+    [
+      'a day after the signed ones',
+      'AUTHORIZATION_HISTORY_MISMATCH',
+      (order) => Object.assign(order, { createdAt: '2026-10-24T10:00:00.000Z', updatedAt: '2026-10-24T10:00:00.000Z' }),
+    ],
+    [
+      'an unreadable carrier',
+      'MIXED_AUTHORIZATION_SETS',
+      (order) => {
+        required(required(order.lines[0]).attributes[0]).value = 'invalid';
+      },
+    ],
+  ])('refuses an online store order with %s', async (_name, exception, change) => {
+    const { order, ports } = fixture();
+    storefrontOrder(order);
+    change(order);
+    await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
+    expect(ports.store.reconcile).toHaveBeenCalledWith(expect.objectContaining({ exception, bindings: [] }));
   });
   it('binds the exact renewed set at order creation despite delayed delivery and records Shopify payment', async () => {
     const { ports, offer } = fixture();
@@ -377,51 +399,23 @@ describe('verified purchase reconciliation', () => {
       }),
     );
   });
-  it('never admits a prior-installation order through the current installation checkout enforcement', async () => {
+  it('never matches a prior-installation order without its context', async () => {
     const { order, ports, offer } = fixture();
     order.installationGeneration = '2';
-    order.country = null;
-    order.marketId = null;
-    order.contextVerified = false;
-    order.checkoutOrigin = {
-      creatorAppId: 'gid://shopify/App/77',
-      sourceName: 'web',
-      checkoutTokenDigest: 'a'.repeat(64),
-    };
+    storefrontOrder(order);
     offer.installationWindow.deactivatedAt = '2026-10-21T00:00:00.000Z';
-    const checkout = {
-      admit: vi.fn(async () => ({ creatorAppId: 'gid://shopify/App/77', enforcementObservedAt: order.observedAt })),
-    };
-    await reconcilePurchase(
-      { shopId: 'shop', installationGeneration: '2', orderId: order.orderId },
-      { ...ports, checkout },
-    );
-    expect(checkout.admit).not.toHaveBeenCalled();
+    await reconcilePurchase({ shopId: 'shop', installationGeneration: '2', orderId: order.orderId }, ports);
     expect(ports.store.reconcile).toHaveBeenCalledWith(
       expect.objectContaining({ exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED', bindings: [] }),
     );
   });
-  it('reports the payment beside a prior-installation admission refusal, still without admitting the offer (#818)', async () => {
+  it('reports the payment of an unmatched prior-installation order (#818)', async () => {
     const { order, ports, offer } = fixture();
     order.installationGeneration = '2';
-    order.country = null;
-    order.marketId = null;
-    order.contextVerified = false;
-    order.checkoutOrigin = {
-      creatorAppId: 'gid://shopify/App/77',
-      sourceName: 'web',
-      checkoutTokenDigest: 'a'.repeat(64),
-    };
+    storefrontOrder(order);
     order.transactions = [{ ...required(order.transactions[0]), occurredAt: null }];
     offer.installationWindow.deactivatedAt = '2026-10-21T00:00:00.000Z';
-    const checkout = {
-      admit: vi.fn(async () => ({ creatorAppId: 'gid://shopify/App/77', enforcementObservedAt: order.observedAt })),
-    };
-    await reconcilePurchase(
-      { shopId: 'shop', installationGeneration: '2', orderId: order.orderId },
-      { ...ports, checkout },
-    );
-    expect(checkout.admit).not.toHaveBeenCalled();
+    await reconcilePurchase({ shopId: 'shop', installationGeneration: '2', orderId: order.orderId }, ports);
     expect(ports.store.reconcile).toHaveBeenCalledWith(
       expect.objectContaining({
         exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',

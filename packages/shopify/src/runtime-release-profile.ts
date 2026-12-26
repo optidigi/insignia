@@ -1,4 +1,4 @@
-/** Web, worker and release scripts read the profiles here, so this file stays free of imports. Selecting one
+/** Web and release scripts read the profiles here, so this file stays free of imports. Selecting one
  * grants nothing: it is compared with what Shopify shows for the store (`assertStoreRelease`). */
 
 /** A profile binds versions of exactly one app; staging gets its own profiles, never prod's. */
@@ -60,8 +60,6 @@ interface ReleaseProfileEntry {
   readonly activeVersionRef: string;
   readonly functions: FunctionBuild;
   readonly app: ShopifyAppIdentity;
-  /** Required, so every new profile decides it. */
-  readonly admitsPurchases: boolean;
   /** Highest header flags its Functions read, so the server may sign them; older Functions refuse such a cart.
    * Not 3 in production before the live draft-order check passed (specification §5.3, "Company buyers"). */
   readonly maxLineFlags: 1 | 3;
@@ -74,7 +72,6 @@ const entries = [
     activeVersionRef: '1308188803073',
     functions: COMPANY_PRICE_BUILD,
     app: SHOPIFY_APPS.production,
-    admitsPurchases: true,
     maxLineFlags: 1,
   },
   {
@@ -82,7 +79,6 @@ const entries = [
     activeVersionRef: '1311515344897',
     functions: REMOVED_PRODUCT_BUILD,
     app: SHOPIFY_APPS.staging,
-    admitsPurchases: true,
     maxLineFlags: 3,
   },
   // The rollback of Staging 27. Remove it and its binding file once Staging 28 is live.
@@ -91,7 +87,6 @@ const entries = [
     activeVersionRef: '1311376736257',
     functions: REMOVED_PRODUCT_BUILD,
     app: SHOPIFY_APPS.staging,
-    admitsPurchases: true,
     maxLineFlags: 3,
   },
 ] as const satisfies readonly ReleaseProfileEntry[];
@@ -107,7 +102,7 @@ export function resolveRuntimeReleaseProfile(name: unknown): RuntimeReleaseProfi
   return profile;
 }
 
-/** A staging app with a production profile (or the reverse) would sign and admit against the wrong app's releases. */
+/** A staging app with a production profile (or the reverse) would sign against the wrong app's releases. */
 export function assertRuntimeAppIdentity(
   profile: { readonly app: ShopifyAppIdentity },
   env: { readonly SHOPIFY_CLIENT_ID?: string | undefined; readonly INSIGNIA_SHOPIFY_APP_ID?: string | undefined },

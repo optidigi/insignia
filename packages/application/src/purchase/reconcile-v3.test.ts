@@ -562,15 +562,9 @@ describe('orders made from a draft by the merchant’s staff', () => {
       ...change,
     };
     Object.assign(f.order, { country: null, marketId: null, contextVerified: false, checkoutOrigin });
-    const checkout = {
-      admit: vi.fn(async ({ order }: { order: VerifiedOrder }) => ({
-        creatorAppId: String(order.checkoutOrigin?.creatorAppId),
-        enforcementObservedAt: order.observedAt,
-      })),
-    };
     const at = (createdAt: string) =>
       Object.assign(f.order, { createdAt, updatedAt: createdAt, observedAt: createdAt, transactions: [] });
-    return { ...f, at, ports: { ...f.ports, checkout } };
+    return { ...f, at };
   }
   const web = { creatorAppId: 'gid://shopify/App/580111', sourceName: 'web' };
   const afterDays = '2026-11-30T10:00:00.000Z';

@@ -1,12 +1,6 @@
 import { createAdminReadCredentialSource } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
-import {
-  assertSelectedRuntimeAppIdentity,
-  createShopifyOfflineRefreshTransport,
-  readShopifyOrder,
-  readShopifyOrderChanges,
-  resolveRuntimeReleaseProfile,
-} from '@insignia/shopify';
+import { createShopifyOfflineRefreshTransport, readShopifyOrder, readShopifyOrderChanges } from '@insignia/shopify';
 import { loadCredentialKeys, resolveWorkerHealthHost } from './config.js';
 import { createWorkerDatabase } from './database.js';
 import { runLocalDiagnostic } from './diagnostic.js';
@@ -21,7 +15,6 @@ import {
 import { createWorkerLeftoverProductFields } from './leftover-product-fields.js';
 import { createWorkerResources, exitAfterFailedStart, startWorkerProcess } from './process.js';
 import { createWorkerProductPresence } from './product-presence.js';
-import { createProductionPurchaseAdmission, resolveNativePurchaseQualification } from './purchase-admission.js';
 import { createPurchaseRunner } from './purchase-runner.js';
 import { createWorkerReconciliation } from './reconciliation.js';
 import { createSchemaLedgerCheck } from './schema-ledger.js';
@@ -38,7 +31,6 @@ if (process.argv.includes('--diagnostic')) {
 } else {
   if (process.env.INSIGNIA_ARTWORK_HOST_RUNNER === '1')
     throw new Error('Use the dedicated artwork inspection entrypoint');
-  assertSelectedRuntimeAppIdentity(process.env);
   const connectionString = required('DATABASE_URL');
   const keys = loadCredentialKeys(process.env);
   const clientId = required('SHOPIFY_CLIENT_ID');
@@ -58,25 +50,6 @@ if (process.argv.includes('--diagnostic')) {
     onRefusalHeld: credentialRefusalHeldReporter(queue.observability),
     onRefreshUnpersisted: credentialUnpersistedReporter(queue.observability),
   });
-  const releaseProfile =
-    process.env.INSIGNIA_M8_PURCHASE_ENABLED === '1'
-      ? resolveRuntimeReleaseProfile(process.env.INSIGNIA_RELEASE_PROFILE)
-      : undefined;
-  const qualification = releaseProfile
-    ? resolveNativePurchaseQualification({
-        appId: required('INSIGNIA_SHOPIFY_APP_ID'),
-        appClientId: clientId,
-        releaseProfile,
-      })
-    : null;
-  const checkout = releaseProfile
-    ? createProductionPurchaseAdmission({
-        core,
-        credentials: offlineCredentials,
-        qualification,
-        releaseProfile,
-      })
-    : undefined;
   const reportFailure = createWorkerFailureReporter({ core, logger: queue.observability.logger });
   const productPresence = createWorkerProductPresence({
     core,
@@ -96,7 +69,6 @@ if (process.argv.includes('--diagnostic')) {
     process.env.INSIGNIA_M8_PURCHASE_ENABLED === '1'
       ? createPurchaseRunner({
           core,
-          checkout,
           orders: {
             read: (target) =>
               withCredentialCause(offlineCredentials, (credentials) =>
