@@ -8,7 +8,7 @@ import {
   signedForV3,
   verifyLineSetV3,
 } from '@insignia/cart-authorization';
-import { type Kysely, sql } from 'kysely';
+import { type Kysely, sql, type Transaction } from 'kysely';
 import type { Database } from '../client/database.js';
 import { runInsideFence } from '../client/fence-reads.js';
 import { BuyerStateError } from './buyer.js';
@@ -213,6 +213,13 @@ export async function assertNewAuthorizationKey(transaction: Kysely<Database>, v
 export class PgAcceptedQuoteRepository {
   constructor(private readonly database: Kysely<Database>) {}
 
+  private withAcceptanceTransaction<T>(run: (transaction: Transaction<Database>) => Promise<T>): Promise<T> {
+    return this.database.transaction().execute(async (transaction) => {
+      await sql`SET LOCAL lock_timeout = '2s'`.execute(transaction);
+      return run(transaction);
+    });
+  }
+
   async getActive(shopId: string, installationGeneration: string) {
     const result = await sql<{
       shop_id: string;
@@ -242,7 +249,7 @@ export class PgAcceptedQuoteRepository {
   async findCompleted<T extends StoredResult = StoredResult>(
     input: Omit<AcceptanceInput, 'effectiveRevisions'>,
   ): Promise<T | null> {
-    return this.database.transaction().execute((transaction) => this.completed<T>(transaction, input));
+    return this.withAcceptanceTransaction((transaction) => this.completed<T>(transaction, input));
   }
 
   private async completed<T extends StoredResult>(
@@ -330,7 +337,7 @@ export class PgAcceptedQuoteRepository {
   async resolveBuyerAcceptance<T extends StoredResult = StoredResult>(
     input: Omit<AcceptanceInput, 'effectiveRevisions'> & { buyerCommand: BuyerAcceptanceFence },
   ): Promise<{ outcome: 'declined' } | { outcome: 'accepted'; result: T }> {
-    return this.database.transaction().execute(async (transaction) => {
+    return this.withAcceptanceTransaction(async (transaction) => {
       const active = await sql`SELECT 1 FROM shops s JOIN installation_generations i
         ON i.shop_id=s.shop_id AND i.generation=s.current_generation
         WHERE s.shop_id=${input.shopId} AND s.current_generation=${input.installationGeneration}::bigint
@@ -407,10 +414,7 @@ export class PgAcceptedQuoteRepository {
       input.effectiveRevisions.length === 0
     )
       throw new Error('invalid accepted quote command');
-    return this.database.transaction().execute(async (transaction) => {
-      // Provider IO is already done, so a waiter gives up quickly (55P03, retryable). Reads inside `commit` use this
-      // connection: a holder needing another would wait for waiters that hold them all.
-      await sql`SET LOCAL lock_timeout = '2s'`.execute(transaction);
+    return this.withAcceptanceTransaction(async (transaction) => {
       const active = await sql<{ generation: string; authorization_generation: string; authorization_epoch: string }>`
         SELECT s.current_generation::text AS generation,
           i.authorization_generation::text AS authorization_generation,
@@ -500,6 +504,7 @@ export class PgAcceptedQuoteRepository {
           throw new BuyerRejectedError('REVIEW_REQUIRED', 'effective publication changed before quote acceptance');
       }
 
+      // Reads inside commit use this connection so lock waiters cannot exhaust the pool it needs.
       const result = await runInsideFence(this.database, transaction, commit);
       validateEconomicConservation(result);
       validateAuthorizationMetadata(result);
