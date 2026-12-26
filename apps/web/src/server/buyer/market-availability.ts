@@ -165,14 +165,12 @@ export function createMarketAvailability(deps: {
       }
       let result: MarketAvailabilityRead;
       try {
+        // Include the diagnostic only if it is ready when the Market read completes.
         let seen: boolean | null | undefined;
-        const visibility = probe?.then((value) => {
+        void probe?.then((value) => {
           seen = value;
         });
         result = await deps.read(input.target, { shopDomain: input.shopDomain, accessToken: token }, signal);
-        // Diagnostic only: it cannot override a definite stock refusal.
-        if (result.kind !== 'observed' || !result.snapshot.variants.some((variant) => variant.available === false))
-          await visibility;
         if (typeof seen === 'boolean') diagnostic.seesProducts = seen;
       } catch (error) {
         // The Admin check, which still runs, decides.
@@ -213,19 +211,19 @@ export function createMarketAvailability(deps: {
       const allowedMs = Math.min(budgetMs, requestBudget?.remainingMs ?? budgetMs);
       const started = performance.now();
       const diagnostic: MarketDiagnostic = { market: 'failed' };
-      const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const budget = new Promise<'budget'>((resolve) => {
-        timer = setTimeout(() => {
-          resolve('budget');
-          controller.abort();
-        }, allowedMs);
-      });
       try {
         if (allowedMs <= 0) {
           diagnostic.market = 'budget';
           return null;
         }
+        const controller = new AbortController();
+        const budget = new Promise<'budget'>((resolve) => {
+          timer = setTimeout(() => {
+            resolve('budget');
+            controller.abort();
+          }, allowedMs);
+        });
         const result = await Promise.race([run(input, controller.signal, diagnostic), budget]);
         if (result === 'budget') {
           diagnostic.market = 'budget';
@@ -238,7 +236,8 @@ export function createMarketAvailability(deps: {
         throw error;
       } finally {
         if (timer) clearTimeout(timer);
-        if (requestBudget) requestBudget.remainingMs -= performance.now() - started;
+        if (requestBudget)
+          requestBudget.remainingMs = Math.max(0, requestBudget.remainingMs - (performance.now() - started));
         try {
           deps.note?.({ ...diagnostic });
         } catch {}

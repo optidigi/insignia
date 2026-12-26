@@ -318,8 +318,10 @@ test('a product that outlasts its budget leaves no Market time for the next one 
   h.setAnswers({ token: () => new Promise<MarketAvailabilityRead>(() => {}) });
   const stockCheck = { remainingMs: 60_000 };
   assert.equal(await h.observe(stockCheck), null);
+  assert.equal(stockCheck.remainingMs, 0);
   h.setAnswers({});
   assert.equal(await h.observe(stockCheck), null);
+  assert.equal(stockCheck.remainingMs, 0);
   assert.deepEqual(h.reads, ['token'], 'no second Storefront read');
   assert.deepEqual(h.notes, [{ market: 'budget', token: 'stored' }, { market: 'budget' }]);
   assert.deepEqual(await h.observe({ remainingMs: 60_000 }), snapshot, 'another stock check is unaffected');
@@ -342,6 +344,27 @@ test('a definite stock refusal survives a slow token diagnostics probe', async (
   h.setSeesProducts(new Promise<boolean>(() => {}));
   assert.deepEqual(await h.observe(), snapshot);
   assert.deepEqual(h.notes, [{ market: 'answered', token: 'created' }]);
+});
+
+test('a positive Market answer returns while the token diagnostics probe is pending', async () => {
+  const h = harness({ granted: true, token: null, expected: null }, { budgetMs: 20 });
+  let resolveProbe = () => {};
+  const probe = new Promise<boolean>((resolve) => {
+    resolveProbe = () => resolve(true);
+  });
+  const available = { ...snapshot, variants: snapshot.variants.map((variant) => ({ ...variant, available: true })) };
+  h.setNext('new-token');
+  h.setSeesProducts(probe);
+  h.setAnswers({ 'new-token': { ...observed, snapshot: available } });
+
+  assert.deepEqual(await h.observe(), available);
+  assert.deepEqual(h.probes, ['new-token']);
+  const expectedNotes = [{ market: 'answered', token: 'created' }];
+  assert.deepEqual(h.notes, expectedNotes);
+
+  resolveProbe();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(h.notes, expectedNotes);
 });
 
 test('a creation that outlasts the budget still stores its token for the next request', async () => {
