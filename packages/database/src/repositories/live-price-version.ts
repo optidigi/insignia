@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   type PublishedConfigDto,
   PublishedConfigSchema,
@@ -7,7 +8,7 @@ import {
 import { validatePublishedConfig } from '@insignia/domain';
 import { sql, type Transaction } from 'kysely';
 import type { Database } from '../client/database.js';
-import { canonicalJson, revisionContentHash, sha256CanonicalJson } from '../hash/canonical.js';
+import { revisionContentHash, sha256CanonicalJson } from '../hash/canonical.js';
 
 export type MethodPrice = { methodId: string; amount: string; currency: string; by: string };
 type Rules = Pick<PublishedConfigDto, 'pricingRules'>;
@@ -69,39 +70,50 @@ export function withInheritedPrice<P extends Rules & { shopCurrency: string }>(
 
 /** Which method version was seen last is no change of the product. */
 export function sameSetup(draft: SelectedProductSetup, version: SelectedProductSetup): boolean {
-  const facts = (setup: SelectedProductSetup) =>
-    canonicalJson({
-      ...setup,
-      methodBindings: Object.fromEntries(
-        Object.entries(setup.methodBindings).map(([id, binding]) => [id, { ...binding, observedVersion: '' }]),
-      ),
-    });
-  return facts(draft) === facts(version);
+  const facts = (setup: SelectedProductSetup) => ({
+    ...setup,
+    methodBindings: Object.fromEntries(
+      Object.entries(setup.methodBindings).map(([id, binding]) => [id, { ...binding, observedVersion: '' }]),
+    ),
+  });
+  return isDeepStrictEqual(facts(draft), facts(version));
 }
 
 /** Made before the shop's lock is taken: checking and hashing many versions takes seconds. */
-export type PriceVersion = { configId: string; fromRevisionId: string; revisionId: string; json: string };
+export type PriceVersion = {
+  configId: string;
+  fromRevisionId: string;
+  revisionId: string;
+  revisionJson: string;
+  presentationJson: string;
+};
 
 export function preparePriceVersion(
   shopId: string,
-  version: Omit<PriceVersion, 'json'> & { published: object; presentation: unknown },
+  version: Pick<PriceVersion, 'configId' | 'fromRevisionId' | 'revisionId'> & {
+    published: object;
+    presentation: unknown;
+  },
 ): PriceVersion {
   const { configId, fromRevisionId, revisionId, presentation } = version;
   const content = { ...version.published, revisionId };
   const hash = revisionContentHash(content);
   const value = validatePublishedConfig(PublishedConfigSchema.parse({ ...content, revisionContentHash: hash }));
   if (value.shopId !== shopId) throw new Error('Price version identity mismatch');
-  const presentation_hash = sha256CanonicalJson(presentation);
-  const json = JSON.stringify({
+  const revisionJson = JSON.stringify({
     config: configId,
     source: fromRevisionId,
     id: revisionId,
     value,
     hash,
-    presentation,
-    presentation_hash,
   });
-  return { configId, fromRevisionId, revisionId, json };
+  const presentationJson = JSON.stringify({
+    source: fromRevisionId,
+    id: revisionId,
+    presentation,
+    presentation_hash: sha256CanonicalJson(presentation),
+  });
+  return { configId, fromRevisionId, revisionId, revisionJson, presentationJson };
 }
 
 /** Only prices differ and the fields hold none, so nothing is written to Shopify: the new publication carries
@@ -113,7 +125,8 @@ export async function createLivePriceVersions(
   versions: readonly (PriceVersion & { sourceDraftVersion: string })[],
 ): Promise<void> {
   if (!versions.length) return;
-  const full = `[${versions.map((version) => version.json).join()}]`;
+  const revisions = `[${versions.map((version) => version.revisionJson).join()}]`;
+  const presentations = `[${versions.map((version) => version.presentationJson).join()}]`;
   const ids = JSON.stringify(
     versions.map((version) => ({
       config: version.configId,
@@ -127,7 +140,7 @@ export async function createLivePriceVersions(
   const inserted = await sql`INSERT INTO config_revisions
       (shop_id,config_id,revision_id,schema_version,published_value,content_hash,created_by_ref,created_at)
     SELECT ${shopId},v.config,v.id,'m2-published-config-v1',v.value,v.hash,${createdByRef},r.created_at
-    FROM jsonb_to_recordset(${full}::jsonb) AS v(config text, source text, id text, value jsonb, hash text)
+    FROM jsonb_to_recordset(${revisions}::jsonb) AS v(config text, source text, id text, value jsonb, hash text)
     JOIN config_revisions r ON r.shop_id=${shopId} AND r.revision_id=v.source`.execute(tx);
   if (inserted.numAffectedRows !== BigInt(versions.length)) throw new Error('Price versions incomplete');
   await sql`INSERT INTO config_revision_geometry (shop_id,config_id,revision_id,schema_version,mode,geometry_value,content_hash)
@@ -136,7 +149,7 @@ export async function createLivePriceVersions(
   await sql`INSERT INTO config_revision_presentation (shop_id,config_id,revision_id,schema_version,presentation_value,
       content_hash,source_draft_version,source_installation_generation)
     SELECT p.shop_id,p.config_id,v.id,p.schema_version,v.presentation,v.presentation_hash,d.draft,p.source_installation_generation
-    FROM jsonb_to_recordset(${full}::jsonb) AS v(source text, id text, presentation jsonb, presentation_hash text)
+    FROM jsonb_to_recordset(${presentations}::jsonb) AS v(source text, id text, presentation jsonb, presentation_hash text)
     JOIN jsonb_to_recordset(${ids}::jsonb) AS d(id text, draft bigint) ON d.id=v.id
     JOIN config_revision_presentation p ON p.shop_id=${shopId} AND p.revision_id=v.source`.execute(tx);
   await sql`INSERT INTO config_revision_preview_assets

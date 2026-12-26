@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { MerchantPresentation, PublishedConfigDto, SelectedProductSetup } from '@insignia/contracts';
 import { type Kysely, sql, type Transaction } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
@@ -159,8 +160,7 @@ function effectOf(
       effect = 'same';
     } else if (effect === 'none') effect = next;
   }
-  if (effect !== 'same' || JSON.stringify(published.pricingRules) === JSON.stringify(live.published.pricingRules))
-    return effect;
+  if (effect !== 'same' || isDeepStrictEqual(published.pricingRules, live.published.pricingRules)) return effect;
   return {
     version: preparePriceVersion(shopId, {
       configId,

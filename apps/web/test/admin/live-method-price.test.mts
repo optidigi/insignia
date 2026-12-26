@@ -385,6 +385,8 @@ test('one price, its whole life: save, publish, save, take off, publish, save, a
     active(await s.publish('111'));
     const first = required(await s.live('111'));
     assert.deepEqual(first.prices, ['5.00', '5.00']);
+    const presentation = (revisionId: string) => s.core.configs.getRevisionPresentation(s.shopId, revisionId);
+    const firstPresentation = required(await presentation(first.config.revisionId));
     const fields = JSON.stringify([...s.cells]);
     const writes = s.provider.writes;
 
@@ -399,6 +401,16 @@ test('one price, its whole life: save, publish, save, take off, publish, save, a
       pricingRules: value.config.pricingRules.map((rule) => ({ ...rule, rate: null })),
     });
     assert.deepEqual(strip(second), strip(first));
+    const previousRevision = required(
+      await s.core.configs.getValidatedPublishedRevision(s.shopId, first.config.revisionId),
+    );
+    assert.deepEqual(previousRevision.publishedValue, first.config);
+    const nextPresentation = structuredClone(firstPresentation);
+    const nextSetup = required(nextPresentation.selectedSetup);
+    required(nextSetup.product.methods[0]).amount = '6.00';
+    required(required(nextSetup.methodBindings.print).prices.default).value = '6.00';
+    assert.deepEqual(await presentation(second.config.revisionId), nextPresentation);
+    assert.deepEqual(await presentation(first.config.revisionId), firstPresentation);
     const geometry = async (revision: string) => (await s.core.configs.getRevisionGeometry(s.shopId, revision))?.value;
     assert.deepEqual(await geometry(second.config.revisionId), await geometry(first.config.revisionId));
     const previews = async (revisionId: string) =>
