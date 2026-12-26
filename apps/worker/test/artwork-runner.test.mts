@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
+import {
+  type ArtworkRecord,
+  type ArtworkStorage,
+  type ArtworkStore,
+  createArtworkService,
+} from '@insignia/application';
+import { ArtworkInspectionError } from '../dist/artwork/errors.js';
+import { FILE_ATTEMPTS, separateFileFaults } from '../dist/artwork/file-fault.js';
 import { createArtworkRunner } from '../dist/artwork-runner.js';
 
 const inspect: NonNullable<Parameters<typeof createArtworkRunner>[0]['inspect']> = async (bytes) => ({
@@ -315,6 +323,82 @@ test('one asset failure leaves other tenants processing while the outage is repo
   assert.equal(runner.ready, false);
   assert.deepEqual(errors, ['ARTWORK_RUNNER_UNAVAILABLE']);
   await runner.stop();
+});
+
+test('a file that keeps failing is refused without making the runner unready; an outage refuses nothing', async () => {
+  let outage = false;
+  let bad = 'pending';
+  const reported: number[] = [];
+  const inspector: typeof inspect = async (bytes, options) => {
+    if (outage || Buffer.from(bytes).toString() === 'bad')
+      throw new ArtworkInspectionError('UNAVAILABLE', 'Artwork sandbox unavailable');
+    return inspect(bytes, options);
+  };
+  const row = (assetId: string) =>
+    ({ assetId, declaredBytes: assetId.length, quarantineKey: assetId, uploadUntil: new Date(0) }) as ArtworkRecord;
+  const good: string[] = [];
+  const store = {
+    selectPending: async () => (bad === 'pending' ? ['bad', 'good'] : ['good']),
+    claim: async (id: string) => row(id),
+    prepare: async (id: string) => ({ ...row(id), originalKey: `o/${id}`, previewKey: `p/${id}` }),
+    settle: async (id: string) => good.push(id) > 0,
+    reject: async (id: string, _claim: string, reason: string) => {
+      assert.equal(id, 'bad');
+      bad = reason;
+    },
+    release: async () => {},
+  } as unknown as ArtworkStore;
+  const objects = new Map([
+    ['bad', Buffer.from('bad')],
+    ['good', Buffer.from('good')],
+  ]);
+  const storage = {
+    read: async ({ key }: { key: string }) => objects.get(key),
+    putImmutable: async ({ key, bytes }: { key: string; bytes: Uint8Array }) => objects.set(key, Buffer.from(bytes)),
+    remove: async () => {},
+  } as unknown as ArtworkStorage;
+  const runner = createArtworkRunner({
+    inspect: inspector,
+    timing: { pollMs: 30000 },
+    store,
+    service: createArtworkService({
+      store,
+      storage,
+      inspect: separateFileFaults(inspector, (attempt) => reported.push(attempt)),
+    }),
+  });
+  await runner.start();
+  try {
+    await runner.runOnce();
+    assert.equal(runner.ready, true);
+    assert.deepEqual(good, ['good']);
+
+    // Files that are already being processed when the inspector goes down.
+    const { selectPending } = store;
+    store.selectPending = async (...args) => {
+      outage = true;
+      return selectPending(...args);
+    };
+    for (let pass = 0; pass < FILE_ATTEMPTS + 1; pass++) {
+      outage = false;
+      await runner.runOnce();
+      assert.equal(runner.ready, false);
+    }
+    assert.equal(bad, 'pending');
+    assert.deepEqual(reported, [1]);
+
+    outage = false;
+    store.selectPending = selectPending;
+    for (let attempt = 2; attempt <= FILE_ATTEMPTS; attempt++) {
+      assert.equal(bad, 'pending');
+      await runner.runOnce();
+      assert.equal(runner.ready, true);
+    }
+    assert.equal(bad, 'INSPECTION_REJECTED');
+    assert.equal(reported.at(-1), FILE_ATTEMPTS);
+  } finally {
+    await runner.stop();
+  }
 });
 
 test('default scheduling picks up newly queued artwork on the short idle interval', async (t) => {

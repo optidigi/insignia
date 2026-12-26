@@ -119,6 +119,7 @@ const SVG_LIMITS = {
   css: 256 * 1024,
   text: 64 * 1024,
   references: 20_000,
+  classes: 100_000,
   expansion: 100_000,
   // Each filtered element is rasterized separately; this bounds the work within the wall clock.
   filteredElements: 1_000,
@@ -216,6 +217,9 @@ export function assertSafeSvg(bytes: Uint8Array): void {
   const ids = new Map<string, number>();
   const cssRules = new Map<string, string[]>();
   let references = 0;
+  let ruleReferences = 0;
+  let classes = 0;
+  let attributes = 0;
   let rasterPixels = 0;
   let textLength = 0;
   let css = '';
@@ -231,9 +235,15 @@ export function assertSafeSvg(bytes: Uint8Array): void {
   parser.on('error', (error) => {
     throw error;
   });
+  parser.on('opentagstart', () => {
+    attributes = 0;
+  });
+  // The parser keeps every attribute until `opentag`, so count them as they arrive.
+  parser.on('attribute', () => {
+    if (++attributes > SVG_LIMITS.attributes) reject('SVG resource limit');
+  });
   parser.on('opentag', (tag) => {
     if (nodes.length >= SVG_LIMITS.elements || stack.length >= SVG_LIMITS.depth) reject('SVG resource limit');
-    if (Object.keys(tag.attributes).length > SVG_LIMITS.attributes) reject('SVG resource limit');
     const metadata = tag.uri !== SVG && isMetadataNamespace(tag.uri);
     if (nodes.length === 0 ? tag.uri !== SVG || tag.local !== 'svg' : !metadata && tag.uri !== SVG)
       reject('Unsupported SVG namespace');
@@ -271,8 +281,14 @@ export function assertSafeSvg(bytes: Uint8Array): void {
       if (name === 'id') {
         node.id = attr.value;
         if (!ids.has(attr.value)) ids.set(attr.value, index);
-      } else if (name === 'class') node.classes = attr.value.split(/\s+/).filter(Boolean);
-      else if (name === 'href') {
+      } else if (name === 'class') {
+        node.classes = attr.value
+          .trim()
+          .split(/\s+/, SVG_LIMITS.classes - classes + 1)
+          .filter(Boolean);
+        classes += node.classes.length;
+        if (classes > SVG_LIMITS.classes) reject('SVG resource limit');
+      } else if (name === 'href') {
         if (tag.local === 'image') {
           rasterPixels += embeddedRasterPixels(attr.value);
           if (rasterPixels > SVG_LIMITS.rasterPixels) reject('SVG embedded raster limit');
@@ -291,8 +307,10 @@ export function assertSafeSvg(bytes: Uint8Array): void {
     if (!value.trim()) return;
     if (!textAllowed.at(-1)) reject('SVG text unsupported');
     const current = nodes[stack.at(-1) ?? 0];
-    if (current?.tag === 'style') css += value;
-    else if (current?.tag === 'text' || current?.tag === 'tspan') {
+    if (current?.tag === 'style') {
+      css += value;
+      if (css.length > SVG_LIMITS.css) reject('SVG style limit');
+    } else if (current?.tag === 'text' || current?.tag === 'tspan') {
       textLength += value.length;
       if (textLength > SVG_LIMITS.text) reject('SVG text limit');
     }
@@ -304,7 +322,6 @@ export function assertSafeSvg(bytes: Uint8Array): void {
     textAllowed.pop();
     metadataStack.pop();
     if (closed?.tag !== 'style') return;
-    if (css.length > SVG_LIMITS.css) reject('SVG style limit');
     const rules = css.replace(/\/\*[\s\S]*?\*\//g, ' ').split('}');
     if (rules.at(-1)?.trim()) reject('SVG style unsupported');
     for (const rule of rules.slice(0, -1)) {
@@ -314,7 +331,11 @@ export function assertSafeSvg(bytes: Uint8Array): void {
       if (!refs.length) continue;
       for (const selector of (selectors as string).split(',')) {
         const key = selectorKey(selector);
-        cssRules.set(key, [...(cssRules.get(key) ?? []), ...refs]);
+        ruleReferences += refs.length;
+        if (ruleReferences > SVG_LIMITS.references) reject('SVG reference limit');
+        const kept = cssRules.get(key);
+        if (kept) kept.push(...refs);
+        else cssRules.set(key, [...refs]);
       }
     }
     css = '';

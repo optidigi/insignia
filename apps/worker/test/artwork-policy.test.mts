@@ -68,6 +68,24 @@ test('large representative exports fit the retuned element and expansion budgets
   await rejected(svg(Array.from({ length: 20_001 }, () => '<g/>').join('')), 'unbounded element count');
 });
 
+test('what the SVG policy keeps is bounded for classes, attributes and stylesheet references', () => {
+  const styled = (rules: string, body = '<g id="a"/>') => svg(`<style>${rules}</style>${body}`);
+  const selectors = (count: number) => Array.from({ length: count }, (_, i) => `.s${i}`).join(',');
+  const refused = (bytes: Buffer, reason: RegExp) => assert.throws(() => assertSafeSvg(bytes), reason);
+  refused(svg(`<g class="${'ab '.repeat(100_001)}"/>`), /SVG resource limit/);
+  refused(svg(`<g class="${'ab '.repeat(60_000)}"/>`.repeat(2)), /SVG resource limit/);
+  refused(styled(`${selectors(300)}{fill:${'url(#a) '.repeat(100)}}`), /SVG reference limit/);
+  refused(
+    styled('b{fill:url(#a)}'.repeat(15_000) + '</style><style>' + 'b{fill:url(#a)}'.repeat(15_000)),
+    /SVG reference/,
+  );
+  // The attributes never reach a complete tag, so only a count during parsing can refuse them.
+  refused(svg(`<g ${Array.from({ length: 65 }, (_, i) => `data-a${i}=""`).join(' ')} <`), /SVG resource limit/);
+
+  const shapes = '<path class=" st0  layer selected " d="M0 0h4v4z"/>'.repeat(19_000);
+  assert.doesNotThrow(() => assertSafeSvg(styled(`${selectors(5_000)}{fill:url(#a)}`, `<g id="a"/>${shapes}`)));
+});
+
 test('filter use is bounded per element so heavy filter graphs cannot hold a worker', async () => {
   const filter = '<defs><filter id="f"><feGaussianBlur stdDeviation="2"/></filter></defs>';
   const filtered = (count: number) =>

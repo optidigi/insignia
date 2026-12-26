@@ -1,10 +1,7 @@
-import { createHash } from 'node:crypto';
 import type { ArtworkStore, createArtworkService } from '@insignia/application';
+import { probeInspector } from './artwork/file-fault.js';
 import { inspectArtwork } from './artwork/inspection.js';
 
-const probe = Buffer.from(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="8"><rect width="16" height="8" fill="red"/></svg>',
-);
 type Service = Pick<ReturnType<typeof createArtworkService>, 'process'>;
 type RunnerError = 'ARTWORK_RUNNER_UNAVAILABLE' | 'ARTWORK_RUNNER_ABORTED' | 'ARTWORK_RUNNER_DEADLINE';
 /** Durable asset rows, not this timer, own pending work and leases. */
@@ -57,32 +54,9 @@ export function createArtworkRunner(input: {
     clock().getTime() - lastHeartbeat >= 0 &&
     clock().getTime() - lastHeartbeat <= heartbeatMaxAgeMs;
   const qualify = async (signal: AbortSignal) => {
-    const probeController = new AbortController();
-    const abort = () => probeController.abort();
-    signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) probeController.abort();
-    const timer = setTimeout(abort, 10000);
-    try {
-      const result = await (input.inspect ?? inspectArtwork)(probe, { signal: probeController.signal });
-      if (
-        probeController.signal.aborted ||
-        !running ||
-        result.version !== 'm6-inspection-v1' ||
-        result.mimeType !== 'image/svg+xml' ||
-        result.width !== 16 ||
-        result.height !== 8 ||
-        result.originalSha256 !== createHash('sha256').update(probe).digest('hex') ||
-        result.previewMimeType !== 'image/png' ||
-        !Buffer.from(result.preview)
-          .subarray(0, 8)
-          .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-      )
-        throw new Error('Artwork qualification failed');
-      qualified = true;
-    } finally {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', abort);
-    }
+    await probeInspector(input.inspect ?? inspectArtwork, signal);
+    if (!running) throw new Error('Artwork runner unavailable');
+    qualified = true;
   };
   const runOnce = (): Promise<number> => {
     if (active) return active;
