@@ -12,9 +12,9 @@ use cart_authorization::capacity;
 
 use schema::run::input::cart::lines::item::product_variant::P as Product;
 
-#[typegen("schema.graphql")]
+#[typegen("../../extensions/insignia-cart-validation/schema.graphql")]
 mod schema {
-    #[query("src/cart_validations_generate_run.graphql", custom_scalar_overrides = {
+    #[query("../../extensions/insignia-cart-validation/src/cart_validations_generate_run.graphql", custom_scalar_overrides = {
         "Input.cart.lines.cost.sum.amount" => ::std::string::String,
     })]
     pub mod run {}
