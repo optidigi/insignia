@@ -28,8 +28,8 @@ export const MerchantGuidanceSchema = z
   .object({
     dismissed: z.boolean(),
     completedSteps: z
-      .array(z.enum(['product', 'storefront', 'test']))
-      .max(3)
+      .array(z.enum(['product', 'storefront', 'test', 'order-card']))
+      .max(4)
       .refine((steps) => new Set(steps).size === steps.length, 'Duplicate guidance step'),
   })
   .strict();

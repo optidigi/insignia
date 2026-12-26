@@ -126,12 +126,14 @@
     "steps": {
       "product": "Produkt konfigurieren",
       "storefront": "Theme verbinden",
-      "test": "Produktanpassung testen"
+      "test": "Produktanpassung testen",
+      "order-card": "Gestaltungen in Ihren Shopify-Bestellungen sehen"
     },
     "stepLabels": {
       "product": "Produkteinrichtung",
       "storefront": "Shop-Verbindung",
-      "test": "Kundentest"
+      "test": "Kundentest",
+      "order-card": "Bestellkarte"
     },
     "product": {
       "addTitle": "Produkt hinzufügen",
@@ -150,6 +152,13 @@
       "action": "Produkt testen",
       "blocked": "Veröffentlichen Sie ein Produkt mit Produktanpassung und schließen Sie die Theme-Einrichtung ab, bevor Sie testen.",
       "markDone": "Als erledigt markieren"
+    },
+    "order-card": {
+      "description": "Fügen Sie Ihrer Bestellseite die Insignia-Karte hinzu. Das machen Sie nur einmal.",
+      "openOrder": "Öffnen Sie eine Bestellung am Computer.",
+      "addBlock": "Klicken Sie unter „Blöcke“ auf „+ Block“ und wählen Sie Insignia.",
+      "pin": "Klicken Sie auf die Stecknadel, damit die Karte bei jeder Bestellung erscheint.",
+      "action": "Bestellungen öffnen"
     },
     "hideAction": "Ausblenden",
     "showAction": "Anzeigen",
