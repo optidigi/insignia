@@ -37,7 +37,7 @@ test('every profile matches the binding file read back from Shopify, and every b
 
 test('no profile signs header flags that its Function build refuses', () => {
   // These builds read no signed base price, so no server can sign for them (CART-LINE-V3).
-  const reads: Record<string, number> = { '34019d1b': 3, '3c41ce41': 3 };
+  const reads: Record<string, number> = { '34019d1b': 3, '3c41ce41': 3, f1e6813c: 3 };
   for (const { name, functions, maxLineFlags } of RUNTIME_RELEASE_PROFILES) {
     const highest = reads[functions.sourceCommit.slice(0, 8)];
     assert.ok(highest !== undefined, `${name}: add what its Function build reads`);

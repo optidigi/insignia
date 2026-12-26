@@ -102,7 +102,7 @@ One infra tracker commit moves the app and site pins together. The infra deploy 
 **Staging**, Compose project `insignia-staging`, `app-staging.insigniacustomizer.com`. The server follows `:main` automatically. Application schema 108 through `20261225000500`, queue schema 49. There are no `heartbeat` or `snapshot` containers. The [staging deployment route](../../deployment/m5-runtime/README.md#release-channels) applies pending migrations automatically unless they require manual application.
 
 - **Active:** Staging 27 `1311515344897`, sole Active of 27 since 03:58 UTC on 25 December. Profile `staging-insignia-staging-27-0cafc81e` ([infra #113](https://github.com/optidigi/infra/pull/113)), theme source and order card `0cafc81e`, Functions source `3c41ce41`, `maxLineFlags` 3. [Binding](../../deployment/m5-runtime/insignia-staging-27-0cafc81e-release-binding.json).
-- **Rollback:** revert infra #113 first, then release Staging 26 `1311376736257` in Shopify. Its theme source is `c57a0572`, its Functions source `3c41ce41`; it has no order card. [Binding](../../deployment/m5-runtime/insignia-staging-26-c57a0572-release-binding.json).
+- **Candidate:** Staging 28 `1312320684033`, inactive, profile `staging-insignia-staging-28-4aaf9271`. Theme source and order card `4aaf9271`, Functions source `f1e6813c`, `maxLineFlags` 3, without the `read_publications` scope. [Binding](../../deployment/m5-runtime/insignia-staging-28-4aaf9271-release-binding.json). Its rollback is Staging 27. Server images with this binding no longer have the profile of Staging 26.
 
 Long-lived staging development stores: `insignia-staging-us-review` and `insignia-staging-u8gmwyhx`. The test stores are in the [active assignment](#active-assignment).
 
