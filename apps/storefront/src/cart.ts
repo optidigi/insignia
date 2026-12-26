@@ -141,10 +141,11 @@ function snapshot(value: unknown): CartSnapshot {
   const shown = new Map(
     lines.map((item) => {
       const label = keptLabel(item.properties?.[LABEL]);
+      const title = typeof item.title === 'string' && item.title ? item.title : item.product_title;
       return [
         item.key as string,
         {
-          ...(typeof item.product_title === 'string' && item.product_title ? { title: item.product_title } : {}),
+          ...(typeof title === 'string' && title ? { title } : {}),
           ...(typeof item.original_price === 'number' ? { unitPrice: item.original_price } : {}),
           ...(label ? { label } : {}),
         },

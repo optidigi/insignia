@@ -116,7 +116,7 @@ export async function cartStanding(input: StandingInput) {
   };
 }
 /**
- * What the notice and its button say about them: the text names the product when there is only one, and counts the items
+ * What the notice and its button say about them: the text names the variant when there is only one, and counts the items
  * otherwise.
  */
 export function goneTexts(
@@ -124,17 +124,13 @@ export function goneTexts(
   lines: CartJsLine[],
   { gone, goneKeys }: { gone: number; goneKeys: string[] },
 ) {
-  const titles = lines.filter(({ key }) => key && goneKeys.includes(key)).map((line) => line.product_title);
-  const [title] = titles;
+  const item = gone === 1 ? lines.find(({ key }) => key === goneKeys[0]) : undefined;
+  const title = item?.title || item?.product_title;
   const count = gone.toLocaleString(document.documentElement.lang || undefined);
   return {
-    message:
-      title && titles.every((other) => other === title)
-        ? (host.getAttribute('gone-message') ?? '[product] can’t be ordered anymore.').replace('[product]', () => title)
-        : (host.getAttribute('gone-message-many') ?? '[count] items can’t be ordered anymore.').replace(
-            '[count]',
-            count,
-          ),
+    message: title
+      ? (host.getAttribute('gone-message') ?? '[product] can’t be ordered anymore.').replace('[product]', () => title)
+      : (host.getAttribute('gone-message-many') ?? '[count] items can’t be ordered anymore.').replace('[count]', count),
     remove:
       gone > 1
         ? (host.getAttribute('remove-label-many') ?? 'Remove [count] items').replace('[count]', count)

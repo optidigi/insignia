@@ -46,6 +46,7 @@ const config: BuyerConfig = {
 type Item = {
   title: string;
   variant?: number;
+  variantTitle?: string;
   quantity?: number;
   /** The design's position; without one the item is plain. */
   design?: 'front' | 'back';
@@ -104,6 +105,7 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
       product_id: item.variant === 900 ? 9 : 111,
       variant_id: item.variant ?? 222,
       product_title: item.title,
+      title: item.variantTitle ? `${item.title} - ${item.variantTitle}` : item.title,
       quantity: item.quantity ?? 1,
       original_price: item.lost ? 2000 : 3000,
       properties: item.design ? { _insignia_line_v3: (item.over ? old : carriers)[item.line ?? index] } : {},
@@ -473,6 +475,66 @@ for (const [name, over, text, label] of [
     await cartPageLoaded;
     assert.deepEqual(cart.titles(), ['New tee', 'Mug']);
   });
+
+test('blocked sizes are counted separately and removal keeps the other size and the plain item', async (t) => {
+  const size = (variant: number, variantTitle: string, over: boolean): Item => ({
+    ...frontTee,
+    title: 'Apron',
+    variant,
+    variantTitle,
+    over,
+  });
+  const items = [size(220, 'S', true), size(221, 'M', false), size(222, 'XL', true), mug];
+  const cart = await shop(t, { items });
+  const { page } = cart;
+  await page.setViewportSize({ width: 320, height: 640 });
+  const reordered = items.map((item, at) => ({ item, at })).reverse();
+  await cart.start(cartPage(items).replace(rows(items), namedRows(reordered, 'key')));
+  const notice = page.locator('.insignia-cart-review');
+  const remove = notice.getByRole('button', { name: 'Remove 2 items' });
+  await remove.waitFor();
+  assert.equal(await notice.locator('p').innerText(), '2 items can’t be ordered anymore.');
+  await eventually(
+    () =>
+      page
+        .locator('tr')
+        .evaluateAll((rows) => rows.map((row) => row.textContent?.includes('Can’t be ordered anymore'))),
+    [false, true, false, true],
+  );
+  await page.route('**/cart', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Native cart</h1>' }));
+  const update = page.waitForRequest('**/cart/update.js');
+  await remove.click();
+  await page.getByRole('heading', { name: 'Native cart' }).waitFor();
+  assert.deepEqual((await update).postDataJSON().updates, {
+    [lineKey(required(items[0]), 0)]: 0,
+    [lineKey(required(items[2]), 2)]: 0,
+  });
+  assert.deepEqual(cart.titles(), ['Apron', 'Mug']);
+});
+
+test('one blocked variant names its options in Shopify order and wraps above the action', async (t) => {
+  const title = 'Notebook';
+  const variantTitle = `A5 / ${'Recycled'.repeat(15)} / Dotted`;
+  const items = [
+    { ...frontTee, title, variantTitle, variant: 220, over: true },
+    { ...frontTee, title, variantTitle: 'A4 / Linen / Plain', variant: 221 },
+  ];
+  const cart = await shop(t, { items });
+  const { page } = cart;
+  await cart.start(cartPage(items));
+  const notice = page.locator('.insignia-cart-review');
+  const remove = notice.getByRole('button', { name: 'Remove item' });
+  await remove.waitFor();
+  const message = notice.locator('p');
+  assert.equal(await message.innerText(), `${title} - ${variantTitle} can’t be ordered anymore.`);
+  for (const width of [320, 375, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    const text = required(await message.boundingBox());
+    const action = required(await remove.boundingBox());
+    assert.ok(action.y >= text.y + text.height && action.x + action.width <= width);
+    assert.ok(await notice.evaluate((node) => node.scrollWidth <= node.clientWidth));
+  }
+});
 
 test('the cart page says that customization was taken off an item, asks once per cart, and removes only that (#1387)', async (t) => {
   const cap = { ...frontTee, title: 'Cap' };

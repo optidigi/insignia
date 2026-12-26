@@ -11,7 +11,13 @@ const urlOf = (index: number) => (index ? `https://cdn.shopify.com/synthetic-sel
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, ...(typeof name === 'string' ? { exact: true } : {}) });
 
-async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = new Set<string>(), main = 0) {
+async function shop(
+  t: Parameters<typeof fixture>[0],
+  photos: Photo[],
+  broken = new Set<string>(),
+  main = 0,
+  variants?: Pick<ConfigView['product'], 'options' | 'variants'>,
+) {
   const shape = photos.map(({ width = 1000, height = 1000 }) => ({ width, height }));
   const f = await fixture(t, { absent: true });
   await f.page.route('https://cdn.shopify.com/synthetic-selected/**', (route) => {
@@ -48,7 +54,7 @@ async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = 
   await f.page.route('**/api/admin/products/111/config', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const view = f.view();
-    return route.fulfill({ json: { ...view, product: { ...view.product, ...facts } } });
+    return route.fulfill({ json: { ...view, product: { ...view.product, ...facts, ...variants } } });
   });
   await f.open();
   await f.page.locator('.placement-canvas-status.is-ready').waitFor({ state: 'attached' });
@@ -261,3 +267,51 @@ test('on a phone the button stays under the pinned photo, and nothing is wider t
     assert.equal(cut, false, locale);
   }
 });
+
+for (const withFinish of [false, true]) {
+  test(`size photos survive saving and reopening${withFinish ? ' with a missing finish photo' : ''}`, {
+    timeout: 60_000,
+  }, async (t) => {
+    const sizes = ['Small', 'Large'];
+    const finishes = withFinish ? ['Matte', 'Gloss'] : [''];
+    const { f, panel, place, page } = await shop(
+      t,
+      sizes.map((name) => ({ name })),
+      new Set(),
+      0,
+      {
+        options: [
+          { id: 'size', name: 'Size', values: sizes },
+          ...(withFinish ? [{ id: 'finish', name: 'Finish', values: finishes }] : []),
+        ],
+        variants: sizes.flatMap((size, index) =>
+          finishes.map((finish, item) => ({
+            id: `gid://shopify/ProductVariant/${index * finishes.length + item + 1}`,
+            title: [size, finish].filter(Boolean).join(' / '),
+            imageUrl: size === 'Large' && finish === 'Matte' ? null : urlOf(index),
+            selectedOptions: [{ name: 'Size', value: size }, ...(finish ? [{ name: 'Finish', value: finish }] : [])],
+          })),
+        ),
+      },
+    );
+    const cards = panel.locator('[data-photo-group-key]');
+    await cards.first().waitFor();
+    assert.equal(await cards.count(), sizes.length * finishes.length);
+    await place();
+    await button(page, /^Yes, confirm/).click();
+    await hostSave(page);
+    await saved(f);
+    const photos = required(required(f.read().selectedSetup).product.variantPhotos);
+    assert.deepEqual(photos.groupingOptionIds, withFinish ? ['size', 'finish'] : ['size']);
+    const large = photos.assignments.filter(({ imageId }) => imageId === 'image_2');
+    assert.equal(large.length, 1);
+    assert.equal(large[0]?.groupKey, withFinish ? '[["size","Large"],["finish","Gloss"]]' : '[["size","Large"]]');
+    await f.open();
+    await page.locator('.placement-canvas-status.is-ready').waitFor({ state: 'attached' });
+    if (!(await panel.isVisible())) await page.locator('[data-outline-select-view-id]').first().click();
+    await cards.first().waitFor();
+    assert.equal(await cards.count(), sizes.length * finishes.length);
+    if (withFinish) await cards.filter({ hasText: 'Large / Matte' }).getByText('Shared image').waitFor();
+    assert.equal(await panel.getByText('Check', { exact: true }).count(), 0);
+  });
+}

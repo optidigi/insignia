@@ -53,7 +53,23 @@ export function linkedPhotoGrouping(product: PlacementProduct, linked: LinkedPho
       return [{ groupingOptionIds, shown: JSON.stringify(setup.variants.map(({ id }) => shown.get(id) ?? '')) }];
     });
     const [first, ...others] = fitting;
-    if (first) return others.every(({ shown }) => shown === first.shown) ? first.groupingOptionIds : null;
+    if (!first) continue;
+    if (others.some(({ shown }) => shown !== first.shown)) return null;
+    if (setup.variants.every(({ id }) => linked.has(id))) return first.groupingOptionIds;
+    // Keep an unlinked variant on the main photo. Split only when a group mixes
+    // linked and unlinked variants, even if several groups then share a photo.
+    for (let count = size; count <= optionIds.length; count++) {
+      for (const groupingOptionIds of choices(optionIds, count)) {
+        const grouped = { ...product, variantPhotos: { ...setup, groupingOptionIds, assignments: [] } };
+        if (
+          getVariantPhotoGroups(grouped).every(
+            ({ variantIds }) => new Set(variantIds.map((id) => linked.get(id))).size === 1,
+          )
+        )
+          return groupingOptionIds;
+      }
+    }
+    return null;
   }
   return null;
 }
@@ -95,7 +111,7 @@ function fillLinkedPhotos(product: PlacementProduct, regrouped: PlacementProduct
   const earlier = getVariantPhotoGroups(product);
   return getVariantPhotoGroups(regrouped).reduce((current, group) => {
     const imageId = photos.get(group.key);
-    if (!imageId || chosen(regrouped, group.key)) return current;
+    if (!imageId || chosen(regrouped, group.key) || group.variantIds.some((id) => !linked.has(id))) return current;
     const otherChoice = earlier.some((source) => {
       const choice = source.variantIds.some((id) => group.variantIds.includes(id)) && chosen(product, source.key);
       return choice && choice.imageId !== imageId;
