@@ -35,6 +35,9 @@ test('post-order selected Designer scrubs capability, verifies upload and fills 
   await open();
   await page.getByText('You can change your artwork until the store downloads it.', { exact: true }).waitFor();
   assert.equal(new URL(page.url()).hash, '');
+  await page.reload();
+  await page.getByText('You can change your artwork until the store downloads it.', { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, '');
   await page.locator('button.artwork-choice').first().click();
   await choose('logo.svg');
   await page.getByRole('heading', { name: 'Artwork received', exact: true }).waitFor();
