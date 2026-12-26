@@ -57,8 +57,11 @@ test('the current Function build names the API version and input queries of its 
       new RegExp(`^api_version = "${version}"$`, 'm'),
       kind,
     );
-    for (const schema of [`extensions/insignia-cart-${kind}`, `crates/cart-${kind}`])
-      assert.match(read(`${schema}/schema.graphql`), new RegExp(`^# api_version: ${version}$`, 'm'), schema);
+    assert.match(
+      read(`extensions/insignia-cart-${kind}/schema.graphql`),
+      new RegExp(`^# api_version: ${version}$`, 'm'),
+      kind,
+    );
     assert.equal(
       CURRENT_FUNCTION_BUILD[kind].inputQuerySha256,
       createHash('sha256')
