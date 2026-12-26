@@ -17,7 +17,6 @@ export type KeyScope = {
 export type SigningKeyRing = { currentKeyId: string; keys: Readonly<Record<string, Uint8Array>> };
 export type SigningEnvelope = { v: 1; kid: string; nonce: string; ciphertext: string; tag: string };
 
-/** Strict canonical decode and weak-point rejection via the maintained curve library. */
 export function admitPublicKey(value: Uint8Array): Buffer {
   if (value.byteLength !== 32) throw new TypeError('Invalid Ed25519 public key');
   const point = ed25519.Point.fromBytes(value, false);

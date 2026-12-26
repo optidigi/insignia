@@ -9,7 +9,7 @@ For new screens and larger changes. Keep the scope and design direction the user
 
 ## 1. Decide before coding
 
-1. **Read** the affected part of the [specification](../../../docs/architecture/implementation-plan.md), the [UI state rules](../../../docs/delivery/operating-model.md#ui-state-and-effects), the [UI reference](../../../.agents/skills/PROJECT-UI.md) and the closest existing screen. Shopify's documentation decides how native components work, in the version this repository pins.
+1. **Read** the affected part of the [specification](../../../docs/specification.md), the [UI state rules](../../../docs/delivery/operating-model.md#ui-state-and-effects), the [UI reference](../../../.agents/skills/PROJECT-UI.md) and the closest existing screen. Shopify's documentation decides how native components work, in the version this repository pins.
 2. **Look at the reference itself**, rendered and at a readable size, not only its name or description. Write down which details you follow: hierarchy, density, labels, how a value and its chart relate, progress, and what opens where.
 3. **List the facts and states**: loading, empty, first use, no access, failure, recovery, very long text. For each fact: where it comes from, over which period, and what the merchant does next. Keep facts apart that can differ: a published product, a theme that is switched on and a finished task are three things.
 

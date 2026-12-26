@@ -1,4 +1,3 @@
-/** What the product editor says: notices, setup problems and publish issues as merchant-facing text. */
 import type { CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
 import { getVariantPhotoGroups } from '../placement/placement-variant-photos.mts';
 import type { PlacementProduct, PlacementValidationError } from '../placement/placement-workflow-model.mts';
@@ -35,8 +34,8 @@ export type PlacementNotice =
         | 'storage-save-failed'
         | 'draft-saved'
         | 'publish-succeeded'
+        | 'publish-succeeded-first'
         | 'publish-succeeded-not-active'
-        | 'publish-failed'
         | 'changes-discarded'
         | 'position-reverted'
         | 'placement-copied';
@@ -117,7 +116,6 @@ export function placementIssueProblem(reason: PlacementIssueReason, t: Translate
   }
 }
 
-/** The merchant's own names of the view and the photo group an issue is about. */
 export function issueNames(
   { viewId, groupKey }: Pick<PlacementPublicationIssue, 'viewId' | 'groupKey'>,
   product: PlacementProduct,
@@ -265,12 +263,16 @@ export function placementNoticeText(
           ? 'editor:placementWorkflowPreview.realDraftSaved'
           : 'editor:placementWorkflowPreview.notices.draftSaved',
       );
-    case 'publish-failed':
-      return t('editor:placementWorkflowPreview.realPublicationFailed');
     case 'publish-succeeded':
       return t(
         production
           ? 'editor:placementWorkflowPreview.publishedLive'
+          : 'editor:placementWorkflowPreview.notices.publishSucceeded',
+      );
+    case 'publish-succeeded-first':
+      return t(
+        production
+          ? 'editor:placementWorkflowPreview.publishedFirst'
           : 'editor:placementWorkflowPreview.notices.publishSucceeded',
       );
     case 'publish-succeeded-not-active':
@@ -284,7 +286,6 @@ export function placementNoticeText(
   }
 }
 
-/** What to do about a publish issue, in a few words: the button that opens its setting, and the mark in the outline. */
 export function publicationIssueAction(issue: PlacementPublicationIssue, t: Translate): string {
   const { key } = issue;
   const step = publishIssueStep(issue);
@@ -331,7 +332,6 @@ export function publicationIssueAction(issue: PlacementPublicationIssue, t: Tran
   );
 }
 
-/** The words of one problem at the mark in the outline: what to do, or for something broken what is wrong. */
 export function outlineProblemText(problem: OutlineProblem, t: Translate, locale: string): string {
   if (problem.kind === 'issue') {
     if (problem.broken)

@@ -19,7 +19,8 @@ export async function createStorefrontTestServer(config: InlineConfig = {}): Pro
     const { createServer } = await import('vite');
     const server = await createServer({ ...config, cacheDir });
     const listen = server.listen.bind(server);
-    // For port 0, Vite finds a free port, releases it and then binds it, so a concurrent test can take it in between.
+    // For port 0, Vite picks a free port, releases it, then binds it, so a concurrent test can take
+    // it.
     server.listen = async (...args) => {
       for (let attempt = 1; ; attempt++)
         try {
@@ -47,10 +48,7 @@ export async function createStorefrontTestServer(config: InlineConfig = {}): Pro
   }
 }
 
-/**
- * A failed dependency bundle never settles its discovered batches (Vite resolves them only on commit or close),
- * so the wait is bounded: past the limit, close and remove the cache as before. A failed bundle writes nothing.
- */
+/** A failed dependency bundle never settles its batches, so the wait is bounded. */
 const OPTIMIZER_SETTLE_LIMIT_MS = 10_000;
 async function settledWithin(work: Promise<void>, limitMs: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,8 +65,7 @@ async function settledWithin(work: Promise<void>, limitMs: number): Promise<void
 }
 
 /**
- * Vite's close() neither cancels nor awaits a dependency bundle that its crawl-end handler already owns, so
- * that bundle can recreate the removed cache. Close only after every discovered dependency batch settles.
+ * Vite's close() does not await a running dependency bundle, which can recreate the removed cache.
  */
 async function dependencyOptimizerSettled(server: ViteDevServer): Promise<void> {
   const optimizer = server.environments.client.depsOptimizer;
@@ -84,11 +81,9 @@ async function dependencyOptimizerSettled(server: ViteDevServer): Promise<void> 
   }
 }
 
-/** The products one storefront eligibility request asks about: its `productIds` list, comma-separated. */
 export function eligibilityIds(url: string): string[] {
   return new URL(url).searchParams.get('productIds')?.split(',') ?? [];
 }
-/** A batched eligibility answer (`route.fulfill` options) for every product the request at `url` asks about. */
 export function eligibilityAnswer(url: string, configured: (productId: string) => boolean) {
   return {
     json: { products: eligibilityIds(url).map((productId) => ({ productId, configured: configured(productId) })) },
@@ -129,7 +124,6 @@ export type AjaxBody = {
   items?: { id: string | number; quantity: number; properties: Record<string, string> }[];
   updates?: Record<string, number>;
   attributes?: Record<string, string>;
-  /** cart/change.js: the line key, its new quantity and its replacement properties. */
   id?: string;
   quantity?: number;
   properties?: Record<string, CartProperty>;
@@ -180,11 +174,10 @@ export function text(value: unknown): string {
   return value;
 }
 
-/** Vite serves the actual compiled isolated frame and its closed asset graph at the source host URL. */
 export function selectedFrameAssets(): Plugin {
   return {
     name: 'selected-frame-artifact',
-    // Keep pure ESM hashing native during source-host tests; delayed optimizer discovery would reload the page after the user opens the frame.
+    // Delayed optimizer discovery would reload the page after the user opens the frame.
     config() {
       return { optimizeDeps: { exclude: ['@noble/hashes'] } };
     },
@@ -210,10 +203,7 @@ export function selectedFrameAssets(): Plugin {
   };
 }
 
-/**
- * Structurally exact v3 line carriers for storefront tests. The browser never verifies signatures, so a
- * fixed placeholder signature stands in; Function-authority tests use the signed shared vectors instead.
- */
+/** The browser never verifies signatures, so a fixed placeholder signature stands in. */
 export function lineCarriers(
   lines: readonly { variantId: string; unitMinor: string }[],
   context: {
@@ -223,7 +213,6 @@ export function lineCarriers(
     country?: string;
     marketId?: string;
     validThroughDay?: number;
-    /** A set for this company location. */
     companyLocationId?: string;
   } = {},
 ): { prefix: string; carriers: string[] } {
@@ -257,11 +246,9 @@ export function lineCarriers(
   };
 }
 
-/** One-line v3 carrier for a variant; the storefront decodes but never verifies it. */
 export const v3Carrier = (variantId: string, set = 1) =>
   required(lineCarriers([{ variantId, unitMinor: '1000' }], { set }).carriers[0]);
 
-/** The answer for a product photo or artwork preview: a one-pixel PNG the canvas may read. */
 export const previewPhoto = {
   contentType: 'image/png',
   headers: { 'Access-Control-Allow-Origin': '*' },

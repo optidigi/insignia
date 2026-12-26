@@ -1,4 +1,3 @@
-/** Canonical appearance grouping and alignment; shared by authoring and publication. */
 import {
   type EditorView,
   type PlacementProduct,
@@ -69,7 +68,6 @@ export function resolveVariantPhotoView(
   product: PlacementProduct,
   viewId: string,
   groupKey?: string,
-  /** The product's groups, for a caller that goes through all of them. */
   groups?: readonly VariantPhotoGroup[],
 ): ResolvedVariantPhotoView {
   const source = product.views.find((view) => view.id === viewId);

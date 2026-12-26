@@ -1,15 +1,8 @@
 import type { BuyerConfig } from './buyer.ts';
 import { adoptTabSession, readBuyerSession, sharedBuyerStorage } from './buyer-session.ts';
 
-/** The part of the `insignia-buyer` element (element.tsx) this needs. */
 type Buyer = HTMLElement & { undoLeftOut?: () => void; line?: string };
 
-/**
- * Settles as `read` does. A NOT_IN_PLAN refusal (#1332) turns the buttons of the product that are on the page now to
- * "Unavailable"; a good answer turns them back. Any other failure says nothing about the plan and changes nothing.
- * Nothing is stored: a button the theme draws later, or after a reload, asks again. Where a cart item was to be
- * edited, a closed product (NOT_FOUND) says whether that item has to leave the cart (#1387).
- */
 export async function noteAnswer(element: Buyer, read: Promise<BuyerConfig>): Promise<BuyerConfig> {
   const id = element.getAttribute('product-id');
   const buttons = () =>
@@ -33,7 +26,7 @@ export async function noteAnswer(element: Buyer, read: Promise<BuyerConfig>): Pr
   }
 }
 
-/** Certain only by the server's own word: a product that is being published again is closed too, and its items stay. */
+/** A product being published again is closed too, and its items stay. */
 async function isItemGone(element: Buyer): Promise<boolean> {
   const proxyBase = element.getAttribute('proxy-base') ?? '/apps/insignia';
   const storage = sharedBuyerStorage();
@@ -58,11 +51,10 @@ async function isItemGone(element: Buyer): Promise<boolean> {
 
 const word = (element: Element) => element.getAttribute('unavailable-label')?.trim() || 'Unavailable';
 
-/** `aria-disabled`, as for Sold out: the button keeps the keyboard focus. */
+/** `aria-disabled` keeps the button's keyboard focus. */
 function leaveOut(element: Buyer) {
   element.undoLeftOut?.();
   const button = element.querySelector(':scope > button[slot="trigger"]');
-  // Only the words change; a theme icon stays.
   const text = [...(button?.childNodes ?? [])].find(
     (node): node is Text => node instanceof Text && node.data.trim() !== '',
   );
@@ -77,7 +69,7 @@ function leaveOut(element: Buyer) {
   };
 }
 
-/** A changed button name isn't read out by itself. The region exists before its text, or it isn't read either. */
+/** A live region must exist before its text, or the text isn't read out. */
 function announce(element: HTMLElement) {
   const status = document.createElement('span');
   status.setAttribute('role', 'status');

@@ -26,7 +26,7 @@ for (const engine of [chromium, firefox])
       });
 
     for (const activate of ['keyboard', 'mouse'] as const) {
-      // Each opening moves focus to the app. Wait for it, so it cannot take focus back from the skip link.
+      // Each opening moves focus to the app. Wait, so it cannot take focus back from the skip link.
       await frame.locator('.app:focus').waitFor({ timeout: 10000 });
       await skip.focus();
       if (activate === 'keyboard') await page.keyboard.press('Enter');
@@ -39,7 +39,6 @@ for (const engine of [chromium, firefox])
         )
         .catch(() => undefined);
       assert.deepEqual(await state(), { url: 'about:srcdoc', app: true, focused: 'design-controls' }, activate);
-      // The document is still the live Designer: its close control works.
       await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
       await page.waitForFunction(() => Reflect.get(window, 'designerClosed') === 1);
       await page.evaluate(() => {

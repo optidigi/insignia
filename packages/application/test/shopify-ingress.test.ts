@@ -71,7 +71,6 @@ describe('verified Shopify webhook handoff', () => {
             installationGeneration: null,
           })),
         },
-        // An invalid queue acknowledgment must never be promoted to success.
         { ensureEnqueued: vi.fn(async () => undefined as never) },
         delivery,
       ),

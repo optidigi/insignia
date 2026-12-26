@@ -269,8 +269,7 @@ export default function PlacementImagePicker({
           continue;
         }
 
-        // After a stored photo's preview could not be read, retrying the same file reuses its upload identity so the
-        // server returns the media it already stored instead of adding another row.
+        // Retrying the same file reuses its upload identity, so no second media row is added.
         const fileKey = JSON.stringify([file.name, file.type, file.size, file.lastModified]);
         const uploadId = uploadIds.current.get(fileKey) ?? crypto.randomUUID();
         let bitmap: ImageBitmap | undefined;
@@ -318,8 +317,7 @@ export default function PlacementImagePicker({
       } else if (selection.kind === 'single' && additions[0]) {
         selection.onChange(additions[0].id);
       }
-      // The native drop zone can reject part of a batch before passing us its accepted files.
-      // Keep that rejection while those accepted files finish processing.
+      // The drop zone can reject part of a batch before passing the accepted files: keep that.
       if (errors.length) setUploadIssues(errors);
     } finally {
       uploadInFlight.current = false;
@@ -375,7 +373,7 @@ export default function PlacementImagePicker({
                   />
                 </div>
                 <div class="placement-image-filter">
-                  {/* s-select keeps the text its chosen option had when it was chosen, so new counts need a new element. */}
+                  {/* s-select keeps the chosen option's old text, so new counts need a new element. */}
                   <s-select
                     key={`${unusedCount}/${images.length}`}
                     label={translateUi('editor:placementImagePicker.filterImages')}

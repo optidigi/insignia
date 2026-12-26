@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { Page } from 'playwright';
 import { PUBLICATION_RESEND_VALIDITY_MS, PUBLICATION_STEP_MARGIN_MS } from '../../src/server/merchant-config.ts';
 import { fixture, storedIntent } from './support/selected-browser.mts';
 
@@ -58,17 +59,19 @@ async function timedPublication(t: TestContext, remainingMs: number, workMs: num
     return route.fallback(); // The fixture records the accepted publication and serves it as ACTIVE.
   });
   await f.open();
+  await f.page.evaluate((ms) => window.syntheticTokenRemaining(ms), remainingMs);
   await f.page
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
   const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
-  await modal.getByRole('button', { name: 'Publish', exact: true }).waitFor();
-  await f.page.evaluate((ms) => window.syntheticTokenRemaining(ms), remainingMs);
   const clicked = Date.now();
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   return { ...f, modal, publishes, clicked };
 }
+const publishLoading = (page: Page) =>
+  page
+    .locator('s-page > s-button[slot="primary-action"]')
+    .evaluate((button: HTMLElementTagNameMap['s-button']) => button.loading);
 async function published(f: Awaited<ReturnType<typeof timedPublication>>) {
   await f.page.getByText('Published', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 90_000 });
   await f.modal.waitFor({ state: 'hidden' });
@@ -89,10 +92,13 @@ test('#468: publish is sent at once; a session ending mid-publish is resent as t
     first.at - f.clicked < 5_000,
     `the publish is sent without waiting for a long-lived token (${first.at - f.clicked} ms)`,
   );
-  // While the server stops and the client waits for the next session token, the dialog keeps its progress.
+  // While the server stops and the client waits for the next session token, the editor keeps its progress.
   for (let waited = 0; f.publishes.length < 2 && waited < 30_000; waited += 100) {
     if (waited === 0 || waited % 1_000 === 0)
-      assert.equal(await f.modal.getByText(progress, { exact: true }).count(), 1);
+      assert.equal(
+        (await publishLoading(f.page)) || (await f.modal.getByText(progress, { exact: true }).count()) === 1,
+        true,
+      );
     await sleep(100);
   }
   const total = await published(f);

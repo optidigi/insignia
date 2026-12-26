@@ -47,7 +47,6 @@ test('unlocked storefront loads buyer controls through its cookie-gated proxy an
     await writeFile(join(assets, 'insignia-previous-hash.js'), '// older cached entry dependency');
     const otherOutput = await mkdtemp(join(tmpdir(), 'insignia-theme-copy-'));
     try {
-      // Simulate the next copy without treating prior hashed assets as disposable.
       for (const file of files) await writeFile(join(otherOutput, file), await readFile(join(temporary, file)));
       await copyThemeAssets({ from: otherOutput, to: assets });
       assert.match(await readFile(join(assets, 'insignia-previous-hash.js'), 'utf8'), /older/);
@@ -322,7 +321,6 @@ test('unlocked storefront loads buyer controls through its cookie-gated proxy an
         'An invalid parent nonce cannot replace the Designer with repair UI',
       );
       assert.deepEqual(cartWrites, []);
-      // Opening warms the tab's buyer session once (here refused); it writes no draft or quote.
       const warmed = ['POST /apps/insignia/v1/sessions'];
       assert.deepEqual(proxyMutations, warmed);
       assert.deepEqual(privateProxyReads, []);

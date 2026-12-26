@@ -1,8 +1,6 @@
 import { useRef } from 'preact/hooks';
 import { useTextOverflow } from '../shared/admin-text-overflow.ts';
 
-/** Constrained labels inside native controls retain their full accessible text.
- * Their owning selection/detail field is the full-name path on touch devices. */
 export default function AdminTruncatedLabel({
   text,
   className,

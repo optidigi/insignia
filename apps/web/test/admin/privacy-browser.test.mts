@@ -192,10 +192,8 @@ test('refreshing and opening a request keep the keyboard, say the result and exp
   await expectCalls(() => calls === 3);
   assert.equal(await status.textContent(), '', 'the earlier result is no longer said');
   release?.();
-  // Not its first button: one more press of Enter would download customer data.
   await page.getByRole('region', { name: 'Request 19', exact: true }).and(focused).waitFor();
 
-  // Its name says whether it is open: s-button does not pass aria-expanded on to its inner button.
   await page.getByRole('button', { name: 'Show Shopify order reference', exact: true }).press('Enter');
   await page.getByText('gid://shopify/Order/909').waitFor();
   await page.getByRole('button', { name: 'Hide Shopify order reference', exact: true }).and(focused).press('Enter');

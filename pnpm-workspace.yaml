@@ -9,5 +9,3 @@ allowBuilds:
   # The root @swc/core is how dependency-cruiser (check:boundaries) parses TypeScript: it refuses TypeScript 7.0.
   # Its platform binary comes as an optional package, so it needs no install script.
   '@swc/core': false
-
-# Historical spike evidence is inert; maintained packages belong to this workspace.

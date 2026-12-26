@@ -17,7 +17,6 @@ type Row = {
 };
 const emptyGuidance = { dismissed: false, completedSteps: [] };
 const emptyOverlays = { en: { locale: 'en', messages: {} } };
-/** Mutable store-wide guidance, wording and notification choices; product revision text is owned elsewhere. */
 export function createMerchantPreferencesRepository(db: DatabaseExecutor) {
   async function read(shopId: string, shop: string, authority: string): Promise<MerchantPreferencesView> {
     const row = (

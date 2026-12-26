@@ -35,10 +35,8 @@ import {
   v3Carrier,
 } from './support.mts';
 
-/** The Designer's `processingTimeoutMs`. */
 const ARTWORK_CHECK_LIMIT_MS = 75_000;
-// The first page load and first Designer opening compile the storefront and Designer frame on
-// demand; on a loaded runner that readiness takes longer than the 7 s action default.
+// The first load compiles the Designer on demand, which a loaded runner needs more than 7 s for.
 const firstLoad = { timeout: 30_000 };
 async function prepareSelectedPage(page: Page, origin: string) {
   page.setDefaultTimeout(7000);
@@ -296,7 +294,6 @@ test('selected mobile positions keep independent logo-later choices and exact ph
     });
     cfg.imageUrls['back-photo'] = 'https://preview.example/fixture.png';
     required(cfg.variants[0]).baseUnitMinor = '1000';
-    // These are intentionally explicit free cells, matching the fixture's authoritative zero-customization quote.
     cfg.decorationPrices = [
       ...['small', 'medium', 'large'].map((stepId) => ({
         placementId: 'front',
@@ -548,9 +545,7 @@ type RetainedScenario = {
   accepts: AcceptanceRequest[];
   proposalIds: string[];
   group: DesiredGroup;
-  /** A native theme quantity change of the customized line. */
   editCart(quantity?: number): void;
-  /** A native removal of the first customized line, with its design. */
   removeFirst(): void;
   mutations(): number;
   cartNavigations(): number;
@@ -561,18 +556,13 @@ async function withRetainedBuyer(
   run: (context: RetainedScenario) => Promise<void>,
   {
     multipleProducts = false,
-    // A second design of the same product, for its other size.
     secondDesign = false,
-    // More designs of that product, for the same size.
     moreDesigns = 0,
     clock = false,
     productionOptions = false,
-    // 'product' starts from the product page with no customized line, as a first Add to cart does.
     opening = 'editable' as 'editable' | 'product',
-    // Like the v3 server: native quantity edits need no review and groups carry the cart's observed quantities.
-    // Narrower than the server's cartState: repairRequired is always false (no expiry), renewable is absent,
-    // and quantities are summed per variant across all carrier lines, not per signed line of each group,
-    // so it only models carts whose groups use distinct variants.
+    // Narrower than the server's cartState: quantities are summed per variant, so it only models
+    // carts whose groups use distinct variants.
     observedQuantities = false,
   } = {},
 ) {
@@ -825,13 +815,11 @@ async function withRetainedBuyer(
             totalMinor: (base + unit * BigInt(quantity)).toString(),
           };
         });
-        // Like the server's material hash: identical economics and selections give the identical hash.
         const hash = createHash('sha256')
           .update(JSON.stringify([request.groups, rows]))
           .digest('hex');
         quotes.set(proposalId, { hash, desired: request.groups });
-        // The quote expires on the page's clock (fake in clock tests). An eager proposal can still be
-        // here when the test reloads or closes the page; nobody then awaits its response.
+        // An eager proposal may still be pending when the test reloads or closes the page.
         let pageNow: number;
         try {
           pageNow = await page.evaluate(() => Date.now());
@@ -908,13 +896,8 @@ async function withRetainedBuyer(
       if (!product) buyer.setAttribute('repair', '');
       document.body.append(buyer);
     }, opening === 'product');
-    // These cases isolate retained-state/retry behavior: they inspect the Designer after it has requested the
-    // native cart, then reopen the same session with a reload. The cart therefore answers 204 No Content, which
-    // the browser never commits, so the Designer stays inspectable. A real document would unload it, and a held
-    // response is no alternative because Playwright waits for a pending navigation before every locator call.
-    // (Playwright 1.64 timed out on such clicks; microsoft/playwright#43279, fixed in 1.65.0.) The context-repair
-    // cases below serve a real cart document and verify arrival; the product purchase and real HTTP/PG cases
-    // separately verify actual navigation.
+    // The cart answers 204, which the browser never commits, so the Designer stays inspectable. A
+    // held response would block Playwright's locator calls.
     let cartNavigations = 0;
     await page.route('**/cart', (route) => {
       cartNavigations++;
@@ -963,8 +946,7 @@ async function withRetainedBuyer(
   }
 }
 /**
- * Pauses page timers (needs `clock: true`) so the Designer's eager review, 350 ms after quantities
- * settle, cannot run between a test's own edit, native cart change and Review click.
+ * Stops the eager review (350 ms after quantities settle) from running between a test's own steps.
  */
 async function freezeTimers(page: Page) {
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
@@ -1155,7 +1137,6 @@ test('Review keeps this design as the main figure and gives the whole retained c
         await whole.waitFor();
         assert.equal(await whole.locator('dt').textContent(), 'All customized items (5)');
         assert.equal(await count.textContent(), '3 items', 'the main figure stays this design');
-        // This design's items and customization make its total, and the designs' totals make the whole.
         const minor = async (target: Locator) =>
           (await target.allTextContents()).map((text) => Number(text.replace(/\D/g, '')));
         const [total = 0] = await minor(host.locator('.footer-price strong'));
@@ -1222,7 +1203,6 @@ test('selected full-cart review rejects external signed quantity drift without i
       await freezeTimers(page);
       editCart();
       await reviewRetained(host);
-      // An answer without a reason says nothing about an item: the Designer stays, with another try.
       await host.locator('.cart-submit-error').waitFor();
       await host.getByRole('button', { name: 'Try again', exact: true }).waitFor();
       assert.equal(proposals.length, 0);
@@ -1233,8 +1213,8 @@ test('selected full-cart review rejects external signed quantity drift without i
   );
 });
 /**
- * The verified apply hands off to the native cart. Its 204 here (see withRetainedBuyer) cancels that navigation; a
- * reload before the browser has done so is cancelled with it, so wait for the cancelled request, not the response.
+ * The 204 cancels the navigation; a reload before then is cancelled with it, so wait for the
+ * cancelled request.
  */
 const nativeCartHandoff = (page: Page) =>
   page.waitForEvent('requestfailed', (request) => new URL(request.url()).pathname === '/cart');
@@ -1249,13 +1229,11 @@ async function reopenOwned(page: Page, trigger: Locator, host: FrameLocator) {
     document.body.append(buyer);
   });
   await trigger.getByRole('button', { name: 'Review customized cart', exact: true }).click();
-  // After a full reload the Designer frame loads again, like a first opening.
   await host.locator('.app').waitFor(firstLoad);
 }
 test('a native cart quantity change reopens the design at the cart quantity, never the saved draft quantity (#341)', async () => {
   await withRetainedBuyer(
     async ({ page, host, trigger, editCart, proposals, accepts, mutations }) => {
-      // An unsent Designer edit (3 -> 4) is still resumed: the cart keeps its accepted quantity.
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
       await host.locator('input[inputmode=numeric]:enabled').first().fill('4');
       await host.getByRole('button', { name: 'Review', exact: true }).last().click();
@@ -1263,7 +1241,6 @@ test('a native cart quantity change reopens the design at the cart quantity, nev
       await reopenOwned(page, trigger, host);
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
       assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
-      // The buyer then changes the cart line to 5 with the theme's controls: that is the latest choice.
       editCart();
       await reopenOwned(page, trigger, host);
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
@@ -1285,7 +1262,6 @@ test('a native cart quantity change reopens the design at the cart quantity, nev
     { observedQuantities: true },
   );
 });
-/** The theme's own Ajax quantity control: the cart changes and the page is not reloaded. */
 async function ajaxQuantity(page: Page, editCart: RetainedScenario['editCart'], quantity: number) {
   await page.route('**/cart/change.js', (route) => {
     editCart(quantity);
@@ -1315,14 +1291,12 @@ test('a cart line edited and then changed back to the cart reopens from the cart
           JSON.stringify(
             record(request.postDataJSON()).group && record(record(request.postDataJSON()).group).variants,
           ) === JSON.stringify([{ variantId: '222', quantity }]),
-        // An autosave waits at least 10 s after the previous one.
         { timeout: 20_000 },
       );
     await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     const edited = saved(4);
     await host.locator('input[inputmode=numeric]:enabled').first().fill('4');
     await edited;
-    // Undo by hand: the line is as the cart holds it again. Its draft must say so too.
     const undone = saved(3);
     await host.locator('input[inputmode=numeric]:enabled').first().fill('3');
     await undone;
@@ -1381,7 +1355,6 @@ test('reopening on the same cart page keeps a Designer quantity edit over a nati
       await page.locator('dialog:modal').waitFor({ state: 'detached' });
       await ajaxQuantity(page, editCart, 5);
       await reopenSamePage(page, trigger);
-      // The Designer reopens where it was closed: on Quantities.
       assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
       await host.getByRole('button', { name: 'Review', exact: true }).last().click();
       await applyButton(host).waitFor();
@@ -1399,7 +1372,6 @@ test('reopening on the same cart page keeps a Designer quantity edit over a nati
 test('a Designer quantity edit that cancels the eager draft save still reopens at the edit (#371)', async () => {
   await withRetainedBuyer(
     async ({ page, host, trigger }) => {
-      // The eager review saves the cart line's quantity; its answer is held until the buyer's edit cancels it.
       let release!: () => void;
       const held = new Promise<void>((resolve) => {
         release = resolve;
@@ -1459,7 +1431,6 @@ test('a design added from the product page reopens at a later native cart quanti
       await handoff;
       assert.equal(accepts.length, 1);
       assert.deepEqual(await latest(), [], 'a design in the cart is no longer offered to continue (#347)');
-      // The draft had no cart line when it was saved; Add to cart makes the accepted line its base.
       editCart(5);
       await reopenOwned(page, trigger, host);
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
@@ -1479,7 +1450,6 @@ test('after Update cart, a native return to the earlier quantity is still the ca
       await host.getByRole('button', { name: 'View cart', exact: true }).waitFor();
       await handoff;
       assert.equal(accepts.length, 1);
-      // The draft was saved against the cart line at 3; Update cart to 4 makes 4 its base.
       editCart(3);
       await reopenOwned(page, trigger, host);
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
@@ -1504,7 +1474,6 @@ test('after a cart quantity change during editing, Review follows the cart when 
       );
       await host.getByRole('button', { name: 'Edit quantities', exact: true }).click();
       assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '5');
-      // The cart line is the new unchanged state: closing asks nothing.
       await host.getByRole('button', { name: 'Close customizer', exact: true }).click();
       await page.locator('dialog:modal').waitFor({ state: 'detached' });
       assert.equal(accepts.length, 0);
@@ -1638,9 +1607,8 @@ for (const restoreUnavailable of [false, true])
 test('an incompatible republish shows the empty place and says so, and never prices or adds the rest silently', async () => {
   await withRetainedBuyer(
     async ({ page, host, accepts, mutations, configure, group }) => {
-      // Preparation sends its proposal without waiting for the fresh config read; the server re-checks
-      // the revision. Whether that proposal leaves before the changed publication is seen is a race,
-      // so hold proposals and assert the contract instead: a changed publication aborts it.
+      // Whether the proposal leaves before the changed publication is seen is a race, so hold
+      // proposals and assert that it aborts.
       await page.route('**/apps/insignia/v1/quote-proposals', () => new Promise<void>(() => {}));
       const dispatched: PlaywrightRequest[] = [];
       const aborted = new Set<PlaywrightRequest>();
@@ -1669,7 +1637,6 @@ test('an incompatible republish shows the empty place and says so, and never pri
   );
 });
 
-/** An earlier cart write of this tab has an unknown outcome: the only way on is a confirmed removal. */
 async function reachRepair({ page, host }: RetainedScenario) {
   await reviewRetained(host);
   await applyButton(host).and(host.locator(':enabled')).waitFor();
@@ -1723,7 +1690,6 @@ test('failed fallback removal preserves review and never opens the native cart',
       assert.equal(attempts, 1, 'One confirmed update was attempted and failed');
       assert.equal(mutations(), 0, 'The original route recorded no successful mutation');
       assert.deepEqual(await page.evaluate(async () => (await fetch('/cart.js')).json()), before);
-      // Nothing customized remains, so no empty list or zero total: one line says what the removal does.
       assert.equal(
         await host.getByText('All customized items will be removed. Other items stay in your cart.').isVisible(),
         true,
@@ -1755,9 +1721,8 @@ test('a removal that lands after the cart entry moved on never opens the native 
       await host.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
       await host.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
       await holding;
-      // The storefront context changes while the update is in flight: this Designer is now stale.
       await page.locator('insignia-buyer').evaluate((buyer) => buyer.setAttribute('market-id', '78'));
-      // The navigation decision follows this event in the same task. Listen first: a missed event would never come again.
+      // Listen first: the navigation decision follows in the same task.
       await page.evaluate(() => {
         Object.assign(window, {
           cartUpdated: new Promise<void>((resolve) =>
@@ -1907,7 +1872,6 @@ test('expired-offer recovery rejects a subsequent external cart change before ac
 const notCustomizable = 'Customization is closed for this product.';
 const unsupported = 'Not available for your country or currency.';
 async function withProductDesigner(
-  /** `null`: the product has no published customization (the config read answers 404). */
   cfg: BuyerConfig | null,
   run: (context: {
     page: Page;
@@ -1949,7 +1913,6 @@ async function withProductDesigner(
           ? route.fulfill({ json: cfg })
           : route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } });
       }
-      // Opening an editable Designer warms the tab's session; it is not a private data request.
       if (path.endsWith('/sessions')) {
         sessions++;
         return route.fulfill({
@@ -1960,8 +1923,7 @@ async function withProductDesigner(
           },
         });
       }
-      // Settled quantities start the Designer's eager review 350 ms later. These cases stop before
-      // Review, so its proposal stays unanswered (editing or closing cancels it) rather than racing.
+      // The eager review's proposal stays unanswered rather than racing.
       if (path.endsWith('/quote-proposals')) return new Promise<void>(() => {});
       privateRequests++;
       throw new Error(`Unexpected product-designer API request: ${path}`);
@@ -2124,8 +2086,6 @@ test('#349, #445: four rejected uploads, then a valid PNG is checked and applied
       if (path.endsWith('/guest')) {
         const assetId = `bbbbbbbb-bbbb-4bbb-8bbb-${String(begun.length + 1).padStart(12, '0')}`;
         begun.push(assetId);
-        // The first server-checked file is the corrupt PNG, the second a valid image over the pixel limit (#445);
-        // later ones are valid.
         assets.set(assetId, begun.length <= 2 ? 'REJECTED' : 'USABLE');
         return route.fulfill({
           json: { assetId, expiresAt, upload: { url: `https://upload.example.test/${assetId}`, headers: {} } },
@@ -2226,14 +2186,12 @@ test('#349: an artwork check that never finishes ends with a retryable message',
     const timedOut = ui
       .getByRole('alert')
       .getByText('Checking artwork is taking longer than expected. Try again.', { exact: true });
-    // `false` only when the page closes first; never an unhandled rejection.
     const shown = timedOut.waitFor({ timeout: 0 }).then(
       () => true,
       () => false,
     );
-    // Advance one status poll at a time, as a real slow check does. One 31 s jump also expires the
-    // host page's 10 s per-request timeout while a real status read is in flight, which ends the
-    // check as "could not be checked" instead of reaching the Designer's own check limit.
+    // Advance one status poll at a time: one 31 s jump also expires the page's 10 s request timeout
+    // mid-read.
     for (let advanced = 0; ; ) {
       const read = page.waitForRequest((request) => {
         const url = new URL(request.url());
@@ -2246,26 +2204,21 @@ test('#349: an artwork check that never finishes ends with a retryable message',
     }
     assert.ok(statusReads >= 1);
     finish = true;
-    // Retrying the same file starts a fresh check, which now finishes.
     await ui.getByRole('button', { name: 'Try again', exact: true }).click();
     await ui.getByRole('button', { name: 'logo.png Change', exact: true }).waitFor();
   });
 });
 
-/** A movable placement with one uploaded artwork whose signed preview lasts five minutes, on a controlled clock. */
 async function withUploadedArtwork(
   run: (context: {
     page: Page;
     ui: FrameLocator;
     previews: () => number;
-    /** What the next preview reads answer; `offline` fails them without a response. */
     answer(value: 'offline' | 'fresh' | number): void;
-    /** Whether the artwork image itself loads. */
     images(load: boolean): void;
   }) => Promise<void>,
 ) {
   const rect = { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 };
-  // Only a merchant setup can make a placement movable; its steps are named by placement and size.
   const movable: BuyerConfig = {
     ...structuredClone(config),
     placements: [{ ...required(config.placements[0]), allowedStepIds: ['front:small'] }],
@@ -2381,7 +2334,9 @@ test('an artwork preview whose renewal loses the network returns by itself, or a
     });
     page.on('requestfinished', (request) => open.delete(request));
     page.on('requestfailed', (request) => open.delete(request));
-    /** Never moves the clock during a request: that would run out the request's own limit and use up a retry. */
+    /**
+     * Never move the clock during a request: that would run out its own limit and use up a retry.
+     */
     async function advance(seconds: number) {
       for (let passed = 0; passed < seconds; passed++) {
         await page.clock.runFor(1_000);
@@ -2394,7 +2349,6 @@ test('an artwork preview whose renewal loses the network returns by itself, or a
     const uploaded = previews();
     answer('offline');
     await page.clock.runFor(298_000);
-    // Back online right after the first failure, also when a slow machine let the preview expire early.
     for (let second = 0; second < 10 && previews() === uploaded; second++) await advance(1);
     await missing.waitFor();
     answer('fresh');
@@ -2403,7 +2357,6 @@ test('an artwork preview whose renewal loses the network returns by itself, or a
     const recovered = previews();
     assert.equal(recovered - uploaded, 2, 'one failure and one retry');
 
-    // A long outage ends the retries; the connection coming back starts one renewal.
     answer('offline');
     await page.clock.runFor(290_000);
     await advance(60);
@@ -2426,7 +2379,6 @@ test('choosing the same artwork again recovers from an image that failed to load
   await withUploadedArtwork(async ({ page, ui, images }) => {
     const missing = ui.locator('.inline-artwork__fallback');
     images(false);
-    // The browser drops the decoded image and cannot load it again.
     await ui.locator('.inline-artwork img').evaluate((image) => {
       image.setAttribute('src', 'https://preview.example/artwork-lost.png');
     });
@@ -2446,7 +2398,7 @@ test('choosing the same artwork again recovers from an image that failed to load
 
 test('reopening resumes the selected Designer without a developer host page', async () => {
   await withProductDesigner(config, async ({ page, ui, trigger }) => {
-    // Start from the eager review's held proposal every time instead of racing the close against it.
+    // Start from the held eager proposal every time instead of racing the close against it.
     const eager = page.waitForRequest('**/apps/insignia/v1/quote-proposals');
     await addDeferred(ui, 'Front');
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
@@ -2460,7 +2412,7 @@ test('reopening resumes the selected Designer without a developer host page', as
     await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
     await ui.getByRole('button', { name: 'Close', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('dialog:modal') === null);
-    await cancelled; // closing retires the speculative proposal
+    await cancelled;
     await trigger.click();
     await ui.locator('.app').waitFor();
     assert.equal(await ui.locator('input[inputmode=numeric]:enabled').first().inputValue(), '3');
@@ -2498,8 +2450,8 @@ test('selected desktop and mobile layouts retain the design and quantities when 
     await positionCard(ui, 'Front').getByText('Artwork to follow', { exact: true }).first().waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
     const mobile = await ui.locator('.app').evaluate(async (app) => {
-      // The page resize reaches the frame asynchronously on a loaded runner, and Chromium can keep the
-      // old 100dvh on existing elements for a few frames after the frame itself reports 844.
+      // Chromium can keep the old 100dvh on existing elements for a few frames after the frame
+      // reports its new size.
       const resized = () =>
         innerWidth === 390 && innerHeight === 844 && Math.round(app.getBoundingClientRect().height) === 844;
       for (const deadline = Date.now() + 10000; !resized(); ) {
@@ -2507,7 +2459,8 @@ test('selected desktop and mobile layouts retain the design and quantities when 
           throw new Error(`Layout stayed ${innerWidth}x${innerHeight}, app ${app.getBoundingClientRect().height}`);
         await new Promise((resolve) => requestAnimationFrame(resolve));
       }
-      // Media-query listeners update preview focus on the next render; take all bounds in one settled frame.
+      // Media-query listeners update preview focus on the next render; take all bounds in one
+      // settled frame.
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       const preview = app.querySelector('.preview-panel')?.getBoundingClientRect();
       const controls = app.querySelector('.control-panel')?.getBoundingClientRect();
@@ -2686,8 +2639,6 @@ test('republishing during a new empty-cart customization keeps it, and asks only
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith('/config'))
         return route.fulfill({ json: { ...config, revisionId: 'new-publication', contentHash: 'f'.repeat(64) } });
-      // The proposal and draft save no longer wait for the config read; the server rejects the
-      // stale revision and the fresh config takes precedence in the Designer.
       if (path.endsWith('/quote-proposals') || /\/designs\/[a-f0-9-]+$/.test(path)) {
         if (path.endsWith('/quote-proposals'))
           proposals.push(route.request().postDataJSON().groups[0].configRevisionId);
@@ -2701,7 +2652,6 @@ test('republishing during a new empty-cart customization keeps it, and asks only
             expiresAt: new Date(Date.now() + 60000).toISOString(),
           },
         });
-      // After a refused draft save the Designer may read that draft back: a read, not a write.
       if (path.endsWith('/restore')) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
       writes++;
       return route.fulfill({ status: 500, json: { error: 'unexpected' } });
@@ -2710,7 +2660,6 @@ test('republishing during a new empty-cart customization keeps it, and asks only
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await ui.locator('input[inputmode=numeric]:enabled').first().fill('1');
     await ui.getByRole('button', { name: 'Review', exact: true }).last().click();
-    // This server refuses the new publication too: an error in place, with everything the shopper chose.
     await ui.locator('.cart-submit-error').waitFor();
     assert.equal(proposals.at(-1), 'new-publication');
     assert.equal(await ui.getByRole('button', { name: 'Try again', exact: true }).count(), 1);
@@ -2749,11 +2698,6 @@ test('a product without published customization explains in buyer terms that cus
   );
 });
 
-/**
- * Cart repair for a line signed elsewhere (NL), opened in another storefront context. `unsupported`: the shop's
- * Insignia cannot serve this country or Market (a Canada-like Market), so the config read answers 422. `no-live-setup`:
- * customization was taken off or the product is being published again, so the config read answers 404 until `publish`.
- */
 async function withContextRepair(
   context: 'unsupported' | 'supported' | 'no-live-setup',
   run: (input: {
@@ -2787,7 +2731,6 @@ async function withContextRepair(
           ? {
               product_title: 'Team shirt',
               original_price: 1000,
-              // Signed for Germany, and still valid.
               properties: {
                 _insignia_line_v3: required(
                   lineCarriers([{ variantId: '222', unitMinor: '1000' }], {
@@ -2823,7 +2766,6 @@ async function withContextRepair(
             ? route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } })
             : route.fulfill({ json: config });
       }
-      // Sessions, owned cart state, proposals and acceptances: none may start in an unsupported context.
       otherRequests.push(url.pathname);
       if (url.pathname.endsWith('/sessions'))
         return route.fulfill({
@@ -2885,12 +2827,10 @@ for (const [context, reason, title] of [
       assert.equal(await screen.getByRole('alert').innerText(), reason);
       assert.deepEqual(await screen.getByRole('button').allInnerTexts(), ['Close']);
       assert.equal(await screen.locator('iframe').count(), 0, 'no Designer behind it');
-      // The configuration read carries the storefront Market, so the server decides support before anything opens.
       const [country, market] = context === 'unsupported' ? ['CA', '77'] : ['DE', '42'];
       assert.equal(configReads()[0]?.get('country'), country);
       assert.equal(configReads()[0]?.get('marketId'), market);
       if (context !== 'supported') assert.deepEqual(otherRequests(), [], 'no session, cart or price request');
-      // Close, from the keyboard, returns to the cart entry.
       await screen.getByRole('button', { name: 'Close', exact: true }).focus();
       await page.keyboard.press('Enter');
       await screen.waitFor({ state: 'detached' });
@@ -2900,7 +2840,6 @@ for (const [context, reason, title] of [
     });
   });
 
-// While a merchant publishes a product again, the config read answers 404 for a moment.
 test('a product without a live setup opens again once it is live', async () => {
   await withContextRepair('no-live-setup', async ({ page, trigger, configReads, publish }) => {
     await page.getByText(notCustomizable, { exact: true }).waitFor(firstLoad);
@@ -3004,7 +2943,6 @@ test('an expired product preview renews only media from the same publication wit
   });
 });
 
-/** Two sizes whose Shopify availability the test changes; each quote preparation re-reads it. */
 async function withSizes(
   available: { M: boolean; L: boolean },
   run: (context: { page: Page; ui: FrameLocator; proposals: ProposalRequest[] }) => Promise<void>,
@@ -3025,7 +2963,6 @@ async function withSizes(
   await withProductDesigner(sized(), async ({ page, ui }) => {
     const proposals: ProposalRequest[] = [];
     await page.route('**/apps/insignia/v1/config*', (route) => route.fulfill({ json: sized() }));
-    // Like the server (spec §8.4): a selection that is not for sale now is refused for review.
     await page.route('**/apps/insignia/v1/quote-proposals', (route) => {
       const proposal = BuyerProposalRequestSchema.parse(route.request().postDataJSON());
       proposals.push(proposal);
@@ -3072,7 +3009,6 @@ test('a chosen size that sells out while the Designer is open leads back to Quan
     await sizeField(ui, 'L').fill('2');
     available.L = false;
     await ui.getByRole('button', { name: 'Review', exact: true }).last().click();
-    // Retrying the same selection cannot help: the one action is to change it.
     await ui.locator('.panel-footer .primary-button').getByText('Edit quantities', { exact: true }).waitFor();
     assert.equal(await ui.getByRole('button', { name: 'Try again', exact: true }).count(), 0);
     await ui
@@ -3092,9 +3028,8 @@ test('a chosen size that sells out while the Designer is open leads back to Quan
 });
 
 /**
- * An item with 2 x M and 1 x L in the cart, whose L was taken off the Online Store afterwards. As measured on staging,
- * 25 December 2026: an add with such a size is refused as a whole, in the same shape as a stock refusal, and the first
- * change of any line of the product takes it out of the cart.
+ * Measured on staging: an add with a size off the Online Store is refused whole, like a stock
+ * refusal, and the next line change removes it.
  */
 async function withSizeOffTheStore(
   run: (
@@ -3226,14 +3161,14 @@ for (const edited of ['M', 'L'] as const)
       assert.deepEqual(cart(), [[222, 2, true]], 'Shopify took L out; M is as it was');
       await host.getByRole('button', { name: 'Retry', exact: true }).click();
       await needsReview(host).waitFor({ state: 'detached' });
-      // The first press shows the terms for the cart as it is now, the second one asks Shopify again.
       await applyButton(host).click();
       await host.getByText('We updated your review.', { exact: false }).filter({ visible: true }).first().waitFor();
       await applyButton(host).click();
       await host.getByText('Cannot find variant', { exact: true }).filter({ visible: true }).first().waitFor();
       assert.deepEqual(cart(), [[222, 2, true]], 'the cart is as it was');
       await host.getByRole('button', { name: 'Edit quantities', exact: true }).click();
-      // Edit moves the focus to the first size, M, one frame later. A fill during that frame would type into M.
+      // Edit moves the focus to the first size one frame later; a fill during that frame would type
+      // into it.
       await host.locator('input:focus').and(sizeField(host, 'M')).waitFor();
       await sizeField(host, 'L').fill('0');
       await host.getByRole('button', { name: 'Review', exact: true }).last().click();
@@ -3244,7 +3179,6 @@ for (const edited of ['M', 'L'] as const)
     });
   });
 
-/** An edited cart line (3 x M) whose first Add to cart is declined because `soldOut` sizes sold out during Review. */
 async function withDeclinedEdit(
   soldOut: readonly ('M' | 'L')[],
   run: (
@@ -3286,7 +3220,6 @@ async function withDeclinedEdit(
     await run({ ...context, declined, cart, before });
   });
 }
-/** The one line of a product that changed under an open Designer (#1301). */
 const productChanged = 'This product changed. Check your customization and the price.';
 const soldOutAlert = (host: FrameLocator) =>
   host
@@ -3548,8 +3481,8 @@ for (const width of [390, 1280])
             ['Other synthetic shirt', '2 items', 'Edit'],
           ],
         );
-        // Seen at once: inside the window, unscrolled and above the page's fixed footer. The Designer still lays
-        // itself out for the new window size, so both are measured in one frame until they settle.
+        // The Designer still lays itself out after a resize, so both are measured in one frame
+        // until they settle.
         const seen = await rows.nth(1).evaluate(async (row, width) => {
           const start = performance.now();
           for (;;) {
@@ -3564,7 +3497,6 @@ for (const width of [390, 1280])
         const other = designs.getByRole('button', { name: 'Other synthetic shirt 2 items Edit', exact: true });
         assert.equal(await designs.getByRole('button').count(), 1, 'the open design is no button');
 
-        // Unsaved work keeps its question, and Cancel keeps the work.
         await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
         await host.locator('input[inputmode=numeric]:enabled').first().fill('4');
         assert.equal(await designs.count(), 0, 'only where the design is edited first');
@@ -3574,10 +3506,9 @@ for (const width of [390, 1280])
         const question = host.getByRole('dialog', { name: 'Discard changes?', exact: true });
         await question.waitFor();
         await host.getByRole('button', { name: 'Cancel', exact: true }).click();
-        // While the dialog is still open, the page behind it takes no focus.
         await question.waitFor({ state: 'detached' });
         assert.match(await host.locator('.footer-price').innerText(), /^4 items/);
-        // The frame after Cancel moves the keyboard to the controls; focusing earlier would lose the button again.
+        // The frame after Cancel moves the focus; focusing earlier would lose it again.
         await host.locator('#design-controls:focus').waitFor();
         await other.focus();
         await page.keyboard.press('Enter');
@@ -3637,7 +3568,6 @@ test('a design removed from the cart is no longer listed when the Designer is re
         await host.locator('.app').waitFor();
       };
       await rows.nth(1).waitFor();
-      // The open design has gone: only the other one is in the cart, and it can be opened.
       await reopen();
       await rows.nth(1).waitFor({ state: 'detached' });
       assert.match(await rows.innerText(), /^Synthetic shirt\s+Blue \/ L\s+2 items\s+Edit$/);

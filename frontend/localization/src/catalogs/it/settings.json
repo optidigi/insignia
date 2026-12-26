@@ -109,7 +109,7 @@
     "notVerified": "Non confermato",
     "orderAllowed": "Accesso all'app consentito",
     "orderNeeded": "Accesso all'app necessario",
-    "productPermissionSummary": "Autorizzazioni di Insignia in Shopify: modifica dei prodotti {{productEditing}}, impostazioni di pubblicazione {{publicationSettings}}.",
+    "productPermissionSummary": "Autorizzazioni di Insignia in Shopify: modifica dei prodotti {{productEditing}}.",
     "granted": "concessa",
     "notGranted": "non concessa"
   },

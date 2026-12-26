@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { createArtworkRepository } from '../src/repositories/artwork.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
 
-// Explicit isolated-local qualification: role changes never run in routine CI/native databases.
+// Opt-in: role changes never run in routine CI.
 it.runIf(process.env.M6_RUNTIME_GRANTS === '1')(
   'qualifies the host runner with restricted PostgreSQL privileges',
   async () => {
@@ -47,7 +47,7 @@ it.runIf(process.env.M6_RUNTIME_GRANTS === '1')(
       const store = createArtworkRepository(runtime);
       const now = new Date();
       await expect(store.selectPending(100, now)).rejects.toMatchObject({ code: '42501' });
-      // Simulate an obsolete column grant: the installer must close it too.
+      // An obsolete column grant: the installer must revoke it too.
       await owner.query('GRANT SELECT(original_key), UPDATE(expires_at) ON artwork_assets TO insignia_queue_consume');
       await owner.query('GRANT UPDATE(expires_at) ON artwork_assets TO insignia_artwork_inspect');
       await owner.query(
@@ -112,7 +112,6 @@ it.runIf(process.env.M6_RUNTIME_GRANTS === '1')(
         assetId,
       );
       expect(await store.markQuarantineCleanupAttempt(assetId, input.uploadUntil)).toBe(true);
-      // Failure bookkeeping and the review gauge run under the same restricted role (#474).
       expect(await store.recordCleanupFailure(assetId, 'quarantine', 'STORAGE_UNAVAILABLE', input.uploadUntil)).toEqual(
         { attempts: 1, review: false },
       );

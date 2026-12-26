@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { MerchantDraft } from '@insignia/contracts';
 import type { Page } from 'playwright';
-import { assertFits } from './support/fits.mts';
 import { required } from './support/fixtures.mts';
 import { catalog, draft, fixture, hostSave, methodId } from './support/selected-browser.mts';
 
@@ -37,8 +36,9 @@ function ownSizePrice(): MerchantDraft {
   return value;
 }
 const rows = (page: Page) => page.locator('.pm-manager__method-price');
-const use = (page: Page, name = 'Use method price') => page.getByRole('button', { name, exact: true });
-const price = (page: Page) => page.getByRole('textbox', { name: 'Price per placement per item', exact: true });
+const price = (page: Page) => page.getByRole('textbox', { name: 'Price per placement', exact: true });
+/** An empty field follows the price of the method. */
+const use = (page: Page) => price(page).fill('');
 const shown = (page: Page, amount: string) =>
   page.locator('.placement-method-price').getByText(amount, { exact: true }).waitFor();
 async function openPrice(page: Page) {
@@ -63,34 +63,32 @@ test('an own price goes back to following the method: Done, Undo, Redo, Discard 
   const { page } = f;
   await f.open();
   await openPrice(page);
-  assert.match(await rows(page).innerText(), /Method price: \$3\.50/);
-  await use(page).click();
-  assert.equal(await price(page).inputValue(), '3.50');
-  await rows(page).waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement?.hasAttribute('data-method-price-field'));
+  assert.equal(await price(page).inputValue(), '9.00');
+  await page.getByText('Leave empty to use the method price ($3.50).', { exact: true }).waitFor();
+  await use(page);
   await close(page, 'Cancel');
   await shown(page, '$9.00');
 
   await openPrice(page);
-  await use(page).click();
+  await use(page);
   await close(page, 'Done');
   await shown(page, '$3.50');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await shown(page, '$9.00');
   await openPrice(page);
-  assert.equal(await rows(page).count(), 1, 'Undo brings the own price back, not only its number');
+  assert.equal(await price(page).inputValue(), '9.00', 'Undo brings the own price back, not only its number');
   await close(page, 'Cancel');
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await shown(page, '$3.50');
   await openPrice(page);
-  assert.equal(await rows(page).count(), 0);
+  assert.equal(await price(page).inputValue(), '');
   await close(page, 'Cancel');
 
   await page.locator('ui-save-bar button:not([variant="primary"])').evaluate((button: HTMLElement) => button.click());
   await page.locator('s-modal#discard-product-changes').getByRole('button', { name: 'Discard', exact: true }).click();
   await shown(page, '$9.00');
   await openPrice(page);
-  await use(page).click();
+  await use(page);
   await close(page, 'Done');
   const saved = await save(f);
   assert.equal(saved.product.methods[0]?.amount, '3.50');
@@ -104,31 +102,29 @@ test('an own price with the method’s number can be saved as following; a typed
   const { page } = f;
   await f.open();
   await openPrice(page);
-  await use(page).click();
+  await use(page);
   await close(page, 'Done');
   assert.deepEqual((await save(f)).methodBindings[methodId]?.prices.default, follows);
 
   await openPrice(page);
-  assert.equal(await rows(page).count(), 0);
+  assert.equal(await price(page).inputValue(), '');
   await price(page).fill('5');
-  await rows(page).waitFor();
-  await use(page).click();
+  await use(page);
   // The exact method price, typed, is a price of the product's own.
   await price(page).fill('4');
   await price(page).fill('3.50');
-  await rows(page).waitFor();
   await close(page, 'Done');
   assert.deepEqual((await save(f)).methodBindings[methodId]?.prices.default, own('3.50'));
 });
 
-test('with a price per size, only the size with its own price has the button', { timeout: 45000 }, async (t) => {
+test('with a price per size, only the size with its own price has a way back', { timeout: 45000 }, async (t) => {
   const f = await fixture(t, { initialDraft: ownSizePrice() });
   const { page } = f;
   await f.open();
   await page.getByRole('button', { name: 'Manage methods', exact: true }).click();
   await page.locator('[data-method-price-trigger]').click();
   assert.equal(await rows(page).count(), 1);
-  await use(page, 'Use method price for Large').click();
+  await page.getByRole('button', { name: 'Use method price ($3.50) for Large', exact: true }).click();
   await rows(page).waitFor({ state: 'detached' });
   await close(page, 'Done');
   assert.deepEqual((await save(f)).methodBindings[methodId]?.prices, {
@@ -158,8 +154,7 @@ for (const way of ['the list', 'the window'])
       await close(page, 'Done');
     }
     await openPrice(page);
-    assert.equal(await price(page).inputValue(), '3.50');
-    assert.equal(await rows(page).count(), 0);
+    assert.equal(await price(page).inputValue(), '', 'it follows the method');
     await close(page, 'Cancel');
     const undo = page.getByRole('button', { name: 'Undo', exact: true });
     await undo.click();
@@ -188,7 +183,8 @@ for (const [name, method] of [
     await f.open();
     await openPrice(f.page);
     await f.page.locator('s-modal s-button[slot="primary-action"]:not([disabled])').waitFor();
-    assert.equal(await rows(f.page).count(), 0);
+    assert.equal(await price(f.page).inputValue(), '9.00');
+    assert.equal(await f.page.getByText(/Leave empty to use the method price/).count(), 0);
   });
 
 for (const locale of ['de', 'fr'])
@@ -200,10 +196,11 @@ for (const locale of ['de', 'fr'])
     await f.page
       .locator('.placement-method-price s-button')
       .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-    await rows(f.page).waitFor();
+    const field = f.page.locator('s-modal').getByRole('textbox');
+    await field.waitFor();
     await f.page.waitForTimeout(400); // the dialog's opening animation
-    await assertFits(f.page, rows(f.page), `method-price-${locale}`);
-    // It stays between the edges of the field.
-    const [row, button] = [await rows(f.page).boundingBox(), await rows(f.page).getByRole('button').boundingBox()];
-    assert.ok(row && button && button.x >= row.x - 1 && button.x + button.width <= row.x + row.width + 1);
+    const width = await f.page
+      .locator('.pm-manager')
+      .evaluate((element) => [element.scrollWidth - element.clientWidth, document.documentElement.scrollWidth]);
+    assert.deepEqual(width, [0, 320]);
   });

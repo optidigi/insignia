@@ -1,4 +1,3 @@
-/** Compact, inspectable recipient context for the staged copy task. */
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
@@ -13,7 +12,6 @@ function DestinationImage({ url }: { url?: string }) {
   );
 }
 
-/** Keeps a long list of products closed until it is asked for. */
 export function CopyProductDetails({ summary, children }: { summary: string; children: ComponentChildren }) {
   return (
     <details class="placement-setup-copy__destinations">

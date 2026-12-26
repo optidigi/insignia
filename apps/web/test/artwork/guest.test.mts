@@ -142,8 +142,6 @@ test('guest resource capability requires current signed routing, generation and 
   generation = '2';
   assert.equal(await authority.verify(request()), null);
   generation = '1';
-  // Customization taken off the product the session started on: no new session, but this one still serves the
-  // shopper's other products and the customized items already in the cart.
   published = false;
   assert.equal(await authority.issue(new Request(url)), null);
   assert.equal(required(await authority.verify(request())).ownerHash, scope.ownerHash);

@@ -1,4 +1,3 @@
-/** Explicit state installed by these browser fixtures; not a production App Bridge declaration. */
 export {};
 
 declare global {
@@ -30,7 +29,6 @@ declare global {
     dismissShopifyModal(): void;
     finishShopifyModalDismiss(): void;
     syntheticTokenCount: number;
-    /** Expire the current synthetic session token after this many milliseconds. */
     syntheticTokenRemaining(ms: number): void;
     __tokenCount: number;
     __tokenCalls: number;
@@ -40,7 +38,6 @@ declare global {
     scopeQueries: number;
     scopeRequests: string[][];
     saveBarEvents: [string, string][];
-    /** `saveBarEvents` of the page this tab last left; `['navigate', pathname]` marks when it started leaving. */
     previousPageSaveBarEvents: [string, string][];
     created: string[];
     revoked: string[];

@@ -5,7 +5,6 @@ import type { MerchantMediaService } from '../../src/server/admin/merchant-media
 import { handleMerchantMediaRequest } from '../../src/server/admin/merchant-media-http.ts';
 import { adminActor, adminServices } from './support/fixtures.mts';
 
-// Authentication contract of the media route only; media behaviour lives in merchant-media.test.mts.
 const product = 'gid://shopify/Product/111';
 const read = () =>
   new Request('https://app.example/api/admin/products/111/media?ids=image-1', {
@@ -26,7 +25,6 @@ test('B3: a media request whose session token is too old to exchange answers 401
   );
   assert.equal(response.status, 401);
   assert.equal(response.headers.get('X-Shopify-Retry-Invalid-Session-Request'), '1');
-  // Any other authentication failure keeps its 503.
   const other = await handleMerchantMediaRequest(
     read(),
     adminServices({
@@ -54,7 +52,6 @@ test('a photo that arrives after its session token expired is not stored and ask
           'Idempotency-Key': '11111111-1111-4111-8111-111111111111',
           'X-Insignia-Setup-Authority': 'a'.repeat(64),
         },
-        // Without a buffer, the time passes when the route reads the photo, after it has authenticated.
         body: new ReadableStream(
           {
             pull(controller) {
@@ -78,7 +75,6 @@ test('a photo that arrives after its session token expired is not stored and ask
       }),
       product,
     );
-  // Also just before the end: inspecting and storing the photo need the token too.
   for (const seconds of [56, 61]) {
     const late = await send(seconds);
     assert.equal(late.status, 401);

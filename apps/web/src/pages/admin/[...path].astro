@@ -4,8 +4,7 @@ import { AdminNotFound } from '../../../../../frontend/admin/src/components/Admi
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import { adminPageHeaders } from '../../server/admin/page-headers';
 
-// Any admin path without a page (and rewrites of invalid route ids) stays inside the embedded app chrome.
-// It reads no private data, so it needs no authenticated request.
+// Reads no private data, so it needs no authenticated request.
 const apiKey = adminPageHeaders(Astro.url, Astro.response.headers, 'not-found');
 const { t } = createAdminTranslator(Astro.url.searchParams.get('locale'));
 Astro.response.status = 404;

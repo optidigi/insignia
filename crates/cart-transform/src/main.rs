@@ -10,9 +10,9 @@ use cart_authorization::product_policy;
 
 use cart_authorization::capacity;
 
-#[typegen("schema.graphql")]
+#[typegen("../../extensions/insignia-cart-transform/schema.graphql")]
 mod schema {
-    #[query("src/cart_transform_run.graphql", custom_scalar_overrides = {
+    #[query("../../extensions/insignia-cart-transform/src/cart_transform_run.graphql", custom_scalar_overrides = {
         "CartTransformRunInput.cart.lines.cost.amountPerQuantity.amount" => ::std::string::String,
     })]
     pub mod run {}

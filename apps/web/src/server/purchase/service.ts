@@ -38,7 +38,6 @@ const value = (input: unknown) => record(input).value ?? input;
 function scope(actor: AdminActor): PurchaseScope {
   return { shopId: actor.tenantShopId, installationGeneration: actor.installationGeneration, kind: 'merchant' };
 }
-/** Order screens show the ordered variants only. The rest of a product with many variants would fill the answer. */
 function orderedGeometry(geometry: GeometryV1, variants: readonly { variantId: string }[]): GeometryV1 {
   const ids = new Set(variants.map(({ variantId }) => variantId.split('/').at(-1)));
   const ordered = ({ variantId }: { variantId: string }) => ids.has(variantId);
@@ -54,13 +53,11 @@ function orderedGeometry(geometry: GeometryV1, variants: readonly { variantId: s
     })),
   };
 }
-/** A vector file's width and height are drawing units, not pixels. */
 function filePixels(manifest: ArtworkRecord['manifest'] | undefined) {
   if (!manifest || !['image/png', 'image/jpeg'].includes(manifest.mimeType)) return {};
   const { width, height } = manifest;
   return [width, height].every((edge) => Number.isSafeInteger(edge) && edge > 0) ? { pixels: { width, height } } : {};
 }
-/** The labels of a design, and of its setup only the product: an order without a Shopify title shows that one. */
 function orderedPresentation({ version, labels, selectedSetup }: MerchantPresentation): MerchantPresentation {
   const { methods, placements, steps, views } = labels;
   return {
@@ -100,7 +97,6 @@ function chargedAmounts(charged: OrderCharges | undefined, currency: string, exp
     return undefined;
   }
 }
-/** Only composition roots supply provider authority. Browser input never selects a tenant or storage key. */
 export function createPurchaseServices(input: {
   core: DurableCore;
   appOrigin: string;
@@ -144,13 +140,13 @@ export function createPurchaseServices(input: {
     const newest = purchase.observations[0];
     const edited = newest?.exception === ORDER_EDITED;
     const refunded = new Map<string, number>();
-    // Not when the order no longer matches what was recorded: a unit added later and refunded would then count as one
-    // that was recorded.
+    // Not when the order no longer matches the record: a unit added later and refunded would count
+    // as a recorded one.
     const counted = newest?.exception ? [] : purchase.refunds;
     for (const { lineId, quantity } of counted.flatMap((refund) => refund.lines))
       refunded.set(lineId, (refunded.get(lineId) ?? 0) + quantity);
     let presentation: import('@insignia/shopify').OrderPresentation | null = null;
-    /** Shopify answered without this order: it returns none older than 60 days to this app. */
+    /** Shopify returns no order older than 60 days to this app. */
     let notReturned = false;
     const { fulfillmentStatus, currentTotal } = summaries?.[purchase.orderId] ?? {};
     if (summaries)
@@ -164,20 +160,17 @@ export function createPurchaseServices(input: {
         });
         notReturned = answer === null;
         presentation = answer ?? null;
-      } catch {
-        /* Optional labels never hide durable purchase/artwork. */
-      }
+      } catch {}
     }
     const live = new Map(presentation?.lines.map((line) => [line.orderLineId, line.currentQuantity]));
-    // The worker checked the lines of an edited order after its newest edit, by Shopify's clock or by ours.
     const editChecked =
       !!presentation?.editedAt &&
       !!newest &&
       Math.max(Date.parse(newest.sourceUpdatedAt), Date.parse(newest.observedAt)) >=
         Date.parse(presentation.editedAt) &&
       purchase.bindings.every((binding) => !binding.designPayload || orderedGroupVariants(binding));
-    // A sheet needs Shopify's own word on what is left to make, now; only an order it no longer returns, without a known
-    // edit, keeps the stored counts. The list makes no sheets and shows what was stored.
+    // A sheet needs Shopify's current word on what is left to make; only an unreturned order
+    // without a known edit keeps stored counts.
     const quantitiesUnread =
       !summaries &&
       lines.length > 0 &&
@@ -207,7 +200,8 @@ export function createPurchaseServices(input: {
     const groups: PurchaseView['groups'] = [];
     const authorized = new Map<string, Awaited<ReturnType<typeof store.getAuthorizedArtwork>>>();
     const events = purchase.artworkEvents;
-    // Artwork events key on the signed design position, including designs the order did not contain.
+    // Artwork events key on the signed design position, including designs the order did not
+    // contain.
     let index = -1;
     for (const binding of purchase.bindings) {
       if (!binding.designPayload) continue;
@@ -221,7 +215,6 @@ export function createPurchaseServices(input: {
       const editedVariants = editedQuantities && countVariants(quantityOf);
       for (const [position, { group: selected }] of binding.designPayload.request.groups.entries()) {
         index++;
-        // Ordered lines are the production truth; a design with no ordered line is not shown.
         const variants = ordered ? (ordered[position] ?? []) : selected.variants;
         if (!variants.length) continue;
         const revision = binding.designPayload.revisions.find((r) => r.revisionId === selected.configRevisionId);
@@ -277,7 +270,7 @@ export function createPurchaseServices(input: {
             const refundedQuantity = refundedVariants?.[position]?.find(
               ({ variantId }) => variantId === variant.variantId,
             )?.quantity;
-            // A removed variant or design stays, so that people see it must not be made.
+            // A removed variant or design stays, so people see it must not be made.
             const quantity = editedVariants
               ? (editedVariants[position]?.find(({ variantId }) => variantId === variant.variantId)?.quantity ?? 0)
               : variant.quantity;
@@ -289,7 +282,6 @@ export function createPurchaseServices(input: {
           imageUrls:
             geometry && input.previewImages
               ? await input.previewImages(
-                  // The order's own photos, which an earlier installation may have stored.
                   { ...scope(actor), installationGeneration: purchase.installationGeneration },
                   {
                     productId: selected.productId,
@@ -311,8 +303,8 @@ export function createPurchaseServices(input: {
       version: 'm8-purchase-v1',
       purchaseId: purchase.purchaseId,
       orderId: purchase.orderId,
-      // Designs outlive an uninstall, until the store is erased. Gone after it, before their own retention ended and
-      // without a customer's request, they went with the uninstall.
+      // Designs outlive an uninstall until the store is erased, so one gone early without a
+      // customer's request went with the uninstall.
       ...(purchase.bindings.length > 0 &&
       purchase.bindings.every(
         ({ designPayload, payloadExpiresAt, erasedAt, installationEndedAt, erasedForCustomer }) =>
@@ -324,8 +316,8 @@ export function createPurchaseServices(input: {
       )
         ? { erasedByUninstall: true }
         : {}),
-      // A design stored with its order is kept for almost six months from its collection. The deadline of a design in a
-      // cart, at most 97 days from it, therefore says that the design was gone before the order was matched.
+      // A stored design is kept almost six months, so a deadline at most 97 days out means it was
+      // gone before the order was matched.
       ...(purchase.bindings.length > 0 &&
       purchase.bindings.every(
         ({ designPayload, payloadCollectedAt, payloadExpiresAt, erasedForCustomer }) =>
@@ -349,12 +341,9 @@ export function createPurchaseServices(input: {
       financialStatus: newest?.financialStatus ?? 'UNKNOWN',
       ...(fulfillmentStatus && { fulfillmentStatus }),
       cancelledAt: newest?.cancelledAt ?? null,
-      // Review state is the newest observation's verdict (observations arrive newest first). Each
-      // observation re-checks the whole order against what was recorded at creation, so lasting problems
-      // (edits, missing markers, unreconciled payments) are re-flagged by every later observation, while
-      // a problem a later observation no longer finds, such as a payment fact fixed by #539, clears.
+      // Each observation re-checks the whole order (newest first), so lasting problems recur while
+      // resolved ones clear.
       exceptions: newest?.exception && !edited ? [newest.exception] : [],
-      // Also when Shopify knows of an edit that was not checked yet: the counts are outdated then.
       ...(!summaries &&
         (edited || (quantitiesUnread && presentation?.edited)) && {
           orderEditedAt: quantitiesUnread ? null : (presentation?.editedAt ?? null),
@@ -364,7 +353,6 @@ export function createPurchaseServices(input: {
       canUploadArtwork: actor.canUploadArtwork,
       canShareCustomerArtwork:
         actor.canUploadArtwork &&
-        // A customer link belongs to one installation. The merchant can still replace the artwork.
         purchase.installationGeneration === actor.installationGeneration &&
         groups.some((group) =>
           group.placements.some(
@@ -469,9 +457,7 @@ export function createPurchaseServices(input: {
               actor,
               page.map((row) => row.orderId),
             )) ?? {};
-        } catch {
-          /* Names and statuses are optional. */
-        }
+        } catch {}
       }
       await currentAccess(actor);
       const items = await Promise.all(
@@ -526,7 +512,7 @@ export function createPurchaseServices(input: {
         timeZone,
         periodDays: 30,
         observedAt: observedAt.toISOString(),
-        // Test orders count (owner, 18 November 2026), so an order's unknown test flag no longer withholds the totals.
+        // Test orders count, so an unknown test flag doesn't withhold the totals.
         available: true,
         series: rows.map((row) => ({
           day: row.day,
@@ -536,7 +522,6 @@ export function createPurchaseServices(input: {
         })),
       });
     },
-    /** `note` adds the customer's order note, for a production sheet; `pixels` the size of each current file. */
     async get(actor: AdminActor, id: string, options: { note?: boolean; pixels?: boolean } = {}) {
       await currentAccess(actor);
       const purchase = await store.get(scope(actor), id);
@@ -545,13 +530,10 @@ export function createPurchaseServices(input: {
       if (result && input.timeZone)
         try {
           timeZone = await input.timeZone(actor);
-        } catch {
-          /* The detail still reads; times then show in UTC, labelled. */
-        }
+        } catch {}
       await currentAccess(actor);
       return result && timeZone ? { ...result, timeZone } : result;
     },
-    /** What to make for a Shopify order, for the card on Shopify's order page; null for an order of another store. */
     async orderCard(actor: AdminActor, orderId: string, locale: string | null): Promise<OrderCard | null> {
       await currentAccess(actor);
       const purchase = await store.getByOrder(scope(actor), orderId);

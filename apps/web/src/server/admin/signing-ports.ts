@@ -5,7 +5,7 @@ import {
   createFunctionOwnershipReconciler,
   createPublicationAdminAdapter,
   createPublicationAdminHttpTransport,
-  expectedFunctionOwnership,
+  expectedReleaseFunctions,
   type OnlineStaffGrant,
   type resolveRuntimeReleaseProfile,
 } from '@insignia/shopify';
@@ -13,7 +13,6 @@ import type { SignerClient } from '../signer-client.ts';
 import type { SigningProvisionPorts } from './signing-provision.js';
 import type { StaffSessions } from './staff-session.ts';
 
-/** What creating a store's signing key uses: staff identity, the signer process and the store's own Admin API. */
 export function createSigningPorts({
   core,
   app: { appId, appClientId, appOrigin },
@@ -64,7 +63,8 @@ export function createSigningPorts({
       const functions = createFunctionOwnershipReconciler({ transport });
       return {
         admin: createPublicationAdminAdapter({ transport }),
-        observeFunctions: (input, expected) => functions.read(input, expectedFunctionOwnership(appClientId, expected)),
+        observeStore: (input) =>
+          functions.readRelease(input, expectedReleaseFunctions(appClientId, releaseProfile.functions)),
       };
     },
   };

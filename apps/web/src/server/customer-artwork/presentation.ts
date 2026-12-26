@@ -10,7 +10,7 @@ function unavailable(): never {
   throw new Error('CUSTOMER_ARTWORK_PREVIEW_UNAVAILABLE');
 }
 const numeric = (id: string) => /^gid:\/\/shopify\/ProductVariant\/([1-9][0-9]*)$/.exec(id)?.[1] ?? id;
-/** Preview authority is the accepted variant geometry and missing-slot instructions, never current catalogue/draft data. */
+/** Uses the accepted geometry, never current catalogue or draft data. */
 export function scopeCustomerArtworkPresentation(
   setup: SelectedProductSetup,
   source: GeometryV1,

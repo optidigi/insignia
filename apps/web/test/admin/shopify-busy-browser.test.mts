@@ -192,7 +192,9 @@ async function busyEditor(t: TestContext, step: Step, times: number) {
   };
 }
 const live = (page: Page) =>
-  page.locator('.placement-notice').getByText('Published. This setup is now live.', { exact: true });
+  page
+    .locator('.placement-notice')
+    .getByText('Published. Customers now have to customize this product to buy it.', { exact: true });
 const saveBarShown = (page: Page) =>
   page.evaluate(() => window.saveBarEvents.findLast(([kind]) => kind === 'show' || kind === 'hide')?.[0] === 'show');
 
@@ -200,7 +202,6 @@ for (const step of ['save', 'publish'] as const) {
   test(`a publish whose ${step} finds Shopify busy twice just takes longer`, { timeout: 30000 }, async (t) => {
     const f = await busyEditor(t, step, 2);
     await f.openReview();
-    await f.confirm.click();
     await f.passWaits(live(f.page));
     assert.equal(f.sent[step], 3);
     assert.equal(f.recorded(), 1);
@@ -210,7 +211,6 @@ for (const step of ['save', 'publish'] as const) {
     const f = await busyEditor(t, step, 3);
     await editName(f.page, 'Left chest');
     await f.openReview();
-    await f.confirm.click();
     await f.passWaits(f.error);
     assert.equal(f.sent[step], 3);
     assert.equal(f.recorded(), 0);
@@ -247,9 +247,8 @@ test('a save that finds Shopify busy keeps the edits, and Save works again', { t
 
 test('leaving the page ends the waiting tries', { timeout: 30000 }, async (t) => {
   const f = await busyEditor(t, 'publish', 3);
-  await f.openReview();
   const answered = f.page.waitForResponse((response) => response.request().postData()?.includes('"publish"') === true);
-  await f.confirm.click();
+  await f.openReview();
   await (await answered).finished();
   // Back can restore a left page with its timers; it then says that nothing was published.
   await f.page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));

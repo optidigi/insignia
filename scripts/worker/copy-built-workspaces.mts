@@ -1,4 +1,4 @@
-// pnpm legacy deploy honors gitignore and omits compiled output. Copy reviewed workspace exports explicitly.
+// pnpm legacy deploy honors gitignore and omits compiled output.
 import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';

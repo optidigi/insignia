@@ -1,11 +1,7 @@
 import { graphqlRequest } from './fixture-assertions.js';
 
-// #656 O2: the availability adapter reads the product and its direct anchors in one aliased document.
-// Most scenario stores in these tests answer the separate documents the serial read sends (`node` for a
-// product read, `publication` for an anchor read). `aliased` answers an aliased document by asking such
-// a store once per requested field, in document order, and merging the answers under their aliases.
-// A failed part (non-200, GraphQL errors or no data) is returned as the whole document's answer, as
-// Shopify fails a document with any error. Mutations pass through unchanged.
+// Answers an aliased document by asking a per-document store once per field. As in Shopify, any failed part
+// fails the whole document; mutations pass through.
 const PRODUCT_PART = 'query InsigniaAvailabilityV3Product($productId:ID!) { node(id:$productId) }';
 const ANCHOR_PART =
   'query InsigniaAvailabilityV3Anchor($publicationId:ID!, $productQuery:String!) { publication(id:$publicationId) }';

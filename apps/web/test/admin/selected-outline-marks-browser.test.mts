@@ -7,7 +7,6 @@ import { draft, fixture, methodId } from './support/selected-browser.mts';
 
 const long = 'Rückseite mit Klettverschluss und Verschlusslasche';
 
-/** Front: one placement in order, one without a method. Back: a photo that needs a check, one placement in order. */
 async function editor(t: TestContext) {
   const value = structuredClone(draft);
   const setup = required(value.selectedSetup);
@@ -38,7 +37,6 @@ const expandAll = (page: Page) =>
     for (const button of list.querySelectorAll<HTMLElement>('.placement-disclosure[aria-expanded="false"]'))
       button.click();
   });
-/** Everything in the list with its place; the marks apart, since they come and go. */
 const places = (page: Page) =>
   outline(page).evaluate((list) =>
     [
@@ -106,7 +104,6 @@ test('nothing moves on hover or when a problem comes and goes', { timeout: 60_00
   const resting = await places(f.page);
   await outline(f.page).locator('[data-outline-select-view-id="back"]').hover();
   assert.deepEqual(await places(f.page), resting);
-  // The same product, with the one problem of Back gone.
   const marks = await outline(f.page).locator('.placement-outline-mark').count();
   await outline(f.page).locator('[data-outline-select-view-id="back"]').click();
   await f.page.getByRole('button', { name: 'Mark alignment reviewed', exact: true }).click();
@@ -121,7 +118,6 @@ test('the words show on hover and on the Tab key, and a press opens the settings
   const f = await editor(t);
   await f.open();
   const words = f.page.locator('.placement-outline-mark s-tooltip');
-  // Side is closed, so its mark says what is inside.
   const side = mark(f.page, 'Finish 1 placement');
   await side.hover();
   await words.filter({ hasText: 'Finish 1 placement' }).waitFor({ state: 'visible' });
@@ -131,7 +127,6 @@ test('the words show on hover and on the Tab key, and a press opens the settings
   await f.page.keyboard.press('Tab');
   await words.filter({ hasText: 'Finish 1 placement' }).waitFor({ state: 'visible' });
   await f.page.keyboard.press('Enter');
-  // Like its row, the mark opens the view, and then it is at the placement itself.
   await outline(f.page).locator('[data-outline-select-view-id="side"][aria-current="true"]').waitFor();
   await side.waitFor({ state: 'detached' });
   assert.equal(
@@ -152,7 +147,6 @@ test('one mark for several problems: red, with what broke first', { timeout: 60_
   await f.page.route('**/api/admin/products/111/config', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const view = f.view();
-    // Every photo is gone from the product in Shopify.
     view.product = { ...view.product, images: [], imagesTruncated: false };
     return route.fulfill({ json: view });
   });

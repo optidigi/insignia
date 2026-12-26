@@ -67,7 +67,7 @@ test('the editor of a product that is not published starts the wait and says it 
 });
 
 // The answer the editor asked for when it opened may still be out, or have failed.
-test('the first publish review asks for a wait the editor does not know, before it can be confirmed', {
+test('the first publish asks for a wait the editor does not know, before anything is sent', {
   timeout: 30000,
 }, async (t) => {
   const readyAt = new Date(Date.now() + 30 * 60_000);
@@ -90,7 +90,7 @@ test('the first publish review asks for a wait the editor does not know, before 
   const confirm = modal.locator('s-button[slot="primary-action"]');
   const disabled = () => confirm.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled);
   await asked;
-  assert.equal(await disabled(), true, 'while the answer is out');
+  assert.equal(await modal.count(), 0, 'nothing to say while the answer is out');
   answer?.();
   await modal.locator('[data-publish-wait]').waitFor();
   assert.ok((await modal.locator('[data-publish-wait]').innerText()).includes(time(readyAt)));
@@ -101,7 +101,7 @@ test('the first publish review asks for a wait the editor does not know, before 
   assert.equal(f.mutations.length, 0);
 });
 
-test('when that check fails the publish can still be confirmed, and its refusal says when it can publish', {
+test('when that check fails the publish goes on, and its refusal says when it can publish', {
   timeout: 30000,
 }, async (t) => {
   const readyAt = new Date(Date.now() + 30 * 60_000);
@@ -123,12 +123,6 @@ test('when that check fails the publish can still be confirmed, and its refusal 
   });
   await f.open();
   await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
-  const confirm = modal.getByRole('button', { name: 'Publish', exact: true });
-  await confirm.click({ trial: true });
-  assert.equal(await modal.locator('[data-publish-wait]').count(), 0, 'nothing is claimed about a wait');
-  await confirm.click();
-  await modal.waitFor({ state: 'hidden' });
   const refusal = f.page.locator('[data-refusal-notice]');
   await refusal.waitFor();
   assert.ok((await refusal.innerText()).includes(`You can publish again from ${time(readyAt)}.`));
@@ -219,7 +213,11 @@ for (const viewport of [
 test('a wait that becomes known while the publish review is open is said there, and Publish waits', {
   timeout: 45000,
 }, async (t) => {
-  const f = await fixture(t);
+  const initialDraft = structuredClone(draft);
+  const placement = initialDraft.selectedSetup?.product.views[0]?.placements[0];
+  assert.ok(placement);
+  placement.name = 'Placement 1'; // The first publish asks about a name nobody chose.
+  const f = await fixture(t, { initialDraft });
   await f.page.clock.install();
   await f.open();
   await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
@@ -264,7 +262,6 @@ test('a publish that stops after its save because the store is still set up show
   await editName(f.page, 'Stopped after the save');
   await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
   const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
   await f.page
     .locator('[data-refusal-notice]')
@@ -336,7 +333,6 @@ test('a publish refused while the store is set up brings its one explanation int
     assert.equal(await f.page.evaluate((selector) => document.activeElement?.matches(selector), refusalNotice), false);
     await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
     const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
-    await modal.getByRole('button', { name: 'Publish', exact: true }).click();
     await modal.waitFor({ state: 'hidden' });
     await refusalShown(f.page, shorter.height);
     assert.equal(publishes, attempt);

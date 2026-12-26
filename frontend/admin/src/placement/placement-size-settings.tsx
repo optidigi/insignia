@@ -1,4 +1,3 @@
-/** The sizes customers can choose at one placement. */
 import { centimetres } from '@insignia/visualizer/fit';
 import { DecimalField } from '../components/DecimalField.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
@@ -15,7 +14,6 @@ export default function PlacementSizeSettings({
   onPreview,
 }: {
   sizes: EditorPlacement['sizes'];
-  /** The real size at these percentages of the area. Absent unless the view's own photo is measured. */
   areaMm?: (widthPercent: number, heightPercent: number) => { width: number; height: number } | null;
   previewedSizeId?: string;
   previewDisabled: boolean;

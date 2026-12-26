@@ -29,7 +29,6 @@ test('owner decision 25 Nov 2026: without a usable session token a store that ne
     assert.equal(await h.signing.ensure(actor, null, 'Europe/Amsterdam'), 'SESSION_REQUIRED');
     assert.deepEqual(h.identityCalls, [], 'nothing was provisioned or exchanged');
   }
-  // Owner-held keys stay an owner action, with or without a token.
   const owned = automaticSigning([{ id: 4, state: 'retired', firstDay: 1, lastDay: 2 }]);
   assert.equal(await owned.signing.ensure(actor, null, 'Europe/Amsterdam'), 'OWNER_ACTION_REQUIRED');
 });

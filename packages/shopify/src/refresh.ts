@@ -18,18 +18,15 @@ export type ShopifyRefreshFailureKind =
   | 'rate_limited'
   | 'server_failure'
   | 'terminal_invalid_refresh'
-  /**
-   * Shopify refused this refresh token with an undocumented 400/401/403 that still names an OAuth `error` code
-   * (#790). Terminal for one shop, but the refresh workflow holds it instead when several shops reach a terminal
-   * refusal at once (a fleet-wide cause, not one credential's fault); so it does for `terminal_invalid_refresh`.
-   */
+  /** An undocumented 400/401/403 that names an OAuth `error` code. Terminal, but like `terminal_invalid_refresh`
+   * it is held instead when several shops are refused at once. */
   | 'terminal_refused'
   | 'malformed_response'
   | 'unexpected_status';
 
 export class ShopifyRefreshError extends Error {
   readonly kind: ShopifyRefreshFailureKind;
-  /** Shopify's HTTP status, when Shopify answered; never its body. */
+  /** Never the body. */
   readonly status?: number;
 
   constructor(kind: ShopifyRefreshFailureKind, status?: number) {
@@ -40,21 +37,14 @@ export class ShopifyRefreshError extends Error {
   }
 }
 
-/** OAuth errors about the app's own client credentials: the same for every shop, so never one credential's fault. */
+/** About the app's own client credentials: the same for every shop, never one credential's fault. */
 const CLIENT_ERRORS = new Set(['invalid_client', 'unauthorized_client']);
 
-/** An OAuth `error` code (RFC 6749 §5.2): a short lowercase token. Anything else is not Shopify's OAuth answer. */
+/** RFC 6749 §5.2: anything else is not Shopify's OAuth answer. */
 const OAUTH_ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 
-/**
- * Classifies a refused refresh (400, 401 or 403). Shopify documents only `401 {"error":"invalid_request"}` as
- * final ("stop retrying" and exchange again when the merchant next opens the app); 429, 5xx and network
- * failures are retryable. Review stores also refused live refresh tokens with other 4xx answers (#790), which
- * no retry recovers, so those are terminal too, but only when the body parses as an OAuth error with an
- * `error` code. Everything else stays non-terminal because it says nothing about this credential: an empty,
- * non-JSON, unreadable or oversize body (an edge, proxy or IP-allowlist answer), and a client-credential
- * error (a wrong or rotated app secret would otherwise end every shop's credential at once).
- */
+/** Shopify documents only `401 invalid_request` as final; other 4xx are terminal too when they carry an OAuth
+ * code. Empty or non-JSON answers (edge, IP allowlist) and client errors say nothing about this credential. */
 async function refusal(response: Response): Promise<ShopifyRefreshError> {
   const body = await readJson(response).catch(() => null);
   const code =
@@ -117,7 +107,7 @@ function parsePair(value: unknown, observedAt: Date): ShopifyOfflineTokenPair {
   } as ShopifyOfflineTokenPair;
 }
 
-/** Bounded parsing also applies to error responses, whose content is never logged. */
+/** Error response content is never logged. */
 async function readJson(response: Response): Promise<unknown> {
   if (!response.body) return null;
   const reader = response.body.getReader();
@@ -144,7 +134,7 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-/** The client secret is injected by server composition; this module never reads process environment. */
+/** The client secret is injected; this module never reads the environment. */
 export function createShopifyOfflineRefreshTransport(config: {
   clientId: string;
   clientSecret: string;

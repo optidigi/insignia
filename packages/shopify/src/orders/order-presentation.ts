@@ -4,12 +4,11 @@ import { withAdminDeadline } from '../admin-deadline.js';
 export type OrderPresentationTarget = {
   orderId: string;
   lines: { orderLineId: string }[];
-  /** Also reads the customer's order note, for a production sheet. */
   note?: boolean;
 };
 export type OrderCharges = {
   currency: string;
-  /** Every line of the order before discounts, also a plain one. */
+  /** Before discounts; plain lines too. */
   lines: { unitPrice: string; quantity: number }[];
   discount: string;
   shipping: string;
@@ -18,13 +17,12 @@ export type OrderCharges = {
 };
 export type OrderPresentation = {
   orderName: string | null;
-  /** Whether staff edited the order after it was placed. */
   edited: boolean;
-  /** When the newest edit was made; null without one, or when Shopify's list of edits does not say for certain. */
+  /** null without an edit, or when Shopify's list of edits does not say for certain. */
   editedAt: string | null;
-  /** The customer's order note: empty without one, null when it could not be read; absent when not asked for. */
+  /** Empty without one, null when it could not be read, absent when not asked for. */
   note?: string | null;
-  /** What Shopify charged when the order was placed, as it wrote it; absent for an edited order or an incomplete answer. */
+  /** As Shopify wrote it; absent for an edited order or an incomplete answer. */
   charged?: OrderCharges;
   lines: {
     orderLineId: string;
@@ -35,7 +33,8 @@ export type OrderPresentation = {
   }[];
 };
 const MONEY = 'presentmentMoney { amount currencyCode }';
-/** No product or variant fields: Shopify may refuse those to staff without product access, and with them every name. */
+/** No product or variant fields: Shopify may refuse those to staff without product access, and with them every
+ * name. */
 const query = `query InsigniaOrderPresentation($id: ID!, $note: Boolean!) { order(id: $id) { id name edited note @include(if: $note) taxesIncluded totalDiscountsSet { ${MONEY} } totalShippingPriceSet { ${MONEY} } totalTaxSet { ${MONEY} } agreements(first: 100) { nodes { __typename happenedAt } pageInfo { hasNextPage } } lineItems(first: 250) { nodes { id title variantTitle quantity currentQuantity originalUnitPriceSet { ${MONEY} } } pageInfo { hasNextPage } } } }`;
 const label = (value: unknown): string | null =>
   typeof value === 'string' &&
@@ -44,15 +43,14 @@ const label = (value: unknown): string | null =>
   ![...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
     ? value
     : null;
-/** Customer text with line breaks, not a label. Shopify answers `null` for no note; a missing field was not read. */
+/** Shopify answers `null` for no note; a missing field was not read. */
 const noteText = (value: unknown): string | null =>
   value === null ? '' : typeof value === 'string' ? value.slice(0, ORDER_NOTE_MAX) : null;
-/** Shopify refused only the order note: the rest of the answer still counts. */
 const onlyNoteRefused = (errors: unknown): boolean =>
   Array.isArray(errors) &&
   errors.length > 0 &&
   errors.every(({ path } = {}) => Array.isArray(path) && path.join('.') === 'order.note');
-/** `quantity` includes removed units, so it only bounds the current count and is never shown. */
+/** `quantity` includes removed units: it only bounds the current count and is never shown. */
 const count = (current: unknown, ordered: unknown): number | null =>
   Number.isSafeInteger(current) &&
   Number.isSafeInteger(ordered) &&
@@ -153,7 +151,7 @@ export async function readOrderPresentation(
         currentQuantity: count(line.currentQuantity, line.quantity),
       });
   }
-  // Anything but a clear `false` counts as edited: the counts then need a date and a match.
+  // Anything but a clear `false` counts as edited.
   const edited = order.edited !== false;
   const charged = edited ? undefined : charges(order);
   return {
@@ -167,7 +165,7 @@ export async function readOrderPresentation(
 }
 const customizedQuery =
   'query InsigniaOrderCustomized($id: ID!) { order(id: $id) { id lineItems(first: 250) { nodes { customAttributes { key } lineItemGroup { customAttributes { key } } } pageInfo { hasNextPage } } } }';
-/** Whether a line of the order carries an Insignia property; null when Shopify doesn't return the order. */
+/** null when Shopify doesn't return the order. */
 export async function readOrderCustomized(
   transport: { read(variables: Record<string, unknown>, query?: string): Promise<unknown> },
   orderId: string,
@@ -194,14 +192,14 @@ export async function readOrderCustomized(
   if (!customized && order.lineItems.pageInfo.hasNextPage) throw new Error('Order lines incomplete');
   return customized;
 }
-/** A non-OK HTTP answer to an order presentation read; 401 means Shopify refused the online grant. */
+/** 401 means Shopify refused the online grant. */
 export class OrderPresentationReadError extends Error {
   constructor(readonly status: number) {
     super('Order presentation read failed');
     this.name = 'OrderPresentationReadError';
   }
 }
-/** Read-only transport constructed only after online staff and installation checks. */
+/** Construct only after online staff and installation checks. */
 export function createOrderPresentationTransport(input: {
   shop: string;
   accessToken: string;

@@ -2,12 +2,9 @@ import { describe, expect, it } from 'vitest';
 import * as bundled from './customer.js';
 import { createCustomerLocaleController, createCustomerTranslator, prepareCustomerLocale } from './customer-browser.js';
 
-// The storefront build resolves `@insignia/ui-localization/customer` to this entry: English is part of it, every
-// other language is a separate chunk that is fetched only for a buyer who needs it.
 describe('customer catalogs loaded per language', () => {
   it('has English at once and loads another language only when asked', async () => {
     expect(createCustomerTranslator('en').t('customer:startup.loading')).toBe('Loading customization…');
-    // Not loaded yet: the translator answers in English rather than with keys or a half-loaded language.
     expect(createCustomerTranslator('de-DE')).toMatchObject({ activeLanguage: 'en', lang: 'en' });
     await prepareCustomerLocale('de-DE');
     const german = createCustomerTranslator('de-DE');

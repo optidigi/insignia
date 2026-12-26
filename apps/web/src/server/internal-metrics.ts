@@ -2,8 +2,6 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Observability } from '@insignia/observability';
 import { recordSystemFailure, type SystemFailureRecorder } from './observability.ts';
 
-/** Operator metrics scrape. Absent or wrong bearer outcomes are handled; only an unexpected failure
- * while reading the backlog or rendering the registry is recorded, and recording never changes the 503. */
 export async function handleInternalMetrics(
   request: Request,
   dependencies: {

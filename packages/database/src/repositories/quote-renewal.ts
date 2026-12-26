@@ -123,7 +123,6 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Private facade: serialize renewal with installation/publication fences, preserve the original immutable quote. */
 export class PgQuoteRenewalRepository implements QuoteRenewalStore {
   constructor(private readonly database: Kysely<Database>) {}
 
@@ -133,7 +132,7 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
 
   findCompleted(input: QuoteRenewalCommand) {
     return this.database.transaction().execute(async (transaction) => {
-      // As at acceptance: a waiter behind the shop fence gives up with SQLSTATE 55P03 (409 BUSY, retryable).
+      // As at acceptance: a waiter behind the shop fence gives up with 55P03 (409 BUSY, retryable).
       await sql`SET LOCAL lock_timeout = '2s'`.execute(transaction);
       const quote = await owned(transaction, input, 'share');
       if (!quote) throw new Error('quote ownership unavailable');
@@ -151,7 +150,7 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
     )
       throw new Error('invalid renewal command');
     return this.database.transaction().execute(async (transaction) => {
-      // Provider IO completed before this fence (#386); a waiter gives up with SQLSTATE 55P03 instead of queueing.
+      // Provider IO completed before this fence; a waiter gives up with 55P03 instead of queueing.
       await sql`SET LOCAL lock_timeout = '2s'`.execute(transaction);
       const quote = await owned(transaction, input, 'update');
       if (!quote) throw new Error('quote ownership unavailable');
@@ -178,8 +177,7 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
         result.issuance.validThroughDay !== result.issuance.issuedDay + 2
       )
         throw new Error('renewal modified accepted history or issuance window');
-      // Ephemeral validation view covers the new signatures and the country and Market the set is signed for; it is
-      // never written as accepted history.
+      // A temporary view for validating the new signatures; never written as accepted history.
       const signingView = {
         quote: {
           ...quote,

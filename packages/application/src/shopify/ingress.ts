@@ -1,6 +1,5 @@
-/** This shape is produced only after raw-body HMAC verification by the Shopify adapter. */
-/** The HMAC covers only rawBody. Bounded routing headers are not authenticated
- * by that HMAC; their legacy use as routing metadata remains unqualified. */
+/** Produced only after HMAC verification of the raw body. The HMAC covers only that body: routing headers
+ * are not authenticated. */
 export type VerifiedShopifyDelivery = {
   shopDomain: string;
   topic: string;
@@ -20,13 +19,13 @@ export type ShopifyInboxReceipt = {
 };
 
 export interface ShopifyWebhookIngressPort {
-  /** Commits one identity-preserving delivery before returning. Conflicting bytes must reject. */
+  /** Conflicting bytes must reject. */
   receive(delivery: VerifiedShopifyDelivery): Promise<ShopifyInboxReceipt>;
 }
 
 export interface ShopifyWebhookQueuePort {
-  /** Resolve only after enqueue or matching existing job ID/data is confirmed durably. A failed job also
-   * resolves `already_enqueued` when the purchase recovery pass owns its order receipt's remaining attempts. */
+  /** Resolves only once the job is durably confirmed. A failed job also resolves `already_enqueued` when the
+   * purchase recovery pass owns its order receipt's remaining attempts. */
   ensureEnqueued(input: {
     inboxId: string;
     shopDomain: string;

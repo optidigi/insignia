@@ -480,7 +480,6 @@ test('an unexpected guest artwork failure is recorded as a buyer failure and kee
   }
   assert.equal((buyer[0] as Record<string, unknown>).errorClass, 'UnexpectedFailure');
   assert.equal((buyer[1] as Record<string, unknown>).errorClass, 'TypeError');
-  // The failure line correlates with the guest timing line of the same request.
   assert.equal(lines.length, 1);
   assert.equal((buyer[1] as Record<string, unknown>).correlationId, lines[0]?.correlationId);
   assert.deepEqual(admin, []);

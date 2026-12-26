@@ -1,6 +1,6 @@
 ---
 import { adminRedirect } from '../../../server/admin/embedded-redirect';
 
-// Methods has one real destination; keep bounded Shopify host hints, never bearer/session query material.
+// Keep only bounded Shopify host hints, never bearer or session query material.
 return adminRedirect(Astro.url, '/admin/methods');
 ---

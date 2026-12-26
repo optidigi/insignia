@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Package the current build only; no image push, host operation, or provider request.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo"

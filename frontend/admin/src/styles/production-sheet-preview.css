@@ -83,7 +83,7 @@
 }
 .production-sheet-warning {
   flex-basis: 100%;
-  /* A banner is as wide as its text on its own; here it wraps instead of pushing the facts out of view. */
+  /* A banner is only as wide as its text: here it wraps instead of pushing the facts away. */
   min-inline-size: 0;
 }
 @media (max-width: 760px) {

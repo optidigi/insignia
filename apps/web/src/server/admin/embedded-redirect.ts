@@ -1,9 +1,8 @@
 import { SHOP_DOMAIN } from '@insignia/application';
 
 /**
- * Bounded Shopify host hints a server redirect between admin routes may keep. App Bridge needs `shop`/`host`
- * (and `embedded`) when the browser denies it session storage; bearer and session material (`id_token`, `hmac`,
- * `session`, `timestamp`) and anything unknown are never forwarded.
+ * App Bridge needs `shop`/`host` when the browser denies it session storage. Bearer and session
+ * material and unknown parameters are never forwarded.
  */
 const EMBEDDED_HINTS = {
   host: /^[A-Za-z0-9+/_=-]{1,1024}$/,
@@ -22,7 +21,6 @@ export function embeddedHintQuery(url: URL): string {
   return query.size ? `?${query}` : '';
 }
 
-/** A private 302 to an app-owned admin path that keeps only the bounded host hints of the current request. */
 export function adminRedirect(url: URL, pathname: `/admin/${string}`): Response {
   return new Response(null, {
     status: 302,

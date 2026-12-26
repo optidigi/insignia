@@ -92,7 +92,7 @@ export function objectReferences(artwork: readonly unknown[], merchant: readonly
     const state = string(row.state);
     if (state === 'DELETED') continue;
     if (row.active === false || ['WRITING', 'DELETING', 'RETIRED'].includes(state)) fail();
-    // Referenced live images have no abandon deadline. Snapshot itself still has seven-day maximum.
+    // Referenced live images have no abandon deadline; the snapshot lasts at most seven days.
     const expires = row.live_referenced ? new Date(Date.now() + 7 * 86400_000) : row.abandon_at;
     for (const [name, hashName] of [
       ['original_key', 'sha256'],
@@ -227,7 +227,7 @@ export async function captureSnapshot({
 // The files of an uninstalled shop stay in the backup until its order data must be erased.
 const ended =
   '(a.shop_id,a.installation_generation) IN (SELECT shop_id,installation_generation FROM public.order_data_ended)';
-// The photo a merchant uploaded for a stored setup stays as long as that setup.
+// A photo uploaded for a stored setup stays as long as that setup.
 const setupPhoto = 'EXISTS(SELECT 1 FROM public.merchant_preview_draft_references d WHERE d.asset_id=a.asset_id)';
 
 export async function databaseSnapshot(client: SnapshotDatabase) {

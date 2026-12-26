@@ -13,7 +13,6 @@ import { BUYER_SESSION_POLICY } from '../../../packages/database/dist/repositori
 import { createPublicationRepository } from '../../../packages/database/dist/repositories/publication.js';
 import { fixture } from './support/buyer-fixture.mts';
 
-/** Replaces the final character with a different one, so the tamper can never be a no-op. */
 function alterLastChar(value: string): string {
   const altered = `${value.slice(0, -1)}${value.endsWith('A') ? 'B' : 'A'}`;
   assert.notEqual(altered, value);
@@ -31,7 +30,6 @@ test('durable admission rejects saturated commands before signing and completed 
   const rate = (count: number) =>
     f.pool.query('UPDATE buyer_sessions SET write_count=$2 WHERE session_id=$1', [f.session.sessionId, count]);
   await rate(60);
-  // The per-minute write limit passes within a minute: the plain RATE_LIMITED, with no reason.
   const perMinute = await f.http(`quote-proposals/${proposal.proposalId}/accept`, body);
   assert.equal(perMinute.status, 429);
   assert.equal(perMinute.headers.get('Retry-After'), null);
@@ -57,7 +55,6 @@ test('durable admission rejects saturated commands before signing and completed 
   );
   assert.equal(f.signings(), 1);
   await rate(0);
-  // Pending reservations fill the rest of the session's cart-application slots (#371).
   const slots = BUYER_SESSION_POLICY.sessionCartApplications;
   for (let i = 1; i < slots; i++) {
     if (i % 50 === 0) f.advance(61000);
@@ -69,9 +66,6 @@ test('durable admission rejects saturated commands before signing and completed 
     });
   }
   f.advance(61000);
-  // An exhausted lifetime quota is RATE_LIMITED without Retry-After, marked SESSION_QUOTA: no retry helps
-  // until the session expires, so the Designer says so and offers only Close (#371). Never the per-visitor
-  // SESSION_RATE_LIMITED.
   const exhausted = await f.http(`quotes/${result.quoteId}/renew`, { ...f.body, idempotencyKey: randomUUID() });
   assert.equal(exhausted.status, 429);
   assert.equal(exhausted.headers.get('Retry-After'), null);
@@ -103,7 +97,6 @@ test('unavailable variants deny new proposals, serialized acceptance and renewal
   const proposal = await (await f.http('quote-proposals', f.body)).json();
   const body = { capability: f.session.capability, hash: proposal.hash, idempotencyKey: randomUUID() };
   let stockReads = 0;
-  // Acceptance re-reads stock once, before its signing fence.
   f.availability(() => {
     stockReads++;
     return false;
@@ -283,18 +276,15 @@ test('a buyer who moves to another country or Market renews the same offer there
   assert.ok(reads.length > 0 && reads.every((country) => country === 'DE'), 'stock is checked for the new country');
   assert.equal(german.quoteId, accepted.quoteId);
   assert.deepEqual((await quotes()).rows, before, 'the accepted quote keeps its own country and Market');
-  // The new set belongs to the same session: its cart reads back without a repair.
   const lines = german.buckets.map((bucket, index) => ({ ...bucket, key: `key${index}`, sellingPlan: null }));
   const state = await (await f.http('cart-state', { capability: f.session.capability, lines })).json();
   assert.deepEqual([state.quoteId, state.repairRequired], [accepted.quoteId, false]);
-  // The same key answers the same set again, and belongs to that country and Market only.
   assert.equal((await (await renew(germany, key)).json()).setId, german.setId);
   assert.notEqual((await renew({ country: 'BE', marketId: '7' }, key)).status, 200);
   const back = BuyerAcceptedCartSchema.parse(await (await renew({})).json());
   assert.deepEqual(signedFor(back), ['NL', '42']);
   assert.equal(f.signings(), 3);
 
-  // One cent up or down (Market prices, tax-inclusive prices) or another currency is the buyer's own decision.
   for (const [amount, currency] of [
     ['9.99', 'EUR'],
     ['10.01', 'EUR'],
@@ -347,10 +337,7 @@ test("a company buys and renews at its own location's price, and a wrong price t
     assert.deepEqual(records, [{ index: 0, variantId: '222', unitMinor: '900', baseMinor: '800' }]);
   }
 
-  // Shopify answers another location with the normal price: the same refusal as for a wrong or a missing price, and
-  // as for a location with a currency that can't be sold in.
   f.amountIn('2', '8.00', 'XXX');
-  // The page's hundredths can't hold a third decimal; the quote is Shopify's exact price.
   f.amountIn('3', '1.505', 'KWD');
   for (const shown of ['1500', '1510']) assert.equal((await (await propose(shown, '3')).json()).totalMinor, '5010');
   const refusals = [
@@ -367,7 +354,6 @@ test("a company buys and renews at its own location's price, and a wrong price t
   const texts = answers.map(([, body]) => JSON.stringify({ ...body, requestId: undefined }));
   assert.doesNotMatch(texts.join(), /800|8\.00/);
   for (const answer of answers) assert.deepEqual(Object.keys(answer[1]), Object.keys(answers[0]?.[1]));
-  // After 20 refusals the session gets no answer for a company any more, not even to a right guess.
   for (let refused = refusals.length; refused < 20; refused++) {
     f.advance(61_000);
     assert.equal((await propose('1')).status, 409);
@@ -378,7 +364,6 @@ test("a company buys and renews at its own location's price, and a wrong price t
     assert.equal(response.status, 429);
     assert.deepEqual((await response.json()).details, { reason: 'SESSION_QUOTA' });
   }
-  // The limit answers before any price is read, so no other failure can tell a right guess either.
   f.unavailable(true);
   assert.equal((await propose('800')).status, 429);
   f.unavailable(false);
@@ -531,7 +516,6 @@ test('concurrent acceptance is one immutable quote/set and expired review permit
   );
   const owner2 = await (await f.http('sessions', {})).json();
   const lines = first.buckets.map((b, index) => ({ ...b, key: `line${index}`, sellingPlan: null }));
-  // #340: another session's set stays unrestorable; only the reason is reported, never its design.
   const foreign = await f.http('cart-state', { capability: owner2.capability, lines });
   assert.equal(foreign.status, 409);
   const foreignBody = await foreign.json();
@@ -710,7 +694,6 @@ test('overlapping known rejection recovers the winning acceptance through servic
   };
   const winner = f.http(`quote-proposals/${proposal.proposalId}/accept`, body);
   await entered;
-  // The overlapping request observes a changed price before the fence: a known review rejection.
   f.amount('99.00');
   const rejecting = f.http(`quote-proposals/${proposal.proposalId}/accept`, body);
   try {
@@ -756,7 +739,6 @@ test('overlapping known rejection recovers the winning acceptance through servic
 test('cart-state ignores native quantity and removal edits, and renewal re-signs the stored accepted request', {
   skip: !connectionString,
 }, async (t) => {
-  // Retained artwork must cover the renewed window (D+3..D+5), as with production's 7-day retention.
   const f = await fixture(t, { artworkRetentionDays: 7 });
   const proposal = await (await f.http('quote-proposals', f.body)).json();
   const accepted = BuyerAcceptedCartSchema.parse(
@@ -775,7 +757,6 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
     sellingPlan: null as string | null,
   }));
   const state = async (body: typeof lines) => f.http('cart-state', { capability: f.session.capability, lines: body });
-  // Quantity is not signed: a native theme quantity change or a removed line needs no review.
   const edited = await (await state(lines.map((line) => ({ ...line, quantity: line.quantity + 2 })))).json();
   assert.equal(edited.repairRequired, false);
   assert.equal(edited.renewable, false);
@@ -791,8 +772,6 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
   const first = lines[0];
   assert.ok(first);
   const carrier = String(first.properties._insignia_line_v3);
-  // A discount split one signed line into two cart lines with the identical carrier (owner decision,
-  // 21 December 2026): no review, and the parts' quantities add up.
   const split = await state([first, { ...first, key: 'split', quantity: 1 }]);
   assert.equal(split.status, 200, await split.clone().text());
   const splitState = await split.json();
@@ -801,7 +780,6 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
     splitState.groups.flatMap((group: { variants: unknown[] }) => group.variants),
     [{ variantId: first.variantId, quantity: first.quantity + 1 }],
   );
-  // A different carrier or variant on the same signed index, tampered, foreign-set and historical v2 carriers still need review.
   assert.equal(
     (await state([first, { ...first, key: 'split', properties: { _insignia_line_v3: alterLastChar(carrier) } }]))
       .status,
@@ -830,13 +808,11 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
     'altered carrier',
   );
   assert.equal((await state([{ ...first, variantId: '999' }])).status, 409, 'other variant');
-  // Shop-local day D+3: the set lapsed; quantity edits keep it renewable.
   f.advance(3 * 86400000);
   const lapsed = await (await state(lines.map((line) => ({ ...line, quantity: line.quantity + 1 })))).json();
   assert.equal(lapsed.repairRequired, true);
   assert.equal(lapsed.renewable, true);
   assert.equal(lapsed.quoteId, accepted.quoteId);
-  // Renewal prices the stored accepted request; client groups are accepted but not authority.
   const renewal = await f.http(`quotes/${lapsed.quoteId}/renew`, {
     ...f.body,
     groups: lapsed.groups,
@@ -850,7 +826,6 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
     renewed.buckets.map(({ variantId, quantity }) => ({ variantId, quantity })),
     accepted.buckets.map(({ variantId, quantity }) => ({ variantId, quantity })),
   );
-  // The storefront applies the renewed carriers to the cart's current quantities; that confirms.
   const confirm = await f.http(`cart-applications/${renewed.applicationId}/confirm`, {
     capability: f.session.capability,
     fingerprint: 'observed-current-cart',
@@ -858,12 +833,9 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
   });
   assert.equal(confirm.status, 200);
   assert.equal((await confirm.json()).status, 'APPLIED');
-  // A cart may hold only one signed set: a renewed line beside a line of the old set needs review.
   const renewedLine = { ...first, key: 'renewed', properties: { ...renewed.buckets[0]?.properties } };
   assert.equal((await state([renewedLine, first])).status, 409, 'two sets');
   assert.equal((await state([renewedLine])).status, 200, 'the renewed set alone is owned');
-  // #340: another session learns only whether the lines can still be checked out. D+4 is past the
-  // original set's D+2 in every shop time zone; the renewed set (issued D+3) is valid through D+5.
   f.advance(86400000);
   const other = await (await f.http('sessions', {})).json();
   const foreign = async (body: typeof lines) =>
@@ -875,14 +847,12 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
 test('buyer-actionable conditions reach the storefront as specific 4xx responses (#336)', {
   skip: !connectionString,
 }, async (t) => {
-  // A variant deleted from the product: the stock read takes precedence over a failing price read.
   const f = await fixture(t, { narrowAvailability: async () => ({ variants: [] }) });
   f.unavailable(true);
   const deleted = await f.http('quote-proposals', f.body);
   assert.equal(deleted.status, 410, await deleted.clone().text());
   assert.equal((await deleted.json()).code, 'PRODUCT_UNAVAILABLE');
   assert.equal(f.signings(), 0);
-  // A design kept from before the product configuration was republished needs review.
   const design = await f.http(
     `designs/${randomUUID()}`,
     { capability: f.session.capability, expectedVersion: 0, group: { ...f.group, configRevisionId: randomUUID() } },
@@ -900,7 +870,6 @@ type CartLine = {
   properties: Record<string, string>;
   sellingPlan: null;
 };
-/** The cart lines of one accepted set, as an earlier buyer session left them in the cart. */
 async function earlierSessionLines(f: Fixture): Promise<CartLine[]> {
   const proposal = await (await f.http('quote-proposals', f.body)).json();
   const response = await f.http(`quote-proposals/${proposal.proposalId}/accept`, {
@@ -912,7 +881,6 @@ async function earlierSessionLines(f: Fixture): Promise<CartLine[]> {
   const accepted = BuyerAcceptedCartSchema.parse(await response.json());
   return accepted.buckets.map((b, index) => ({ ...b, key: `line${index}`, sellingPlan: null }));
 }
-/** What a new session's cart-state reports for lines it does not own: only the reason, never the design. */
 async function notOwnedReason(f: Fixture, lines: CartLine[]): Promise<unknown> {
   const other = await (await f.http('sessions', {})).json();
   const response = await f.http('cart-state', { capability: other.capability, lines });
@@ -924,7 +892,6 @@ async function notOwnedReason(f: Fixture, lines: CartLine[]): Promise<unknown> {
 }
 const headerOf = (lines: CartLine[]) =>
   decodeHeaderV3(Buffer.from(String(lines[0]?.properties._insignia_line_v3), 'base64url').subarray(0, HEADER_V3_BYTES));
-/** A carrier whose header claims other values; its signature, record and proof are kept (never valid). */
 function forged(lines: CartLine[], change: Partial<HeaderV3>): CartLine[] {
   return lines.map((line) => {
     const raw = Buffer.from(String(line.properties._insignia_line_v3), 'base64url');
@@ -941,7 +908,6 @@ test('an earlier session keeps lines checkout still accepts; a forged or unknown
   const f = await fixture(t);
   const lines = await earlierSessionLines(f);
   assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED');
-  // No set with this ID exists: the same answer as the real set, so the reason never reveals existence.
   assert.equal(await notOwnedReason(f, forged(lines, otherSet())), 'NOT_OWNED');
   const header = headerOf(lines);
   assert.equal(
@@ -956,7 +922,6 @@ test('earlier-session lines under a revoked or unknown key, an older epoch or an
   const f = await fixture(t);
   const lines = await earlierSessionLines(f);
   const header = headerOf(lines);
-  // Header claims checkout no longer admits, whether or not such a set exists.
   assert.equal(await notOwnedReason(f, forged(lines, { ...otherSet(), keyId: 8 })), 'NOT_OWNED_EXPIRED', 'unknown key');
   assert.equal(
     await notOwnedReason(f, forged(lines, { ...otherSet(), generationHex: randomUUID().replaceAll('-', '') })),
@@ -1000,11 +965,10 @@ test('earlier-session lines signed under an older authorization epoch are remova
 test('earlier-session lines expired in the shop time zone are removal only before UTC-12 catches up (#371)', {
   skip: !connectionString,
 }, async (t) => {
-  // UTC+14: accepted 2026-10-13 local (12:00Z on the 12th), valid through the 15th local.
   const f = await fixture(t, { timezone: 'Pacific/Kiritimati' });
   const lines = await earlierSessionLines(f);
-  f.advance(2 * 86400000); // 15th, 02:00 local: the last valid day.
+  f.advance(2 * 86400000);
   assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED');
-  f.advance(86400000); // 16th, 02:00 local; still the 15th at UTC-12.
+  f.advance(86400000);
   assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED_EXPIRED');
 });

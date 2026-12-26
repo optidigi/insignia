@@ -3,9 +3,8 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Pull requests skip release packaging, image builds and the publication stress run unless they touch
-// the release path itself. Merge groups, pushes, release/* branches and unreadable refs always run
-// them: a merge group's archives are the ones images.yml publishes when main moves to its commit.
+// Merge groups, pushes, release/* and unreadable refs always package: images.yml publishes a merge group's archives
+// when main moves to its commit.
 const releasePath = [
   /^deployment\//,
   /^scripts\/(?:worker|runtime|release|ci|operations)\//,

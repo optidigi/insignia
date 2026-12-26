@@ -12,10 +12,8 @@ import {
 import { sql } from 'kysely';
 import type { DatabaseExecutor } from '../../src/client/database.js';
 
-/**
- * Shared with the worker tests, which run in plain Node against the built package: Node cannot resolve the
- * `.js` imports of `src`, so this file imports only its types and takes the repositories to use.
- */
+/** The worker tests load this in plain Node, which can't resolve `src`'s `.js` imports: import only types
+ * here, and take the repositories as arguments. */
 type Repositories = Pick<typeof import('../../src/client/database.js'), 'withTransaction'> &
   Pick<
     typeof import('../../src/repositories/config.js'),
@@ -25,8 +23,6 @@ type Repositories = Pick<typeof import('../../src/client/database.js'), 'withTra
 
 export type PublishedShop = Awaited<ReturnType<typeof publishShop>>;
 
-/** Publishes one product for a new shop and gives the shop an active signing key. `pricingRules` replaces the
- * historical advanced rules, e.g. with a Lean final surcharge that real pricing accepts. */
 export async function publishShop(
   {
     withTransaction,
@@ -148,7 +144,6 @@ export async function publishShop(
   };
 }
 
-/** A complete accepted quote of two one-item lines for the shop's published product. */
 export function purchaseQuote(shop: PublishedShop, canonicalIdentitySha256 = 'a'.repeat(64)): AcceptedQuote {
   const acceptedDay = Math.floor(Date.UTC(2026, 8, 29) / 86400000);
   return {
@@ -274,7 +269,6 @@ export function purchaseQuote(shop: PublishedShop, canonicalIdentitySha256 = 'a'
   };
 }
 
-/** Signs every line of the quote as one new set with the shop's key, in the shape the store keeps. */
 export function signQuote(
   shop: Pick<PublishedShop, 'keys' | 'authorizationGeneration' | 'authorizationEpoch'>,
   quote: AcceptedQuote,
@@ -307,7 +301,6 @@ export function signQuote(
   };
 }
 
-/** The quote signed with the shop's key, and the command that accepts it. */
 export function purchaseOffer(shop: PublishedShop, quote: AcceptedQuote) {
   const setId = randomUUID();
   const authorization = {

@@ -6,7 +6,6 @@ import {
   type CurrencyConversion,
   createArtworkUsabilityPort,
   type EntitlementPolicyConfig,
-  type FunctionArtifactReadinessPorts,
   type KeyScope,
   planIncludedProducts,
   projectEntitlement,
@@ -51,7 +50,6 @@ import { LAST_GOOD_ANSWER_MS, type SubscriptionTarget } from './subscription-cac
 import { createVisitorKey } from './visitor-address.ts';
 
 type Scope = { shopId: string; installationGeneration: string };
-/** How long the conversions other products of a store show in one country are reused, and for how many countries. */
 const STORE_CONVERSIONS_MS = 60_000;
 const MAX_STORE_CONVERSIONS = 1024;
 
@@ -64,25 +62,15 @@ type BuyerVariantAvailability = Scope & {
 export type ProductionBuyerInputs = {
   core: DurableCore;
   env: NodeJS.ProcessEnv;
-  /** The separate signer process; web holds no wrapping key and reads no private envelope. */
   signer: SignerClient;
   entitlementPolicy: EntitlementPolicyConfig;
   credentials: AdminCredentialSource;
   readSubscription(target: SubscriptionTarget): Promise<ActiveSubscriptionSnapshot>;
-  /** Background release-evidence refresh while buyers are active; never request-path authority. */
-  releaseRefresh?(scope: Scope, activeUntil: Date): void;
-  artifactPorts: FunctionArtifactReadinessPorts;
-  /** Only the app key: expected Function queries come from the trusted release record. */
-  expectedFunctions: { appKey: string };
   maxObservationAgeMs: number;
-  /** The active release profile's `maxLineFlags`. */
-  maxLineFlags: RuntimeReleaseProfile['maxLineFlags'];
-  /** Current provider inventory eligibility, not a guessed boolean from product status or variant existence. */
+  releaseProfile: Pick<RuntimeReleaseProfile, 'functions' | 'maxLineFlags'>;
   readVariantAvailability?(
     target: Scope & { productId: string; variantIds: readonly string[] },
   ): Promise<BuyerVariantAvailability>;
-  /** #962: availability in the buyer's country, or null to keep the shop-wide `readVariantAvailability` check.
-   * A definite Market refusal may omit unknown variants. The default uses the installation's Storefront token. */
   readMarketAvailability?(
     target: Scope & { productId: string; variantIds: readonly string[]; country: string },
     access: { shopDomain: string; credentials: AdminCredentialSource; requestBudget?: MarketRequestBudget },
@@ -91,8 +79,10 @@ export type ProductionBuyerInputs = {
   fetchImpl?: typeof fetch;
 };
 
-/** Composition only: actual offline credentials, wrapping keys, commercial policy and trusted evidence
- * must be supplied by the server bootstrap. Missing authority never becomes a diagnostic success. */
+/**
+ * Actual credentials, wrapping keys and commercial policy come from the server bootstrap. Missing
+ * authority never becomes a diagnostic success.
+ */
 export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   const required = (key: string) => {
     const value = input.env?.[key];
@@ -114,9 +104,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     !Array.isArray(input.entitlementPolicy.plans) ||
     typeof input.credentials?.acquire !== 'function' ||
     typeof input.readSubscription !== 'function' ||
-    typeof input.artifactPorts?.expectedBuild?.read !== 'function' ||
-    typeof input.artifactPorts?.trustedEvidence?.read !== 'function' ||
-    input.expectedFunctions?.appKey !== apiKey ||
+    !input.releaseProfile?.functions ||
     (input.readVariantAvailability !== undefined && typeof input.readVariantAvailability !== 'function') ||
     (input.readMarketAvailability !== undefined && typeof input.readMarketAvailability !== 'function') ||
     !Number.isSafeInteger(input.maxObservationAgeMs) ||
@@ -125,7 +113,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   )
     throw new Error('Buyer production configuration incomplete');
   const clock = input.clock ?? (() => new Date());
-  // Every Shopify Admin/Storefront request; none may leave while a signing fence holds the shop lock.
+  // No Shopify request may leave while a signing fence holds the shop lock.
   const fetchImpl = fenceGuardedFetch((target, options) =>
     (input.fetchImpl ?? fetch)(target, { ...options, redirect: 'error' }),
   );
@@ -157,8 +145,10 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       throw new Error('Buyer installation authority unavailable');
     return current;
   }
-  /** One source per request: the first usable credential is reused while it has 30 s of validity,
-   * instead of re-acquiring and re-fencing the installation for every Admin read. */
+  /**
+   * Reused while it has 30 s of validity, instead of re-fencing the installation for every Admin
+   * read.
+   */
   function credentials(scope: Scope): AdminCredentialSource {
     type Acquired = Awaited<ReturnType<AdminCredentialSource['acquire']>>;
     let reused: Promise<Acquired> | undefined;
@@ -184,7 +174,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     }
     return {
       async acquire(target) {
-        // Credentials only serve provider requests, which happen before the signing fence (#390).
+        // Credentials only serve provider requests, which happen before the signing fence.
         assertOutsideSigningFence('Provider credential read');
         if (target.shopId !== scope.shopId || target.installationGeneration !== scope.installationGeneration)
           return { kind: 'inactive' };
@@ -210,8 +200,8 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     () => +clock(),
   );
   /**
-   * Shared by the configuration and every quote: the read is expensive and a public caller can ask for it, so a store
-   * has at most one per country a minute, also when it shows no rate or two. Failures are not kept.
+   * A public caller can trigger this expensive read, so a store has at most one per country a
+   * minute. Failures are not kept.
    */
   const storeConversions: QuoteAuthorityPorts['catalog']['resolveStoreConversions'] = ({
     shopId,
@@ -260,8 +250,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     const compose = () =>
       (pending ??= proposalStage('native-configuration', async () => {
         const { keyScope, selected } = await selection(scope);
-        // The signer process checks the header, the active key and its window, and signs; web only
-        // re-confirms its own selection right before the request.
+        // The signer process checks the header, key and window and signs.
         const signer = input.signer.authorizationSigner(keyScope, async (statement) => {
           if (
             statement.keyId !== selected.id ||
@@ -281,32 +270,18 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           core: input.core,
           selectedKeyId: selected.id,
           appId,
-          expectedFunctions: input.expectedFunctions,
+          appClientId: apiKey,
+          functions: input.releaseProfile.functions,
           transport: createPublicationAdminHttpTransport({ credentials: credentialSource, fetchImpl }),
           maxObservationAgeMs: input.maxObservationAgeMs,
           stage: proposalStage,
-          // Release evidence is observed before the fence; at signing only its freshness is applied.
-          artifactPorts: {
-            expectedBuild: {
-              read: async (target) => {
-                assertOutsideSigningFence('Release evidence read');
-                return input.artifactPorts.expectedBuild.read(target);
-              },
-            },
-            trustedEvidence: {
-              read: async (target) => {
-                assertOutsideSigningFence('Release evidence read');
-                return input.artifactPorts.trustedEvidence.read(target);
-              },
-            },
-          },
           clock,
         });
         composed = createQuoteAuthorityPorts({
           core: input.core,
           appId: `gid://shopify/App/${appId}`,
           entitlementPolicy: input.entitlementPolicy,
-          // Before the shared subscription cache, not only beneath it in the Partner fetch (#390).
+          // Guard before the shared subscription cache, not only beneath it in the Partner fetch.
           readSubscription: fenceGuarded('Subscription read', (target) => input.readSubscription(target)),
           credentials: credentialSource,
           catalogTransport: createShopifyAdminGraphqlReadTransport({
@@ -317,7 +292,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           storeConversions,
           artwork,
           signing: { keyId: selected.id, signer },
-          maxLineFlags: input.maxLineFlags,
+          maxLineFlags: input.releaseProfile.maxLineFlags,
           readiness,
           clock,
           fetchImpl,
@@ -378,14 +353,13 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         findCompleted: async (target) => (await compose()).store.findCompleted(target),
         async accept(target, commit) {
           const ports = await compose();
-          // Provider, credential and release reads completed before this fence. Inside it only stored
-          // facts (on the fence connection) and the signer run; provider IO is refused (#390).
+          // Provider and credential reads completed before this fence. Inside it only stored facts
+          // and the signer run.
           return proposalStage('persistence', () => ports.store.accept(target, () => runSigningFence(commit)));
         },
       },
-      // Renewal, like acceptance, re-prices and observes readiness before its fence (#386); its signing
-      // callback runs in the same signing-fence context, so no provider request, credential acquisition
-      // or release read can start under the shop lock.
+      // Renewal re-prices and observes readiness before its fence, so no provider request starts
+      // under the shop lock.
       renewalStore: {
         getOwned: (target) => input.core.renewalQuotes.getOwned(target),
         findCompleted: (target) => input.core.renewalQuotes.findCompleted(target),
@@ -422,8 +396,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         },
       }));
 
-  /** Shop-wide Admin availability, or with a buyer country the Market answer when Shopify gives one (#962).
-   * Either answer passes the same identity and freshness checks. */
   async function inventoryFor(
     target: Scope & { productId: string; variantIds: readonly string[] },
     credentialSource: AdminCredentialSource,
@@ -479,7 +451,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   const plans = input.entitlementPolicy.plans;
   const tieredCatalog = plans.some((plan) => plan.planHandle === 'insignia-pro');
   const limitedPlan = plans.some((plan) => planIncludedProducts(plan) !== null);
-  // Visitor windows are kept for at most one hour; an unref'ed sweep removes expired ones.
   const purgeVisitors = setInterval(() => {
     void input.core.buyers.purgeVisitorAdmission(clock()).catch(() => {});
   }, 60_000);
@@ -488,7 +459,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     core: input.core,
     guest,
     ports,
-    releaseRefresh: input.releaseRefresh,
     recordEligibilityFailure: (failure) =>
       webObservability.logger.warn('buyer_eligibility_products_failed', { eligibilityFailure: failure }),
     ...((tieredCatalog || limitedPlan) && {
@@ -515,8 +485,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
             (await input.core.includedProducts.read(scope, places)).productIds.includes(scope.productId));
         return {
           allowed,
-          // Certain only with a recent answer: an older one (#1305) may miss a bigger plan. An active plan that
-          // isn't recognized is no answer about this product.
+          // An older answer may miss a bigger plan. An unrecognized active plan is no answer.
           notInPlan:
             !allowed &&
             access.freshness === 'fresh' &&
@@ -565,7 +534,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       const selected = variantIds.map((id) => `gid://shopify/ProductVariant/${id}`);
       if (!product || product.status !== 'ACTIVE')
         throw new BuyerRejectedError('PRODUCT_UNAVAILABLE', 'Buyer catalog product unavailable');
-      // Match the full-catalog caller's missing-membership classification, without inventory IO.
       if (selected.some((id) => !product.variantIds.includes(id))) return { variants: [] };
       const inventory = await inventoryFor(
         {
@@ -610,7 +578,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         productId: gid,
         variantIds: product.variants.map((variant) => variant.id),
       };
-      // Inventory and contextual prices are independent reads; both settle before reporting.
       const contextualPrices = async () => {
         if (!context) return [];
         const transport = createShopifyAdminGraphqlReadTransport({
@@ -645,7 +612,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       const prices = new Map<string, { minor?: string; currency: string }>();
       if (context) {
         for (const snapshot of pricesResult.value) {
-          // A currency Insignia does not know has no price here; the config read then refuses it.
           const exponent = currencyExponent(snapshot.currencyCode);
           prices.set(snapshot.variantId, {
             ...(exponent !== undefined && { minor: parseShopifyMinor(snapshot.amount, exponent).toString() }),
@@ -657,7 +623,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       }
       return {
         title: product.title,
-        ...(input.maxLineFlags === 3 && { handle: product.handle }),
+        ...(input.releaseProfile.maxLineFlags === 3 && { handle: product.handle }),
         ...(context && {
           currency: [...prices.values()][0]?.currency,
           conversions: pricesResult.value.map((snapshot) => snapshot.conversion),

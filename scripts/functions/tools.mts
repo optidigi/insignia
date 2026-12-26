@@ -1,4 +1,3 @@
-/** Exact upstream artifact identities retained from the qualified local Function workflow. */
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -6,7 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileHash, hash } from './runtime.mts';
 export const RUNNER_SHA = '53589b1c3ec4125ea6b85930ddb5aeeb6a13dd54c1fef0431b031b64d10237ee';
 export const TRAMPOLINE_SHA = '1b9e07e930353a21282820362e6d0fb475766f773d6ad27b79f295b9a628248c';
-// GitHub release downloads fail now and then (an HTTP 618 answer on CI, 1 Dec, twice); the hash checks below still decide.
+// GitHub release downloads fail now and then; the hash checks below still decide.
 async function download(url: string, retryDelayMs: number): Promise<Response> {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -31,7 +30,7 @@ export async function ensurePinnedTool(
     const url =
       kind === 'runner'
         ? 'https://github.com/Shopify/function-runner/releases/download/v9.2.3/function-runner-x86_64-linux-v9.2.3.gz'
-        : // The release download URL of API asset 298980878 (same bytes); the API route is rate limited on CI runners.
+        : // Same bytes as API asset 298980878: the API route is rate limited on CI runners.
           'https://github.com/Shopify/shopify-function-wasm-api/releases/download/shopify_function_trampoline/v2.0.1/shopify-function-trampoline-x86_64-linux-v2.0.1.gz';
     const response = await download(url, retryDelayMs);
     assert(response.ok && response.body, `Pinned Function tool download failed (HTTP ${response.status})`);

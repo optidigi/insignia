@@ -24,14 +24,14 @@ function renderedTextarea(root: ParentNode): HTMLTextAreaElement | null {
   return null;
 }
 
-/** Pinned-runtime focus bridge. Native HTMLElement.focus does not delegate through these shadow roots. */
+/** Native HTMLElement.focus does not delegate through the pinned runtime's shadow roots. */
 export function focusTextArea(control: HTMLElement): void {
   control.focus({ preventScroll: true });
   const input = control.shadowRoot ? renderedTextarea(control.shadowRoot) : null;
   input?.focus({ preventScroll: true });
 }
 
-/** Measure a hidden HTML copy without changing the native control or its cursor/scroll position. */
+/** Measure a hidden copy, so the native control keeps its cursor and scroll position. */
 function rowsFor(input: HTMLTextAreaElement, value: string): number {
   const style = getComputedStyle(input);
   const line = Number.parseFloat(style.lineHeight) || 20;
@@ -77,7 +77,6 @@ function rowsFor(input: HTMLTextAreaElement, value: string): number {
   }
 }
 
-/** Public Polaris control; rows follow rendered geometry, independently of workflow state. */
 export default function AutoSizeTextArea({ value, onInput, ...props }: Props) {
   const measurementText = value || props.placeholder || '';
   const control = useRef<HTMLElementTagNameMap['s-text-area']>(null);
@@ -89,10 +88,8 @@ export default function AutoSizeTextArea({ value, onInput, ...props }: Props) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (!alive || !control.current) return;
-        // Read-only seam for the pinned runtime, including nested open shadow roots.
         const input = control.current.shadowRoot ? renderedTextarea(control.current.shadowRoot) : null;
         if (!input) {
-          // Remain usable if a future runtime changes/closes its shadow tree.
           setRows(measurementText.length > 50 || measurementText.includes('\n') ? 4 : 1);
         } else if (rows > 1 || input.scrollHeight > input.clientHeight + 1 || measurementText !== value) {
           setRows(rowsFor(input, measurementText));

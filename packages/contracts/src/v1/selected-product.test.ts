@@ -57,7 +57,6 @@ describe('selected product authoring boundary', () => {
 });
 
 it('lets a movement area share an edge with the artwork area, whatever the rounding of their numbers', () => {
-  // Every whole-percent artwork area that starts at 5%, in a wider movement area with the same right edge.
   for (let width = 0.02; width < 0.6; width += 0.01)
     for (let wider = 0.01; wider < 0.05; wider += 0.01) {
       const right = 0.05 + width;

@@ -7,10 +7,6 @@ export type FeatureRules = { base: string; required: string; logoLater: string; 
 export type PublicationFeatureDecision =
   { allowed: true } | { allowed: false; code: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED'; reason: string };
 
-/**
- * Whether the current subscription grants every feature the draft uses. When the plan is usable and only
- * artwork after checkout is missing, the refusal says so, because turning that setting off is enough.
- */
 export function publicationFeatures(
   entitlement: EntitlementProjection,
   rules: FeatureRules,
@@ -44,25 +40,16 @@ export function publicationFeatures(
   };
 }
 
-/** The reads behind the decision of a plan with a limited number of products. */
 export type IncludedReads = {
-  /** The product numbers a plan with this many places includes (`core.includedProducts.read`). */
   included(places: number): Promise<{ productIds: readonly string[] }>;
-  /** The ones of these that Shopify says don't exist. Rejects when the read fails, which the decision treats as all
-   * still there. */
   gone(productNumbers: readonly string[]): Promise<string[]>;
 };
 
-/** The refusal of one product more than the plan includes: its own code, so the editor can offer to choose. The code's
- * name is from when only Free had a limit; admin pages know it. */
 export const PLACES_TAKEN_REASON = 'Product limit reached. Upgrade your plan to publish more.';
 
 /**
- * The publish decision for one draft of one product. A plan with a number includes that many customizable products
- * (#1332): one that is included may be published, and another only while there is a free place. An included product
- * that Shopify says no longer exists holds no place (#945): the decision allows the publish and names it, and the
- * publish command takes its place under the authorization lock. The command decides again there: this answer holds no
- * place.
+ * An included product Shopify says no longer exists holds no place. This answer reserves nothing:
+ * the publish decides again under the authorization lock.
  */
 export async function publicationEligibility(
   input: {
@@ -86,8 +73,6 @@ export async function publicationEligibility(
   return { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason: PLACES_TAKEN_REASON };
 }
 
-/** `gone` from Shopify, timed as its own editor-read span, in reads of 100. Only Shopify's answer of no such product
- * makes one gone; a failed read rejects. */
 export function goneProductsRead(
   presence: (productNumbers: readonly string[]) => Promise<{ deleted: string[] }>,
 ): IncludedReads['gone'] {

@@ -1,4 +1,3 @@
-/** Choosing product images for new views, for an existing view or for one view's variant groups. */
 import type { EditorProductImage } from '@insignia/contracts';
 import Dialog from '../methods/method-dialog.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
@@ -8,7 +7,6 @@ import type { PlacementPhotoPickerEvent, PlacementPhotoPickerSession } from './p
 import { getVariantPhotoGroups, type VariantPhotoGroup } from './placement-variant-photos.mts';
 import type { EditorView, PlacementProduct } from './placement-workflow-model.mts';
 
-/** The editor owns the session, its stale-session guards and the commit; this only shows it and reports choices. */
 export default function PlacementViewImageDialog({
   picker,
   images,
@@ -22,11 +20,9 @@ export default function PlacementViewImageDialog({
   onClose,
 }: {
   picker: PlacementPhotoPickerSession;
-  /** The product's images plus the ones uploaded in this session, without the ones removed in Shopify. */
   images: EditorProductImage[];
   product: PlacementProduct;
   view?: EditorView;
-  /** The next variant group without an image, offered as "Use and next". */
   nextTarget?: VariantPhotoGroup;
   dispatch(event: PlacementPhotoPickerEvent): void;
   upload?(image: EditorProductImage): Promise<EditorProductImage>;
@@ -38,7 +34,7 @@ export default function PlacementViewImageDialog({
   const session = { sessionId: picker.sessionId, pickerRevision: picker.pickerRevision };
   const replacing = picker.intent === 'replace-view';
   const single = picker.intent !== 'add-views';
-  // The view may still use a photo that can no longer be chosen; then nothing is selected yet.
+  // The view may still use a photo that can no longer be chosen; then nothing is selected.
   const selectedId = images.find((image) => image.id === picker.imageIds[0])?.id ?? '';
   const groupKeys = picker.intent === 'assign-variant-groups' ? picker.groupKeys : null;
   const targetGroups = getVariantPhotoGroups(product).filter((group) => groupKeys?.includes(group.key));

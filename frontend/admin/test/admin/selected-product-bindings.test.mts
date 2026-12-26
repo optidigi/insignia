@@ -167,7 +167,6 @@ test('only an own price that one shown price hides is dropped', () => {
   const shownOnce = bindNewProductCells(placed('fixed'), inherited);
   assert.deepEqual(shownOnce.bindings[methodId]?.prices[cell], { source: 'catalog', value: '3.50' });
   assert.deepEqual(inherited[methodId]?.prices[cell], own, 'Undo keeps the state before');
-  // A price per size is shown, and one own price for the whole method already decides alone.
   for (const [pricing, source] of [
     ['product', 'catalog'],
     ['fixed', 'product'],
@@ -187,14 +186,12 @@ test('library methods need no assignment review; only a deletion asks keep/remov
     prices: { default: { source: 'catalog', value: '3.50' } },
     review: null,
   });
-  // A legacy tag rule the product does not match no longer limits availability.
   const tagged = VersionedMethodConfigurationSchema.parse({
     ...record,
     configuration: { ...record.configuration, assignment: 'tags', productIds: [], tags: ['shirts'], tagMatch: 'any' },
   });
   const bindings = { [methodId]: original };
   assert.equal(currentProductMethodReviews(bindings, [tagged]), bindings);
-  // A stored legacy unassigned review resolves without touching prices or text.
   const legacy = {
     ...original,
     review: { reason: 'unassigned' as const, catalogVersion: '1', decision: 'pending' as const },
@@ -203,7 +200,6 @@ test('library methods need no assignment review; only a deletion asks keep/remov
   assert.equal(resolved[methodId]?.review, null);
   assert.deepEqual(resolved[methodId]?.prices, original.prices);
   assert.equal(legacy.review.decision, 'pending');
-  // Deleting the library method still asks keep/remove.
   const deleted = currentProductMethodReviews(bindings, []);
   assert.equal(deleted[methodId]?.review?.reason, 'deleted');
   assert.equal(deleted[methodId]?.review?.decision, 'pending');
@@ -233,7 +229,6 @@ test('every library method is offered on every product, whatever its legacy assi
     availablePlacementMethods(other, { methods: [unassigned, tagged] }).map((method) => method.name),
     ['Print', 'Embroidery'],
   );
-  // Existing product snapshots still win over a library method of the same name.
   const withSnapshot = {
     ...other,
     methods: [{ id: 'local', name: 'print', pricing: 'product' as const, amount: '' }],

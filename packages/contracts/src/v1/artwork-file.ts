@@ -15,26 +15,19 @@ const EXTENSIONS: Readonly<Record<string, ArtworkUploadMime>> = {
   jfif: 'image/jpeg',
   svg: 'image/svg+xml',
 };
-/**
- * The size limits of an uploaded image, for every browser check and message. The server, the inspector and the
- * database enforce limits of their own, never lower than these; `apps/web/test/artwork/limits.test.mts` compares the
- * server's and the inspector's.
- */
+/** For browser checks and messages. Server, inspector and database limits are never lower (limits.test.mts). */
 export const ARTWORK_MAX_MIB = 20;
 export const ARTWORK_MAX_BYTES = ARTWORK_MAX_MIB * 1024 * 1024;
-/** How long an upload link works: the time a shopper's connection has to send the file. */
+/** The time a shopper's connection has to send the file. */
 export const ARTWORK_UPLOAD_LINK_MS = 600_000;
 export const ARTWORK_MAX_EDGE_PX = 12_000;
 export const ARTWORK_MAX_MEGAPIXELS = 50;
 export const ARTWORK_MAX_PIXELS = ARTWORK_MAX_MEGAPIXELS * 1_000_000;
 
-/** File-picker filter: extensions cover platforms that report an empty or alias MIME type. */
+/** Extensions cover platforms that report an empty or alias MIME type. */
 export const ARTWORK_UPLOAD_ACCEPT = 'image/png,image/jpeg,image/svg+xml,.png,.jpg,.jpeg,.jfif,.svg';
 
-/**
- * Upload declaration for a picked file. Browsers often report an empty or alias `File.type`; the server inspects
- * the bytes and stores the detected type, so the declaration is only a hint.
- */
+/** Browsers often report an empty or alias `File.type`; the server detects the type, so this is only a hint. */
 export function artworkUploadMime(file: { readonly name: string; readonly type: string }): ArtworkUploadMime | null {
   const declared = MIME_ALIASES[file.type.trim().toLowerCase()];
   if (declared) return declared;

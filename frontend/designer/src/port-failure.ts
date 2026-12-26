@@ -1,8 +1,4 @@
-/**
- * Buyer API codes the Designer words itself (spec §8.3), plus three local conditions: `CART_BUSY` (another tab
- * or the repair view holds this browser's cart lock), `CART_REJECTED` (Shopify definitely refused the cart
- * write) and `COMPANY_BUYER` (no price for this company that can be signed). Any other code is a generic failure. The server's English `message` is never shown.
- */
+/** Any other code is a generic failure. The server's English `message` is never shown. */
 const PORT_FAILURE_CODES = [
   'REVIEW_REQUIRED',
   'ARTWORK_EXPIRED',
@@ -22,44 +18,31 @@ const PORT_FAILURE_CODES = [
 ] as const;
 type PortFailureCode = (typeof PORT_FAILURE_CODES)[number];
 
-/** The longest wait the Designer names: the per-visitor session window is one hour. */
+/** The per-visitor session window is one hour. */
 const MAX_RETRY_AFTER_SECONDS = 3600;
 
-/**
- * Everything the Designer reads from a failed port call. The same reader validates and bounds it on both sides of
- * the iframe bridge, so only these whitelisted fields ever cross it.
- */
+/** The same reader validates and bounds it on both sides of the iframe bridge, so only these whitelisted fields
+ * cross it. */
 export interface PortFailure {
   code?: PortFailureCode;
-  /** Upload and renewal outcomes (artwork expired, inspection rejected, not found). */
   status?: 403 | 404 | 410 | 422;
-  /** Whole seconds to wait, from `Retry-After`; at most one hour. */
   retryAfter?: number;
-  /**
-   * `CART_LINES`: `CAPACITY_EXCEEDED` over 200 cart lines rather than the signed set (#335). `SESSION_QUOTA`:
-   * `RATE_LIMITED` because a lifetime quota of the buyer session is exhausted (#371). `DIMENSIONS_TOO_LARGE`: a 422
-   * upload whose image is over the pixel limit (#445). `TOO_LARGE_TO_PROCESS`: a 422 upload within the pixel limits
-   * that needed more memory to check than the inspector allows.
-   */
+  /** `CART_LINES`: over 200 cart lines, not the signed set. `TOO_LARGE_TO_PROCESS`: within the pixel limits, but
+   * checking it needed too much memory. */
   reason?: 'CART_LINES' | 'SESSION_QUOTA' | 'DIMENSIONS_TOO_LARGE' | 'TOO_LARGE_TO_PROCESS';
-  /** `CART_REJECTED`: Shopify's 422 (stock or limit), and its own explanation as plain text. */
   stock?: true;
-  /** `CART_REJECTED` after compensation removed the added lines: the cart is unchanged and Shopify's `detail` is withheld. */
+  /** The added lines were removed again, so Shopify's `detail` is withheld. */
   undone?: 'stock' | 'unconfirmed';
   detail?: string;
-  /** `COMPANY_BUYER`: the product in the cart that causes it; absent for the product being customized. */
   item?: string;
-  /** The port re-proposed; the buyer reviews the refreshed quote before applying it. */
   reviewRequired?: true;
   expiresAt?: string;
-  /** The server committed a decline of this acceptance (§8.3 REVIEW_REQUIRED). */
   acceptanceOutcome?: 'declined';
 }
 
 const field = (value: object, key: string): unknown =>
   key in value ? (value as Record<string, unknown>)[key] : undefined;
 
-/** Read a port error (or a bridged failure) into its validated, bounded fields. */
 export function portFailure(error: unknown): PortFailure {
   if (!error || typeof error !== 'object') return {};
   const code = field(error, 'code');
@@ -69,7 +52,6 @@ export function portFailure(error: unknown): PortFailure {
   const detail = field(error, 'detail');
   const expiresAt = field(error, 'expiresAt');
   const item = field(error, 'item');
-  // Port errors mark these with their own flags; a bridged failure carries the code.
   const rejected = field(error, 'cartRejected') === true || code === 'CART_REJECTED';
   const detailsReason = details && typeof details === 'object' ? field(details, 'reason') : undefined;
   const reason = (value: string) => field(error, 'reason') === value || detailsReason === value;

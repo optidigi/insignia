@@ -17,7 +17,6 @@ type Props = Omit<ArtworkUploadStateProps, 'api'> & {
   allowOriginalDownload?: boolean;
   focusRef?: Ref<HTMLElement>;
 };
-/** Merchant upload controls in Polaris, over the upload client the storefront also uses. */
 export default function ArtworkUpload({
   disabled = false,
   api = authenticatedJson,

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { ActivationReadinessPort } from '@insignia/application';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import { createDurableCore, reportPoolClientErrors, sha256CanonicalJson } from '@insignia/database';
 import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
@@ -29,9 +28,8 @@ import { createMethodLibrary } from './methods.js';
 import { createOrderPresentation } from './order-presentation.ts';
 import { createMerchantPreferences } from './preferences.js';
 import { createPublicationActivation } from './publication-activation.ts';
-import { createPublicationAuthority } from './publication-authority.ts';
+import { createPublicationAuthority, createStoreObserver } from './publication-authority.ts';
 import { createPublicationPreparation } from './publication-preparation.ts';
-import type { ReleaseVerificationCollector } from './release-evidence.js';
 import { createAutomaticSigningProvision } from './signing-automatic.js';
 import { createSigningOwnerAction, type SigningOwnerConfiguration } from './signing-owner-action.js';
 import { createSigningPorts } from './signing-ports.ts';
@@ -45,17 +43,13 @@ function required(env: NodeJS.ProcessEnv, key: string): string {
   return value;
 }
 
-/** Production composition binds every request to an online staff grant and current M3 installation. */
 export function createProductionAdminServices(
   env: NodeJS.ProcessEnv = process.env,
   databasePool?: Pool,
-  // Inject only provider/entitlement time; identity and online grants keep real time.
+  // Inject only provider and entitlement time; identity and online grants keep real time.
   entitlementClock: () => Date = () => new Date(),
-  // Server-owned capability only; never constructed from HTTP or environment JSON.
-  activationReadiness?: Omit<ActivationReadinessPort, 'observeProjection'>,
+  observeStore?: ReturnType<typeof createStoreObserver>,
   signingOwnerConfiguration?: SigningOwnerConfiguration,
-  releaseCollector?: ReleaseVerificationCollector,
-  // The separate signer process; defaults to its fixed private socket.
   signerClient: Pick<SignerClient, 'provision'> = createSignerClient(),
 ): AdminServices {
   const releaseProfile = resolveRuntimeReleaseProfile(env.INSIGNIA_RELEASE_PROFILE);
@@ -65,12 +59,9 @@ export function createProductionAdminServices(
   const appOrigin = required(env, 'APP_URL');
   const appId = env.INSIGNIA_SHOPIFY_APP_ID;
   const appGid = appId && /^[1-9][0-9]*$/.test(appId) ? `gid://shopify/App/${appId}` : null;
-  // A store's first publish deploys its Functions and creates its signing key (off: owner setup only).
   const storeSetup = env.INSIGNIA_STORE_SETUP_ENABLED === '1';
   const shopify = createAdminOnlineIdentity({ apiKey, apiSecret, hostName: new URL(appOrigin).host, fetchImpl: fetch });
   const offlineBootstrap = env.INSIGNIA_M7_BUYER_ENABLED === '1';
-  // Owner decision 3: on unless explicitly switched off; each step still checks its own record.
-  const publishReleaseRefresh = env.INSIGNIA_PUBLICATION_RELEASE_REFRESH !== '0';
   const credentialKeys = offlineBootstrap ? loadCredentialKeys(env) : undefined;
   const logger = createObservability().logger;
   // An injected pool belongs to its caller, which handles its errors.
@@ -88,13 +79,10 @@ export function createProductionAdminServices(
     appClientId: apiKey,
     appSecret: apiSecret,
   });
-  /** A refused publish names its failing preparation step (never a value) in the web log. */
   const preparationStopped = (preparationStage: string) => {
     try {
       logger.warn('publication_preparation_stopped', { preparationStage });
-    } catch {
-      /* Logging never changes the publish outcome. */
-    }
+    } catch {}
   };
   const policy = featurePolicy(env);
   const partner =
@@ -109,18 +97,14 @@ export function createProductionAdminServices(
       : null;
   const sessions = createStaffSessions({ core, shopify, enrollUninstall, offlineBootstrap, logger });
   const { active, grant } = sessions;
-  const authority = createPublicationAuthority({
-    core,
-    sessions,
-    releaseProfile,
-    appClientId: apiKey,
-    collector: releaseCollector,
-    refreshDuringPublish: publishReleaseRefresh,
-  });
+  const { functions } = releaseProfile;
+  const observe = observeStore ?? createStoreObserver({ appId, appClientId: apiKey, functions, sessions });
+  const authority = createPublicationAuthority({ sessions, observe });
   const storeFunctions = createStoreFunctionSetup({
-    app: storeSetup && releaseCollector && appId ? { id: appId, clientId: apiKey } : null,
+    app: storeSetup && appId ? { id: appId, clientId: apiKey } : null,
     sessions,
-    storedRelease: authority.stored,
+    functions,
+    authority,
     logger,
   });
   const catalog = createMerchantCatalog(sessions, core.configs);
@@ -132,8 +116,6 @@ export function createProductionAdminServices(
       partner && policy && appGid ? { appId: appGid, appHandle: releaseProfile.app.appHandle, policy, partner } : null,
     now: entitlementClock,
   });
-  // #656 O3: this web instance's one private decoder, shared by media uploads, preview capture and the
-  // publish read-ahead, which inspects only while it is free.
   const inspection = createInspectionGate((bytes) =>
     inspectArtworkPrivately(required(env, 'ARTWORK_WORKER_READY_SOCKET'), bytes),
   );
@@ -174,11 +156,9 @@ export function createProductionAdminServices(
       : undefined;
   const activation = createPublicationActivation({
     core,
-    app: { appId, appClientId: apiKey },
-    releaseProfile,
+    appId,
     sessions,
     authority,
-    readiness: activationReadiness,
   });
   // Enable only after native schema, scoped role, inspector and cleanup composition qualify.
   const publicationPreviews =
@@ -234,7 +214,6 @@ export function createProductionAdminServices(
     activation,
     storePreparingUntil: storeFunctions.preparingUntil,
     async prepareDraft(actor) {
-      // Starts a new store's Function wait early when its first Home view did not (spec §6.2).
       await storeFunctions.check(actor, 'draft');
     },
     preparePublication: createPublicationPreparation({
@@ -311,9 +290,9 @@ export function createProductionAdminServices(
     authenticate: sessions.authenticate,
     inspectReadiness: createTechnicalReadiness({
       core,
-      app: { appId, appClientId: apiKey },
+      appId,
       sessions,
-      storedRelease: authority.stored,
+      observe,
       commercialConfigured: partner !== null && policy !== null && appGid !== null,
     }),
     async shopTimeZone(actor) {
@@ -325,11 +304,7 @@ export function createProductionAdminServices(
     },
     ...createOrderPresentation(sessions),
     catalog: { list: catalog.list, get: catalog.get, identity: catalog.identity },
-    configs: {
-      ...service,
-      publish: (actor, productId, data) =>
-        authority.whilePublishing(actor, () => service.publish(actor, productId, data)),
-    },
+    configs: service,
     methods: createMethodLibrary(core, {
       currency: async (actor) => {
         await active(actor);

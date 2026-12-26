@@ -1,4 +1,3 @@
-/** Local source build only; never invokes Shopify CLI or an account. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -8,13 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { fileHash, ROOT, TARGETS, type Target, text } from './runtime.mts';
 import { ensurePinnedTool } from './tools.mts';
 
-/**
- * Panic locations embed dependency source paths as data, so `strip` keeps them.
- * Workspace crates are already relative and std is already `/rustc/<hash>`; only
- * `$CARGO_HOME/registry` (and git checkouts) carry a machine-specific prefix.
- * Remapping it to `/cargo` makes CI and local builds byte-identical. The encoded
- * flags replace any ambient RUSTFLAGS so the bytes depend only on the source.
- */
+/** Panic locations embed dependency paths that `strip` keeps: remapping $CARGO_HOME makes CI and local builds
+ * byte-identical. The encoded flags replace any ambient RUSTFLAGS. */
 const cargoHome = (env: NodeJS.ProcessEnv) => resolve(env.CARGO_HOME || join(homedir(), '.cargo'));
 export function wasmBuildEnvironment(crate: string, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return {
@@ -26,12 +20,10 @@ export function wasmBuildEnvironment(crate: string, env: NodeJS.ProcessEnv = pro
     CARGO_ENCODED_RUSTFLAGS: `--remap-path-prefix=${cargoHome(env)}=/cargo`,
   };
 }
-/** Rejects a Wasm module that still embeds a machine-specific build path. */
 export function assertPathIndependent(bytes: Buffer, prefixes: readonly string[]): void {
   for (const prefix of prefixes)
     assert(!bytes.includes(Buffer.from(prefix)), `Wasm embeds a machine-specific path: ${prefix}`);
 }
-/** Rejects rebuilt Function Wasm whose sha256 differs from the reviewed pins, naming every mismatch. */
 export function assertPinnedWasm(
   actual: Record<Target, string>,
   pinned: Record<Target, { wasmSha256: string }>,
@@ -45,21 +37,14 @@ export function assertPinnedWasm(
     [
       'Function Wasm no longer matches the pinned hashes:',
       ...drift,
-      `Pins: ${pinSource}. The bytes depend on rust-toolchain.toml, Cargo.lock and crates/.`,
+      `Pins: ${pinSource}. The bytes depend on rust-toolchain.toml, Cargo.lock, crates/ and the GraphQL files in extensions/.`,
       'Revert the change that moved them, or record a reviewed new build and its toolchain in the same change.',
     ].join('\n'),
   );
 }
 export async function buildWasm(target: Target): Promise<void> {
   const crate = join(ROOT, `crates/cart-${target}`),
-    extension = join(ROOT, `extensions/insignia-cart-${target}`),
-    query = target === 'transform' ? 'cart_transform_run.graphql' : 'cart_validations_generate_run.graphql';
-  for (const file of [`src/${query}`, 'schema.graphql'])
-    assert.deepEqual(
-      readFileSync(join(crate, file)),
-      readFileSync(join(extension, file)),
-      `Function source input drift: ${file}`,
-    );
+    extension = join(ROOT, `extensions/insignia-cart-${target}`);
   const trampoline = await ensurePinnedTool(
     process.env.M1_FUNCTION_TRAMPOLINE ?? join(crate, 'target/m1-tools/shopify-function-trampoline-2.0.1'),
     'trampoline',

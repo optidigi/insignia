@@ -1,4 +1,3 @@
-/** Explicit local Home scenarios. These records are not backend summaries or merchant data. */
 import type {
   HomeActivityDay,
   HomeNotice,

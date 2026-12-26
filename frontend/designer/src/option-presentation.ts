@@ -12,7 +12,6 @@ const GENERIC_PRESENTATION: OptionPresentation = {
   },
 };
 
-/** Resolve presentation labels while leaving the existing option matrix intact. */
 export function resolveOptionPresentation(presentation: ProductConfig['optionPresentation']): OptionPresentation {
   return presentation ?? GENERIC_PRESENTATION;
 }

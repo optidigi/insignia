@@ -5,7 +5,7 @@ import { MAX_BYTES, MAX_EDGE, MAX_PIXELS } from './limits.js';
 import { assertSafeSvg } from './svg-policy.js';
 
 const PREVIEW_EDGE = 512;
-/** EXIF orientation as sharp operations; sharp mirrors before it rotates. */
+/** sharp mirrors before it rotates. */
 const ORIENTATION: Record<number, { rotate: number; flip?: boolean; flop?: boolean }> = {
   2: { rotate: 0, flop: true },
   3: { rotate: 180 },
@@ -16,7 +16,6 @@ const ORIENTATION: Record<number, { rotate: number; flip?: boolean; flop?: boole
   8: { rotate: 270 },
 };
 
-/** Exit codes: 0 accepted, 65 policy rejection, 66 pixel limit (its own buyer reason, #445), 70 inspector unavailable. */
 const EXIT_DIMENSION_LIMIT = 66;
 class DimensionLimitError extends Error {}
 
@@ -42,7 +41,7 @@ try {
   const jpeg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
   if (!png && !jpeg) assertSafeSvg(bytes);
   if (png) {
-    // Walk to IEND. Bytes after IEND are inert to decoders and kept only in the download-only original.
+    // Bytes after IEND are inert to decoders and kept only in the download-only original.
     let offset = 8;
     let ended = false;
     while (offset + 12 <= bytes.length) {
@@ -76,14 +75,15 @@ try {
   const turned = orientation?.rotate === 90 || orientation?.rotate === 270;
   let preview: Buffer;
   if (expected === 'svg') {
-    // Vectors are rasterized directly at preview scale, so a 24x24 icon still yields a 512px preview.
+    // Vectors are rasterized directly at preview scale, so a small icon still yields a full-size
+    // preview.
     const density = (72 * PREVIEW_EDGE) / Math.max(metadata.width, metadata.height);
     preview = await sharp(bytes, { ...options, density })
       .resize({ width: PREVIEW_EDGE, height: PREVIEW_EDGE, fit: 'inside' })
       .png()
       .toBuffer();
   } else {
-    // Full decode precedes resize, so truncated or corrupt input is never accepted by metadata alone.
+    // Full decode precedes resize, so corrupt input is never accepted on metadata alone.
     const decoded = await image.raw().toBuffer({ resolveWithObject: true });
     preview = await sharp(decoded.data, {
       raw: { width: decoded.info.width, height: decoded.info.height, channels: decoded.info.channels },
@@ -91,7 +91,7 @@ try {
       .resize({ width: PREVIEW_EDGE, height: PREVIEW_EDGE, fit: 'inside', withoutEnlargement: true })
       .png()
       .toBuffer();
-    // The raw decode carries no EXIF: orient the small preview explicitly. The original keeps its EXIF.
+    // The raw decode carries no EXIF: orient the preview explicitly.
     if (orientation)
       preview = await sharp(preview)
         .rotate(orientation.rotate)

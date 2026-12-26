@@ -1,4 +1,4 @@
-/** Private local backup/recovery operator. Never enables a restored service. */
+/** Never enables a restored service. */
 import { randomUUID } from 'node:crypto';
 import {
   closeSync,

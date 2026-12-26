@@ -4,7 +4,6 @@ import { createArtworkUpload, type JsonApi } from '../../src/islands/artwork-upl
 import type { StoragePut } from '../../src/islands/storage-put.ts';
 import { artworkFixture, artworkStatus } from '../http-fixtures.mts';
 
-/** Uploads a file over private storage that accepts it; everything after the first completion reaches `api`. */
 function upload(
   api: JsonApi,
   options: Partial<Parameters<typeof createArtworkUpload>[0]> & { signal?: AbortSignal } = {},
@@ -230,7 +229,6 @@ test('an acknowledged PUT reconciles an unqueued completion and refuses terminal
         completions++;
         return {};
       }
-      // The first completion after the PUT never reached the queue.
       if (path.endsWith('/status')) return { state: completions < 2 ? 'UPLOADING' : 'USABLE', expiresAt };
       return { url: 'https://private.example/verified.png', width: 10, height: 10, expiresAt: '2099-01-01T00:05:00Z' };
     },
@@ -360,7 +358,6 @@ test('merchant upload and repeated completion cross the HTTPS proxy origin gate 
         assert.equal(response.status, 202, 'empty JSON completion must reach the authenticated handler behind HTTPS');
         return response.json();
       }
-      // Still uploading after the first completion, so the client completes again while polling.
       if (path.endsWith('/status'))
         return { state: completed < 2 ? 'UPLOADING' : 'USABLE', expiresAt: '2099-01-01T00:00:00Z' };
       return { url: 'https://private.example/preview.png', width: 20, height: 10, expiresAt: '2099-01-01T00:00:00Z' };
@@ -744,7 +741,6 @@ test('a resumed upload waits at most four minutes, and every refusal has a typed
     );
 });
 
-/** The API of an upload that succeeds; `calls` names each request. */
 function working(calls: string[] = []): JsonApi {
   return async (path) => {
     calls.push(path.replace('/api/artwork', ''));
@@ -753,7 +749,6 @@ function working(calls: string[] = []): JsonApi {
     return path.endsWith('/status') ? { state: 'USABLE', expiresAt } : preview;
   };
 }
-/** Lets every settled promise run on, so that the next timer is set. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const hanging = (init: Parameters<StoragePut>[1]) =>
   new Promise<never>((_resolve, reject) => {
@@ -822,20 +817,17 @@ test('a slow upload that keeps moving is not cut off, and one that stops moving 
       ended = true;
     });
   await settle();
-  // Two minutes at one step per 19 seconds: far past the old limit of 30 seconds.
   for (let step = 1; step <= 6; step++) {
     t.mock.timers.tick(19_000);
     report(step * 1_000);
     await settle();
   }
   assert.equal(puts, 1);
-  // The same count again is no progress.
   t.mock.timers.tick(19_000);
   report(6_000);
   t.mock.timers.tick(1_000);
   await settle();
   assert.equal(puts, 2, 'a stalled connection is replaced after 20 seconds');
-  // Everything is handed over: the device's own buffer still has to empty.
   report(1_000_000);
   t.mock.timers.tick(29_000);
   await settle();
@@ -936,7 +928,6 @@ test('a rejection found after the completion answer was lost keeps its own reaso
   );
 });
 
-/** An upload whose requests to `path` fail with these errors in turn; it reports the tries, the waits and the result. */
 async function failing(path: string, errors: readonly unknown[]) {
   const remaining = [...errors];
   const waits: number[] = [];
@@ -955,7 +946,6 @@ async function failing(path: string, errors: readonly unknown[]) {
     },
     put: stored,
     pause: async (ms) => {
-      // 500 ms is the ordinary wait between two checks.
       if (ms !== 500) waits.push(ms);
     },
   })
@@ -984,7 +974,6 @@ test('an admission that got no answer is repeated once, because each one that ar
     assert.deepEqual(await failing('/api/artwork', [failure]), { error: null, tries: 2, waits: [2_000] });
     assert.deepEqual(await failing('/api/artwork', [failure, failure]), { error: failure, tries: 2, waits: [2_000] });
   }
-  // A busy answer stored nothing and does not use up that one repeat.
   assert.deepEqual(await failing('/api/artwork', [busy, lost]), { error: null, tries: 3, waits: [2_000, 5_000] });
 });
 

@@ -32,7 +32,6 @@ test('packages.microsoft.com apt sources are disabled, whatever their format, an
     for (const name of ['ubuntu.sources', 'other.list'] as const) {
       assert.equal(readFileSync(join(dir, name), 'utf8'), files[name]);
     }
-    // Nothing left to disable: no output, no change.
     assert.equal(repair(), '');
   } finally {
     rmSync(apt, { recursive: true, force: true });

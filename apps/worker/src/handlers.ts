@@ -11,7 +11,6 @@ import type { ShopifyOfflineRefreshTransport } from '@insignia/shopify';
 import type { HeldRowReporter } from './held-rows.js';
 import type { PgBossRuntime, WorkerHandlers } from './runtime.js';
 
-/** Maps the opaque durable facade to the application refresh port. */
 export function credentialLifecycle(core: DurableCore): OfflineCredentialLifecyclePort {
   return {
     async install(input) {
@@ -30,11 +29,7 @@ export function credentialLifecycle(core: DurableCore): OfflineCredentialLifecyc
   };
 }
 
-/**
- * One error line and one `reauth_required` refresh count each time a shop's offline credential becomes
- * `reauth-required` (#790): the internal shop id, installation generation, failure kind and Shopify's HTTP
- * status code only, never a token. The merchant's next admin session exchanges a new credential.
- */
+/** Never logs a token. The merchant's next admin session exchanges a new credential. */
 export function credentialReauthReporter(observability: Pick<Observability, 'logger' | 'metrics'>) {
   return (event: CredentialReauthEvent): void => {
     const providerCode = httpProviderCode(event.providerStatus);
@@ -49,10 +44,8 @@ export function credentialReauthReporter(observability: Pick<Observability, 'log
 }
 
 /**
- * One error line each time the fleet guard holds a shop's terminal refresh refusal (#790): several shops were
- * refused at once, so the credential is kept and refreshes again later instead of becoming `reauth-required`
- * (and the next admin session can still exchange it).
- * The internal shop id, installation generation, failure kind and Shopify's HTTP status code only.
+ * Several shops were refused at once, so the credential is kept instead of becoming
+ * `reauth-required`.
  */
 export function credentialRefusalHeldReporter(observability: Pick<Observability, 'logger' | 'metrics'>) {
   return (event: CredentialRefusalHeldEvent): void => {
@@ -68,9 +61,8 @@ export function credentialRefusalHeldReporter(observability: Pick<Observability,
 }
 
 /**
- * One error line each time Shopify accepted a shop's refresh but its new pair was not stored (#936): Shopify has
- * retired the stored refresh token, so the credential may next look refused (#790). The internal shop id and the
- * stage only, never a token.
+ * Shopify has retired the stored refresh token, so the credential may next look refused. Never
+ * logs a token.
  */
 export function credentialUnpersistedReporter(observability: Pick<Observability, 'logger'>) {
   return (event: CredentialUnpersistedEvent): void => {
@@ -81,7 +73,6 @@ export function credentialUnpersistedReporter(observability: Pick<Observability,
   };
 }
 
-/** Known order topics use the explicitly supplied independent reader; uninstall authority and credential refresh retain their existing contracts. */
 export function createDurableWorkerHandlers(
   core: DurableCore,
   transport: ShopifyOfflineRefreshTransport,
@@ -101,18 +92,15 @@ export function createDurableWorkerHandlers(
         state.topic === 'customers/redact' ||
         state.topic === 'shop/redact'
       ) {
-        // Topic is routing only. The durable function rederives the operation,
-        // shop and order identities from the retained authenticated raw body.
+        // Topic is routing only: the durable function rederives identities from the retained
+        // authenticated raw body.
         const result = await core.customerPrivacy.processInbox(inboxId);
-        // Both paths have durable handoffs: erasure to isolated cleanup, data
-        // requests to authenticated merchant export. Neither claims customer
-        // delivery or physical object deletion from a successful queue attempt.
+        // A successful queue attempt claims neither customer delivery nor physical object deletion.
         return result.kind === 'SHOP_ERASURE_BLOCKED' ? 'deferred' : undefined;
       }
       if (['orders/create', 'orders/paid', 'orders/updated', 'refunds/create'].includes(state.topic))
         return purchaseRunner ? purchaseRunner.processInbox(inboxId) : 'deferred';
       if (state.topic === 'products/delete') {
-        // #945: every retained receipt ends processed; only one for the current installation marks a setup.
         const outcome = await core.productPresence.processDeleteInbox(inboxId);
         if (outcome === 'not_found') throw new Error('Shopify inbox identity is absent');
         if (outcome === 'expired' || outcome === 'exhausted') return outcome;
@@ -147,8 +135,8 @@ export function createDurableWorkerHandlers(
 }
 
 /**
- * Without the reconciliation loop's shared reporter (direct calls), every non-zero pass logs as before.
- * Type-only import: apps/web loads this file as source, so it must not import worker siblings at runtime.
+ * Type-only import: apps/web loads this file as source, so it must not import worker siblings at
+ * runtime.
  */
 function reportHeld(
   held: HeldRowReporter | undefined,
@@ -160,7 +148,7 @@ function reportHeld(
   else if (count) logger.error('queue_job_rejected', { errorClass, count });
 }
 
-/** Bounded queue handoff recovery preserves receipts; it cannot supply uninstall authority. */
+/** Recovery preserves receipts; it cannot supply uninstall authority. */
 export async function recoverPendingUninstalls(
   core: DurableCore,
   queue: PgBossRuntime,
@@ -182,8 +170,10 @@ export async function recoverPendingUninstalls(
   return confirmed;
 }
 
-/** Separate failure boundary: privacy capability failure cannot suspend ordinary
- * transport expiration, economic reconciliation or isolated object cleanup. */
+/**
+ * A privacy capability failure must not suspend transport expiry, reconciliation or object
+ * cleanup.
+ */
 export async function maintainCustomerPrivacy(core: DurableCore, queue: PgBossRuntime, held?: HeldRowReporter) {
   await core.customerPrivacy.cleanupInboxes(100);
   const status = await core.uninstallPrivacy.status();
@@ -192,8 +182,7 @@ export async function maintainCustomerPrivacy(core: DurableCore, queue: PgBossRu
   reportHeld(held, queue.observability.logger, 'ShopPrivacyAuthorityRequired', blockedShopErasures);
 }
 
-/** Fixed SQLSTATE classes only; never the message. Lock waits, cancellations, deadlocks and
- * serialization failures are transient. */
+/** Fixed SQLSTATE classes only; never the message. */
 function privacyRecoveryFailure(error: unknown): { kind: WorkerFailureKind; transient: boolean } {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
   if (code === '55P03') return { kind: 'privacy_recovery.lock_unavailable', transient: true };
@@ -206,10 +195,6 @@ function privacyRecoveryFailure(error: unknown): { kind: WorkerFailureKind; tran
   return { kind: 'privacy_recovery.unexpected', transient: false };
 }
 
-/** #863: a privacy receipt whose queue job is exhausted is re-run here until staged. Each failed
- * receipt logs its inbox id and SQLSTATE class. Receipts still unprocessed an hour after receipt are
- * a PrivacyReceiptUnprocessed held-row count while their bytes are retained, before they would
- * reach PrivacyRetentionBlocked. */
 export async function recoverCustomerPrivacy(
   core: DurableCore,
   queue: PgBossRuntime,
@@ -232,17 +217,14 @@ export async function recoverCustomerPrivacy(
   return { recovered, failed, overdue };
 }
 
-/** Independent from unrelated transport expiry failures. */
 export async function recoverUninstallPrivacy(core: DurableCore) {
   await core.uninstallPrivacy.recoverPending(100);
   await core.uninstallLifecycle.coverGenericCleanup(100);
 }
 
-/** Source-owned bounded transient cleanup, not privacy request fulfillment. */
 export async function maintainWebhookRetention(core: DurableCore, queue: PgBossRuntime, held?: HeldRowReporter) {
   const result = await core.webhooks.eraseExpiredPayloads(100);
-  // Each class counts unresolved receipts only; an unresolved uninstall receipt reports once, as
-  // TransientPayloadExpiredUnresolved.
+  // An unresolved uninstall receipt reports once, as TransientPayloadExpiredUnresolved.
   for (const [category, count] of [
     ['TransientPayloadExpiredUnresolved', result.unresolvedExpiredCount],
     ['PrivacyRetentionBlocked', result.blockedPrivacyCount],

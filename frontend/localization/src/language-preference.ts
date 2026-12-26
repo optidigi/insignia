@@ -24,12 +24,10 @@ export function createLanguagePreferenceState(preference: LanguagePreference = n
   return { status: 'ready', preference, revision: 0 };
 }
 
-/** Selection intent is distinct from the preference of the last complete locale snapshot. */
 export function selectedLanguagePreference(state: LanguagePreferenceState): LanguagePreference {
   return state.status === 'changing' ? state.requestedPreference : state.preference;
 }
 
-/** Pure transitions only. Audience adapters own locale preparation, persistence and callbacks. */
 export function languagePreferenceReducer(
   state: LanguagePreferenceState,
   event: LanguagePreferenceEvent,

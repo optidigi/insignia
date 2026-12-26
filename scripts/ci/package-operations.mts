@@ -37,16 +37,13 @@ const runtimeFiles = [
   'scripts/privacy/restore-webhook-queue.mts',
   'scripts/operations/guarded-migration.mts',
 ];
-// Every migration, for guarded-migration.mts (and the restore validation namespace the backup reads).
 const migrationsDirectory = 'packages/database/migrations';
 
-/** Licences of the Go code inside the dbmate binary, written by dbmate-notices.mts. */
 export const dbmateGoLicenses = join(root, 'deployment/alerts/dbmate-go-licenses.txt');
 
 /** The glibc (LGPL-2.1) notice for the C library the dbmate binary links statically. */
 const dbmateGlibcNotice = join(root, 'deployment/alerts/glibc-lgpl-notice.txt');
 
-/** The linux-x64 dbmate binary of the exact version the root package.json pins. */
 export async function pinnedDbmate() {
   const require = createRequire(import.meta.url);
   const pinned = jsonRecord(await readFile(join(root, 'package.json'), 'utf8')).devDependencies;
@@ -66,7 +63,6 @@ export async function pinnedDbmate() {
   };
 }
 
-/** Offline relocatable operations package. No credential, native DB or provider input. */
 export async function packageOperations({
   workerPackage,
   destination,
@@ -105,8 +101,6 @@ export async function packageOperations({
     assert.ok((await lstat(join(root, migrationsDirectory, name))).isFile(), 'Regular migration file required');
     await copyFile(join(root, migrationsDirectory, name), join(output, migrationsDirectory, name));
   }
-  // Bundle the operator's pinned archive dependency into an ordinary isolated
-  // CommonJS runtime package. Application worker dependencies remain unchanged.
   const require = createRequire(import.meta.url);
   const archiveManifest = jsonRecord(await readFile(require.resolve('tar-stream/package'), 'utf8'));
   assert.equal(archiveManifest.name, 'tar-stream');
@@ -193,7 +187,6 @@ export async function packageOperations({
   }
   await mkdir(join(output, 'bin'), { mode: 0o700 });
   await copyFile(process.execPath, join(output, 'bin/node'));
-  // The pinned dbmate (root package.json) for operators and later deploy automation (#802).
   const dbmate = await pinnedDbmate();
   await copyFile(dbmate.binary, join(output, 'bin/dbmate'));
   await chmod(join(output, 'bin/dbmate'), 0o500);

@@ -23,23 +23,3 @@ test('secret provenance rejects an unused lazy storefront chunk, not only the bo
     rmSync(probe, { force: true });
   }
 });
-
-test('recorded replay fixtures retain public identities but reject credential material', () => {
-  const root = resolve(import.meta.dirname, '../..');
-  const probe = resolve(root, 'scripts/runtime/fixtures/secret.probe');
-  assert.equal(existsSync(probe), false);
-  try {
-    writeFileSync(probe, JSON.stringify({ token: ['sh', 'pat', '_synthetic'].join('') }));
-    const result = spawnSync(process.execPath, ['scripts/boundaries/check-secrets.mts'], {
-      cwd: root,
-      encoding: 'utf8',
-    });
-    assert.notEqual(result.status, 0);
-    assert.match(
-      result.stderr,
-      /recorded fixture contains credential material: scripts\/runtime\/fixtures\/secret\.probe/,
-    );
-  } finally {
-    rmSync(probe, { force: true });
-  }
-});

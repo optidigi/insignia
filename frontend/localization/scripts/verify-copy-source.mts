@@ -60,7 +60,6 @@ function issueCollector(file: string, source: string) {
   return { issues, add };
 }
 
-/** One file without libraries or imports: enough to resolve an identifier to its declaration in that file. */
 function parseTsx(source: string, file: string) {
   const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const options: ts.CompilerOptions = { jsx: ts.JsxEmit.Preserve, noLib: true, noResolve: true, types: [] };
@@ -81,7 +80,6 @@ function unwrap(node: ts.Expression): ts.Expression {
     : node;
 }
 
-/** The literal text an expression can render. Stops at calls, parameters and object properties. */
 function expressionTexts(root: ts.Expression, checker: ts.TypeChecker): string[] {
   const visited = new Set<ts.Node>();
   const texts = (expression: ts.Expression): string[] => {
@@ -92,7 +90,6 @@ function expressionTexts(root: ts.Expression, checker: ts.TypeChecker): string[]
     if (ts.isConditionalExpression(node)) return [...texts(node.whenTrue), ...texts(node.whenFalse)];
     if (ts.isBinaryExpression(node)) {
       const operator = node.operatorToken.kind;
-      // The left side of && only decides whether the right side renders.
       if (operator === ts.SyntaxKind.AmpersandAmpersandToken) return texts(node.right);
       return operator === ts.SyntaxKind.PlusToken ||
         operator === ts.SyntaxKind.QuestionQuestionToken ||
@@ -138,7 +135,7 @@ function expressionTexts(root: ts.Expression, checker: ts.TypeChecker): string[]
   return texts(root);
 }
 
-/** Physical key names inside <kbd>, and the A/B end points of the hidden calibration drawing. */
+/** Physical key names in <kbd>, and the A/B end points of the hidden calibration drawing. */
 function isTechnicalMark(node: ts.Node, text: string): boolean {
   const inside = (matches: (opening: ts.JsxOpeningElement) => boolean) =>
     ts.findAncestor(node, (parent) => ts.isJsxElement(parent) && matches(parent.openingElement)) !== undefined;
@@ -199,7 +196,6 @@ function astroTexts(node: AstroNode): string[] {
   }
 }
 
-/** The compiler AST keeps frontmatter apart from rendered markup. */
 export function lintAstroSource(source: string, file: string): CopyLintIssue[] {
   const parsed = parseAstro(source);
   const { issues, add } = issueCollector(file, source);
@@ -230,7 +226,6 @@ function translationExists(catalog: unknown, key: string): boolean {
   return typeof current === 'string' && current.trim().length > 0;
 }
 
-/** Shopify schema display fields only; IDs, option values and the proxy prefix default stay technical. */
 export function lintLiquidSchema(source: string, locale: unknown, file: string): CopyLintIssue[] {
   const { issues, add } = issueCollector(file, source);
   const schemas = [...source.matchAll(/\{%-?\s*schema\s*-?%\}([\s\S]*?)\{%-?\s*endschema\s*-?%\}/gi)];
@@ -262,13 +257,11 @@ export function lintLiquidSchema(source: string, locale: unknown, file: string):
   return issues;
 }
 
-/** Lint every admin component, page and theme block, and the workflow previews that show real product screens. */
 export async function lintRepository(): Promise<CopyLintIssue[]> {
   const cwd = new URL('../../../', import.meta.url);
   const locale: unknown = JSON.parse(
     await readFile(new URL('extensions/insignia-theme/locales/en.default.schema.json', cwd), 'utf8'),
   );
-  // Named one by one, so that renaming or deleting one fails the check instead of skipping it.
   const files = ['method-workflow-preview', 'placement-setup-copy-entry', 'placement-workflow-preview'].map(
     (name) => `frontend/admin/examples/admin/support/${name}.tsx`,
   );

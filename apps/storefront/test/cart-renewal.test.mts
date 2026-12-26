@@ -50,7 +50,6 @@ const records = [
   { variantId: '103', unitMinor: '3033' },
   { variantId: '104', unitMinor: '2000' },
 ];
-/** Accepted quantities 2, 1, 1. The buyer then raised line 0 to 5 and removed line 1 with theme controls. */
 const expired = lineCarriers(records, { set: 1, validThroughDay: 20000 });
 const renewedSet = lineCarriers(records, { set: 2, validThroughDay: 30000 });
 const accepted = [2, 1, 1];
@@ -61,7 +60,6 @@ function fixture(
     renew?: Response;
     renewedBuckets?: { variantId: string; index: number }[];
     initial?: AjaxItem[];
-    /** Answers the cart check itself. */
     cartState?: () => Response;
   } = {},
 ) {
@@ -194,8 +192,6 @@ test('an expired set renews per quote and keeps current cart quantities and remo
     inputBytes: (body.capacity as { inputBytes: number }).inputBytes,
   });
   assert.match(String(body.idempotencyKey), /^[0-9a-f-]{36}$/);
-  // The renewed carriers replace the current lines by signed index at the current quantities (5 and 1);
-  // the removed line 1 stays removed although the renewed set signs it too.
   assert.deepEqual(
     f.items().map((item) => [item.key, item.variant_id, item.quantity, item.properties]),
     [
@@ -205,7 +201,6 @@ test('an expired set renews per quote and keeps current cart quantities and remo
     ],
   );
   assert.deepEqual(f.attributes, {}, 'no cart-level quote attribute is written');
-  // The renewed lines are added before the expired ones are removed.
   assert.deepEqual(f.writes, ['/cart/add.js', '/cart/update.js']);
   assert.ok(f.calls.includes(`/apps/insignia/v1/cart-applications/${applicationId}/confirm`));
   assert.deepEqual(
@@ -271,7 +266,6 @@ test('a renewed set without a carrier for a current line, or for another variant
   }
 });
 
-/** Line 0 split by a "Buy X get Y" discount into a paid and a free part with the byte-identical carrier. */
 const splitCart = (second: Partial<AjaxItem> & Record<string, unknown> = {}): AjaxItem[] => [
   { key: 'ordinary', variant_id: 101, quantity: 3, properties: { Gift: 'Yes' } },
   { key: 'custom-0-paid', variant_id: 102, quantity: 3, properties: { [LINE]: expired.carriers[0] ?? '' } },
@@ -314,7 +308,6 @@ test('two lines on one signed index that are not one split line are not renewed'
 
 test('renewal still succeeds in a tab whose earlier unknown write was retired by explicit repair (N2)', async () => {
   const f = fixture();
-  // The tombstone of an abandoned, unrelated set stays for the session and is reported as late_effects_possible.
   const tombstone = 'c'.repeat(64);
   f.storage.set(
     'insignia-cart-intent-v1',
@@ -333,7 +326,6 @@ test('renewal still succeeds in a tab whose earlier unknown write was retired by
   assert.deepEqual(f.writes, ['/cart/add.js', '/cart/update.js']);
 });
 
-/** The per-item answer (#1301): the states in the order of the customized lines. */
 const answers = (keys: string[], states: ('keep' | 'gone' | 'named')[], renewable = false) =>
   Response.json({
     groups: states.includes('keep') ? [group] : [],
@@ -383,7 +375,6 @@ test('without a session an item is gone only once its days are over everywhere, 
   const f = fixture({
     initial: [
       line('over', day - 2),
-      // It is still that day in the west.
       line('last-day', day - 1),
       line('other-country', day + 2, 'CA'),
       { key: 'unreadable', variant_id: 102, quantity: 1, properties: { [LINE]: 'x' } },

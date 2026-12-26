@@ -149,7 +149,6 @@ test('unready, unsupported and oversized requests never reach the decoder; priva
   } finally {
     await f.close();
   }
-  // A readiness-only deployment has no decoder route, even when its readiness is healthy.
   const unready = await fixture(async () => {
     calls++;
     return result(bytes);

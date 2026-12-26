@@ -214,13 +214,10 @@ test('a full plan is said in the publish dialog, which leads to the window with 
   await focusedText(page, ready);
   assert.deepEqual(state.chosen, ['111', '1001', '1002']);
   assert.equal(server.publishes, 0, 'choosing publishes nothing');
-  // The same dialog now publishes.
+  // The same button now publishes, starting with a save.
+  const published = page.waitForRequest((request) => request.method() === 'PUT');
   await openReview(page);
-  const publish = page
-    .locator('s-modal')
-    .filter({ hasText: 'Publish customization?' })
-    .getByRole('button', { name: 'Publish', exact: true, disabled: false });
-  await publish.waitFor();
+  await published;
   assert.equal(await page.locator('[data-plan-full]').count(), 0);
 });
 
@@ -287,7 +284,6 @@ test('a publish refused because the plan is full says so, and the next publish r
   await editName(page, 'Refused, then chosen');
   await openReview(page);
   const review = page.locator('s-modal').filter({ hasText: 'Publish customization?' });
-  await review.getByRole('button', { name: 'Publish', exact: true }).click();
   await notice(page).getByText(used(4), { exact: true }).waitFor();
   assert.equal(await notice(page).getAttribute('heading'), reached);
   assert.deepEqual(await notice(page).locator('s-button').allInnerTexts(), ['Upgrade plan']);
@@ -341,7 +337,10 @@ test('customization taken off a product frees its place, without reading the pag
   while (state.billingReads === reads) await page.waitForTimeout(50);
   // Another product took the place meanwhile: this one needs a place like any other.
   state.chosen = ['1001', '1002', '1003'];
+  const known = state.billingReads;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  while (state.billingReads === known) await page.waitForTimeout(50);
+  await page.waitForTimeout(200);
   await openReview(page);
   await page.locator('[data-plan-full]').getByText(used(3), { exact: true }).waitFor();
 });
@@ -392,11 +391,6 @@ test('an upgrade in another tab ends the refusal of a full plan', { timeout: 400
   );
   state.chosen = ['1001', '1002', '1003', '1004'];
   await openReview(page);
-  await page
-    .locator('s-modal')
-    .filter({ hasText: 'Publish customization?' })
-    .getByRole('button', { name: 'Publish', exact: true })
-    .click();
   await notice(page).getByText(used(4), { exact: true }).waitFor();
   Object.assign(state.store, { places: 25 });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));

@@ -13,14 +13,10 @@ import {
 export const PRICING_ENGINE_VERSION = 'm2-pricing-v1' as const;
 export const CURRENCY_RESOLUTION_VERSION = 'm2-currency-resolution-v1' as const;
 export const FX_RESOLUTION_VERSION = 'm2-fx-resolution-v2' as const;
-/** Without a conversion nothing is rounded. The name stays: it is part of the material hash of every quote in the
- * store's own currency, so another one would send every cart signed earlier back to review. */
+/** Without a conversion nothing is rounded. The name stays: it is part of the material hash of own-currency
+ * quotes, so another one would send signed carts back to review. */
 export const ROUNDING_POLICY_VERSION = 'm2-half-even-v1' as const;
-/** The policy a quote with a conversion records: each amount is converted exactly and rounded once, half up. */
 export const CONVERSION_ROUNDING_POLICY_VERSION = 'm2-half-up-v2' as const;
-// Known exponent assertions catch accidental mismatch. The versioned resolution
-// is supplied by the application; its source and full ISO coverage are outside
-// this pure pricing slice.
 const KNOWN_CURRENCY_EXPONENTS = Object.freeze({ EUR: 2, USD: 2, GBP: 2, JPY: 0, KWD: 3, BHD: 3 });
 
 export interface CurrencyResolution {
@@ -33,11 +29,9 @@ export interface FxResolution {
   readonly version: typeof FX_RESOLUTION_VERSION;
   readonly fromCurrency: string;
   readonly toCurrency: string;
-  /** Shopify's exchange rate, in Shopify's own digits. */
   readonly rateDecimal: string;
-  /** Shopify's conversion fee as a factor: "1.02" is 2%, "1" is none. */
+  /** A factor: "1.02" is 2%, "1" is none. */
   readonly feeDecimal: string;
-  /** Whose price showed the rate: the priced product's own variants, or other products of the store. */
   readonly source: 'PRODUCT' | 'STORE';
 }
 
@@ -199,11 +193,7 @@ function validateFx(input: PricingInput): void {
   parsePositiveDecimalRational(fx.feeDecimal);
   exponentFor(input.currency, fx.fromCurrency);
 }
-/**
- * A store-currency amount in the shopper's currency: amount × rate × fee, exactly, rounded once half up to that
- * currency's minor unit. Each price a shopper sees is converted by this one function and then only added up, so the
- * amounts shown always add up to the total.
- */
+/** Every price shown is converted by this one function and then only added up, so amounts add up to the total. */
 export function convertMinor(
   minor: bigint,
   fx: Pick<FxResolution, 'rateDecimal' | 'feeDecimal'>,
@@ -354,9 +344,7 @@ function resolveComponents(
       resolution: resolved.resolution,
     });
   }
-  // Signed placement/step adjustments can make the customization subtotal
-  // negative. The final price for each actual variant is checked after its
-  // contextual base is added. Setup remains nonnegative.
+  // Signed adjustments can make this negative: only each variant's final price is checked. Setup stays nonnegative.
   if (role === 'setup' && minor < 0n) fail('negative setup amount');
   if (minor > U64_MAX || minor < -U64_MAX) fail('aggregate customization amount overflows u64');
   return { components, minor };
@@ -419,8 +407,6 @@ export function priceProposal(input: PricingInput): ProposalEconomics {
       const base = baseMap.get(`${group.productId}\u0000${variant.variantId}`);
       if (!base || base.currency !== presentment) fail('missing contextual presentment base');
       const baseMinor = parseMinor(base.minor, 0);
-      // A signed placement/step adjustment may make this intermediate negative.
-      // Only the allocated real-variant unit price must be nonnegative.
       const beforeSetup = baseMinor + unit.minor;
       if (beforeSetup < -U64_MAX || beforeSetup > U64_MAX) fail('intermediate unit amount overflows u64');
       baseTotal = checkedMinor(baseTotal + baseMinor * BigInt(variant.quantity));

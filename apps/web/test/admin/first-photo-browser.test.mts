@@ -5,7 +5,6 @@ import type { Page } from 'playwright';
 import { required } from './support/fixtures.mts';
 import { draft, fixture, hostSave, imageUrl, selectedConfigView } from './support/selected-browser.mts';
 
-// #1369: a product nobody set up opens with its first Shopify photo as the first view.
 const images = [{ id: 'image_501', url: imageUrl, width: 1000, height: 1000, alt: 'Synthetic mug' }];
 const fresh = { absent: true, images };
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -23,7 +22,6 @@ const nothingUnsaved = async (page: Page) => {
       control,
     );
 };
-/** The merchant comes back to this tab, which reads the product again. */
 const look = async (page: Page) => {
   const read = page.waitForResponse((r) => r.url().endsWith('/config') && r.request().method() === 'GET');
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -44,7 +42,6 @@ test('opening shows the photo as View 1, saves nothing and leaves without a warn
     'the name field has no focus',
   );
   await nothingUnsaved(f.page);
-  // Read again, as every return to the tab does: the same view, still nothing unsaved.
   await look(f.page);
   await nothingUnsaved(f.page);
   await f.page.reload();
@@ -167,7 +164,6 @@ test('on a phone the view name and Add placement are on the first screen, in eve
     }
 });
 
-// #1370: the message about a photo that doesn't load stood below the zoom bar.
 test('a photo that does not load says so in the middle of the canvas, with nothing over it', {
   timeout: 90_000,
 }, async (t) => {

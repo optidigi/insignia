@@ -10,7 +10,7 @@ import {
 } from './permissions-state';
 
 const readinessScopes = ['read_cart_transforms', 'read_validations'];
-const productAppScopes = ['write_products', 'read_publications'];
+const productAppScopes = ['write_products'];
 type ScopeDetail = { granted: string[]; optional: string[]; required: string[] };
 type ReadinessPermissionsProps = {
   inspect: () => Promise<unknown>;
@@ -52,7 +52,7 @@ export default function ReadinessPermissions({
 }: ReadinessPermissionsProps) {
   const { t: translateUi } = useAdminLocale();
   const [state, dispatch] = useReducer(permissionReducer, undefined, initialPermissionState);
-  const { missing, missingProduct, status, access, setupAccess, orderAccess, productAccess } = state;
+  const { missing, missingProduct, status, access, setupAccess, orderAccess, productWriteAccess } = state;
   const busy = state.phase === 'checking' || state.phase === 'requesting';
   const failed = state.phase === 'failed';
   // Once a check has run, a row without a result says so and why; "Not checked" means nobody asked yet.
@@ -127,9 +127,7 @@ export default function ReadinessPermissions({
         const response = await bounded(() => api().request(scopes), 120_000);
         if (!owns(attempt)) return;
         if (response.result === 'declined-all') {
-          const requested =
-            operation === 'checkout-consent' ? { checkout: scopes, product: [] } : { checkout: [], product: scopes };
-          dispatch({ type: 'consent-declined', attempt, requested });
+          dispatch({ type: 'consent-declined', attempt });
           return;
         }
         if (response.result !== 'granted-all') throw new Error('Invalid permission response');
@@ -180,7 +178,7 @@ export default function ReadinessPermissions({
                   ? access.canEdit
                     ? translateUi('settings:readinessPermissions.canEditDescription')
                     : access.canRead
-                      ? productAccess?.canWriteProducts === false
+                      ? productWriteAccess === false
                         ? translateUi('settings:readinessPermissions.needsProductWrite')
                         : translateUi('settings:readinessPermissions.staffWrite')
                       : translateUi('settings:readinessPermissions.unverifiedDescription')
@@ -193,16 +191,11 @@ export default function ReadinessPermissions({
                         ? translateUi('settings:readinessPermissions.unverifiedDescription')
                         : translateUi('settings:readinessPermissions.unfinishedDescription')}
               </s-paragraph>
-              {productAccess && (
+              {productWriteAccess !== null && (
                 <s-paragraph>
                   {translateUi('settings:readinessPermissions.productPermissionSummary', {
                     productEditing: translateUi(
-                      productAccess.canWriteProducts
-                        ? 'settings:readinessPermissions.granted'
-                        : 'settings:readinessPermissions.notGranted',
-                    ),
-                    publicationSettings: translateUi(
-                      productAccess.canReadPublications
+                      productWriteAccess
                         ? 'settings:readinessPermissions.granted'
                         : 'settings:readinessPermissions.notGranted',
                     ),

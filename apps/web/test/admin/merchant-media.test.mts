@@ -132,7 +132,10 @@ function fixture() {
   };
 }
 
-/** The HTTP handler checks staff expiry against the process clock, so hold it at the service fixture's instant. */
+/**
+ * The HTTP handler checks staff expiry against the process clock, so hold it at the fixture's
+ * instant.
+ */
 function httpFixture(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date'], now: start });
   return fixture();

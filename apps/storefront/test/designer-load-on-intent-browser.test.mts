@@ -5,15 +5,10 @@ import { type BrowserType, chromium, firefox, type Page } from 'playwright';
 import { blueShirtConfig } from './buyer-configs.mts';
 import { createStorefrontTestServer, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
 
-/**
- * #653: a product page loads only the small theme entry. The Designer (modal, controller, frame script and its
- * stylesheet) and the public configuration load on buyer intent, or on a cold click with nothing prepared.
- */
 const BROWSER_TEST_TIMEOUT_MS = 60_000;
 
 const config = { ...blueShirtConfig, title: 'Intent shirt', shopCurrency: 'USD' };
 
-/** Requests that belong to the Designer or its data, never to the small theme entry. */
 const designerRequest = (path: string) =>
   path.startsWith('/apps/insignia/') ||
   path.startsWith('/src/designer/') ||
@@ -59,7 +54,6 @@ async function fixture(t: TestContext, engine: BrowserType, options: { hasTouch?
   await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
   await page.evaluate(async () => {
     await customElements.whenDefined('insignia-buyer');
-    // The manual block's server-rendered markup (customise-control.liquid).
     document.body.innerHTML =
       '<button id="theme-focus">Theme</button><insignia-buyer product-id="111" country="US" style="display:contents"><button type="button" slot="trigger" class="button insignia-customise">Customise</button></insignia-buyer>';
     document.getElementById('theme-focus')?.focus();
@@ -67,9 +61,8 @@ async function fixture(t: TestContext, engine: BrowserType, options: { hasTouch?
   return { page, requests, sessions: () => sessions };
 }
 
-/** Longer than the removed idle prewarm's 1.5 s timeout, ending in an idle period. */
 async function quietPeriod(page: Page) {
-  // Not the network-idle lifecycle: Firefox can lose that timer; every request is recorded either way.
+  // Not the network-idle lifecycle: Firefox can lose that timer.
   await page.evaluate(
     () =>
       new Promise<void>((resolve) => {
@@ -107,7 +100,6 @@ for (const engine of [chromium, firefox]) {
     const { page, requests } = await fixture(t, engine);
     await quietPeriod(page);
     await assertNothingLoaded(page, requests, 'nothing of the Designer loads without buyer intent');
-    // Scrolling the trigger into view or moving elsewhere on the page is not intent either.
     await page.locator('#theme-focus').hover();
     await page.mouse.wheel(0, 200);
     await quietPeriod(page);
@@ -140,7 +132,6 @@ for (const engine of [chromium, firefox]) {
   test(`${engine.name()}: a first press on a touch screen prepares before its click`, {
     timeout: BROWSER_TEST_TIMEOUT_MS,
   }, async (t) => {
-    // A touch press dispatches pointerdown (and touchstart where touch events exist), never pointerenter first.
     const events = engine === chromium ? (['touchstart', 'pointerdown'] as const) : (['pointerdown'] as const);
     for (const type of events) {
       const { page, requests } = await fixture(t, engine, { hasTouch: engine === chromium });
@@ -165,7 +156,6 @@ for (const engine of [chromium, firefox]) {
     await quietPeriod(page);
     await assertNothingLoaded(page, requests, 'nothing before the click');
     const trigger = page.locator('insignia-buyer button');
-    // A programmatic click carries no pointer or focus intent: the fully cold path.
     const started = Date.now();
     await trigger.evaluate((button: HTMLButtonElement) => button.click());
     assert.equal(await trigger.getAttribute('aria-busy'), 'true', 'the existing busy state shows at once');
@@ -217,7 +207,6 @@ for (const engine of [chromium, firefox]) {
     timeout: BROWSER_TEST_TIMEOUT_MS,
   }, async (t) => {
     const { page } = await fixture(t, engine);
-    // The font stylesheet never answers, e.g. a stalled CDN edge.
     await page.route('**/insignia-designer-font-latin.css', () => new Promise(() => {}));
     const started = Date.now();
     await page.locator('insignia-buyer button').evaluate((button: HTMLButtonElement) => button.click());
@@ -305,7 +294,6 @@ test('the server-rendered Customise button keeps its size and position when the 
         for (const entry of list.getEntries()) shifts.push(Reflect.get(entry, 'value') as number);
       }).observe({ type: 'layout-shift', buffered: true });
     });
-    // A theme product form: the script is not loaded with the page, as on a slow storefront.
     await page.route(`${origin}/product`, (route) =>
       route.fulfill({
         contentType: 'text/html',

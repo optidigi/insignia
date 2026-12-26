@@ -3,13 +3,8 @@ import type { ProductConfig } from './config';
 import type { DesignerState } from './designer-state';
 import type { createDesignerRuntime, DesignerPorts } from './runtime';
 
-/**
- * Keeps the previews of the artwork on screen loadable: each is renewed once when its signed URL expires, and one
- * whose image did not load is remembered as failed until it has another URL.
- *
- * Closing the Designer, or suspending it behind a host dialog, stops more than renewals: `runtime.cancel()` also
- * cancels a running upload and the cart preparation. Keep that call; `cancelRenewals()` would leave those running.
- */
+/** Keep `runtime.cancel()`: it also cancels a running upload and cart preparation, which `cancelRenewals()` would
+ * leave running. */
 export function useArtworkPreviews({
   workflow: { artworks, prints, view, modal, open: designerOpen },
   positions,
@@ -26,7 +21,6 @@ export function useArtworkPreviews({
   const [failedArtworks, setFailedArtworks] = useState<ReadonlySet<string>>(new Set());
   const asked = useRef(new Set<string>());
   const [renewalRound, restartRenewals] = useState(0);
-  // Back online or back on this tab: a renewal that gave up, or is waiting to retry, starts again now.
   useEffect(() => {
     if (!ports.artwork.renew || !designerOpen || suspended) return;
     const resume = () => {
@@ -86,7 +80,6 @@ export function useArtworkPreviews({
     return () => timers.forEach(clearTimeout);
   }, [artworks, designerOpen, suspended, modal.kind, prints, view, runtime, ports, renewalRound]);
   return {
-    /** Artwork whose preview image did not load. */
     failedArtworks,
     artworkFailed: (id: string) => setFailedArtworks((current) => new Set([...current, id])),
   };

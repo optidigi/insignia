@@ -82,10 +82,8 @@ describe('whole-cart capacity of one signed set (#335)', () => {
     expect(violation(desired([group(variants(16)), group(variants(17))]))).toBe('SIGNED_SET');
     expect(violation(desired([group(variants(33))]))).toBe('SIGNED_SET');
     expect(violation(desired(Array.from({ length: 33 }, () => group(variants(1)))))).toBe('SIGNED_SET');
-    // More than 200 cart lines in total: customized lines added to the ordinary ones.
     expect(violation(desired([group(variants(11))], 190))).toBe('CART_LINES');
     expect(violation(desired([group(variants(1))], 201))).toBe('CART_LINES');
-    // Any other defect keeps the generic 400.
     expect(violation({ ...desired([group(variants(33))]), country: 'us' })).toBeUndefined();
     expect(violation({ ...desired([group(variants(2, 6000))]), marketId: 'x' })).toBeUndefined();
     expect(violation(desired([group([{ variantId: '', quantity: 1 }])]))).toBeUndefined();

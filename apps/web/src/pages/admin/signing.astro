@@ -7,11 +7,9 @@ import { adminServices } from '../../server/admin/runtime';
 let available = false;
 try {
   available = Boolean(adminServices()?.signingOwner);
-} catch {
-  /* Invalid capability stays unavailable. */
-}
+} catch {}
 const apiKey = adminPageHeaders(Astro.url, Astro.response.headers);
-// Operator-only page: where this deployment has no signing owner it does not exist for merchants or reviewers.
+// Without a signing owner the page does not exist for merchants or reviewers.
 if (!available) return new Response(null, { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
 if (!apiKey) return Astro.rewrite('/admin/unavailable');
 ---

@@ -1,4 +1,3 @@
-/** Selected Methods index using the same search, table and selection shell as Products. */
 import { useMemo, useRef, useState } from 'preact/hooks';
 import AdminActionChip from '../components/AdminActionChip.tsx';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar.tsx';
@@ -82,7 +81,6 @@ export default function MethodIndex({
   const summaries = useMemo(
     () =>
       methods.map((method) => {
-        // Every product can add any method; counts describe the products that use it.
         const using = productsUsing(method, products);
         return {
           method,

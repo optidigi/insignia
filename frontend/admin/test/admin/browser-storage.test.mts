@@ -3,8 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { localStore, memoryStorage, sessionStore } from '../../src/shared/browser-storage.ts';
 
-// Chrome denies Web Storage to a cross-site iframe when third-party cookies are blocked (incognito default):
-// the property getter itself throws. Shopify App Store requirement 1.1.1 needs the admin to keep working.
+// With third-party cookies blocked, Chrome makes the storage getter throw in this iframe.
 function denyingWindow() {
   const target = {} as Record<string, unknown>;
   for (const name of ['sessionStorage', 'localStorage'])
@@ -43,11 +42,10 @@ test('admin code reads Web Storage only through browser-storage or inside guarde
   const guarded = new Set([
     'shared/browser-storage.ts',
     'shared/admin-i18n.ts',
-    'shared/home-guidance-preference.ts',
     'shared/merchant-preferences-client.ts',
     'islands/customer-translations-workflow.ts',
     'islands/MerchantHome.tsx',
-    // Blocked storage must mean "never prompt", not a per-page memory store that would prompt on every visit.
+    // Not a memory store: blocked storage must mean "never prompt".
     'islands/MerchantHomeContainer.tsx',
     'islands/SelectedProductEditor.tsx',
   ]);

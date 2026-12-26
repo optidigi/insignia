@@ -11,45 +11,36 @@ import { readThemePreference, resolveThemePreference } from '../../../../fronten
 import { holdBackEntry, releaseBackEntry } from './back-entry.ts';
 import { prepareLanguageWithin } from './language-wait.ts';
 
-/** Why customizing is impossible now, by the code of the failure that says so. Any other failure can be tried again. */
 const REFUSALS = {
   UNSUPPORTED_MARKET: 'customer:recovery.impossibleMarket',
   COMPANY_BUYER: 'customer:recovery.impossibleCompany',
-  /** The shop's plan leaves the product out (#1332), or the shop has none. */
   ENTITLEMENT_DENIED: 'customer:recovery.notCustomizableNow',
   /** Shopify no longer has the product, or not for sale. */
   PRODUCT_UNAVAILABLE: 'customer:recovery.notCustomizableNow',
-  /** The product has no live customization: taken off, or being published again (#1222). */
+  /** No live customization: taken off, or being published again. */
   NOT_FOUND: 'customer:recovery.notCustomizableNow',
-  /** The cart's item isn't this session's to change (#340). */
+  /** The cart's item isn't this session's to change. */
   OTHER_SESSION: 'customer:recovery.otherSession',
   ITEM_GONE: 'customer:recovery.itemGone',
 } as const;
 export const designerRefusal = (code: keyof typeof REFUSALS) =>
   Object.assign(new Error('Customization refused'), { code });
 
-/** The Designer's language for a host page locale: the buyer's own choice first, then the page, then the browser. */
 export function designerLocale(hostLocale?: string): string {
   return readCustomerLanguagePreference() ?? resolveCustomerHostLocale(hostLocale, customerBrowserLanguages());
 }
-/**
- * Loads the catalog of the buyer's Designer language (each language but English is its own chunk). Await it before
- * creating a modal or frame; if it cannot load within LANGUAGE_WAIT_LIMIT_MS, they read English.
- */
 export function prepareDesignerLanguage(hostLocale?: string): Promise<void> {
   return prepareLanguageWithin(designerLocale(hostLocale));
 }
-/** Whether the buyer's Designer language is loaded here, so a modal created now reads it (English always is). */
 export function designerLanguageReady(hostLocale?: string): boolean {
   const locale = designerLocale(hostLocale);
   return createCustomerTranslator(locale).lang.split('-')[0] === locale.split('-')[0];
 }
 
-// Modal handoff can briefly have two owners (opening loader, then the frame).
-// Restore the theme's exact scroll style only when the last owner closes.
+// A modal handoff can briefly have two owners: restore the theme's scroll style only when the last
+// one closes.
 const owners = new Set<HTMLDialogElement>();
 let previousOverflow = '';
-/** The Designer's own question before closing (`.close-dialog` in style.css), over the dimmed store page. */
 const BOX =
   '.designer-box{height:100%;display:grid;padding:16px;overflow:auto;overscroll-behavior:contain;background:var(--backdrop);animation:insignia-box .15s}.designer-box section{width:min(440px,100%);margin:auto;padding:24px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);box-shadow:0 25px 100px var(--shadow-dialog)}.designer-box h1{margin-bottom:16px;font-size:20px;font-weight:600;line-height:1.3;letter-spacing:-.4px}.designer-box p{color:var(--text-description);font-size:14px;line-height:1.6}.designer-box-actions{margin-top:24px;display:flex;justify-content:flex-end;gap:8px}.designer-box-actions button{width:auto;min-height:44px;padding:10px 16px}@media(max-width:480px){.designer-box-actions{flex-direction:column-reverse}.designer-box-actions button{width:100%}}@keyframes insignia-box{from{background:var(--surface-preview)}}@media(prefers-reduced-motion:reduce){.designer-box{animation:none}}';
 export function createDesignerModal(input: {
@@ -108,22 +99,22 @@ export function createDesignerModal(input: {
   panel.append(message, retry);
   shadow.append(header, main);
   dialog.append(loading);
-  // Escape must do exactly what the close control does. A handled keydown inside
-  // the dialog never becomes a native close request.
+  // A handled keydown inside the dialog never becomes a native close request, so Escape is routed
+  // here.
   dialog.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.preventDefault();
     cancel();
   });
   dialog.addEventListener('cancel', (event) => {
-    // An uncancelable request (a repeated Escape or system back without new user
-    // activation) closes natively; the close backstop below routes that one.
+    // An uncancelable request (a repeated Escape, or system back without user activation) closes
+    // natively; the backstop below routes it.
     if (!event.cancelable) return;
     event.preventDefault();
     cancel();
   });
-  // Backstop: browsers may still close the dialog natively (focus outside it, system
-  // back). While it is owned, reopen it and route the request through the decision.
+  // Browsers may still close the dialog natively: while it is owned, reopen it and route the
+  // request through the decision.
   dialog.addEventListener('close', () => {
     if (dialog.open || !owners.has(dialog) || !dialog.isConnected) return;
     dialog.showModal();
@@ -176,7 +167,6 @@ export function createDesignerModal(input: {
     },
     setTitle(title: string) {
       name = title;
-      // The box keeps its own title when the product's answer comes later.
       if (header.hidden) return;
       heading.textContent = title;
       dialog.setAttribute('aria-label', title);
@@ -190,7 +180,6 @@ export function createDesignerModal(input: {
       dialog.setAttribute('aria-label', name);
       dialog.style.background = 'Canvas';
     },
-    /** Shows why customizing is impossible, or another try when `error` doesn't say. */
     failed(error?: unknown) {
       settled?.();
       const code = String((error as { code?: unknown } | null | undefined)?.code);
@@ -218,7 +207,8 @@ export function createDesignerModal(input: {
       if (dialog.open) (retry.hidden ? close : retry).focus();
     },
     destroy() {
-      // A theme that replaced the whole page body took the dialog with it, but not its scroll lock or history entry.
+      // A theme that replaced the whole page body took the dialog with it, but not its scroll lock
+      // or history entry.
       if (!dialog.isConnected && !owners.has(dialog)) return;
       hide();
       dialog.remove();

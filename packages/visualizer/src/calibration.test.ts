@@ -11,7 +11,6 @@ it('projects calibrated image dimensions into production centimetres without usi
     distanceCm: 30,
   };
   const dimensions = calibratedDimensions(calibration, { width: 0.2, height: 0.2 });
-  // Source-image geometry is floating point; production snapshots choose a fixed millimetre precision.
   expect(dimensions?.widthCm).toBeCloseTo(10, 10);
   expect(dimensions?.heightCm).toBeCloseTo(12, 10);
   expect(dimensions?.pixelsPerCm).toBeCloseTo(20, 10);

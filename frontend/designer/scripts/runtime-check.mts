@@ -111,7 +111,6 @@ function delayed() {
   });
   return { promise, resolve, reject };
 }
-/** White is ordered; black is on the list but not ordered. Front and back can be printed, and only the front is. */
 function lookedElsewhere(quantities: Record<string, number> = { 'white:s': 4 }): DesignerState {
   const state = ready();
   const front = state.rules.positions[0]!;
@@ -392,7 +391,6 @@ test('the per-visitor session limit fails the upload with its own reason and the
     retryAfterSeconds: 1500,
     fileName: 'new.png',
   });
-  // The owner's upload quota is a different limit, with its own reason and wait (#337).
   const quota = (await failWith(
     Object.assign(new Error('quota'), { status: 429, code: 'RATE_LIMITED', retryAfter: 60 }),
   )) as {
@@ -485,7 +483,6 @@ function matrixReady() {
     rules: {
       ...state.rules,
       sizeIds: ['s', 'm', 'l'],
-      // This stale local list must never override Shopify cells.
       availableSizes: { white: ['s', 'm', 'l'] },
       variantMatrix: [
         { rowId: 'white', columnId: 's', variantId: '9007199254740993123', available: true },
@@ -1055,7 +1052,6 @@ test('preview renewal updates media without changing intent or dialogs, and term
   assert.deepEqual(state.prints, prints);
 });
 
-/** One expired artwork preview whose renewals answer from a list: an error status, a network failure, or a fresh URL. */
 function expiredPreview(answers: ('network' | 'fresh' | { status: number; retryAfter?: number })[]) {
   let state = ready();
   state.artworks = state.artworks.map((artwork) => ({
@@ -1271,7 +1267,6 @@ test('an upload rejected for its pixel size or decode memory reports its own rea
     [{ status: 422, reason: 'TOO_LARGE_TO_PROCESS' }, 'too-large-to-process'],
     [{ status: 422, reason: 'SOMETHING_ELSE' }, 'inspection-rejected'],
     [{ status: 422 }, 'inspection-rejected'],
-    // Only a processing rejection is about the image; a 503 never says it is too large.
     [{ status: 503, reason: 'DIMENSIONS_TOO_LARGE' }, 'processing-failed'],
     [{ status: 503, reason: 'TOO_LARGE_TO_PROCESS' }, 'processing-failed'],
   ] as const) {
@@ -1386,11 +1381,9 @@ test('a definite cart refusal shows its own message and lets Review prepare agai
     preparation: false,
     detail: 'Only 2 left.',
   });
-  // A refusal that is not about stock keeps neutral wording (NB3).
   refusal = { cartRejected: true, stock: false };
   await h.runtime.commit();
   assert.deepEqual(h.state.commit, { kind: 'failed', cause: 'cart-rejected', preparation: false });
-  // An undone add never shows Shopify's words, even if a detail travels with it.
   refusal = {
     cartRejected: true,
     stock: true,
@@ -1472,7 +1465,6 @@ test('refreshed terms require a separate Add without reporting cart failure', as
     },
   });
   await app.runtime.commit();
-  // T5-5: the review says it changed, until the buyer acts on it.
   assert.deepEqual(app.state.commit, { kind: 'idle', reviewUpdated: true });
   assert.equal(app.state.completion, null);
   assert.equal(app.runtime.prepared, true);
@@ -1705,7 +1697,6 @@ test('a buyer error code becomes one failure cause, with a bounded wait only whe
     retryAfterSeconds: 2,
     waiting: true,
   });
-  // #362 follow-up: the session limit at Add to cart, with no upload before it.
   const adding = harness({
     artwork: { upload: async () => ({}) },
     cart: { commit: failing({ status: 429, code: 'SESSION_RATE_LIMITED', retryAfter: 1500.4 }) },
@@ -1717,7 +1708,6 @@ test('a buyer error code becomes one failure cause, with a bounded wait only whe
     preparation: false,
     retryAfterSeconds: 1501,
   });
-  // An unknown code is a generic failure; a wait beyond the one-hour window is capped.
   for (const [fields, expected] of [
     [{ code: 'NOT_A_BUYER_CODE' }, { kind: 'failed', cause: 'unknown', preparation: false }],
     [
@@ -1801,7 +1791,6 @@ test('Retry waits for Retry-After on BUSY and RATE_LIMITED; the runtime owns the
   });
   await h.runtime.commit();
   assert.equal(calls, 2, 'Add to cart repeats once the wait has passed');
-  // Without Retry-After there is nothing to wait for.
   assert.deepEqual(commitFailure({ code: 'RATE_LIMITED' }, true), {
     cause: 'rate-limited',
     preparation: true,
@@ -1815,7 +1804,6 @@ test('each failure cause routes its own primary action; the cart lock is never a
   assert.equal(action(commitFailure({ code: 'UNAVAILABLE' }, false)), 'retry-add');
   assert.equal(action(commitFailure({}, true)), 'retry-review');
   assert.equal(action(commitFailure({ code: 'CART_BUSY' }, false)), 'retry-add');
-  // The cart lock is only taken while applying an accepted set, never while preparing.
   assert.deepEqual(commitFailure({ code: 'CART_BUSY' }, true), { cause: 'unknown', preparation: true });
   assert.equal(action(commitFailure({ code: 'CAPACITY_EXCEEDED' }, true)), 'edit-quantities');
   assert.equal(action(commitFailure({ code: 'ARTWORK_EXPIRED' }, false)), 'replace-artwork');
@@ -1833,7 +1821,6 @@ test('a product in the cart that this company can’t have customized is named, 
 });
 
 test('an exhausted session quota names the session limit and offers only Close, never Retry (#371)', async () => {
-  // The buyer API marks a lifetime quota with `details.reason`; a bridged failure carries it as `reason`.
   for (const fields of [
     { status: 429, code: 'RATE_LIMITED', details: { reason: 'SESSION_QUOTA' } },
     { status: 429, code: 'RATE_LIMITED', reason: 'SESSION_QUOTA' },
@@ -1860,7 +1847,6 @@ test('an exhausted session quota names the session limit and offers only Close, 
       action: 'close',
       waiting: false,
     });
-  // The reason is whitelisted for RATE_LIMITED only; without it the per-minute limit keeps Retry.
   for (const [fields, expected] of [
     [
       { status: 409, code: 'BUSY', reason: 'SESSION_QUOTA' },
@@ -1966,13 +1952,11 @@ test('a resumable draft opens behind the continue prompt as an unsaved new desig
   assert.equal(offered.baseline, null);
   assert.equal(hasDraftChanges(offered), true, 'close asks, and same-page reopen keeps it');
   assert.equal(canCommitDesign({ ...offered, step: 2 }), false, 'no quote while the buyer decides');
-  // Continue, Escape and the close button all only close the prompt and keep the draft.
   const continued = designerReducer(offered, { type: 'modal-closed' });
   assert.equal(continued.modal.kind, 'closed');
   assert.equal(JSON.stringify(continued.prints), JSON.stringify(draft.prints));
   assert.deepEqual(continued.quantities, draft.quantities);
   assert.equal(canCommitDesign({ ...continued, step: 2 }), true);
-  // Start new opens clean.
   const fresh = designerReducer(offered, { type: 'new-design-requested' });
   assert.equal(fresh.modal.kind, 'closed');
   assert.deepEqual(fresh.prints, []);
@@ -2082,7 +2066,6 @@ test('an upload finishing while closing the customizer keeps the close decision 
     else deferred.reject(new Error('unavailable'));
     await pending;
     assert.equal(app.state.open, true);
-    // Success: the edited design asks the ordinary close question. Failure: the error stays visible.
     assert.equal(app.state.modal.kind, outcome === 'success' ? 'confirm-close' : 'artwork');
     assert.equal(app.state.prints[0].artworkId, outcome === 'success' ? 'accepted' : 'logo');
     if (outcome === 'failure') assert.equal(app.state.upload.kind, 'failed');
@@ -2456,7 +2439,6 @@ test('too little stock or a full cart is no longer said once a quantity changes'
     });
     assert.equal(designerReducer(failed(cause), { type: 'step-selected', step: 1 }).commit.kind, 'failed');
   }
-  // The product page's quantity moves along to another colour.
   const moved = { ...failed('cart-rejected-stock'), productPage: { color: 'white', size: 's', quantity: 1 } };
   const starting = { ...moved, startingQuantities: moved.quantities, colorRows: ['white'], baseline: null };
   assert.deepEqual(designerReducer(starting, { type: 'color-selected', color: 'black' }).commit, { kind: 'idle' });
@@ -2508,7 +2490,6 @@ test('an unfinished design reports each meaningful change under one stable draft
     draft: { changed: (design: (typeof reports)[number]) => reports.push(structuredClone(design)) },
   } as unknown as DesignerPorts;
   const runtime = createDesignerRuntime(ports, () => state, dispatch);
-  // Artwork placed, no quantities yet: that is already worth keeping.
   runtime.reportDraft();
   assert.equal(reports.length, 1);
   assert.equal(reports[0]?.prints.length, 1);
@@ -2519,14 +2500,12 @@ test('an unfinished design reports each meaningful change under one stable draft
   runtime.reportDraft();
   assert.equal(reports.length, 2);
   assert.equal(reports[1]?.id, reports[0]?.id, 'later edits keep the same draft');
-  // Review saves the same draft as the autosave.
   dispatch({ type: 'step-selected', step: 2 });
   await runtime.commit(true);
   assert.equal(prepared[0]?.design.id, reports[0]?.id);
   dispatch({ type: 'quantity-entered', color: 'white', size: 's', value: 4 });
   await runtime.commit(true);
   assert.equal(prepared[1]?.design.id, reports[0]?.id, 'a changed design is still the same draft');
-  // Start new: a different draft, reported only once it holds something.
   runtime.startNewDesign();
   dispatch({ type: 'new-design-requested' });
   runtime.reportDraft();
@@ -2593,7 +2572,6 @@ test('a chosen size that sells out stays in the draft, so it is there when it re
     ...draftReports().ports,
     draft: { changed: (design: CartRequest['design']) => reported.push(design), reverted: () => {} },
   } as unknown as DesignerPorts;
-  // `m` was chosen while it was for sale; the refreshed configuration says it no longer is.
   const state: DesignerState = { ...matrixReady(), step: 2, quantities: { 'white:s': 1, 'white:m': 2 } };
   createDesignerRuntime(
     ports,
@@ -2623,7 +2601,6 @@ test('a reported design that is emptied again tells the host, so a reload does n
   runtime.reportDraft();
   runtime.reportDraft();
   assert.deepEqual(events, [`changed ${id} 1`, `reverted ${id}`], 'reported once');
-  // Placed again, it is reported again under the same draft.
   state = designerReducer(state, { type: 'recovery-undone' });
   runtime.reportDraft();
   assert.deepEqual(events.at(-1), `changed ${id} 1`);
@@ -2731,12 +2708,10 @@ test('a new design starts with the product page variant and quantity, which are 
   assert.deepEqual([started.color, started.colorRows, started.quantities], ['black', ['black'], { 'black:s': 3 }]);
   assert.equal(designerReducer(started, { type: 'close-requested' }).open, false, 'nothing to ask about');
 
-  // The page's next choice is followed, within the Designer's limit; a variant that is not for sale stays at 0.
   assert.deepEqual(designerReducer(started, hint('white', 'm', 50)).quantities, { 'white:m': 10 });
   const soldOut = designerReducer(started, hint('black', 'm', 2));
   assert.deepEqual([soldOut.color, soldOut.quantities], ['black', {}]);
 
-  // Another colour replaces the one from the page. Once the buyer enters a quantity, it is ordered beside it.
   const moved = designerReducer(started, { type: 'color-selected', color: 'white' });
   assert.deepEqual([moved.colorRows, moved.quantities], [['white'], { 'white:s': 3 }]);
   const inWhite = designerReducer(createDesignerState(input), hint('white', 'm', 3));
@@ -2746,10 +2721,8 @@ test('a new design starts with the product page variant and quantity, which are 
   const edited = designerReducer(started, { type: 'quantity-entered', color: 'black', size: 's', value: 4 });
   assert.deepEqual(designerReducer(edited, { type: 'color-selected', color: 'white' }).colorRows, ['black', 'white']);
   assert.deepEqual(designerReducer(edited, hint('white', 's', 1)).quantities, { 'black:s': 4 });
-  // Without artwork nothing is saved and this page keeps it: Close doesn't ask (#1321).
   assert.equal(designerReducer(edited, { type: 'close-requested' }).open, false);
 
-  // The page's answer can come after artwork was added. Its quantity still counts, in the colour the design shows.
   const print = { ...ready().prints[0]!, id: 'front' };
   const early = { ...createDesignerState(input), prints: [print] };
   for (const step of [0, 1] as const) {
@@ -2763,7 +2736,6 @@ test('a new design starts with the product page variant and quantity, which are 
   const reviewing = { ...designerReducer(early, hint('white', 's', 2)), step: 2 as const };
   assert.deepEqual(designerReducer(reviewing, hint('white', 's', 5)).quantities, { 'white:s': 2 }, 'not in Review');
 
-  // A resumed design keeps its own quantities; starting over uses the page's.
   const offered = createDesignerState({
     ...input,
     resumeDraft: { id: 'draft', prints: [], quantities: { 'white:s': 7 } },
@@ -2771,7 +2743,6 @@ test('a new design starts with the product page variant and quantity, which are 
   const resumed = designerReducer(offered, hint('black', 's', 2));
   assert.deepEqual(resumed.quantities, { 'white:s': 7 });
   assert.deepEqual(designerReducer(resumed, { type: 'new-design-requested' }).quantities, { 'black:s': 2 });
-  // So does a design opened from the cart.
   const editing = createDesignerState({
     ...input,
     initialDesign: { id: 'cart', prints: [], quantities: { 'white:s': 7 } },
@@ -2783,12 +2754,10 @@ test('Review opens with an ordered colour on a printed side, both ways in, and c
   const before = lookedElsewhere();
   for (const event of [{ type: 'step-selected', step: 2 }, { type: 'step-advanced' }] as const)
     assert.deepEqual(designerReducer(before, event), { ...before, step: 2, color: 'white', view: 'front' }, event.type);
-  // An ordered colour and a printed side stay as the buyer left them.
   const kept = lookedElsewhere({ 'white:s': 4, 'red:s': 1 });
   const print = { ...kept.prints[0]!, id: 'back' };
   const own = { ...kept, color: 'red', prints: [...kept.prints, print] };
   assert.deepEqual(designerReducer(own, { type: 'step-advanced' }), { ...own, step: 2 });
-  // Other steps keep the colour and side that the buyer looks at.
   const quantities = designerReducer({ ...before, step: 0 }, { type: 'step-advanced' });
   assert.deepEqual([quantities.color, quantities.view], ['black', 'back']);
 });

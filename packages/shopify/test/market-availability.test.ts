@@ -56,7 +56,7 @@ describe('Storefront Market variant availability', () => {
     expect(options.redirect).toBe('error');
     const headers = new Headers(options.headers);
     expect(headers.get('X-Shopify-Storefront-Access-Token')).toBe(storefront.accessToken);
-    // A public token: Shopify documents the buyer IP header only for private tokens.
+    // Shopify documents the buyer IP header only for private tokens; this one is public.
     expect(headers.has('Shopify-Storefront-Buyer-IP')).toBe(false);
     const request = graphqlRequest(String(options.body));
     expect(request.query).toContain('@inContext(country: $country)');
@@ -68,7 +68,6 @@ describe('Storefront Market variant availability', () => {
     for (const [response, reason] of [
       [() => answer(locked, 400), 'channel_locked'],
       [() => answer(locked), 'channel_locked'],
-      // Other shapes of the same answer: a string `errors`, a singular `error`, any letter case.
       [() => answer({ errors: 'Online Store channel is locked.' }, 401), 'channel_locked'],
       [() => answer({ error: 'Online store channel is LOCKED' }, 403), 'channel_locked'],
       // Storefront throttling is HTTP 200 with a THROTTLED error; 430 is Shopify's security rejection.
@@ -99,7 +98,6 @@ describe('Storefront Market variant availability', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     const second = graphqlRequest(String(required(required(fetchImpl.mock.calls[1])[1]).body));
     expect(second.query).not.toContain('@inContext');
-    // Only the hidden variant is read again.
     expect(second.variables).toEqual({ ids: [target.variantIds[1]] });
   });
 
@@ -136,7 +134,6 @@ describe('Storefront Market variant availability', () => {
   it('reports a rejected token so the caller can replace it', async () => {
     for (const response of [
       () => new Response('', { status: 401 }),
-      // A 403 that is not the locked store: the token is refused, so the caller replaces it, then falls back.
       () => new Response('', { status: 403 }),
       () => answer({ errors: 'Forbidden' }, 403),
       () => answer({ errors: [{ message: 'denied', extensions: { code: 'ACCESS_DENIED' } }] }),

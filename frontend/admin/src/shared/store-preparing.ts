@@ -3,15 +3,13 @@ import { useEffect, useState } from 'preact/hooks';
 
 type Translate = AdminLocaleSnapshot['t'];
 
-/** The server's ready time for a new store still preparing (spec §6.2), while it is ahead of `now`; null
- * when absent, invalid or passed. A publish before it is refused, so nothing is shown from then on. */
 export function storePreparingUntil(readyAt: unknown, now: number): number | null {
   const at = typeof readyAt === 'string' ? Date.parse(readyAt) : Number.NaN;
   return Number.isFinite(at) && now < at ? at : null;
 }
 
-/** The time a store can publish from on the merchant's own clock (the browser's time zone), and the hour as shown: it picks the grammar some languages need before it (Spanish "la 1:05", "las 13:05").
- * Rounded up to a whole minute, so that a publish at the shown time is not refused. */
+/** The hour as shown picks the grammar some languages need (Spanish "la 1:05", "las 13:05"). Rounded up, so that a
+ * publish at the shown time is not refused. */
 export function storeReadyTime(readyAt: number, formatLocale: string): { time: string; count: number } {
   const format = new Intl.DateTimeFormat(formatLocale, { hour: 'numeric', minute: '2-digit' });
   const shown = Math.ceil(readyAt / 60_000) * 60_000;
@@ -19,7 +17,6 @@ export function storeReadyTime(readyAt: number, formatLocale: string): { time: s
   return { time: format.format(shown), count: Number.isFinite(hour) ? hour : 0 };
 }
 
-/** The proactive notice before any publish, in the editor or on Home. */
 export function storePreparingNoticeText(
   readyAt: number,
   t: Translate,
@@ -32,7 +29,6 @@ export function storePreparingNoticeText(
   );
 }
 
-/** `storePreparingUntil` for a rendered page: clears itself when the ready time passes while the page is open. */
 export function useStorePreparingUntil(readyAt: unknown): number | null {
   const [now, setNow] = useState(() => Date.now());
   const until = storePreparingUntil(readyAt, now);

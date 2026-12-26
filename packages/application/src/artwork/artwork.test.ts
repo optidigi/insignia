@@ -377,7 +377,6 @@ describe('private artwork lifecycle at the application seam', () => {
         }),
       });
       const processing = service.process(row.assetId);
-      // Observe premature failure while the other storage operation is held.
       void processing.catch(() => {});
       try {
         await failed.promise;
@@ -563,7 +562,6 @@ describe('private artwork lifecycle at the application seam', () => {
     expect(attempted).toEqual(['quarantine-fails', 'quarantine-ok']);
     expect(finished).toEqual(['expired-ok']);
     expect(failures).toEqual(['ARTWORK_CLEANUP_UNAVAILABLE', 'ARTWORK_CLEANUP_UNAVAILABLE']);
-    // Each failed attempt is recorded against its own asset and kind, with a bounded code (#474).
     expect(recorded).toEqual([
       'quarantine-fails:quarantine:STORAGE_UNAVAILABLE',
       'expired-fails:deletion:STORAGE_UNAVAILABLE',

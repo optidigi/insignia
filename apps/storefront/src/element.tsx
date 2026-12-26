@@ -728,7 +728,7 @@ export class InsigniaCartRepair extends HTMLElement {
   private lines: CartJsLine[] = [];
   /** The keys of the lines that can't be ordered anymore. */
   private goneKeys: readonly string[] = [];
-  private goneMessage?: string;
+  private goneTexts?: { message: string; remove: string };
   /** Marks the theme's rows and links them to the Designer. Loaded once the cart holds a customized item. */
   private rows?: ReturnType<typeof createCartRows>;
   private loadingRows?: Promise<ReturnType<typeof createCartRows> | undefined>;
@@ -875,10 +875,10 @@ export class InsigniaCartRepair extends HTMLElement {
           const standing =
             reason || (input.session && this.onCartPage())
               ? await import('./renewal')
-                  .then(async ({ cartStandingOnce, goneMessage }) => {
+                  .then(async ({ cartStandingOnce, goneTexts }) => {
                     const { lines } = this;
                     const answer = await cartStandingOnce(input, lines, restored);
-                    return { ...answer, message: goneMessage(this, lines, answer) };
+                    return { ...answer, texts: goneTexts(this, lines, answer) };
                   })
                   .catch(() => undefined)
               : undefined;
@@ -891,7 +891,7 @@ export class InsigniaCartRepair extends HTMLElement {
           const gone = standing?.gone;
           if (gone) reason ??= 'changed';
           this.goneKeys = standing?.goneKeys ?? [];
-          this.goneMessage = standing?.message;
+          this.goneTexts = standing?.texts;
           this.markLines();
           // A changed context the shop's Insignia does not serve (#609's UNSUPPORTED_MARKET) cannot be repaired by
           // re-quoting: the notice says so. The notice shows the context wording at once and
@@ -1027,7 +1027,6 @@ export class InsigniaCartRepair extends HTMLElement {
    */
   private styleNotice(notice: HTMLElement) {
     const needsReview = notice.hasAttribute('data-needs-review');
-    const gone = notice.hasAttribute('data-gone');
     const floating = needsReview && notice.parentElement === this;
     const boxed = needsReview || !!this.removed;
     // In the page, a light tint of the theme's own text colour: it suits light and dark themes.
@@ -1037,7 +1036,7 @@ export class InsigniaCartRepair extends HTMLElement {
         : 'margin-block-end:1rem;'
     }${boxed ? 'padding:1rem;border-radius:.5rem;text-align:start;line-height:1.5;' : ''}${
       boxed && !floating ? 'background:color-mix(in srgb,currentColor 7%,transparent);' : ''
-    }${gone ? 'display:flex;flex-wrap:wrap;align-items:center;gap:.75rem 1rem' : 'display:block'}`;
+    }display:block`;
   }
   private clearNotice() {
     this.notice?.remove();
@@ -1132,7 +1131,7 @@ export class InsigniaCartRepair extends HTMLElement {
         : gone
           ? this.removeFailed
             ? (this.getAttribute('remove-failed-message') ?? 'Your cart couldn’t be updated. Try again.')
-            : (this.goneMessage ?? '')
+            : (this.goneTexts?.message ?? '')
           : reason === 'context' && unsupported
             ? (this.getAttribute('unsupported-message') ??
               'Customization isn’t available for your country or currency. Switch back to order your customized items.')
@@ -1150,7 +1149,7 @@ export class InsigniaCartRepair extends HTMLElement {
       // The same words again would be read out again.
       if (text.textContent !== message) text.textContent = message;
       text.hidden = !message;
-      text.style.cssText = gone ? 'margin:0;flex:1 1 12rem' : told ? 'margin:0' : 'margin:0 0 .75rem';
+      text.style.margin = told ? '0' : '0 0 .75rem';
     }
     notice.toggleAttribute('data-needs-review', needsReview);
     notice.toggleAttribute('data-gone', gone > 0);
@@ -1168,9 +1167,7 @@ export class InsigniaCartRepair extends HTMLElement {
       action.style.cssText = gone
         ? 'padding:.5rem 1rem;font:inherit;color:inherit;background:transparent;border:1px solid;border-radius:.375rem;cursor:pointer'
         : 'margin-inline-end:.5rem;margin-block-end:.5rem';
-      action.textContent = gone
-        ? (this.getAttribute('remove-label') ?? 'Remove')
-        : (this.getAttribute('renew-label') ?? 'Renew prices');
+      action.textContent = gone ? (this.goneTexts?.remove ?? '') : (this.getAttribute('renew-label') ?? 'Renew prices');
       // Cart custody stays click-only: both start from this buyer gesture.
       action.onclick = () => void this.settle(entry);
       action.hidden = !offered;

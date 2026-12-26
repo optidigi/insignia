@@ -11,10 +11,8 @@ import {
   REF_ATTRIBUTE,
 } from '@insignia/cart-authorization';
 
-/**
- * A correctly signed offer and an order that carries it, so a test reaches real binding and checkout
- * admission. It signs no base prices (flags = 0), as stored orders from before 23 December 2026. The worker tests load this file with plain Node, so it imports only types of this package.
- */
+/** No base prices (flags = 0), as older stored orders hold. The worker tests load this file with plain Node,
+ * so it imports only types of this package. */
 export function signedOrderFixture() {
   const createdAt = '2026-10-20T10:00:00.000Z';
   const day = Date.UTC(2026, 9, 20) / 86_400_000; // createdAt's day in Berlin

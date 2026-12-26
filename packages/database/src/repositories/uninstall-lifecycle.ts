@@ -9,7 +9,7 @@ type DestinationScope = {
 };
 type Destination = { state: 'prepared' | 'dispatched' | 'registered' | 'rejected'; subscriptionId: string | null };
 
-/** Private server orchestration only. A digest is never accepted from merchant input. */
+/** Server orchestration only; a digest is never accepted from merchant input. */
 export function createUninstallLifecycleRepository(database: Kysely<Database>) {
   function validate(scope: DestinationScope) {
     if (
@@ -40,7 +40,7 @@ export function createUninstallLifecycleRepository(database: Kysely<Database>) {
         AND installation_generation=${scope.installationGeneration}::bigint
         AND external_installation_id=${scope.externalInstallationId} AND state='registered'`.execute(database);
     },
-    /** Other registered destinations of the same installation (for example an earlier app origin). */
+    /** Other destinations of the same installation, such as an earlier app origin. */
     async listSuperseded(
       scope: DestinationScope,
     ): Promise<Array<{ capabilityDigest: string; subscriptionId: string }>> {
@@ -56,7 +56,7 @@ export function createUninstallLifecycleRepository(database: Kysely<Database>) {
         ORDER BY registered_at`.execute(database)
       ).rows;
     },
-    /** Terminal: Shopify confirmed the earlier-origin subscription is gone. Not a drift repair. */
+    /** Terminal: Shopify confirmed the earlier-origin subscription is gone. */
     async supersede(scope: DestinationScope): Promise<void> {
       validate(scope);
       await sql`UPDATE uninstall_destinations SET state='superseded'
@@ -107,8 +107,7 @@ export function createUninstallLifecycleRepository(database: Kysely<Database>) {
         await sql`INSERT INTO uninstall_destinations(capability_digest,shop_id,installation_generation,external_installation_id,state)
           VALUES(${scope.capabilityDigest},${scope.shopId},${scope.installationGeneration}::bigint,${scope.externalInstallationId},'prepared')
           ON CONFLICT DO NOTHING`.execute(tx);
-        // A definitively rejected/no-dispatch operation may retry. Ambiguous
-        // dispatches never enter this branch. The trigger appends both states.
+        // Only a definitively rejected or never dispatched operation retries, never an ambiguous dispatch.
         await sql`UPDATE uninstall_destinations SET state='prepared',dispatched_at=NULL
           WHERE capability_digest=${scope.capabilityDigest} AND shop_id=${scope.shopId}
           AND installation_generation=${scope.installationGeneration}::bigint AND external_installation_id=${scope.externalInstallationId}

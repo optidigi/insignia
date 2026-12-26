@@ -21,7 +21,6 @@ export function useMonthlyBilling(enabled: boolean) {
   return {
     view,
     ...planFeatures(enabled, view),
-    /** Reads Billing again. */
     refresh: () => {
       if (enabled) setRevision((value) => value + 1);
     },

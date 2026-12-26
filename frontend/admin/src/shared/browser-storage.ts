@@ -1,13 +1,5 @@
-/**
- * Web Storage for the embedded admin, with an in-memory fallback.
- *
- * Shopify loads the admin in a cross-site iframe. When the browser blocks third-party cookies (Chrome's
- * default in incognito), reading `window.sessionStorage` or `window.localStorage` there throws a
- * `SecurityError`. Shopify requires embedded apps to keep working in that mode (App Store requirement
- * 1.1.1), so callers use these accessors instead of the globals. The fallback lives for the current page
- * only: state that would have survived a reload (draft selections, pending-write journals) is simply
- * not resumed after one.
- */
+/** With third-party cookies blocked, reading Web Storage in the embedded iframe throws, and the App Store requires
+ * that mode to work (1.1.1): fall back to memory. */
 export function sessionStore(): Storage {
   return resolve('sessionStorage');
 }

@@ -88,8 +88,6 @@ for (let iteration = 1; iteration <= iterations; iteration++) {
         await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
         'Preserve local edit across activation',
       );
-      const modal = await openPublication(f.page);
-      await modal.getByText('This replaces the live setup.', { exact: true }).waitFor();
       assert.equal(f.mutations.length, 0);
     },
   );
@@ -102,13 +100,12 @@ for (let iteration = 1; iteration <= iterations; iteration++) {
     async (t) => {
       const f = await fixture(t, { publicationPending: true });
       await f.open();
-      const modal = await openPublication(f.page);
       const accepted = f.page.waitForResponse(
         (response) =>
           response.request().method() === 'POST' &&
           (response.request().postData() ?? '').includes('"action":"publish"'),
       );
-      await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+      await openPublication(f.page);
       // Accepted but still in progress: the editor waits before continuing it, and reads first.
       await accepted;
       await f.page.route('**/api/admin/products/111/config', (route) => {
@@ -167,13 +164,12 @@ for (let iteration = 1; iteration <= iterations; iteration++) {
       await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await waiting;
       try {
-        const modal = await openPublication(f.page);
         const accepted = f.page.waitForResponse(
           (response) =>
             response.request().method() === 'POST' &&
             (response.request().postData() ?? '').includes('"action":"publish"'),
         );
-        await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+        await openPublication(f.page);
         await accepted;
         await f.page.waitForFunction(
           () =>

@@ -2,11 +2,8 @@ import { withEmbeddedContext } from './embedded-context.ts';
 
 type Bridge = { saveBar?: { hide(id: string): Promise<unknown> } };
 
-/**
- * A deliberate exit once the draft is saved or discarded. Shopify asks before leaving while its save bar is
- * shown and keeps a modal's backdrop until that modal is hidden, so retire both before the page starts to unload:
- * close the open dialog, finish hiding the save bar, then disarm the page's own leave guard and navigate.
- */
+/** Shopify asks before leaving while its save bar shows and keeps a modal's backdrop until it is hidden, so retire
+ * both before the page unloads. */
 export async function leavePage({
   href,
   saveBarId,
@@ -19,7 +16,7 @@ export async function leavePage({
   disarm(): void;
 }): Promise<void> {
   closeDialog?.();
-  // Let a dialog closed by this or the preceding transition unmount; it hides its Shopify overlay as it does.
+  // Let a closing dialog unmount; it hides its Shopify overlay as it does.
   await new Promise((resolve) => setTimeout(resolve));
   try {
     await (window as unknown as { shopify?: Bridge }).shopify?.saveBar?.hide(saveBarId);

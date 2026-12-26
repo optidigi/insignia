@@ -12,7 +12,6 @@ import type { PlacementPublicationIssue } from './selected-product-publication.t
 export default function ProductPublishDialog({
   review,
   production,
-  companyPrices,
   published,
   hiddenInShopify,
   busy,
@@ -27,8 +26,6 @@ export default function ProductPublishDialog({
 }: {
   review: Extract<PlacementDialogState, { kind: 'publish' }>;
   production: boolean;
-  /** Checkout can sell the product to companies at their own prices. */
-  companyPrices: boolean;
   /** A version is already live, so publishing replaces it. */
   published: boolean;
   /** The product is a draft or archived in Shopify, so publishing does not show it to shoppers yet. */
@@ -163,23 +160,6 @@ export default function ProductPublishDialog({
                         : 'editor:placementWorkflowPreview.publishQuestions.publishPreview',
                     )}
                   </s-paragraph>
-                )}
-                {production && published && (
-                  <s-paragraph>{translateUi('editor:placementWorkflowPreview.realReplacesPublished')}</s-paragraph>
-                )}
-                {production && !published && (
-                  <>
-                    <s-paragraph data-publish-limit="">
-                      {translateUi('editor:placementWorkflowPreview.realPublishCustomizedOnly')}
-                      {/* Turning customization on takes the product off sale while its rules are written (publication-flow.md). */}
-                      {!hiddenInShopify && ` ${translateUi('editor:placementWorkflowPreview.unavailableMeanwhile')}`}
-                    </s-paragraph>
-                    {!companyPrices && (
-                      <s-paragraph data-no-companies="">
-                        {translateUi('editor:placementWorkflowPreview.realPublishNoCompanyBuyers')}
-                      </s-paragraph>
-                    )}
-                  </>
                 )}
               </>
             )}

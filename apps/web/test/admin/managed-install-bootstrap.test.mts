@@ -15,11 +15,10 @@ type Model = {
   catalogReads: number;
   exchanges: number;
   afterRead: (() => void | Promise<void>) | null;
-  /** Like Shopify (#480): a new online exchange revokes the session's previous online token. */
+  /** Like Shopify, a new online exchange revokes the session's previous online token. */
   revokeOnExchange: boolean;
   currentToken: string;
   rejectProductRead: (() => void) | null;
-  /** Runs before Shopify checks the token of an Admin GraphQL call (e.g. a concurrent exchange). */
   beforeGraphql: ((query: string) => Promise<void>) | null;
   graphqlCalls: string[];
 };
@@ -34,8 +33,8 @@ type Fixture = {
 };
 
 import assert from 'node:assert/strict';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { createHmac, randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createDurableCore } from '@insignia/database';
 import { abstractFetch, setAbstractFetchFunc } from '@shopify/shopify-api/runtime';
@@ -243,13 +242,11 @@ test(
       });
       const result = await services.catalog.list(actor, { query: 'shirt', cursor: null, limit: 10 });
       assert.equal(required(result.products[0]).title, 'Synthetic bootstrap shirt');
-      // #435: the same staff session reuses its verified grant and the fenced installation observation.
       const reused = await services.authenticate(request());
       assert.equal(required(reused).tenantShopId, actor.tenantShopId);
       assert.equal(model.exchanges, 1);
       assert.equal(model.installationReads, 1);
       model.userScopes = 'read_products';
-      // A staff-sensitive (fresh) request exchanges and observes again.
       const again = await services.authenticate(request(), { fresh: true });
       assert.equal(required(again).tenantShopId, actor.tenantShopId);
       assert.equal(required(again).installationGeneration, '1');
@@ -266,9 +263,8 @@ test(
       assert.equal(model.installationReads, 2);
       assert.equal(model.catalogReads, 1);
       const readiness = await required(services.inspectReadiness)(required(again));
-      assert.equal(readiness.functions.transform, 'missing');
-      assert.equal(readiness.functions.validation, 'missing');
-      assert.equal(readiness.trustedRelease, null);
+      assert.equal(readiness.store.transform, 'missing');
+      assert.equal(readiness.store.validation, 'missing');
       assert.equal(readiness.signingKeyPresent, false);
       assert.equal(readiness.publicConfigPresent, false);
       assert.equal(readiness.commercialConfigured, false);
@@ -318,7 +314,6 @@ test(
       const actor = required(await services.authenticate(request()));
       assert.ok(await services.authenticate(request()));
       assert.equal(model.installationReads, 1);
-      // The settlement a verified app/uninstalled delivery performs.
       await core.transactions.run((tx) =>
         core.tenants.deactivateCurrent(tx, actor.tenantShopId, actor.installationGeneration),
       );
@@ -340,13 +335,11 @@ test(
       // Session tokens are minted on the real clock: JWT verification reads it through new Date().
       const [first, second, third, billing] = [request(), request(), request(), request()];
       const realNow = Date.now;
-      // The installation observation expired; the remembered grant is still reusable.
       Date.now = () => realNow() + 31_000;
       try {
         let fresh: Promise<unknown> | undefined;
         model.afterRead = async () => {
           model.afterRead = null;
-          // A staff-sensitive request exchanges fresh while the shared read is still enrolling.
           fresh = services.authenticate(billing, { fresh: true });
           await fresh;
         };
@@ -400,12 +393,10 @@ test(
       const first = await services.authenticate(request());
       const original = model.install;
       model.install = 'gid://shopify/AppInstallation/32';
-      // Fresh (staff-sensitive) requests and requests after the reuse window observe the provider.
       const next = await services.authenticate(request(), { fresh: true });
       assert.equal(required(next).tenantShopId, required(first).tenantShopId);
       assert.equal(required(next).installationGeneration, '2');
       assert.equal(model.installationReads, 3, 'new installation requires independent confirmation');
-      // The reused observation now carries the new generation.
       assert.equal(required(await services.authenticate(request())).installationGeneration, '2');
       model.install = original;
       await assert.rejects(services.authenticate(request(), { fresh: true }), {
@@ -519,8 +510,7 @@ test(
       assert.match(required(response.headers.get('Vary')), /Authorization/);
       const body = await response.json();
       assert.equal(body.shop, shop);
-      assert.equal(body.functions.transform, 'missing');
-      assert.equal(body.trustedRelease, null);
+      assert.equal(body.store.transform, 'missing');
       assert.equal(
         (await handleAdminRequest(new Request(`${url}?shop=wrong.myshopify.com`, { headers }), services, route)).status,
         403,
@@ -530,25 +520,12 @@ test(
         405,
       );
       model.userScopes = '';
-      // #435: a removed staff permission applies from the next fresh exchange (staff-sensitive
-      // action) or once the reused online grant expires.
       await services.authenticate(new Request(url, { headers }), { fresh: true });
       assert.equal((await handleAdminRequest(new Request(url, { headers }), services, route)).status, 403);
       assert.equal(model.catalogReads, 0);
       assert.doesNotMatch(JSON.stringify(body), /staffId|sessionId|accessToken|privateEnvelope/);
     }),
 );
-
-test('readiness collection fingerprints match the reviewed Function query artifacts', async () => {
-  const source = await readFile(new URL('../../src/server/admin/store-function-setup.ts', import.meta.url), 'utf8');
-  for (const path of [
-    'extensions/insignia-cart-transform/src/cart_transform_run.graphql',
-    'extensions/insignia-cart-validation/src/cart_validations_generate_run.graphql',
-  ]) {
-    const bytes = await readFile(new URL(`../../../../${path}`, import.meta.url));
-    assert.ok(source.includes(createHash('sha256').update(bytes).digest('hex')));
-  }
-});
 
 test(
   'B2: a catalog list whose online token is revoked by a concurrent fresh exchange still answers 200',
@@ -561,7 +538,6 @@ test(
       model.beforeGraphql = async (query) => {
         if (!query.includes('M5001Products')) return;
         model.beforeGraphql = null;
-        // A staff-sensitive request (publish, order artwork) exchanges while the list is reading.
         assert.ok(
           await services.authenticate(new Request('https://synthetic.example/api/admin/billing', { headers }), {
             fresh: true,
@@ -575,7 +551,6 @@ test(
       );
       assert.equal(response.status, 200);
       assert.equal((await response.json()).products[0].title, 'Synthetic bootstrap shirt');
-      // The list adopted the fresh request's grant instead of exchanging again.
       assert.equal(model.exchanges, 2);
     }),
 );
@@ -594,7 +569,6 @@ test(
           services,
           route,
         );
-      // Home: setup status, products panel and billing in parallel; Products: list and billing.
       const home = () =>
         Promise.all([
           call('/api/admin/setup-status', { kind: 'setup-status' }),
@@ -610,14 +584,13 @@ test(
         measured[name] = {
           exchanges: model.exchanges - before.exchanges,
           shopify: model.graphqlCalls.length - before.shopify,
-          // Billing has no partner configuration in this fixture: its 503 is that, not authentication.
           statuses: responses.map((response) => response.status),
         };
       };
       const realNow = Date.now;
       try {
         await measure('home (first load)', home);
-        Date.now = () => realNow() + 31_000; // the installation observation expired
+        Date.now = () => realNow() + 31_000;
         await measure('products (31 s later)', products);
         Date.now = () => realNow() + 62_000;
         await measure('home (62 s later)', home);
@@ -628,7 +601,6 @@ test(
       assert.deepEqual(measured['home (first load)']?.statuses, [200, 200, 503]);
       assert.deepEqual(measured['products (31 s later)']?.statuses, [200, 503]);
       assert.deepEqual(measured['home (62 s later)']?.statuses, [200, 200, 503]);
-      // One exchange for the staff session; later page loads reuse its grant.
       assert.equal(measured['home (first load)']?.exchanges, 1);
       assert.equal(measured['products (31 s later)']?.exchanges, 0);
       assert.equal(measured['home (62 s later)']?.exchanges, 0);
@@ -647,14 +619,12 @@ test(
           fresh: true,
         }),
       );
-      // A publish or order artwork request exchanges fresh, which revokes the first token at Shopify.
       assert.ok(
         await services.authenticate(new Request('https://synthetic.example/api/admin/products', { headers }), {
           fresh: true,
         }),
       );
       const reads = model.catalogReads;
-      // The first request's later Shopify calls use the newer token of its own session.
       const page = await services.catalog.list(first, { query: '', cursor: null, limit: 10 });
       assert.equal(required(page.products[0]).title, 'Synthetic bootstrap shirt');
       assert.equal(model.catalogReads, reads + 1);

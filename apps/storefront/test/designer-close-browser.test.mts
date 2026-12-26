@@ -3,8 +3,6 @@ import { type TestContext, test } from 'node:test';
 import { type BrowserType, chromium, firefox, type Page } from 'playwright';
 import { designerProduct, designerScripts, openShop } from './designer-support.mts';
 
-// Runs before the Designer's own handlers: a test can make a loaded frame stop answering, or answer a close
-// request only after a delay (a busy main thread).
 const slowFrame = `window.addEventListener('message',(event)=>{if(window.insigniaUnresponsive)event.stopImmediatePropagation();else if(window.insigniaCloseDelay&&event.isTrusted&&event.data?.type==='insignia:designer:request-close'){event.stopImmediatePropagation();setTimeout(()=>window.dispatchEvent(new MessageEvent('message',{data:event.data,origin:event.origin,source:event.source})),window.insigniaCloseDelay)}});`;
 
 async function openDesignerPage(t: TestContext, engine: BrowserType, { needsArtwork = false } = {}) {
@@ -60,7 +58,7 @@ test('Browse files keeps the artwork dialog open when the chooser is cancelled a
   await artworkDialog.waitFor();
 
   const [firstChooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), browse.click()]);
-  // Playwright intercepts the chooser. Replay the browser's bubbling event for dismissing it.
+  // Playwright intercepts the chooser, so replay the browser's bubbling dismiss event.
   await firstChooser.element().dispatchEvent('cancel', { bubbles: true, cancelable: false, composed: false });
   assert.equal(await artworkDialog.isVisible(), true, 'cancelling the file picker must leave the uploader open');
 
@@ -79,7 +77,6 @@ test('Browse files keeps the artwork dialog open when the chooser is cancelled a
   await frame.getByRole('button', { name: 'Logo.svg Change', exact: true }).waitFor();
 });
 
-// Focus can leave the srcdoc document (for example Shift+Tab out of the frame).
 // Programmatic focus is not user activation, as with repeated Escape presses.
 const focusHostDialog = (page: Page) =>
   page.waitForFunction(() => {
@@ -99,11 +96,8 @@ for (const engine of [chromium, firefox])
     await frame.locator('.app').waitFor({ timeout: 10000 });
     const closeQuestion = frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true });
     const uploadQuestion = frame.getByRole('heading', { name: 'Cancel this upload?', exact: true });
-    // The Designer finishes each step on a later frame: it takes entry focus when it opens, a question
-    // moves focus to its safe button, and closing a question or a nested dialog returns focus to where the
-    // buyer was (#478). A key press or a focus move made before that lands races the Designer's own focus.
-    // On a slow runner it took focus back from the host dialog, so Escape went into the Designer instead of
-    // its close question, or it moved focus off the button the test had just chosen. Wait for the focus.
+    // The Designer moves focus on a later frame; a key press or focus move before that races it, so
+    // wait for the focus.
     const designerFocused = () => frame.locator('.app:focus').waitFor();
     const questionFocused = () => frame.locator('[data-keep-editing]:focus').waitFor();
     const hostState = () =>
@@ -113,7 +107,6 @@ for (const engine of [chromium, firefox])
         aborted: Reflect.get(window, 'uploadSignal')?.aborted ?? null,
       }));
     await designerFocused();
-    // Edited design, focus inside the Designer: Escape asks, Escape again keeps editing.
     await frame.locator('h1').click();
     await page.keyboard.press('Escape');
     await closeQuestion.waitFor();
@@ -125,7 +118,6 @@ for (const engine of [chromium, firefox])
     await closeQuestion.waitFor({ state: 'detached' });
     await designerFocused();
 
-    // Focus on the host dialog: every Escape asks, never a native close.
     for (let attempt = 1; attempt <= 2; attempt++) {
       await focusHostDialog(page);
       await page.keyboard.press('Escape');
@@ -140,7 +132,6 @@ for (const engine of [chromium, firefox])
       await closeQuestion.waitFor({ state: 'detached' });
     }
 
-    // Focus on the host <body> (outside the dialog): a native close request must still ask.
     const focusHostBody = () =>
       page.waitForFunction(() => {
         (document.activeElement as HTMLElement | null)?.blur();
@@ -163,8 +154,6 @@ for (const engine of [chromium, firefox])
       await closeQuestion.waitFor({ state: 'detached' });
     }
 
-    // A rejected upload's error stays in the upload dialog. Escape, a native dialog close
-    // request and a host close request all close the nested dialog first.
     for (const route of ['keyboard', 'dialog', 'host'] as const) {
       await frame.locator('#artwork-chest').click();
       await frame
@@ -189,10 +178,8 @@ for (const engine of [chromium, firefox])
       await closeQuestion.waitFor({ state: 'detached' });
     }
 
-    // Unfinished upload: Escape and a host close request both ask about the upload first
-    // and keep it running until the customer cancels it. The port reports the uploading phase and never
-    // settles: the Designer's check timeout belongs to the processing phase, and a stalled runner
-    // could otherwise reach it in the middle of this test and fail the upload itself.
+    // The upload phase never settles: the check timeout belongs to processing and a stalled runner
+    // could hit it.
     await frame.locator('#artwork-chest').click();
     await frame
       .locator('input[type=file]')
@@ -214,7 +201,6 @@ for (const engine of [chromium, firefox])
     await frame.getByRole('button', { name: 'Cancel upload', exact: true }).focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => Reflect.get(window, 'uploadSignal')?.aborted === true);
-    // Cancelling the upload closes its dialog; the next host request asks about the customizer.
     await frame.locator('.artwork-dialog').waitFor({ state: 'detached' });
     assert.equal((await hostState()).closed, 0);
     await page.locator('dialog').first().dispatchEvent('cancel');
@@ -227,7 +213,7 @@ for (const engine of [chromium, firefox])
     assert.equal(await page.evaluate(() => document.documentElement.style.overflow), '');
   });
 
-// The host's CLOSE_ACKNOWLEDGEMENT_DEADLINE_MS, used as is.
+// The host's CLOSE_ACKNOWLEDGEMENT_DEADLINE_MS.
 const closeDeadline = 3000;
 
 const hostOutcome = (page: Page) =>
@@ -243,7 +229,6 @@ for (const engine of [chromium, firefox])
   test(`${engine.name()}: a Designer frame that stops responding after load still closes (#368)`, async (t) => {
     const page = await openDesignerPage(t, engine);
     const frame = page.frameLocator('dialog > iframe');
-    // The loaded frame's script stops answering: no message reaches its handlers any more.
     const stopResponding = async () => {
       // Its opening focus would otherwise take focus back from the host dialog.
       await frame.locator('.app:focus, .skip-link:focus').waitFor({ timeout: 10000 });
@@ -287,7 +272,6 @@ for (const engine of [chromium, firefox])
     for (const [route, requestClose] of routes) {
       await requestClose();
       await closeQuestion.waitFor({ timeout: 2000 });
-      // Well past the unresponsive-frame deadline: the buyer may take as long as they like.
       await page.waitForTimeout(closeDeadline + 500);
       assert.deepEqual(
         { ...(await hostOutcome(page)), asked: await closeQuestion.isVisible() },
@@ -305,7 +289,6 @@ for (const engine of [chromium, firefox])
     const frame = page.frameLocator('dialog > iframe');
     await frame.locator('.app').waitFor({ timeout: 10000 });
     const closeQuestion = frame.getByRole('heading', { name: 'Close without adding to cart?', exact: true });
-    // The frame handles the close request (and acknowledges it) two thirds into the deadline.
     await page.evaluate(
       (delay) => {
         const window = document.querySelector('iframe')?.contentWindow;

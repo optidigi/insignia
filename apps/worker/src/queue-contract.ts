@@ -14,11 +14,8 @@ export const QUEUE_POLICY = Object.freeze({
   partition: false,
 });
 /**
- * Per-job retry delay of a webhook job (#794), in place of the queue's 2 s. pg-boss waits
- * `retryDelay * 2^retryCount * (1 + random)` after a failed attempt, so with the order receipt's backoff
- * base (5 s, doubling) a queue retry is never due before the receipt's `next_attempt_at`; with 2 s every
- * retry arrived early, completed as `deferred` and left the receipt to the 30-second recovery pass.
- * The queue row keeps its reviewed policy; only new jobs carry this delay.
+ * pg-boss waits `retryDelay * 2^retryCount * (1 + random)`, so the receipt's backoff base keeps a
+ * queue retry from arriving before `next_attempt_at`.
  */
 export const WEBHOOK_JOB_RETRY_DELAY_SECONDS = PURCHASE_RECEIPT_RETRY_BASE_SECONDS;
 

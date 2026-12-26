@@ -1,9 +1,9 @@
 import { MerchantDraftSchema } from '@insignia/contracts';
 
-/** Only stable owned identities enter authoring storage; signed delivery capabilities stay transient. */
+/** Only stable owned identities enter authoring storage; signed delivery URLs stay transient. */
 export function selectedMediaUrlsValid(value: unknown, appOrigin: string, productId: string): boolean {
   const parsed = MerchantDraftSchema.safeParse(value);
-  if (!parsed.success || !parsed.data.selectedSetup) return true; // The command's full schema validator owns malformed drafts.
+  if (!parsed.success || !parsed.data.selectedSetup) return true;
   const number = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(productId)?.[1];
   if (!number) return false;
   const origin = new URL(appOrigin).origin;

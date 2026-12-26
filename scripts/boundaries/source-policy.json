@@ -12,7 +12,6 @@
     "apps/worker/tsconfig.test.json",
     "deployment/alerts/tsconfig.json",
     "deployment/artwork-inspector/tsconfig.json",
-    "deployment/release-verifier/tsconfig.json",
     "packages/application/tsconfig.json",
     "packages/application/tsconfig.test.json",
     "packages/cart-authorization/tsconfig.json",

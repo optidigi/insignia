@@ -1,7 +1,6 @@
 import { getVariantPhotoGroups } from './placement-variant-photos.mts';
 import type { EditorView, PlacementProduct } from './placement-workflow-model.mts';
 
-/** Library usage reflects saved view/assignment records, never image names or inferred appearance. */
 export function getProductImageUsage(product: PlacementProduct): Record<string, string> {
   const usage = new Map<string, Map<string, Map<string, string>>>();
   const add = (id: string, view: EditorView, group?: { key: string; label: string }) => {

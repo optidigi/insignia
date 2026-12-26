@@ -29,7 +29,6 @@ function view(id: string, name: string, image: string) {
   };
 }
 
-/** A copied setup: the Wit appearance has its front photo, the back view (with a placement) has none yet. */
 function partiallyAssigned() {
   return {
     id: 'gid://shopify/Product/111',
@@ -91,7 +90,6 @@ test('a movement area that ends outside an appearance’s photo stops the previe
   say('insignia:draft-preview:opened');
 });
 
-/** One press of "Preview in store" with a made-up browser tab; `answer` is what the store page says back. */
 async function press(input: {
   live?: boolean;
   pages?: { onlineStoreUrl: string | null; onlineStorePreviewUrl: string | null };
@@ -100,7 +98,6 @@ async function press(input: {
   options?: object;
   blocked?: 'null' | 'closed' | 'error';
   status?: string;
-  /** What the read of the product waits for. */
   hold?: Promise<void>;
 }) {
   const failures: string[] = [];
@@ -219,7 +216,6 @@ test('the notice counts the placements only when an unfinished one is left out',
   const [front] = product.views;
   const [print] = front?.placements ?? [];
   assert(front && print);
-  // A size as a Dutch merchant types it; the store page reads only a dot.
   const typed = { ...print, sizes: [{ id: 'small', name: 'Small', widthPercent: '62,5', prices: {} }] };
   const message = async (placements: (typeof print)[]) => {
     const { say, posted } = await press({ product: { ...product, views: [{ ...front, placements }] } });
@@ -231,7 +227,6 @@ test('the notice counts the placements only when an unfinished one is left out',
   assert.equal(complete.product.views[0]?.placements[0]?.sizes[0]?.widthPercent, '62.5');
   const { notice } = await message([typed, { ...print, id: 'sleeve', name: '' }]);
   assert.deepEqual(notice, ['noticeWithPlacements', { shown: '1', total: '2' }]);
-  // What the admin can't read as a size, the store page can't either: `Number('50.')` is 50.
   for (const size of [{ widthPercent: '50.' }, { widthPercent: '50', heightPercent: '.5' }]) {
     const unread = { ...print, id: 'back', sizes: [{ id: 'small', name: 'Small', prices: {}, ...size }] };
     const { notice, product } = await message([typed, unread]);

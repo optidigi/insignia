@@ -168,7 +168,6 @@ test('the customer email choice saves as its own section with its own version, k
   const first = createMerchantPreferencesClient(request, storage, () => 'original-notifications-key');
   await first.read();
   await assert.rejects(() => first.saveNotifications({ customerArtworkEmail: false }), /lost/);
-  // A new page resumes the exact original intent; its replay meets the already-advanced version and is a known conflict.
   const reloaded = createMerchantPreferencesClient(request, storage, () => 'must-not-replace-original-key');
   assert.equal((await reloaded.read()).notifications.customerArtworkEmail, false);
   assert.deepEqual(
@@ -182,7 +181,6 @@ test('the customer email choice saves as its own section with its own version, k
     notifications: { customerArtworkEmail: false },
   });
   assert.equal(storage.getItem('insignia:pending-preferences:v1:example.myshopify.com:notifications'), null);
-  // The guidance and wording sections are untouched by a notifications save.
   assert.equal(view.guidanceVersion, '0');
   assert.equal(view.wordingVersion, '0');
 });
@@ -222,7 +220,6 @@ function notificationsServer(outcomes: ('saved' | 502)[]) {
   return { request, writes, current: () => view };
 }
 test('retrying a failed save resends only the unresolved write with its original key', async () => {
-  // The resent key-1 saves; a second, new write would fail and wrongly report the saved change as failed.
   const server = notificationsServer([502, 'saved', 502]);
   let keys = 0;
   const client = createMerchantPreferencesClient(server.request, journal(), () => `notifications-key-${++keys}`);
@@ -239,7 +236,6 @@ test('retrying a failed save resends only the unresolved write with its original
   assert.equal(server.current().notificationsVersion, '1');
 });
 test('retrying with nothing left to resume sends one new write', async () => {
-  // A rejected write (422) has a known outcome and is no longer pending; the retry is a new explicit save.
   const server = notificationsServer([]);
   let rejected = true;
   const request = async (path: string, init?: RequestInit) => {

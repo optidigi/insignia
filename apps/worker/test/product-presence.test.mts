@@ -77,7 +77,6 @@ test('#945: the reconciliation loop runs the presence sweep and reports its fail
   });
   let runs = 0;
   const reconciliation = createWorkerReconciliation({
-    // Every other pass meets a database that refuses it and reports its own class.
     core: durableCoreFixture({}),
     queue: queueFixture({ observability }),
     productPresence: {
@@ -120,7 +119,7 @@ test(
           [shopId, credentialState, credentialState === 'reauth-required' ? null : '{}'],
         );
         const products: string[] = [];
-        // A pass takes unchecked setups in config ID order, so the first product is always in the first pass.
+        // A pass takes unchecked setups in config ID order.
         for (const configId of Array.from({ length: count }, () => randomUUID()).sort()) {
           const number = String(product++);
           products.push(number);
@@ -176,7 +175,6 @@ test(
               }),
             );
           const shopGid = entry === mismatch ? 'gid://shopify/Shop/1' : entry?.gid;
-          // The first of the healthy shop's products is gone; every other product exists.
           return new Response(
             JSON.stringify({
               data: {
@@ -197,7 +195,6 @@ test(
             [entry.shopId],
           )
         ).rows;
-      // One request per shop; the healthy shop sends its first 100 ids.
       const healthyRequests = requests.filter((request) => request.shop === healthy.domain);
       assert.equal(healthyRequests.length, 1);
       assert.equal(healthyRequests[0]?.ids.length, 100);
@@ -207,15 +204,12 @@ test(
         [healthy.products[0]],
       );
       assert.equal(healthyState.filter((row) => row.checked).length, 99);
-      // GraphQL errors, another shop's answer and a thrown read write nothing and are reported.
       for (const entry of [errors, mismatch, thrown])
         assert.deepEqual(await state(entry), [{ product: entry.products[0], deleted: false, checked: false }]);
       assert.equal(failures.length, 3);
-      // A shop whose credential needs reauthorization is never read.
       assert.equal(acquired.includes(reauth.shopId), false);
       assert.deepEqual(await state(reauth), [{ product: reauth.products[0], deleted: false, checked: false }]);
 
-      // The next pass (a full batch keeps the sweep going) finishes the healthy shop and leaves failed shops alone.
       requests.length = 0;
       now += 30_000;
       await presence.runOnce();
@@ -224,7 +218,6 @@ test(
         [[healthy.domain, 1]],
       );
       assert.equal((await state(healthy)).filter((row) => row.checked).length, 100);
-      // Nothing is due now, so the sweep rests before it selects again.
       requests.length = 0;
       now += 30_000;
       await presence.runOnce();
@@ -290,13 +283,11 @@ test('#945: a failed due-setup selection rests the sweep, so a database fault is
     clock: () => now,
   });
   await assert.rejects(presence!.runOnce(), /shopify_deleted_at/);
-  // The reconciliation loop ticks every 30 seconds; within the rest no selection runs and nothing is reported.
   now += 30_000;
   await presence!.runOnce();
   now += 4 * 60_000;
   await presence!.runOnce();
   assert.equal(selects, 1);
-  // After the rest the sweep tries again.
   failing = false;
   now += 60_000;
   await presence!.runOnce();

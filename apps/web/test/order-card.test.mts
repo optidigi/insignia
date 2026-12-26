@@ -174,7 +174,6 @@ test('refunded units come off, and nothing is shown of what has nothing left', a
           { variantId: '13', quantity: 4 },
         ],
       }),
-      // Staff removed the first color in Shopify: its count is Shopify's own.
       design(3, {
         variants: [
           { variantId: '12', quantity: 0 },
@@ -192,7 +191,6 @@ test('refunded units come off, and nothing is shown of what has nothing left', a
     ],
   );
   assert.equal(card.more, undefined, 'the refunded design is not counted as one more');
-  // With nothing left of the whole order, it stays complete and says so.
   const off = { variants: [{ variantId: '12', quantity: 6, refundedQuantity: 6 }] };
   const refunded = await read(order([design(0, off), design(1, { ...off, placements: [placement('front', null)] })]));
   assert.deepEqual(
@@ -202,7 +200,6 @@ test('refunded units come off, and nothing is shown of what has nothing left', a
       ['Heavy T-shirt · Design 2', 'Refunded or removed: don’t make', undefined],
     ],
   );
-  // Staff edited the order and its counts could not be read: no count is better than an old one.
   const edited = await read(order([design(0)], { orderEditedAt: null }));
   assert.equal(edited.designs[0]?.title, 'Heavy T-shirt');
   const unread = await read(order([design(0)], { quantitiesUnread: true }));
@@ -248,7 +245,6 @@ test('a deleted design and an order that is still being matched each show their 
 const origin = 'https://insignia.example';
 const cardOrigin = 'https://extensions.shopifycdn.com';
 const actor = actorFixture({ tenantShopId: 'shop', canReadOrders: true, canReadArtwork: true, canUploadArtwork: true });
-/** `customized` is Shopify's answer for an order that Insignia has not recorded; null when it returns no order. */
 function services(customized: boolean | null, change: Partial<typeof actor> = {}) {
   const asked: { shopId: string; orderId: string }[] = [];
   return {

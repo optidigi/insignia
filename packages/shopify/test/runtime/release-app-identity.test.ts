@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { parseReleaseVerificationRequest } from '../../src/release-verification.js';
 import {
   assertRuntimeAppIdentity,
   assertSelectedRuntimeAppIdentity,
   RUNTIME_RELEASE_PROFILES,
-  runtimeReleaseAppForVersion,
   SHOPIFY_APPS,
   type ShopifyAppIdentity,
 } from '../../src/runtime-release-profile.js';
@@ -16,47 +14,7 @@ const running = (app: ShopifyAppIdentity) => {
 };
 const profile = running(SHOPIFY_APPS.production);
 const staging = running(SHOPIFY_APPS.staging);
-const request = (appClientId: string) => ({
-  requestId: '11111111-1111-4111-8111-111111111111',
-  expectedActiveAppVersionRef: profile.activeVersionRef,
-  deadlineMs: 1_800_000_000_000,
-  binding: {
-    shopId: 'tenant-1',
-    installationGeneration: '1',
-    appClientId,
-    authorizationGeneration: '22222222-2222-4222-8222-222222222222',
-    authorizationEpoch: 0,
-    externalInstallationId: 'gid://shopify/AppInstallation/1',
-  },
-});
-
 describe('release profile app identity', () => {
-  it('binds the production profile to the production app', () => {
-    expect(profile.app).toEqual(SHOPIFY_APPS.production);
-    expect(runtimeReleaseAppForVersion(profile.activeVersionRef)).toBe(SHOPIFY_APPS.production);
-    expect(() => runtimeReleaseAppForVersion('1')).toThrow('Reviewed runtime release version required');
-  });
-
-  it('accepts a verification request only for the profile app', () => {
-    expect(
-      parseReleaseVerificationRequest(request(SHOPIFY_APPS.production.appClientId), profile.activeVersionRef),
-    ).toBeTruthy();
-    expect(() =>
-      parseReleaseVerificationRequest(request(SHOPIFY_APPS.staging.appClientId), profile.activeVersionRef),
-    ).toThrow();
-  });
-
-  it('refuses a verification target that no reviewed profile names', () => {
-    // An unknown version, and the NEVER_RELEASE versions.
-    for (const version of ['1', '1158837927937', '1198938357761', '1199165767681', '1308184510465'])
-      expect(() =>
-        parseReleaseVerificationRequest(
-          { ...request(SHOPIFY_APPS.production.appClientId), expectedActiveAppVersionRef: version },
-          version,
-        ),
-      ).toThrow('Reviewed runtime release version required');
-  });
-
   it('refuses a deployment whose Shopify app is not the profile app', () => {
     assertRuntimeAppIdentity(profile, {
       SHOPIFY_CLIENT_ID: SHOPIFY_APPS.production.appClientId,
@@ -73,21 +31,6 @@ describe('release profile app identity', () => {
       );
   });
 
-  it('binds the Insignia Staging profile to the staging app', () => {
-    expect(runtimeReleaseAppForVersion(staging.activeVersionRef)).toBe(SHOPIFY_APPS.staging);
-    const stagingRequest = {
-      ...request(SHOPIFY_APPS.staging.appClientId),
-      expectedActiveAppVersionRef: staging.activeVersionRef,
-    };
-    expect(parseReleaseVerificationRequest(stagingRequest, staging.activeVersionRef)).toEqual(stagingRequest);
-    expect(() =>
-      parseReleaseVerificationRequest(
-        { ...stagingRequest, binding: { ...stagingRequest.binding, appClientId: SHOPIFY_APPS.production.appClientId } },
-        staging.activeVersionRef,
-      ),
-    ).toThrow();
-  });
-
   it('checks the selected profile app at web and worker startup', () => {
     // Production's identity comes from the profile module: the secret scan forbids the literal in tests.
     const production = {
@@ -98,10 +41,8 @@ describe('release profile app identity', () => {
       SHOPIFY_CLIENT_ID: '10e4569ab23b399437095bed15d68842',
       INSIGNIA_SHOPIFY_APP_ID: '454004244481',
     };
-    // Production's deployment (infra apps/insignia/prod.env) and staging with its own profile start.
     assertSelectedRuntimeAppIdentity({ ...production, INSIGNIA_RELEASE_PROFILE: profile.name });
     assertSelectedRuntimeAppIdentity({ ...stagingEnv, INSIGNIA_RELEASE_PROFILE: staging.name });
-    // No selected profile (local development and tests): nothing to check.
     assertSelectedRuntimeAppIdentity({ SHOPIFY_CLIENT_ID: 'synthetic-client' });
     for (const env of [
       { ...stagingEnv, INSIGNIA_RELEASE_PROFILE: profile.name },

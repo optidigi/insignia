@@ -14,7 +14,6 @@ const tenant = {
 };
 const expected = {
   appKey: 'synthetic-client',
-  observationVersion: 2 as const,
   transformInputQuerySha256: createHash('sha256').update('query{}').digest('hex'),
   validationInputQuerySha256: createHash('sha256').update('query{}').digest('hex'),
 };
@@ -35,8 +34,7 @@ test.each([
   const receipts: Array<{ operation: string; outcome: string; evidence: unknown }> = [];
   let transformed = ['existing', 'partial', 'partial_blocking', 'foreign'].includes(scenario),
     validated = ['existing', 'partial_validation'].includes(scenario);
-  // Existing deployments block; created ones start without blockOnFailure (spec §6.2). A half-finished
-  // creation left one non-blocking deployment of ours, created earlier than the one completing it.
+  // A half-finished creation left one non-blocking deployment, older than the one completing it.
   const existing = scenario === 'existing';
   const createdAt = '2026-10-11T19:59:59Z';
   const earlier = '2026-10-11T19:00:00Z';
@@ -155,7 +153,6 @@ test.each([
             ? ['function_transform_create']
             : [],
     );
-    // The wait starts at the newest non-blocking deployment, so a completing one gets its full wait.
     expect(result.newestCreatedAt).toBe(
       ['settled', 'partial', 'partial_validation'].includes(scenario) ? '2026-10-11T19:59:59.000Z' : null,
     );

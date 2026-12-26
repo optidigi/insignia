@@ -12,7 +12,6 @@ const turn = () => new Promise((resolve) => setImmediate(resolve));
 function session() {
   const cache = createAdminAuthenticationCache();
   const log: string[] = [];
-  /** A call or an exchange that logs when it is sent and when it is answered. */
   const step = (name: string) => {
     const answered = Promise.withResolvers<void>();
     return {

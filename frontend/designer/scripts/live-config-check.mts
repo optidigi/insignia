@@ -206,7 +206,6 @@ test('the open design keeps the quote’s own amounts beside the whole cart, unl
     totalMinor: '3334',
     currentGroupId: 'open',
     groups: [
-      // A setup fee split over three units, and a design with free decoration.
       { id: 'open', quantity: 3, baseTotalMinor: '2000', totalMinor: '2334' },
       { id: 'free', quantity: 1, baseTotalMinor: '1000', totalMinor: '1000' },
     ],
@@ -217,7 +216,6 @@ test('the open design keeps the quote’s own amounts beside the whole cart, unl
   const free = quote.openDesignReview({ ...review, currentGroupId: 'free' }, 1);
   assert.deepEqual(quote.quoteReviewBreakdown(free), { base: '1000', customization: '0' });
   assert.equal(BigInt(open.totalMinor ?? 0) + BigInt(free.totalMinor ?? 0), BigInt(review.totalMinor));
-  // Two of the three were already in the cart as the same design: the quote has no amount for the third alone.
   assert.equal(quote.openDesignReview(review, 1), review);
 });
 
@@ -239,7 +237,6 @@ test('each print shows its price only when the prices make up exactly the amount
   assert.equal(priced(2, [0], 0), 2);
   assert.equal(priced(25, [500, 700], 25 * 1200 + 1), undefined);
   assert.equal(priced(25, [500, 700], 25 * 1200 - 1), undefined);
-  // The same design already in the cart: one amount for more items, also when the prints are free.
   assert.equal(priced(2, [500], 5 * 500, 5), undefined);
   assert.equal(priced(2, [0], 0, 5), undefined);
   assert.equal(quote.pricedQuantity(undefined, 1, [0]), undefined);

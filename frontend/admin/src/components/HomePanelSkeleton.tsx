@@ -1,7 +1,6 @@
 import AdminSkeletonBar from './AdminSkeletonBar.js';
 import { SkeletonStack } from './AdminSkeletonLayout.tsx';
 
-/** Reserve the known product and order row compositions while their data is pending. */
 export default function HomePanelSkeleton({
   label,
   rows = 3,

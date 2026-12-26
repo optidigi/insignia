@@ -5,10 +5,6 @@ const cut = (name: string, length: number) =>
     .replace(/[\uD800-\uDBFF]$/, '')
     .trimEnd();
 
-/**
- * A name of at most `maxLength` for a copy that stands beside `existingNames`: "Front (copy)", then "Front (copy 2)".
- * The copy of a copy counts on from the first name. Without `alwaysCopy`, a name that is still free stays as it is.
- */
 export function uniqueCopyName(
   sourceName: string,
   existingNames: readonly string[],

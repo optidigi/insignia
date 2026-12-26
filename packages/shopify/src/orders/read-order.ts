@@ -22,7 +22,7 @@ export type ShopifyOrderFacts = {
   installationGeneration: string;
   orderId: string;
   orderName?: string;
-  /** Correlation only; never independent checkout localization authority. Raw token is not exported. */
+  /** Correlation only, never checkout localization authority. */
   checkoutTokenDigest: string | null;
   checkoutOrigin: { creatorAppId: string | null; sourceName: string | null; checkoutTokenDigest: string | null };
   createdAt: string;
@@ -74,13 +74,13 @@ export class ShopifyOrderReadError extends Error {
       | 'throttled'
       | 'provider_unavailable'
       | 'order_unavailable'
-      /** Shopify answered 200 with an INTERNAL_SERVER_ERROR or unrecognised GraphQL error for this order. */
+      /** HTTP 200 with an INTERNAL_SERVER_ERROR or unrecognised GraphQL error for this order. */
       | 'provider_order_error'
       | 'invalid_provider_shape'
       | 'incomplete_order'
       | 'order_changed'
       | 'unsupported_edit',
-    /** HTTP status of a failed response, when available. Only 401 signals a refused token (#790). */
+    /** Only 401 means a refused token. */
     readonly status?: number,
   ) {
     super(`Order reconciliation unavailable: ${kind}`);
@@ -131,10 +131,8 @@ function attributeText(value: unknown, max: number): string {
   if (typeof value !== 'string' || value.length > max || value.includes('\u0000')) return fail();
   return value;
 }
-/**
- * A shopper can write any cart property. One that is too long reads as empty: an empty carrier never verifies, and the
- * line still counts as customized by its key. No property of ours has a key this long.
- */
+/** A shopper can write any cart property. A too long one reads as empty: an empty carrier never verifies, and
+ * the line still counts as customized by its key. */
 function properties(value: unknown): { key: string; value: string }[] {
   const all = array(value, 100).flatMap((raw) => {
     const { key, value } = record(raw);
@@ -235,8 +233,7 @@ async function createOrderReadClient(
       const codes = errors.map((e) => (e as { extensions?: { code?: unknown } } | null)?.extensions?.code);
       if (codes.includes('ACCESS_DENIED')) return fail('access_denied');
       if (codes.includes('THROTTLED')) return fail('throttled');
-      // INTERNAL_SERVER_ERROR and any other reported error say nothing about the order's shape. HTTP
-      // 5xx and throttling stay provider_unavailable; this kind may still recur for one order.
+      // Says nothing about the order's shape, and may still recur for one order.
       return fail('provider_order_error');
     }
     return record(payload.data);
@@ -245,7 +242,7 @@ async function createOrderReadClient(
   return query;
 }
 
-/** Read-only Admin 2026-10 order observation; no webhook body, cart confirmation, PII or current product prices are authority. */
+/** No webhook body, cart confirmation or current product price is authority. */
 export async function readShopifyOrder(
   target: ShopifyOrderTarget,
   dependencies: {
@@ -357,8 +354,8 @@ export async function readShopifyOrder(
                 // An empty carrier on the parent replaces the child's, so that nothing on this line verifies.
                 attributes = [...attributes.filter((a) => a.key !== '_insignia_line_v3'), lineCarrier];
               } else if (lineCarrier) {
-                // Transform copies only a short set/index reference to the child. The parent carrier is
-                // carried forward when that reference names it; reconciliation verifies it fully.
+                // Transform copies only a short set/index reference to the child. The parent's carrier is carried
+                // forward when the reference names it; reconciliation verifies it.
                 const ref = attributes.find((a) => a.key === '_insignia_ref_v3');
                 const childCarrier = attributes.find((a) => a.key === '_insignia_line_v3');
                 if (!ref || ref.value !== lineRefOf(lineCarrier.value)) return fail();
@@ -437,7 +434,7 @@ export async function readShopifyOrder(
               if (cursor) seen.add(cursor);
             } while (cursor);
           }
-          // A Refund record is not proof of returned money. Its transaction statuses stay independently observable.
+          // A Refund record is not proof of returned money.
           for (const t of refundTransactions) {
             const existing = transactions.find((e) => e.transactionId === t.transactionId);
             if (!existing || JSON.stringify(existing) !== JSON.stringify(t)) return fail('order_changed');
@@ -516,7 +513,7 @@ export type ShopifyOrderChangesPage = {
   nextCursor: string | null;
   observedAt: string;
 };
-/** Bounded discovery only. Every ID must subsequently undergo the complete independent order read. Keep the same window while paginating. */
+/** Bounded discovery only: every ID then gets the full order read. Keep the same window while paginating. */
 export async function readShopifyOrderChanges(
   target: ShopifyOrderChangesTarget,
   dependencies: OrderTransportDependencies,

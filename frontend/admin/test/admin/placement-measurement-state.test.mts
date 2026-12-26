@@ -39,7 +39,6 @@ test('a URL mismatch restarts measuring on the current image without the old lin
   assert.equal(reported.mode.imageUrl, newImage);
   assert.equal(reported.mode.line, null);
   assert.equal(reported.mode.error, 'points-invalid');
-  // The old image can no longer commit; the new one is the measured identity.
   assert.equal(
     placementWorkspaceReducer(reported, { type: 'measurement-committed', viewId: 'front', imageUrl: oldImage }),
     reported,

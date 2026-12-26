@@ -5,14 +5,9 @@ import type { Database, DatabaseExecutor } from '../client/database.js';
 import { lockById, payloadUsable, resolveLocked } from './shopify-webhooks.js';
 import { canonicalWebhookId, parseWebhookBody } from './webhook-id.js';
 
-/**
- * Product presence in Shopify (#945). A stored setup whose Shopify product was deleted is marked with
- * `shopify_deleted_at`, never removed; live reads skip it. Marks come from the `products/delete` receipt,
- * the worker's presence sweep and a Free publish that found the chosen product gone. A mark is permanent:
- * Shopify never reuses a product id.
- */
+/** A deleted product's setup is marked, never removed; live reads skip it. A mark is permanent: Shopify never
+ * reuses a product id. */
 
-/** A setup is checked again this long after the sweep last saw its product. */
 const RECHECK_AFTER = sql.lit('7 days');
 const PRODUCT_NUMBER = /^[1-9][0-9]{0,19}$/;
 
@@ -28,20 +23,15 @@ export type ProductDeleteOutcome =
   | 'exhausted'
   | 'not_found';
 
-/** One shop's due setups for one presence read. `productIds` are Shopify product numbers. */
 export type ProductPresenceBatch = {
   shopId: string;
   installationGeneration: string;
-  /** The tenant's Shop GID; the read applies only when Shopify answers with this shop. */
+  /** The read applies only when Shopify answers with this shop. */
   shopGid: string;
   productIds: string[];
 };
 
-/**
- * Marks the shop's setup for this product number as deleted in Shopify. Idempotent: the first time stays.
- * Writes only the mark, so draft_version, updated_at and the row guards are untouched. False when the shop
- * has no setup for the product.
- */
+/** Idempotent. Writes only the mark, so draft_version, updated_at and the row guards are untouched. */
 export async function markShopifyProductDeleted(
   executor: DatabaseExecutor,
   shopId: string,
@@ -53,7 +43,6 @@ export async function markShopifyProductDeleted(
   return Number(result.numAffectedRows ?? 0) > 0;
 }
 
-/** Database-only: whether the shop's setup for this product number is marked as deleted in Shopify. */
 export async function isShopifyProductDeleted(
   executor: DatabaseExecutor,
   shopId: string,
@@ -71,7 +60,6 @@ async function settle(tx: Transaction<Database>, inboxId: string) {
   await sql`UPDATE inbox_messages SET state='processed',last_error_class=NULL WHERE id=${inboxId}::uuid`.execute(tx);
 }
 
-/** The exact product number of a signed `products/delete` body, or null when it has none. */
 function deletedProduct(payload: Buffer, payloadSha256: string): string | null {
   if (createHash('sha256').update(payload).digest('hex') !== payloadSha256) return null;
   let body: unknown;
@@ -87,12 +75,8 @@ function deletedProduct(payload: Buffer, payloadSha256: string): string | null {
 
 export function createProductPresenceRepository(db: Kysely<Database>) {
   return {
-    /**
-     * Processes one `products/delete` receipt. Only a receipt resolved to the shop's current active
-     * installation, with Shopify's exact product id in its signed body, marks that shop's setup. Every
-     * other retained receipt (stale, unresolved, malformed, an unsupported version, an unknown product)
-     * also ends processed, with no effect: an unprocessed receipt would hold shop erasure.
-     */
+    /** Only a receipt for the active installation marks a setup. Every other one also ends processed: an unprocessed
+     * receipt would hold shop erasure. */
     async processDeleteInbox(inboxId: string): Promise<ProductDeleteOutcome> {
       return db.transaction().execute(async (tx) => {
         const locked = await lockById(tx, inboxId);
@@ -124,11 +108,6 @@ export function createProductPresenceRepository(db: Kysely<Database>) {
       });
     },
 
-    /**
-     * Shops with setups due for a presence read, at most `shops` of them, most overdue first, each with at
-     * most `products` due setups (never checked first, then the oldest check). Only shops whose current
-     * installation is active and whose offline credential is not reauth-required or revoked.
-     */
     async selectDue(
       input: { shops?: number; products?: number; excludeShopIds?: readonly string[] } = {},
     ): Promise<ProductPresenceBatch[]> {
@@ -169,10 +148,7 @@ export function createProductPresenceRepository(db: Kysely<Database>) {
       return batches;
     },
 
-    /**
-     * Applies one presence read of a batch: `deleted` setups are marked, `present` ones are checked now.
-     * Nothing is written unless the batch's installation is still the shop's current active one.
-     */
+    /** Writes nothing unless the batch's installation is still the active one. */
     async apply(
       batch: ProductPresenceBatch,
       observation: { deleted: readonly string[]; present: readonly string[] },

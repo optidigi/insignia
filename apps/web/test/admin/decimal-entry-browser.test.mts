@@ -5,10 +5,11 @@ import { required } from './support/fixtures.mts';
 import { draft, fixture, hostSave, methodId } from './support/selected-browser.mts';
 import { methodsFixture, saveMethod } from './support/selected-methods-browser.mts';
 
-/** Chromium discards a comma typed into an input[type=number]; only real key presses reproduce that. */
+/**
+ * Chromium discards a comma typed into input[type=number]; only real key presses reproduce that.
+ */
 const ambiguous = ['1.234,5', '7,5,0', '7a', 'abc', '1e3'];
 
-/** Saves through the host save bar and waits until the write is acknowledged and its pending intent is cleared. */
 async function acknowledgedSave(page: Page) {
   const response = page.waitForResponse(
     (response) => response.request().method() === 'PUT' && response.url().endsWith('/api/admin/products/111/config'),

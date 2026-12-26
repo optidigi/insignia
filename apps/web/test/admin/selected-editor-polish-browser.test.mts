@@ -37,18 +37,17 @@ const serveLive = (f: Fixture, value: MerchantDraft, fresh: Partial<ConfigView['
 const clickPublish = (f: Fixture) =>
   publishButton(f).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
 
-test('#442 item 1: the publish dialog speaks of the real product, never of a preview', {
+test('a publish with nothing to answer asks nothing', {
   timeout: 20000,
 }, async (t) => {
   const f = await fixture(t);
   await f.open();
   await clickPublish(f);
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
-  await modal.waitFor({ state: 'visible' });
-  const text = await modal.innerText();
-  assert.match(text, /customers can only buy this product customized\./);
-  assert.doesNotMatch(text, /preview/i);
-  await modal.getByRole('button', { name: 'Publish', exact: true }).waitFor();
+  await f.page
+    .locator('.placement-notice')
+    .getByText('Published. Customers now have to customize this product to buy it.', { exact: true })
+    .waitFor();
+  assert.equal(await f.page.locator('s-modal').filter({ hasText: 'Publish customization?' }).count(), 0);
 });
 
 test('#442 item 2: "Draft saved" goes to the Shopify toast, which stays long enough to read', {
@@ -94,7 +93,6 @@ async function fieldBoxes(f: Fixture) {
 async function publishFromDialog(f: Fixture) {
   await clickPublish(f);
   const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
 }
 
@@ -130,7 +128,7 @@ test('#1025: with the host, "Published" goes to the Shopify toast like "Draft sa
   await publishFromDialog(f);
   await f.page.waitForFunction(() => (window as unknown as { toasts: string[] }).toasts.length > 0);
   assert.deepEqual(await f.page.evaluate(() => (window as unknown as { toasts: string[] }).toasts), [
-    'Published. This setup is now live.',
+    'Published. Customers now have to customize this product to buy it.',
   ]);
   assert.equal(await f.page.locator('.placement-notice').count(), 0, 'no in-page banner above the fields');
   assert.deepEqual(await fieldBoxes(f), before);
@@ -426,7 +424,7 @@ test('a draft whose photo is gone from Shopify says so too, shows no measured si
   assert.equal(await measured.count(), 0);
 });
 
-test('a product that is a draft or archived in Shopify says before and after publishing that shoppers cannot see it', {
+test('a product that is a draft or archived in Shopify says after publishing that shoppers cannot see it', {
   timeout: 40000,
 }, async (t) => {
   for (const [status, badge] of [
@@ -443,23 +441,12 @@ test('a product that is a draft or archived in Shopify says before and after pub
     await f.open();
     if (badge) await f.page.getByText(badge, { exact: true }).waitFor();
     await clickPublish(f);
-    const modal = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
-    const publish = modal.getByRole('button', { name: 'Publish', exact: true });
-    await publish.waitFor();
-    const warning = modal.locator('[data-not-active-in-shopify]');
-    if (badge)
-      assert.equal(
-        (await warning.innerText()).trim(),
-        'This product isn’t active in Shopify. Shoppers can’t see it until you set it to Active there.',
-      );
-    else assert.equal(await warning.count(), 0);
-    await publish.click();
     await f.page
       .locator('.placement-notice')
       .getByText(
         badge
           ? 'Published. Shoppers will see this product once it’s active in Shopify.'
-          : 'Published. This setup is now live.',
+          : 'Published. Customers now have to customize this product to buy it.',
         { exact: true },
       )
       .waitFor();
@@ -474,9 +461,10 @@ test('an image can be published without measuring it; its settings offer it as o
   const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
   await f.open();
   await clickPublish(f);
-  const review = f.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
-  await review.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await review.waitFor({ state: 'detached' });
+  await f.page
+    .locator('.placement-notice')
+    .getByText(/^Published\./)
+    .waitFor();
   const offer = f.page.locator('[data-measurement-offer]');
   assert.match(await offer.innerText(), /^Optional: /);
   await f.page.locator('[data-placement-view-overview]').getByRole('button').click();
