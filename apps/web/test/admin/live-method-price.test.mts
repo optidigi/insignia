@@ -331,6 +331,49 @@ const liveOf = (outcome: { kind: string; live?: object }) => {
   return outcome.live;
 };
 
+test('the editor keeps showing the live setup when the selected draft fails publication validation', {
+  skip: !database,
+}, async () => {
+  const s = await shop();
+  try {
+    const id = randomUUID();
+    await s.method(id, '5.00', null);
+    await s.draft('111', setup('111', [id], '5.00', small));
+    active(await s.publish('111'));
+    const live = await s.view('111');
+    const publishedSetup = required(live.publishedSetup);
+    const draft = MerchantDraftSchema.parse(live.draft);
+    const selectedSetup = required(draft.selectedSetup);
+    const wrongProduct = {
+      ...draft,
+      selectedSetup: { ...selectedSetup, product: { ...selectedSetup.product, id: 'gid://shopify/Product/222' } },
+    };
+
+    for (const [draftValue, expected] of [
+      [wrongProduct, publishedSetup],
+      [{ ...draft, selectedSetup: { version: selectedSetup.version } }, undefined],
+    ] as const) {
+      const current = await s.config('111');
+      await s.core.transactions.run((tx) =>
+        s.core.configs.updateDraft(tx, {
+          shopId: s.shopId,
+          configId: current.configId,
+          expectedVersion: current.draftVersion,
+          schemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+          draftValue,
+        }),
+      );
+      const view = await s.view('111');
+      assert.deepEqual(view.draft, draftValue);
+      assert.deepEqual(view.publishedSetup, expected);
+      assert.equal(view.publication.activeRevisionId, live.publication.activeRevisionId);
+      assert.equal(view.publishEligibility.refusalCode, 'PUBLICATION_UNAVAILABLE');
+    }
+  } finally {
+    await s.core.close();
+  }
+});
+
 test('one price, its whole life: save, publish, save, take off, publish, save, all through the real guards', {
   skip: !database,
 }, async () => {
