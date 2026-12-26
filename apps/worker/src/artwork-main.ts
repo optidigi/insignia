@@ -3,6 +3,7 @@ import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
 import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
 import { loadArtworkStorageProfile } from '@insignia/storage';
 import { Pool } from 'pg';
+import { separateFileFaults } from './artwork/file-fault.js';
 import { inspectArtwork } from './artwork/inspection.js';
 import { startArtworkInspectionProcess } from './artwork-process.js';
 import { qualifyArtworkRuntimeRole } from './artwork-role.js';
@@ -38,7 +39,9 @@ try {
   const service = createArtworkService({
     store: core.artwork,
     storage,
-    inspect: inspectArtwork,
+    inspect: separateFileFaults(inspectArtwork, (attempt) =>
+      observability.logger.warn('queue_job_rejected', { errorClass: 'ARTWORK_FILE_FAILED', attempt }),
+    ),
     // Failed cleanup stays durable and backs off; log codes and the attempt count only.
     onCleanupError: (errorClass, attempt) =>
       observability.logger.warn('queue_job_rejected', { errorClass, ...(attempt === undefined ? {} : { attempt }) }),

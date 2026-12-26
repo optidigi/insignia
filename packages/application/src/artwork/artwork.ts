@@ -398,13 +398,15 @@ export function createArtworkService(input: {
           await input.storage.remove({ key: row.quarantineKey }).catch(() => {});
           return 'rejected' as const;
         }
+        // The inspector itself still works: retry this file without reporting an outage.
+        const fileFailed = !!error && typeof error === 'object' && 'code' in error && error.code === 'FILE_FAILED';
         // A missing PUT may still arrive during its grant: don't hot-loop it or keep it queued for seven days.
         await input.store.release(
           assetId,
           claimId,
           new Date(absent ? Math.min(+now + 30000, +row.uploadUntil) : +now + 30000),
         );
-        if (absent) return 'retry_scheduled' as const;
+        if (absent || fileFailed) return 'retry_scheduled' as const;
         throw new ArtworkError('UNAVAILABLE');
       }
     },

@@ -13,6 +13,8 @@ const directory = dirname(fileURLToPath(import.meta.url));
  * §12.2).
  */
 export const ARTWORK_JOB_MEMORY_MAX_MIB = 1024;
+/** SIGILL, SIGTRAP, SIGABRT, SIGFPE and SIGSEGV, as bwrap reports them. SIGBUS can be a disk fault of the host. */
+const CRASH_EXITS: readonly (number | null)[] = [132, 133, 134, 136, 139];
 /** Linux-only, no unisolated fallback: each job gets a cgroup and fresh namespaces. */
 export async function runArtworkSandbox(
   entry: 'child.js' | 'isolation-probe.js',
@@ -143,7 +145,7 @@ export async function runArtworkSandbox(
     });
     // Never echo host diagnostics or untrusted input into logs.
     child.stderr.on('data', (chunk: Buffer) => {
-      if (diagnostics.length < 1024) diagnostics += chunk.toString();
+      if (diagnostics.length < 8192) diagnostics += chunk.toString();
       if (diagnostics.includes('INSIGNIA_INSPECTION_STARTED\n')) started = true;
     });
     child.stdin.on('error', () => {});
@@ -188,7 +190,12 @@ export async function runArtworkSandbox(
             (/^Result=exit-code$/m.test(stdout) && /^ExecMainStatus=152$/m.test(stdout))
           ) {
             failure = new ArtworkInspectionError('REJECTED', 'Artwork inspection resource limit');
-          }
+          } else if (CRASH_EXITS.includes(code))
+            failure = new ArtworkInspectionError(
+              'REJECTED',
+              'Artwork crashed the inspection',
+              diagnostics.includes('heap out of memory') ? 'TOO_LARGE_TO_PROCESS' : undefined,
+            );
         }
       } catch {
       } finally {

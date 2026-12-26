@@ -140,6 +140,28 @@ isolatedTest('cgroup memory and whole-unit wall/CPU limits kill misbehaving nati
     assert.ok(Date.now() - start < 22500, `${mode} did not terminate promptly`);
   }
 });
+isolatedTest('a crafted SVG is refused as its own fault and a large ordinary one passes', async () => {
+  const file = (body: string) =>
+    Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">${body}</svg>`);
+  const mebibyte = 1024 * 1024;
+  const classes = file(`<g class="${'ab '.repeat(mebibyte / 3 - 1)}"/>`.repeat(18));
+  await assert.rejects(inspectArtwork(classes), { code: 'REJECTED', reason: undefined });
+  // The parser itself runs out of JavaScript heap here, before the policy sees any text.
+  const parserCrash = file(`<title><![CDATA[${'] '.repeat(9 * mebibyte)}]]></title>`);
+  await assert.rejects(inspectArtwork(parserCrash), { code: 'REJECTED', reason: 'TOO_LARGE_TO_PROCESS' });
+  const path = (i: number) => `<path id="p${i}" class="st${i % 40} cls" d="M${i % 40} 0${'l1.25 2.5'.repeat(120)}z"/>`;
+  const ordinary = file(Array.from({ length: 15_000 }, (_, i) => path(i)).join('\r\n'));
+  assert.ok(ordinary.length > 15 * mebibyte && ordinary.length < MAX_BYTES);
+  assert.equal((await inspectArtwork(ordinary)).mimeType, 'image/svg+xml');
+});
+isolatedTest('a crash after the start is the fault of the file; a stop from outside is not', async () => {
+  const end = (signal: string) =>
+    runArtworkSandbox('isolation-probe.js', Buffer.from(JSON.stringify({ mode: 'signal', signal })));
+  for (const signal of ['SIGILL', 'SIGTRAP', 'SIGABRT', 'SIGFPE', 'SIGSEGV'])
+    await assert.rejects(end(signal), { code: 'REJECTED', reason: undefined }, signal);
+  for (const signal of ['SIGTERM', 'SIGKILL', 'SIGBUS'])
+    await assert.rejects(end(signal), { code: 'UNAVAILABLE' }, signal);
+});
 let fixtures: Promise<{ heavy: Record<string, Buffer>; baseline: Record<string, Buffer> }> | undefined;
 function nearLimitFixtures() {
   fixtures ??= (async () => {

@@ -952,8 +952,9 @@ The heaviest valid files at 50 megapixels need about 630 MiB: progressive CMYK J
 **Results.** A refused file is refused, never turned into "artwork later" by itself. Artwork that is still being inspected isn't valid because the browser already shows it.
 - `DIMENSIONS_TOO_LARGE`: more pixels than allowed. The buyer is told to make it smaller.
 - `TOO_LARGE_TO_PROCESS`: within the limits, but too much memory. Also told to make it smaller.
-- `INSPECTION_REJECTED`: everything else, time limits included.
-- When the host itself runs out of memory and `systemd-oomd` stops the job, the inspector counts as unavailable and the inspection is tried again.
+- `INSPECTION_REJECTED`: everything else, time limits and a file that crashes the inspection included.
+- When the host itself runs out of memory and `systemd-oomd` stops the job, the inspection is tried again.
+- After a failure that isn't clearly the file's fault, the inspector checks a known good file. If that fails too, the inspector is unavailable: new uploads wait and no file is refused for it. If it passes, only this file is tried again, and refused after ten failures. Other uploads go on.
 
 ### 12.3 Delivery and replacements
 
