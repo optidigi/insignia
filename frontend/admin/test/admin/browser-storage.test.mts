@@ -42,7 +42,6 @@ test('admin code reads Web Storage only through browser-storage or inside guarde
   const guarded = new Set([
     'shared/browser-storage.ts',
     'shared/admin-i18n.ts',
-    'shared/home-guidance-preference.ts',
     'shared/merchant-preferences-client.ts',
     'islands/customer-translations-workflow.ts',
     'islands/MerchantHome.tsx',

@@ -8,9 +8,9 @@ const sha256CanonicalJson = (value: unknown): string =>
 import { formatMinor, validateLeanConfig } from '@insignia/domain';
 import { type GeometryV1, validateGeometryBridge } from '@insignia/ui-visualizer/geometry';
 import type { CatalogProduct, CommandOutcome, ConfigView } from '../../../src/shared/admin-view.js';
-import { productConfigurationSummary } from '../../../src/shared/product-configuration-summary.ts';
 import type { LegacyDemoProduct } from './legacy-demo-catalog.mts';
 import { readGeometry } from './merchant-draft.mts';
+import { productConfigurationSummary } from './product-configuration-summary.mts';
 
 const maximumBody = 256_000;
 const publicationMessage = 'This local demo saves drafts in memory. Publishing to Shopify is unavailable.';

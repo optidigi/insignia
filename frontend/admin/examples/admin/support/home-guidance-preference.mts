@@ -1,4 +1,4 @@
-import { type HomeGuidanceStepId, homeGuidanceStepIds } from './merchant-home.ts';
+import { type HomeGuidanceStepId, homeGuidanceStepIds } from '../../../src/shared/merchant-home.ts';
 
 export type HomePreferenceStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
