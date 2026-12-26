@@ -113,9 +113,10 @@ export function QuantityEntry({
         : Number.isFinite(value)
           ? `${value || (stepper ? 0 : '')}`
           : '';
-    const name = unnamed
-      ? t('customer:quantities.productFieldLabel', { productName: config.productName })
-      : t('customer:quantities.fieldLabel', { rowName: rowName(row), sizeLabel: size.label });
+    const name =
+      unnamed || genericColumn
+        ? t('customer:quantities.productFieldLabel', { productName: unnamed ? config.productName : rowName(row) })
+        : t('customer:quantities.fieldLabel', { rowName: rowName(row), sizeLabel: size.label });
     // Not really disabled at a limit: that would drop the keyboard focus of the buyer who pressed.
     const atMinimum = value <= 0;
     const atMaximum = value >= config.maxQuantity;
@@ -286,7 +287,7 @@ export function QuantityEntry({
                 {!unnamed && (
                   <div className="compact-quantity-identity">
                     <strong>{primary}</strong>
-                    <span>{secondary}</span>
+                    {!genericColumn && <span>{secondary}</span>}
                   </div>
                 )}
                 {cell.available ? (
@@ -359,7 +360,7 @@ export function QuantityEntry({
                         <span>{t('customer:quantities.soldOut')}</span>
                       </div>
                     ) : cell ? (
-                      field(cell, size.label, false)
+                      field(cell, genericColumn ? null : size.label, false)
                     ) : (
                       <div className="quantity-missing" key={`${row.id}:${size.id}`}>
                         <span>{size.label}</span>

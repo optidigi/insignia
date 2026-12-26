@@ -272,15 +272,8 @@ for (const [locale, names] of Object.entries(quantityNames))
       assert.equal(await frame.locator('.review-size-list').count(), 0);
     });
 
-for (const [locale, word] of Object.entries({
-  en: 'Selection',
-  nl: 'Selectie',
-  de: 'Auswahl',
-  fr: 'Sélection',
-  es: 'Selección',
-  it: 'Selezione',
-}))
-  test(`${locale}: an older setup with one real option names its only column in the buyer's language`, async (t) => {
+for (const [locale, [field]] of Object.entries(quantityNames))
+  test(`${locale}: a legacy single option has a localized quantity label and appears once in review`, async (t) => {
     const variant = published.variants[0]!;
     const { config } = await mapped({
       ...published,
@@ -297,9 +290,11 @@ for (const [locale, word] of Object.entries({
     await frame.locator('.panel-footer .primary-button').click();
     const input = frame.locator('.app[data-step="1"] input[inputmode="numeric"]').first();
     const name = (await input.getAttribute('aria-label')) ?? '';
-    assert.ok(name.includes('Red') && name.includes(word), name);
+    assert.equal(name, field!.replace('Tote bag', 'Red'));
     await input.fill('2');
     await frame.locator('.panel-footer .primary-button').click();
-    assert.equal(await frame.locator('.app[data-step="2"] .review-size-list dt').innerText(), word);
-    if (locale !== 'en') assert.doesNotMatch(await frame.locator('.app').innerText(), /\bSelection\b/);
+    const review = frame.locator('.app[data-step="2"] .review-items');
+    assert.equal(await review.locator('.review-option-name').innerText(), 'Red');
+    assert.match(await review.locator('.review-option-count').innerText(), /\b2\b/);
+    assert.equal(await review.locator('.review-size-list').count(), 0);
   });
