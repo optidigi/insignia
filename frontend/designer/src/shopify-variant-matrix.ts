@@ -67,8 +67,8 @@ function unsupported(reason: UnsupportedVariantReason): ShopifyVariantMatrixResu
   return { status: 'unsupported', reason };
 }
 
-// Reversible encoding avoids collisions, colons in quantity keys and title parsing.
-// UTF-16 code units also preserve unusual Unicode strings without normalization.
+// Reversible encoding avoids collisions, colons in quantity keys and title parsing. UTF-16 code units keep unusual
+// Unicode unnormalized.
 function tupleId(prefix: string, tuple: readonly (readonly string[])[]): string {
   const serialized = JSON.stringify(tuple);
   let encoded = '';
@@ -77,10 +77,8 @@ function tupleId(prefix: string, tuple: readonly (readonly string[])[]): string 
   return `${prefix}_${encoded}`;
 }
 
-/**
- * Shopify gives a product without variants one technical variant, `Title: Default Title`. Buyers never see those
- * words (#1167), as in Shopify's own themes. Its IDs stay derived from the option like any other.
- */
+/** A product without variants has one `Title: Default Title` variant, and buyers never see those words. Its IDs are
+ * derived like any other. */
 export function isDefaultVariant(
   variants: readonly { selectedOptions?: readonly { name: string; value: string }[] | null }[],
 ): boolean {
@@ -88,7 +86,7 @@ export function isDefaultVariant(
   return options?.length === 1 && options[0]?.name === 'Title' && options[0].value === 'Default Title';
 }
 
-/** Projects only actual Shopify option tuples. It never guesses product categories or swatches from names. */
+/** Never guesses product categories or swatches from names. */
 export function buildShopifyVariantMatrix(
   input: unknown,
   photoGroupingOptionNames?: readonly string[],
@@ -110,7 +108,6 @@ export function buildShopifyVariantMatrix(
     return unsupported('inconsistent-option-names');
   const columnOptionNames = optionNames.filter((name) => !rowOptionNames.includes(name));
   const columnOptionName = columnOptionNames.join(' / ') || 'Selection';
-  // Without a column option the only column is a placeholder; the Designer names it in the buyer's language.
   const columnSource = columnOptionNames.length ? {} : { labelSource: 'generic-selection' as const };
   const rows = new Map<string, ShopifyVariantMatrix['colors'][number]>();
   const rowSwatches = new Map<string, string | null>();
@@ -146,8 +143,6 @@ export function buildShopifyVariantMatrix(
           : columnTuple.map(([name, value]) => `${name}: ${value}`).join(' · ');
     const rowId = tupleId('row', rowTuple);
     const columnId = tupleId('column', columnTuple);
-    // A composite row has no single unambiguous swatch. Missing or conflicting
-    // facts keep the existing named choices instead of guessing from labels.
     const swatch =
       rowOptionNames.length === 1
         ? (variant.selectedOptions.find((option) => option.name === rowOptionNames[0])?.swatch?.color.toUpperCase() ??

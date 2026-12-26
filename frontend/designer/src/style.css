@@ -2145,8 +2145,6 @@ button svg {
   font-size: 13px;
   line-height: 1.5;
   margin: 0 0 8px;
-}
-.quantity-cart-limit.exceeded {
   color: var(--danger);
 }
 .quantity-error,

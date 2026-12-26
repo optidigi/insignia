@@ -12,22 +12,17 @@ const UNAVAILABLE: SigningPreparation = {
 };
 const NEW_SESSION: SigningPreparation = { ready: false, reason: 'Publication needs a new session.', resend: true };
 
-/** Signing provisioning re-uses the session token itself (it verifies and exchanges it again), so
- * unlike the other publication steps it needs the token's own step margin. A publish may otherwise
- * outlive its token (owner decision, 25 Nov 2026). */
+/**
+ * Signing provisioning verifies and exchanges the session token itself, so it needs the token's
+ * own step margin.
+ */
 function sessionTokenUsable(actor: AdminActor, now = Date.now()): boolean {
   return (actor.sessionTokenExpiresAtMs ?? actor.expiresAtMs) - now >= PUBLICATION_STEP_MARGIN_MS;
 }
 
-/** Owner-plan states a request with a usable token could still turn into PROVISIONED: not started
- * (READY) or running (PENDING). Every other state is terminal or held for the owner. */
 const OWNER_STATES_A_TOKEN_CAN_ADVANCE: readonly SigningOwnerStatus['state'][] = ['READY', 'PENDING'];
 
-/**
- * The signing part of publication preparation. With a usable session token it provisions as before.
- * Without one, a store that already has its key continues; one whose key a usable token could still
- * provision answers `resend` (nothing was dispatched); any other state is unavailable, as before.
- */
+/** `resend`: a usable session token could still provision the key, and nothing was dispatched. */
 export async function prepareSigningForPublication(
   actor: AdminActor,
   signing:

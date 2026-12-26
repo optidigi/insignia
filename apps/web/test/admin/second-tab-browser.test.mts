@@ -5,7 +5,6 @@ import type { Page } from 'playwright';
 import { required } from './support/fixtures.mts';
 import { catalog, draft, editName, fixture, hostSave, unsettledSave } from './support/selected-browser.mts';
 
-// #1284: another tab saved a newer version of the product that this tab has open.
 const warning = (page: Page) =>
   page.locator('s-banner').filter({ hasText: 'This draft was saved elsewhere, for example in another tab.' });
 const name = (page: Page) => page.getByRole('textbox', { name: /^Placement name/ });
@@ -58,7 +57,6 @@ async function secondTab(t: TestContext, { published = false, first = structured
     otherTabSaves: (next: MerchantDraft) => {
       stored = { version: stored.version + 1, draft: next };
     },
-    /** The merchant comes back to this tab, which reads the product again. */
     look: () => f.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
   };
 }
@@ -84,7 +82,6 @@ test('a tab without changes quietly shows what other tabs saved, and saves on to
   timeout: 45_000,
 }, async (t) => {
   const e = await secondTab(t);
-  // This tab has saved before, so there is something to undo.
   await editName(e.page, 'Saved here');
   await hostSave(e.page);
   await e.page.waitForFunction(() => !document.querySelector('.placement-workflow-content[inert]'));
@@ -128,7 +125,6 @@ test('unsaved or open work keeps its place with the warning; once it is gone, th
   const e = await secondTab(t, { published: true, first: version('Right chest') });
   const { page } = e;
   const closeDialog = async () => {
-    // The save bar's own discard question is always on the page.
     const dialog = page.locator('s-modal:not(#discard-product-changes)');
     for (let attempt = 0; attempt < 20 && (await dialog.count()); attempt++) {
       await pressEscape();
@@ -198,7 +194,6 @@ test('a drag in progress is left alone, and then counts as unsaved', { timeout: 
   const y = box.y + box.height / 2 + (0.315 - 0.5) * image;
   const position = e.page.locator('s-text-field[name="area-centerX"]').getByRole('textbox');
   const before = await position.inputValue();
-  // The press takes the focus from this field.
   await name(e.page).focus();
   await e.page.mouse.move(x, y);
   await e.page.mouse.down();
@@ -305,7 +300,6 @@ test('views, placements and methods another tab added or deleted show without an
   assert.equal(await e.page.locator('.placement-method-review').count(), 0, 'the new method is not a deleted one');
   assert.equal(await name(e.page).inputValue(), 'Right chest', 'the selected placement stays selected');
 
-  // The other tab deletes the view this tab has open.
   await outline.locator('[data-outline-select-view-id="back"]').click();
   const viewName = e.page.getByRole('textbox', { name: /^View name/ });
   assert.equal(await viewName.inputValue(), 'Back');
@@ -319,7 +313,6 @@ test('views, placements and methods another tab added or deleted show without an
     false,
     'Publish is not blocked',
   );
-  // And the placement.
   await outline.locator('[data-outline-select-placement-id="chest"]').click();
   const moved = named('Sleeve');
   required(frontOf(moved).placements[0]).id = 'sleeve';
@@ -346,7 +339,6 @@ test('a save without an answer is not replaced by what another tab saved', { tim
   assert.equal(await name(e.page).inputValue(), 'Not answered');
   assert.equal(await unsettledSave(e.page).count(), 1);
   assert.equal(await warning(e.page).count(), 0);
-  // The next save finds the newer version, and nothing is overwritten.
   down = false;
   await hostSave(e.page);
   await warning(e.page).waitFor();

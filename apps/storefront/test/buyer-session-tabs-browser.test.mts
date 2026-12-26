@@ -15,13 +15,7 @@ import {
   serverPort,
 } from './support.mts';
 
-/**
- * #340: the buyer capability is shared by every tab of one browser, as the Shopify cart is. A cart line
- * accepted under a session this browser no longer holds is named before Add to cart, or leaves without a word when
- * checkout refuses it anyway (#1301).
- */
 const SESSION_KEY = 'insignia-buyer-session:/apps/insignia';
-/** Design A, already in the cart. */
 const cartGroup: DesiredGroup = {
   productId: '111',
   configRevisionId: 'r1',
@@ -36,7 +30,6 @@ const cartGroup: DesiredGroup = {
 };
 const carrierA = required(lineCarriers([{ variantId: '222', unitMinor: '3000' }], { set: 9 }).carriers[0]);
 
-/** A shared fake buyer API: sets are owned by the capability that accepted them, like `cartState`. */
 async function withStorefront(
   run: (fixture: {
     context: BrowserContext;
@@ -47,7 +40,6 @@ async function withStorefront(
     proposals: number[];
     items: AjaxItem[];
     owners: Map<string, string>;
-    /** Carriers whose signed validity has certainly ended (the server reads it from the header). */
     expired: Set<string>;
   }) => Promise<void>,
 ) {
@@ -151,7 +143,6 @@ async function withStorefront(
       async openPage() {
         const page = await context.newPage();
         page.setDefaultTimeout(7000);
-        // The first load compiles the storefront and Designer on demand; a loaded runner needs longer.
         page.setDefaultNavigationTimeout(30_000);
         await page.goto(origin);
         return page;
@@ -204,7 +195,6 @@ test('a second and a later new tab reuse the first tab session and review its cu
     const first = await openPage();
     await (await openDesigner(first)).locator('.app').waitFor();
     await expectEventually(() => sessions() === 1, 'the open Designer creates one session');
-    // Tab X added design A under its session.
     owners.set(carrierA, 'cap1.def');
 
     const second = await openPage();

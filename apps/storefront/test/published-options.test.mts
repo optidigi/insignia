@@ -188,7 +188,6 @@ test('with photos and areas per colour the Designer shows the size on the produc
     const printed = numbers(sheet);
     assert.equal(shown.length, 2, designer);
     assert.equal(printed.length, 2, `${sheet}`);
-    // Half centimetres in the Designer, whole millimetres on the sheet.
     for (const side of [0, 1]) assert.ok(Math.abs(shown[side]! - printed[side]!) <= 0.3, `${designer} / ${sheet}`);
   }
   assert.equal(sizes(true, { width: 300, height: 180 }).designer, '30 × 18 cm');
@@ -269,11 +268,11 @@ test('a variant that the theme leaves out is not offered, unless its list may be
   assert.deepEqual(offered(['222', '223', '224']), ['222', '223', '224'], 'the first variant');
   assert.deepEqual(offered(['221', '222']), ['221', '222'], 'every size of a colour');
   assert.deepEqual(offered(['221', '222', '223', '224'], ['224']), ['221', '222', '223', '224 off'], 'sold out');
-  // An older theme file has no list, and a page kept from before the product changed has one that fits nothing.
   assert.deepEqual(offered(), everything);
   assert.deepEqual(offered([]), everything);
   assert.deepEqual(offered(['901', '902']), everything);
-  // Liquid lists at most 250 variants: a list that long says nothing about the variants it leaves out.
+  // Liquid lists at most 250 variants: a list that long says nothing about the variants it leaves
+  // out.
   const others = (count: number) => Array.from({ length: count }, (_, index) => `${1000 + index}`);
   assert.deepEqual(offered(['221', ...others(249)]), everything);
   assert.deepEqual(offered(['221', ...others(248)]), ['221']);

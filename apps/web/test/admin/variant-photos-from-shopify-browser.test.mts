@@ -5,14 +5,12 @@ import type { ConfigView } from '../../src/shared/admin-view.ts';
 import { required } from './support/fixtures.mts';
 import { fixture, hostSave, imageUrl } from './support/selected-browser.mts';
 
-// #1328: the photos Shopify links to variants are filled in, and confirmed together.
 type Photo = { name: string; width?: number; height?: number; unlinked?: boolean };
 const sizes = ['M', 'L'];
 const urlOf = (index: number) => (index ? `https://cdn.shopify.com/synthetic-selected/mug-${index}.svg` : imageUrl);
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, ...(typeof name === 'string' ? { exact: true } : {}) });
 
-/** A product nobody set up, with a photo per colour; the first colour's is the main photo. */
 async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = new Set<string>(), main = 0) {
   const shape = photos.map(({ width = 1000, height = 1000 }) => ({ width, height }));
   const f = await fixture(t, { absent: true });
@@ -28,7 +26,6 @@ async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = 
     });
   });
   const facts: Partial<ConfigView['product']> = {
-    // The first image is the product's main photo.
     images: photos
       .map(({ name }, index) => ({ id: `image_${index + 1}`, url: urlOf(index), ...shape[index]!, alt: name }))
       .sort((a, b) => Number(b.url === urlOf(main)) - Number(a.url === urlOf(main))),
@@ -57,7 +54,6 @@ async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = 
   await f.page.locator('.placement-canvas-status.is-ready').waitFor({ state: 'attached' });
   const panel = f.page.locator('[data-variant-photo-panel]');
   const card = (name: string) => panel.locator('[data-photo-group-key]').filter({ hasText: name });
-  /** The photos belong to the view, so go back to it after adding a placement. */
   const showView = () => f.page.locator('[data-outline-select-view-id]').first().click();
   return {
     f,
@@ -79,7 +75,6 @@ async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = 
     undo: () => button(f.page, 'Undo').first(),
   };
 }
-/** The first save creates the setup and then stores the draft. */
 async function saved(f: Awaited<ReturnType<typeof shop>>['f']) {
   while (f.mutations.length < 2) await f.page.waitForTimeout(50);
 }
@@ -109,7 +104,6 @@ test('six colours open filled in; one button confirms five photos and one undo t
   await page.locator('[data-variant-photo-panel]:focus').waitFor();
   await undo().click();
   await toCheck(5);
-  // The same with the keyboard: Tab goes from the panel to the button, and Enter confirms and keeps focus in the panel.
   await panel.focus();
   const focused = () =>
     page.evaluate(() => {
@@ -131,7 +125,6 @@ test('six colours open filled in; one button confirms five photos and one undo t
     .press('Enter');
   await panel.locator('.is-previewing[data-photo-group-key*="White"]').waitFor();
 
-  // A second area asks again for all five.
   await place();
   await button(page, 'Confirm 5 photos').waitFor();
   await hostSave(page);
@@ -140,7 +133,6 @@ test('six colours open filled in; one button confirms five photos and one undo t
   assert.deepEqual(photos.groupingOptionIds, ['colour']);
   assert.equal(photos.assignments.filter(({ imageId }) => imageId).length, 6);
 
-  // White shows the main photo, so that can be measured from here; Green shows another photo.
   const ruler = page.locator('.placement-canvas-ruler').getByRole('button');
   await button(page, /Green$/)
     .first()

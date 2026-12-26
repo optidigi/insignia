@@ -1,4 +1,3 @@
-/** Reproduce local-only cart-line v3 Function fixtures from a labelled synthetic key; no runtime credentials. */
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, type KeyObject, sign } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -42,7 +41,7 @@ const signer: AuthorizationSigner = {
   }),
 };
 const GENERATION = '1'.repeat(32);
-/** Fixture shop day 2026-12-15 = Unix day 20802; issued that day, valid through D+2. */
+/** Shop day 2026-12-15 is Unix day 20802; sets are valid through D+2. */
 export const FIXTURE_DATE = '2026-12-15';
 const ISSUED_DAY = 20802;
 export const FIXTURE_VARIANT = '9007199254740993';
@@ -65,7 +64,7 @@ export async function issueSet(records: LineRecordV3[], setByte = '3', companyLo
 }
 
 const COMPANY_LOCATION = '5210341642';
-/** The garment's own unit price on every fixture line, before Transform sets the signed one. */
+/** The garment's own unit price, before Transform sets the signed one. */
 const GARMENT_MINOR = 2500n;
 function cartLine(target: Target, id: string, quantity: number, unitMinor: bigint, carrier: string | null) {
   const line: FunctionLine = {
@@ -117,13 +116,8 @@ function input(
   };
 }
 
-/**
- * `count` signed lines (one set, same real variant, unit 30.33 except the valid fixture) at `quantity`,
- * then `ordinary` unmanaged lines. `extraSet` adds one more customized line from a second set
- * (the 33-line over-cap case). `country` lets a buyer in that country check out with a set issued in DE.
- * `managed` is a very heavy real cart: a company buyer, UUID line IDs, the longest label Transform copies on every signed line, ordinary
- * lines of products published with Insignia too, and the two keys of a rotation. A store normally has one key; after a rotation the outgoing one stays for its last three days.
- */
+/** `managed` is a very heavy real cart. A store normally has one key; after a rotation the outgoing one stays for
+ * its last three days. */
 export async function generatedFixture(
   target: Target,
   count: number,
@@ -190,7 +184,6 @@ export async function generatedFixture(
 }
 
 export const FIXTURES = {
-  // Two designs on one real variant at different unit prices; quantities 2 and 1.
   valid: (target: Target) =>
     generatedFixture(target, 2, 0, 1, {
       units: [3033n, 3034n],
@@ -200,10 +193,8 @@ export const FIXTURES = {
     }),
   '10-signed-190-ordinary': (target: Target) => generatedFixture(target, 10, 190),
   '32-signed-168-ordinary': (target: Target) => generatedFixture(target, 32, 168),
-  // 33 customized lines cannot be one set (32-line cap); 32 from one set plus one from another must reject.
   '33-signed-0-ordinary': (target: Target) => generatedFixture(target, 32, 0, 1, { extraSet: true, maxBuckets: 32 }),
   '10k-physical': (target: Target) => generatedFixture(target, 2, 0, 5000),
-  // Signed in DE, checked out from FR at the same garment prices.
   'other-country': (target: Target) =>
     generatedFixture(target, 2, 0, 1, { units: [3033n, 3034n], quantities: [2, 1], country: 'FR' }),
   '32-signed-168-managed': (target: Target) => generatedFixture(target, 32, 168, 1, { country: 'FR', managed: true }),

@@ -51,7 +51,6 @@ interface LocalizationTestApi {
 
 const parameters = new URLSearchParams(location.search);
 const movable = parameters.has('movable');
-/** Further prints for Review, each with its price in minor units. */
 const extraPrints = parameters.getAll('print').map((value) => {
   const [name = '', price = ''] = value.split('|');
   return { name, price: Number(price) };

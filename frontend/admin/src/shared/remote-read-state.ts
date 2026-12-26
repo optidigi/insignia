@@ -3,7 +3,6 @@ type Observation<T> =
   | { phase: 'loading' | 'failed'; value: T | null }
   | { phase: 'denied' | 'missing'; value: null };
 
-/** Per-resource observation, never an application cache or permission authority. */
 export type RemoteReadState<T> = Observation<T> & {
   request: number;
   hasLoaded: boolean;

@@ -98,7 +98,7 @@ it('compares matched 250-variant control and candidate dispatch/payload budgets'
   expect(control.requests).toHaveLength(3);
   expect(candidate.requests).toHaveLength(1);
   expect(candidate.responseBytes).toBeLessThan(control.responseBytes);
-  // Synthetic dispatch/payload comparison only; this measures no native latency.
+  // Synthetic comparison: this measures no native latency.
   console.info(
     JSON.stringify({
       scenario: 'synthetic 250-variant catalog responses; excludes stock/credentials and native timing',

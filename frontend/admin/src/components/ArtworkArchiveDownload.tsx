@@ -23,7 +23,6 @@ import '../styles/artwork-archive-download.css';
 
 type OrderNote = { purchase: PurchaseView; holds: ReturnType<typeof productionOrderWarnings> };
 
-/** Explicit, bounded preparation. Signed URLs and original bytes are never persisted. */
 export default function ArtworkArchiveDownload({
   purchases,
   disabled,
@@ -37,7 +36,6 @@ export default function ArtworkArchiveDownload({
   deny(error: unknown): void;
   triggerSlot?: 'secondary-actions';
   compact?: boolean;
-  /** Id of the element that explains why the trigger is disabled. */
   describedBy?: string;
 }) {
   const id = useId();
@@ -145,11 +143,11 @@ export default function ArtworkArchiveDownload({
       label: adminMessage('exports:artworkArchive.progress.checkingOrder'),
     });
     try {
-      const bytes = await archive.download(controller.signal, outputLocale);
+      const zip = await archive.download(controller.signal, outputLocale);
       if (controller.signal.aborted || retained.current !== archive) return;
       if (Date.now() >= archive.expiresAt)
         throw new ArtworkArchiveError('accessExpired', adminMessage('exports:artworkArchive.errors.accessExpired'));
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+      const url = URL.createObjectURL(zip);
       const anchor = document.createElement('a');
       anchor.href = url;
       anchor.download = archive.filename;
@@ -160,7 +158,6 @@ export default function ArtworkArchiveDownload({
       anchor.click();
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      // The ZIP is handed to the browser: confirm it and close the dialog (hiding it clears the archive).
       try {
         hostToast()?.show(translateUi('exports:artworkArchiveDownload.downloaded'));
       } catch {

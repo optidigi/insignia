@@ -13,14 +13,9 @@ import {
   serverPort,
 } from './support.mts';
 
-/**
- * #347: an unfinished design survives a reload, another page and another tab. Opening the Designer offers to
- * continue it; closing and reopening on the same page load keeps restoring it without asking.
- */
 const SESSION_KEY = 'insignia-buyer-session:/apps/insignia';
 const LATEST_KEY = 'insignia:selected-design-latest:v1:/apps/insignia:111';
 
-/** Drafts belong to the session capability that saved them, as on the server. */
 async function withStorefront(
   run: (fixture: {
     context: BrowserContext;
@@ -29,7 +24,6 @@ async function withStorefront(
     drafts: Map<string, { capability: string; value: unknown; compatibility?: string }>;
     restores: string[];
     previews: string[];
-    /** Design groups this session owns in the cart; each adds one signed line. */
     cartGroups: unknown[];
   }) => Promise<void>,
   offered = config,
@@ -166,7 +160,6 @@ async function withStorefront(
       async openPage() {
         const page = await context.newPage();
         page.setDefaultTimeout(7000);
-        // The first load compiles the storefront and Designer on demand; a loaded runner needs longer.
         page.setDefaultNavigationTimeout(30_000);
         await page.goto(origin);
         return page;
@@ -182,7 +175,6 @@ async function withStorefront(
   }
 }
 
-/** Mounts the product page's Designer element (again, after a navigation) and opens it. */
 async function openDesigner(page: Page, listed?: string): Promise<FrameLocator> {
   await page.evaluate((variantIds) => {
     let host = document.querySelector('insignia-buyer');
@@ -197,12 +189,10 @@ async function openDesigner(page: Page, listed?: string): Promise<FrameLocator> 
   }, listed);
   await page.locator('insignia-buyer').getByRole('button').first().click();
   const ui = page.frameLocator('iframe:not([hidden])');
-  // Each new page loads the Designer frame again; a loaded runner needs longer than the action default.
   await ui.locator('.app').waitFor({ timeout: 30_000 });
   return ui;
 }
 
-/** Artwork later on the front, three items, Review: the eager quote saves the draft. */
 async function buildToReview(ui: FrameLocator, { quoted = true } = {}) {
   await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
   await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
@@ -222,13 +212,11 @@ async function expectEventually(check: () => boolean | Promise<boolean>, message
 
 const latestDraft = (page: Page) => page.evaluate((key) => localStorage.getItem(key), LATEST_KEY);
 const prompt = (ui: FrameLocator) => ui.getByRole('heading', { name: 'Continue your customization?', exact: true });
-/** The opened Designer offers no draft: it is at its first step with no placement. */
 async function expectCleanStart(ui: FrameLocator, message: string) {
   await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().waitFor();
   assert.equal(await prompt(ui).count(), 0, message);
   assert.equal(await ui.locator('article.print-card').count(), 0, message);
 }
-/** The resumed draft: the front placement with artwork later and three items. */
 async function expectResumedDraft(ui: FrameLocator) {
   await prompt(ui).waitFor({ state: 'detached' });
   await ui.locator('article.print-card').first().waitFor();
@@ -255,7 +243,6 @@ for (const route of ['reload', 'navigation away and back', 'new tab'] as const)
         }
         return openPage();
       };
-      // Continue restores artwork placement and quantities.
       let current = await leave(page);
       let ui = await openDesigner(current);
       await prompt(ui).waitFor();
@@ -267,10 +254,8 @@ for (const route of ['reload', 'navigation away and back', 'new tab'] as const)
       const resumedFrom = await latestDraft(current);
       await continueButton.click();
       await expectResumedDraft(ui);
-      // Continuing keeps editing the same draft: it is not saved again, and the pointer stays on it (#366).
       assert.equal(await latestDraft(current), resumedFrom, 'the continued design is the same draft');
 
-      // The draft stays unfinished: leaving again offers it again. Start new opens clean and discards it.
       current = await leave(route === 'new tab' ? context.pages()[0]! : current);
       ui = await openDesigner(current);
       await prompt(ui).waitFor();
@@ -305,7 +290,6 @@ test('Continue restores uploaded artwork through the session that owns it', asyn
     await openDesigner(page);
     const session = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), SESSION_KEY);
     assert.ok(session?.capability, 'the open Designer holds a session');
-    // A draft saved by this session earlier, with an uploaded artwork revision on the front.
     const id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     drafts.set(id, {
       capability: session.capability,
@@ -377,8 +361,8 @@ test('a restored artwork without a file name is labelled in the current Designer
     const ui = await openDesigner(page);
     await ui.getByRole('button', { name: 'Continue', exact: true }).click();
     await ui.locator('article.print-card img').first().waitFor();
-    // Drafts keep no file names. The label is chosen when it is shown, so it follows each language switch.
-    // An unnamed file has its own singular wording (#424): French says "Visuel", not the plural step heading.
+    // An unnamed file has its own singular wording: French says "Visuel", not the plural step
+    // heading.
     const labels = { '': 'Artwork', nl: 'Ontwerp', de: 'Motiv', fr: 'Visuel', es: 'Diseño', it: 'Grafica' };
     for (const [language, label] of Object.entries(labels)) {
       await ui.locator('#customer-language').selectOption(language);
@@ -400,7 +384,6 @@ test('a restored artwork without a file name is labelled in the current Designer
 
 test('a cart-review row for a product with no title is named in the current Designer language (#424)', async () => {
   await withStorefront(async ({ context, openPage, cartGroups }) => {
-    // Another customized design in the cart whose product Shopify and the config give no title.
     let quoteGate: Promise<void> = Promise.resolve();
     await context.route('**/apps/insignia/v1/config?*', (route, request) =>
       new URL(request.url()).searchParams.get('productId') === '333'
@@ -449,7 +432,6 @@ test('a cart-review row for a product with no title is named in the current Desi
       },
       variants: [{ variantId: '222', quantity: 3 }],
     });
-    // The quote is held back, so the rows show the names they have while it is calculated.
     let release = () => {};
     quoteGate = new Promise<void>((resolve) => {
       release = resolve;
@@ -466,7 +448,6 @@ test('a cart-review row for a product with no title is named in the current Desi
       es: 'Producto personalizado',
       it: 'Prodotto personalizzato',
     };
-    // The product's own name is data and never follows the language; only the fallback does.
     for (const [language, label] of Object.entries(labels)) {
       await ui.locator('#customer-language').selectOption(language);
       if (language) await ui.locator(`.app[lang="${language}"]`).waitFor();
@@ -517,7 +498,8 @@ test('work done just before Close survives leaving the page at once', async () =
       await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
       await ui.getByRole('button', { name: 'Close', exact: true }).click();
       await page.locator('iframe:not([hidden])').waitFor({ state: 'detached' });
-      // Closing also takes one step back in the history; landing just after the reload starts, that step cancels it.
+      // Closing also steps back in history; landing just after a reload starts, that step would
+      // cancel it.
       await page.waitForFunction(() => !history.state?.insigniaDesigner);
       await page.reload();
       ui = await openDesigner(page);
@@ -526,12 +508,10 @@ test('work done just before Close survives leaving the page at once', async () =
       await prompt(ui).waitFor({ state: 'detached' });
     };
     const quantity = () => ui.locator('input[inputmode=numeric]:enabled').first();
-    // A design never saved before.
     await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
     await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
     await closeAndReload();
     assert.equal(await ui.locator('article.print-card').count(), 1);
-    // A change long before the next autosave is due.
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await quantity().fill('5');
     await closeAndReload();
@@ -612,7 +592,6 @@ test('a design whose Add to cart reached Shopify, but not its answer, is not off
     const page = await openPage();
     await buildToReview(await openDesigner(page));
     await expectEventually(() => drafts.size > 0, 'the eager review saves the draft');
-    // Shopify applied it, but the lost response left the pointer behind.
     cartGroups.push(required([...drafts.values()].at(-1)).value);
     assert.notEqual(await page.evaluate((key) => localStorage.getItem(key), LATEST_KEY), null);
     const other = await context.newPage();
@@ -635,11 +614,8 @@ test('a design one tab added is not offered again after another tab continued an
       await ui.getByRole('button', { name: 'Continue', exact: true }).click();
       await prompt(ui).waitFor({ state: 'detached' });
     }
-    // Both tabs continue the same draft; continuing alone saves nothing (#366).
     assert.equal(drafts.size, 1);
-    // The first tab adds it.
     cartGroups.push(required([...drafts.values()].at(-1)).value);
-    // The second tab's Review saves it again and its pointer stays.
     const ui = second.frameLocator('iframe:not([hidden])');
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await ui.getByRole('button', { name: 'Review', exact: true }).last().click();
@@ -697,7 +673,6 @@ test('a draft whose choices are no longer offered is discarded with a notice, an
     await notice.waitFor();
     await expectCleanStart(ui, 'no prompt for a draft that cannot be restored');
     assert.equal(await page.evaluate((key) => localStorage.getItem(key), LATEST_KEY), null, 'the draft is discarded');
-    // It stays until dismissed.
     await page.waitForTimeout(6500);
     assert.equal(await notice.count(), 1);
     await notice.getByRole('button', { name: 'Dismiss notification', exact: true }).click();
@@ -709,7 +684,6 @@ test('a draft whose choices are no longer offered is discarded with a notice, an
   });
 });
 
-/** The real upload path: allocation, transfer, inspection and preview, as the guest artwork API answers it. */
 async function routeUpload(context: BrowserContext, assetId: string) {
   const expiresAt = new Date(Date.now() + 3600000).toISOString();
   await context.route('https://upload.example.test/**', (route) =>
@@ -746,7 +720,6 @@ test('artwork uploaded and placed before choosing quantities is offered again af
       .locator('input[type=file]')
       .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: previewPhoto.body });
     await ui.getByRole('button', { name: 'logo.png Change', exact: true }).waitFor({ timeout: 10000 });
-    // No sizes or colours chosen: the draft is still saved, shortly after the last change.
     await expectEventually(() => drafts.size === 1, 'the placed artwork is saved without quantities');
     const saved = required([...drafts.values()][0]).value as SavedGroup;
     assert.deepEqual(saved.variants, []);
@@ -759,10 +732,8 @@ test('artwork uploaded and placed before choosing quantities is offered again af
     await prompt(resumed).waitFor();
     await resumed.getByRole('button', { name: 'Continue', exact: true }).click();
     await prompt(resumed).waitFor({ state: 'detached' });
-    // The artwork and its placement are back, through the session that owns them.
     await resumed.locator('article.print-card img').first().waitFor();
     assert.equal(await resumed.locator('article.print-card').count(), 1);
-    // Its file name too: this tab kept it, the server never got it.
     assert.match(await resumed.locator('article.print-card').innerText(), /logo\.png|logo/);
     assert.doesNotMatch(JSON.stringify([...drafts.values()]), /logo/);
     await resumed.getByRole('button', { name: 'Choose quantities', exact: true }).click();

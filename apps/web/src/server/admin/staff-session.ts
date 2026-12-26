@@ -25,23 +25,15 @@ import type { AdminActor, AdminServices } from './contracts.js';
 import { adminRouteOf, requestCorrelationId } from './request-context.ts';
 
 type OnlineIdentity = ReturnType<typeof createAdminOnlineIdentity>;
-/** What one authenticated request may use again later; it is held in this process only, with its actor. */
 type StaffSession = {
   online: OnlineStaffGrant;
   token: string;
-  /** The URL and headers the actor authenticated with, so a later step can confirm the same staff member with a
-   * fresh online exchange (a new store's first Function creation from a draft write, spec §6.2). */
+  /** Lets a later step confirm the same staff member with a fresh online exchange. */
   request: Request;
-  /** The stored request copy above would be given another one. */
   correlationId: string;
   timeZone: string | null;
 };
 
-/**
- * Signs staff in and answers, for each authenticated actor, what they may still use: the active installation,
- * their current online grant and their own session. One per web instance: verified grants and fenced
- * installation observations are reused per process.
- */
 export function createStaffSessions({
   core,
   shopify,
@@ -52,7 +44,6 @@ export function createStaffSessions({
   core: DurableCore;
   shopify: OnlineIdentity;
   enrollUninstall: ReturnType<typeof createAutomaticUninstallEnrollment>;
-  /** Acquire the store's offline credential on the first authenticated request that can read. */
   offlineBootstrap: boolean;
   logger: Observability['logger'];
 }) {
@@ -66,11 +57,10 @@ export function createStaffSessions({
     if (!scope || scope.shopDomain !== actor.shop || 'gid://shopify/Shop/' + scope.shopifyShopId !== actor.shopId)
       throw new Error('Admin installation changed');
   }
-  /** The online grant an authenticated request uses for Shopify. Every newer online exchange
-   * for the same staff session revokes the previous token (#480), so when another request
-   * has exchanged since, its newer grant replaces this request's one: same shop, staff,
-   * session and permissions, newer token. A grant with different authority is never adopted.
-   * Staff with order access only get one too: every product, method, billing and settings route checks `canRead` first. */
+  /**
+   * Every newer online exchange revokes the previous token, so another request's newer grant
+   * replaces this one; a grant with different authority is never adopted.
+   */
   function grant(actor: AdminActor): OnlineStaffGrant {
     const session = sessions.get(actor);
     let online = session?.online;
@@ -88,7 +78,6 @@ export function createStaffSessions({
       throw new Error('Online staff grant unavailable');
     return online;
   }
-  /** The installation a recovery names is still the active one. */
   async function assertRecoverable(recovery: AdminActor) {
     const current = await core.tenants.getManagedInstallationState(recovery.shop);
     if (
@@ -100,8 +89,10 @@ export function createStaffSessions({
     )
       throw new AdminRecoveryAuthorityError();
   }
-  /** Recovery is evidence about the existing installation only. It cannot bootstrap,
-   * reenroll webhooks or reconcile a provider installation the original read did not use. */
+  /**
+   * Recovery cannot bootstrap, reenroll webhooks or reconcile an installation the original read
+   * did not use.
+   */
   async function readRecoveredInstallation(
     online: OnlineStaffGrant,
     readDeadline: number,
@@ -122,14 +113,13 @@ export function createStaffSessions({
       ianaTimezone: provider.ianaTimezone,
     };
   }
-  /** Reads the store's installation from Shopify, records it as the current one and enrolls its uninstall webhook. */
   async function reconcileInstallation(
     online: OnlineStaffGrant,
     readDeadline: number,
     succeeded: AdminAuthenticationDiagnostic,
   ): Promise<AdminInstallation> {
-    // Capture durable state before provider IO. A stale observation may
-    // not reverse a generation committed while that IO was in flight.
+    // Capture durable state before provider IO: a stale observation may not reverse a generation
+    // committed meanwhile.
     const expected = await core.tenants.getManagedInstallationState(online.shop).catch(() => {
       throw new AdminInstallationReconciliationError('TENANT_READ_FAILED');
     });
@@ -186,8 +176,7 @@ export function createStaffSessions({
       externalInstallationId: provider.installationId,
       providerShopId: provider.shopId,
     }).catch((error: unknown) => {
-      // Logged under its own stage; a refused online token keeps its provider code
-      // so a revoked reused grant is replaced (#480).
+      // A refused online token keeps its provider code so a revoked reused grant is replaced.
       const providerCode =
         error instanceof Error && error.name === 'UninstallSubscriptionError'
           ? (error as UninstallSubscriptionError).providerCode
@@ -209,9 +198,10 @@ export function createStaffSessions({
       ianaTimezone: provider.ianaTimezone,
     };
   }
-  /** Any verified staff member who can read the app may bootstrap (#800): the expiring offline token
-   * carries the app's granted scopes, not this staff member's permissions. The durable reservation
-   * keeps it idempotent: an existing credential or an exchange in flight never starts another one. */
+  /**
+   * Any staff member who can read the app may bootstrap: the offline token carries the app's
+   * scopes, not this person's permissions.
+   */
   async function establishOfflineCredential(
     actor: AdminActor,
     online: OnlineStaffGrant,
@@ -278,7 +268,6 @@ export function createStaffSessions({
     const correlationId = requestCorrelationId(request);
     const adminRoute = adminRouteOf(request);
     const route = adminRoute ? { adminRoute } : {};
-    // A background installation refresh (#913) logs its outcome under the request that started it.
     const diagnostic: AdminAuthenticationDiagnostic = (authStage, detail) => {
       const record = adminAuthenticationLogRecord(authStage, correlationId, detail);
       logger[record.level]('admin_authentication', { ...record.details, ...route });
@@ -301,8 +290,8 @@ export function createStaffSessions({
         async readInstallation(online, budgetMs = INSTALLATION_READ_BUDGET_MS, readOptions = {}) {
           const readDeadline = Date.now() + budgetMs;
           if (recovery) return readRecoveredInstallation(online, readDeadline, diagnostic);
-          // A background refresh (#913) reports one outcome stage itself; its inner success
-          // stages would read as an inline installation read of the request that started it.
+          // A background refresh reports one outcome itself; inner success stages would read as
+          // this request's own installation read.
           return reconcileInstallation(online, readDeadline, readOptions.background ? () => {} : diagnostic);
         },
       },
@@ -328,23 +317,22 @@ export function createStaffSessions({
 
   return {
     authenticate,
-    /** Signs the same request in again with a fresh online exchange and installation read. */
     async authenticateFresh(actor: AdminActor) {
       const request = sessions.get(actor)?.request;
       return request ? authenticate(request, { fresh: true }) : null;
     },
     active,
     grant,
-    /** Runs one Shopify call of a publish while no other request replaces the actor's online token. */
     call<T>(actor: AdminActor, run: () => Promise<T>) {
       return authenticationCache.call(adminGrantKey(actor), run);
     },
     sessionToken: (actor: AdminActor) => sessions.get(actor)?.token ?? null,
     correlationId: (actor: AdminActor) => sessions.get(actor)?.correlationId,
-    /** The store's IANA time zone, as Shopify reported it with this request's installation. */
     timeZone: (actor: AdminActor) => sessions.get(actor)?.timeZone ?? null,
-    /** Signing setup exchanges through the same per-session single flight and publishes its grant,
-     * so it neither overlaps another exchange nor strands requests on the token it revokes (#480). */
+    /**
+     * Shares the per-session single flight, so signing setup never overlaps another exchange or
+     * strands requests on a revoked token.
+     */
     exchangeOnline: (token: string, verified: Parameters<OnlineIdentity['exchangeOnline']>[1]) =>
       authenticationCache.exchange(
         adminGrantKey(verified),

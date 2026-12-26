@@ -42,8 +42,7 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
     };
   };
   const english = {
-    message:
-      'Your cart has reached the customization limit of 32 customized cart lines and 10,000 customized items. Remove items from your cart or lower quantities to continue.',
+    message: 'Your cart can hold 32 different options and 10,000 customized items. Remove some to continue.',
     action: 'Edit quantities',
   };
 
@@ -57,7 +56,7 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
   }
   assert.deepEqual(await review('locale=de&server'), {
     message:
-      'Ihr Warenkorb hat die Höchstgrenze von 32 personalisierten Warenkorbpositionen und 10.000 personalisierten Artikeln erreicht. Entfernen Sie Artikel aus Ihrem Warenkorb oder verringern Sie die Mengen, um fortzufahren.',
+      'Ihr Warenkorb hat Platz für 32 verschiedene Optionen und 10.000 personalisierte Artikel. Entfernen Sie einige, um fortzufahren.',
     action: 'Mengen bearbeiten',
   });
   // Over 200 cart lines in total: generic copy, since 32 / 10,000 is not what the buyer exceeded.
@@ -67,7 +66,7 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
   });
 });
 
-test('Quantities says how much of the cart limit is used once it is near, with what the cart already holds', async (t) => {
+test('Quantities says how many options to remove once the cart can’t hold them, with what the cart already has', async (t) => {
   const sizes = Array.from({ length: 8 }, (_, index) => ({ id: `s${index}`, label: `Size ${index + 1}` }));
   const config = {
     ...designerProduct,
@@ -92,16 +91,13 @@ test('Quantities says how much of the cart limit is used once it is near, with w
   await ui.locator('.steps button').nth(1).click();
   const limit = ui.locator('.quantity-cart-limit');
   const fill = (index: number) => ui.locator(`#quantity-white-s${index}`).fill('2');
-  await fill(0);
-  assert.equal(await limit.count(), 0);
-  await fill(1);
-  await ui
-    .locator('.quantity-cart-limit', { hasText: '28 of 32 customized cart lines used. Each option is one line.' })
-    .waitFor();
-  for (const index of [2, 3, 4, 5, 6]) await fill(index);
-  await ui
-    .locator('.quantity-cart-limit.exceeded', { hasText: 'Cart limit exceeded: 33 of 32 customized lines.' })
-    .waitFor();
+  for (const index of [0, 1, 2, 3, 4, 5]) await fill(index);
+  assert.equal(await limit.count(), 0, '32 of 32 fits');
+  await fill(6);
+  await limit.getByText('Your cart can hold 32 different options. Remove 1 to continue.', { exact: true }).waitFor();
+  await fill(7);
+  await limit.getByText(/Remove 2 to continue\.$/).waitFor();
   await ui.locator('#quantity-white-s6').fill('0');
-  await ui.locator('.quantity-cart-limit:not(.exceeded)', { hasText: /^32 of 32 / }).waitFor();
+  await ui.locator('#quantity-white-s7').fill('0');
+  await limit.waitFor({ state: 'detached' });
 });

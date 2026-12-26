@@ -2,7 +2,6 @@ import { useRef } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n';
 import { useTextOverflow } from '../shared/admin-text-overflow';
 
-/** A compact table value with full labels available by keyboard, pointer and touch. */
 export default function AdminValueSummary({
   id,
   values,

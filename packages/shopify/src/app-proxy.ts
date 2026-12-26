@@ -14,7 +14,7 @@ export function createAppProxyVerifier(input: {
     apiSecretKey: input.apiSecret,
     hostName: input.hostName,
     scopes: [],
-    // Admin API version (spec §6.10); session-token decoding, token exchange and HMAC checks do not depend on it.
+    // Session-token decoding, token exchange and HMAC checks do not depend on the API version.
     apiVersion: ApiVersion.October26,
     isEmbeddedApp: true,
     logger: { log: () => {} },

@@ -57,13 +57,11 @@ test('Copy writes only the chosen products without a setup, and names the ones i
     return route.fulfill({
       json: {
         product: { ...product, id: gid(number), title: 'Cap', images },
-        // 300 and up already have a setup.
         config: Number(number) >= 300 ? configured : null,
       },
     });
   });
   await openCopy(f.page);
-  // Two free products, thirty with a setup, one that can't be read, and the source itself.
   const numbers = [222, 223, ...Array.from({ length: 30 }, (_, index) => 300 + index), 333, 111];
   await picker.answer(
     1,
@@ -77,7 +75,6 @@ test('Copy writes only the chosen products without a setup, and names the ones i
   assert.deepEqual(await destinations.locator('s-text').allInnerTexts(), ['Cap · #222', 'Cap · #223']);
   await destinations.locator('s-icon[type="product"]').first().waitFor({ timeout: 3000 });
 
-  // One calm notice for the normal skips, closed while there are many; the unreadable one stands apart.
   const skipped = review.locator('s-banner[tone="info"]');
   assert.equal(await skipped.count(), 1);
   assert.equal(await skipped.getAttribute('heading'), '31 products will be skipped');
@@ -94,7 +91,6 @@ test('Copy writes only the chosen products without a setup, and names the ones i
   assert.deepEqual(await unread.locator('.placement-setup-copy__named > div').allInnerTexts(), ['Cap · #333']);
   assert.equal(await review.getByRole('button', { name: /Remove/ }).count(), 0);
 
-  // Nothing has to be taken out by hand.
   await dialog.locator('s-button', { hasText: 'Copy to 2 products' }).getByRole('button').click();
   await dialog.locator('.placement-setup-copy__results').waitFor();
   await dialog.locator('s-button[slot="primary-action"]:not([loading])', { hasText: 'Close' }).waitFor();
@@ -126,7 +122,6 @@ test('the opening dialog leaves the focus on what the merchant already reached',
   await summary.waitFor();
   await f.page.waitForFunction(() => !!document.activeElement?.closest('[data-copy-stage]'));
   const afterShow = () => dialog.evaluate((modal) => modal.dispatchEvent(new Event('aftershow')));
-  // From outside, the focus still goes to the dialog's content.
   await f.page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await afterShow();
   assert.equal(await f.page.evaluate(() => document.activeElement?.hasAttribute('data-copy-stage')), true);
@@ -224,12 +219,10 @@ test('a setup made after the review is not copied over; what failed can be finis
   await dialog.locator('s-button[slot="primary-action"]:not([loading])').getByRole('button').click();
   await dialog.waitFor({ state: 'detached' });
 
-  // The next press shows what is left to finish instead of the picker.
   await openCopy(f.page);
   await results.filter({ hasText: 'Cap 223' }).waitFor();
   assert.equal(await dialog.getAttribute('heading'), 'Previous copy results');
   assert.equal((await picker.calls()).length, 1);
-  // A new copy can start from there; cancelling that comes back to the earlier results.
   await button('Choose products').click();
   await picker.answer(2);
   await results.filter({ hasText: 'Cap 223' }).waitFor();
@@ -289,12 +282,10 @@ test('the Products list copies the saved setup of the selected product to chosen
   await f.page.getByRole('checkbox', { name: `Select ${product.title}` }).click();
   await f.page.getByRole('button', { name: 'Copy setup to products' }).click();
   const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
-  // A source that cannot be read is said, and can be read again.
   await dialog.locator('s-banner[tone="critical"]').waitFor({ state: 'attached' });
   unavailable = false;
   await dialog.locator('s-banner[tone="critical"] s-button').evaluate((button: HTMLElement) => button.click());
   const checkbox = dialog.locator('s-checkbox');
-  // Cancelling the first pick opens nothing and gives the focus back.
   await picker.answer(1);
   await dialog.waitFor({ state: 'detached' });
   await f.page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Copy setup to products');
@@ -331,7 +322,6 @@ test('the Products list copies the saved setup of the selected product to chosen
   assert.equal(await back.evaluate((element: HTMLElementTagNameMap['s-checkbox']) => element.checked), false);
   assert.equal(f.mutations.length, 0);
 
-  // A copy that failed is shown on the next press, also when the source takes longer than the picker waits.
   await dialog.locator('s-button', { hasText: 'Copy to 1 product' }).getByRole('button').click();
   const failed = dialog.locator('.placement-setup-copy__result').filter({ hasText: 'Empty target' });
   await failed.waitFor();
@@ -357,7 +347,6 @@ test('the editor, with an unsaved own price, and the Products list copy the same
   const [small] = placement.sizes;
   assert.ok(method && small);
   const { prices } = required(setup.methodBindings[method.id]);
-  // Two sizes with a price each: both follow the method, until the merchant types one of them.
   Object.assign(method, { pricing: 'product', amount: '' });
   small.prices = { [method.id]: '3.50' };
   placement.sizes.push({ ...small, id: 'large', name: 'Large' });
@@ -405,7 +394,6 @@ test('the editor, with an unsaved own price, and the Products list copy the same
   await openCopy(f.page);
   await copyTo(1, 222);
 
-  // The same edit, now saved, copied from the list.
   source = structuredClone(draft);
   const saved = required(source.selectedSetup);
   required(required(saved.product.views[0]).placements[0]?.sizes[1]).prices = { [method.id]: '8.00' };
@@ -475,7 +463,6 @@ test('the end of reading leaves the focus on a button the merchant already reach
   const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
   const change = dialog.locator('s-button', { hasText: 'Change products' });
   await change.getByRole('button').focus();
-  // Past the opening animation, so that only the end of reading can move it.
   await f.page.waitForTimeout(600);
   await change.getByRole('button').focus();
   held.resolve();

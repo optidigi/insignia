@@ -83,7 +83,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       const begin = () => uploader.begin(scope, declaration, { boundLockWait: true });
       await locker.query('BEGIN');
       await locker.query('SELECT shop_id FROM shops WHERE shop_id=$1 FOR UPDATE', [shopId]);
-      // Customer-link uploads use guest ownership but retain their pool's timeout policy.
       await expect(uploader.begin(scope, declaration)).rejects.toMatchObject({ code: '55P03' });
       await expect(begin()).rejects.toMatchObject({ code: 'BUSY', retryAfterSeconds: 1 });
       expect(grants).toBe(0);
@@ -250,7 +249,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       expect(await store.settle(input.assetId, claimId, now)).toBe(false);
       expect(await store.markDeleting(input.assetId, now)).toBeNull();
       const later = new Date(+now + 60001);
-      // The end of an installation by itself deletes nothing; the worker marks what no order needs.
       expect(await store.markDeleting(input.assetId, later)).toBeNull();
       await core.purchases.cleanupDue(1000);
       await releaseEndedFiles(core.purchases);
@@ -320,7 +318,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
         await store.claim(row.assetId, claim, now, new Date(+now + 60000));
         await store.reject(row.assetId, claim, 'INSPECTION_REJECTED', now);
       }
-      // The owner's quota is a buyer-visible 429 that clears when the oldest admission leaves the window (#336).
       await expect(store.create({ ...record(shopId), declaredBytes: 1 })).rejects.toMatchObject({
         code: 'RATE_LIMITED',
         retryAfterSeconds: 86400,
@@ -390,7 +387,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       await expect(store.create({ ...record(shopId), ownerHash: visitorB })).resolves.toMatchObject({
         ownerHash: visitorB,
       });
-      // The upload link has expired: completion is refused, so the upload no longer counts.
       const linkExpired = new Date(+now + ARTWORK_POLICY.uploadMs);
       await expect(
         store.create({
@@ -427,7 +423,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       await seed(ARTWORK_POLICY.shop.unfinished, 'UPLOADING');
       await expect(store.create(fresh())).rejects.toMatchObject({ code: 'UNAVAILABLE' });
       await pool.query('DELETE FROM artwork_assets WHERE shop_id=$1', [shopId]);
-      // Rejected and erased uploads no longer carry an owner, but still count toward the shop's day.
       await seed(ARTWORK_POLICY.shop.dailyUploads - 1, 'DELETED');
       await expect(store.create(fresh())).resolves.toMatchObject({ ownerHash: 'f'.repeat(64) });
       await expect(store.create({ ...fresh(), ownerHash: 'e'.repeat(64) })).rejects.toMatchObject({
@@ -441,7 +436,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
     const db = await openTestDatabase();
     try {
       const { shopId } = await ownTestShop(db);
-      // Collected two days ago: outside the 24-hour admission window, still retained.
       const collected = new Date(+now - 2 * 86_400_000);
       const seed = (rows: number, bytes: number, state: 'REJECTED' | 'DELETED') =>
         pool.query(
@@ -461,14 +455,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       const limit = ARTWORK_POLICY.shop.retainedBytes;
       const rows = limit / ARTWORK_POLICY.maxBytes;
       expect(Number.isInteger(rows)).toBe(true);
-      // Erased uploads larger than the whole ceiling: they must not count.
       await seed(rows + 1, ARTWORK_POLICY.maxBytes, 'DELETED');
-      // Retained uploads 20 bytes short of the ceiling.
       await seed(rows - 1, ARTWORK_POLICY.maxBytes, 'REJECTED');
       await seed(1, ARTWORK_POLICY.maxBytes - 20, 'REJECTED');
       const upload = (owner: string) => store.create({ ...record(shopId), ownerHash: owner.repeat(64) });
       await expect(upload('1')).resolves.toMatchObject({ declaredBytes: 10 });
-      // Reaching the ceiling exactly is still admitted; the next upload would pass it.
       await expect(upload('2')).resolves.toMatchObject({ declaredBytes: 10 });
       await expect(upload('3')).rejects.toMatchObject({ code: 'UNAVAILABLE' });
     } finally {
@@ -496,7 +487,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       expect(await store.selectExpired(100, new Date(+deadline + 61000))).not.toContainEqual(
         expect.objectContaining({ assetId: input.assetId }),
       );
-      // Elapsed time alone does not settle it: one successful sweep issued after the window does (#465).
       const pastWindow = new Date(+deadline + ARTWORK_POLICY.leaseMs + 30001);
       expect((await store.markDeleting(input.assetId, pastWindow))?.state).toBe('DELETED');
       await store.finishDeleting(input.assetId, new Date(+pastWindow + 1000));
@@ -518,7 +508,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       for (const row of [first, second]) await store.create(row);
       const deadline = first.expiresAt;
       expect((await store.markDeleting(first.assetId, deadline))?.state).toBe('DELETING');
-      // A failed storage DELETE leaves the first row pending, but not hot-looping.
       expect(await store.selectExpired(100, deadline)).not.toContainEqual(
         expect.objectContaining({ assetId: first.assetId }),
       );
@@ -636,7 +625,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
     }
   });
   describe('cleanup settles instead of re-claiming every row forever (#465)', () => {
-    // Late writes (an in-flight presigned PUT, a lapsed inspection lease) are bounded by this window.
     const lateWriteMs = ARTWORK_POLICY.leaseMs + 30000;
     const manifest: ArtworkManifest = {
       version: 'm6-inspection-v1',
@@ -648,7 +636,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       previewSha256: 'd'.repeat(64),
       previewByteLength: 15,
     };
-    /** Drive the real service sweep as the inspector does: limit 20, every 30 seconds. */
     async function sweep(
       from: Date,
       durationMs: number,
@@ -697,7 +684,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       await store.settle(input.assetId, claim, now);
       return input;
     }
-    /** Rejected at `now`: deleted long before its seven-day retention expiry. */
     async function rejected(shopId: string) {
       const input = record(shopId);
       await store.create(input);
@@ -707,7 +693,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       await store.reject(input.assetId, claim, 'INSPECTION_REJECTED', now);
       return input;
     }
-    /** Per-kind failure bookkeeping, as an operator reads it (#474). */
     async function bookkeeping(assetId: string) {
       return (
         await pool.query(
@@ -744,11 +729,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
         const { removed, times } = await sweep(input.uploadUntil, 3600000);
         const quarantine = times(input.quarantineKey);
         const windowEnd = +input.uploadUntil + lateWriteMs;
-        // Reconciled through the window, once more after it, then settled: not once a minute until expiry.
         expect(Math.max(...quarantine)).toBeGreaterThanOrEqual(windowEnd);
         expect(Math.max(...quarantine)).toBeLessThanOrEqual(windowEnd + 90000);
         expect(quarantine.length).toBeLessThanOrEqual(Math.ceil(lateWriteMs / 60000) + 2);
-        // Retained artwork is never touched and stays usable.
         expect(removed.filter((r) => r.key !== input.quarantineKey && r.key.endsWith(input.assetId))).toEqual([]);
         const after = new Date(+input.uploadUntil + 3600000);
         expect(await store.readUsability(scope, [input.assetId], after)).toHaveLength(1);
@@ -766,7 +749,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
         const original = times(input.originalKey);
         const windowEnd = +input.uploadUntil + lateWriteMs;
         expect(original[0]).toBe(+now);
-        // A presigned PUT may still land until the upload link expires: re-sweep through and past that window.
         expect(Math.max(...original)).toBeGreaterThanOrEqual(windowEnd);
         expect(Math.max(...original)).toBeLessThanOrEqual(windowEnd + 90000);
         expect(original.length).toBeLessThanOrEqual(Math.ceil((windowEnd - +now) / 60000) + 2);
@@ -780,10 +762,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       try {
         const { shopId } = await ownTestShop(db);
         const input = await rejected(shopId);
-        // The first sweep deletes the asset well before its upload link expires.
         expect((await sweep(now, 0)).times(input.originalKey)).toEqual([+now]);
         const earlier = new Date(+now - 1000);
-        // Then a mass rejection/erasure lands ahead of its re-sweeps, beyond what limit 20 drains in its window.
         await pool.query(
           `INSERT INTO artwork_assets(asset_id,shop_id,installation_generation,owner_hash,declared_mime,declared_bytes,state,rejection,quarantine_key,original_key,preview_key,collected_at,upload_until,expires_at,owner_kind)
            SELECT id,$1,1,'b'||repeat('0',63),'image/png',1,'REJECTED','INSPECTION_REJECTED','quarantine/'||id,'original/'||id,'preview/'||id,$2,$3,$4,'guest'
@@ -802,7 +782,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
         expect(Math.max(...quarantine)).toBeGreaterThanOrEqual(+input.uploadUntil + lateWriteMs);
         const end = new Date(+now + 30000 + duration);
         await expectSettledTombstone(input, end);
-        // The whole backlog settled too: nothing of this shop is still selected for cleanup.
         expect((await store.selectExpired(100, end)).filter((row) => row.shopId === shopId)).toEqual([]);
       } finally {
         await db.destroy();
@@ -818,20 +797,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
         const outage = (at: number) => at >= +tombstone.uploadUntil - 60000 && at <= windowEnd + 120000;
         const { failures, times } = await sweep(now, 3600000, outage);
         expect(failures.length).toBeGreaterThan(0);
-        // Each key's last successful delete was issued after the outage, past the window; then both settled.
         for (const key of [tombstone.quarantineKey, tombstone.originalKey, kept.quarantineKey])
           expect(Math.max(...times(key))).toBeGreaterThan(windowEnd + 120000);
         await expectSettledTombstone(tombstone, new Date(+now + 3600000));
         expect(await store.markQuarantineCleanupAttempt(kept.assetId, new Date(+now + 3600000))).toBe(false);
-        // A success resets both kinds' failure bookkeeping (#474).
         for (const id of [tombstone.assetId, kept.assetId]) expect(await bookkeeping(id)).toMatchObject(cleared);
       } finally {
         await db.destroy();
       }
     });
     describe('failed cleanup backs off exponentially and escalates to review (#474)', () => {
-      // Spec §11: 5 s doubling to a 15-minute cap; the inspector sweeps every 30 s, so each delay is
-      // observed at the first sweep at or after it: 5, 10, 20, 40, 80, 160, 320, 640, 900, 900, 900 s.
+      // The inspector sweeps every 30 s, so each backoff delay shows at the first sweep at or after it.
       const firstElevenGaps = [30, 30, 30, 60, 90, 180, 330, 660, 900, 900, 900];
       const gaps = (times: number[]) => times.slice(1).map((at, i) => (at - (times[i] ?? at)) / 1000);
       const reviewAt = (times: number[]) => new Date(times[11] ?? Number.NaN);
@@ -852,7 +828,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
           for (const asset of [rejectedAsset, erased]) {
             const tries = failed.attempts(asset.quarantineKey);
             expect(gaps(tries).slice(0, 11)).toEqual(firstElevenGaps);
-            // An erasure obligation never stops: it keeps retrying at the cap past the 12th failure.
             expect(tries.length).toBeGreaterThan(20);
             expect(new Set(gaps(tries).slice(11))).toEqual(new Set([900]));
             expect(failed.times(asset.originalKey)).toEqual([]);
@@ -866,7 +841,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
               quarantine_cleanup_review_at: null,
             });
           }
-          // Codes only: attempts 1-11 warn as unavailable, the 12th and later as needing review.
           expect(failed.reports.filter((r) => (r.attempts ?? 0) < 12).map((r) => r.code)).toEqual(
             Array(22).fill('ARTWORK_CLEANUP_UNAVAILABLE'),
           );
@@ -875,7 +849,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
           );
           expect(failed.review[0]).toBe(0);
           expect(failed.review.at(-1)).toBe(2);
-          // Storage recovers: one success deletes, resets the bookkeeping and the tombstones still settle (#472).
           const from = new Date(+now + outage + 30000);
           const recovered = await sweep(from, 3600000);
           for (const asset of [rejectedAsset, erased]) {
@@ -908,12 +881,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
           });
           expect(failed.reports.at(-1)).toEqual({ code: 'ARTWORK_CLEANUP_NEEDS_REVIEW', attempts: 12, at: tries[11] });
           expect(failed.review.at(-1)).toBe(1);
-          // Retained artwork stays usable and untouched.
           const after = new Date(+kept.uploadUntil + 4 * 3600000);
           expect(await store.readUsability(scope, [kept.assetId], after)).toHaveLength(1);
           expect(await store.markQuarantineCleanupAttempt(kept.assetId, after)).toBe(false);
           expect(failed.removed).toEqual([]);
-          // The quarantine key is a copy of retained bytes: retention deletion removes it with the rest.
           const expiry = await sweep(kept.expiresAt, 0);
           expect(expiry.times(kept.quarantineKey)).toEqual([+kept.expiresAt]);
           expect(expiry.times(kept.originalKey)).toEqual([+kept.expiresAt]);
@@ -928,7 +899,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
         try {
           const { shopId } = await ownTestShop(db);
           const tombstone = await rejected(shopId);
-          // Deleted by the first sweep; every re-sweep (late-write reconciliation) then fails.
           const outage = 3 * 3600000;
           const failed = await sweep(now, outage, (at) => at > +now);
           const tries = failed.attempts(tombstone.quarantineKey);

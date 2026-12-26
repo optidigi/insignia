@@ -33,7 +33,6 @@ test('is the size on the production sheet, apart from rounding', () => {
         .match(/[\d.]+/g)
         ?.map(Number);
       assert.ok(shown?.[0] !== undefined && shown[1] !== undefined);
-      // A side as large as the area is rounded down with it, any other to the nearest half centimetre.
       for (const [side, mm, area] of [
         [shown[0] * 10, sheet.width, width],
         [shown[1] * 10, sheet.height, height],

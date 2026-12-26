@@ -14,10 +14,9 @@ export interface Artwork {
   url: string;
   width: number;
   height: number;
-  /** The image file's own size in pixels, only for a raster image; `width` and `height` may keep just its shape. */
+  /** Only for a raster image; `width` and `height` may keep just its shape. */
   pixels?: { width: number; height: number };
   sample?: boolean;
-  /** Presentation leases only; the server remains artwork authority. */
   previewExpiresAt?: string;
   assetExpiresAt?: string;
 }
@@ -25,11 +24,9 @@ export interface Artwork {
 export interface Print {
   id: PositionId;
   artworkId: string | null;
-  /** Retained backend identity for this specific deferred placement. */
   deferredIntentId?: string;
   size: number;
   method: Method;
-  /** Omitted means the merchant's configured center. */
   position?: PercentPoint | undefined;
 }
 
@@ -54,7 +51,6 @@ export const samples: Artwork[] = [
 
 export type Quantities = Partial<Record<string, number>>;
 
-/** What the product page has selected when the Designer opens: a fresh design starts with it (#499). */
 export interface ProductPageSelection {
   variantId: string;
   quantity: number;
@@ -69,7 +65,6 @@ export interface VariantMatrixCell {
   columnId: string;
   variantId: string;
   available: boolean;
-  /** Unavailable because its stock is gone. Left out when the reason is another one or unknown. */
   soldOut?: boolean | undefined;
 }
 
@@ -83,15 +78,13 @@ export interface Design {
   options?: { optionId: string; valueId: string }[];
   prints: Print[];
   quantities: Quantities;
-  /** Exact Shopify identities, derived from configured cells at commit time. */
   variants?: SelectedVariant[];
 }
 
 export const totalQuantity = (quantities: Quantities): number =>
   Object.values(quantities).reduce<number>((sum, quantity) => sum + (quantity ?? 0), 0);
 
-// Config is parsed at the fixture boundary. State belongs to that config and
-// resets when scenarios change; width indexes are not portable between configs.
+// State belongs to one config: width indexes are not portable between configs.
 export function createProductModel(config: ProductConfig, moneyLocale = config.locale, activeColor?: ColorId) {
   const money = priceFormatter(config.currency, moneyLocale);
 

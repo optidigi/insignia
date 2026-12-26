@@ -29,7 +29,7 @@ import { artworkStatus, missingDesigns, needsReview } from '../shared/artwork-st
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
 import { lowResolutionPixels, productionSheetIdentity } from '../shared/production-sheet';
-import { artworkDeletionWarning, formatOrderEditedDate, formatShopDateTime } from '../shared/purchase-presentation.ts';
+import { deletedSoon, formatShopDateTime, formatShopDay } from '../shared/purchase-presentation.ts';
 import { nothingToMake, quantitiesOutdated } from '../shared/purchase-remaining.ts';
 import { artworkRemoved, keepKnownNames } from '../shared/purchase-update.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view';
@@ -487,8 +487,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
       ),
     ) ?? []),
   );
-  const deletesAt = Number.isFinite(deletion) ? new Date(deletion).toISOString() : null;
-  const deletionWarning = deletesAt && artworkDeletionWarning(deletesAt, Date.now());
+  const lastDays = deletedSoon(deletion, now);
   const nextExpiry = Math.min(...retentionDeadlines.filter((deadline) => deadline > now));
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
@@ -814,6 +813,16 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                   <s-text color="subdued" data-date-time={purchase.orderCreatedAt}>
                     {recordDate(purchase.orderCreatedAt)}
                   </s-text>
+                  {Number.isFinite(deletion) && (
+                    <s-text data-files-until {...(lastDays ? { tone: 'caution' } : { color: 'subdued' })}>
+                      {t(
+                        lastDays
+                          ? 'orders:purchaseArtwork.design.filesDeleted'
+                          : 'orders:purchaseArtwork.design.filesUntil',
+                        { date: formatShopDay(formatLocale, new Date(deletion).toISOString(), purchase.timeZone) },
+                      )}
+                    </s-text>
+                  )}
                 </s-stack>
               </div>
               {purchase.cancelledAt && (
@@ -830,7 +839,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                 <s-banner
                   tone="info"
                   heading={t('orders:purchaseArtwork.warnings.orderEditedHeading', {
-                    date: formatOrderEditedDate(formatLocale, purchase.orderEditedAt, purchase.timeZone),
+                    date: formatShopDay(formatLocale, purchase.orderEditedAt, purchase.timeZone),
                   })}
                 >
                   <s-paragraph>{t('orders:purchaseArtwork.warnings.orderEditedBody')}</s-paragraph>
@@ -845,11 +854,6 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
               )}
               {purchase.priceDiffers && (
                 <s-banner tone="warning">{t('orders:purchaseArtwork.warnings.priceDiffers')}</s-banner>
-              )}
-              {deletesAt && deletionWarning && (
-                <s-banner tone={deletionWarning}>
-                  {t('orders:purchaseArtwork.warnings.deleteSoon', { date: recordDate(deletesAt) })}
-                </s-banner>
               )}
               <s-stack gap="base">
                 {missingArtwork.length > 0 && (

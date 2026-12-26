@@ -116,7 +116,6 @@ test('shown decimals change only the separator, so reading them back gives the s
 });
 
 test('a shown price uses the same decimal separator as the formatted price beside it', () => {
-  // The separator can depend on the region and on the currency.
   assert.equal(localizedDecimalText('62.5', 'en-NL'), '62,5');
   assert.equal(localizedDecimalText('5.00', 'en-NL', 'EUR'), '5.00');
   assert.equal(localizedDecimalText('5.00', 'en-DK', 'USD'), '5,00');
@@ -161,13 +160,11 @@ test('with three decimals, a price that can mean two amounts is refused in every
       for (const amount of [`1${other}500`, '1500', `1${own}500`]) assert.ok(words?.includes(amount), words);
       assert.equal(minor(typed('1500'), currency), 1_500_000n);
 
-      // With the app's own separator it has one meaning, but it can still be no price.
       for (const text of [`100000000${own}000`, `01${own}500`]) {
         assert.equal(minor(typed(text), currency), null, name);
         assert.equal(shownPriceText(typed(text), currency, locale), text, 'The field keeps the typed text');
       }
 
-      // What the field shows for a stored price is never refused when it is typed again.
       for (const stored of ['0.005', '1.500', '1500.000'])
         assert.equal(typed(shownPriceText(stored, currency, locale)), stored, name);
     }

@@ -248,7 +248,7 @@ test('a copied publication anchor shows the support refusal and keeps custody of
   await f.page.route('**/api/admin/products/111/config', async (route) => {
     if (route.request().method() === 'GET') {
       const view = f.view();
-      required(view.config).publication.state = 'ABANDONED_RESTORED';
+      required(view.config).publication.state = 'FAILED';
       return route.fulfill({ json: view });
     }
     if (route.request().method() !== 'POST') return route.fallback();
@@ -258,15 +258,15 @@ test('a copied publication anchor shows the support refusal and keeps custody of
     return route.fulfill({ status: 422, json: { kind: 'invalid', code: 'PUBLICATION_ANCHOR_CONFLICT' } });
   });
   await f.open();
-  const restored = f.page.getByText('Publish again when you’re ready.', { exact: false });
-  await restored.waitFor();
+  const ended = f.page.getByText('Publishing didn’t finish.', { exact: false });
+  await ended.waitFor();
   const modal = await openPublication(f.page);
   await modal.locator('s-button[slot="primary-action"]').click();
   await f.page
     .getByText('Contact support to fix this product’s Insignia fields in Shopify before publishing.')
     .waitFor();
   await modal.waitFor({ state: 'hidden' });
-  assert.equal(await restored.count(), 0);
+  assert.equal(await ended.count(), 0);
   assert.equal(await f.page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
   assert.ok(await storedIntent(f.page));
 });
@@ -561,27 +561,20 @@ test('#713: a status read that sees edit permission revoked makes the editor rea
   assert.equal(f.mutations.length, 0);
 });
 
-for (const state of ['OPERATOR_HOLD', 'RESTORATION_CONFLICT', 'CONFLICT'] as const)
-  test(`${state} prevents another selected publication even when stale eligibility is allowed`, {
-    timeout: 20000,
-  }, async (t) => {
+for (const state of ['FAILED', 'CONFLICT'] as const)
+  test(`after ${state} the merchant can publish again`, { timeout: 20000 }, async (t) => {
     const f = await fixture(t);
     await f.page.route('**/api/admin/products/111/config', async (route) => {
       if (route.request().method() !== 'GET') return route.fallback();
       const view = f.view();
-      required(view.config).publication.state = state;
-      required(view.config).publishEligibility = { allowed: true, reason: null };
+      if (!f.mutations.length) required(view.config).publication.state = state;
       return route.fulfill({ json: view });
     });
     await f.open();
     const modal = await openPublication(f.page);
-    if (await modal.isVisible()) {
-      const publish = modal.getByRole('button', { name: 'Publish', exact: true });
-      if (await publish.count()) await publish.evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-    }
-    await settleFrame(f.page);
-    assert.equal(f.mutations.length, 0);
-    assert.equal(await storedIntent(f.page), null);
+    await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+    await modal.waitFor({ state: 'hidden' });
+    assert.equal(f.mutations.filter(({ body }) => JSON.parse(body).action === 'publish').length, 1);
   });
 
 test('a malformed success is an unknown result: saving again sends the same request', { timeout: 20000 }, async (t) => {

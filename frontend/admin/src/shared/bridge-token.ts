@@ -16,10 +16,8 @@ function needsRenewal(token: string, minimumValidityMs: number): boolean {
   }
 }
 
-/** The caller owns the existing request deadline. A host may briefly return its
- * expired cached token even when idToken() is called again immediately. Reserve
- * the caller's minimum operation window (two seconds by default); the server
- * still enforces the original expiry. */
+/** A host can briefly return its expired cached token again, so wait for one that lasts the caller's minimum window.
+ * The server still enforces expiry. */
 export async function readFreshBridgeToken(
   getToken: () => Promise<string>,
   signal: AbortSignal,

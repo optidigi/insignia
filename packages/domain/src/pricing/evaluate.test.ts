@@ -5,7 +5,6 @@ import { type PricingInput, priceProposal } from './evaluate.js';
 
 const at = '2026-09-29T12:00:00.000Z';
 const revisionContentHash = 'a'.repeat(64);
-// Fixture builders are editable; the pricing API still receives its readonly DTO.
 type Mutable<T> = T extends readonly (infer Item)[]
   ? Mutable<Item>[]
   : T extends object

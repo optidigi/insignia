@@ -3,7 +3,7 @@ import type { inspectArtwork } from './artwork/inspection.js';
 import type { createArtworkRunner } from './artwork-runner.js';
 import { createWorkerHealthServer } from './health.js';
 
-/** Inspection owns durable artwork leases; it never subscribes to the order/webhook queue. */
+/** Never subscribes to the order/webhook queue. */
 export async function startArtworkInspectionProcess(input: {
   runner: ReturnType<typeof createArtworkRunner>;
   socketPath: string;
@@ -56,8 +56,7 @@ export async function startArtworkInspectionProcess(input: {
     await server.listenArtworkSocket(input.socketPath);
     await input.runner.start();
     await input.runner.runOnce();
-    // A transient pending-file failure owns its durable retry/backoff. Keep
-    // readiness false while the qualified runner recovers; do not stop it.
+    // The failure owns its durable retry: keep readiness false, but don't stop the runner.
     timer = setInterval(() => {
       void cleanup();
     }, 30000);

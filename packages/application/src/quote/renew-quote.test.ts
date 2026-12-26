@@ -143,12 +143,10 @@ describe('immutable quote renewal', () => {
       { ...watched, renewalStore },
     );
     expect(result.quote).toEqual(original);
-    // Only the stored artwork usability is re-read at signing (#390); no provider port runs there.
     expect(inFence).toEqual(['artwork']);
     expect(watched.readiness.observe).toHaveBeenCalledTimes(1);
     expect(ports.readiness.assertReady).not.toHaveBeenCalled();
     expect(assertCurrent).toHaveBeenCalledTimes(1);
-    // The store fences on the revisions the renewal priced against.
     expect(renewalStore.renew.mock.calls[0]?.[0].effectiveRevisions).toEqual(original.effectiveRevisions);
   });
 
@@ -158,7 +156,6 @@ describe('immutable quote renewal', () => {
     let current = later;
     ports.clock = () => current;
     renewalStore.renew.mockImplementation(async (_input, commit) => {
-      // The fence wait outlasts the contextual price observation (fresh for 5 minutes), within the same day.
       current = new Date(+later + 300_001);
       return commit();
     });
@@ -175,7 +172,6 @@ describe('immutable quote renewal', () => {
     const { ports, original, renewalStore, later } = await renewalFixture();
     vi.mocked(ports.authorization.issue).mockClear();
     renewalStore.renew.mockImplementation(async (_input, commit) => {
-      // An erasure committed between the pre-fence read and the fence.
       vi.mocked(ports.artwork.readUsability).mockImplementationOnce(async (read) =>
         read.choices.map((choice) => ({
           ...choice,
@@ -213,7 +209,6 @@ describe('immutable quote renewal', () => {
     vi.mocked(ports.catalog.resolveVariantContext).mockImplementation(async (input) =>
       (await read!(input)).map((row) => ({ ...row, context: input.context })),
     );
-    // The request names no company, as from the storefront.
     await renewQuote({ quoteId: original.quoteId, desired: request }, { ...ports, renewalStore });
     expect(ports.catalog.resolveVariantContext).toHaveBeenLastCalledWith(
       expect.objectContaining({ context: { country: 'US', companyLocationId } }),
@@ -225,7 +220,6 @@ describe('immutable quote renewal', () => {
   });
 
   describe('after the buyer moved to another country or Market', () => {
-    /** Shopify's price for the buyer's new country; everything else is as accepted. */
     async function moved(priced: { country: string; marketId?: string; amount?: string; currencyCode?: string }) {
       const { country, marketId = '42', amount = '10.00', currencyCode = 'USD' } = priced;
       const fixture = await renewalFixture();

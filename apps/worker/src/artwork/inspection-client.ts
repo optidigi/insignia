@@ -5,7 +5,7 @@ import { ArtworkInspectionError } from './errors.js';
 import type { ArtworkInspection } from './inspection.js';
 import { decodeInspectionResult, INSPECTION_INPUT_LIMIT, INSPECTION_OUTPUT_LIMIT } from './inspection-wire.js';
 
-/** Server-configured private endpoint only. Never accepts a URL or retries a request. */
+/** Server-configured private endpoint only; never accepts a URL or retries. */
 export async function inspectArtworkPrivately(
   socketPath: string,
   bytes: Uint8Array,

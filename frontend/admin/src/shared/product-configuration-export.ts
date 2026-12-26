@@ -12,7 +12,7 @@ function cell(value: string): string {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
-/** Shopify's variant total; without it, a truncated vector only proves more than were read. */
+/** Without Shopify's total, a truncated vector only proves more than were read. */
 export function productVariantCount(product: CatalogProduct): { count: number; atLeast: boolean } {
   if (product.variantsCount)
     return { count: product.variantsCount.count, atLeast: product.variantsCount.precision === 'AT_LEAST' };
@@ -21,7 +21,6 @@ export function productVariantCount(product: CatalogProduct): { count: number; a
     : { count: product.variants.length, atLeast: false };
 }
 
-/** Snapshot of the selected loaded products, not a complete configuration backup. */
 export function productConfigurationCsv(products: readonly CatalogProduct[]): string {
   const rows = [
     ['Shopify product ID', 'Title', 'Configuration', 'Methods', 'Placements', 'Variant count', 'Variants truncated'],

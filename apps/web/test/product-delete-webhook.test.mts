@@ -9,8 +9,6 @@ import { record, required, text } from './http-fixtures.mts';
 import { type BuiltProcess, startBuilt } from './support/built-process.mts';
 import { isolatedDatabase } from './support/isolated-database.mts';
 
-// #945: Shopify's products/delete reaches the built web route, the durable inbox and pg-boss, and the
-// built worker marks the setup deleted. Every receipt ends processed, whatever its content.
 test('a signed products/delete marks the setup deleted in Shopify through the built web route, queue and worker', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 90_000,
@@ -91,8 +89,8 @@ test('a signed products/delete marks the setup deleted in Shopify through the bu
     const deliveryId = randomUUID();
     const marked = await post(`{"id":${exact}}`, deliveryId);
     const others = [
-      await post('{"id":945945}', undefined, '2026-10'), // unknown product
-      await post('{"id":"abc"}'), // malformed id
+      await post('{"id":945945}', undefined, '2026-10'),
+      await post('{"id":"abc"}'),
       await post('not json'),
     ];
     const state = async (inboxId: string) =>
@@ -126,11 +124,9 @@ test('a signed products/delete marks the setup deleted in Shopify through the bu
         ),
       ).rows[0]?.shopify_deleted_at as Date;
     const first = await stamp();
-    // Shopify's retry of the same delivery is the same receipt and changes nothing.
     assert.equal(await post(`{"id":${exact}}`, deliveryId), marked);
     assert.equal(await state(marked), 'processed');
     assert.deepEqual(await stamp(), first);
-    // A processed receipt leaves no webhook obligation that would hold back privacy erasure.
     assert.equal(
       required(
         await required(pool).query(

@@ -108,7 +108,7 @@
     "notVerified": "Niet bevestigd",
     "orderAllowed": "App-toegang toegestaan",
     "orderNeeded": "App-toegang vereist",
-    "productPermissionSummary": "Shopify-machtigingen van Insignia: producten bewerken {{productEditing}}, publicatie-instellingen {{publicationSettings}}.",
+    "productPermissionSummary": "Shopify-machtigingen van Insignia: producten bewerken {{productEditing}}.",
     "granted": "toegekend",
     "notGranted": "niet toegekend"
   },
@@ -415,8 +415,7 @@
       "customer_quantities_unavailableSelection": "Niet-beschikbare selectie",
       "customer_quantities_selectionName": "Naam van selectie",
       "customer_quantities_removeUnavailableToContinue": "Verwijder niet-beschikbare selecties om door te gaan",
-      "customer_quantities_cartLinesExceeded": "Winkelwagenlimiet overschreden",
-      "customer_quantities_cartLinesUsed": "Gebruikte winkelwagenregels",
+      "customer_quantities_cartOptionLimit": "Winkelwagen vol",
       "customer_quantities_checkQuantity": "Aantal controleren",
       "customer_quantities_useWholeNumbers": "Gebruik hele getallen",
       "customer_quantities_fieldLabel": "Veldlabel",

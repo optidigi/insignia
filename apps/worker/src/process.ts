@@ -1,17 +1,13 @@
 import { createWorkerHealthServer } from './health.js';
 import type { PgBossRuntime, WorkerHandlers } from './runtime.js';
 
-/** Injectable composition: the server integrator supplies the scoped durable handlers. */
 export async function startWorkerProcess(input: {
   queue: PgBossRuntime;
   handlers: WorkerHandlers;
   port: number;
-  /** Defaults to loopback; see resolveWorkerHealthHost. */
   host?: '127.0.0.1' | '0.0.0.0';
   artworkReadiness?: () => { ready: boolean };
-  /** Bound on stopping the queue after a failed start or a lasting fault; past it the process still exits. */
   stopTimeoutMs?: number;
-  /** A queue fault after start that outlasts its recovery window ends the process; see QUEUE_FAULT_WINDOW_MS. */
   queueFault?: QueueFaultExit;
 }) {
   let stopping = false;
@@ -24,13 +20,12 @@ export async function startWorkerProcess(input: {
   try {
     await input.queue.start();
     await input.queue.work(input.handlers);
-    // pg-boss reports a dropped connection as an 'error' event, which faults the queue for good. One raised while
-    // starting (e.g. Postgres recreated mid-start) leaves start and work resolved but the worker never ready (#917).
+    // A dropped connection while starting faults the queue for good, leaving the worker never
+    // ready.
     if (!input.queue.durableReady) throw new Error('Queue faulted during start');
     const url = await server.listen(input.port, input.host);
     const fault = input.queueFault ?? {};
     const probeIntervalMs = fault.probeIntervalMs ?? QUEUE_FAULT_PROBE_INTERVAL_MS;
-    // The one shutdown, whether a signal or a lasting fault began it; later callers await the same promise.
     let shutdown: Promise<void> | undefined;
     let supervising = false;
     const superviseFault = () => {
@@ -43,17 +38,16 @@ export async function startWorkerProcess(input: {
           stopping = true;
           shutdown = exitOnFault();
         }
-        // A fault raised after the last probe passed, while this supervisor was finishing, starts a new episode.
+        // A fault raised after the last probe passed starts a new episode.
         else if (!input.queue.durableReady) superviseFault();
       });
     };
-    /** Probes one fault episode; true when the fault outlasts its window. Each episode gets the full window. */
     const recoverOrExit = async () => {
       const deadline = Date.now() + (fault.windowMs ?? QUEUE_FAULT_WINDOW_MS);
       while (!stopping) {
         await sleep(Math.min(probeIntervalMs, deadline - Date.now()));
         if (stopping) return false;
-        // A probe that hangs (an unreachable host) counts as failed once the window is over.
+        // A probe that hangs counts as failed once the window is over.
         if (
           await resolveWithin(
             input.queue.recoverFromFault(),
@@ -68,7 +62,8 @@ export async function startWorkerProcess(input: {
       return false;
     };
     const exitOnFault = async () => {
-      // Stop work first so in-flight jobs finish or are released, then the health server, then the pool.
+      // Stop work first so in-flight jobs finish or are released, then the health server, then the
+      // pool.
       input.queue.observability.logger.error('worker_queue_fault_exit', { errorClass: 'QueueRuntimeError' });
       await settleWithin(input.queue.stop(), input.stopTimeoutMs ?? FAILED_START_STOP_TIMEOUT_MS);
       await settleWithin(server.close(), HEALTH_CLOSE_TIMEOUT_MS);
@@ -83,7 +78,6 @@ export async function startWorkerProcess(input: {
       get durableReady() {
         return !stopping && input.queue.durableReady;
       },
-      /** Stops the worker, or waits for the shutdown already under way (a fault exit) to finish. */
       stop() {
         if (!shutdown) {
           stopping = true;
@@ -109,10 +103,8 @@ export async function startWorkerProcess(input: {
 }
 
 export interface QueueFaultExit {
-  /** Closes what the queue does not own (the DB pool), within `cleanupTimeoutMs`. */
   cleanup?: () => Promise<unknown>;
   cleanupTimeoutMs?: number;
-  /** Test seams; production uses process.exit and the constants below. */
   exit?: (code: number) => void;
   probeIntervalMs?: number;
   windowMs?: number;
@@ -123,22 +115,21 @@ const FAILED_START_STOP_TIMEOUT_MS = 35_000;
 const HEALTH_CLOSE_TIMEOUT_MS = 5_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
 
-/** pg-boss 12.42 emits `error` for failures it heals itself: a worker's failed fetch (it polls again), a failed
- * maintenance or supervise pass (its timer runs it again) and an idle pool client the server dropped (the pool opens
- * a new one). `useListenNotify` stays off, so there is no LISTEN connection to lose. Exiting on each would churn the
- * worker, so a fault is probed instead. The first probe waits 5 s, long enough for the pool to replace a dropped connection and a
- * worker to poll again; later probes follow at the same interval. A fault still failing its probe after 45 s has
- * outlasted a Postgres restart or failover and is taken as lasting: the worker exits 1 so Docker restarts it. */
+/**
+ * pg-boss 12.42 also emits `error` for failures it heals itself, so a fault is probed; one still
+ * failing after 45 s exits 1 for Docker to restart. `useListenNotify` stays off.
+ */
 const QUEUE_FAULT_PROBE_INTERVAL_MS = 5_000;
 const QUEUE_FAULT_WINDOW_MS = 45_000;
 
-/** The supervisor's timers do not keep the process alive on their own. */
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms).unref());
 }
 
-/** `unref` suits the probe only: a shutdown bound must fire even when nothing else keeps the process alive, or the
- * process could drain and end without its exit code. */
+/**
+ * `unref` suits the probe only: a shutdown bound must fire even when nothing else keeps the
+ * process alive.
+ */
 function resolveWithin<T>(promise: Promise<T>, timeoutMs: number, fallback: T, unref = false): Promise<T> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(fallback), timeoutMs);
@@ -164,8 +155,7 @@ function settleWithin(promise: Promise<unknown>, timeoutMs: number): Promise<voi
   );
 }
 
-/** A failed start ends the process non-zero, so the container restart policy retries it; a hung close of the
- * remaining connections cannot keep it alive past `timeoutMs`. */
+/** A hung close cannot keep the process alive past `timeoutMs`. */
 export async function exitAfterFailedStart(
   error: unknown,
   input: { cleanup: () => Promise<unknown>; timeoutMs?: number; exit?: (code: number) => void },
@@ -178,9 +168,10 @@ export async function exitAfterFailedStart(
   throw error;
 }
 
-/** What main.ts owns beyond the queue: the reconciliation passes on their timer, and the pool they use. A signal and a
- * lasting queue fault release them in one order, the passes before the pool, and each step runs once: a signal that
- * arrives during a fault exit waits for it and cannot close the pool a second time. */
+/**
+ * Release the passes before the pool, each once: a signal during a fault exit must not close the
+ * pool twice.
+ */
 export function createWorkerResources(input: { closePool: () => Promise<unknown> }) {
   let stopRunningPasses: (() => Promise<unknown>) | undefined;
   let passesStopped: Promise<void> | undefined;
@@ -190,7 +181,6 @@ export function createWorkerResources(input: { closePool: () => Promise<unknown>
       await stopRunningPasses?.();
     })());
   return {
-    /** Registers how to stop the passes once they run; passes that start after release are stopped at once. */
     attachPasses(stop: () => Promise<unknown>) {
       stopRunningPasses = stop;
       if (passesStopped) void stop();

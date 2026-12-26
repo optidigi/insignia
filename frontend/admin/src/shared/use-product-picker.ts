@@ -4,7 +4,6 @@ import { productNumber } from './product-number.ts';
 import { pickProducts, productPickerAvailable } from './product-picker.ts';
 import { productConfigHref } from './products-return-path.ts';
 
-/** "Configure product": Shopify's own product picker, then the chosen product's editor. */
 export function useProductPicker() {
   const [picker, setPicker] = useState<'unavailable' | 'idle' | 'picking' | 'failed'>('unavailable');
   const active = useRef(false);
@@ -22,7 +21,7 @@ export function useProductPicker() {
   }, []);
   useEffect(() => {
     if (picker === 'picking') return;
-    // The busy button dropped the focus; a merchant using the keyboard goes on from it.
+    // The busy button dropped the focus; a keyboard user goes on from it.
     const button = pressed.current;
     pressed.current = null;
     if (!(button instanceof HTMLElement) || button === document.body) return;

@@ -17,23 +17,17 @@ function readGate() {
   return { wait: () => held, release };
 }
 
-/** The real guest authority and buyer service over counted repository reads and a fixed clock. */
 function storefront(waitForEffectiveRead?: () => Promise<void>) {
   const state = {
     now: START,
     active: true,
     generation: '1',
-    /** productId → effective revision id; a missing product is ordinary. */
     published: new Map<string, string>(),
-    /** Revision ids whose geometry is in required mode. */
     required: new Set<string>(),
-    /** Products whose effective publication read throws (a broken row, a lost connection). */
     failing: new Set<string>(),
   };
-  /** What the service logged about products left out of a batch. */
   const recorded: unknown[] = [];
   const reads = { proxy: 0, shop: 0, installation: 0, effective: 0, geometry: 0 };
-  /** Effective publication reads in flight, and the most at once. */
   const flight = { open: 0, peak: 0 };
   const core = coreFixture({
     tenants: {
@@ -105,7 +99,6 @@ function storefront(waitForEffectiveRead?: () => Promise<void>) {
         `https://app.invalid/v1/eligibility?productId=${productId}&shop=${shop}&signature=${signature}${extra}`,
       ),
     );
-  /** One batched request for a page's products (`productIds`, comma-separated); `query` replaces the list. */
   const batch = async (
     productIds: string[],
     extra = '',
@@ -136,7 +129,6 @@ const dbReads = (reads: ReturnType<typeof storefront>['reads']) =>
 test('a 24-card collection page reads the shop once and each product once; a repeat view reads nothing', async () => {
   const s = storefront();
   const products = Array.from({ length: 24 }, (_, i) => String(1001 + i));
-  // Three of the 24 products have a required publication.
   s.publish('1001', 'rev-a');
   s.publish('1005', 'rev-b');
   s.publish('1010', 'rev-c');
@@ -149,7 +141,6 @@ test('a 24-card collection page reads the shop once and each product once; a rep
   // Uncached, the same page costs 24 × (shop + installation + effective) + 3 geometry = 75 reads.
   assert.deepEqual(s.reads, { proxy: 24, shop: 1, installation: 1, effective: 24, geometry: 3 });
   assert.equal(dbReads(s.reads), 29);
-  // Another visitor (or a reload) within 5 s: every signature is still verified, no database read.
   s.state.now += ELIGIBILITY_CACHE_MS - 1;
   assert.deepEqual(await page(), first);
   assert.deepEqual(s.reads, { proxy: 48, shop: 1, installation: 1, effective: 24, geometry: 3 });
@@ -173,14 +164,11 @@ test('a 24-card collection page asks once: one request, the shop read once and e
     'every product, in the order asked',
   );
   assert.deepEqual(s.reads, { proxy: 1, shop: 1, installation: 1, effective: 24, geometry: 3 });
-  // Another visitor within 5 s: one signature check, no database read.
   s.state.now += ELIGIBILITY_CACHE_MS - 1;
   assert.deepEqual(await s.batch(products), first);
   assert.deepEqual(s.reads, { proxy: 2, shop: 1, installation: 1, effective: 24, geometry: 3 });
-  // A single-product request (an older theme entry) shares the same answers.
   assert.deepEqual(await s.eligibility('1005'), { productId: '1005', configured: true });
   assert.equal(s.reads.effective, 24);
-  // After 5 s a batch reads again, so a publish or unpublish reaches it as it reaches a single request.
   s.state.published.delete('1001');
   s.state.now += 1;
   assert.equal((await s.batch(['1001'])).products[0]?.configured, false);
@@ -225,7 +213,6 @@ test('eligibility reads run at most four at a time across all requests, so pages
   const answer = await s.batch(Array.from({ length: 12 }, (_, i) => String(i + 1)));
   assert.equal(answer.products.length, 12);
   assert.equal(s.flight.peak, 4);
-  // Three pages at once and a version 9 theme asking product by product share the same four reads.
   s.flight.peak = 0;
   const pages = await Promise.all([
     ...[100, 200, 300].map((base) => s.batch(Array.from({ length: 12 }, (_, i) => String(base + i)))),
@@ -247,14 +234,12 @@ test('a product whose read fails is left out of the batch; the others still answ
     { productId: '1004', configured: true },
     { productId: '1005', configured: false },
   ]);
-  // Logged once for the request, with the error class and counts only: no shop or product id.
   assert.equal(s.recorded.length, 1);
   const [failure] = s.recorded as Record<string, unknown>[];
   assert.equal(failure?.errorClass, 'TypeError');
   assert.equal(failure?.failedProducts, 1);
   assert.equal(failure?.products, 5);
   assert.doesNotMatch(JSON.stringify(s.recorded), /1003|tenant|alpha/);
-  // A failure is never cached: the next page view reads that product again, and only that product.
   s.state.failing.clear();
   const effective = s.reads.effective;
   assert.equal((await s.batch(products)).products.length, 5);
@@ -280,7 +265,6 @@ test('a batch starts no further reads once the buyer has gone', async () => {
     'valid',
     gone.signal,
   );
-  // Let the promise-only shop lookup and request setup finish while the product reads are held.
   await setImmediate();
   const openAtAbort = s.flight.open;
   gone.abort();
@@ -302,14 +286,11 @@ test('a queued read is skipped once every request asking for it has gone, and ke
       'valid',
       signal,
     );
-  // A first page holds all four read slots; a second page's four reads wait for them.
   const first = page(100);
   const gone = new AbortController();
   const second = page(200, gone.signal);
-  // A third page shares one of the second page's products and stays.
   const third = s.batch(['203'], '', 'alpha.myshopify.com', 'valid');
   // Drain the promise-only request setup so both pages join the queued read for 203.
-  // The first page keeps all four slots until the test releases them.
   await setImmediate();
   const openAtAbort = s.flight.open;
   gone.abort();
@@ -317,12 +298,9 @@ test('a queued read is skipped once every request asking for it has gone, and ke
   const [firstResult, secondResult, thirdResult] = await Promise.all([first, second, third]);
   assert.equal(openAtAbort, 4);
   assert.equal(firstResult.products.length, 4);
-  // The gone page answers only what a staying request still read for it.
   assert.deepEqual(secondResult.products, [{ productId: '203', configured: false }]);
   assert.deepEqual(thirdResult.products, [{ productId: '203', configured: false }]);
-  // The first page's four reads and the shared 203; 200, 201 and 202 were skipped.
   assert.equal(s.reads.effective, 5);
-  // The next page reads the three abandoned products afresh and reuses the answer for 203.
   for (const productId of ['200', '201', '202']) s.publish(productId, `rev-${productId}`);
   assert.deepEqual((await page(200)).products, [
     { productId: '200', configured: true },
@@ -364,7 +342,6 @@ test('a publish clears a cached "not configured" within 5 s, and an unpublish a 
   assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: true }, 'still within 5 s');
   s.state.now += 1;
   assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: false });
-  // A republish with optional geometry is not configured either.
   s.state.published.set('123', 'rev-optional');
   s.state.now += ELIGIBILITY_CACHE_MS;
   assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: false });
@@ -377,18 +354,14 @@ test('an uninstall answers NOT_FOUND within 5 s, and a reinstall never reuses th
   s.state.active = false;
   s.state.now += ELIGIBILITY_CACHE_MS;
   await assert.rejects(s.eligibility('123'), /NOT_FOUND/);
-  // An unknown or inactive shop is not kept, so the reinstall is answered at once.
   s.state.active = true;
   s.state.generation = '2';
   assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: true });
 
-  // Generation 2's shop read is cached at t; product 123's generation-2 answer at t + 3 s outlives it.
   s.state.now += ELIGIBILITY_CACHE_MS;
   await s.eligibility('999');
   s.state.now += 3_000;
   assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: true });
-  // Reinstall as generation 3 with nothing published. Once the shop read expires the answer is read
-  // again under the new generation, although generation 2's answer for 123 is still within its 5 s.
   s.state.generation = '3';
   s.state.published.clear();
   s.state.now += 2_000;
@@ -417,11 +390,9 @@ test('signatures, unknown shops and failed reads are never answered from the cac
   s.publish('123', 'rev-1');
   assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: true });
   await assert.rejects(s.eligibility('123', '', 'alpha.myshopify.com', 'forged'), /NOT_FOUND/);
-  // Another shop with the same product ID gets nothing from the first shop's entries.
   await assert.rejects(s.eligibility('123', '', 'beta.myshopify.com'), /NOT_FOUND/);
   await assert.rejects(s.eligibility('123', '', 'beta.myshopify.com'), /NOT_FOUND/);
   assert.equal(s.reads.shop, 3, 'an unknown shop is read every time');
-  // A failed read is not kept: the next request reads again.
   const published = s.state.published;
   s.state.published = new Map(published);
   s.state.published.get = () => {
@@ -450,7 +421,6 @@ test('the cache is bounded: past 8192 answers the oldest are dropped, expired on
   assert.equal(loads, 9000, 'the newest is kept');
   await read('1');
   assert.equal(loads, 9001, 'the oldest was dropped');
-  // Once they expire, a new entry sweeps every expired entry ahead of it.
   now += ELIGIBILITY_CACHE_MS;
   await read('new');
   assert.equal(cache.size.answers, 1);

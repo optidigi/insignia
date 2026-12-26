@@ -1,5 +1,3 @@
-/** Deterministic, secret-free purchase records for the local admin preview only. */
-
 import { type PurchaseView, PurchaseViewSchema } from '@insignia/contracts';
 import { PurchaseListViewSchema } from '../../../src/shared/purchase-presentation.ts';
 
@@ -15,7 +13,6 @@ const PRODUCTS = [
   {
     id: 'gid://shopify/Product/222',
     title: 'Heavyweight canvas tote',
-    // A single-variant product: Shopify reports no variant title for its "Default Title" variant.
     variantIds: ['gid://shopify/ProductVariant/21'],
     variants: [null],
   },
@@ -261,7 +258,6 @@ function purchase(index: number): PurchaseView {
           : 'PAID';
   const paid = financialStatus !== 'PENDING' && financialStatus !== 'VOIDED';
   const refund = financialStatus === 'PARTIALLY_REFUNDED' || financialStatus === 'REFUNDED';
-  // Refunds take one unit off the first line, or every unit; a refunded order's one design has a variant per line.
   const counted = <T extends { quantity: number }>(entries: readonly T[]) =>
     entries.map((entry, position) => {
       const refundedQuantity = !refund ? 0 : financialStatus === 'REFUNDED' ? entry.quantity : position === 0 ? 1 : 0;
@@ -310,7 +306,6 @@ function purchase(index: number): PurchaseView {
   });
 }
 
-/** Produces isolated API fixtures; it never reads real orders or calls a provider. */
 export function createRichPurchasePreviewFixtures(): Record<string, unknown> {
   const items = Array.from({ length: ORDER_COUNT }, (_, index) => purchase(index));
   const list = PurchaseListViewSchema.parse({

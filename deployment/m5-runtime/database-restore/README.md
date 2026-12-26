@@ -54,14 +54,13 @@ Check before you stop anything:
 
 ```sh
 docker exec -i "$DB" pg_restore -l < "$DUMP" | grep -E 'Archive created|Dumped from|Dumped by'  # its time; 18.x twice
-docker exec -i "$DB" pg_restore -l < "$DUMP" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # 89 at migrations 89 and 90
-docker run --rm --network none --entrypoint grep "$IMG" -c insignia_release_owner scripts/operations/backup-expiry.mts  # 1
+docker exec -i "$DB" pg_restore -l < "$DUMP" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # 84 since migration 108, 86 since 106, 90 since 95, 89 before
 docker exec "$DB" psql -X -At -w -h 127.0.0.1 -U insignia -d insignia -c 'SELECT 1'           # 1, without a password
 sql -d insignia < "$SQL/checks.sql" > "$W/checks-live.txt" && head -2 "$W/checks-live.txt"    # ledger|<rows>|<last version> and queue|49
 du -sh "$DATA/postgres"                                                                       # free space: at least 3 times this
 ```
 
-The second line leaves out the queue's daily `queue_stats_<date>` tables, whose number changes. If the fourth asks for a password, stop: steps 6 and 7 connect the same way. The third prints `0` on an operations image from before this procedure. Then [pull one by hand](../README.md#promote-to-production) that has it and the same migrations as the live ledger, and set `IMG` to it.
+The second line leaves out the queue's daily `queue_stats_<date>` tables, whose number changes. If the third asks for a password, stop: steps 6 and 7 connect the same way.
 
 ## 2. Stop the writers
 
@@ -77,12 +76,12 @@ sql -d insignia -c "SELECT state, count(*) FROM inbox_messages WHERE state IN ('
 Repeat the last line until it prints nothing, at most 5 minutes. If the damage keeps the worker from finishing, note the count and continue: step 5 carries those messages and the worker handles them afterwards.
 
 ```sh
-docker stop insignia-prod-worker-1 insignia-prod-verifier-1 insignia-prod-signer-1 insignia-prod-snapshot-1 insignia-prod-heartbeat-1
+docker stop insignia-prod-worker-1 insignia-prod-signer-1 insignia-prod-snapshot-1 insignia-prod-heartbeat-1
 systemctl --user -M serveradmin@ stop insignia-prod-inspector.service
 sql -d postgres -c "SELECT usename, count(*) FROM pg_stat_activity WHERE datname='insignia' GROUP BY 1"   # nothing
 ```
 
-The verifier may take up to 5 minutes 20 seconds to stop. The host health check and the external monitor will send alerts; that is expected. Containers that were stopped this way stay stopped, also after a reboot.
+The host health check and the external monitor will send alerts; that is expected. Containers that were stopped this way stay stopped, also after a reboot.
 
 ## 3. Save the present database
 
@@ -121,7 +120,7 @@ Then run the last two lines again until they print `same`. Any other difference:
 
 ## 5. Carry forward
 
-[carry-forward.sql](carry-forward.sql) copies from the present database into the copy what the outside world already relies on. Where both have a row, the present one wins; a row that only the copy has stays, except for a shop that was erased and installed again, and for a publication that was taken back since. It is one transaction, writes only to the copy, checks every foreign key and prints counts only.
+[carry-forward.sql](carry-forward.sql) copies from the present database into the copy what the outside world already relies on. Where both have a row, the present one wins; a row that only the copy has stays, except for a shop that was erased and installed again. It is one transaction, writes only to the copy, checks every foreign key and prints counts only.
 
 | Group | What | Why |
 | --- | --- | --- |
@@ -130,7 +129,7 @@ Then run the last two lines again until they print `same`. Any other difference:
 | `quotes` | Accepted quotes and what they authorize | Carts signed after the copy stay valid for up to 3 days, and their orders need the quote |
 | `orders` (can be skipped) | Orders, designs, artwork added to them | Shopify has the order, but not the design: nobody else can tell the merchant what to print |
 | `config` (can be skipped) | Product setups, publications, methods, preferences | Shopify and the storefront show the last published setup; an older one here blocks the product with `PUBLICATION_ANCHOR_CONFLICT` |
-| `receipts` | Release records, webhook receipts | No webhook is lost. One that still waited in the copy is handled a second time, as when Shopify repeats it; an old uninstall then ends as `stale` |
+| `receipts` | Webhook receipts | No webhook is lost. One that still waited in the copy is handled a second time, as when Shopify repeats it; an old uninstall then ends as `stale` |
 
 Dry run first:
 
@@ -140,10 +139,10 @@ sed 's/^COMMIT;$/ROLLBACK;/' "$SQL/carry-forward.sql" | docker exec -i "$DB" psq
 
 **Read the report before you continue.** It has one line for each table that differs: rows in the copy, in the present database, only in the present one, only in the copy, and after the carry. This is where the damage shows:
 
-- **`only in copy`** in a carried table: these rows were deleted since the copy, and the copy brings them back. That is the repair if the damage was a deletion. A few are normal where the app itself deletes: expired receipts, and what an erasure removed (step 6 removes it again). Deleted publication pointers (`m5_current_publication_pointer`) do not come back, because the app deletes them itself when a publication is taken back. If the damage deleted publications, use `skip=config`.
+- **`only in copy`** in a carried table: these rows were deleted since the copy, and the copy brings them back. That is the repair if the damage was a deletion. A few are normal where the app itself deletes: expired receipts, and what an erasure removed (step 6 removes it again).
 - **`only in saved`** should fit what happened since the copy.
 - **`not carried`** tables stay as they are in the copy: step 6 repeats the erasure records, and the rest is what [gets lost](#what-is-lost-for-good).
-- **Wrong values instead of missing rows**: the report cannot show them, and the carry copies them too. If the damage is in `config` or `orders`, skip that group: `skip=config`, `skip=orders` or `skip=config,orders`. Skipped setups go back to the copy, and every product published since must be published again, some of them [by the operator](../README.md#release-a-held-product). Skipped orders are read again from Shopify ([step 10](#10-after)).
+- **Wrong values instead of missing rows**: the report cannot show them, and the carry copies them too. If the damage is in `config` or `orders`, skip that group: `skip=config`, `skip=orders` or `skip=config,orders`. Skipped setups go back to the copy, and every product published since must be published again. Skipped orders are read again from Shopify ([step 10](#10-after)).
 - **Wrong values in another group**: stop and ask the owner. Repairing those rows in the present database is then the better way.
 
 Then run it for real, with the same `skip`:
@@ -195,8 +194,8 @@ swap() { # swap <present> <new name for it> <database that becomes insignia>; re
 }
 swap insignia "$SAVED" "$COPY"
 sql -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'insignia%' ORDER BY 1"   # insignia and insignia_before_<T>
-docker start insignia-prod-signer-1 insignia-prod-verifier-1
-docker ps --filter name=insignia-prod --format '{{.Names}} {{.Status}}'                          # db, signer and verifier healthy
+docker start insignia-prod-signer-1
+docker ps --filter name=insignia-prod --format '{{.Names}} {{.Status}}'                          # db and signer healthy
 ```
 
 **Last moment to go back without loss.** The inspector starts deleting files from the bucket at once.
@@ -226,7 +225,7 @@ Then, before you let deploys run again:
 **Until you start the inspector** nothing is lost. The swap is refused while a service is connected, so stop what step 9 started:
 
 ```sh
-docker stop insignia-prod-verifier-1 insignia-prod-signer-1
+docker stop insignia-prod-signer-1
 swap insignia "$COPY" "$SAVED"
 ```
 
@@ -240,48 +239,13 @@ If the old database itself was dropped: `createdb` and `pg_restore` as in step 4
 
 - **Orders.** The copy's reading position is older, so the worker reads every order since then from Shopify again, page by page every 30 seconds, and adds what is missing. It can look back 60 days. After `skip=orders`, compare: `sql -d <database> -c "SELECT count(*) FROM purchase_orders"` on `insignia` must reach the count in `$SAVED`, and tell the merchants in this list that artwork they added by hand must be added again: `sql -d "$SAVED" -c "SELECT DISTINCT shop_id FROM purchase_artwork_events WHERE kind='ATTACH' AND occurred_at > '<time of the copy>'"`.
 - **Customer artwork links.** Merchants who were waiting for a customer's artwork have to send a new link.
-- **Held products.** A product that does not publish shows `OPERATOR_HOLD` or `PUBLICATION_ANCHOR_CONFLICT`: [release it](../README.md#release-a-held-product).
+- **Unfinished publishes.** A publish that ran at the time of the copy can be [continued](../README.md#unfinished-publishes). One that is refused with `PUBLICATION_ANCHOR_CONFLICT` needs its product's fields corrected.
 - **Artwork.** The worker deletes expired and erased files from the bucket. `sql -d insignia -c "SELECT count(*) FROM artwork_assets WHERE state='DELETING'"` reaches 0 within a day.
 - **Delete the old data within 7 days.** Erasure requests that come in now do not reach it, so this is a privacy deadline, not housekeeping. Record the date in [delivery state](../../../docs/delivery/state.md). As root: `docker exec "$DB" dropdb -U insignia "$SAVED"`, then `rm -rf "$W"` and `/home/serveradmin/tmp/database-restore`.
 
 ## Rehearsals
 
-**A real snapshot, 20 December 2026, 17:50 UTC.** On the production host, as root, in a throwaway container without network whose data was in memory; production was only read. The copy was the deploy snapshot of 05:01 UTC that day (1.6 MB), one migration behind. After it came three quotes, two orders, a new shop, seven webhooks and seven files. Every check of steps 4 to 8 passed, all 14 privacy requests were repeated and `drained`, and the swap and the way back worked.
-
-| Step | Time |
-| --- | --- |
-| 3. Save the present database and restore that dump | 1.6 s |
-| 4. Build the copy; bring it to the present schema | 1.4 s; 1.0 s |
-| 5. Carry forward | 1.0 s |
-| 6. Export and import the erasures | 0.8 s; 1.1 s |
-| 7. Expiry | 0.7 s |
-| 9. Swap, or swap back | 0.1 s |
-| Steps 4 to 9 together, with the checks | 6 s |
-
-**Synthetic, 20 December 2026.** On a 4-core development machine with PostgreSQL 18.6, by running this page's own commands in order, with local programs in the place of Docker and without the services. The database was 42 MB (production: 29 MB) with production's roles, table owner and most of its grants. The copy was one migration and one queue version behind. After it came a new order with artwork, a renewed token, a new key and epoch, a new publication, two new shops, three erased shops (one installed again), one erased customer, expired designs and files, and a finished queue job.
-
-| Step | Time |
-| --- | --- |
-| 3. Save the present database | 2 s |
-| 4. Build the copy; bring it to the present schema | 4 s; 0.3 s (1 s for five migrations and the queue) |
-| 5. Carry forward, dry run and real | 0.6 s each |
-| 6. Export and import the erasures | 2 s |
-| 7, 8. Expiry; checks | 0.5 s; 0.2 s |
-| 9. Swap, or swap back | 0.1 s |
-
-A copy that was five migrations behind (84, queue 48) passed the same steps. The rest of the half hour is an estimate: stopping the services (the verifier alone can take 5 minutes), reading the report, starting and looking. Also tried: rows deleted from the present database (they came back from the copy, next to the newer ones), `skip=config,orders`, a connected session during the swap (it waits up to 5 seconds), going back, and restoring `before.dump`.
-
-**What went wrong and is corrected above**
-
-- The expiry replay refused production's owners, because the release records belong to `insignia_release_owner`.
-- The carry connected as the operating system's user, which is no database role.
-- The grant on the database itself is not in a dump.
-- A shop that was erased and installed again after the copy kept its old setups and methods. They now go.
-- Reading orders again from Shopify does not bring back a design whose quote has expired. Orders are now carried.
-- A webhook that expired after the copy stopped the expiry replay, or the import of the erasures. Only what fits the copy's own receipt is now carried, and step 7 expires the rest again.
-- A publication that was taken back after the copy came back with it, and step 8 refused the copy. It now stays away.
-- A shop that was uninstalled, erased, or installed again around the time of the copy stopped the carry or left its erasure open, because some of its webhook and artwork rows do not name the shop. They now follow the shop.
-- The inspector deletes files as soon as it starts, so the last moment to go back without loss is before that.
+The database work took 6 seconds with a real production snapshot of 1.6 MB, one migration behind (20 December 2026, on the production host, in a container without network), and about 10 seconds with a synthetic database of 42 MB. The rest of the half hour is an estimate: stopping the services, reading the report, starting and looking. The swap and the way back were tried too, and copies up to five migrations and one queue version behind.
 
 CI repeats steps 4 to 8 on every full run (`packages/database/test/database-restore-rehearsal.test.ts`). It also fails when a migration adds a table that [carry-forward.sql](carry-forward.sql) neither carries nor leaves out on purpose.
 

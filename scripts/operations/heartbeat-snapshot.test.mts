@@ -360,7 +360,6 @@ test('an owner backup marker proves freshness only when exact, private and not i
       writeFile(marker, JSON.stringify(value), { mode }).then(() => chmod(marker, mode));
     await write({ version: 1, completedAt: now - 3600_000, target: 'owner-offsite_1' });
     assert.deepEqual(await readBackupMarker(marker, now), { completedAt: now - 3600_000, overdueCount: 0 });
-    // A stale marker is passed through unchanged; the heartbeat's backupMaxAgeSeconds judges its age.
     await write({ version: 1, completedAt: now - 30 * 86400_000, target: 'owner-offsite' });
     assert.equal((await readBackupMarker(marker, now)).completedAt, now - 30 * 86400_000);
     for (const bad of [
@@ -421,12 +420,10 @@ test('runtime exporter with an owner marker reports its completion and no backup
       });
     };
     const { stdout, stderr } = await run({});
-    // The database is unreachable here, so the snapshot is incomplete, but the marker still counts.
     assert.equal(stdout, 'heartbeat_snapshot_incomplete\n');
     assert.equal(stderr, '');
     assert.equal(JSON.parse(await readFile(join(directory, 'backup.json'), 'utf8')).completedAt, completedAt);
     assert.equal(JSON.parse(await readFile(join(directory, 'deletion.json'), 'utf8')).overdueCount, null);
-    // Mixing the marker with Insignia's own backup store is refused at startup.
     await assert.rejects(run({ backupStore: join(directory, 'store') }));
     await rm(marker);
     await run({});
@@ -448,7 +445,6 @@ test('with the owner backup marker, deletion follows the database alone, even be
     observedAt: now,
     overdueCount: null,
   });
-  // Insignia's own backup store still contributes, and an unreadable store stays unknown.
   assert.deepEqual(deletionSnapshot(db, null, { externalMarker: false, replicaRequired: false, now }), {
     observedAt: now,
     overdueCount: null,

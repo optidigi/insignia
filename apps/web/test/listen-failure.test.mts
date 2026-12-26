@@ -31,7 +31,6 @@ test('built web server reports an occupied port through the runtime logger and e
     .filter((line) => line.startsWith('{'))
     .map((line) => JSON.parse(line) as Record<string, unknown>)
     .filter((line) => line.event === 'web_listen_failed');
-  // Exactly one error-level envelope with no address, port or error text beyond the allow-listed class.
   assert.deepEqual(
     failures.map(({ time, ...rest }) => [typeof time, rest]),
     [['number', { level: 50, event: 'web_listen_failed', errorClass: 'EADDRINUSE' }]],

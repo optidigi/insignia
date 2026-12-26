@@ -1,5 +1,4 @@
-/** Normalize only instants exactly representable at the application's millisecond boundary.
- * Extra zero precision is representational; nonzero discarded digits are unavailable authority. */
+/** Accepts only instants exact to the millisecond: extra zeros are fine, other digits are refused. */
 export function partnerInstant(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const match = value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/);

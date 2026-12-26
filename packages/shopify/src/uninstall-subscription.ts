@@ -10,7 +10,7 @@ export type UninstallSubscriptionCreateResult =
   | { kind: 'rejected'; reason: 'not_dispatched' | 'provider_rejected' }
   | { kind: 'unknown' };
 export class UninstallSubscriptionError extends Error {
-  /** Bounded HTTP status class when Shopify refused the call; never a provider message or body. */
+  /** Never a provider message or body. */
   readonly providerCode?: AdminProviderCode;
   constructor(providerCode?: AdminProviderCode) {
     super('Uninstall subscription unavailable');
@@ -31,8 +31,7 @@ const record = (value: unknown): Record<string, unknown> =>
 const gid = (kind: string, value: unknown): value is string =>
   typeof value === 'string' && value.length <= 128 && new RegExp(`^gid://shopify/${kind}/[1-9][0-9]*$`).test(value);
 
-/** Caller supplies a verified online grant and immutable expected installation binding.
- * No retries, URL/token/provider-body logging or inference from denied access. */
+/** No retries, URL, token or body logging, and no inference from denied access. */
 export function createUninstallSubscriptionClient(input: { expectedOrigin: string; fetchImpl?: typeof fetch }) {
   let origin: URL;
   try {
@@ -223,19 +222,14 @@ export function createUninstallSubscriptionClient(input: { expectedOrigin: strin
       if (!gid('WebhookSubscription', id)) return fail();
       await identity(grant, expected);
       const data = await query(grant, readQuery, { id });
-      // Observing an exact saved subscription is different from authorizing a
-      // destination. Return definitive URI drift only after owner revalidation;
-      // callers never fetch/log this URI and can retire the old capability.
+      // Observing a saved subscription doesn't authorize a destination. URI drift is returned only after owner
+      // revalidation; callers never fetch or log the URI.
       const result = data.webhookSubscription === null ? null : observed(data.webhookSubscription);
       if (result && result.id !== id) return fail();
       await identity(grant, expected);
       return result;
     },
-    /**
-     * Deletes this installation's uninstall subscription that points at another (retired) app origin.
-     * Only an exact https uninstall callback on a different origin qualifies. 'deleted' means Shopify
-     * confirmed this exact id; anything else is unknown and the caller must re-read before retiring.
-     */
+    /** Only an exact https uninstall callback on another origin qualifies. Anything but 'deleted' is unknown. */
     async deleteForeign(
       grant: UninstallSubscriptionGrant,
       expected: UninstallSubscriptionContext,

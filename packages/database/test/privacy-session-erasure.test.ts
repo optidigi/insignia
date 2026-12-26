@@ -8,18 +8,14 @@ import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createUninstallPrivacyRepository } from '../src/repositories/uninstall-privacy.js';
 import { openTestDatabase } from './support/postgres.js';
 
-/**
- * #406: a shop's buyer sessions cascade to ~1,600 rows each when full (100 drafts, 1,000
- * proposals, 250 cart applications). Erasure must never delete them in one statement; the worker's
- * statement timeout would roll the whole erasure back and retry it forever.
- */
+/** A full session cascades to some 1,600 rows: erasing them in one statement would hit the worker's statement
+ * timeout, roll back and retry for ever. */
 describe.runIf(Boolean(process.env.DATABASE_URL))('uninstall/privacy erasure of buyer sessions (#406)', () => {
   let db: Awaited<ReturnType<typeof openTestDatabase>>;
   const SESSIONS = 45;
   const bound = BUYER_SESSION_POLICY.cleanupSessionsPerStatement;
   beforeAll(async () => {
     db = await openTestDatabase();
-    // Test-only audit: every DELETE statement on buyer_sessions records how many sessions it removed.
     await sql`CREATE TABLE IF NOT EXISTS public.test_session_delete_audit(shop_id text NOT NULL, erased integer NOT NULL)`.execute(
       db,
     );
@@ -52,7 +48,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uninstall/privacy erasure of 
         externalInstallationId: 'gid://shopify/AppInstallation/7',
       }),
     );
-    // Bulk-insert full sessions: 100 drafts and 1,000 retained proposals each.
     await sql`INSERT INTO buyer_sessions(session_id,shop_id,installation_generation,owner_hash,created_at,expires_at,write_window)
       SELECT gen_random_uuid(),${shopId},1,lpad(to_hex(n),64,'0'),clock_timestamp(),clock_timestamp()+interval '3 days',clock_timestamp()
       FROM generate_series(1,${SESSIONS}) n`.execute(db);
@@ -99,7 +94,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uninstall/privacy erasure of 
     (
       await sql<{ erased: number }>`SELECT erased FROM test_session_delete_audit WHERE shop_id=${shopId}`.execute(db)
     ).rows.map((r) => r.erased);
-  /** The worker's own pass; it spends its budget in statements of at most `bound` sessions. */
   const sweep = () => createBuyerRepository(db).cleanupDue(100);
 
   it('shop erasure never deletes sessions in one statement; the bounded sweep then removes every one', async () => {
@@ -111,9 +105,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uninstall/privacy erasure of 
     expect(await createCustomerPrivacyRepository(db).processInbox(privacy)).toMatchObject({
       kind: 'SHOP_ERASURE_STAGED',
     });
-    // Staging records the fence; it must not touch the sessions' ~50,000 rows in its own statement.
     expect(Math.max(0, ...(await statements(f.shopId)))).toBeLessThanOrEqual(bound);
-    // Fenced: the erased generation cannot take private data again, whatever happens to the sessions.
     const someSession = (
       await sql<{
         session_id: string;
@@ -125,7 +117,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uninstall/privacy erasure of 
           db,
         ),
       ).rejects.toMatchObject({ code: '23514' });
-    // Drain: each pass is bounded; stop as soon as this shop is clear.
     for (let pass = 0; pass < 20 && (await remaining(f.shopId)); pass++) await sweep();
     expect(await remaining(f.shopId)).toBe(0);
     expect(await rowsLeft(f.shopId)).toBe(0);
@@ -133,7 +124,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uninstall/privacy erasure of 
     expect(sizes.reduce((a, b) => a + b, 0)).toBe(SESSIONS);
     expect(Math.max(...sizes)).toBeLessThanOrEqual(bound);
     expect(sizes.length).toBeGreaterThanOrEqual(SESSIONS / bound);
-    // Idempotent: processing again and sweeping again changes nothing and fails nothing.
     expect(await createCustomerPrivacyRepository(db).processInbox(privacy)).toMatchObject({
       kind: 'SHOP_ERASURE_STAGED',
     });
@@ -148,13 +138,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uninstall/privacy erasure of 
     );
     const privacy = await f.receive('shop/redact', { shop_id: f.shopifyShopId, shop_domain: f.shopDomain });
     await createCustomerPrivacyRepository(db).processInbox(privacy);
-    // Simulate a crash after exactly one bounded statement: only that statement committed.
     const before = await remaining(f.shopId);
     await sql`SELECT public.cleanup_buyer_payloads(${bound})`.execute(db);
     const afterOne = await remaining(f.shopId);
     expect(before - afterOne).toBeLessThanOrEqual(bound);
     expect(afterOne).toBeGreaterThan(0);
-    // The session of an erased generation can neither be created nor used meanwhile.
     await expect(
       createBuyerRepository(db).issueSession({
         scope: { shopId: f.shopId, installationGeneration: '1', ownerHash: 'f'.repeat(64) },
@@ -171,7 +159,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('uninstall/privacy erasure of 
   it('uninstall recovery of a generation is bounded the same way, without touching the reinstalled generation', async () => {
     const f = await shopWithFullSessions();
     const privacy = await f.receive('shop/redact', { shop_id: f.shopifyShopId, shop_domain: f.shopDomain });
-    // Active at receipt: a permanent hold, so recovery is what later erases generation 1.
     expect(await createCustomerPrivacyRepository(db).processInbox(privacy)).toMatchObject({
       kind: 'SHOP_ERASURE_BLOCKED',
     });

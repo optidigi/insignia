@@ -5,7 +5,6 @@ import { build } from 'esbuild';
 import type { Browser, BrowserType } from 'playwright';
 import { required, serverPort } from './support.mts';
 
-/** The smallest product the Designer renders: one white shirt in one size, one position and one method. */
 export const designerProduct = {
   id: 'shirt-product',
   name: 'Shirt',
@@ -49,7 +48,6 @@ export const designerProduct = {
   methods: [{ id: 'print', label: 'Print' }],
 };
 
-/** A design that already has the product's one position filled with an uploaded logo. */
 export const placedLogo = {
   initialPrints: [{ id: 'chest', method: 'print', size: 0, artworkId: 'asset' }],
   initialArtworks: [
@@ -63,7 +61,6 @@ export const placedLogo = {
   ],
 };
 
-/** One module of `src/designer`, bundled for the browser. */
 export async function bundleDesignerModule(name: string, conditions?: string[]): Promise<string> {
   const bundle = await build({
     entryPoints: [new URL(`../src/designer/${name}`, import.meta.url).pathname],
@@ -77,7 +74,6 @@ export async function bundleDesignerModule(name: string, conditions?: string[]):
   return required(bundle.outputFiles[0]).text;
 }
 
-/** The frame script built from source, in place of the built storefront's. */
 async function bundleDesignerFrame(): Promise<string> {
   const bundle = await build({
     entryPoints: [new URL('../src/designer/frame.tsx', import.meta.url).pathname],
@@ -95,17 +91,12 @@ async function bundleDesignerFrame(): Promise<string> {
 }
 
 let sources: Promise<{ '/host.js': string; '/insignia-designer-frame.js': string }> | undefined;
-/** The real host module and the source frame, built once per test file. */
 export const designerScripts = () =>
   (sources ??= Promise.all([bundleDesignerModule('frame-host.ts'), bundleDesignerFrame()]).then(([host, frame]) => ({
     '/host.js': host,
     '/insignia-designer-frame.js': frame,
   })));
 
-/**
- * A browser and a local shop: `page` is the HTML of its home and product pages, `scripts` are served by path, and
- * every other Insignia file comes from the built storefront. Both close when the test ends.
- */
 export async function openShop(
   t: TestContext,
   engine: BrowserType,

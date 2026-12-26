@@ -38,7 +38,7 @@ const knownCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000_000;
 const unknown = (): Signal => ({ status: 'unknown', count: 0 });
 
-// Input files contain only aggregates. No database credentials/customer records cross this boundary.
+// Input files hold only aggregates: no credentials or customer records cross this boundary.
 export async function collectHeartbeat({
   now = Date.now(),
   eventId = randomUUID(),
@@ -82,7 +82,7 @@ export async function collectHeartbeat({
         if (knownCount(count)) signals[kind] = { status: count ? 'problem' : 'ok', count };
       }
     } catch {
-      /* Missing/malformed/stale source stays explicit. */
+      /* A missing, malformed or stale source stays explicit. */
     }
   }
   return { version: 1, eventId, timestamp: now, signals };

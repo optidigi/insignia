@@ -4,17 +4,12 @@ import { MerchantDraftSchema } from '@insignia/contracts';
 import { required } from './support/fixtures.mts';
 import { draft, fixture } from './support/selected-browser.mts';
 
-// Scope: the built editor framed by another origin, as Shopify Admin frames it. The frame sits in a clipped
-// container with 66px of hidden content: the app can scroll that container, but the merchant cannot scroll it back.
-// The container is a stand-in; Shopify's own markup is not reproduced here.
+// The clipped container the merchant cannot scroll back is a stand-in for Shopify Admin's frame.
 
 const desktop = { width: 1280, height: 500, frame: 1040, colours: ['Navy', 'Red'], bottomInset: 0 };
-// The frame Shopify Admin gives the app in a 1280x800 window. The settings fit, so their panel cannot scroll far enough.
 const shopifyWindow = { width: 1216, height: 740, frame: 1216, colours: ['Navy', 'Red'], bottomInset: 66 };
 const eightColours = ['Navy', 'Red', 'Green', 'Black', 'White', 'Grey', 'Pink', 'Blue'];
-// So short that eight images are taller than the settings panel.
 const shortWindow = { width: 1216, height: 440, frame: 1216, colours: eightColours, bottomInset: 66 };
-// What a 1280x500 window leaves for the app: less than the editor's smallest height.
 const lowWindow = { width: 1216, height: 438, frame: 1216, colours: ['Navy', 'Red'], bottomInset: 66 };
 const phone = { width: 390, height: 844, frame: 390, colours: eightColours, bottomInset: 66 };
 
@@ -61,11 +56,10 @@ async function openFramed(
       },
     });
   });
-  // Only this synthetic host may frame the page, so the frame-ancestors policy is dropped for the test.
   await page.route(`${f.base}/admin/products/111/config*`, async (route) => {
     const response = await route.fetch();
     const { 'content-security-policy': _policy, ...headers } = response.headers();
-    // App Bridge ends the app's own document with this spacer, as tall as Shopify's floating bottom bar.
+    // App Bridge ends the document with a spacer as tall as Shopify's floating bottom bar.
     const spacer = `<style>body::after{content:'';display:block;height:${bottomInset}px;visibility:hidden}</style>`;
     const body = (await response.text()).replace('</head>', `${spacer}</head>`);
     await route.fulfill({ response, headers, body });
@@ -179,7 +173,6 @@ test('no other jump in the editor moves a page that can scroll', { timeout: 3000
   await focused('Right chest');
   assert.equal(await pageScroll(), 0, 'Renaming a placement');
 
-  // The size name sits far down the settings; a refused save jumps to it.
   const sizeName = app.locator('.placement-size-row').getByRole('textbox').first();
   await sizeName.fill('');
   await app.locator('.placement-properties-body').evaluate((body) => body.scrollTo(0, 0));
@@ -195,7 +188,6 @@ test('no other jump in the editor moves a page that can scroll', { timeout: 3000
 
 test('on a phone the variant images open below the pinned canvas', { timeout: 30000 }, async (t) => {
   const { app, page } = await openFramed(t, phone);
-  // The images are one of the settings, which a narrow editor opens as a separate tab.
   await app.getByRole('tab').nth(1).click();
   await app.locator('[data-variant-images-action]').getByRole('button').click();
   await app.locator('[data-variant-photo-panel]:focus').waitFor();
@@ -207,7 +199,6 @@ test('on a phone the variant images open below the pinned canvas', { timeout: 30
   assert.ok(gap >= -1 && gap <= 40, `The images start just below the canvas (gap ${gap}px)`);
 });
 
-// The label appears again above 960px.
 for (const [locale, addPlacement, widths] of [
   ['en', 'Add placement', [320, 390]],
   ['de', 'Position hinzufügen', [320, 390, 801]],
@@ -225,7 +216,6 @@ for (const [locale, addPlacement, widths] of [
       };
       const undo = await edges('s-button[icon="undo"] button');
       const redo = await edges('s-button[icon="redo"] button');
-      // Undo and Redo sit in a box that clips them; the canvas controls start after it.
       const clip = await edges(':scope > div:first-child');
       const actions = await edges('.placement-canvas-actions');
       const trace = JSON.stringify({ undo, redo, clip, actions });

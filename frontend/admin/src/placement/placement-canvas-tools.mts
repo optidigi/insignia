@@ -1,7 +1,6 @@
-/** Local editor affordances. These colors and snap settings are never saved as production geometry. */
 import { clampPlacementRect, type PlacementRect } from './placement-workflow-model.mts';
 
-// Keyed by identity rather than display order. No green, amber or red: beside a name those read as a status.
+// Keyed by identity, not order. No green, amber or red: beside a name those read as a status.
 const colors = [
   { stroke: '#2563eb', fill: 'rgba(37, 99, 235, 0.12)' },
   { stroke: '#0891b2', fill: 'rgba(8, 145, 178, 0.12)' },
@@ -51,19 +50,15 @@ function snapAxis(
     const startDelta = start - originalStart;
     const endDelta = end - originalEnd;
     if (Math.abs(startDelta - endDelta) <= edgeEpsilon) {
-      // A move translates both edges together. Snap its leading edge while
-      // preserving the placement's exact size.
       const snappedStart = snapEdge(start);
       return { start: snappedStart, end: snappedStart + (end - start) };
     }
     return { start: snapEdge(start), end: snapEdge(end) };
   }
 
-  // A side or corner resize moves one edge and keeps the opposite edge fixed.
   return startMoved ? { start: snapEdge(start), end: originalEnd } : { start: originalStart, end: snapEdge(end) };
 }
 
-/** Snap only the edges changed by a pointer commit; keyboard/numeric edits bypass this helper. */
 export function snapPlacementRect(rect: PlacementRect, original: PlacementRect): PlacementRect {
   const left = rect.centerX - rect.width / 2;
   const right = rect.centerX + rect.width / 2;
@@ -113,7 +108,6 @@ function clampAxis(
   return bounded === 0 ? 0 : bounded;
 }
 
-/** Keep the projected image covering the viewport; center an axis when its image is smaller. */
 export function clampCanvasCamera(
   camera: CanvasCamera,
   viewport: CameraViewport,

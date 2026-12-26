@@ -16,7 +16,7 @@ type ShareablePurchase = {
     }[];
   }[];
 };
-/** Expired or erased prior artwork is merchant replacement work, never a new customer slot. */
+/** Expired or erased artwork is merchant replacement work, never a new customer slot. */
 export function hasCustomerArtworkSlots(purchase: ShareablePurchase, now = Date.now()): boolean {
   return (
     purchase.canUploadArtwork === true &&
@@ -42,7 +42,7 @@ export function hasCustomerArtworkSlots(purchase: ShareablePurchase, now = Date.
     )
   );
 }
-/** Keep only this exact retry identity and returned capability in memory. Never store or log the URL. */
+/** Never store or log the returned URL. */
 export function createCustomerArtworkLinkClient(
   purchaseId: string,
   request: (path: string, init: RequestInit) => Promise<unknown>,

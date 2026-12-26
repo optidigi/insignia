@@ -1,4 +1,3 @@
-/* Controls and review share the same spacing and semantic theme colours. */
 .header-actions {
   gap: 8px;
 }
@@ -120,8 +119,7 @@
     scroll-margin-bottom: 160px;
   }
 }
-/* Each step's panel takes focus when the step changes; its ring matches the controls' and sits inside the
-   scroll region, so the panel's own clipping cannot hide it. */
+/* The focus ring sits inside the scroll region, so the panel's clipping can't hide it. */
 .panel-content:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: -3px;
@@ -136,7 +134,6 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 460px) auto;
   }
 }
-/* Fixed badge metrics keep both glyphs and completion checks on one centre. */
 .step-number {
   display: inline-flex;
   align-items: center;
@@ -222,8 +219,7 @@
 .compact-quantities:empty {
   display: none;
 }
-/* Rows align to the stepper's top: an error appearing below it grows the row downward and leaves the − and +
-   buttons where the buyer is pressing them (T1-5). The name stays centred on the stepper's height. */
+/* Rows align to the top: an error below grows the row without moving the − and + buttons. */
 .compact-quantity-row {
   display: flex;
   align-items: flex-start;
@@ -237,7 +233,6 @@
 .compact-quantity-row + .compact-quantity-row {
   border-top: 1px solid var(--line);
 }
-/* A product without variants has nothing to name beside its quantity, so the field stands on its own. */
 .compact-quantities:not(:has(.compact-quantity-identity)),
 .compact-quantities:not(:has(.compact-quantity-identity)) > .compact-quantity-row {
   border: 0;
@@ -523,8 +518,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-/* Phones held sideways (about 844 by 390) keep the two-column layout, where the header and the footer took most of
-   the height (T4-1). Both shrink: the price sits beside the buttons, so the step's form keeps room to scroll. */
+/* Phones held sideways keep two columns: header and footer shrink so the form can scroll. */
 @media (min-width: 781px) and (max-height: 500px) {
   .app-header {
     min-height: 56px;
@@ -562,12 +556,12 @@
   .panel-footer:has(.validation-return) > .footer-buttons {
     grid-column: 2;
   }
-  /* The Review breakdown would otherwise split the price from its buttons. */
+  /* Otherwise the breakdown splits the price from its buttons. */
   .panel-footer > .footer-quote-breakdown {
     order: -1;
     padding-bottom: 0;
   }
-  /* The cart's total follows this design's own, so the two rows above share one line to make room for it. */
+  /* The two rows above share one line to make room for the cart's total. */
   .panel-footer > .footer-quote-breakdown:has(+ .footer-cart-total) {
     display: flex;
     justify-content: space-between;

@@ -11,7 +11,7 @@ function sum(days: HomeActivityDay[]) {
   };
 }
 
-/** A seven-day view is derived only from the complete daily collection, not the recent order slice. */
+/** Derived only from the complete daily collection, not the recent order slice. */
 export function homeActivityPeriod(statistics: ReadyActivity, range: HomeActivityRange) {
   if (range === 7 && statistics.series?.length === 30) {
     return {
@@ -42,7 +42,6 @@ export function homeActivityChange(
   return Number.isFinite(change) ? change : undefined;
 }
 
-/** Plural selection uses i18next's numeric count only while conversion remains exact. */
 export function safePluralCount(value: bigint): number | undefined {
   return value >= 0n && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : undefined;
 }

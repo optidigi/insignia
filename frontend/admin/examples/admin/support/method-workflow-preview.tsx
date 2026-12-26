@@ -1,4 +1,3 @@
-/** Loopback demo composition; production uses SelectedMethods through real ports. */
 import { render } from 'preact';
 import SelectedMethods from '../../../src/islands/SelectedMethods.tsx';
 import { methodPreviewSchema } from '../../../src/methods/method-configuration.mts';
@@ -32,9 +31,7 @@ async function start() {
     try {
       const stored = sessionStorage.getItem(storageKey);
       if (stored) methods = methodPreviewSchema.shape.methods.parse(JSON.parse(stored));
-    } catch {
-      /* Ignore obsolete or unavailable local preview storage. */
-    }
+    } catch {}
     let products = data.products;
     if (!largeCatalog()) {
       const catalog = await fetch('/__preview/placement-workflow/catalog');

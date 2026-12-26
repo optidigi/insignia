@@ -90,7 +90,6 @@ test('built exclusive uninstall callback authenticates its bound generation, set
         },
       });
     }
-    // A captured generic receipt cannot acquire authority later from an equal body.
     const generic = await post('/api/webhooks/shopify');
     assert.equal(generic.status, 200);
     const genericId = text(record(await generic.json()).inboxId);
@@ -114,7 +113,6 @@ test('built exclusive uninstall callback authenticates its bound generation, set
       0,
     );
     assert.equal(required(await required(core).tenants.getCurrentAdminInstallation(shopId)).active, true);
-    // Topic is unsigned routing metadata. The exclusive callback fixes uninstall authority.
     const accepted = await post(path, { 'x-shopify-topic': 'orders/create' });
     assert.equal(accepted.status, 200);
     const acceptedId = text(record(await accepted.json()).inboxId);

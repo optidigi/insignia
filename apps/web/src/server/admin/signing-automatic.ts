@@ -10,15 +10,15 @@ import {
   type SigningProvisionResult,
 } from './signing-provision.ts';
 
-/** Owner decision, 11 November 2026: signing keys do not expire routinely. */
+/** Signing keys do not expire routinely. */
 export const NON_EXPIRING_LAST_DAY = 0x7fffffff;
 
-/** `SESSION_REQUIRED`: a key must be provisioned, which needs the publishing staff member's session
- * token, and none usable was given (owner decision, 25 Nov 2026: a publish may outlive its token). */
 export type AutomaticSigningState = 'READY' | 'PROVISIONED' | 'STOPPED' | 'OWNER_ACTION_REQUIRED' | 'SESSION_REQUIRED';
 
-/** One run's in-memory journal. The durable truth is the key row and the published config: a stopped
- * run leaves at most a pending key, which the next run resumes with the same plan (#334). */
+/**
+ * The durable truth is the key row and published config: a stopped run leaves at most a pending
+ * key, which the next run resumes.
+ */
 function memorySigningJournal(plan: SigningProvisionPlan): SigningProvisionJournal & {
   entries: readonly string[];
   result(): SigningProvisionResult | null;
@@ -50,17 +50,12 @@ function memorySigningJournal(plan: SigningProvisionPlan): SigningProvisionJourn
 }
 
 /**
- * Gives a store its first signing key when it first publishes. A store with an active key that
- * covers today needs nothing. A store that has never had a key gets one non-expiring key through the
- * maintained provisioning flow (signer creates it, the public config is published and read back,
- * then the key activates), bound to the publishing staff member's own verified session; a run that
- * stopped is resumed with its own pending key. Everything else (an active key that no longer covers
- * today, keys the owner revoked or retired, an owner's pending rotation) stays an owner operation.
+ * Only a store that never had a key gets one. An expired, revoked, retired or rotating key stays
+ * an owner operation.
  */
 export function createAutomaticSigningProvision(
   ports: Omit<SigningProvisionPorts, 'journal'>,
   options: {
-    /** A nonsecret step name (`SIGNING_<STEP>`) for every run that does not end READY or PROVISIONED. */
     onStopped?(stage: string): void;
   } = {},
 ) {
@@ -68,12 +63,9 @@ export function createAutomaticSigningProvision(
   function stopped<S extends AutomaticSigningState>(state: S, stage: string): S {
     try {
       options.onStopped?.(`SIGNING_${stage}`);
-    } catch {
-      /* Reporting never changes the outcome. */
-    }
+    } catch {}
     return state;
   }
-  /** The store's state without provisioning: a final state, or the plan a provisioning run would use. */
   async function assess(
     actor: AdminActor,
     ianaTimezone: string,
@@ -88,7 +80,6 @@ export function createAutomaticSigningProvision(
         ? 'READY'
         : stopped('OWNER_ACTION_REQUIRED', 'ACTIVE_KEY_WINDOW');
     const [only] = rows;
-    // Only this flow's own stopped run (one pending, non-expiring key) is resumed, with exactly its plan.
     const resumable = rows.length === 1 && only?.state === 'pending' && only.lastDay === NON_EXPIRING_LAST_DAY;
     if (rows.length && !resumable) return stopped('OWNER_ACTION_REQUIRED', 'OWNER_KEYS');
     return {
@@ -97,7 +88,8 @@ export function createAutomaticSigningProvision(
           ? { keyId: only.id, firstDay: only.firstDay, lastDay: only.lastDay }
           : {
               keyId: 1,
-              // A day of slack keeps the key valid if the staff member's and the store's calendars differ.
+              // A day of slack keeps the key valid if the staff member's and the store's calendars
+              // differ.
               firstDay: Math.max(0, day - 1),
               lastDay: NON_EXPIRING_LAST_DAY,
             },
@@ -117,7 +109,6 @@ export function createAutomaticSigningProvision(
         step = entered;
       },
       identity: {
-        // The session token must be this publishing staff member's, on this store.
         async verify(token) {
           const verified = await ports.identity.verify(token);
           for (const field of ['shop', 'staffId', 'sessionId'] as const) assert.equal(verified[field], actor[field]);
@@ -135,9 +126,6 @@ export function createAutomaticSigningProvision(
     return result.classification === 'SIGNING_KEY_CONFIG_PROVISIONED' ? 'PROVISIONED' : stopped('STOPPED', step);
   }
   return {
-    /** Concurrent publishes on one store share one run; another store runs independently. Without a
-     * usable session token (`null`) a store that already has its key is READY; one that still needs a
-     * key is SESSION_REQUIRED, unless it joins a run already in flight. */
     ensure(actor: AdminActor, idToken: string | null, ianaTimezone: string): Promise<AutomaticSigningState> {
       assert.ok(actor.canRead && actor.canEdit, 'Signing action unavailable');
       assert.ok(

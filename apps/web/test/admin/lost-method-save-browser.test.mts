@@ -5,10 +5,8 @@ import { busyWaits } from './support/busy-waits.mts';
 import { methodId } from './support/selected-browser.mts';
 import { methodsFixture } from './support/selected-methods-browser.mts';
 
-// #1290: built admin UI against a server that does each request once per key and checks versions.
 const failed = (page: Page) =>
   page.getByText('These methods could not be saved. Keep this page open and try again.', { exact: true });
-/** After a try without an answer the page doesn't say that nothing was saved. The fixture answers 503 to the others. */
 const notSettled = (page: Page, arrives: boolean) =>
   arrives
     ? page.getByText('Unable to confirm that your changes were saved. Try again.', {
@@ -31,7 +29,6 @@ async function methods(t: TestContext, path: string, empty = false) {
   await f.open(path);
   return { ...f, pass };
 }
-/** Asks to delete the open method; the answer is lost, and the dialog closes. */
 async function loseDelete(f: Awaited<ReturnType<typeof methods>>, arrives: boolean) {
   f.lose(arrives);
   await click(f.page, 's-menu#method-detail-actions s-button[tone="critical"]');
@@ -51,7 +48,6 @@ for (const arrives of [true, false]) {
     await save(f.page);
     await f.pass(notSettled(f.page, arrives));
     await idle(f.page);
-    // Still offline: the edit stays and Save can be pressed again.
     await name(f.page).fill('Printing B');
     await save(f.page);
     await f.page.waitForFunction(() => !!document.querySelector('.method-workflow[aria-busy="true"]'));
@@ -118,7 +114,6 @@ for (const arrives of [true, false]) {
     await save(f.page);
     await f.pass(notSettled(f.page, arrives));
     await idle(f.page);
-    // The Discard finishes the create, and the answer to its delete is lost: the edits stay.
     f.up();
     f.lose(true, 1);
     await discard(f.page);
@@ -142,7 +137,6 @@ for (const arrives of [true, false]) {
     const other = await methods(t, `/admin/methods/${methodId}`);
     await loseDelete(other, arrives);
     other.up();
-    // Leaving asks first, as with unsaved changes.
     await click(other.page, 's-link[slot="breadcrumb-actions"]');
     const leave = other.page.locator('s-modal[data-method-dialog]').filter({ hasText: 'Discard unsaved changes?' });
     await leave.getByRole('button', { name: 'Discard', exact: true }).click();

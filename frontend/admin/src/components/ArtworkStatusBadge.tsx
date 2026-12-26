@@ -1,7 +1,6 @@
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import type { ArtworkStatus } from '../shared/artwork-status';
 
-/** One order artwork status, shared by the Orders list and the order detail. */
 export default function ArtworkStatusBadge({ status }: { status: ArtworkStatus }) {
   const { t } = useAdminLocale();
   if (status === 'unavailable') return <s-badge>{t('orders:artwork.unavailable')}</s-badge>;

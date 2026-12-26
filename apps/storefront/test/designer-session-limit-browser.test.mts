@@ -3,10 +3,6 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
-/**
- * #348: when the per-visitor session limit rejects the session an upload needs, neither "Try again"
- * nor "Choose another file" can succeed. The Designer names the limit and the wait, and offers Close.
- */
 test('the per-visitor session limit shows its own copy and wait, with Close instead of retry actions', async (t) => {
   const html = (locale: string) => `<!doctype html><html><body><p>Shopify product page</p><script type="module">
  import {createDesignerFrame} from '/host.js';
@@ -41,13 +37,11 @@ test('the per-visitor session limit shows its own copy and wait, with Close inst
     message: 'Too many new customization sessions from your network. Try again in 25 minutes.',
     actions: ['Close'],
   });
-  // Close dismisses only the artwork dialog; the Designer and its design stay open.
   await frame.locator('.upload-failure-actions').getByRole('button', { name: 'Close', exact: true }).click();
   await frame.locator('.artwork-dialog').waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => Reflect.get(window, 'designerClosed')), 0);
   assert.match(await frame.locator('.app').innerText(), /Logo.png/);
 
-  // Whole minutes, rounded up, with the language's plural form.
   assert.deepEqual(await failUpload('en', 30), {
     message: 'Too many new customization sessions from your network. Try again in 1 minute.',
     actions: ['Close'],

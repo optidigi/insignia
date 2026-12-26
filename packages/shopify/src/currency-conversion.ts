@@ -2,14 +2,12 @@ import type { CurrencyConversion } from '@insignia/application';
 import { currencyExponent } from '@insignia/contracts';
 import { jsonObject } from './json-object.js';
 
-/** Shopify's record of how it made a contextual price. Selected in both contextual-pricing queries. */
 export const AUDIT_TRAIL = 'auditTrail { priceAdjustments { type value price { amount currencyCode } } }';
 
 const RATE = /^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,18})?$/;
-/** 1 to 1.05: Shopify's conversion fee is 1.5% or 2%. A factor outside this is some other price rule. */
+/** Shopify's conversion fee is 1.5% or 2%: a factor outside 1 to 1.05 is some other price rule. */
 const FEE = /^1(?:\.0+|\.0[0-4][0-9]{0,16}|\.050*)?$/;
 
-/** Shopify's amounts: up to 6 decimals is more than any currency has. */
 const AMOUNT = /^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,6})?$/;
 
 type Step = { type: string; value: unknown; currency: string; amount: unknown };
@@ -29,17 +27,13 @@ function steps(auditTrail: unknown): Step[] | null {
   return result;
 }
 
-/** A decimal text as a whole number of units of 10^-scale; the caller's pattern bounds its decimals. */
 function scaled(text: string, scale: number): bigint {
   const [whole = '', fraction = ''] = text.split('.');
   return BigInt(whole + fraction.padEnd(scale, '0'));
 }
 
-/**
- * Whether the shown rate explains the converted amount. Both amounts can be rounded, so the difference may be one minor
- * unit of the new currency plus half a minor unit of the old one at this rate. More means the rate itself is shown
- * rounded, as a small one cut to six decimals would be, and surcharges converted with it would be wrong.
- */
+/** Both amounts can be rounded: allow one new minor unit plus half an old one at this rate. More means the shown
+ * rate is itself rounded, and surcharges converted with it would be wrong. */
 function explains(rate: string, before: Step, after: Step): boolean {
   const from = currencyExponent(before.currency);
   const to = currencyExponent(after.currency);
@@ -52,14 +46,8 @@ function explains(rate: string, before: Step, after: Step): boolean {
   return (difference < 0n ? -difference : difference) <= allowed;
 }
 
-/**
- * The rate Shopify converted this price with, or null when the record doesn't show exactly one. Shopify first applies
- * a Market's percentage in the price's own currency, then converts by one MULTIPLICATION whose price is in the next
- * currency, then multiplies by its conversion fee, if it charges one, and last adds a rounding. Only that order is
- * read. A second conversion, a fixed price or a further multiplication after it, an unexpected fee, or a rate that
- * doesn't explain the converted amount gives no rate: a rate is never guessed. Shopify's labels are translated texts
- * that can change, so they are not even requested.
- */
+/** Reads only Shopify's order: Market percentage, one conversion, fee, rounding. Anything else gives no rate,
+ * never a guess. Its labels are translated and can change, so they aren't requested. */
 export function currencyConversion(auditTrail: unknown, priceCurrency: string): CurrencyConversion | null {
   const trail = steps(auditTrail);
   if (!trail) return null;

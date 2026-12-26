@@ -5,8 +5,10 @@ import { fileURLToPath } from 'node:url';
 const source = fileURLToPath(new URL('../dist/', import.meta.url));
 const destination = fileURLToPath(new URL('../../../extensions/insignia-theme/assets/', import.meta.url));
 
-/** Flat CDN asset names preserve relative ES imports. Retain prior hashed chunks
- * until release cleanup explicitly accounts for cached/in-flight entry modules. */
+/**
+ * Flat CDN names keep relative ES imports working. Retain prior hashed chunks for cached and
+ * in-flight entry modules.
+ */
 export async function copyThemeAssets({ from = source, to = destination } = {}) {
   const files = await readdir(from, { withFileTypes: true });
   if (

@@ -17,7 +17,6 @@ function validOverlay(input: unknown) {
   return result.overlay;
 }
 
-/** The count and its grouped text, as every item-count message receives them. */
 const items = (count: number) => ({ count, formattedCount: new Intl.NumberFormat('en').format(count) });
 
 describe('merchant-authored customer wording overlays', () => {
@@ -78,7 +77,6 @@ describe('merchant-authored customer wording overlays', () => {
     expect(createCustomerTranslator('en').t('customer:quantities.quantityCount', items(1234))).toBe('1,234 items');
     const grouped = { count: 1234, formattedCount: new Intl.NumberFormat('de-DE').format(1234) };
     expect(createCustomerTranslator('de-DE').t('customer:review.itemCount', grouped)).toBe('1.234 Artikel');
-    // Saved before counts were grouped: the overlay stays valid and its text still renders, ungrouped.
     const legacy = validOverlay({
       locale: 'en-US',
       messages: { 'customer:review.itemCount': { one: '{{count}} shirt', other: '{{count}} shirts' } },
@@ -95,7 +93,6 @@ describe('merchant-authored customer wording overlays', () => {
     expect(
       createCustomerTranslator('en-US', { wordingOverlay: current }).t('customer:review.itemCount', items(1234)),
     ).toBe('1,234 shirts');
-    // Only a plural count may stand in for its grouped text; both together, or another name, still mismatch.
     for (const text of ['{{count}} of {{formattedCount}}', '{{total}} shirts'])
       expect(
         validateCustomerWordingOverlay({

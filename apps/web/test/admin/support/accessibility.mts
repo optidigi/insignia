@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import axe from 'axe-core';
 import type { Page } from 'playwright';
 
-// The page heading is drawn by Shopify's title bar outside the app frame, so the frame has no level-one heading.
+// Shopify's title bar draws the page heading outside the app frame, so the frame has no level-one
+// heading.
 const hostOwned = new Set(['page-has-heading-one']);
 
-/** Fails on reported violations in the page and open shadow roots, with the host-owned rule above exempted.
- * Axe leaves some checks incomplete for manual review. See ../README.md for observed contrast gaps.
+/**
+ * Axe leaves some checks incomplete for manual review; see ../README.md for observed contrast
+ * gaps.
  */
 async function assertAccessible(page: Page) {
   // `evaluate` is not subject to the page's CSP, unlike an injected script tag.
@@ -27,10 +29,7 @@ async function assertAccessible(page: Page) {
 
 export { assertAccessible };
 
-/**
- * Every Polaris button on the page that opens an `s-menu` says so in the browser's accessibility tree, which is what a
- * screen reader reads. An attribute on the `s-button` host never reaches it. Shopify renders the title bar's buttons.
- */
+/** An attribute on the `s-button` host never reaches the accessibility tree. */
 export async function assertMenusAnnounced(page: Page, expected: string[]): Promise<void> {
   const triggers = await page.locator('s-button:not([slot])').evaluateAll((buttons) =>
     buttons

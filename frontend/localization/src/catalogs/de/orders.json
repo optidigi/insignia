@@ -159,7 +159,6 @@
     "variant": "Variante",
     "quantity": "Menge",
     "refundedCount": "{{formattedCount}} erstattet oder entfernt",
-    "leftToMake": "Noch {{formattedCount}} herzustellen",
     "nothingToMake": "Erstattet oder entfernt: nicht herstellen",
     "conversion": "Produktanpassung: {{storeAmount}} zum Kurs {{rate}} = {{paidAmount}}",
     "empty": "Gekaufte Artikel müssen geprüft werden."
@@ -267,7 +266,6 @@
       "orderEditedBody": "Drucken Sie ein neues Produktionsblatt.",
       "orderUnreadHeading": "Diese Bestellung konnte nicht aus Shopify geladen werden",
       "priceDiffers": "Der Preis in dieser Bestellung weicht von dem Preis ab, den die Kundschaft beim Personalisieren gesehen hat. Prüfen Sie, ob die Personalisierung darin enthalten ist.",
-      "deleteSoon": "Laden Sie die Dateien vor dem Löschen am {{date}} herunter.",
       "artworkNeededHeading": "Motiv erforderlich",
       "missingArtwork_one": "Für {{formattedCount}} Veredelungsposition wird ein Motiv benötigt.",
       "missingArtwork_other": "Für {{formattedCount}} Veredelungspositionen werden Motive benötigt.",
@@ -286,6 +284,8 @@
       "customization": "Produktanpassung für {{productName}}",
       "ariaLabel": "{{productName}}, Gestaltung {{formattedNumber}}",
       "heading": "{{productName}} · Gestaltung {{formattedNumber}}",
+      "filesUntil": "Dateien verfügbar bis {{date}}",
+      "filesDeleted": "Die Dateien werden am {{date}} gelöscht. Laden Sie herunter, was Sie noch brauchen.",
       "noPlacementsHeading": "Produktanpassung muss geprüft werden"
     },
     "payment": {

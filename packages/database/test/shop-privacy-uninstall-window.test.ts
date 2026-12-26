@@ -15,8 +15,8 @@ import {
   type WindowShop,
 } from './support/uninstall-window-fixture.js';
 
-// Owner decision, 18 December 2026 (#1032): shop/redact may precede the exact private uninstall proof by at most
-// five minutes when that same installation's generic uninstall had already arrived.
+// shop/redact may precede the exact private uninstall proof by at most five minutes when that installation's
+// generic uninstall had already arrived.
 describe.runIf(Boolean(process.env.DATABASE_URL))(
   'shop/redact just before the private uninstall',
   {
@@ -25,7 +25,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
   () => {
     let db: Awaited<ReturnType<typeof openTestDatabase>>;
     let fx: ReturnType<typeof uninstallWindowFixture>;
-    /** Warnings from recovery: a candidate the batch selected and the recovery function then refused. */
     const skipped: string[] = [];
     beforeAll(async () => {
       await (await openTestDatabase()).destroy(); // version check
@@ -44,7 +43,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
       await recoverPending();
       expect(await fx.decisions(w.shop.shopId)).toEqual(['2']);
     }
-    /** The batch must not select the case, and the recovery function must refuse it on its own. */
     async function expectHeld(w: WindowCase, reason: string | RegExp = 'privacy receipt predates the exact uninstall') {
       await recoverPending();
       expect(skipped.filter((message) => message.includes(w.request))).toEqual([]);
@@ -140,7 +138,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
             generic: async () => null,
           },
         );
-        // Even collected inside generation 2's window, its frozen scope still names generation 1.
         const { at } = (
           await sql<{
             at: string;
@@ -151,7 +148,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
       });
 
       it('could be a late retry from the earlier installation', async () => {
-        // Only one generic callback ever arrived, after the reinstall: it may be about generation 1.
         await expectHeld(await fx.window({}, { firstGeneric: async () => {} }));
       });
 
@@ -187,7 +183,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
       it('erases all three when each has its own generic uninstall', async () => {
         const w = await fx.threeGenerations();
         await recoverPending();
-        expect(await fx.decisions(w.shop.shopId)).toEqual(['2', '3']); // generation 1 has its own recovery record
+        expect(await fx.decisions(w.shop.shopId)).toEqual(['2', '3']);
         expect(await fx.drain(w.shop.shopId, [3, 2, 1])).toEqual(['drained', 'drained', 'drained']);
         expect(await fx.drained(w.shop.shopId)).toEqual(['1', '2', '3']);
         expect(await fx.merchantRows(w.shop.shopId)).toEqual(erasedRows);
@@ -198,7 +194,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
         await recoverPending();
         expect(skipped.filter((message) => message.includes(w.request))).toEqual([]);
         await expect(recoverExact(w)).rejects.toThrow('privacy receipt predates the exact uninstall');
-        // Generation 2 qualifies by itself: its private proof precedes the request.
         expect(await fx.decisions(w.shop.shopId)).toEqual(['2']);
         expect(await fx.finalize(w.shop.shopId, 3)).toBe('no_authority');
         expect(await fx.merchantRows(w.shop.shopId)).toEqual(seededRows);
@@ -256,7 +251,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
         await startThird(w.shop);
         await recoverPending();
         expect(await fx.drain(w.shop.shopId)).toEqual(['dependency_pending', 'dependency_pending']);
-        await expectThirdUntouched(w.shop, seededRows); // generation 2's credential went, generation 3's stays
+        await expectThirdUntouched(w.shop, seededRows);
       });
 
       it('during recovery wins the shop lock and keeps the shared settings', async () => {

@@ -1,5 +1,3 @@
-/** Local-preview publication validation; this is not a Shopify publication adapter. */
-
 import {
   type PlacementPublishResult,
   placementPublicationIssues,
@@ -13,13 +11,8 @@ import {
   resolvePlacementPreviewStorage,
   writePlacementPreviewState,
 } from './placement-preview-storage.mts';
-/** The local preview reports the same outcomes as the editor's production publication port. */
 export type PublishPlacementPreviewResult = PlacementPublishResult;
 
-/**
- * Publish the reviewed current candidate as one tab-local snapshot. A production adapter
- * must persist/version-check the draft before publishing; this helper only simulates that seam.
- */
 export function publishPlacementPreviewProduct(
   example: PlacementSetupExample,
   currentCandidate: PlacementProduct,

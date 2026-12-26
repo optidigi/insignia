@@ -9,10 +9,8 @@ import {
   createAdminGrantAuthenticator,
 } from '../../src/server/admin/auth.ts';
 
-// #964: the open editor's idle status read is two authenticated requests (preferences, then the product's
-// configuration). The server reuses an installation observation for 30 s and re-reads one reused at 20 s or older in
-// the background (#913). A 30 s idle poll landed on the reuse limit, so every other poll re-read the installation
-// inline. The poll must land inside the refresh-ahead window, allowing for timer delay and request latency.
+// The server re-reads an observation reused at 20 s and drops it at 30 s, so the idle poll must
+// land inside that window.
 
 const start = Date.now();
 const shop = 'alpha.myshopify.com';
@@ -113,8 +111,6 @@ function editorSession() {
       };
       return { started: started.promise, confirm: result.resolve, fail: result.reject };
     },
-    /** One status read: preferences, then the configuration. A background re-read (about 0.6 s on staging) lands
-     * after both and before the next poll. */
     async poll() {
       assert.ok(await auth(preferences));
       assert.ok(await auth(configuration));
@@ -126,7 +122,7 @@ function editorSession() {
 for (const lateMs of [-2_000, 0, 2_000])
   test(`#964: an idle editor's poll (${lateMs} ms off schedule) never waits for an installation read after the first`, async () => {
     const session = editorSession();
-    await session.poll(); // The editor's load reads the installation once.
+    await session.poll();
     for (let poll = 0; poll < 10; poll++) {
       session.advance(IDLE_POLL_MS + lateMs);
       await session.poll();
@@ -169,7 +165,7 @@ for (const refreshed of [
     const { session, confirmation, second } = await pollDuringRefresh();
     session.setInlineInstallation(refreshed);
     await session.finishRefresh(refreshed);
-    confirmation.confirm(true); // The durable reply was for generation 1 before the change.
+    confirmation.confirm(true);
 
     const result = await second;
     if (refreshed.active) assert.equal(result?.actor.installationGeneration, '2');

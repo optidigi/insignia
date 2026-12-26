@@ -77,8 +77,6 @@ import { type ValidationIssue, ValidationSummary } from './validation-summary';
 
 /** How long the cart may take to open by itself before the buyer is offered to open it. */
 const CART_OPENING_MS = 4_000;
-/** From here Quantities says how much of the cart's limit is used. */
-const CART_LINES_NEAR = BUYER_CART_CAPACITY.variants - 4;
 
 export interface ClosedDesignerProps {
   completion: CartReceipt | null;
@@ -670,8 +668,9 @@ function DesignerSession({
       // Whole minutes, rounded up; without Retry-After the one-hour window is the longest wait.
       case 'session-limited':
         return t('customer:artwork.sessionLimited', { count: Math.ceil((retryAfterSeconds ?? 3600) / 60) });
-      // The owner's upload quota: name its wait when the server sent one (#337). It can be up to a day,
-      // and a wait is capped at an hour on its way here (port-failure.ts), so from an hour on it is "later".
+      // The owner's upload quota: name its wait when the server sent one (#337). An upload
+      // counts for 24 hours, and a wait is capped at an hour on its way here (port-failure.ts), so from an hour on, or
+      // without Retry-After, it names those 24 hours, the longest wait.
       case 'rate-limited':
         return retryAfterSeconds && retryAfterSeconds < 3600
           ? t('customer:artwork.uploadRateLimitedWait', { count: Math.ceil(retryAfterSeconds / 60) })
@@ -734,17 +733,13 @@ function DesignerSession({
   }, [step, designerOpen, suspended, editing, ports]);
   /** Every option with a quantity becomes one line in the cart. */
   const cartLines = otherCartLines + Object.values(quantities).filter((value) => (value ?? 0) > 0).length;
+  const cartLinesOver = cartLines - BUYER_CART_CAPACITY.variants;
   const cartLimitText =
-    step === 1 && cartLines >= CART_LINES_NEAR
-      ? t(
-          cartLines > BUYER_CART_CAPACITY.variants
-            ? 'customer:quantities.cartLinesExceeded'
-            : 'customer:quantities.cartLinesUsed',
-          {
-            formattedCount: new Intl.NumberFormat(formatLocale).format(cartLines),
-            formattedMax: new Intl.NumberFormat(formatLocale).format(BUYER_CART_CAPACITY.variants),
-          },
-        )
+    step === 1 && cartLinesOver > 0
+      ? t('customer:quantities.cartOptionLimit', {
+          formattedCount: new Intl.NumberFormat(formatLocale).format(cartLinesOver),
+          formattedMax: new Intl.NumberFormat(formatLocale).format(BUYER_CART_CAPACITY.variants),
+        })
       : '';
   function colorQuantity(id: ColorId): number {
     return sizes.reduce((sum, size) => {
@@ -2283,11 +2278,7 @@ function DesignerSession({
                     <span id="cart-failure">{failureView.detail || message(failureView.message)}</span>
                   </div>
                 )}
-                {cartLimitText && (
-                  <p className={`quantity-cart-limit ${cartLines > BUYER_CART_CAPACITY.variants ? 'exceeded' : ''}`}>
-                    {cartLimitText}
-                  </p>
-                )}
+                {cartLimitText && <p className="quantity-cart-limit">{cartLimitText}</p>}
                 {validationIssues.length > 0 && (
                   <button type="button" className="validation-return" onClick={showValidation}>
                     {t('customer:validation.issueCount', {

@@ -9,14 +9,11 @@ export type PurchaseDiscoveryClaim = {
   cursor: string | null;
   claimToken: string;
 };
-/** An order discovery skipped after it failed to read the same way on repeated attempts. */
 export type PurchaseDiscoverySkip = {
   orderId: string;
-  /** The order version the discovery page listed. */
   updatedAt: string;
   failureKind: 'invalid_provider_shape' | 'incomplete_order' | 'order_unavailable' | 'provider_order_error';
 };
-/** A skipped order due for another read. */
 export type PurchaseDiscoverySkipRetry = {
   shopId: string;
   installationGeneration: string;
@@ -93,10 +90,7 @@ export function createPurchaseCursorRepository(db: Kysely<Database>) {
         return claims;
       });
     },
-    /**
-     * Advances the window. Orders the page skipped are recorded in the same transaction, so a skip
-     * row exists exactly when the watermark can pass the order.
-     */
+    /** Skips are recorded in the same transaction, so a skip row exists exactly when the watermark can pass. */
     async completePurchaseDiscovery(
       input: PurchaseDiscoveryClaim & { nextCursor: string | null; skipped?: readonly PurchaseDiscoverySkip[] },
     ) {
@@ -130,11 +124,7 @@ export function createPurchaseCursorRepository(db: Kysely<Database>) {
         SET failure_kind=EXCLUDED.failure_kind,last_attempt_at=clock_timestamp(),resolved_at=NULL`.execute(tx);
       });
     },
-    /**
-     * Claims at most `limit` unresolved skips of current, readable installations whose last read
-     * was over an hour ago, and marks this attempt. Another worker does not claim them for an hour.
-     * Retries stop a week after the skip; the row stays unresolved for review.
-     */
+    /** A claimed skip isn't claimed again for an hour. Retries stop a week later; the row stays for review. */
     async claimPurchaseDiscoverySkips(limit = 5): Promise<PurchaseDiscoverySkipRetry[]> {
       if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Error('INVALID_DISCOVERY_BUDGET');
       const result = await sql<{
@@ -162,7 +152,6 @@ export function createPurchaseCursorRepository(db: Kysely<Database>) {
         updatedAt: row.order_updated_at.toISOString(),
       }));
     },
-    /** A later read of a skipped order succeeded and its facts are stored. */
     async resolvePurchaseDiscoverySkip(input: PurchaseDiscoverySkipRetry) {
       await sql`UPDATE purchase_discovery_skips SET resolved_at=clock_timestamp()
       WHERE shop_id=${input.shopId} AND installation_generation=${input.installationGeneration}::bigint

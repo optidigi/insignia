@@ -38,8 +38,6 @@ after(async () => {
   if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
 });
 
-// The fixture prices one item at €12.00.
-// `compact` renders stepper fields (two colours, one size); `grid` renders plain fields (four sizes).
 const layouts = { compact: '', grid: '&sizes=4' } as const;
 const field = '#quantity-white-small';
 
@@ -51,7 +49,6 @@ async function openQuantities(engine: string, layout: keyof typeof layouts): Pro
   return page;
 }
 
-/** Selects the field's current text, then presses the keys one at a time like a shopper. */
 async function typeKeys(page: Page, keys: string) {
   await page.locator(field).click();
   await page.keyboard.press('ControlOrMeta+A');

@@ -52,7 +52,6 @@ async function boundedSvg(response: Response): Promise<Buffer> {
   return body;
 }
 
-/** Small, successful-response-only cache for fixed public Polaris assets. */
 export function createPreviewIconLoader(fetcher: typeof fetch = fetch) {
   const cache = new Map<string, Promise<Buffer>>();
   return (asset: PreviewIconAsset): Promise<Buffer> => {

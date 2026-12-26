@@ -63,11 +63,10 @@ describe('#962 Storefront access token storage', () => {
         .executeTakeFirstOrThrow();
       expect(JSON.stringify(row.storefront_envelope)).not.toContain('synthetic-storefront-1');
       expect(row.storefront_envelope).toMatchObject({ v: 1, kid: 'synthetic-k1' });
-      // Storing the token is not a credential write: refresh claims and the #790/#912 markers read updated_at.
+      // Refresh claims and hold markers read updated_at: storing the token must not move it.
       expect(row.updated_at).toEqual(before.updated_at);
       expect(row.credential_version).toBe(before.credential_version);
 
-      // Compare-and-set: a writer that saw no token cannot overwrite one stored since.
       expect(
         await core.credentials.replaceStorefrontToken({ ...scope, token: 'synthetic-storefront-2', expected: null }),
       ).toBe('changed');
@@ -171,11 +170,9 @@ describe('#962 Storefront access token storage', () => {
         .where('shop_id', '=', scope.shopId)
         .executeTakeFirstOrThrow();
       expect(await claim(at('2026-12-15T08:00:00Z'))).toBe('claimed');
-      // Another process within the lease waits: it keeps the Admin check meanwhile.
       expect(await claim(at('2026-12-15T08:09:59Z'))).toBe('blocked');
       for (const time of ['08:10:00', '08:20:00', '08:30:00', '08:40:00'])
         expect(await claim(at(`2026-12-15T${time}Z`))).toBe('claimed');
-      // The sixth attempt of the UTC day is refused, however long after the last.
       expect(await claim(at('2026-12-15T23:59:00Z'))).toBe('blocked');
       expect(await claim(at('2026-12-16T00:00:00Z'))).toBe('claimed');
       const row = await database
@@ -186,7 +183,6 @@ describe('#962 Storefront access token storage', () => {
       expect(row).toMatchObject({ storefront_attempts: 1, ...before });
       expect(row.storefront_attempted_at).toEqual(at('2026-12-16T00:00:00Z'));
 
-      // A token stored since the caller read the row: use that one instead of creating another.
       await core.credentials.replaceStorefrontToken({ ...scope, token: 'synthetic-stored', expected: null });
       expect(await claim(at('2026-12-16T01:00:00Z'))).toBe('changed');
       const stored = await core.credentials.readStorefrontToken(scope);

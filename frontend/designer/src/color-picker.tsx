@@ -39,8 +39,7 @@ export function ColorPicker({ colors, selected, presentation, onChoose }: ColorP
       resultsRef.current?.scrollTo({ top: 0 });
       return;
     }
-    // The parent opens the native dialog after mount, so reveal the selection
-    // once the dialog has layout, including selections late in a long palette.
+    // The parent opens the dialog after mount: reveal the selection once it has layout.
     const frame = requestAnimationFrame(() => selectedRef.current?.scrollIntoView({ block: 'nearest' }));
     return () => cancelAnimationFrame(frame);
   }, [query]);

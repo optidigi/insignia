@@ -3,10 +3,6 @@ import { type PublishedConfig, validateCustomizationDraft } from '@insignia/doma
 
 export type DraftCompatibility = 'current' | 'publication-changed' | 'choice-unavailable' | 'configuration-unavailable';
 
-/**
- * Whether a saved draft's choices are still offered by the product's current publication. A draft may have no
- * sizes or colours yet (#366); its placements and options are checked exactly as a quote checks them.
- */
 export function draftCompatibility(
   shopId: string,
   draft: BuyerDraftGroup,

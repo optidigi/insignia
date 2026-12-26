@@ -36,10 +36,11 @@ export interface ArtworkArchive {
   filename: string;
   expiresAt: number;
   purchases: PurchaseView[];
-  download(signal: AbortSignal, localization?: AdminLocaleSnapshot): Promise<Uint8Array<ArrayBuffer>>;
+  download(signal: AbortSignal, localization?: AdminLocaleSnapshot): Promise<Blob>;
   dispose(): void;
 }
-const maxBytes = 64 * 1024 * 1024;
+/** All in the browser's memory, and once more in the finished ZIP. */
+const maxBytes = 256 * 1024 * 1024;
 const maxFiles = 200;
 const english = createAdminTranslator('en');
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -88,7 +89,6 @@ async function readOriginal(
     );
   return bytes;
 }
-/** Current original files only. Identical assets within an order share a file; the manifest maps every placement. */
 export async function prepareArtworkArchive(
   ids: readonly string[],
   signal: AbortSignal,
@@ -217,7 +217,7 @@ export async function prepareArtworkArchive(
             );
             // The link's end matters only until the file is here.
             requireLive(Math.min(Date.parse(access.expiresAt), placementDeadline), signal);
-            // One file in several places is stored once, but each place is asked for: the shopper may have changed one.
+            // One file is stored once, but each place is asked for: the shopper may have changed one.
             if (existing) {
               expiresAt = Math.min(expiresAt, placementDeadline);
               entry.file = existing;
@@ -364,11 +364,11 @@ export async function prepareArtworkArchive(
             })}\n`;
           }),
         ].join('\n');
-        const chunks: Uint8Array[] = [];
+        const chunks: Uint8Array<ArrayBuffer>[] = [];
         let archiveError: Error | null = null;
         const zip = new Zip((error, data) => {
           if (error) archiveError = error;
-          else chunks.push(data);
+          else chunks.push(data as Uint8Array<ArrayBuffer>);
         });
         try {
           for (const [path, data] of [...files.entries(), ['README.txt', strToU8(manifest)] as const]) {
@@ -384,14 +384,7 @@ export async function prepareArtworkArchive(
           zip.end();
           if (archiveError) throw archiveError;
           requireLive(expiresAt, caller);
-          const result = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-          let offset = 0;
-          for (const chunk of chunks) {
-            result.set(chunk, offset);
-            offset += chunk.length;
-          }
-          requireLive(expiresAt, caller);
-          return result;
+          return new Blob(chunks, { type: 'application/zip' });
         } finally {
           zip.terminate();
         }

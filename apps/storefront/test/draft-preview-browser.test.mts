@@ -13,13 +13,11 @@ import { required } from './support.mts';
 
 const app = 'https://app.insigniacustomizer.com';
 const store = 'https://shirts.example.test';
-/** The store's own domain: Shopify sends the visitor there from its other addresses. */
 const storeDomain = 'https://www.shirts.example.test';
 const productPage = (productId = '111') =>
   `<!doctype html><html lang="en"><body><h1>Shirt</h1><insignia-cart-repair cart-clean page-product-id="${productId}" proxy-base="/apps/insignia" cart-root="/" country="US" market-id="42"></insignia-cart-repair><script defer src="/cdn/insignia-storefront.js"></script></body></html>`;
 
 const uploaded = 'uploaded-photo';
-/** Its image was never measured, which is optional. */
 const draft = {
   id: 'gid://shopify/Product/111',
   title: 'Shirt <img src=x onerror=alert(1)>',
@@ -50,7 +48,6 @@ const draft = {
 };
 type Admin = { previewErrors: string[] };
 
-/** The admin's real launcher on the app's origin, and the built storefront script on a store that redirects. */
 async function stores(t: { after(fn: () => Promise<void>): void }) {
   const dist = await mkdtemp(join(tmpdir(), 'insignia-draft-preview-'));
   t.after(() => rm(dist, { recursive: true, force: true }));
@@ -97,7 +94,6 @@ async function stores(t: { after(fn: () => Promise<void>): void }) {
   return { context, requests, page: (value: string) => (html = value) };
 }
 
-/** Presses the button on a page of `origin`; the tab that opens is the store's. */
 async function press(
   context: BrowserContext,
   options: { origin?: string; live?: boolean; address?: string; theme?: 'available' } = {},
@@ -165,7 +161,6 @@ test('a draft opens in the Designer on the product page, can be tried but not or
   const { admin, tab } = await press(context);
   const notice = designer(tab).getByText('Preview of your draft. It can’t be ordered.', { exact: true });
   await notice.waitFor();
-  // The store sent the visitor on to its own domain; the draft arrived all the same.
   assert.equal(tab.url(), `${storeDomain}/products/shirt`);
   assert.equal(await hasOpener(tab), false, 'the store page drops its link to the admin');
   await designer(tab).getByRole('heading', { name: draft.title, exact: true }).waitFor();
@@ -179,7 +174,6 @@ test('a draft opens in the Designer on the product page, can be tried but not or
   );
   assert.doesNotMatch(await designer(tab).locator('body').innerText(), /7[.,]31|€|\$|add to cart/i);
 
-  // Drawing the file never opens the address in its DOCTYPE (#1304): not through the page, nor past it to a real server.
   let opened = 0;
   const dtd = createServer((socket) => {
     opened++;
@@ -260,12 +254,10 @@ test('a store page shows nothing from another site or for another product', { ti
   page(productPage('222'));
   const other = await press(context);
   await other.tab.waitForURL(`${storeDomain}/products/shirt`);
-  // Shopify's password page: no product, so nothing to wait for.
   page(productPage().replace('page-product-id="111" ', ''));
   const password = await press(context);
   await password.tab.waitForURL(`${storeDomain}/products/shirt#insignia-preview`);
   await password.tab.waitForFunction(() => window.opener === null, undefined, { timeout: 5000 });
-  // Both tabs of the admin wait in vain, then say so; the store pages stay as they are.
   await Promise.all(
     [elsewhere, other].map(async ({ admin, tab }) => {
       await admin.waitForFunction(() => (window as unknown as Admin).previewErrors.length, undefined, {

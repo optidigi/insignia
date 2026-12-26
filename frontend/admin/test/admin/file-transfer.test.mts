@@ -4,7 +4,6 @@ import { adminRequestPolicy } from '../../src/shared/admin-request-policy.ts';
 import { readChunks, whileMoving } from '../../src/shared/file-transfer.ts';
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
-/** A download whose bytes the test sends, and which ends with its signal as a fetch body does. */
 function download(signal: AbortSignal) {
   let source: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>> | undefined;
   const body = new ReadableStream<Uint8Array<ArrayBuffer>>({

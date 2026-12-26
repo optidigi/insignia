@@ -1,7 +1,7 @@
 import { adminRequestPolicy } from './admin-request-policy.ts';
 import { readFreshBridgeToken } from './bridge-token.ts';
 
-// Shared per scheduling policy: a publication never shares an ordinary request's token promise.
+// A publication never shares an ordinary request's token promise.
 const tokenRequests = new Map<string, Promise<string>>();
 async function browserDeadline<T>(
   task: (signal: AbortSignal) => Promise<T>,
@@ -74,35 +74,28 @@ async function jsonResponse<T>(response: Response): Promise<T> {
   if (!response.ok)
     throw Object.assign(new Error(body.message ?? body.error ?? `Request failed (${response.status})`), {
       status: response.status,
-      // The server's stable reason (BUSY, or a config rejection code; see config-rejection.ts); callers validate it.
       code: typeof body.code === 'string' ? body.code : undefined,
       validationIssues: body.validationIssues,
       noEffect: body.noEffect === true,
-      // STORE_PREPARING: when the store can publish again; callers validate it.
       ...(typeof body.readyAt === 'string' ? { readyAt: body.readyAt } : {}),
     });
   return body;
 }
-/** Shopify was throttling or degraded; nothing happened and the same action can be retried. */
+/** Shopify was throttling or degraded; nothing happened and the action can be retried. */
 export function isShopifyBusy(error: unknown): boolean {
   return !!error && typeof error === 'object' && 'code' in error && error.code === 'BUSY';
 }
-/** A failure without an HTTP answer after the request was actually sent: its effect is unknown.
- * Failures before dispatch (token wait, deadline, missing host) are known to have had none. */
+/** No HTTP answer after the request was sent: its effect is unknown. */
 export function isUnansweredRequest(error: unknown): boolean {
   return (
     !!error && typeof error === 'object' && !('status' in error) && 'dispatched' in error && error.dispatched === true
   );
 }
-// A navigation cancels this page's requests before the next page appears (Firefox does so at once), and that looks
-// like a lost connection. So after `beforeunload` a failure without an HTTP answer is held back: the page keeps its
-// loading state until it is gone. No event says that the merchant stayed after all (cancelled "Leave page?", Esc, a
-// download, a `mailto:` link), so the hold simply ends 5 s after the last `beforeunload`; the caller then gets its
-// original failure, a write's unknown outcome included. Links to a new tab send this page no `beforeunload`, links to
-// `_top` do. A page restored by Back needs nothing extra: the clock kept running while it was away.
+// Navigation cancels pending requests (Firefox before the next page appears), which looks like a lost connection:
+// such a failure is held until 5 s after the last `beforeunload`.
 const LEAVING_MS = 5000;
 let leavingUntil = 0;
-/** How often this page was left; Back can restore it with its timers. */
+/** Back can restore a left page with its timers. */
 let departures = 0;
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', () => {
@@ -115,12 +108,11 @@ if (typeof window !== 'undefined') {
 async function holdWhileLeaving(caller?: AbortSignal | null): Promise<void> {
   while (performance.now() < leavingUntil && !caller?.aborted) await new Promise((resolve) => setTimeout(resolve, 100));
 }
-/** The waits before the second and the third try while Shopify is busy, as in the artwork upload client. */
 const BUSY_WAITS_MS = [2_000, 5_000];
 /** Signing setup consumes a single-use owner allocation, including ambiguous replies. */
 const singleAttempt = (path: string, init: RequestInit) =>
   path === '/api/admin/signing' && init.method?.toUpperCase() === 'POST';
-/** The artwork upload client repeats its own requests (artwork-upload.ts). */
+/** The artwork upload client repeats its own requests. */
 const repeatsWhileBusy = (path: string, init: RequestInit) =>
   !singleAttempt(path, init) && !path.startsWith('/api/artwork');
 function pause(ms: number, caller?: AbortSignal | null): Promise<void> {
@@ -136,12 +128,8 @@ function pause(ms: number, caller?: AbortSignal | null): Promise<void> {
     caller?.addEventListener('abort', abort, { once: true });
   });
 }
-/**
- * Sends a request with a verified session. BUSY means that nothing happened (`busyWithoutEffect` on the server), so the
- * same request is sent again, at most twice; any other failure is the caller's. Aborting `init.signal` or leaving the
- * page ends the waiting; `stopRepeating` does that too, but never cancels a request that was already sent.
- * `resendValidityMs`: a resent publish's required session-token validity (#468).
- */
+/** BUSY means nothing happened, so the same request is sent again, at most twice. `stopRepeating` ends the waiting
+ * but never cancels a request already sent. */
 export async function authenticatedJson<T>(
   path: string,
   init: RequestInit = {},
@@ -166,13 +154,9 @@ export async function authenticatedJson<T>(
     }
   }
 }
-/** The wait before a write without a clear answer is sent once more. */
 const UNANSWERED_WAIT_MS = 2_000;
-/**
- * Sends a write that the server does only once per idempotency key, and sends it once more (`again`) when no answer
- * came or the server failed: it may or may not have been done, and the same key and bytes are safe either way. Not for
- * publishing or taking customization off: an unanswered one is followed instead. Leaving the page ends the waiting.
- */
+/** Sent once more on no answer or a server error: the same key and bytes are safe either way. Not for publish or
+ * take-off, which are followed instead. */
 export async function sendKeyed<T>(
   send: (again: boolean) => Promise<T>,
   wait: (ms: number) => Promise<void> = pause,

@@ -2,17 +2,12 @@ import { sql, type Transaction } from 'kysely';
 import type { Database, PublicationStatus } from '../client/database.js';
 import { canonicalJson, sha256CanonicalJson } from '../hash/canonical.js';
 
-/** A publish request whose operation is still unprepared this long after it was committed has
- * stopped (its request prepares within seconds); it lapses as abandoned (spec §6.2). */
+/** A request prepares within seconds, so one unprepared this long has stopped and lapses (spec §6.2). */
 export const UNPREPARED_PUBLICATION_LAPSE = '10 minutes';
 
-/** Whether product config `c` was ever published, or may have been: any publication of any installation counts, except
- * one abandoned before a product field was written. Without one, Insignia never wrote that product's fields. */
+/** Ever published, or maybe, by any installation. Without it Insignia never wrote the product's fields. */
 export const PUBLICATION_RECORDED = sql<boolean>`EXISTS (SELECT 1 FROM publication_operations recorded
-  LEFT JOIN m5_activation_state ended USING (shop_id, config_id, operation_id)
-  WHERE recorded.shop_id=c.shop_id AND recorded.config_id=c.config_id
-    AND NOT (recorded.status='failed' AND recorded.availability_resolved_at IS NOT NULL
-      AND ended.kind IS NOT DISTINCT FROM 'ABANDON_RESTORED'))`;
+  WHERE recorded.shop_id=c.shop_id AND recorded.config_id=c.config_id)`;
 
 export interface PublicationOperation {
   shopId: string;
@@ -270,16 +265,13 @@ export function createPublicationRepository(transaction: Transaction<Database>) 
     async activate(shopId: string, configId: string, operationId: string): Promise<'activated' | 'stale'> {
       const locked = await lockedOperation(shopId, configId, operationId);
       if (!isCurrent(locked) || !locked.operation || !locked.config) return 'stale';
-      // M4's exact remote readback is only an activation candidate. The M3 journal
-      // must not turn it into an effective quote revision before a separate,
-      // durable activation decision has recorded its evidence.
-      const m4 = await sql<{ phase: string; activation_evidence: string | null }>`
-        SELECT phase, activation_evidence FROM m4_publication_progress
+      // A remote readback is only an activation candidate: the journal must not make it an effective quote revision
+      // before activation.
+      const m4 = await sql<{ phase: string }>`
+        SELECT phase FROM m4_publication_progress
         WHERE shop_id=${shopId} AND config_id=${configId} AND operation_id=${operationId}
         FOR UPDATE`.execute(transaction);
-      // Historical M3 journal fixtures have no M4 progress row. The M4 projection
-      // cannot use that compatibility seam, even if an internal caller skipped
-      // the production publisher when requesting its intent.
+      // A journal without a progress row is never projected, even if a caller skipped the production publisher.
       if (
         !m4.rows[0] &&
         typeof locked.operation.expected_projection === 'object' &&
@@ -288,7 +280,7 @@ export function createPublicationRepository(transaction: Transaction<Database>) 
         locked.operation.expected_projection.version === 'm4-publication-v1'
       )
         return 'stale';
-      if (m4.rows[0] && (m4.rows[0].phase !== 'active' || !m4.rows[0].activation_evidence)) return 'stale';
+      if (m4.rows[0] && m4.rows[0].phase !== 'active') return 'stale';
       if (locked.operation.status === 'activated') {
         return locked.config.effective_operation_id === operationId ? 'activated' : 'stale';
       }

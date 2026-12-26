@@ -133,7 +133,6 @@ isolatedTest('cgroup memory and whole-unit wall/CPU limits kill misbehaving nati
       runArtworkSandbox('isolation-probe.js', Buffer.from(JSON.stringify({ mode }))),
       (error: Record<string, unknown>) => {
         assert.equal(error.code, 'REJECTED');
-        // Only the memory kill is a "too large to process" outcome; CPU and wall-clock kills stay generic.
         assert.equal(error.reason, mode === 'memory' ? 'TOO_LARGE_TO_PROCESS' : undefined, mode);
         return true;
       },
@@ -141,33 +140,50 @@ isolatedTest('cgroup memory and whole-unit wall/CPU limits kill misbehaving nati
     assert.ok(Date.now() - start < 22500, `${mode} did not terminate promptly`);
   }
 });
-/**
- * Valid images at the 50 MP limit, generated rather than committed. The largest valid files take longer to make
- * than to inspect; the peaks measured with those are in spec §12.2.
- */
+isolatedTest('a crafted SVG is refused as its own fault and a large ordinary one passes', async () => {
+  const file = (body: string) =>
+    Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">${body}</svg>`);
+  const mebibyte = 1024 * 1024;
+  const classes = file(`<g class="${'ab '.repeat(mebibyte / 3 - 1)}"/>`.repeat(18));
+  await assert.rejects(inspectArtwork(classes), { code: 'REJECTED', reason: undefined });
+  // The parser itself runs out of JavaScript heap here, before the policy sees any text.
+  const parserCrash = file(`<title><![CDATA[${'] '.repeat(9 * mebibyte)}]]></title>`);
+  await assert.rejects(inspectArtwork(parserCrash), { code: 'REJECTED', reason: 'TOO_LARGE_TO_PROCESS' });
+  const path = (i: number) => `<path id="p${i}" class="st${i % 40} cls" d="M${i % 40} 0${'l1.25 2.5'.repeat(120)}z"/>`;
+  const ordinary = file(Array.from({ length: 15_000 }, (_, i) => path(i)).join('\r\n'));
+  assert.ok(ordinary.length > 15 * mebibyte && ordinary.length < MAX_BYTES);
+  assert.equal((await inspectArtwork(ordinary)).mimeType, 'image/svg+xml');
+});
+isolatedTest('a crash after the start is the fault of the file; a stop from outside is not', async () => {
+  const end = (signal: string) =>
+    runArtworkSandbox('isolation-probe.js', Buffer.from(JSON.stringify({ mode: 'signal', signal })));
+  for (const signal of ['SIGILL', 'SIGTRAP', 'SIGABRT', 'SIGFPE', 'SIGSEGV'])
+    await assert.rejects(end(signal), { code: 'REJECTED', reason: undefined }, signal);
+  for (const signal of ['SIGTERM', 'SIGKILL', 'SIGBUS'])
+    await assert.rejects(end(signal), { code: 'UNAVAILABLE' }, signal);
+});
 let fixtures: Promise<{ heavy: Record<string, Buffer>; baseline: Record<string, Buffer> }> | undefined;
 function nearLimitFixtures() {
   fixtures ??= (async () => {
     const { default: sharp } = await import('sharp');
-    const side = 7071; // 49.999 MP
-    // A coarse noise tile scaled up: real decoder work in a small file.
+    const side = 7071;
     const noise = Buffer.alloc(64 * 64 * 4);
     for (let i = 0; i < noise.length; i++) noise[i] = (i * 2654435761) >>> 24;
     const tile = (channels: 3 | 4) =>
       sharp(noise.subarray(0, 64 * 64 * channels), { raw: { width: 64, height: 64, channels } }).resize(side, side, {
         kernel: 'nearest',
       });
-    // Convert the small tile, then scale in CMYK: converting 50 MP through the colour profile takes ~20 s.
+    // Scale in CMYK after converting the small tile: converting 50 MP through the colour profile
+    // takes ~20 s.
     const cmykTile = await tile(3).resize(64, 64).toColourspace('cmyk').jpeg().toBuffer();
     const cmyk = () =>
       sharp(cmykTile).pipelineColourspace('cmyk').resize(side, side, { kernel: 'nearest' }).toColourspace('cmyk');
     return {
-      // Decoders that hold the whole image besides the raw output: all killed under the former 256 MiB.
       heavy: {
         'progressive JPEG 4:4:4': await tile(3).jpeg({ progressive: true, chromaSubsampling: '4:4:4' }).toBuffer(),
         'progressive CMYK JPEG': await cmyk().jpeg({ progressive: true }).toBuffer(),
         'interlaced RGBA PNG': await tile(4).png({ progressive: true }).toBuffer(),
-        'interlaced 16-bit RGBA PNG': await tile(4).toColourspace('rgb16').png({ progressive: true }).toBuffer(), // the heaviest
+        'interlaced 16-bit RGBA PNG': await tile(4).toColourspace('rgb16').png({ progressive: true }).toBuffer(),
       },
       baseline: {
         'CMYK JPEG': await cmyk().jpeg().toBuffer(),
@@ -193,7 +209,7 @@ isolatedTest('valid images at the pixel limit pass inspection within the per-job
   }
 });
 isolatedTest('valid images killed by a too-small memory budget are rejected as too large to process', async () => {
-  // They peak at several times 128 MiB (spec §12.2), so a decoder upgrade that shifts peaks a little cannot make this flaky.
+  // They peak at several times 128 MiB (spec §12.2), so a decoder upgrade cannot make this flaky.
   for (const [name, source] of Object.entries((await nearLimitFixtures()).heavy))
     await assert.rejects(
       runArtworkSandbox('child.js', source, undefined, { memoryMaxMiB: 128 }),
@@ -301,7 +317,6 @@ isolatedTest('representative editor exports, including text, render inside the i
     assert.equal(Math.max(preview.width ?? 0, preview.height ?? 0), 512, name);
   }
 });
-/** First and last preview columns holding a dark pixel, or undefined when the preview is blank. */
 async function inkSpan(preview: Uint8Array): Promise<[number, number] | undefined> {
   const { default: sharp } = await import('sharp');
   const { data, info } = await sharp(preview)
@@ -329,7 +344,7 @@ isolatedTest('SVG text renders real glyphs from the bundled fonts, not missing-g
     const narrow = await inkSpan((await inspectArtwork(text(family, 'llll'))).preview);
     const wide = await inkSpan((await inspectArtwork(text(family, 'WWWW'))).preview);
     assert.ok(narrow && wide, `${family}: text produced no dark pixels`);
-    // Missing-glyph boxes share one width; real proportional glyphs differ several-fold, monospace ones do not.
+    // Missing-glyph boxes share one width; real proportional glyphs differ several-fold.
     const ratio = (wide[1] - wide[0]) / (narrow[1] - narrow[0]);
     if (family.includes('Courier')) assert.ok(ratio < 1.3, `${family}: monospace ratio ${ratio}`);
     else assert.ok(ratio > 2.5, `${family}: glyph width ratio ${ratio} looks like missing-glyph boxes`);

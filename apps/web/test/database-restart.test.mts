@@ -9,7 +9,6 @@ import { required } from './http-fixtures.mts';
 import { type BuiltProcess, startBuilt } from './support/built-process.mts';
 import { isolatedDatabase } from './support/isolated-database.mts';
 
-/** Each process tags its connections, so the test ends exactly the backends a Postgres restart would. */
 const TAG = 'insignia_restart_';
 
 function poolErrorEvents(output: string, databasePool: string) {
@@ -35,8 +34,6 @@ async function until(condition: () => Promise<boolean> | boolean, timeoutMs: num
   return false;
 }
 
-// #920: Postgres ending pooled connections (57P01 while its container is replaced) must not end the web or worker
-// process. pg discards the lost clients, each process logs one line per lost client, and the next request reconnects.
 test('built web and worker survive Postgres ending their connections and keep processing webhooks', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 90_000,
@@ -53,7 +50,6 @@ test('built web and worker survive Postgres ending their connections and keep pr
   };
   const secret = 'synthetic-webhook-hmac-test-secret';
   const metricsToken = 'synthetic-metrics-token';
-  // Both processes keep their whole output, so the leak assertions below see all of it.
   const server = await startBuilt(
     'web',
     {
@@ -86,7 +82,6 @@ test('built web and worker survive Postgres ending their connections and keep pr
     });
     assert.equal(response.status, 200, server.output());
     const { inboxId } = (await response.json()) as { inboxId: string };
-    // The worker's handler reads the inbox through its core pool before it completes the job.
     assert.ok(
       await until(
         async () =>
@@ -124,17 +119,15 @@ test('built web and worker survive Postgres ending their connections and keep pr
     };
     const started = worker;
     assert.ok(await until(() => ready(started.url), 15_000), `worker not ready\n${started.output()}`);
-    // Both core pools now hold idle clients (pg closes them only after 10 s idle).
+    // pg closes idle clients only after 10 s.
     await deliver();
 
-    // Waiting for the job can outlast the web pool's idle timeout; a scrape leaves it a fresh idle client.
     const scrape = await fetch(`${server.url}/api/internal/metrics`, {
       headers: { authorization: `Bearer ${metricsToken}` },
     });
     assert.equal(scrape.status, 200, server.output());
     await scrape.arrayBuffer();
 
-    // As during a Postgres container replace: every backend of both processes ends with 57P01.
     const ended = await pool.query<{ application_name: string }>(
       `SELECT application_name FROM pg_stat_activity
         WHERE application_name LIKE $1 AND pg_terminate_backend(pid)`,
@@ -146,7 +139,6 @@ test('built web and worker survive Postgres ending their connections and keep pr
       poolErrorEvents(started.output(), 'worker-core').length > 0 &&
       poolErrorEvents(server.output(), 'web-runtime').length > 0;
     await until(() => logged() || !alive(server) || !alive(started), 10_000);
-    // Past the moment an unhandled pool error would have ended either process.
     await delay(1000);
     assert.ok(alive(started), `worker process ${exited(started)}\n${started.output()}`);
     assert.ok(alive(server), `web process ${exited(server)}\n${server.output()}`);
@@ -171,7 +163,6 @@ test('built web and worker survive Postgres ending their connections and keep pr
       assert.doesNotMatch(output, /insignia-isolated-pg|postgresql:\/\/|application_name/);
     }
 
-    // Work continues: the web pool stores a new delivery and the worker's pools process its job.
     assert.ok(await until(() => ready(started.url), 30_000), `worker did not recover\n${started.output()}`);
     await deliver();
     assert.equal(required(await fetch(`${server.url}/live`)).status, 200);

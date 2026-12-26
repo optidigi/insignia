@@ -79,7 +79,6 @@ describe('verified merchant bootstrap to durable offline credentials', () => {
     expect(await f.run()).toBe('unresolved');
     expect(f.credentials.rejectAcquisition).not.toHaveBeenCalled();
     expect(f.credentials.completeAcquisition).not.toHaveBeenCalled();
-    // The finished-but-unknown exchange ends its in-flight lease, so later callers see unresolved, not busy.
     expect(f.credentials.settleUnresolved).toHaveBeenCalledWith({
       shopId: identity.shopId,
       installationGeneration: identity.installationGeneration,

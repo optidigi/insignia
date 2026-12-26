@@ -21,7 +21,6 @@ export type ArtworkUploadNotice =
   | { kind: 'download-failed' }
   | { kind: 'access-denied' };
 
-/** Only lease facts and stable notice reasons enter this model. Private URLs and copy stay outside. */
 export type ArtworkUploadState = {
   selection: Selection;
   operation: Operation;
@@ -59,7 +58,6 @@ export function artworkFailureClearsSelection(kind: OperationKind, status: numbe
   );
 }
 
-/** What a failed operation tells the merchant: lost access first, then the reason the upload client named. */
 export function artworkFailureNotice(
   kind: OperationKind,
   status: number | undefined,

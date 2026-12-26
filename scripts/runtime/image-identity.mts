@@ -20,8 +20,7 @@ const octal = (bytes: Buffer) => {
   return number;
 };
 
-/** Reads, never extracts, the single-image OCI Docker-save format
- * produced by the reviewed image controls. No tag supplies identity. */
+/** Reads, never extracts. No tag supplies identity. */
 export interface ImageReceipt {
   imageId: string;
   sha256: string;
@@ -145,7 +144,6 @@ export async function qualifyImageArchive({ archive, receipt }: { archive: strin
   }
 }
 
-/** Pure linkage control; entries must be obtained from qualified archive bytes. */
 export function qualifyImageEntries({ entries, receipt }: { entries: Map<string, ImageEntry>; receipt: ImageReceipt }) {
   const { qualified, gzipLayers } = inspectImageEntries({ entries, receipt });
   assert.equal(gzipLayers.length, 0, 'compressed layers require archive verification');
@@ -213,8 +211,7 @@ function inspectImageEntries({ entries, receipt }: { entries: Map<string, ImageE
   assert.equal(classic.length, 1);
   assert.equal(object(required(classic[0])).Config, blob(manifest.config));
   assert.deepEqual(object(required(classic[0])).Layers, layerNames, 'classic and OCI layers must agree');
-  // Classic Docker stores report the config digest; the containerd image store reports the
-  // digest of the single platform manifest. Both are exact bytes qualified in this archive.
+  // Classic Docker stores report the config digest, containerd the platform manifest digest.
   assert.ok(
     receipt.imageId === stringValue(object(manifest.config).digest) ||
       receipt.imageId === stringValue(descriptor.digest),
@@ -234,8 +231,7 @@ function inspectImageEntries({ entries, receipt }: { entries: Map<string, ImageE
   };
 }
 
-/** Containerd may report manifest ID; classic Docker reports config ID. Both
- * must be proven by this exact archive, never provided as arbitrary aliases. */
+/** Both must be proven by this exact archive, never provided as arbitrary aliases. */
 export function verifyNativeImageIdentity({
   qualified,
   image: imageInput,

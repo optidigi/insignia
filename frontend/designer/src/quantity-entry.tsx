@@ -20,25 +20,18 @@ interface QuantityEntryProps {
   onAddRow: () => void;
 }
 
-/**
- * The quantity a field's text means: 0 when empty, NaN unless it is plain digits. The field is a
- * text input because a number input rewrites or drops typed separators ("1,5" became 15) (#416).
- */
+/** A number input rewrites or drops typed separators ("1,5" becomes 15), so the field is text. */
 function enteredQuantity(text: string): number {
   const trimmed = text.trim();
   if (trimmed === '') return 0;
   return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
 }
 
-/**
- * Keeps a focused quantity, with its error, above the footer and an on-screen keyboard (T4-1). Focus already scrolls
- * the field into its scroll region; a keyboard that only shrinks the visual viewport hides it again, so this repeats
- * on each viewport resize until the field no longer has focus.
- */
+/** A keyboard that only shrinks the visual viewport hides the focused field again, so this repeats on each resize. */
 function revealAboveFooter(input: HTMLInputElement) {
   const viewport = window.visualViewport;
   const reveal = () => {
-    // Also covers a field that was removed while focused, which never fires blur.
+    // A field removed while focused never fires blur.
     if (document.activeElement !== input) return viewport?.removeEventListener('resize', reveal);
     const footerTop = input.ownerDocument.querySelector('.panel-footer')?.getBoundingClientRect().top ?? Infinity;
     const visibleBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
@@ -70,10 +63,9 @@ export function QuantityEntry({
   const [search, setSearch] = useState('');
   const [focusedSize, setFocusedSize] = useState<string | null>(null);
   const entryRef = useRef<HTMLDivElement>(null);
-  // Text the shopper typed, per field, while it differs from what the stored quantity would show.
-  // Rewriting a field mid-entry moved the caret, so typing "1.5" stored 51 (#416).
+  // Rewriting a field mid-entry moves the caret: typing "1.5" would store 51.
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
-  // The last + or − result. Typing is already echoed by the field, so it clears this.
+  // Typing is already echoed by the field, so it clears this.
   const [stepped, setStepped] = useState<{ count: number } | null>(null);
   const unavailable = Object.entries(quantities).filter(
     ([key, value]) => (value ?? 0) !== 0 && !cells.get(key)?.available,
@@ -89,13 +81,11 @@ export function QuantityEntry({
   );
   const longList = layout.kind === 'list' && config.sizes.length > 12;
   const unnamed = config.colors[0]?.nameSource === 'default-variant';
-  /** A one-option product: its only row already has that option's name. */
   const generic = config.colors[0]?.nameSource === 'generic-selection';
   const columnOptionLabel = config.optionPresentation?.columnOption.label ?? t('customer:options.genericLabel');
 
   function rowName(row: ProductConfig['colors'][number] | undefined): string {
     if (!row) return t('customer:options.genericLabel');
-    // The single generic row of a one-option product is named by that option (e.g. "Color").
     return row.nameSource === 'generic-selection'
       ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
       : row.name;
@@ -113,8 +103,7 @@ export function QuantityEntry({
     const error = invalid
       ? t('customer:quantities.useWholeNumbers', { maxQuantity: config.maxQuantity })
       : issue?.message;
-    // Typed text shows while it still means the stored quantity: during entry, and after blur when
-    // it is invalid. A quantity changed elsewhere (stepper, restore) replaces it.
+    // A quantity changed elsewhere (stepper, restore) replaces the typed text.
     const text = typed[key];
     const shown = !cell.available
       ? ''
@@ -126,8 +115,7 @@ export function QuantityEntry({
     const name = unnamed
       ? t('customer:quantities.productFieldLabel', { productName: config.productName })
       : t('customer:quantities.fieldLabel', { rowName: rowName(row), sizeLabel: size.label });
-    // At a limit the button only says it is disabled and Tab skips it: a really disabled one would drop the keyboard
-    // of the buyer who pressed it.
+    // Not really disabled at a limit: that would drop the keyboard focus of the buyer who pressed.
     const atMinimum = value <= 0;
     const atMaximum = value >= config.maxQuantity;
     function step(next: number) {
@@ -157,7 +145,6 @@ export function QuantityEntry({
         }}
         onBlur={() => {
           setFocusedSize(null);
-          // Valid text settles to the stored quantity ("012" shows 12); invalid text stays visible.
           setTyped((current) => {
             const text = current[key];
             if (text === undefined || !Number.isFinite(enteredQuantity(text))) return current;

@@ -23,7 +23,6 @@ const product = {
   ],
 };
 
-/** The Designer with a synthetic shop whose upload and cart answers the test releases. */
 async function openDesigner(t: TestContext, engine: BrowserType, { artwork = true } = {}) {
   const options = JSON.stringify({ config: product, locale: 'en', ...(artwork ? placedLogo : {}) });
   const html = `<!doctype html><html><body><script type="module">
@@ -44,8 +43,8 @@ async function openDesigner(t: TestContext, engine: BrowserType, { artwork = tru
   await page.goto(origin);
   const ui = page.frameLocator('dialog > iframe');
   await ui.locator('.app').waitFor({ timeout: 10000 });
-  // What a screen reader is told: text that changes inside a polite, atomic region that was already there. Orca 50.3
-  // speaks these and ignores the same change in a region with role="status".
+  // Orca 50.3 speaks text that changes in an existing polite, atomic region, not the same change
+  // under role="status".
   await ui.locator('body').evaluate((body) => {
     const spoken: string[] = [];
     Reflect.set(window, 'spoken', spoken);
@@ -68,7 +67,6 @@ async function openDesigner(t: TestContext, engine: BrowserType, { artwork = tru
   });
   return { page, ui };
 }
-/** The messages spoken since the last call. */
 const heard = (ui: FrameLocator) =>
   ui.locator('body').evaluate(async () => {
     await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50)));
@@ -133,7 +131,6 @@ for (const engine of [chromium, firefox]) {
     await ui.getByRole('alert').waitFor();
     const wayOn = ui.locator('.upload-failure-actions button').first();
     await focused(ui, wayOn, 'a failed upload offers its way on');
-    // Focus speech can cut the alert short, so the button itself says why.
     const cause = await ui.getByRole('alert').innerText();
     await wayOn.and(ui.getByRole('button', { description: cause, exact: true })).waitFor();
   });
@@ -141,16 +138,13 @@ for (const engine of [chromium, firefox]) {
   test(`${engine.name()}: a refused Add to cart gives the keyboard back to the button`, async (t) => {
     const { page, ui } = await openDesigner(t, engine);
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
-    // Before the quantity: the Designer prepares the review soon after it changes.
     await page.evaluate(() => {
       Reflect.set(window, 'reviewHeld', new Promise((resolve) => Reflect.set(window, 'releaseReview', resolve)));
     });
     await ui.getByRole('textbox', { name: 'White Small quantity' }).fill('1');
     await ui.locator('.panel-footer .primary-button').click();
-    // Review takes the focus one frame after the step changes. Its button is the one that Add to cart becomes, so a
-    // press before that frame loses the focus to Review.
+    // Review takes the focus one frame after the step changes; a press before that loses the focus.
     await focused(ui, ui.getByRole('region', { name: 'Review', exact: true }), 'Review');
-    // The earliest press there is: at the moment the button can be used.
     await ui.locator('.cart-button').evaluate((button: HTMLButtonElement) => {
       new MutationObserver((_, observer) => {
         if (button.disabled) return;
@@ -167,7 +161,6 @@ for (const engine of [chromium, firefox]) {
     );
     await ui.getByRole('alert').waitFor();
     await focused(ui, ui.locator('.panel-footer .primary-button'), 'the button that was disabled while adding');
-    // Focus speech cuts the alert short, so the button itself says why.
     await ui
       .locator('.panel-footer .primary-button')
       .and(ui.getByRole('button', { description: /enough stock/ }))
@@ -185,7 +178,6 @@ for (const engine of [chromium, firefox]) {
     assert.deepEqual(await heard(ui), ['2 items']);
     await press(page, small('Decrease'));
     assert.deepEqual(await heard(ui), ['1 item']);
-    // The same number for another size is a new result.
     await press(page, ui.getByRole('button', { name: 'Increase White Large quantity', exact: true }));
     assert.deepEqual(await heard(ui), ['1 item']);
     await press(page, small('Decrease'));
@@ -203,7 +195,6 @@ for (const engine of [chromium, firefox]) {
       assert.equal(await button.getAttribute('aria-disabled'), 'true');
       await heard(ui);
     }
-    // Typing is echoed by the field itself.
     await quantity.fill('2');
     assert.deepEqual(await heard(ui), []);
   });

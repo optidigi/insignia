@@ -159,7 +159,6 @@
     "variant": "Variant",
     "quantity": "Quantity",
     "refundedCount": "{{formattedCount}} refunded or removed",
-    "leftToMake": "{{formattedCount}} left to make",
     "nothingToMake": "Refunded or removed: don’t make",
     "conversion": "Customization: {{storeAmount}} at {{rate}} = {{paidAmount}}",
     "empty": "Purchased items need verification."
@@ -267,7 +266,6 @@
       "orderEditedBody": "Print a new production sheet.",
       "orderUnreadHeading": "Couldn’t read this order from Shopify",
       "priceDiffers": "The price in this order differs from the price the customer saw when customizing. Check that it includes the customization.",
-      "deleteSoon": "Download the files before deletion on {{date}}.",
       "artworkNeededHeading": "Artwork needed",
       "missingArtwork_one": "{{formattedCount}} placement needs artwork.",
       "missingArtwork_other": "{{formattedCount}} placements need artwork.",
@@ -286,6 +284,8 @@
       "customization": "{{productName}} customization",
       "ariaLabel": "{{productName}}, design {{formattedNumber}}",
       "heading": "{{productName}} · Design {{formattedNumber}}",
+      "filesUntil": "Files available until {{date}}",
+      "filesDeleted": "Files are deleted on {{date}}. Download what you still need.",
       "noPlacementsHeading": "Customization needs verification"
     },
     "payment": {

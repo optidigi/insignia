@@ -1,6 +1,5 @@
 import type { BuyerConfig } from '../src/buyer.ts';
 
-/** A published product without variants (Shopify's one technical variant), one placement, method and size, in USD. */
 export const shirtConfig: BuyerConfig = {
   version: 'm7-config-v1',
   productId: '111',
@@ -40,7 +39,6 @@ export const shirtConfig: BuyerConfig = {
   ready: true,
 };
 
-/** A published product with a colour and size variant, in EUR. The browser tests serve its photo themselves. */
 export const blueShirtConfig: BuyerConfig = {
   version: 'm7-config-v1',
   productId: '111',

@@ -172,13 +172,11 @@ test('signer contract: only exact v3 headers matching scope, key and day are sig
           ...extra,
         }),
       );
-    // Arbitrary bytes, another domain and a bare header are refused.
     for (const message of [
       randomBytes(147),
       Buffer.concat([Buffer.from('Insignia\0OtherDomain\0v3\0'), randomBytes(113)]),
     ])
       assert.equal((await sign(message)).status, 400);
-    // A header for another key, generation, epoch or expiry is refused.
     const signer = h.client.authorizationSigner(scope);
     for (const [override, day] of [
       [{ keyId: 8 }, today],
@@ -203,12 +201,10 @@ test('signer contract: only exact v3 headers matching scope, key and day are sig
         .status;
       assert.ok([400, 409].includes(status), `refused ${JSON.stringify(override)}: ${status}`);
     }
-    // Unknown fields, wrong method/path and non-JSON bodies are refused.
     assert.equal((await h.raw('/v1/sign', '{"version":1}')).status, 400);
     assert.equal((await h.raw('/v1/other', '{}')).status, 404);
     assert.equal((await h.raw('/v1/sign', 'not json')).status, 400);
     assert.equal((await h.raw('/health', '', 'GET')).status, 200);
-    // A retired key is never used, even with a valid header.
     const key = h.store.rows[0];
     assert.ok(key);
     key.state = 'retiring';
@@ -280,7 +276,6 @@ test('signer contract: a signer that never answers fails closed as TRANSPORT at 
   const directory = await mkdtemp(join(tmpdir(), 'insignia-signer-slow-'));
   const socketPath = join(directory, 'signer.sock');
   let received = 0;
-  // Accepts the request and never responds, as a wedged or overloaded signer would.
   const server = createServer(() => {
     received++;
   });

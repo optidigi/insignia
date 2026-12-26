@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import type { ExpectedFunctionBuild, FunctionArtifactIdentity } from '@insignia/application';
 import { SigningKeyLifecycle } from '@insignia/application';
 import { MerchantDraftSchema, type SelectedProductSetup, SelectedProductSetupSchema } from '@insignia/contracts';
 import {
@@ -14,7 +13,6 @@ import {
   revisionContentHash,
   sha256CanonicalJson,
 } from '@insignia/database';
-import { createShopifyAvailabilityHoldV3Port } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { importPlacementMethods } from '../../../../frontend/admin/src/islands/selected-method-choices.ts';
 import {
@@ -26,23 +24,22 @@ import {
   type MethodLinks,
 } from '../../../../frontend/admin/src/placement/placement-setup-copy.mts';
 import { createMethodLibrary } from '../../src/server/admin/methods.ts';
-import { createServerActivationReadiness } from '../../src/server/admin/release-evidence.ts';
 import { reconcileIncomingSelectedSetup } from '../../src/server/selected-method-reconciliation.ts';
 import { selectedProductDraft } from '../../src/server/selected-product.ts';
 import { adminActor, createProductionConfigService, required } from './support/fixtures.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
+import { SYNTHETIC_INSTALLATION_ID, syntheticStoreRelease } from './support/synthetic-activation.mts';
 
 const database = process.env.DATABASE_URL;
 const STRESS = (process.env.LIVE_PRICE_STRESS ?? '').split(',').filter(Boolean).map(Number);
 const now = () => new Date('2026-10-01T12:00:00.000Z');
 const day = 20727;
-type Remote = Parameters<DurableCore['productionPublications']['create']>[0]['remote'];
+type Remote = Parameters<DurableCore['productionActivations']['create']>[0]['remote'];
 type Shape = { views: number; placements: number; sizes: number; methods: number };
 const small: Shape = { views: 1, placements: 1, sizes: 2, methods: 1 };
 const large: Shape = { views: 4, placements: 2, sizes: 4, methods: 6 };
 const field = (value: string, source: 'catalog' | 'product' = 'catalog') => ({ value, source });
 
-/** `own`: every size its own price, the whole method its own price, or only the first size. */
 function setup(productId: string, catalogIds: string[], amount: string, shape: Shape, own?: 'method' | 'one-size') {
   const image = (view: number) => ({
     id: `image_${productId}${view}`,
@@ -117,7 +114,6 @@ async function shop() {
   const core = createDurableCore(pool);
   const providerShop = String(BigInt(`0x${shopId.replaceAll('-', '').slice(0, 12)}`));
   const appId = '99999001';
-  const clientId = 'a'.repeat(32);
   const actor = adminActor({
     tenantShopId: shopId,
     shop: `s${shopId.replaceAll('-', '')}.myshopify.com`,
@@ -125,22 +121,23 @@ async function shop() {
     expiresAtMs: Date.now() + 3_600_000,
   });
   await core.transactions.run((tx) =>
-    core.tenants.createShop(tx, { shopId, shopDomain: actor.shop, shopifyShopId: providerShop }),
+    core.tenants.createShop(tx, {
+      shopId,
+      shopDomain: actor.shop,
+      shopifyShopId: providerShop,
+      externalInstallationId: SYNTHETIC_INSTALLATION_ID,
+    }),
   );
   const scope = required(await core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration: '1' }));
   const lifecycle = new SigningKeyLifecycle(core.signingKeys, { currentKeyId: 'w', keys: { w: Buffer.alloc(32, 1) } });
   await lifecycle.createPending({ scope, keyId: 7, firstDay: 20000, lastDay: 30000, seed: Buffer.alloc(32, 2) });
   await lifecycle.activate(scope, 7);
 
-  // Shopify: the fields, the product status, and every write to them.
   const cells = new Map<string, NonNullable<Awaited<ReturnType<Remote['read']>>>>();
-  const status = new Map<string, { value: string; version: number }>();
   const provider = {
     writes: 0,
     down: false,
-    /** The session ends as soon as a product goes off sale, so its publish stops there. */
-    endOffSale: false,
-    downOnceLive: '',
+    endOncePending: false,
     beforeWrite: undefined as undefined | ((field: string) => Promise<void>),
   };
   const cell = (target: { field: string; productId?: string }) =>
@@ -163,113 +160,14 @@ async function shop() {
         compareDigest: createHash('sha256').update(target.value).digest('hex'),
       };
       cells.set(cell(target), observed);
+      if (provider.endOncePending && target.field === 'registration') actor.expiresAtMs = Date.now() + 3000;
       return { observed };
     },
   };
-  const statusOf = (id: string) => status.get(id) ?? { value: 'ACTIVE', version: 0 };
-  const node = (id: string) => ({
-    __typename: 'Product',
-    id,
-    status: statusOf(id).value,
-    updatedAt: `2026-10-01T11:00:${String(statusOf(id).version).padStart(2, '0')}.000Z`,
-    publishedAt: null,
-    onlineStoreUrl: null,
-    resourcePublications: { nodes: [], pageInfo: { hasNextPage: false, hasPreviousPage: false } },
-  });
-  const availability = createShopifyAvailabilityHoldV3Port({
-    now,
-    isCurrent: async () => true,
-    credentials: {
-      acquire: async () => ({
-        kind: 'usable',
-        shopDomain: 'synthetic.myshopify.com',
-        accessToken: 'synthetic-test-only',
-        accessExpiresAt: new Date('2026-10-02T00:00:00Z'),
-      }),
-    },
-    fetchImpl: async (_url, init) => {
-      const { query, variables } = JSON.parse(String(init?.body));
-      if (query.startsWith('mutation')) {
-        const { id, status: value } = variables.product;
-        status.set(id, { value, version: statusOf(id).version + 1 });
-        provider.writes++;
-        if (provider.endOffSale && value === 'DRAFT') actor.expiresAtMs = Date.now() + 3000;
-        return Response.json({ data: { productUpdate: { product: node(id), userErrors: [] } } });
-      }
-      const id = Object.values(variables).find((item) => String(item).includes('/Product/'));
-      return Response.json({
-        data: {
-          shop: { id: actor.shopId },
-          currentAppInstallation: {
-            app: { apiKey: clientId },
-            accessScopes: [{ handle: 'read_products' }, { handle: 'write_products' }, { handle: 'read_publications' }],
-          },
-          node: node(String(id)),
-        },
-      });
-    },
-  });
-  const object = (kind: 'transform' | 'validation'): FunctionArtifactIdentity => ({
-    functionId: `gid://shopify/ShopifyFunction/${kind === 'transform' ? '1' : '2'}`,
-    handle: `synthetic-${kind}`,
-    apiType: kind === 'transform' ? 'cart_transform' : 'cart_checkout_validation',
-    apiVersion: '2026-07',
-    inputQuerySha256: 'b'.repeat(64),
-    wasmSha256: 'c'.repeat(64),
-  });
-  const artifact = { shopId, installationGeneration: '1', appClientId: clientId };
-  const build: ExpectedFunctionBuild = {
-    ...artifact,
-    schemaVersion: 1,
-    sourceCommit: 'd'.repeat(40),
-    appVersionRef: 'synthetic-release',
-    devPreviewRef: null,
-    transform: object('transform'),
-    validation: object('validation'),
-  };
-  const strip = ({ wasmSha256: _wasm, ...rest }: FunctionArtifactIdentity) => rest;
   const activation = core.productionActivations.create({
     appId,
-    appClientId: clientId,
     remote,
-    availability,
-    readiness: createServerActivationReadiness(
-      {
-        expectedBuild: { read: async () => build },
-        observeFunctions: async () => {
-          // An outage that starts when the version is live, before the product is put back on sale.
-          if (
-            provider.downOnceLive &&
-            (await core.configs.getByProduct(shopId, provider.downOnceLive))?.effectiveRevisionId
-          )
-            throw new Error('Synthetic outage');
-          return {
-            transform: 'present',
-            validation: 'present',
-            observation: {
-              ...artifact,
-              observedAt: now().toISOString(),
-              transform: strip(build.transform),
-              validation: strip(build.validation),
-            },
-          };
-        },
-        currentDay: () => day,
-      },
-      {
-        read: async () => ({
-          version: 'm5-trusted-release-v1',
-          recordId: 'synthetic-release-1',
-          activeAppVersionRef: 'synthetic-release',
-          attestation: {
-            ...build,
-            evidenceKind: 'RELEASE_BOUND',
-            observedAt: now().toISOString(),
-            expiresAt: '2026-10-02T00:00:00Z',
-          },
-        }),
-      },
-    ),
+    readiness: { storeRelease: () => syntheticStoreRelease(shopId, now()), currentDay: () => day },
     now,
     maxObservationAgeMs: 1000,
   });
@@ -281,7 +179,7 @@ async function shop() {
       get: async (_actor: unknown, id: string) => ({
         id,
         title: 'Shirt',
-        status: statusOf(id).value,
+        status: 'ACTIVE' as const,
         imageUrl: null,
         variants: [],
         images: photos.get(id) ?? [],
@@ -297,7 +195,6 @@ async function shop() {
       input: Parameters<typeof captureSyntheticPublicationPreviews>[2],
     ) => captureSyntheticPublicationPreviews(core, staff, input),
   } as unknown as Parameters<typeof createProductionConfigService>[0]);
-  // How long the new part of a save takes, apart from the drafts it already rewrote.
   const timed: Record<string, number> = {};
   const timing =
     <I extends unknown[], O>(run: (...input: I) => Promise<O>, step: string) =>
@@ -309,7 +206,6 @@ async function shop() {
         timed[step] = Math.round((timed[step] ?? 0) + performance.now() - from);
       }
     };
-  /** What the last save of a price did. */
   let lastUse: LivePriceUse | undefined;
   const methodCore: DurableCore = {
     ...core,
@@ -344,12 +240,10 @@ async function shop() {
     provider,
     timed,
     cells,
-    status: (productId: string) => statusOf(gid(productId)).value,
     currency,
     configs,
     methods,
     activation,
-    availability,
     config,
     live,
     view: async (productId: string) => required((await configs.read(actor, gid(productId))).config),
@@ -455,7 +349,6 @@ test('one price, its whole life: save, publish, save, take off, publish, save, a
     const second = required(await s.live('111'));
     assert.deepEqual(second.prices, ['6.00', '6.00']);
     assert.notEqual(second.config.revisionId, first.config.revisionId);
-    // Nothing but prices, the identity and the hash of them differs.
     const strip = (value: typeof first) => ({
       ...value.config,
       revisionId: '',
@@ -474,10 +367,8 @@ test('one price, its whole life: save, publish, save, take off, publish, save, a
       ).map((row) => row.assetId);
     assert.equal((await previews(first.config.revisionId)).length, 1);
     assert.deepEqual(await previews(second.config.revisionId), await previews(first.config.revisionId));
-    // Shopify was not written to, and the product was never taken off sale.
     assert.equal(s.provider.writes, writes);
     assert.equal(JSON.stringify([...s.cells]), fields);
-    // The product does not look changed.
     const view = await s.view('111');
     assert.equal(view.publication.state, 'ACTIVE');
     assert.equal(view.publication.sourceDraftVersion, view.draftVersion);
@@ -490,8 +381,6 @@ test('one price, its whole life: save, publish, save, take off, publish, save, a
     assert.deepEqual(required(await s.live('111')).prices, ['7.50', '7.50']);
     active(await s.publish('111', { takeOff: true }));
     assert.equal(await s.live('111'), null);
-    assert.equal(s.status('111'), 'ACTIVE');
-    // Off: nothing is live, so nothing changes, but the draft has the price for the next publish.
     assert.deepEqual(liveOf(await s.method(id, '8.00', '4')), { changed: 0, own: 0 });
     assert.equal(await s.live('111'), null);
     active(await s.publish('111'));
@@ -499,7 +388,6 @@ test('one price, its whole life: save, publish, save, take off, publish, save, a
     await s.method(id, '8.50', '5');
     assert.deepEqual(required(await s.live('111')).prices, ['8.50', '8.50']);
     active(await s.publish('111', { takeOff: true }));
-    assert.equal(s.status('111'), 'ACTIVE');
   } finally {
     await s.core.close();
   }
@@ -555,15 +443,12 @@ test('which products change: the live version decides, own prices and drafts sta
     await s.draft('205', setup('205', [other], '5.00', small));
     await s.draft('206', setup('206', [id], '5.00', small));
     for (const product of ['201', '202', '203', '204', '205']) active(await s.publish(product));
-    // 204: the draft has another method now, the shop still has this one. 206 was never published.
     await s.draft('204', setup('204', [other], '5.00', small));
-    // 201: an unfinished edit.
     const edited = structuredClone(setup('201', [id], '5.00', small));
     required(required(edited.product.views[0]).placements[0]).name = 'Unfinished';
     await s.draft('201', edited);
     const before = required(await s.live('201'));
 
-    // What the page says before the save is what the save does.
     assert.deepEqual(await s.methods.livePrices?.(s.actor, id), { changed: 3, own: 1 });
     assert.deepEqual(liveOf(await s.method(id, '6.00', '1')), { changed: 3, own: 1 });
     assert.deepEqual(required(await s.live('201')).prices, ['6.00', '6.00']);
@@ -576,20 +461,16 @@ test('which products change: the live version decides, own prices and drafts sta
     assert.deepEqual(required(await s.live('205')).prices, ['5.00', '5.00']);
     assert.equal(await s.live('206'), null);
 
-    // Old version: refused at the real fence. New version: signs.
     assert.match(await fence(s, before), /effective|revision|REVIEW/i);
     assert.equal(await fence(s, required(await s.live('201'))), 'signs');
 
-    // Only the name: nothing live moves.
     const named = await s.method(id, '6.00', '2', { name: 'Printing' });
     assert.equal(liveOf(named), undefined);
-    // Name and price together: the price goes live, the name waits for a publish.
     assert.deepEqual(liveOf(await s.method(id, '6.50', '3', { name: 'Printing on fabric' })), { changed: 3, own: 1 });
     const now203 = await s.view('201');
     assert.equal(now203.publishedSetup?.product.methods[0]?.name, 'Print');
     assert.equal(now203.publishedSetup?.product.methods[0]?.amount, '6.50');
 
-    // Fixed to product-specific changes nothing live; back to fixed puts the price in the shop.
     assert.equal(liveOf(await s.method(id, '', '4', { pricing: 'product' })), undefined);
     assert.deepEqual(required(await s.live('204')).prices, ['6.50', '6.50']);
     assert.deepEqual(liveOf(await s.method(id, '7.00', '5')), { changed: 3, own: 1 });
@@ -599,7 +480,6 @@ test('which products change: the live version decides, own prices and drafts sta
   }
 });
 
-/** As the editor saves it: every size has its own price record, also when the method has one price. */
 function withSizePrices(value: SelectedProductSetup): SelectedProductSetup {
   const next = structuredClone(value);
   for (const placement of next.product.views.flatMap((view) => view.placements))
@@ -625,7 +505,6 @@ test('after a new method price the editor finds nothing to publish, and still fi
     assert.deepEqual(liveOf(await s.method(id, '6.00', '1')), { changed: 1, own: 0 });
     assert.deepEqual(required(await s.live('601')).prices, ['6.00', '6.00']);
     const view = await s.view('601');
-    // The editor says "Published" when these are the same.
     assert.deepEqual(MerchantDraftSchema.parse(view.draft).selectedSetup?.product, view.publishedSetup?.product);
     assert.equal(view.publication.sourceDraftVersion, view.draftVersion);
 
@@ -639,7 +518,6 @@ test('after a new method price the editor finds nothing to publish, and still fi
     required(required(draft.views[0]).placements[0]).name = 'Place 0';
     assert.deepEqual(draft, changed.publishedSetup?.product, 'only the own edit differs');
 
-    // One own price for the whole method, with a size added after it was set.
     await s.draft('602', withSizePrices(setup('602', [id], '7.00', small, 'method')));
     active(await s.publish('602'));
     assert.deepEqual(liveOf(await s.method(id, '8.00', '3')), { changed: 1, own: 1 });
@@ -663,7 +541,6 @@ test('a product that uses the method price again follows it: draft, live and the
       const version = index * 3 + 1;
       const amount = index ? '7.00' : '5.00';
       const before = setup(productId, [id], amount, small, own);
-      // As with one own price that later became a price per size.
       if (own === 'one-size') required(before.methodBindings.print).prices.default = field('9.00', 'product');
       await s.draft(productId, before);
       active(await s.publish(productId));
@@ -702,7 +579,6 @@ test('a product that uses the method price again follows it: draft, live and the
       const { pricing, amount: shown } = required(await inEditor());
       assert.deepEqual({ pricing, shown }, { pricing: 'fixed', shown: amount });
 
-      // Saved, not published yet: the draft follows, the shop keeps the own price.
       await s.method(id, '6.00', String(version));
       assert.equal((await inEditor())?.amount, '6.00');
       assert.ok(required(await s.live(productId)).prices.includes('9.00'));
@@ -727,7 +603,6 @@ test('an old own size price does not come back where a method with one price is 
   try {
     const id = randomUUID();
     await s.method(id, '3.50', null);
-    // Two placements with an own price each, as after a price per size.
     const start = setup('801', [id], '3.50', { views: 1, placements: 2, sizes: 1, methods: 1 });
     Object.assign(required(start.product.methods[0]), { pricing: 'product', amount: '' });
     const own = field('8.00', 'product');
@@ -742,7 +617,6 @@ test('an old own size price does not come back where a method with one price is 
     b.methodIds = [];
     await s.draft('801', start);
     const saved = async () => required(MerchantDraftSchema.parse((await s.view('801')).draft).selectedSetup);
-    /** As the editor does it: every change of the product goes through `bindNewProductCells`. */
     const edit = async (product: SelectedProductSetup['product'], bindings: SelectedProductSetup['methodBindings']) => {
       const next = bindNewProductCells(product, bindings);
       await s.draft(
@@ -825,7 +699,6 @@ test('wrong amounts, another currency, and two staff at once', { skip: !database
   }
 });
 
-/** Whether a statement of this shop waits for a lock. */
 const lockWaits = async (s: Awaited<ReturnType<typeof shop>>) =>
   !!(
     await s.pool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'", [
@@ -842,8 +715,8 @@ test('a price saved while a product is published or taken off waits, and is live
     await s.method(id, '5.00', null);
     await s.draft('401', setup('401', [id], '5.00', small));
     active(await s.publish('401'));
-    // During a publish, after its version was frozen.
-    // The publish holds the shop's lock during a write, so the save queues and runs between two of its steps.
+    // The publish holds the shop's lock during a write, so the save queues and runs between two of
+    // its steps.
     let during: Promise<unknown> = Promise.resolve();
     const save = (amount: string, version: string) => {
       s.provider.beforeWrite = async () => {
@@ -859,40 +732,26 @@ test('a price saved while a product is published or taken off waits, and is live
     active(await s.publish('401'));
     assert.deepEqual(await during, { changed: 1, own: 0 });
     assert.deepEqual(required(await s.live('401')).prices, ['6.00', '6.00']);
-    assert.equal(s.status('401'), 'ACTIVE');
 
-    // During a take-off: it wins, nothing is live.
     save('7.00', '2');
     active(await s.publish('401', { takeOff: true }));
     assert.deepEqual(await during, { changed: 1, own: 0 });
     assert.equal(await s.live('401'), null);
-    assert.equal(s.status('401'), 'ACTIVE');
     active(await s.publish('401'));
     assert.deepEqual(required(await s.live('401')).prices, ['7.00', '7.00']);
 
-    // First publish: Shopify fails when the product goes back on sale: the new version is live, the product is still off sale.
     await s.draft('402', setup('402', [id], '7.00', small));
     const key = `publish-${randomUUID()}`;
     const draftVersion = (await s.config('402')).draftVersion;
-    s.provider.downOnceLive = '402';
-    const stuck402 = await s.publish('402', { key, draftVersion });
-    assert.equal(stuck402.kind === 'accepted' && stuck402.state !== 'ACTIVE', true, JSON.stringify(stuck402));
-    assert.equal(s.status('402'), 'DRAFT');
+    await stopHalfway(s, '402', { key, draftVersion });
     assert.deepEqual(liveOf(await s.method(id, '8.00', '3')), { changed: 2, own: 0 });
-    s.provider.downOnceLive = '';
-    let again = await s.publish('402', { key, draftVersion });
-    for (let turn = 0; turn < 3 && again.kind === 'accepted' && again.state !== 'ACTIVE'; turn++)
-      again = await s.publish('402', { key, draftVersion });
-    active(again);
-    assert.equal(s.status('402'), 'ACTIVE');
+    active(await s.publish('402', { key, draftVersion }));
     assert.deepEqual(required(await s.live('402')).prices, ['8.00', '8.00']);
 
-    // The answer of a finished publish got lost, a price was saved, and the browser asks again.
     await s.method(id, '8.50', '4');
     active(await s.publish('402', { key, draftVersion }));
     assert.deepEqual(required(await s.live('402')).prices, ['8.50', '8.50']);
 
-    // Shopify is down: the save doesn't need it.
     s.provider.down = true;
     assert.deepEqual(liveOf(await s.method(id, '9.00', '5')), { changed: 2, own: 0 });
     s.provider.down = false;
@@ -909,7 +768,6 @@ for (const [what, breaks, error] of [
 ] as const)
   test(`${what} half-way rolls the whole save back, and saving again works`, { skip: !database }, async () => {
     const s = await shop();
-    // As the web's pool, only shorter.
     const pool = reportPoolClientErrors(new Pool({ connectionString: database, statement_timeout: 3000 }), () => {});
     const core = createDurableCore(pool);
     const methods = createMethodLibrary(core, { currency: async () => 'USD' });
@@ -939,7 +797,6 @@ for (const [what, breaks, error] of [
         required(methods.saveConfiguration)(s.actor, { ...catalog.configuration, amount: '6.00' }, '1', key);
       const suffix = s.shopId.replaceAll('-', '');
       const broken = (await s.config('502')).configId;
-      // The drafts, the method and the first product's versions are written by then.
       await s.pool.query(`CREATE FUNCTION fail_${suffix}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
         IF NEW.config_id='${broken}' THEN ${breaks}; END IF; RETURN NEW; END $$;
         CREATE TRIGGER fail_${suffix} BEFORE INSERT ON publication_operations FOR EACH ROW EXECUTE FUNCTION fail_${suffix}()`);
@@ -949,7 +806,6 @@ for (const [what, breaks, error] of [
         await s.pool.query(`DROP TRIGGER fail_${suffix} ON publication_operations; DROP FUNCTION fail_${suffix}()`);
       }
       assert.deepEqual(await state(), before);
-      // The page sends the same request again.
       assert.equal((await save()).kind, 'saved');
       for (const product of ['501', '502']) assert.deepEqual(required(await s.live(product)).prices, ['6.00', '6.00']);
     } finally {
@@ -1000,7 +856,6 @@ test('#1332: a new price is no publish, so a plan of 3 keeps the products it cho
     const scope = { shopId: s.shopId, installationGeneration: '1' };
     const included = async () => (await s.core.includedProducts.read(scope, 3)).productIds;
     assert.deepEqual(await included(), ['521', '522', '523']);
-    // Now the fourth sells best.
     const client = await s.pool.connect();
     const purchase = randomUUID();
     await client.query('BEGIN; SET LOCAL session_replication_role=replica');
@@ -1029,53 +884,21 @@ const waits = async (s: Awaited<ReturnType<typeof shop>>, productId: string) =>
       (await s.config(productId)).configId,
     ])
   ).rows[0].w !== null;
-/** A publish that stops after its product went off sale, before one of its fields is written. */
-const stopOffSale = async (
+const stopHalfway = async (
   s: Awaited<ReturnType<typeof shop>>,
   productId: string,
   more: Parameters<typeof s.publish>[1] = {},
 ) => {
-  s.provider.endOffSale = true;
+  s.provider.endOncePending = true;
   const outcome = await s.publish(productId, more);
   assert.equal(outcome.kind, 'resend', JSON.stringify(outcome));
-  assert.equal(s.status(productId), 'DRAFT');
-  s.provider.endOffSale = false;
+  s.provider.endOncePending = false;
   s.actor.expiresAtMs = Date.now() + 3_600_000;
 };
-/** What the worker does when nobody sends a stopped request again. */
-const undo = async (s: Awaited<ReturnType<typeof shop>>) => {
-  // Quiet for an hour. Only this shop's: other tests publish in the same database.
-  const client = await s.pool.connect();
-  await client.query('BEGIN; SET LOCAL session_replication_role=replica');
-  for (const [table, column] of [
-    ['publication_operations', 'requested_at'],
-    ['m4_publication_progress', 'updated_at'],
-    ['m5_activation_state', 'updated_at'],
-  ])
-    await client.query(`UPDATE ${table} SET ${column}=${column}-interval '1 hour' WHERE shop_id=$1`, [s.shopId]);
-  await client.query('COMMIT');
-  client.release();
-  const pass = s.core.publicationAbandonment.create({
-    appClientId: 'a'.repeat(32),
-    mode: 'restore',
-    abandonAfterMs: 600_000,
-    releaseWaitFlagMs: 3_600_000,
-    claimStaleMs: 600_000,
-    acquireToken: async () => ({
-      kind: 'usable',
-      shopDomain: 'synthetic.myshopify.com',
-      accessToken: 'synthetic-test-only',
-      accessExpiresAt: new Date(Date.now() + 3_600_000),
-    }),
-    availability: () => s.availability,
-    onRowError: (error) => {
-      throw error;
-    },
-  });
-  for (let turn = 0; turn < 3; turn++) await pass.runPass();
-};
 
-test('the worker puts a waiting price live when it undoes a stopped take-off', { skip: !database }, async () => {
+test('a price saved while a take-off is stopped waits for it, and is in the next publish', {
+  skip: !database,
+}, async () => {
   const s = await shop();
   try {
     const id = randomUUID();
@@ -1084,42 +907,17 @@ test('the worker puts a waiting price live when it undoes a stopped take-off', {
     active(await s.publish('601'));
     const key = `publish-${randomUUID()}`;
     const { draftVersion } = await s.config('601');
-    // Off sale, and Shopify fails before the first field of the take-off is written.
-    await stopOffSale(s, '601', { takeOff: true, key, draftVersion });
+    await stopHalfway(s, '601', { takeOff: true, key, draftVersion });
     assert.deepEqual(liveOf(await s.method(id, '6.00', '1')), { changed: 1, own: 0 });
     assert.ok(await waits(s, '601'));
     const before = (await s.config('601')).effectiveRevisionId;
-    // Not while it is off sale.
     await s.core.livePrices.settleDue(100);
     assert.equal((await s.config('601')).effectiveRevisionId, before);
-    await undo(s);
-    assert.equal(s.status('601'), 'ACTIVE');
-    assert.deepEqual(required(await s.live('601')).prices, ['5.00', '5.00']);
-    // With no more rights than the worker's role has.
-    const role = `price_worker_${s.shopId.replaceAll('-', '')}`;
-    const grants = required(
-      (await readFile(new URL('../../../../scripts/worker/queue-roles.sql', import.meta.url), 'utf8')).split(
-        '-- Existing M3 uninstall/credential consumers, through the reviewed durable repositories.',
-      )[1],
-    )
-      .replace(/\nCOMMIT;\s*$/, '')
-      .replaceAll('insignia_queue_consume', role);
-    await s.pool.query(`CREATE ROLE ${role} NOLOGIN`);
-    await s.pool.query(grants);
-    const worker = createDurableCore(new Pool({ connectionString: database, options: `-c role=${role}` }));
-    try {
-      await worker.livePrices.settleDue(100);
-    } finally {
-      await worker.close();
-      await s.pool.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);
-    }
-    assert.deepEqual(required(await s.live('601')).prices, ['6.00', '6.00']);
+    active(await s.publish('601', { takeOff: true, key, draftVersion }));
     assert.equal(await waits(s, '601'), false);
-    // The stopped request arrives after all: it still answers that it was undone.
-    const late = await s.publish('601', { takeOff: true, key, draftVersion });
-    assert.equal(late.kind === 'accepted' && late.state, 'ABANDONED_RESTORED', JSON.stringify(late));
-    assert.deepEqual(required(await s.live('601')).prices, ['6.00', '6.00']);
+    assert.equal(await s.live('601'), null);
     active(await s.publish('601'));
+    assert.deepEqual(required(await s.live('601')).prices, ['6.00', '6.00']);
   } finally {
     await s.core.close();
   }
@@ -1140,7 +938,6 @@ test('a request that never started: the price waits until it lapses, and it neve
     await assert.rejects(s.publish('701', { key }), /Synthetic outage/);
     s.provider.down = false;
     assert.deepEqual(liveOf(await s.method(id, '6.00', '1')), { changed: 1, own: 0 });
-    // Meanwhile only the name changes: the price that waits stays the one that was saved.
     await s.method(id, '6.00', '2', { name: 'Printing' });
     await s.core.livePrices.settleDue(100);
     assert.deepEqual(required(await s.live('701')).prices, ['5.00', '5.00']);
@@ -1148,10 +945,26 @@ test('a request that never started: the price waits until it lapses, and it neve
       "UPDATE m5_current_publication_pointer SET updated_at=clock_timestamp()-interval '11 minutes' WHERE shop_id=$1",
       [s.shopId],
     );
-    await s.core.livePrices.settleDue(100);
+    const role = `price_worker_${s.shopId.replaceAll('-', '')}`;
+    const grants = required(
+      (await readFile(new URL('../../../../scripts/worker/queue-roles.sql', import.meta.url), 'utf8')).split(
+        '-- Existing M3 uninstall/credential consumers, through the reviewed durable repositories.',
+      )[1],
+    )
+      .replace(/\nCOMMIT;\s*$/, '')
+      .replaceAll('insignia_queue_consume', role);
+    await s.pool.query(`CREATE ROLE ${role} NOLOGIN`);
+    await s.pool.query(grants);
+    const worker = createDurableCore(new Pool({ connectionString: database, options: `-c role=${role}` }));
+    try {
+      await worker.livePrices.settleDue(100);
+    } finally {
+      await worker.close();
+      await s.pool.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);
+    }
     assert.deepEqual(required(await s.live('701')).prices, ['6.00', '6.00']);
     const late = await s.publish('701', { key, draftVersion });
-    assert.equal(late.kind === 'accepted' && late.state, 'ABANDONED_RESTORED', JSON.stringify(late));
+    assert.equal(late.kind === 'accepted' && late.state, 'FAILED', JSON.stringify(late));
     assert.deepEqual(required(await s.live('701')).prices, ['6.00', '6.00']);
     active(await s.publish('701'));
   } finally {
@@ -1169,26 +982,11 @@ test('a price saved during the first publish, and one that no longer has a produ
     await s.draft('801', setup('801', [id], '5.00', small));
     const key = `publish-${randomUUID()}`;
     const { draftVersion } = await s.config('801');
-    await stopOffSale(s, '801', { key, draftVersion });
+    await stopHalfway(s, '801', { key, draftVersion });
     assert.deepEqual(await s.core.livePrices.use(s.shopId, id, 'USD'), { changed: 1, own: 0 });
     assert.deepEqual(liveOf(await s.method(id, '6.00', '1')), { changed: 1, own: 0 });
-    let again = await s.publish('801', { key, draftVersion });
-    for (let turn = 0; turn < 3 && again.kind === 'accepted' && again.state !== 'ACTIVE'; turn++)
-      again = await s.publish('801', { key, draftVersion });
-    active(again);
+    active(await s.publish('801', { key, draftVersion }));
     assert.deepEqual(required(await s.live('801')).prices, ['6.00', '6.00']);
-    assert.equal(s.status('801'), 'ACTIVE');
-
-    // A first publish that is undone: nothing is live, so the price only stays in the draft.
-    await s.draft('802', setup('802', [id], '6.00', small));
-    await stopOffSale(s, '802');
-    assert.deepEqual(liveOf(await s.method(id, '7.00', '2')), { changed: 2, own: 0 });
-    await undo(s);
-    await s.core.livePrices.settleDue(100);
-    assert.equal(await waits(s, '802'), false);
-    assert.equal(await s.live('802'), null);
-    active(await s.publish('802'));
-    assert.deepEqual(required(await s.live('802')).prices, ['7.00', '7.00']);
   } finally {
     await s.core.close();
   }
@@ -1205,7 +1003,6 @@ test('while a price waits: a newer one replaces it, an own price stays, and a re
       await s.draft(product, setup(product, [id], '5.00', small));
       active(await s.publish(product));
     }
-    /** A publish that was asked for but never started. */
     const wait = async (product: string) => {
       s.provider.down = true;
       await assert.rejects(s.publish(product), /Synthetic outage/);
@@ -1216,7 +1013,6 @@ test('while a price waits: a newer one replaces it, an own price stays, and a re
     await s.method(id, '7.00', '2');
     for (const product of ['811', '812', '813']) assert.ok(await waits(s, product));
 
-    /** The publish that never started has lapsed. */
     const lapse = async (product: string) =>
       s.pool.query(
         `UPDATE m5_current_publication_pointer SET updated_at=clock_timestamp()-interval '11 minutes'
@@ -1224,19 +1020,16 @@ test('while a price waits: a newer one replaces it, an own price stays, and a re
         [s.shopId, (await s.config(product)).configId],
       );
 
-    // The newest price wins.
     await lapse('811');
     await s.core.livePrices.settle(s.shopId, (await s.config('811')).configId);
     assert.deepEqual(required(await s.live('811')).prices, ['7.00', '7.00']);
 
-    // The merchant gives the product its own price and publishes that.
     await s.draft('812', setup('812', [id], '7.00', small, 'method'));
     await lapse('812');
     active(await s.publish('812'));
     assert.equal(await waits(s, '812'), false);
     assert.deepEqual(required(await s.live('812')).prices, ['9.00', '9.00']);
 
-    // Uninstalled and installed again: nothing is live, and the price that waited doesn't arrive.
     const versions = async () =>
       (await s.pool.query('SELECT count(*) FROM config_revisions WHERE shop_id=$1', [s.shopId])).rows[0].count;
     const before = await versions();
@@ -1262,10 +1055,9 @@ type CreateCopyClient = (input: {
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
   request(path: string, init?: RequestInit): Promise<unknown>;
 }) => CopyClient;
-// Loaded at run time: its types lead to the window's .tsx, which this project has no JSX for.
+// Loaded at run time: its types lead to a .tsx this project has no JSX for.
 const copyClient = new URL('../../../../frontend/admin/src/islands/selected-product-copy.ts', import.meta.url).href;
 
-/** Copies a saved setup as the copy window does: the real client, against the real services. */
 async function copySetup(
   s: Awaited<ReturnType<typeof shop>>,
   sourceId: string,
@@ -1341,7 +1133,6 @@ async function copySetup(
 }
 const savedSetup = async (s: Awaited<ReturnType<typeof shop>>, productId: string) =>
   required(MerchantDraftSchema.parse((await s.config(productId)).draftValue).selectedSetup);
-/** What is left to do for a copy: a photo, a look at the placement, and publishing. */
 async function finishCopy(s: Awaited<ReturnType<typeof shop>>, productId: string) {
   const value = await savedSetup(s, productId);
   const [image] = setup(productId, [randomUUID()], '1.00', small).product.images;
@@ -1351,7 +1142,6 @@ async function finishCopy(s: Awaited<ReturnType<typeof shop>>, productId: string
   await s.draft(productId, value);
   active(await s.publish(productId));
 }
-/** A setup made in the editor, where a method keeps its library id. */
 const editorSetup = (productId: string, id: string, own?: 'method' | 'one-size') =>
   SelectedProductSetupSchema.parse(
     JSON.parse(JSON.stringify(setup(productId, [id], '5.00', small, own)).replaceAll('"print"', JSON.stringify(id))),
@@ -1371,7 +1161,6 @@ test('#1399: in a copy a followed size gets the new method price, and an own siz
     await finishCopy(s, '903');
     const live = async (productId: string) => required(await s.live(productId)).prices.sort();
     assert.deepEqual(await live('902'), ['5.00', '9.00']);
-    // The own price was not copied, so that size isn't offered; the other has the method's price.
     assert.deepEqual(await live('903'), ['5.00']);
 
     assert.deepEqual(liveOf(await s.method(id, '6.00', '1')), { changed: 2, own: 0 });
@@ -1382,7 +1171,6 @@ test('#1399: in a copy a followed size gets the new method price, and an own siz
       sizes?.map((size) => size.prices[id]),
       ['', '6.00'],
     );
-    // A copy made now, of a setup that has seen neither price since, starts with the current one.
     await copySetup(s, '901', ['904']);
     await finishCopy(s, '904');
     assert.deepEqual(await live('904'), ['6.00', '9.00']);
@@ -1422,14 +1210,16 @@ test('#1399: one save reaches 40 copies; own prices, own names and copies from b
     assert.equal(await nameOf('1001'), 'Our print');
     for (const productId of copies.slice(1)) assert.equal(await nameOf(productId), 'Printing on fabric');
     assert.equal(await nameOf('1101'), 'Print');
-    // The name still goes live by publishing.
     assert.equal((await s.view('1002')).publishedSetup?.product.methods[0]?.name, 'Print');
   } finally {
     await s.core.close();
   }
 });
 
-/** LIVE_PRICE_STRESS=1,40,500 [LIVE_PRICE_SHAPE=large]: how long a save takes and holds the shop's lock. */
+/**
+ * LIVE_PRICE_STRESS=1,40,500 [LIVE_PRICE_SHAPE=large]: measures how long a save holds the shop's
+ * lock.
+ */
 test('measure many live products in one save', { skip: !database || !STRESS.length }, async () => {
   const s = await shop();
   try {
@@ -1447,7 +1237,6 @@ test('measure many live products in one save', { skip: !database || !STRESS.leng
     const product = (index: number) => String(700_000 + index);
     const size = async () =>
       Number((await s.pool.query('SELECT pg_database_size(current_database())::text AS n')).rows[0]?.n);
-    /** What an accept does first, over and over, and what every quote reads, while `run` runs. */
     const watched = async <T,>(run: () => Promise<T>) => {
       const probe = new Pool({ connectionString: database, max: 2 });
       let on = true;
@@ -1503,7 +1292,6 @@ test('measure many live products in one save', { skip: !database || !STRESS.leng
         active(await s.publish(product(0)));
         made = 1;
       }
-      // The others are copies of the first, which was really published, as it is now.
       const client = await s.pool.connect();
       const own = await s.config(product(0));
       const effective = required(own.effectiveRevisionId);

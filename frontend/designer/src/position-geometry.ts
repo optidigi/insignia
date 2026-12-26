@@ -1,18 +1,18 @@
 import { POSITION_TOLERANCE, RECT_TOLERANCE } from '@insignia/contracts';
 
-/** Coordinates are percentages of the fitted garment image content rectangle. */
+/** Percentages of the fitted garment image content rectangle. */
 export interface PercentPoint {
   x: number;
   y: number;
 }
 
-/** x/y are the center; width/height are full extents, all in image percentages. */
+/** x/y are the center, in image percentages. */
 export interface MovementArea extends PercentPoint {
   width: number;
   height: number;
 }
 
-/** x/y are top-left; width/height are full extents, all in image percentages. */
+/** x/y are the top-left, in image percentages. */
 export interface ArtworkFootprint extends PercentPoint {
   width: number;
   height: number;
@@ -23,7 +23,6 @@ export interface PositionGeometry {
   y: number;
   width: number;
   dimensions: readonly number[];
-  /** Optional height envelope, scaled to dimensions[0]. */
   maximumHeight?: number | undefined;
   sizeLabels?: readonly string[] | undefined;
   sizeBounds?: readonly { width: number; maximumHeight: number }[] | undefined;
@@ -35,7 +34,6 @@ export interface PrintGeometry {
   position?: PercentPoint | undefined;
 }
 
-/** The shared tolerances, as percentages. */
 const EDGE_EPSILON = RECT_TOLERANCE * 100;
 const POSITION_EPSILON = POSITION_TOLERANCE * 100;
 
@@ -61,7 +59,6 @@ export function areaInImage(area: MovementArea): boolean {
   );
 }
 
-/** Missing customer position keeps the configured merchant center. */
 export function resolvePrintCenter(
   position: Pick<PositionGeometry, 'x' | 'y'>,
   print: Pick<PrintGeometry, 'position'>,
@@ -69,7 +66,6 @@ export function resolvePrintCenter(
   return print.position ?? { x: position.x, y: position.y };
 }
 
-/** The first configured width is the existing preview's reference scale. */
 export function printWidthPercent(
   position: Pick<PositionGeometry, 'width' | 'dimensions' | 'sizeBounds'>,
   sizeIndex: number,
@@ -96,7 +92,6 @@ export function printWidthPercent(
   return width;
 }
 
-/** Fit a print inside an optional height envelope while keeping its aspect ratio. */
 export function printWidthPercentForArtwork(
   position: Pick<PositionGeometry, 'width' | 'dimensions' | 'maximumHeight' | 'sizeBounds'>,
   sizeIndex: number,
@@ -124,7 +119,6 @@ export function printWidthPercentForArtwork(
   return Math.min(width, (heightEnvelope * artworkAspectRatio) / imageAspectRatio);
 }
 
-/** Display merchant-defined relative names, or the existing physical label. */
 export function printSizeLabel(
   position: Pick<PositionGeometry, 'dimensions' | 'sizeLabels'>,
   sizeIndex: number,
@@ -135,11 +129,7 @@ export function printSizeLabel(
   return position.sizeLabels?.[sizeIndex] ?? centimeterLabel(dimension);
 }
 
-/**
- * Resolve the full, unrotated artwork box in source-image percentage units.
- * The box includes transparent padding because aspect comes from the complete
- * uploaded raster. A null result means the image dimensions or size are unusable.
- */
+/** The box includes transparent padding, because aspect comes from the whole raster. */
 export function artworkFootprint(
   center: PercentPoint,
   widthPercent: number,
@@ -170,13 +160,11 @@ export function artworkFootprint(
   };
 }
 
-/** Where the artwork may go on the photo of one chosen colour. */
 export interface PhotoPlacement {
   position: PositionGeometry;
   imageAspectRatio: number;
 }
 
-/** The centers at which the whole artwork stays inside the area of every photo; null when there is no such spot. */
 export function allowedCenters(
   photos: readonly PhotoPlacement[],
   sizeIndex: number,
@@ -204,7 +192,6 @@ export function allowedCenters(
   return range.minX <= range.maxX + EDGE_EPSILON && range.minY <= range.maxY + EDGE_EPSILON ? range : null;
 }
 
-/** The nearest center that is allowed on every photo. */
 export function clampArtworkCenter(
   requested: PercentPoint,
   photos: readonly PhotoPlacement[],
@@ -219,10 +206,7 @@ export function clampArtworkCenter(
   };
 }
 
-/**
- * Whether the whole artwork is inside the area of every photo. Without a position of its own a print has the merchant's
- * center of each photo. A saved position comes back rounded to a millionth of the image, so it may be that much outside.
- */
+/** A saved position is rounded to a millionth of the image, so it may be that much outside. */
 export function isPrintAllowed(
   print: PrintGeometry,
   photos: readonly PhotoPlacement[],
@@ -242,7 +226,7 @@ export function isPrintAllowed(
   );
 }
 
-/** The print moved to this center. The merchant's own center on every photo counts as no position. */
+/** The merchant's own center on every photo counts as no position. */
 export function printAtCenter<P extends PrintGeometry>(
   print: P,
   photos: readonly PhotoPlacement[],
@@ -252,7 +236,6 @@ export function printAtCenter<P extends PrintGeometry>(
   return { ...print, position: isDefault ? undefined : center };
 }
 
-/** The print at this size: in its place, else at the nearest common spot, else at the merchant's center of each photo. */
 export function printAtSize<P extends PrintGeometry>(
   print: P,
   sizeIndex: number,
@@ -266,7 +249,6 @@ export function printAtSize<P extends PrintGeometry>(
   return center ? printAtCenter(resized, photos, center) : { ...resized, position: undefined };
 }
 
-/** The sizes at which the whole artwork has a place on every photo. */
 export function availablePrintSizes(
   print: PrintGeometry,
   photos: readonly PhotoPlacement[],

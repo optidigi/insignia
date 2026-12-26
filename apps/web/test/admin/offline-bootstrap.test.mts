@@ -103,7 +103,6 @@ for (const mode of [
             access_token: 'synthetic-online-access',
             scope: scopes.join(','),
             expires_in: 3600,
-            // #800: any verified staff member who can read the app bootstraps; a staff member without read access does not.
             associated_user_scope:
               mode === 'no-read' ? 'read_orders' : mode === 'no-orders' ? 'write_products' : scopes.join(','),
             associated_user: { id: 23, account_owner: !['non-owner', 'no-read', 'no-orders'].includes(mode) },
@@ -176,7 +175,6 @@ for (const mode of [
         assert.equal(actor.tenantShopId, tenant);
         assert.equal(actor.canRead, false);
         assert.equal(offline, 0);
-        // #1287: order access alone opens orders, with their names and the shop's time zone.
         assert.equal(actor.canReadOrders, true);
         assert.equal(actor.canUploadArtwork, false);
         await services.assertPurchaseAccess(actor);
@@ -198,10 +196,8 @@ for (const mode of [
           `update shop_credentials set state = 'reauth-required', access_envelope = null, refresh_envelope = null,
              refresh_claim_id = null, refresh_claim_until = null`,
         );
-        // Recovery re-checks the existing installation only; it never acquires an offline credential.
         await services.authenticate(request(), { recoverFrom: actor });
         assert.equal(offline, 1);
-        // An ordinary request still does, so the recovery assertion is not vacuous.
         await services.authenticate(request());
         assert.equal(offline, 2);
       } else {

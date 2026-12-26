@@ -8,7 +8,6 @@ import { durableCoreFixture } from './support/durable-core-fixture.mts';
 const context: JobContext = { jobId: 'fixture-job', attempt: 0, signal: new AbortController().signal };
 const configs = ['shopify.app.staging.toml', 'shopify.app.prod.toml'];
 
-/** Every webhook subscription in an app config: its topics (compliance topics included) and include_fields. */
 function subscriptions(file: string): { topics: string[]; includeFields: string[] | null }[] {
   const source = readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
   const list = (block: string, key: string) => {
@@ -25,7 +24,6 @@ function subscriptions(file: string): { topics: string[]; includeFields: string[
     }));
 }
 
-/** Runs one receipt of `topic` through the worker's inbox handler with every topic handler recorded. */
 async function dispatch(topic: string) {
   const calls: string[] = [];
   const core = durableCoreFixture({
@@ -85,7 +83,6 @@ test('every subscribed webhook topic has a worker handler: none is left deferred
     assert.equal(result, undefined, topic);
     assert.equal(calls.length, 1, topic);
   }
-  // The check can fail: a topic with no handler is deferred and stays an unsupported webhook obligation.
   const unhandled = await dispatch('products/update');
   assert.deepEqual([unhandled.result, unhandled.calls], ['deferred', []]);
 });

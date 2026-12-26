@@ -28,7 +28,7 @@ type GrantRow = {
 function unavailable(): never {
   throw new Error('CUSTOMER_ARTWORK_UNAVAILABLE');
 }
-/** Shoppers change nothing after this version: the store must always have versions left to replace artwork itself. */
+/** The store must always have versions left to replace artwork itself. */
 const LAST_CHANGE_VERSION = 500;
 function missing(record: PurchaseRecord) {
   if (
@@ -127,7 +127,7 @@ async function project(db: Executor, row: GrantRow, record: PurchaseRecord): Pro
     }),
   };
 }
-/** All customer attachment decisions serialize with the same purchase lock used by merchant attachment/lock. */
+/** Serializes on the same purchase lock as merchant attachment and lock. */
 export function createCustomerArtworkRepository(db: Kysely<Database>) {
   async function grant(executor: Executor, hash: string) {
     if (!/^[a-f0-9]{64}$/.test(hash)) unavailable();
@@ -324,9 +324,7 @@ export function createCustomerArtworkRepository(db: Kysely<Database>) {
           shopId: notice.shop_id,
           installationGeneration: notice.installation_generation,
         };
-        // Fence against the merchant turning automatic email off while this notice was being prepared:
-        // the preference update takes the row lock, so either it commits first and is seen here, or it
-        // waits until this claim commits (that notice was already being sent).
+        // The preference update takes this row lock: it either commits first and is seen here, or waits for this claim.
         const preference = (
           await sql<{
             customer_artwork_email: boolean;

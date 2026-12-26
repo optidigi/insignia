@@ -15,10 +15,8 @@ type Order = { purchaseId: string; orderId: string };
 type Sale = Awaited<ReturnType<typeof purchaseFixture>>;
 export type RestoreState = Awaited<ReturnType<ReturnType<typeof databaseRestoreFixture>['before']>>;
 
-/**
- * Synthetic production around a database copy: `before` is in the copy, `after` happened since. Uses the real
- * repositories where an order of events matters, and needs a superuser on an isolated database.
- */
+/** Synthetic production around a database copy: `before` is in the copy, `after` happened since. Needs a
+ * superuser on an isolated database. */
 export function databaseRestoreFixture(owner: Pool) {
   const db = createDatabase(owner);
   const window = uninstallWindowFixture(db);
@@ -48,7 +46,6 @@ export function databaseRestoreFixture(owner: Pool) {
       sale.authorization.setId,
     ]);
     if (assetId) {
-      // Recording the design extends it and its usable artwork to the order's deadline.
       await owner.query(
         `INSERT INTO purchase_design_payloads VALUES($1,1,$2,$3,clock_timestamp(),clock_timestamp()+interval '7 days',$4,NULL)`,
         [sale.shopId, purchaseId, sale.authorization.setId, { request: request(assetId) }],
@@ -73,18 +70,6 @@ export function databaseRestoreFixture(owner: Pool) {
       [sale.shopId, sale.quote.quoteId, request(assetId)],
     );
   }
-  async function releaseRecord(shopId: string) {
-    const recordId = `synthetic/${randomUUID()}`;
-    const scope = { shopId, installationGeneration: '1', appClientId: 'synthetic', appVersionRef: 'version-1' };
-    await owner.query(
-      `INSERT INTO trusted_release_records(record_id,shop_id,installation_generation,app_client_id,active_app_version_ref,
-         expected_build,trusted_record,active_version_observed_at,active_version_evidence_sha256,evidence_digest)
-       SELECT $1,$2,1,'synthetic','version-1',$3::jsonb,jsonb_build_object('version','m5-trusted-release-v1','recordId',$1::text,
-         'activeAppVersionRef','version-1','attestation',$3::jsonb||jsonb_build_object('evidenceKind','RELEASE_BOUND','observedAt',at)),at,$4,$4
-       FROM (SELECT date_trunc('milliseconds',clock_timestamp()-interval '1 second') AS at) t`,
-      [recordId, shopId, scope, 'e'.repeat(64)],
-    );
-  }
   async function pointer(shop: PublishedShop, revisionId: string) {
     await owner.query(
       `INSERT INTO m5_current_publication_pointer VALUES($1,$2,$3,1,1,$4)
@@ -92,7 +77,6 @@ export function databaseRestoreFixture(owner: Pool) {
       [shop.shopId, shop.configId, revisionId, `synthetic-${randomUUID()}`],
     );
   }
-  /** A merchant's shop with everything an erasure has to remove. */
   async function installed(): Promise<WindowShop> {
     const shop = await window.createShop();
     await credential(shop.shopId);
@@ -112,7 +96,6 @@ export function databaseRestoreFixture(owner: Pool) {
     await window.privateUninstall(shop, 1);
     await window.redact(shop);
   }
-  /** A customer who sent artwork through the link of an order. */
   async function customerArtwork(shopId: string) {
     const [purchaseId, eventId, capability] = [randomUUID(), randomUUID(), randomBytes(32).toString('hex')];
     await owner.query(
@@ -134,13 +117,11 @@ export function databaseRestoreFixture(owner: Pool) {
       eventId,
     ]);
   }
-  /** Both webhooks of one uninstall: the one for the whole app names no installation, the private one does. */
   async function uninstall(shop: WindowShop) {
     const generic = await window.receive(shop, 'app/uninstalled');
     await window.privateUninstall(shop, 1);
     return generic;
   }
-  /** The worker closes the webhook for the whole app and finishes the erasure. */
   async function eraseAndFinish(shop: WindowShop) {
     await window.redact(shop);
     await owner.query('SELECT cover_generic_uninstall_cleanup(100)');
@@ -153,7 +134,6 @@ export function databaseRestoreFixture(owner: Pool) {
     ]);
   }
 
-  /** A webhook whose body passes its deadline between the copy and the restore. */
   async function expiringWebhook(shopDomain: string, topic: string) {
     const { id } = await createShopifyWebhookRepository(db).receive({
       shopDomain,
@@ -176,13 +156,10 @@ export function databaseRestoreFixture(owner: Pool) {
     await offer(sale, oldAsset);
     const oldOrder = await order(sale, oldAsset);
     await pointer(sale, sale.revisionId);
-    await releaseRecord(sale.shopId);
-    // Shopify asks to erase this customer's order after the copy was taken.
     const customer = await purchaseFixture(db);
     await credential(customer.shopId);
     const customerOrder = await order(customer);
     await offer(customer, await asset(customer.shopId));
-    // A quote's design and a file whose deadline passes between the copy and the restore.
     const expiring = await purchaseFixture(db);
     await credential(expiring.shopId);
     const expiringAsset = await asset(expiring.shopId);
@@ -203,11 +180,9 @@ export function databaseRestoreFixture(owner: Pool) {
     await asset(erasedLater.shopId);
     await erase(erasedBefore);
     await window.drain(erasedBefore.shopId, [1]);
-    // Accepted, queued and not yet processed at the moment of the copy.
     const digest = await window.destination(uninstalling, 1);
     const waiting = await window.receive(uninstalling, 'app/uninstalled', { digest });
     await queued(waiting);
-    // Uninstalled before the copy and erased after it; the last one is then installed again.
     const [goneClosed, goneOpen, goneAndBack, leftClosed, leftOpen, underWay, underWayAndBack] = [
       await installed(),
       await installed(),
@@ -221,21 +196,15 @@ export function databaseRestoreFixture(owner: Pool) {
     const generics = [await uninstall(goneClosed), await uninstall(goneOpen), await uninstall(goneAndBack)];
     generics.push(await uninstall(underWay));
     await window.redact(underWay);
-    // The same with an order, and installed again after the copy.
     await customerArtwork(underWayAndBack.shopId);
     generics.push(await uninstall(underWayAndBack));
     await window.redact(underWayAndBack);
-    // A publication that the operator takes back after the copy.
-    const withdrawn = await publishedShop(db);
-    await credential(withdrawn.shopId);
-    await pointer(withdrawn, withdrawn.revisionId);
-    const expiringWebhooks: string[] = []; // An order and an unknown sender, for a live, a returned and an erased shop.
+    const expiringWebhooks: string[] = [];
     for (const { shopDomain } of [uninstalling, successor, erasedLater])
       for (const topic of ['orders/create', 'app/uninstalled'])
         expiringWebhooks.push(await expiringWebhook(shopDomain, topic));
     return {
       sale,
-      withdrawn: withdrawn.shopId,
       expiringWebhooks,
       oldOrder,
       customer: { shopId: customer.shopId, shopifyShopId: customer.shopifyShopId },
@@ -261,7 +230,6 @@ export function databaseRestoreFixture(owner: Pool) {
   async function after(state: RestoreState) {
     const { sale } = state;
     const { shopId } = sale;
-    // A second sale under the same key, then a renewed token, a new key and epoch, and a new published revision.
     const quote = purchaseQuote(sale);
     const { input, authorization } = purchaseOffer(sale, quote);
     await new PgAcceptedQuoteRepository(db).accept(
@@ -272,14 +240,12 @@ export function databaseRestoreFixture(owner: Pool) {
     const newAsset = await asset(shopId);
     await offer(later, newAsset);
     await order(later, newAsset);
-    // The merchant adds another file to an order from before the copy.
     const attached = await asset(shopId);
     await owner.query(
       `INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind,group_index,placement_id,asset_id,expires_at)
        SELECT gen_random_uuid(),shop_id,1,$2,1,'ATTACH',0,'front',asset_id,expires_at FROM artwork_assets WHERE asset_id=$1`,
       [attached, state.oldOrder.purchaseId],
     );
-    await releaseRecord(shopId);
     await owner.query(
       `UPDATE shop_credentials SET credential_version=credential_version+1,access_envelope=$2,refresh_envelope=$2,
          access_expires_at=clock_timestamp()+interval '1 hour',updated_at=clock_timestamp() WHERE shop_id=$1`,
@@ -320,18 +286,16 @@ export function databaseRestoreFixture(owner: Pool) {
       },
     });
     await pointer(sale, revisionId);
-    // New shops: one stays, one is uninstalled and erased again.
     const added = await publishedShop(db);
     await credential(added.shopId);
     const addedAndErased = await installed();
-    await customerArtwork(addedAndErased.shopId); // Its order stays fenced here until the erasure has finished.
+    await customerArtwork(addedAndErased.shopId);
     await erase(addedAndErased);
     await erase(state.erasedLater);
     await window.drain(state.erasedLater.shopId, [1]);
     await window.privateUninstall(state.reinstalled, 1);
     await window.reinstall(state.reinstalled, 2);
     await credential(state.reinstalled.shopId, 2);
-    // Erased in its first installation and installed again before that erasure finished.
     await erase(state.successor);
     await window.reinstall(state.successor, 2);
     await credential(state.successor.shopId, 2);
@@ -352,7 +316,6 @@ export function databaseRestoreFixture(owner: Pool) {
     await owner.query("UPDATE pgboss.job SET state='completed',completed_on=clock_timestamp() WHERE id=$1", [
       state.waiting,
     ]);
-    // Uninstalled and erased since: finished, and (last) not yet started when the worker stopped.
     state.generics.push(await uninstall(state.leftClosed));
     await eraseAndFinish(state.leftClosed);
     await eraseAndFinish(state.goneClosed);
@@ -367,8 +330,6 @@ export function databaseRestoreFixture(owner: Pool) {
     state.generics.push(await uninstall(state.leftOpen));
     await window.redact(state.leftOpen);
     await window.redact(state.goneOpen);
-    // As availability-recovery.ts and publication-abandonment.ts do.
-    await owner.query('DELETE FROM m5_current_publication_pointer WHERE shop_id=$1', [state.withdrawn]);
     await sql`SELECT pg_sleep(2)`.execute(db);
     for (const id of state.expiringWebhooks) await owner.query('SELECT expire_shopify_webhook_bytes($1)', [id]);
     await owner.query(

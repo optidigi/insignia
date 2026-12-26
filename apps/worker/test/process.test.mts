@@ -125,7 +125,6 @@ test('startup failure closes a started queue without reporting readiness', async
 
 test('a queue that faulted during start fails the start and stops the queue (#917)', async () => {
   const events: string[] = [];
-  // pg-boss emitted 'error' while starting (Postgres recreated): start and work resolve, but the queue is faulted.
   const queue = queueFixture({
     durableReady: false,
     async start() {
@@ -175,7 +174,6 @@ test('a failed start exits non-zero within its bound even when shutdown hangs (#
   clearTimeout(killer);
   assert.equal(signal, null, `worker stayed alive after a failed start:\n${output}`);
   assert.equal(code, 1, output);
-  // Queue stop and cleanup each hang; both are cut off at their bound (fixture: 300 ms each).
   assert.ok(Date.now() - started < 8_000, output);
   assert.match(output, /Queue faulted during start/);
 });
@@ -189,7 +187,6 @@ const idleHandlers = {
   },
 };
 
-/** A started queue whose pg-boss `error` the test raises; `recoverFromFault` answers with the next probe result. */
 function faultingQueue(input: {
   probes: boolean[];
   events: string[];
@@ -208,7 +205,6 @@ function faultingQueue(input: {
     },
     async stop() {
       input.events.push('queue.stop');
-      // The health server still answers while work stops.
       input.events.push(
         await fetch(`${input.url()}/live`).then(
           (response) => (response.ok ? 'server.open' : 'server.closed'),
@@ -291,7 +287,6 @@ test('a transient queue fault that recovers clears readiness and does not exit',
   try {
     fault();
     assert.equal((await fetch(`${url}/ready`)).status, 503);
-    // Past the whole window: the recovered queue must not be torn down.
     await delay(800);
     assert.deepEqual(events, ['probe.failed', 'probe.ok']);
     assert.equal(exitCode, undefined);
@@ -322,7 +317,6 @@ test('a queue fault after start that persists exits the process with code 1 with
   clearTimeout(killer);
   assert.equal(signal, null, `worker stayed alive with a lasting queue fault:\n${output}`);
   assert.equal(code, 1, output);
-  // Fixture window: 500 ms.
   assert.ok(Date.now() - started < 8_000, output);
   // pino writes asynchronously, so the event line may follow the fixture's own lines.
   assert.deepEqual(
@@ -332,7 +326,6 @@ test('a queue fault after start that persists exits the process with code 1 with
   assert.match(output, /"event":"worker_queue_fault_exit"/);
 });
 
-/** An injected exit: `code` resolves with the first exit code, or 'still running' after `withinMs`. */
 function exitSeam(withinMs = 3_000) {
   const codes: number[] = [];
   let exited!: (code: number) => void;
@@ -358,7 +351,6 @@ test('a probe that never settles still ends in exit 1 within the window', async 
     probes: [],
     events,
     url: () => url,
-    // An unreachable host: the probe's query never returns.
     overrides: { recoverFromFault: never },
   });
   const seam = exitSeam();
@@ -405,7 +397,6 @@ test('a fault exit whose queue stop never settles still exits 1 within its bound
   fault();
   assert.equal(await seam.code(), 1);
   assert.ok(Date.now() - started < 1_500);
-  // Past the hung stop, the pool is still closed.
   assert.equal(cleaned, true);
 });
 
@@ -425,7 +416,6 @@ test('each fault episode gets its own full window', async () => {
     fault();
     await delay(250);
     assert.deepEqual(events, ['probe.failed', 'probe.ok']);
-    // Well past the first episode's window: a second fault is probed afresh, not taken as lasting.
     await delay(400);
     fault();
     await delay(250);
@@ -441,8 +431,8 @@ test('a fault raised before the listener is attached is still supervised', async
   const events: string[] = [];
   let url = '';
   const { queue } = faultingQueue({ probes: [], events, url: () => url });
-  // pg-boss raises its error after the start check passed but before startWorkerProcess subscribes: the start check
-  // reads ready, every later read sees the fault, and no listener is ever called.
+  // pg-boss errors after the start check but before the subscription: the check reads ready and no
+  // listener is called.
   let reads = 0;
   Object.defineProperty(queue, 'durableReady', { get: () => reads++ === 0 });
   const seam = exitSeam();
@@ -508,7 +498,6 @@ test('no probe runs once a stop has begun', async () => {
   });
   url = running.url;
   fault();
-  // The supervisor is waiting for its first probe when SIGTERM stops the worker.
   await running.stop();
   await delay(400);
   assert.deepEqual(
@@ -529,7 +518,6 @@ test('a fault raised as a probe passes starts a new episode instead of being mis
     overrides: {
       async recoverFromFault() {
         if (raiseAgain) {
-          // The probe passes, then pg-boss reports a new fault before the supervisor has finished.
           raiseAgain = false;
           events.push('probe.ok');
           harness.fault();
@@ -564,7 +552,6 @@ test('a stop during a fault exit waits for it, and the pool closes once after th
     events,
     url: () => url,
     overrides: {
-      // In-flight jobs are still finishing.
       stop: () =>
         new Promise<void>((resolve) => {
           events.push('queue.stop');
@@ -590,7 +577,6 @@ test('a stop during a fault exit waits for it, and the pool closes once after th
   url = running.url;
   fault();
   while (!events.includes('queue.stop')) await delay(10);
-  // SIGTERM arrives mid fault exit, as main.ts handles it.
   let signalled = false;
   const signal = (async () => {
     await resources.stopPasses();

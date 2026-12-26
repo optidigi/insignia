@@ -165,7 +165,6 @@
     "variant": "Variante",
     "quantity": "Quantité",
     "refundedCount": "Remboursés ou retirés : {{formattedCount}}",
-    "leftToMake": "Reste à produire : {{formattedCount}}",
     "nothingToMake": "Remboursé ou retiré : ne pas produire",
     "conversion": "Personnalisation : {{storeAmount}} au taux de {{rate}} = {{paidAmount}}",
     "empty": "Les articles achetés doivent être vérifiés."
@@ -273,7 +272,6 @@
       "orderEditedBody": "Imprimez une nouvelle fiche de production.",
       "orderUnreadHeading": "Impossible de charger cette commande depuis Shopify",
       "priceDiffers": "Le prix de cette commande diffère de celui que le client a vu lors de la personnalisation. Vérifiez qu’il inclut la personnalisation.",
-      "deleteSoon": "Téléchargez les fichiers avant leur suppression le {{date}}.",
       "artworkNeededHeading": "Visuel requis",
       "missingArtwork_one": "{{formattedCount}} emplacement nécessite un visuel.",
       "missingArtwork_many": "{{formattedCount}} emplacements nécessitent un visuel.",
@@ -293,6 +291,8 @@
       "customization": "Personnalisation de {{productName}}",
       "ariaLabel": "{{productName}}, personnalisation {{formattedNumber}}",
       "heading": "{{productName}} · Personnalisation {{formattedNumber}}",
+      "filesUntil": "Fichiers disponibles jusqu’au {{date}}",
+      "filesDeleted": "Les fichiers seront supprimés le {{date}}. Téléchargez ceux dont vous avez encore besoin.",
       "noPlacementsHeading": "Personnalisation à vérifier"
     },
     "payment": {

@@ -68,14 +68,12 @@ test('separate owner installation and restricted queue roles preserve messages a
     await pool.query(
       `create role ${role} login password '${testPassword}'; create role ${workerRole} login password '${testPassword}'; grant insignia_queue_enqueue to ${role}; grant insignia_queue_consume to ${workerRole}`,
     );
-    // Lifecycle privileges are a separate deployment layer from queue transport.
     await pool.query(
       (await readFile(new URL('../../deployment/lifecycle/runtime-grants.sql', import.meta.url), 'utf8'))
         .replaceAll(':"web_role"', `"${role}"`)
         .replaceAll(':"worker_role"', `"${workerRole}"`),
     );
-    // Disposable synthetic passwords support both SCRAM CI and local trust authentication.
-    // Production login provisioning remains a separate owner-private operation.
+    // Works with both SCRAM in CI and local trust authentication.
     url.username = role;
     url.password = testPassword;
     const producerPool = new Pool({ connectionString: url.href });
@@ -126,7 +124,6 @@ test('separate owner installation and restricted queue roles preserve messages a
     } finally {
       await oldGrants.stop();
     }
-    // Match a running installation where purchase recovery already owns its lease grants.
     await pool.query(
       'grant update(lease_owner, lease_until, next_attempt_at) on public.inbox_messages to insignia_queue_consume',
     );

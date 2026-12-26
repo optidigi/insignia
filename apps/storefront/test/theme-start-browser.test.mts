@@ -15,9 +15,7 @@ const integration = (attributes = '') =>
   `<insignia-theme-integration product-id="" ${attributes} proxy-base="/apps/insignia" cart-root="/" country="US" market-id="42" trigger-label="Customise"></insignia-theme-integration>`;
 const productForm = `<section><product-form-component data-product-id="111"><form action="/cart/add"><input name="id" value="101"><button type="submit" name="add" class="button">Add to cart</button></form></product-form-component></section>`;
 
-/** Each page loads the built bootstrap the way the theme does, with a hero image that keeps `load` about 1.5 s late. */
 const pages: Record<string, { body: string; head?: string; immediate: boolean }> = {
-  // Where Insignia is not needed at once: home and content pages, and a cart the Liquid marked clean.
   home: { body: embed('cart-clean') + integration('auto-placement="true"'), immediate: false },
   'product section without a purchase form': {
     body: `${productForm.replace(/<form[\s\S]*<\/form>/, '')}${embed('cart-clean')}${integration('auto-placement="false"')}`,
@@ -27,8 +25,6 @@ const pages: Record<string, { body: string; head?: string; immediate: boolean }>
     body: productForm + embed('cart-clean') + integration('auto-placement="false"'),
     immediate: false,
   },
-  // Where it is: a Customise button, a known required product, a card automatic placement may replace, a cart with
-  // designed lines (or no Liquid hint), and the Theme Editor.
   'manual Customise button': {
     body: `<insignia-buyer product-id="111" proxy-base="/apps/insignia"><button slot="trigger" class="button">Customise</button></insignia-buyer>${embed('cart-clean')}`,
     immediate: true,
@@ -41,7 +37,6 @@ const pages: Record<string, { body: string; head?: string; immediate: boolean }>
     body: `${'<quick-add-component data-product-id="111"><button name="add" class="button">Add</button></quick-add-component>'.repeat(3)}${embed('cart-clean')}${integration('auto-placement="true"')}`,
     immediate: true,
   },
-  // Dawn's multi-variant card (quick add "standard"): no form until the buyer opens the modal, which fetches it.
   'Dawn quick-add modal cards': {
     body: `${[1, 2, 3]
       .map(
@@ -115,7 +110,6 @@ test('the theme entry starts at once only where the page needs Insignia, and oth
     await page.goto(`http://127.0.0.1:${serverPort(server)}/?page=${encodeURIComponent(name)}`, {
       waitUntil: 'load',
     });
-    // The theme entry is defined in every case: late, not never.
     await page.waitForFunction(() => !!customElements.get('insignia-cart-repair'), undefined, { timeout: 8000 });
     const timing = await page.evaluate(() => ({
       load: Reflect.get(window, 'loadedAt') as number,

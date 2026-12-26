@@ -7,7 +7,6 @@ export {
   placementCalibrationSchema,
 } from '@insignia/contracts';
 
-/** Return true only while the calibration still describes the selected source image. */
 export function calibrationMatchesImage(calibration: PlacementCalibration, image: CalibrationImage): boolean {
   if (!placementCalibrationSchema.safeParse(calibration).success) return false;
   return (

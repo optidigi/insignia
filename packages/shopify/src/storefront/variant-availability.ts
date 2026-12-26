@@ -22,7 +22,6 @@ export class VariantAvailabilityError extends Error {
     readonly kind:
       | 'invalid_request'
       | 'credential_unavailable'
-      /** Shopify 429/5xx, a THROTTLED or INTERNAL_SERVER_ERROR GraphQL error, network failure or deadline: a later retry can succeed. */
       | 'provider_unavailable'
       | 'provider_error'
       | 'invalid_provider_shape'
@@ -42,9 +41,7 @@ const variantGid = /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]{0,19}$/;
 const productGid = /^gid:\/\/shopify\/Product\/[1-9][0-9]{0,19}$/;
 const MAX_BODY = 128 * 1024;
 
-/** Fixed Admin 2026-10 read_products query. This observation is selection availability, not a
- * Market/quantity/order promise; native cart mutation and checkout remain authoritative.
- * Source: https://shopify.dev/docs/api/admin-graphql/2026-10/objects/ProductVariant#field-ProductVariant.fields.availableForSale */
+/** Selection availability, not a Market, quantity or order promise; native cart and checkout are authoritative. */
 export async function readVariantAvailability(
   target: VariantAvailabilityTarget,
   dependencies: {

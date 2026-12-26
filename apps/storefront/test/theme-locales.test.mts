@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
-// Buyer-facing storefront copy and merchant-facing theme editor schema copy shipped with the theme app extension.
 const localesDirectory = new URL('../../../extensions/insignia-theme/locales/', import.meta.url);
 const blocksDirectory = new URL('../../../extensions/insignia-theme/blocks/', import.meta.url);
 const schemaLanguages = ['nl', 'de', 'fr', 'es', 'it'];
@@ -28,7 +27,6 @@ test('every theme storefront locale has exactly the English keys', async () => {
 });
 
 test('English theme copy uses US spelling, and the default Customize label is the US one', async () => {
-  // The English UI catalogs say "Customize", "color" and "customization"; the theme copy must match them.
   const british = /\b(customis|personalis|colour|catalogue|cancell(?!ation))/i;
   for (const file of ['en.default.json', 'en.default.schema.json']) {
     const offending = [...(await catalog(file))].filter(([, text]) => british.test(text));

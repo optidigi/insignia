@@ -26,7 +26,6 @@ import { unrecordedOrderCard } from './order-card.ts';
 import type { PurchaseServices } from './service.ts';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-/** The purchase service's own message-classified unavailability; a 503, but not an unexpected failure. */
 const CLASSIFIED_UNAVAILABLE: ReadonlySet<string> = new Set([
   'UNAVAILABLE',
   'SEARCH_UNAVAILABLE',
@@ -35,7 +34,6 @@ const CLASSIFIED_UNAVAILABLE: ReadonlySet<string> = new Set([
   'UNSUPPORTED_CURRENCY',
 ]);
 export type PurchaseHttpServices = PurchaseServices & {
-  /** Unexpected-failure (503) observation: route template, method and reduced error only. */
   recordAdminFailure?(failure: AdminFailureDiagnostic): void;
 };
 class HttpError extends Error {
@@ -65,7 +63,6 @@ export async function handlePurchaseRequest(
       },
     });
   };
-  // Authentication failures are observed by the authenticator (admin_authentication), not recorded here.
   let authenticated = false;
   try {
     if (!services) throw new HttpError(503, 'UNAVAILABLE');
@@ -130,11 +127,10 @@ export async function handlePurchaseRequest(
       const card = await readWithCurrentGrant(request, services, actor, (current) =>
         services.orderCard(current, `gid://shopify/Order/${orderId}`, locale),
       );
-      // Shopify doesn't return this order: another store's, or one too old to read that Insignia never recorded.
       return card ? respond(card) : respond(unrecordedOrderCard(false, locale), 404);
     }
     const [id, action, assetId, purpose, ...extra] = route.split('/');
-    // Older pages don't ask for the order note or the pixels, and refuse a field they don't know.
+    // Older pages refuse a field they don't know.
     const pixels = url.searchParams.get('pixels') === '1';
     if (extra.length || (id && !UUID.test(id))) throw new HttpError(404, 'NOT_FOUND');
     if (request.method === 'GET') {
@@ -152,8 +148,8 @@ export async function handlePurchaseRequest(
           ),
         });
         if (!query.success) throw new HttpError(400, 'INVALID_REQUEST');
-        // An order search reads order names from Shopify before it records them, so after a revoked
-        // grant the list is repeated once for the same staff session (labels alone are optional).
+        // Order names are read before they are recorded, so after a revoked grant the list is
+        // repeated once.
         const list = await readWithCurrentGrant(request, services, actor, (current) => {
           if (!canReadPurchaseRecords(current)) throw new HttpError(403, 'PERMISSION_REQUIRED');
           return services.list(current, query.data);
@@ -172,7 +168,7 @@ export async function handlePurchaseRequest(
         UUID.test(assetId) &&
         ['download', 'preview'].includes(purpose ?? '')
       ) {
-        // Pages from before this send neither a place nor the history mark.
+        // Older pages send neither a place nor the history mark.
         const [groupIndex, ...placementId] = url.searchParams.get('place')?.split(':') ?? [];
         if (groupIndex !== undefined && !/^\d{1,6}$/.test(groupIndex)) throw new HttpError(400, 'INVALID_REQUEST');
         const use = {

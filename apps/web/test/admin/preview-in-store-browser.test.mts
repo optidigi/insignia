@@ -15,7 +15,6 @@ const png = Buffer.from(
   'base64',
 );
 
-/** A store page that asks for the draft like the theme extension does; its own browser test opens the Designer with it. */
 async function openStore(page: Page) {
   await page.context().route('https://hoodies.example.test/**', (route) =>
     route.fulfill({
@@ -24,7 +23,6 @@ async function openStore(page: Page) {
     }),
   );
 }
-/** Presses the button (Shopify draws the editor's own in its title bar) and returns the tab it opens. */
 async function press(page: Page) {
   const opened = page.waitForEvent('popup');
   await page.locator('s-button', { hasText: 'Preview in store' }).first().dispatchEvent('click');
@@ -79,7 +77,6 @@ test('with Insignia off in the theme, the editor says so and leads to the settin
 test('the Products page previews a saved draft with its uploaded photo, and the live page of a published product', {
   timeout: 40_000,
 }, async (t) => {
-  // The uploads are in storage, another origin than the app: only the page's own policy lets it read them.
   const storage = 'https://artwork.example.test';
   const f = await fixture(t, { billing: {} });
   await openStore(f.page);

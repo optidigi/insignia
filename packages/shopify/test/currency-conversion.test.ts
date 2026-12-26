@@ -10,7 +10,7 @@ import { currencyConversion } from '../src/currency-conversion.js';
 
 type Money = { amount: string; currencyCode: string };
 type Trail = { priceAdjustments: { type: string; value: unknown; label?: string; price: Partial<Money> }[] };
-/** Answers of a live development store (EUR) on 22 December 2026, API 2026-10, trimmed to one price each. */
+/** Recorded from a live EUR development store (API 2026-10), trimmed to one price each. */
 const recorded = JSON.parse(
   readFileSync(new URL('../../../test-fixtures/shopify-price-audit-trails.json', import.meta.url), 'utf8'),
 ) as { name: string; price: Money; auditTrail: Trail }[];
@@ -128,7 +128,6 @@ describe('a rate that Shopify shows rounded', () => {
     });
   });
   it.each<[string, [string, string], [string, string], boolean]>([
-    // One minor unit of the new currency, plus half a minor unit of the old one at this rate.
     ['0.5', ['10.00', 'EUR'], ['5.01', 'GBP'], true],
     ['0.5', ['10.00', 'EUR'], ['4.99', 'GBP'], true],
     ['0.5', ['10.00', 'EUR'], ['5.02', 'GBP'], false],

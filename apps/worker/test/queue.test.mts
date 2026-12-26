@@ -146,20 +146,14 @@ test('a webhook job carries the order receipt backoff base as its retry delay (#
 
 test('no queue retry of an order receipt is due before the receipt (#794)', () => {
   assert.equal(WEBHOOK_JOB_RETRY_DELAY_SECONDS, PURCHASE_RECEIPT_RETRY_BASE_SECONDS);
-  // pg-boss 12 (plans.js, failJobs): with backoff the next start is
-  // LEAST(retry_delay_max, retry_delay * (2^LEAST(16, retry_count + 1) / 2 * (1 + random()))); the queue
-  // sets no maximum. Its earliest value is the random() = 0 case.
+  // pg-boss 12 (plans.js, failJobs): the backoff's earliest value is the random() = 0 case.
   const earliestQueueRetry = (retryDelay: number, retryCount: number) =>
     retryDelay * (2 ** Math.min(16, retryCount + 1) / 2);
-  // failPurchaseReconciliation: after attempt n the receipt waits LEAST(cap, base * 2^(n - 1)).
   const receiptWait = (attempts: number) =>
     Math.min(PURCHASE_RECEIPT_RETRY_CAP_SECONDS, PURCHASE_RECEIPT_RETRY_BASE_SECONDS * 2 ** (attempts - 1));
-  // Queue attempt k (retryCount k) is receipt attempt k + 1 when only the queue has attempted it; a
-  // recovery-pass attempt in between only moves the receipt later, and that retry then defers.
   for (let retryCount = 0; retryCount < QUEUE_POLICY.retryLimit; retryCount++) {
     assert.ok(retryCount + 1 < PURCHASE_RECEIPT_ATTEMPTS);
     assert.ok(earliestQueueRetry(WEBHOOK_JOB_RETRY_DELAY_SECONDS, retryCount) >= receiptWait(retryCount + 1));
-    // The queue's own 2 s delay was always early: this is the mismatch #794 removes.
     assert.ok(2 * (2 ** Math.min(16, retryCount + 1) / 2) * 2 < receiptWait(retryCount + 1));
   }
 });
@@ -260,7 +254,6 @@ test('workers pass IDs only to injected durable handlers; failed attempt retries
   assert.ok(boss.calls.some((call) => Array.isArray(call) && call[0] === 'offWork'));
 });
 
-/** A webhook worker whose `processInbox` is `process`, logging through the real logger into `lines`. */
 async function webhookWorker(process: () => Promise<'deferred' | undefined>) {
   const lines: Record<string, unknown>[] = [];
   const observability = createObservability({
@@ -283,7 +276,6 @@ async function webhookWorker(process: () => Promise<'deferred' | undefined>) {
   await queue.work({ processInbox: process, refreshCredential: async () => undefined });
   const handler = required(boss.workers.get(WEBHOOK_QUEUE));
   const inboxId = randomUUID();
-  // `retryLimit` is the job's own, stored when it was sent; it may differ from the current QUEUE_POLICY.
   const attempt = (retryCount: number, retryLimit: number = QUEUE_POLICY.retryLimit) =>
     handler([
       {
@@ -309,7 +301,6 @@ test('a webhook failure logs its fixed kind at warn while retries remain and at 
   const shopId = randomUUID();
   const target = { shopId, installationGeneration: '3', orderId: 'gid://shopify/Order/1002' };
   const { lines, inboxId, attempt, stop } = await webhookWorker(async () => {
-    // Shopify changed the order while it was being read: the reader refuses the mixed snapshot.
     throw new WorkerTargetFailure(
       target,
       new ShopifyOrderReadError('order_changed'),
@@ -318,7 +309,6 @@ test('a webhook failure logs its fixed kind at warn while retries remain and at 
   });
   for (const retryCount of [0, QUEUE_POLICY.retryLimit]) {
     await assert.rejects(attempt(retryCount), (error: Error) => {
-      // pg-boss stores this error; it names no shop, order or cause.
       assert.equal(error.message, 'Webhook processing failed');
       assert.equal(error.cause, undefined);
       return true;
@@ -343,7 +333,6 @@ test('the last queue attempt hands a receipt with attempts left to the recovery 
   const shopId = randomUUID();
   const target = { shopId, installationGeneration: '3', orderId: 'gid://shopify/Order/1002' };
   const { lines, inboxId, attempt, metrics, stop } = await webhookWorker(async () => {
-    // The runner has recorded the failure on the receipt, which still has attempts left.
     throw new PurchaseReceiptFailure(
       target,
       new ShopifyOrderReadError('order_changed'),
@@ -351,9 +340,7 @@ test('the last queue attempt hands a receipt with attempts left to the recovery 
       false,
     );
   });
-  // Queue retries remain: the job fails, so pg-boss retries it.
   await assert.rejects(attempt(0), /Webhook processing failed/);
-  // The last queue attempt: the job completes, so no later duplicate delivery finds it failed.
   await attempt(QUEUE_POLICY.retryLimit);
   const failure = {
     event: 'webhook_process_failed',
@@ -415,12 +402,8 @@ test("only the job's own last attempt hands a receipt over, whatever its stored 
       false,
     );
   });
-  // One attempt before the last: the job fails, so pg-boss retries it.
   await assert.rejects(attempt(QUEUE_POLICY.retryLimit - 1), /Webhook processing failed/);
-  // The last attempt hands the receipt over: the job completes.
   await attempt(QUEUE_POLICY.retryLimit);
-  // A job sent under another policy keeps its own limit: neither QUEUE_POLICY's last attempt nor its own
-  // second to last is its last, and only its own last hands the receipt over.
   const stored = QUEUE_POLICY.retryLimit + 2;
   await assert.rejects(attempt(QUEUE_POLICY.retryLimit, stored), /Webhook processing failed/);
   await assert.rejects(attempt(stored - 1, stored), /Webhook processing failed/);

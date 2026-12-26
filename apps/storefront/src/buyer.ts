@@ -18,7 +18,7 @@ import {
 } from './buyer-session.ts';
 import { type CartBucket, type CartMutationIntent, parseCartMutationIntent, waitFor } from './cart.ts';
 
-// Here rather than in a chunk of its own: the answer it judges comes from this one.
+// Exported from this chunk so it needs none of its own.
 export { noteAnswer } from './left-out.ts';
 
 export type DesiredGroup = {
@@ -40,7 +40,6 @@ export type DesiredGroup = {
 export type BuyerConfig = {
   version: 'm7-config-v1';
   productId: string;
-  /** Present when checkout can sell at a company's own garment prices. */
   handle?: string;
   revisionId: string;
   contentHash: string;
@@ -98,7 +97,6 @@ export type AcceptedCart = {
   buckets: CartBucket[];
   desired: DesiredGroup[];
 };
-/** The parts of Shopify's `/products/<handle>.js` read for a company. */
 type ProductJs = {
   variants: {
     id: number;
@@ -128,16 +126,13 @@ export function createBuyerApi({
   productId: string;
   country?: string;
   marketId?: string;
-  /** The Shopify company location the customer buys for: the garment prices are then that company's own. */
   companyLocationId?: string;
   fetchImpl?: typeof fetch;
-  /** Where the session capability lives; by default the store every tab shares (buyer-session.ts). */
   storage?: BuyerSessionStorage;
 }) {
   if (!proxyBasePattern.test(proxyBase) || !/^[1-9][0-9]{0,19}$/.test(productId))
     throw new Error('Buyer configuration unavailable');
   let session: Promise<Session> | undefined;
-  /** Capability of the session this instance last used. */
   let current: string | undefined;
   async function request<T>(
     url: string,
@@ -149,14 +144,14 @@ export function createBuyerApi({
     const response = await fetchImpl(url, {
       method: body === undefined ? 'GET' : method,
       // Shopify's storefront access gate needs its same-origin cookie.
-      // Proxy signature and private capability still authorize Insignia requests.
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
       headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       ...(encoded === undefined ? {} : { body: encoded }),
-      // Only a design is saved with PUT: its save survives leaving the page. Browsers refuse larger keepalive bodies.
+      // Keepalive lets a design save survive leaving the page; browsers refuse larger keepalive
+      // bodies.
       ...(method === 'PUT' && encoded && new TextEncoder().encode(encoded).byteLength <= 48 * 1024
         ? { keepalive: true }
         : {}),
@@ -172,15 +167,12 @@ export function createBuyerApi({
           ...(response.status === 409 && error?.code === 'REVIEW_REQUIRED' && error?.acceptanceOutcome === 'declined'
             ? { acceptanceOutcome: 'declined' as const }
             : {}),
-          // Over 200 cart lines in total, rather than the 32-line / 10,000-item signed set (#335).
           ...(response.status === 422 && error?.code === 'CAPACITY_EXCEEDED' && error?.details?.reason === 'CART_LINES'
             ? { cartLines: true }
             : {}),
-          // An exhausted lifetime quota of the buyer session: no retry helps until it expires (#371).
           ...(response.status === 429 && error?.code === 'RATE_LIMITED' && error?.details?.reason === 'SESSION_QUOTA'
             ? { reason: 'SESSION_QUOTA' as const }
             : {}),
-          // The shop's plan certainly leaves this product out (#1332).
           ...(error?.code === 'ENTITLEMENT_DENIED' && error?.details?.reason === 'NOT_IN_PLAN'
             ? { reason: 'NOT_IN_PLAN' as const }
             : {}),
@@ -205,9 +197,8 @@ export function createBuyerApi({
     }
     return validated as T;
   }
-  /** `config` with the garment prices Shopify shows this company, which only its own session can read. */
   async function withCompanyPrices(config: BuyerConfig, signal?: AbortSignal): Promise<BuyerConfig> {
-    // Another product comes from the cart: its name says what to remove.
+    // A different product comes from the cart, so its name says what to remove.
     const item = config.productId === productId ? undefined : config.title;
     const refused = () => Object.assign(new Error('No company price'), { code: 'COMPANY_BUYER', item });
     if (!config.handle) throw refused();
@@ -217,7 +208,7 @@ export function createBuyerApi({
       undefined,
       signal,
     ).catch((error: { status?: unknown }) => {
-      // Outside this company's catalog, Shopify says the product doesn't exist.
+      // Shopify answers 404 for a product outside this company's catalog.
       throw error.status === 404 ? refused() : error;
     });
     const exponent = currencyExponent(config.shopCurrency ?? '');
@@ -226,7 +217,8 @@ export function createBuyerApi({
       ...config,
       variants: config.variants.map((variant) => {
         const shown = product.variants.find(({ id }) => String(id) === variant.id);
-        // Volume prices and quantity rules depend on the quantity in the cart, which no signed price covers.
+        // Volume prices and quantity rules depend on the cart quantity, which no signed price
+        // covers.
         const rule = shown?.quantity_rule;
         if (
           !shown ||
@@ -241,7 +233,6 @@ export function createBuyerApi({
   }
   async function grant() {
     const sessionMount = proxyBase.slice(proxyBase.lastIndexOf('/apps/'));
-    // Every tab follows the stored session, so the cart's accepted sets keep one owner.
     const stored = readBuyerSession(storage, proxyBase);
     if (stored && stored.capability !== current) session = Promise.resolve(stored);
     let shared = storage ? pendingSessions.get(storage) : undefined;
@@ -251,7 +242,6 @@ export function createBuyerApi({
     }
     session ??= shared?.get(sessionMount);
     session ??= withBuyerSessionLock(proxyBase, async () => {
-      // Another tab may have created the session while this one waited.
       const created = readBuyerSession(storage, proxyBase) ?? adoptTabSession(storage, proxyBase);
       if (created) return created;
       const value = await request<Session>(`${proxyBase}/v1/sessions?productId=${productId}`, {});
@@ -273,8 +263,8 @@ export function createBuyerApi({
     return value;
   }
   /**
-   * The server expires a session that never stored a design or proposal after 24 hours, before
-   * its capability does. A 401 is returned before any command runs, so mint one replacement.
+   * The server expires a session that never stored a design or proposal after 24 hours. A 401
+   * comes before any command runs, so replacing the session once is safe.
    */
   async function authorized<T>(run: (capability: string) => Promise<T>): Promise<T> {
     const token = await grant();
@@ -287,13 +277,11 @@ export function createBuyerApi({
       if (session === held) session = undefined;
       const shared = storage ? pendingSessions.get(storage) : undefined;
       if (shared && shared.get(sessionMount) === held) shared.delete(sessionMount);
-      // Another tab may already have stored a replacement; only the rejected session is forgotten.
       forgetBuyerSession(storage, proxyBase, token.capability);
       return run((await grant()).capability);
     }
   }
   return {
-    /** Create or reuse the browser's shared session ahead of the first private call; failures retry on that call. */
     warmSession: () =>
       grant().then(
         () => {},
@@ -319,8 +307,7 @@ export function createBuyerApi({
       const send = () =>
         authorized((capability) => request<T>(`${proxyBase}/v1/${path}`, { ...body, capability }, signal, method));
       if (!/^quote-proposals\/[a-zA-Z0-9-]+\/accept$/.test(path)) return send();
-      // Acceptance is idempotent by its key: a transient BUSY (signing fence, provider throttling)
-      // repeats the same command up to twice, after Retry-After plus jitter. Nothing else retries.
+      // Acceptance is idempotent by its key, so only it retries a transient BUSY.
       for (let attempt = 0; ; attempt++) {
         try {
           return await send();
@@ -342,8 +329,8 @@ export function createBuyerApi({
         await request(url, value);
         return;
       }
-      // UX reconciliation only: the Ajax cart is already verified. Dispatch
-      // before returning and let the bounded request survive native navigation.
+      // The Ajax cart is already verified: dispatch before returning and let the request survive
+      // navigation.
       void fetchImpl(url, {
         method: 'POST',
         credentials: 'same-origin',
@@ -378,14 +365,12 @@ export function cartJournal(storage: Pick<Storage, 'getItem' | 'setItem'>, root:
     readIntent: () => {
       const text = storage.getItem(intentKey);
       if (text && text.length > 1024) throw new Error('Invalid cart recovery state');
-      // Returned as stored: the cart adapter dates a version-1 entry on its first read and persists it.
       const value: unknown = text ? JSON.parse(text) : null;
       parseCartMutationIntent(value);
       return value;
     },
     writeIntent: (value: CartMutationIntent | null) =>
       storage.setItem(intentKey, JSON.stringify(parseCartMutationIntent(value))),
-    /** What an Add took out besides its own item: how many, and the name of a single one. The cart page says it once. */
     writeRemoved: (count: number, name?: string) =>
       storage.setItem('insignia-cart-removed-v1', JSON.stringify([count, name])),
   };

@@ -8,7 +8,6 @@ import { type PlacementProduct, placementProductSchema, placementSetupIssue } fr
 
 type Translate = ReturnType<typeof useAdminLocale>['t'];
 
-/** How long the store page may take to load and open the draft. */
 const openMs = 10_000;
 /** Shopify usually answers at once whether Insignia is on in the theme; the preview does not wait longer for it. */
 const themeCheckMs = 3000;
@@ -45,7 +44,6 @@ export interface CustomerPreviewOptions {
   appearanceGroupKey?: string;
 }
 
-/** Artwork geometry and images only. Variant catalogue data is not a buyer configuration. */
 type ArtworkPreviewProduct = Omit<PlacementProduct, 'variantPhotos'>;
 
 function buildArtworkPreviewSnapshot(
@@ -71,8 +69,7 @@ function buildArtworkPreviewSnapshot(
     );
   }
   if (resolved.some(({ alignmentValid }) => !alignmentValid)) throw new CustomerPreviewError('areas-outside-image');
-  // Without an active choice, these are the explicitly configured shared view images.
-  // Never select a variant assignment by its ordering, title or image shape.
+  // Never select a variant assignment by its order, title or image shape.
   return { id: product.id, title: product.title, images: product.images, views, methods: product.methods };
 }
 
@@ -100,7 +97,6 @@ function placementReadyForCustomerPreview(
   );
 }
 
-/** The placements the preview shows, of all placements. It leaves out what is not finished. */
 function shownPlacements({ views, ...product }: ArtworkPreviewProduct): { shown: number; total: number } {
   const all = views.flatMap((view) => view.placements.map((placement) => ({ view, placement })));
   return {
@@ -148,13 +144,9 @@ export function customerPreviewReadiness(
 /** Prices stay in the admin: the preview only needs to know which sizes have one. */
 const priced = (value: string) => (readablePrice(value) ? '0' : '');
 
-/** A size as a number the store page reads the same way, or empty when the admin can't read it either. */
 const factor = (value: string) => String(parseDecimalNumber(value) ?? '');
 
-/**
- * What the store page needs to show the draft, field by field: the storefront refuses anything else, so a field added
- * to the setup later is never sent by accident.
- */
+/** The storefront refuses unknown fields, so they are listed one by one. */
 function draftMessage(draft: StorePreviewDraft, t: Translate, options: CustomerPreviewOptions) {
   const product = buildArtworkPreviewSnapshot(draft.product, options);
   const { id, title, views, methods } = product;
@@ -162,7 +154,6 @@ function draftMessage(draft: StorePreviewDraft, t: Translate, options: CustomerP
   const urls = new Set(views.map((view) => view.imageUrl).filter(Boolean));
   return {
     type: 'insignia:draft-preview:data',
-    // What the preview says about itself in the store.
     notice:
       shown < total
         ? t('editor:placementWorkflowPreview.customerPreview.noticeWithPlacements', {
@@ -231,13 +222,12 @@ function draftMessage(draft: StorePreviewDraft, t: Translate, options: CustomerP
 
 export interface StorePreviewDraft {
   product: PlacementProduct;
-  /** Shoppers have exactly this setup, so the product's page itself is the preview. */
   live: boolean;
-  /** The bytes behind an uploaded photo's URL. The store can't read that URL, so it gets the file. */
+  /** The store can't read an upload's object URL, so it gets the file. */
   photo(url: string): Blob | undefined;
 }
 
-/** Whether the published theme is known to have Insignia switched off. An unanswered check does not hold the preview. */
+/** An unanswered check does not hold the preview. */
 async function insigniaOffInTheme(): Promise<boolean> {
   const { app } = (window as unknown as { shopify?: { app?: { extensions?: () => Promise<unknown> } } }).shopify ?? {};
   const answer = await Promise.race([
@@ -247,7 +237,7 @@ async function insigniaOffInTheme(): Promise<boolean> {
   return themeSetupStatus(answer) === 'available';
 }
 
-/** Ends what the previous press still waits for: one preview at a time, so an older one never speaks for a newer. */
+/** One preview at a time, so an older press never speaks for a newer one. */
 let endPrevious = () => {};
 
 /** A blocked tab is null, already closed or, in some app browsers, an error. */
@@ -260,15 +250,10 @@ function openTab(): Window {
   return tab;
 }
 
-/**
- * "Preview in store": the product's own page, in a new tab. A setup shoppers already have opens as it is. Any other
- * draft goes from this tab to that one, which opens the Designer with it (apps/storefront/src/designer/draft-preview.ts);
- * it passes no server and no address. Call it in the click itself, or the browser blocks the tab.
- */
+/** Call it in the click itself, or the browser blocks the tab. The receiving side is
+ * apps/storefront/src/designer/draft-preview.ts. */
 export function previewInStore(input: {
-  /** The draft, or how to make it from the stored setup. `page`: shoppers can open this product's page. */
   draft: StorePreviewDraft | ((view: ConfigView, page: boolean) => Promise<StorePreviewDraft>);
-  /** Reads the product as it is now, with the address of its page. */
   read(): Promise<ConfigView>;
   t: Translate;
   onError(reason: CustomerPreviewFailure): void;
@@ -297,7 +282,7 @@ export function previewInStore(input: {
     const [view, off] = await Promise.all([input.read(), insigniaOffInTheme()]);
     if (off) throw new CustomerPreviewError('theme-off');
     const { status, onlineStoreUrl, onlineStorePreviewUrl } = view.product;
-    // Shoppers can't open the page of a draft or archived product, whatever address Shopify still gives.
+    // Shoppers can't open a draft or archived product's page, whatever address Shopify gives.
     const page = ['ACTIVE', 'UNLISTED'].includes(status) ? onlineStoreUrl : null;
     const published = !!page && !!view.config?.publication.activeRevisionId;
     const draft = typeof input.draft === 'function' ? await input.draft(view, published) : input.draft;
@@ -321,10 +306,7 @@ export function previewInStore(input: {
   });
 }
 
-/**
- * Gives the draft once to the store page in `tab`, then forgets the tab; the page drops its side of the link too.
- * Returns how to stop waiting for that page.
- */
+/** Gives the draft once; both sides then drop the link. */
 function handOver(tab: Window, message: object, onError: (reason: CustomerPreviewFailure) => void): () => void {
   let sent = false;
   const done = () => {
@@ -341,7 +323,7 @@ function handOver(tab: Window, message: object, onError: (reason: CustomerPrevie
   }
   const timer = setTimeout(() => {
     done();
-    // The tab stays: it may show the store's password page. A merchant who closed it needs no notice.
+    // The tab may show the store's password page, so it stays; a closed one needs no notice.
     if (!tab.closed) onError('preview-not-started');
   }, openMs);
   window.addEventListener('message', receive);

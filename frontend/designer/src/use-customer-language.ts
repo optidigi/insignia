@@ -16,7 +16,6 @@ interface CustomerLanguageOptions {
   readonly onPreferenceChange?: ((language: LanguagePreference) => void) | undefined;
 }
 
-/** Audience adapter: one stable locale controller, with pure preference transitions in core. */
 export function useCustomerLanguage(
   options: CustomerLanguageOptions,
   createController: typeof createCustomerLocaleController = createCustomerLocaleController,
@@ -50,7 +49,7 @@ export function useCustomerLanguage(
   useLayoutEffect(() => {
     if (inputs.current.automaticLocale === automaticLocale && inputs.current.overlay === overlay) return;
     inputs.current = { automaticLocale, overlay };
-    // Invalidate completion side effects immediately, before the next passive effect runs.
+    // Invalidate completion side effects now, before the next passive effect runs.
     dispatch({ type: 'contextChanged', revision: ++generation.current });
   }, [automaticLocale, overlay]);
 
@@ -64,8 +63,7 @@ export function useCustomerLanguage(
     attemptedOverlay.current = overlay;
     let activation: Promise<LocaleUpdateResult>;
     try {
-      // Always issue a locale request, even when its target is already active:
-      // that request supersedes any older preparation still in flight.
+      // Request even the active locale: that supersedes an older preparation still in flight.
       activation = overlayChanged
         ? controller.setWordingOverlay(overlay, requestedLocale)
         : controller.setLocale(requestedLocale);
@@ -93,8 +91,7 @@ export function useCustomerLanguage(
     return () => {
       current = false;
     };
-    // Every intent/context event has a new revision. Completion keeps that revision,
-    // so it cannot launch another request or replay persistence/callback effects.
+    // Completion keeps the revision, so it can't request again or replay effects.
   }, [controller, state.revision]);
 
   return {

@@ -3,10 +3,8 @@ import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 import { orderDataReadable } from './order-data.js';
 
-/**
- * What Insignia once stored when it added up an order's payments itself. Shopify's status now decides, so these older
- * observations read as having no exception. `INVALID_PROVIDER_TIME` stays: the order's own dates raise it too.
- */
+/** Payment exceptions Insignia no longer raises, read as none. `INVALID_PROVIDER_TIME` stays: the order's own
+ * dates raise it too. */
 export const RETIRED_PAYMENT_EXCEPTIONS = [
   'PAYMENT_TIME_UNAVAILABLE',
   'PAYMENT_SEQUENCE_AMBIGUOUS',
@@ -17,7 +15,6 @@ export const RETIRED_PAYMENT_EXCEPTIONS = [
   'INVALID_PROVIDER_MONEY',
 ];
 
-/** Query projection only. This never changes immutable order/economic records. */
 export function createPurchaseListRepository(db: Kysely<Database>) {
   return {
     async rememberNames(shopId: string, values: Record<string, string | null>) {
@@ -93,26 +90,19 @@ export function createPurchaseListRepository(db: Kysely<Database>) {
   };
 }
 
-/**
- * Whether the order `o` has no design yet but may still get one, so nothing final can be said of its artwork. The live
- * check of the store's Functions can fail at the first read; discovery reads the order again within 5 minutes, and once
- * more in the window after that. 30 minutes leaves room for a failed pass or two. Every other refusal is final, and an
- * order from before the current installation is never matched later (spec §5.5).
- */
+/** Discovery retries a failed Functions check within 5 minutes and once more later, so 30 minutes covers a
+ * failed pass or two. Every other refusal is final. */
 export const beingMatched = (shopId: string) => sql<boolean>`(o.created_at>clock_timestamp()-interval '30 minutes'
   AND EXISTS(SELECT 1 FROM purchase_observations x WHERE x.purchase_id=o.purchase_id AND x.exception='CHECKOUT_ENFORCEMENT_UNVERIFIED')
   AND NOT EXISTS(SELECT 1 FROM purchase_bindings b WHERE b.purchase_id=o.purchase_id)
   AND NOT EXISTS(SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=${shopId} AND i.activated_at>o.order_created_at))`;
 
-// The same readable design detail as the purchase read model: retained, unexpired, and readable by the current
-// installation. An order without any cannot collect artwork: its detail is gone (erasure or retention expiry, spec
-// §10.4) or it was never matched to a design (§5.5). So it is "unavailable" rather than "needed".
+// An order without readable design detail (erased, expired or never matched) is "unavailable", not "needed".
 const unavailableArtwork = (shopId: string) => sql<boolean>`
   NOT EXISTS(SELECT 1 FROM purchase_design_payloads p WHERE p.purchase_id=o.purchase_id AND p.payload IS NOT NULL AND p.erased_at IS NULL AND p.expires_at>clock_timestamp() AND ${orderDataReadable('p', shopId)})`;
 
-// Units refunds took off, by order and line. It reads nothing of the order being filtered, so PostgreSQL computes it once
-// per query: refunds have no index on their order. Counted as on the order page: not while the order's newest observation
-// is under review.
+// Reads nothing of the filtered order, so PostgreSQL computes it once per query (refunds have no order index).
+// As on the order page, not counted while the newest observation is under review.
 const refundedUnits = (shopId: string) => sql`(
   SELECT jsonb_object_agg(t.purchase_id||' '||t.line_id,t.quantity) FROM (
     SELECT r.purchase_id,l.value->>'lineId' AS line_id,sum((l.value->>'quantity')::bigint) AS quantity
@@ -120,8 +110,7 @@ const refundedUnits = (shopId: string) => sql`(
     WHERE r.shop_id=${shopId} GROUP BY 1,2
   ) t WHERE COALESCE((SELECT x.exception FROM purchase_observations x WHERE x.purchase_id=t.purchase_id ORDER BY x.source_updated_at DESC,x.observed_at DESC,x.observation_id DESC LIMIT 1)=ANY(${RETIRED_PAYMENT_EXCEPTIONS}::text[]),true))`;
 
-// Same currently-usable artwork requirement as the selected list presentation.
-// A lock remains audit state, not a promise that expired originals are available.
+// A lock is audit state, not a promise that expired originals are available.
 const availableArtwork = (shopId: string) => sql<boolean>`
   EXISTS(SELECT 1 FROM purchase_lines pl WHERE pl.purchase_id=o.purchase_id)
   AND EXISTS(SELECT 1 FROM purchase_design_payloads p WHERE p.purchase_id=o.purchase_id)

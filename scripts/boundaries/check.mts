@@ -261,7 +261,6 @@ assert.throws(
   () => assertKonvaOwner('frontend/visualizer/src/geometry.ts', "await import('konva')"),
   /Konva outside the browser renderer/,
 );
-// A real server composition package may use only the database package root.
 const serverProbe = resolve(root, 'apps/worker/src/__boundary_probe.ts');
 assert.ok(!existsSync(serverProbe), 'refusing to overwrite server boundary fixture');
 try {
@@ -303,7 +302,6 @@ for (const [path, source, rule, status = 1] of probes) {
   }
 }
 
-// A re-export must be rejected by the dependency graph and by a real browser bundle.
 const probe = resolve(root, 'apps/storefront/src/__boundary_probe.ts');
 const bridge = resolve(root, 'apps/storefront/src/__boundary_bridge.ts');
 assert.ok(!existsSync(probe) && !existsSync(bridge));
@@ -339,7 +337,6 @@ try {
   rmSync(webProbe, { force: true });
 }
 
-// A browser island may reach the visualizer package and Konva through its renderer.
 assert.ok(!existsSync(webProbe));
 try {
   writeFileSync(webProbe, "import {createVisualizer} from '@insignia/ui-visualizer'; export {createVisualizer};");

@@ -33,7 +33,6 @@ test('an unexpected guest session failure records one buyer failure and keeps th
     });
     assert.deepEqual(await snapshot(response), expected);
   }
-  // Composition itself failing is the same unexpected branch.
   const composed = await handleGuestArtworkSession(sessionRequest(), {
     services: async () => {
       throw new Error(secret);
@@ -99,7 +98,6 @@ test('an issued guest session returns only token and expiresAt, even when the is
       services: async () => ({ issueGuest: async () => ({ token: 'a.b', expiresAt: '2026-11-17T00:00:00.000Z' }) }),
     }),
   );
-  // Production's issuer also returns the derived artwork scope; it must never reach the browser.
   const issued = {
     token: 'a.b',
     expiresAt: '2026-11-17T00:00:00.000Z',

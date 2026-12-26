@@ -5,7 +5,6 @@ import { clearRestoredWebhookJobs, RESTORABLE_QUEUE_SCHEMAS } from './restore-we
 
 const inboxId = '7d1f4a58-8e0e-4f3a-9a40-2c1b0f6d5e11';
 
-/** Answers the cleanup's queries for a restored queue on `version`, with no conflicting or remaining job. */
 function restoredDatabase(version: number) {
   const statements: string[] = [];
   const client = {

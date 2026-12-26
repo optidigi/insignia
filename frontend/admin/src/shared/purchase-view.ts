@@ -8,7 +8,6 @@ export function orderCalendarDay(instant: Date, timeZone: string): string {
   }).format(instant);
 }
 
-/** Shift a validated Gregorian date without treating a store-local day as 24 hours. */
 export function offsetCalendarDay(day: string, amount: number): string {
   const target = Date.parse(`${day}T00:00:00Z`);
   if (
@@ -24,7 +23,6 @@ export function offsetCalendarDay(day: string, amount: number): string {
   return shifted.toISOString().slice(0, 10);
 }
 
-/** The earliest instant on a civil date, or its next existing date if the date was skipped. */
 export function orderDayBoundary(day: string, timeZone: string): string {
   const target = Date.parse(`${day}T00:00:00Z`);
   if (
@@ -70,7 +68,6 @@ export function orderDayBoundary(day: string, timeZone: string): string {
   throw new RangeError('Invalid date in this time zone');
 }
 
-/** Resolve a single-date filter and identify an actually empty skipped date. */
 export function orderDayRange(
   day: string,
   timeZone: string,
@@ -84,12 +81,11 @@ export function orderDayRange(
   return { createdFrom, createdBefore, isEmpty: createdFrom === createdBefore };
 }
 
-/** An order amount with its currency's code: a merchant's orders can be in several dollar currencies. */
+/** With the currency's code: orders can be in several dollar currencies. */
 export function localizedPurchaseMoney(minor: string, exponent: number, currency: string, locale: string): string {
   return formatMoney(minor, { currency, exponent, locale, display: 'code' });
 }
-/** An exchange rate, written with the separators of the money beside it: a locale such as `en-NL` has a decimal point in
- * money and a decimal comma in other numbers. */
+/** `en-NL` has a decimal point in money and a comma in other numbers: use money's separators. */
 export function purchaseRate(rate: string, currency: string, locale: string): string {
   return new Intl.NumberFormat(locale, {
     style: 'currency',

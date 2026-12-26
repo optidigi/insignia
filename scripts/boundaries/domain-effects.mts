@@ -1,8 +1,7 @@
 import { dirname, sep } from 'node:path';
 import ts from '@typescript/typescript6';
 
-// This is a scoped syntax check for production domain modules, not a JavaScript sandbox.
-// Imports and transitive dependencies are checked separately by dependency-cruiser.
+// A scoped syntax check, not a JavaScript sandbox; dependency-cruiser checks the imports.
 const ambientNames = new Set([
   'Bun',
   'BroadcastChannel',
@@ -139,8 +138,7 @@ export function inspectDomainSource(source: string, filename = 'domain.ts') {
           (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === node;
         if (!directMember) report(node, 'domain-no-math-alias');
       }
-      // Bare Date aliases can hide an implicit clock. Explicit-value constructors and
-      // Date.parse/UTC remain available, but Date.now and zero-argument Date do not.
+      // Explicit-value constructors and Date.parse/UTC are fine; Date.now and `new Date()` are not.
       if (node.text === 'Date') {
         const parent = node.parent;
         const explicitConstructor =
@@ -162,8 +160,7 @@ export function inspectDomainSource(source: string, filename = 'domain.ts') {
   return diagnostics;
 }
 
-// Resolve the compiled program, including files pulled in through imports even when
-// their names match an excluded test pattern. The scanner must cover what ships.
+// The scanner must cover what ships, also imported files that an excluded test pattern names.
 export function compiledDomainFiles(configPath: string, domainPath: string) {
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
   if (config.error) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, '\n'));
@@ -176,9 +173,7 @@ export function compiledDomainFiles(configPath: string, domainPath: string) {
   return program.getSourceFiles().filter((file) => !file.isDeclarationFile && file.fileName.startsWith(prefix));
 }
 
-// The dependency-cruiser graph excludes test-named files. A production import can
-// still pull one into the TypeScript program, so validate every compiled module's
-// own static edges here as well. This includes type-only imports and re-exports.
+// dependency-cruiser excludes test-named files, which a production import can still compile.
 export function inspectDomainImports(file: ts.SourceFile, options: ts.CompilerOptions, domainPath: string) {
   const prefix = domainPath.endsWith(sep) ? domainPath : `${domainPath}${sep}`;
   const diagnostics: { rule: string; line: number; column: number }[] = [];

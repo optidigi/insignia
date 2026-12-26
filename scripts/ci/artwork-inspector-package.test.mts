@@ -46,7 +46,7 @@ test('digest-bound inspector package relocates and verifies without starting ins
     assert.equal(jsonRecord(result.stdout).inspectionStarted, false);
     const service = await readFile(join(relocated, 'artwork-inspection.service'), 'utf8');
     assert.ok(service.includes(`--manifest-sha256 ${receipt.manifestSha256}`));
-    // Releases and private startup configuration live on the encrypted data volume (deploy AC).
+    // Releases and private startup configuration live on the encrypted data volume.
     const releases = '/srv/data/saas/insignia/artwork-inspector/releases';
     assert.ok(service.includes(`WorkingDirectory=${releases}/${identity.sourceTree}\n`));
     assert.ok(service.includes(`ExecStart=${releases}/${identity.sourceTree}/bin/node `));
@@ -56,7 +56,6 @@ test('digest-bound inspector package relocates and verifies without starting ins
     assert.ok(service.includes('MemoryMax=768M'));
     assert.ok(service.includes('KillMode=control-group'));
     assert.ok(service.includes('TimeoutStopSec=infinity'));
-    // 16 Nov host edits: bounded restart after a crash, after removing only its own stale readiness socket.
     assert.ok(service.includes('\nRestart=on-failure\nRestartSec=10\n'));
     assert.ok(service.includes('StartLimitIntervalSec=600\nStartLimitBurst=10\n'));
     assert.ok(service.includes(`ExecStartPre=/bin/sh -c 'rm -f -- "$ARTWORK_WORKER_READY_SOCKET"'\n`));

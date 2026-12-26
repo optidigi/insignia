@@ -138,7 +138,6 @@ test('buyer-correctable position failures are typed rejections, not outages (#33
 });
 
 test('a position the Designer allows at any edge is accepted, allowed again when it comes back, and drawn', async () => {
-  // Fixed random numbers, so a failure repeats.
   let seed = 1;
   const random = (from: number, to: number) => {
     seed = (seed * 48271) % 2147483647;
@@ -151,7 +150,6 @@ test('a position the Designer allows at any edge is accepted, allowed again when
   const view = geometry.views[0];
   const step = geometry.steps[0];
   assert(placement && selection && view?.image && view.placements[0] && step);
-  // A second colour, whose photo has another shape and its own print area.
   view.variantImages = [{ variantId: '102', image: { revisionId: 'photo-2', width: 1, height: 1 } }];
   const other = view.variantImages[0]?.image;
   assert(other);
@@ -164,7 +162,6 @@ test('a position the Designer allows at any edge is accepted, allowed again when
   let checked = 0;
   for (let shape = 0; shape < 2000; shape++) {
     const movement = { width: random(0.2, 1), height: random(0.2, 1), centerX: 0.5, centerY: 0.5 };
-    // Half of the areas end at the edges of the photo itself.
     const side = shape % 4;
     movement.centerX = [movement.width / 2, 1 - movement.width / 2][side] ?? random(movement.width / 2, 0.5);
     movement.centerY = [movement.height / 2, 1 - movement.height / 2][side] ?? random(movement.height / 2, 0.5);
@@ -185,14 +182,12 @@ test('a position the Designer allows at any edge is accepted, allowed again when
       width: rect.width * scale,
       height: rect.height * scale,
     };
-    // As live-config.ts does it: the movement area goes along with the print area.
     const otherMovement = {
       centerX: otherRect.centerX + (movement.centerX - rect.centerX) * scale,
       centerY: otherRect.centerY + (movement.centerY - rect.centerY) * scale,
       width: movement.width * scale,
       height: movement.height * scale,
     };
-    // Every fourth shape keeps the shared area, and so does one whose own area would leave the photo.
     const own = shape % 4 !== 3 && rectInImage(otherMovement);
     view.placements[0].variantOverrides = own ? [{ variantId: '102', rect: otherRect }] : [];
     const artworkAspect = manifest.width / manifest.height;
@@ -219,7 +214,6 @@ test('a position the Designer allows at any edge is accepted, allowed again when
       photoOf(other, own ? otherRect : rect, own ? otherMovement : movement),
     ];
     for (const [edge, [x, y]] of Object.entries(edges)) {
-      // What the browser does with a drag: clamp it, then round it to a millionth of the photo (live-config.ts).
       const center = clampArtworkCenter({ x, y }, photos, 0, artworkAspect);
       if (!center) {
         if (!own) count('no room in the area');
@@ -240,7 +234,6 @@ test('a position the Designer allows at any edge is accepted, allowed again when
       if (!isPrintAllowed({ size: 0, position: saved }, photos, artworkAspect)) count('not allowed on a photo');
       for (const variantId of ['101', '102'])
         try {
-          // The order page and the print sheet.
           const scene = projectScene(
             {
               version: 0,
@@ -257,7 +250,6 @@ test('a position the Designer allows at any edge is accepted, allowed again when
           const { artwork, contentRect: photo } = scene;
           assert(artwork && photo);
           const drawn = artwork.bounds;
-          // Whole on the photo, in its own shape, and less than a hundredth of a pixel from where the shopper put it.
           assert(drawn.x >= photo.x && drawn.x + drawn.width <= photo.x + photo.width + 1e-9);
           assert(drawn.y >= photo.y && drawn.y + drawn.height <= photo.y + photo.height + 1e-9);
           assert(Math.abs(drawn.width / drawn.height / artworkAspect - 1) < 1e-9);
@@ -272,7 +264,6 @@ test('a position the Designer allows at any edge is accepted, allowed again when
   assert.deepEqual(failed, {});
   assert.ok(checked > 6000, `${checked} positions checked`);
   view.placements[0].variantOverrides = [];
-  // The room is for rounding only: two millionths past the edge is still refused.
   selection.position = { xMicros: 700000, yMicros: 500000 };
   Object.assign(placement, fixture().selectedSetup.product.views[0]?.placements[0]);
   await validateBuyerProductionPositions([group], ports);

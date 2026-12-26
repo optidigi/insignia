@@ -18,7 +18,6 @@ type PreviewNotice =
   | 'purchasedArtworkUnavailable'
   | null;
 
-/** Purchased and current compositions share geometry, but never substitute each other's artwork. */
 export default function PurchaseHistoricalPreview({
   purchaseId,
   group,

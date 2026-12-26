@@ -7,7 +7,7 @@ import { publicSelectedSetup } from '../merchant-preview/selected-public.ts';
 import { canonicalCustomerArtworkPresentation } from './canonical-presentation.ts';
 import { scopeCustomerArtworkGeometry, scopeCustomerArtworkPresentation } from './presentation.ts';
 
-/** Frozen projection of the link's own places; customer authority never exposes economics, originals or the store's files. */
+/** Customer authority never exposes economics, originals or the store's files. */
 export function createCustomerArtworkViewReader(input: {
   core: DurableCore;
   links: ReturnType<typeof createCustomerArtworkLinks>;
@@ -86,7 +86,7 @@ export function createCustomerArtworkViewReader(input: {
     const { received: _received, ...rest } = view;
     return {
       ...rest,
-      // Absent for none: open pages from before this field refuse an answer that has it.
+      // Omitted when empty: older open pages refuse an answer with this field.
       ...(received.length && { received }),
       currency: purchase.currency,
       wording,
@@ -94,7 +94,6 @@ export function createCustomerArtworkViewReader(input: {
     };
   };
 }
-/** Shared production binding: capability views require real immutable captured imagery. */
 export async function createCustomerArtworkRuntimeView(input: {
   core: DurableCore;
   links: ReturnType<typeof createCustomerArtworkLinks>;

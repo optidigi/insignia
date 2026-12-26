@@ -24,7 +24,6 @@ type Choice = Record<string, string>;
 const url = (photo: string) => `https://cdn.shopify.com/${photo}.jpg`;
 const list = (count: number, name: string) => Array.from({ length: count }, (_, index) => `${name} ${index + 1}`);
 
-/** A product with one view on the photo `main`, and what Shopify links to its variants. */
 function shop(options: Options, photoOf: (choice: Choice, index: number) => string | null, main?: string) {
   const names = Object.keys(options);
   const choices = names.reduce<Choice[]>(
@@ -147,7 +146,6 @@ test('an earlier grouping or choice is never filled in again', () => {
   assert.equal(withLinkedPhotos(ungrouped, 'front', linked), ungrouped, '"Same image for all variants" stays');
   assert.deepEqual(photosOf(regroupWithLinkedPhotos(ungrouped, ['Colour'], linked)), photosOf(filled));
   assert.notEqual(filled, product);
-  // Removing the only view takes its photos along and keeps the grouping: a view added again gets the photos back.
   const emptied = { ...filled, variantPhotos: { ...setupOf(filled), assignments: [] } };
   assert.deepEqual(photosOf(withLinkedPhotos(emptied, 'front', linked)), photosOf(filled));
 });
@@ -163,7 +161,6 @@ test('grouping by hand fills in what the variants agree on and keeps the merchan
   const bySize = regroupWithLinkedPhotos(own, ['Size'], linked);
   assert.deepEqual(photosOf(bySize), { S: undefined, M: undefined });
   assert.deepEqual(photosOf(regroupWithLinkedPhotos(bySize, ['Colour'], linked)), { Red: 'own', Blue: 'Blue' });
-  // One of two sizes got another photo: Colour can show neither, and the linked photo must not take its place.
   const small = getVariantPhotoGroups(split)[0]!.key;
   const mixed = setVariantPhotoImage({ ...split, variantPhotos: { ...setupOf(split) } }, 'front', [small], 'main');
   const fresh = {

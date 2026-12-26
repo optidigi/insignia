@@ -4,15 +4,11 @@ import type { Page, Route } from 'playwright';
 import { purchaseId } from './support/purchase-route.mts';
 import { editName, fixture, hostSave, storedIntent, unsettledSave } from './support/selected-browser.mts';
 
-// Built admin UI. Firefox cancels a page's requests as soon as a navigation starts, while the page is still on screen
-// until the next one answers. Chromium does not, so these tests cancel the requests themselves at that moment.
+// Firefox cancels a page's requests as soon as navigation starts; Chromium does not, so these tests
+// cancel them.
 type Cancelled = 'fetch' | 'token';
 const next = '/admin/settings/billing';
 
-/**
- * Opens `path` with its reads or their session tokens unanswered. `cancel` fails the reads, also one that the page only
- * starts after it; tokens fail on leaving.
- */
 async function openWaiting(t: TestContext, path: string, kind: Cancelled) {
   const f = await fixture(t);
   const reads: Route[] = [];
@@ -22,7 +18,7 @@ async function openWaiting(t: TestContext, path: string, kind: Cancelled) {
       const waiting: ((error: Error) => void)[] = [];
       window.shopify.idToken = () => new Promise((_resolve, reject) => waiting.push(reject));
       Object.assign(window, { waitingTokens: () => waiting.length });
-      // Playwright cannot run script in a page that is being left, so the page does this itself.
+      // Playwright cannot run script in a page being left, so the page does it itself.
       addEventListener('beforeunload', () =>
         setTimeout(() => {
           for (const reject of waiting.splice(0)) reject(new Error('The host went away'));
@@ -41,7 +37,6 @@ async function openWaiting(t: TestContext, path: string, kind: Cancelled) {
     },
   };
 }
-/** Starts a navigation whose answer is held, as on a slow connection. */
 async function startLeaving(page: Page) {
   let answer: Route | undefined;
   await page.route(`**${next}`, (route) => {
@@ -71,9 +66,8 @@ for (const { name, path, failure } of pages) {
       const f = await openWaiting(t, path, kind);
       const answer = await startLeaving(f.page);
       await f.cancel();
-      // The failure used to appear within a few frames and stay until the next page arrived.
       await f.page.waitForTimeout(1000);
-      // Playwright reads a page only when no navigation is pending; an empty answer ends it on the same page.
+      // Playwright reads a page only when no navigation is pending; a 204 ends it on the same page.
       await answer()?.fulfill({ status: 204 });
       assert.equal(await f.page.getByText(failure).count(), 0);
       assert.equal(new URL(f.page.url()).pathname, path);
@@ -105,7 +99,6 @@ test('A save without an answer after a cancelled "Leave page?" still reports its
   await f.page.evaluate((href) => void setTimeout(() => location.assign(href)), next);
   await (await asked).dismiss();
   await hostSave(f.page);
-  // The first failure is held back while the page may be leaving; then the save is sent once more.
   await unsettledSave(f.page).waitFor({ timeout: 12000 });
   assert.equal(f.mutations.length, 2);
   assert.ok(await storedIntent(f.page), 'the unresolved save keeps its identity');

@@ -1,4 +1,3 @@
-/** Local-only UI scenarios. Never grants access, changes billing or creates privacy requests. */
 import type { BillingView } from '../../../src/shared/billing-view.js';
 
 export const settingsExamples = {
@@ -52,7 +51,6 @@ export type TranslationsPreviewStoragePort = {
   remove(): Promise<void>;
 };
 
-/** Local error/loading ports used only by the settings preview harness. */
 export function createTranslationsPreviewStoragePort(example: string): TranslationsPreviewStoragePort {
   let storedRecord: unknown | null = null;
   const readOnly = example === 'read-only';

@@ -183,7 +183,6 @@ test('after dropped pg-boss connections, readiness and fault recovery require sc
   const connectionString = process.env.DATABASE_URL;
   assert.ok(connectionString);
   await installQueue(connectionString, schema);
-  // Tagged so the test drops only this queue's connections, as a Postgres restart would.
   const tagged = new URL(connectionString);
   tagged.searchParams.set('application_name', 'insignia_queue_fault_test');
   const queue = createPgBossRuntime({
@@ -207,7 +206,6 @@ test('after dropped pg-boss connections, readiness and fault recovery require sc
     });
     assert.equal(queue.durableReady, true);
     assert.equal(await queue.checkDurableReady(), true);
-    // Change only the version marker, to exercise version denial separately from DDL or grants.
     await admin.query(`update ${schema}.version set version=50`);
     assert.equal(await queue.checkDurableReady(), false);
     const deadline = Date.now() + 10_000;
@@ -247,7 +245,6 @@ test('a pg-boss error raised while a probe runs keeps the queue faulted', {
   const original = PgBoss.prototype.schemaVersion;
   let boss: PgBoss | undefined;
   let errorMidProbe = false;
-  // The probe's first query; a fault pg-boss reports while it runs (a dropped LISTEN connection) is newer than it.
   PgBoss.prototype.schemaVersion = function (this: PgBoss) {
     boss = this;
     const version = original.call(this);
@@ -275,7 +272,6 @@ test('a pg-boss error raised while a probe runs keeps the queue faulted', {
     boss.emit('error', new Error('synthetic fault'));
     assert.equal(queue.durableReady, false);
     errorMidProbe = true;
-    // The probe's own queries pass, but the newer fault was not probed: it must stand.
     assert.equal(await queue.recoverFromFault(), false);
     assert.equal(queue.durableReady, false);
     errorMidProbe = false;

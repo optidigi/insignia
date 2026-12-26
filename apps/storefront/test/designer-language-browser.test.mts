@@ -38,8 +38,8 @@ for (const engine of [chromium, firefox])
       const language = /^\/insignia-customer-([a-z]{2})-.*\.js$/.exec(new URL(request.url()).pathname)?.[1];
       if (language) localeRequests.push(language);
     });
-    // The waits below target the rendered Designer; `load` would also wait for every subresource of
-    // the srcdoc frame, which timed out in Firefox CI (#921).
+    // `load` would also wait for every subresource of the srcdoc frame, which timed out in Firefox
+    // CI.
     await page.goto(`${origin}/products/shirt`, { waitUntil: 'domcontentloaded' });
     const iframe = page.locator('dialog > iframe');
     const frame = iframe.contentFrame();
@@ -47,7 +47,6 @@ for (const engine of [chromium, firefox])
       page.evaluate(() => document.querySelector('iframe')?.contentDocument?.documentElement.lang);
     const expectTitle = async (language: string, title: string) => {
       await frame.locator(`.app[lang="${language}"]`).waitFor();
-      // When a cached language activates, the matching merchant wording can arrive on the next render.
       await page.waitForFunction(
         (expected) => document.querySelector('iframe')?.contentDocument?.title === expected,
         title,
@@ -81,7 +80,6 @@ for (const engine of [chromium, firefox])
     await frame.locator('#customer-language').selectOption('it');
     await expectTitle('it', 'Personalizza il modello Shirt');
     const italian = await closeDialog();
-    // The help names the whole customization, not the artwork ("Grafica") step.
     assert.equal(italian.title, 'Chiudere senza aggiungere al carrello?');
     assert.match(italian.help, /personalizzazione/);
     assert.doesNotMatch(italian.help, /design/);
@@ -90,7 +88,6 @@ for (const engine of [chromium, firefox])
     await expectTitle('es', 'Personalizar Shirt');
     const spanish = await closeDialog();
     assert.equal(spanish.title, '¿Cerrar sin añadir al carrito?');
-    // "diseño" is the artwork in Spanish; the help names the whole customization.
     assert.match(spanish.help, /personalización/);
     assert.doesNotMatch(spanish.help, /diseño/);
 

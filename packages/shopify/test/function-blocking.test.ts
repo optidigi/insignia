@@ -11,7 +11,6 @@ const tenant = {
 };
 const expected = {
   appKey: 'synthetic-client',
-  observationVersion: 2 as const,
   transformInputQuerySha256: createHash('sha256').update('query{}').digest('hex'),
   validationInputQuerySha256: createHash('sha256').update('query{}').digest('hex'),
 };
@@ -21,14 +20,11 @@ const connection = (nodes: unknown[]) => ({ nodes, pageInfo: { hasNextPage: fals
 const functionRef = { id: 'validation-id', handle: 'insignia-experimental-v2-validation', appKey: expected.appKey };
 type Deployment = { id: string; blockOnFailure: boolean; createdAt: string };
 
-/** An in-memory store: its deployments are the only state, as on Shopify. */
 function store(initial: { transform?: Deployment | null; validation?: Deployment | null; foreign?: boolean }) {
   const state = { transform: initial.transform ?? null, validation: initial.validation ?? null };
   const writes: string[] = [];
   let next = 200;
-  /** Lets a test make Shopify acknowledge a write it did not apply. */
   const ignore = new Set<string>();
-  /** Lets a test change the store as if something else wrote to it right after a write. */
   const meanwhile = new Map<string, () => void>();
   const transport: PublicationAdminTransport = {
     async execute(request, beforeSend) {

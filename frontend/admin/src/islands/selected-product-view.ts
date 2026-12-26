@@ -16,13 +16,8 @@ export class UnsupportedHistoricalPricingError extends Error {}
 
 const featuredOrVariantPhoto = /^(?:product|variant)_[1-9][0-9]{0,19}$/;
 
-/**
- * Shopify lists a featured or variant photo (`product_<id>`, `variant_<id>`) and the same photo as product media
- * (`image_<id>`) at one URL. Show each photo once under its stable media identity and move saved appearance
- * references to it; the catalogue keeps every identity, so earlier drafts and published setups still resolve.
- * An identity the saved geometry already uses wins, so a save keeps recognising its prior image (retained
- * production dimensions depend on that identity).
- */
+/** Shopify lists a featured or variant photo again as media at one URL: show it once. An identity saved geometry
+ * uses wins, so retained production dimensions still match. */
 function eachPhotoOnce(product: PlacementProduct, referenced: ReadonlySet<string>): PlacementProduct {
   const rank = (id: string) => (referenced.has(id) ? 2 : featuredOrVariantPhoto.test(id) ? 0 : 1);
   const owner = new Map<string, string>();
@@ -33,7 +28,6 @@ function eachPhotoOnce(product: PlacementProduct, referenced: ReadonlySet<string
   const moved = new Map<string, string>();
   const images = product.images.filter(({ id, url }) => {
     const keep = owner.get(url);
-    // Distinct media identities are never merged; only a featured/variant alias and the media entry for one photo.
     if (!keep || keep === id || !(featuredOrVariantPhoto.test(id) || featuredOrVariantPhoto.test(keep))) return true;
     moved.set(id, keep);
     return false;
@@ -58,19 +52,14 @@ function eachPhotoOnce(product: PlacementProduct, referenced: ReadonlySet<string
   };
 }
 
-/**
- * A Shopify photo the published setup shows (a view's image or an appearance photo) is no longer one of the
- * product's images in Shopify (spec §15: removing media keeps published references, so shoppers still see it until
- * a new publish). Insignia uploads are never Shopify photos. Without a complete fresh image list nothing is claimed:
- * a product with more photos than one read returns could otherwise look as if a photo was removed.
- */
+/** Removed media stays published until a new publish. Without a complete image list, or for uploads, nothing is
+ * claimed. */
 export function productPhotoRemovedInShopify(view: ConfigView): boolean {
   const setup = view.config?.publishedSetup?.product;
   return !!setup && removedPhotoIssues(view, setup).length > 0;
 }
 
-/** Whether publishing this draft would change nothing. A method that no placement uses any more stays in the setup, and
- * a new price of it goes to the draft only, because nothing that customers can buy changes. */
+/** A new price of a method no placement uses goes to the draft only: nothing buyable changes. */
 export function sameAsPublished(draft: PlacementProduct, published: PlacementProduct): boolean {
   const offered = ({ methods, ...product }: PlacementProduct) => {
     const used = new Set(product.views.flatMap((view) => view.placements.flatMap((placement) => placement.methodIds)));
@@ -79,16 +68,12 @@ export function sameAsPublished(draft: PlacementProduct, published: PlacementPro
   return placementDraftEqual(offered(draft), offered(published));
 }
 
-/** The draft a new or removed setup has, which the Products list leaves out by the same test. */
 export function isBlankSetup(draft: unknown): boolean {
   const { success, data } = MerchantDraftSchema.safeParse(draft);
   return success && !data.selectedSetup && !data.methods.length && !data.placements.length;
 }
 
-/**
- * #1369: nothing was set up yet, so the editor starts with the first Shopify photo as its first view. It is not stored:
- * the first real change saves it. `product_…` can be a still from a video, so only an `image_…` counts.
- */
+/** Not stored: the first real change saves it. `product_…` can be a video still. */
 export function withFirstPhoto(
   { config }: Pick<ConfigView, 'config'>,
   product: PlacementProduct,
@@ -101,7 +86,6 @@ export function withFirstPhoto(
     : product;
 }
 
-/** The photos `product` still lists that are gone from the product in Shopify; none without a complete image list. */
 export function removedPhotoIds(
   { product: { images, imagesTruncated } }: Pick<ConfigView, 'product'>,
   product: Pick<PlacementProduct, 'images'>,
@@ -113,7 +97,6 @@ export function removedPhotoIds(
   );
 }
 
-/** Each view and appearance of `product` that shows such a photo, as the step where another one is chosen. */
 export function removedPhotoIssues(
   config: Pick<ConfigView, 'product'>,
   product: PlacementProduct,
@@ -139,10 +122,6 @@ export function removedPhotoIssues(
   ];
 }
 
-/**
- * `product` without its uploaded photos that are no longer stored (`stored` are the ones that are), and the keys of
- * the publish problems of every view and appearance that showed one. Those need another photo.
- */
 export function withoutGoneUploads(
   product: PlacementProduct,
   stored: readonly Pick<PlacementProduct['images'][number], 'id'>[],
@@ -167,7 +146,7 @@ export function withoutGoneUploads(
   };
 }
 
-/** Project real persisted authoring state. Legacy copied values remain product-owned, never inferred inherited. */
+/** Legacy copied values stay product-owned, never inferred as inherited. */
 export function selectedProductFromConfig(view: ConfigView): PlacementProduct {
   return eachPhotoOnce(projectConfig(view), geometryPhotos(view));
 }
@@ -380,12 +359,8 @@ function projectConfig(view: ConfigView): PlacementProduct {
 
 type SavedVariantPhotos = NonNullable<PlacementProduct['variantPhotos']>;
 
-/**
- * Shopify keeps variant IDs when a merchant renames an option value (Zwart → Black), but the saved
- * assignment keys carry the old value text (#573). Re-key each assignment through its saved variants:
- * when all of them still exist and now share one current value per keyed option, the photo follows the
- * rename (and a swap of two names). Anything ambiguous keeps the old key and is dropped as before.
- */
+/** A renamed option value keeps its variant IDs: re-key an assignment whose saved variants all now share one value
+ * per keyed option; anything ambiguous is dropped. */
 function renamedValueAssignments(
   saved: SavedVariantPhotos,
   currentVariants: readonly { id: string; optionValues: Record<string, string> }[],
@@ -411,7 +386,6 @@ function renamedValueAssignments(
     }
     return keys.size === 1 ? { ...assignment, groupKey: [...keys][0]! } : assignment;
   });
-  // Two old groups collapsing onto one current value cannot both keep their photo; keep neither rename.
   const seen = new Map<string, number>();
   for (const assignment of next) {
     const slot = JSON.stringify([assignment.groupKey, assignment.viewId]);

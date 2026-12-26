@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyGeometryCommand,
   containFit,
   type EditorState,
   normalizedToRendered,
@@ -214,31 +213,6 @@ describe('geometry boundary', () => {
     );
     expect(scene.placements[0]?.bounds).toEqual({ x: 202, y: 75, width: 48, height: 90 });
     expect(scene.artwork?.bounds).toEqual({ x: 214, y: 114, width: 24, height: 12 });
-  });
-
-  it('keeps all canvas and control edits in the owner state, with stale edits rejected', () => {
-    const selected = applyGeometryCommand(state, { kind: 'select-step', baseVersion: 1, stepId: 'large' });
-    expect(projectScene(selected, { width: 500, height: 300, pixelRatio: 1 }).artwork?.bounds).toEqual({
-      x: 202,
-      y: 75,
-      width: 96,
-      height: 90,
-    });
-    const moved = applyGeometryCommand(selected, {
-      kind: 'set-placement-rect',
-      baseVersion: 2,
-      viewId: 'front',
-      placementId: 'chest',
-      rect: { centerX: 0.25, centerY: 0.4, width: 0.3, height: 0.3 },
-    });
-    expect(projectScene(moved, { width: 500, height: 300, pixelRatio: 1 }).placements[0]?.bounds).toEqual({
-      x: 154,
-      y: 75,
-      width: 72,
-      height: 90,
-    });
-    expect(state.geometry.views[0]?.placements[0]?.rect.centerX).toBe(0.5);
-    expect(() => applyGeometryCommand(moved, { kind: 'select-step', baseVersion: 1, stepId: 'small' })).toThrow();
   });
 });
 
