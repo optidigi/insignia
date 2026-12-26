@@ -157,6 +157,10 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
     if (product.productionChoices.labels.values)
       labels.values = structuredClone(product.productionChoices.labels.values);
   }
+  const previousPriceLabels = previous.labels?.prices;
+  // Inherited keys still reach label validation for retained rule IDs such as toString.
+  const mayCarryPriceLabels =
+    previousPriceLabels && previous.pricingRules.some((rule) => rule.id in previousPriceLabels);
   const priceLabels: Record<string, string> = {};
   labels.prices = priceLabels;
   const geometry: GeometryV1 = { version: GEOMETRY_VERSION, views: [], steps: [] };
@@ -221,18 +225,22 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
           const decimal = priceDecimal(methodId, size);
           if (decimal === '') continue; // Missing is unavailable; it never becomes free.
           const priceId = selectedPriceIdentity(id, methodId);
-          const priorRules = previous.pricingRules.filter(
-            (rule) =>
-              rule.scope.kind === 'step' && rule.scope.placementId === placement.id && rule.scope.methodId === methodId,
-          );
-          const priorStep = readSelectedStepIdentity(
-            placement.id,
-            size.id,
-            priorRules.flatMap((rule) => (rule.scope.kind === 'step' ? [rule.scope.stepId] : [])),
-          );
-          const prior = priorRules.find((rule) => rule.scope.kind === 'step' && rule.scope.stepId === priorStep);
-          const priorLabel = prior ? previous.labels?.prices?.[prior.id] : undefined;
-          if (priorLabel !== undefined) priceLabels[priceId] = priorLabel;
+          if (mayCarryPriceLabels) {
+            const priorRules = previous.pricingRules.filter(
+              (rule) =>
+                rule.scope.kind === 'step' &&
+                rule.scope.placementId === placement.id &&
+                rule.scope.methodId === methodId,
+            );
+            const priorStep = readSelectedStepIdentity(
+              placement.id,
+              size.id,
+              priorRules.flatMap((rule) => (rule.scope.kind === 'step' ? [rule.scope.stepId] : [])),
+            );
+            const prior = priorRules.find((rule) => rule.scope.kind === 'step' && rule.scope.stepId === priorStep);
+            const priorLabel = prior ? previousPriceLabels[prior.id] : undefined;
+            if (priorLabel !== undefined) priceLabels[priceId] = priorLabel;
+          }
           pricingRules.push({
             id: priceId,
             scope: { kind: 'step', placementId: placement.id, stepId: id, methodId },

@@ -84,6 +84,27 @@ test('selected setup persists actual physical sizes and final prices without tre
   );
 });
 
+test('absent and empty stored price labels produce the same selected draft', () => {
+  const draft = selectedProductDraft(setup, previous);
+  for (const labels of [undefined, {}, { prices: {} }]) {
+    const saved = selectedProductDraft(setup, { ...draft, labels });
+    assert.deepEqual(saved.labels?.prices, {});
+    assert.deepEqual(saved, draft);
+  }
+});
+
+test('an empty stored price label map still rejects an inherited value for a matching legacy rule ID', () => {
+  const draft = selectedProductDraft(setup, previous);
+  const [firstRule, ...otherRules] = draft.pricingRules;
+  assert(firstRule);
+  const retained = MerchantDraftSchema.parse({
+    ...draft,
+    pricingRules: [{ ...firstRule, id: 'toString' }, ...otherRules],
+    labels: { ...draft.labels, prices: {} },
+  });
+  assert.throws(() => selectedProductDraft(setup, retained), /expected string, received function/);
+});
+
 test('a featured photo that Shopify also lists as media validates under either identity, so the editor may show it once', () => {
   const url = 'https://cdn.shopify.com/front.jpg';
   assert.equal(setup.product.images[0]?.url, url);
@@ -730,6 +751,15 @@ test('canonical tuple migration preserves only the legacy price label for the ex
   assert.equal(migrated.labels?.prices?.[migrated.pricingRules[0]!.id], 'Print label');
   assert.equal(migrated.labels?.prices?.[migrated.pricingRules[1]!.id], 'Other label');
   assert.equal(Object.keys(migrated.labels?.prices ?? {}).length, 2);
+
+  const [currentPrint] = current.pricingRules;
+  const [, migratedOther] = migrated.pricingRules;
+  assert(currentPrint && migratedOther);
+  const ambiguous = selectedProductDraft(changed, {
+    ...legacy,
+    pricingRules: [...legacy.pricingRules, currentPrint],
+  });
+  assert.deepEqual(ambiguous.labels?.prices, { [migratedOther.id]: 'Other label' });
 });
 test('copied retained production choices project into independently saved core definitions and labels', () => {
   const copied = structuredClone(setup);
