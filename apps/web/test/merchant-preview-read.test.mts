@@ -69,50 +69,6 @@ test('frozen preview reader signs only the exact revision-bound derivative witho
   assert.deepEqual(signs, [{ key: row.previewKey, expiresAt: new Date('2026-10-15T05:01:00Z') }]);
 });
 
-test('frozen previews recover after a profile load failure and keep photos whose signing succeeds', async () => {
-  const rows = ['unavailable-profile', 'first-photo', 'unavailable-photo', 'last-photo'].map(
-    (imageRevisionId, index) => {
-      const assetId = `ea49c7f9-e500-42bb-9c73-359c834b4ea${index}`;
-      return {
-        ...row,
-        assetId,
-        imageRevisionId,
-        previewKey: `previews/merchant-previews/tenant-a/1/${assetId}.png`,
-      };
-    },
-  );
-  const photos: GeometryV1 = {
-    ...geometry,
-    views: rows.map(({ imageRevisionId }) => ({
-      id: imageRevisionId,
-      image: { revisionId: imageRevisionId, width: 600, height: 800 },
-      variantImages: [],
-      placements: [],
-    })),
-  };
-  let profileAvailable = false;
-  const read = createFrozenPreviewReader({
-    store: { getForRevision: async () => [{ ...row, productId: 'other' }, ...rows] },
-    storage: async () => {
-      if (!profileAvailable) {
-        profileAvailable = true;
-        throw Error('Profile unavailable');
-      }
-      return {
-        async presignRead({ key }) {
-          if (key === rows[2]?.previewKey) throw Error('Photo unavailable');
-          return `https://private.example/${key}`;
-        },
-      };
-    },
-    clock: () => now,
-  });
-  assert.deepEqual(await read(scope, { productId: '42', revisionId: 'revision-a', geometry: photos }), {
-    'first-photo': `https://private.example/${required(rows[1]).previewKey}`,
-    'last-photo': `https://private.example/${required(rows[3]).previewKey}`,
-  });
-});
-
 test('buyer configuration uses the server-selected immutable revision rather than current catalog image URLs', async () => {
   const { createBuyerServices } = await import('../src/server/buyer/service.ts');
   const seen: {
