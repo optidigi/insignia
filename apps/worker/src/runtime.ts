@@ -127,6 +127,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
   let workersStarted = false;
   let stopped = false;
   const workerIds = new Map<string, string>();
+  const activeHandlers = new Set<Promise<void>>();
   let workShutdown: Promise<void> | undefined;
   let faulted = false;
   // So a probe that started before a newer fault cannot clear it.
@@ -267,6 +268,18 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     return jobId;
   }
 
+  function trackHandler(handler: (jobs: QueueAttempt[]) => Promise<void>) {
+    return async (jobs: QueueAttempt[]) => {
+      const active = handler(jobs);
+      activeHandlers.add(active);
+      try {
+        await active;
+      } finally {
+        activeHandlers.delete(active);
+      }
+    };
+  }
+
   async function work(handlers: WorkerHandlers): Promise<void> {
     requireStarted();
     if (workShutdown) throw new Error('Queue workers are stopping');
@@ -275,7 +288,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     const webhookWorkerId = await boss.work(
       WEBHOOK_QUEUE,
       { batchSize: 1, includeMetadata: true },
-      async (jobs: QueueAttempt[]) => {
+      trackHandler(async (jobs) => {
         const job = jobs[0];
         if (!job || jobs.length !== 1) throw new Error('Unexpected webhook job batch');
         try {
@@ -332,14 +345,14 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
           // pg-boss persists thrown errors in job.output, so keep arbitrary payloads out.
           throw new Error('Webhook processing failed');
         }
-      },
+      }),
     );
     workerIds.set(WEBHOOK_QUEUE, webhookWorkerId);
     try {
       const refreshWorkerId = await boss.work(
         REFRESH_QUEUE,
         { batchSize: 1, includeMetadata: true },
-        async (jobs: QueueAttempt[]) => {
+        trackHandler(async (jobs) => {
           const job = jobs[0];
           if (!job || jobs.length !== 1) throw new Error('Unexpected refresh job batch');
           try {
@@ -374,7 +387,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
             });
             throw error;
           }
-        },
+        }),
       );
       workerIds.set(REFRESH_QUEUE, refreshWorkerId);
       workersStarted = true;
@@ -388,9 +401,11 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
   function stopWork(): Promise<void> {
     // Stop both consumers before waiting. pg-boss 12.42.1 can complete an aborted job if its
     // forced failure write fails. The process deadline leaves a hung attempt for queue expiry.
-    workShutdown ??= Promise.all([...workerIds].map(([name, id]) => boss.offWork(name, { id, wait: true }))).then(
-      () => {},
-    );
+    workShutdown ??= (async () => {
+      await Promise.all([...workerIds].map(([name, id]) => boss.offWork(name, { id, wait: true })));
+      // pg-boss may release an expired worker while its callback still uses the application pool.
+      await Promise.allSettled(activeHandlers);
+    })();
     return workShutdown;
   }
 

@@ -289,6 +289,81 @@ test('shutdown drains a refresh claim already in progress', {
   }
 });
 
+test('shutdown keeps the application pool open for expired queue handlers', {
+  skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
+  timeout: 30_000,
+}, async (t) => {
+  const connectionString = process.env.DATABASE_URL;
+  assert.ok(connectionString);
+  for (const name of [WEBHOOK_QUEUE, REFRESH_QUEUE]) {
+    await t.test(name, async () => {
+      const schema = `pgboss_drain_${randomUUID().replaceAll('-', '')}`;
+      const observer = new PgBoss({ connectionString, schema, migrate: false, schedule: false, supervise: false });
+      const worker = createPgBossRuntime({
+        connectionString,
+        schema,
+        webhookHandoff: queueBoundaryHandoff,
+        credentialKeysReady: true,
+      });
+      const applicationPool = new Pool({ connectionString });
+      const started = barrier<AbortSignal>();
+      const mayFinish = barrier();
+      const read = barrier<PromiseSettledResult<undefined>>();
+      let closingPool: Promise<void> | undefined;
+      let shutdown: Promise<void> | undefined;
+      const closePool = () => (closingPool ??= applicationPool.end());
+      const handler = async (signal: AbortSignal) => {
+        started.release(signal);
+        await mayFinish.reached;
+        try {
+          await applicationPool.query('SELECT 1');
+          read.release({ status: 'fulfilled', value: undefined });
+          return undefined;
+        } catch (reason) {
+          read.release({ status: 'rejected', reason });
+          throw reason;
+        }
+      };
+      try {
+        await installQueue(connectionString, schema);
+        await observer.start();
+        const id = randomUUID();
+        const data = name === WEBHOOK_QUEUE ? { inboxId: id } : { shopId: randomUUID(), installationGeneration: 1 };
+        assert.equal(await observer.send(name, data, { id, expireInSeconds: 1 }), id);
+        const state = async () => (await observer.findJobs(name, { id }))[0]?.state;
+        await worker.start();
+        await worker.work({
+          processInbox: async (_id, { signal }) => handler(signal),
+          refreshCredential: async (_id, _generation, { signal }) => handler(signal),
+        });
+        const signal = await Promise.race([
+          started.reached,
+          delay(10_000, undefined, { ref: false }).then(() => assert.fail('The queue handler did not start')),
+        ]);
+        assert.equal(signal.aborted, false);
+        shutdown = worker
+          .stopWork()
+          .then(() => worker.stop())
+          .then(closePool);
+        await waitForQueueCondition(
+          async () => signal.aborted && (await state()) === 'retry',
+          'The job did not expire',
+        );
+        // Give the queue time to finish stopping while the callback is still gated.
+        await Promise.race([shutdown, delay(250)]);
+        mayFinish.release();
+        assert.deepEqual(await read.reached, { status: 'fulfilled', value: undefined });
+        await shutdown;
+        assert.equal(await state(), 'retry');
+      } finally {
+        mayFinish.release();
+        await Promise.allSettled([shutdown ?? worker.stop(), observer.stop()]);
+        await closePool();
+      }
+    });
+  }
+});
+
 test('SIGTERM leaves unfinished webhook and refresh jobs for expiry when failure writes are rejected', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 55_000,

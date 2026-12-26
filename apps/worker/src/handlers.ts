@@ -76,12 +76,12 @@ export function credentialUnpersistedReporter(observability: Pick<Observability,
 export function createDurableWorkerHandlers(
   core: DurableCore,
   transport: ShopifyOfflineRefreshTransport,
-  purchaseRunner?: { processInbox(inboxId: string): Promise<'deferred' | undefined> },
+  purchaseRunner?: { processInbox(inboxId: string, signal?: AbortSignal): Promise<'deferred' | undefined> },
   onRefreshUnpersisted?: (event: CredentialUnpersistedEvent) => void,
 ): WorkerHandlers {
   const credentials = credentialLifecycle(core);
   return {
-    async processInbox(inboxId) {
+    async processInbox(inboxId, { signal }) {
       const state = await core.webhooks.getById(inboxId);
       if (!state) throw new Error('Shopify inbox identity is absent');
       if (state.resolution === 'expired') return 'expired';
@@ -99,7 +99,7 @@ export function createDurableWorkerHandlers(
         return result.kind === 'SHOP_ERASURE_BLOCKED' ? 'deferred' : undefined;
       }
       if (['orders/create', 'orders/paid', 'orders/updated', 'refunds/create'].includes(state.topic))
-        return purchaseRunner ? purchaseRunner.processInbox(inboxId) : 'deferred';
+        return purchaseRunner ? purchaseRunner.processInbox(inboxId, signal) : 'deferred';
       if (state.topic === 'products/delete') {
         const outcome = await core.productPresence.processDeleteInbox(inboxId);
         if (outcome === 'not_found') throw new Error('Shopify inbox identity is absent');
