@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { MerchantDraftSchema, resolveVariantPhotoView, SelectedProductSetupSchema } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
 import { buyerGeometry } from '../../src/server/merchant-preview/geometry.ts';
@@ -102,7 +103,16 @@ test('an empty stored price label map still rejects an inherited value for a mat
     pricingRules: [{ ...firstRule, id: 'toString' }, ...otherRules],
     labels: { ...draft.labels, prices: {} },
   });
-  assert.throws(() => selectedProductDraft(setup, retained), /expected string, received function/);
+  assert.throws(
+    () => selectedProductDraft(setup, retained),
+    (error: unknown) =>
+      error instanceof Error &&
+      'issues' in error &&
+      Array.isArray(error.issues) &&
+      error.issues.some(
+        ({ code, path }) => code === 'invalid_type' && isDeepStrictEqual(path, ['labels', 'prices', firstRule.id]),
+      ),
+  );
 });
 
 test('a featured photo that Shopify also lists as media validates under either identity, so the editor may show it once', () => {
