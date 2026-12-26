@@ -9,7 +9,7 @@ import { chromium, type Page } from 'playwright';
 import { build } from 'vite';
 import config from '../vite.config.ts';
 import { blueShirtConfig } from './buyer-configs.mts';
-import { serverPort } from './support.mts';
+import { previewPhoto, serverPort } from './support.mts';
 
 const CHUNK_DELAY_MS = 400;
 const EAGER = new Set(['insignia-storefront.js', 'insignia-element.js']);
@@ -77,6 +77,7 @@ test('a buyer fetches only their own Designer language, with the open path, and 
   for (const language of ['nl', 'en']) {
     const page = await browser.newPage();
     await answerConfig(page);
+    await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
     await page.route('**/cart.js', (route) => route.fulfill({ json: { items: [], attributes: {}, currency: 'USD' } }));
     const started = new Map<string, number>();
     const finished = new Map<string, number>();
@@ -119,12 +120,16 @@ test('a buyer fetches only their own Designer language, with the open path, and 
 
   const page = await browser.newPage();
   await answerConfig(page);
+  await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items: [], attributes: {}, currency: 'USD' } }));
   await page.route(`**/cdn/${chunks.get('nl')}`, () => {});
   await page.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt?lang=nl`);
   await page.waitForFunction(() => !!customElements.get('insignia-buyer'));
   const clicked = Date.now();
+  const configuration = page.waitForRequest('**/v1/config?*', { timeout: 2000 });
   await page.locator('insignia-buyer button').evaluate((button: HTMLButtonElement) => button.click());
+  await configuration;
+  assert.equal(await page.locator('dialog:modal').count(), 0, 'the dialog still waits for the buyer language');
   const { t: english } = createCustomerTranslator('en');
   await page
     .frameLocator('dialog > iframe')
@@ -136,4 +141,51 @@ test('a buyer fetches only their own Designer language, with the open path, and 
   );
   assert.ok(Date.now() - clicked < 10_000, `opened after ${Date.now() - clicked} ms`);
   await page.close();
+
+  const replaced = await browser.newPage();
+  await replaced.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
+  let releaseLocale: (() => Promise<void>) | undefined;
+  await replaced.route(
+    `**/cdn/${chunks.get('nl')}`,
+    (route) => {
+      releaseLocale = () => route.continue();
+    },
+    { times: 1 },
+  );
+  await replaced.route('**/apps/insignia/v1/config?*', (route) => {
+    if (new URL(route.request().url()).searchParams.get('country') === 'NL')
+      return route.fulfill({ json: { ...blueShirtConfig, shopCurrency: 'USD' } });
+    // Keep the old context's request in flight until the opener cancels it.
+  });
+  await replaced.route('**/apps/insignia/v1/sessions', (route) => route.fulfill({ status: 503 }));
+  const buyer = replaced.locator('insignia-buyer');
+  const trigger = buyer.locator('button');
+  const configCountry = (url: string, country: string) => {
+    const { pathname, searchParams } = new URL(url);
+    return pathname.endsWith('/v1/config') && searchParams.get('country') === country;
+  };
+  await replaced.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt?lang=nl`);
+  await replaced.waitForFunction(() => !!customElements.get('insignia-buyer'));
+  const originalConfig = replaced.waitForRequest((request) => configCountry(request.url(), 'US'), { timeout: 2000 });
+  await trigger.evaluate((button: HTMLButtonElement) => button.click());
+  const originalRequest = await originalConfig;
+  const aborted = replaced.waitForEvent('requestfailed', {
+    predicate: (request) => request === originalRequest,
+    timeout: 2000,
+  });
+  await buyer.evaluate((element) => element.setAttribute('country', 'NL'));
+  await aborted;
+
+  const freshConfig = replaced.waitForRequest((request) => configCountry(request.url(), 'NL'), { timeout: 2000 });
+  await trigger.evaluate((button: HTMLButtonElement) => button.click());
+  await freshConfig;
+  assert.ok(releaseLocale, 'the locale request is pending across the context change');
+  await releaseLocale();
+  const { t: dutch } = createCustomerTranslator('nl');
+  await replaced
+    .frameLocator('dialog:modal > iframe')
+    .getByRole('heading', { name: dutch('customer:artwork.emptyTitle'), exact: true })
+    .waitFor();
+  assert.equal(await replaced.locator('dialog').count(), 1);
+  await replaced.close();
 });

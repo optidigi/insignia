@@ -517,12 +517,36 @@ export class InsigniaBuyer extends HTMLElement {
     }
     this.mounting = true;
     const stopBusy = this.busy();
+    const opening = new AbortController();
+    this.cancelOpening = () => {
+      opening.abort();
+      stopBusy();
+    };
+    const buyer = import('./buyer');
+    const readConfig = async () => {
+      const { createBuyerApi } = await buyer;
+      opening.signal.throwIfAborted();
+      return createBuyerApi({
+        proxyBase,
+        productId,
+        country: this.getAttribute('country') ?? '',
+        // Cart repair sends the Market too: an unsupported context is then known before anything opens (below).
+        marketId: this.getAttribute('market-id') ?? undefined,
+        companyLocationId: this.getAttribute('company-location') ?? undefined,
+      }).config(opening.signal);
+    };
+    // A cold click can fetch configuration while the dialog's language loads. Apply its
+    // answer to the storefront only after the dialog is ready and this opening is still current.
+    const coldConfig = prepared ? undefined : readConfig();
+    void (coldConfig ?? buyer).catch(() => {});
     let modal: Awaited<ReturnType<typeof loadDesignerModal>>;
     try {
       modal = await loadDesignerModal(locale);
     } catch {
+      opening.abort();
       stopBusy();
       if (generation !== this.generation) return;
+      this.cancelOpening = undefined;
       this.mounting = false;
       this.unavailableNotice();
       this.left(false);
@@ -532,7 +556,6 @@ export class InsigniaBuyer extends HTMLElement {
       stopBusy();
       return;
     }
-    const opening = new AbortController();
     opening.signal.addEventListener('abort', () => prepared?.controller.abort(), { once: true });
     const pending = modal.createDesignerModal({
       locale,
@@ -565,21 +588,13 @@ export class InsigniaBuyer extends HTMLElement {
       pending.destroy();
     };
     try {
-      const { createBuyerApi, noteAnswer } = await import('./buyer');
-      const country = this.getAttribute('country') ?? '';
-      const api = createBuyerApi({
-        proxyBase,
-        productId,
-        country,
-        // Cart repair sends the Market too: an unsupported context is then known before anything opens (below).
-        marketId: this.getAttribute('market-id') ?? undefined,
-        companyLocationId: this.getAttribute('company-location') ?? undefined,
-      });
+      const { noteAnswer } = await buyer;
       const candidate = prepared ? await prepared.source : undefined;
+      opening.signal.throwIfAborted();
       const source =
         candidate && prepared && prepared.expiresAt > Date.now()
           ? candidate
-          : await noteAnswer(this, api.config(opening.signal));
+          : await noteAnswer(this, coldConfig ?? readConfig());
       if (generation !== this.generation) return;
       {
         let controller = prepared?.warm;
