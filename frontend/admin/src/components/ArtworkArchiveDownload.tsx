@@ -1,17 +1,12 @@
 import type { PurchaseView } from '@insignia/contracts';
 import { adminMessage } from '@insignia/ui-localization/admin';
 import { formatExactCount } from '@insignia/ui-localization/core';
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { useId, useRef, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import type { ArtworkArchive } from '../shared/artwork-archive';
 import { ArtworkArchiveError } from '../shared/artwork-archive-error';
 import { hostToast } from '../shared/host-toast.js';
-import {
-  initialPreparedExportState,
-  type PreparedExportEvent,
-  type PreparedExportState,
-  preparedExportReducer,
-} from '../shared/prepared-export-state';
+import { usePreparedExport } from '../shared/prepared-export-state';
 import {
   type ExportMessage,
   productionOrderName,
@@ -42,143 +37,67 @@ export default function ArtworkArchiveDownload({
   const modal = useRef<HTMLElementTagNameMap['s-modal']>(null);
   const localization = useAdminLocale();
   const { t: translateUi } = localization;
-  const [result, setResult] = useState<ArtworkArchive | null>(null);
-  const [flow, dispatch] = useReducer<
-    PreparedExportState<ExportMessage>,
-    PreparedExportEvent<ExportMessage>,
-    undefined
-  >(preparedExportReducer, undefined, () => initialPreparedExportState<ExportMessage>());
-  const busy = flow.phase === 'preparing' || flow.phase === 'downloading';
-  const { message } = flow;
-  const progress = flow.progress;
-  const attempt = useRef(0);
-  const busyClaim = useRef(false);
   const open = useRef(false);
   const [reportPage, setReportPage] = useState(0);
-  const request = useRef<AbortController | null>(null);
-  const retained = useRef<ArtworkArchive | null>(null);
-  const identity = purchases.map(productionSheetIdentity).join('\n');
-  function clear(message?: ExportMessage) {
-    request.current?.abort();
-    request.current = null;
-    retained.current?.dispose();
-    retained.current = null;
-    setResult(null);
-    busyClaim.current = false;
-    dispatch({ type: 'invalidated', attempt: ++attempt.current, ...(message ? { message } : {}) });
-  }
-  useLayoutEffect(() => {
-    clear(open.current ? adminMessage('exports:artworkArchive.errors.orderChanged') : undefined);
-    return clear;
-  }, [identity]);
-  useEffect(() => {
-    if (!result || !Number.isFinite(result.expiresAt)) return;
-    const timer = setTimeout(
-      () => {
-        if (retained.current !== result) return;
-        clear(adminMessage('exports:artworkArchive.errors.accessExpired'));
+  const {
+    result,
+    busy,
+    progress,
+    message,
+    clear,
+    prepare: prepareExport,
+    download: downloadExport,
+  } = usePreparedExport<ArtworkArchive>({
+    identity: purchases.map(productionSheetIdentity).join('\n'),
+    orderChanged: () => (open.current ? adminMessage('exports:artworkArchive.errors.orderChanged') : undefined),
+    expired: adminMessage('exports:artworkArchive.errors.accessExpired'),
+    describeError: (error) => (error instanceof ArtworkArchiveError ? error.displayMessage : undefined),
+    deny,
+  });
+  function prepare() {
+    return prepareExport(
+      adminMessage('exports:artworkArchive.progress.readingOrderDetails'),
+      adminMessage('exports:artworkArchive.errors.prepareFailed'),
+      async ({ signal, report }) => {
+        setReportPage(0);
+        const { prepareArtworkArchive } = await import('../shared/artwork-archive');
+        return prepareArtworkArchive(
+          purchases.map((purchase) => purchase.purchaseId),
+          signal,
+          report,
+          localization,
+        );
       },
-      Math.max(0, Math.min(result.expiresAt - Date.now(), 2147483647)),
     );
-    return () => clearTimeout(timer);
-  }, [result]);
-  async function prepare() {
-    if (busyClaim.current) return;
-    clear();
-    busyClaim.current = true;
-    const currentAttempt = attempt.current;
-    const outputLocale = localization;
-    dispatch({
-      type: 'preparation-started',
-      attempt: currentAttempt,
-      label: adminMessage('exports:artworkArchive.progress.readingOrderDetails'),
-    });
-    setReportPage(0);
-    const controller = new AbortController();
-    request.current = controller;
-    try {
-      const { prepareArtworkArchive } = await import('../shared/artwork-archive');
-      const archive = await prepareArtworkArchive(
-        purchases.map((purchase) => purchase.purchaseId),
-        controller.signal,
-        (label) => {
-          if (!controller.signal.aborted && request.current === controller)
-            dispatch({ type: 'preparation-progress', attempt: currentAttempt, label });
-        },
-        outputLocale,
-      );
-      if (controller.signal.aborted || request.current !== controller) {
-        archive.dispose();
-        return;
-      }
-      retained.current = archive;
-      setResult(archive);
-      dispatch({ type: 'prepared', attempt: currentAttempt });
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        clear(
-          error instanceof Error && error instanceof ArtworkArchiveError
-            ? error.displayMessage
-            : adminMessage('exports:artworkArchive.errors.prepareFailed'),
-        );
-        deny(error);
-      }
-    } finally {
-      if (request.current === controller) {
-        busyClaim.current = false;
-        dispatch({ type: 'download-finished', attempt: currentAttempt });
-      }
-    }
   }
-  async function download() {
-    const archive = retained.current,
-      controller = request.current;
-    if (!archive || !controller || busyClaim.current) return;
-    busyClaim.current = true;
-    const currentAttempt = attempt.current;
-    const outputLocale = localization;
-    dispatch({
-      type: 'download-started',
-      attempt: currentAttempt,
-      label: adminMessage('exports:artworkArchive.progress.checkingOrder'),
-    });
-    try {
-      const zip = await archive.download(controller.signal, outputLocale);
-      if (controller.signal.aborted || retained.current !== archive) return;
-      if (Date.now() >= archive.expiresAt)
-        throw new ArtworkArchiveError('accessExpired', adminMessage('exports:artworkArchive.errors.accessExpired'));
-      const url = URL.createObjectURL(zip);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = archive.filename;
-      if (Date.now() >= archive.expiresAt) {
-        URL.revokeObjectURL(url);
-        throw new ArtworkArchiveError('accessExpired', adminMessage('exports:artworkArchive.errors.accessExpired'));
-      }
-      anchor.click();
-      anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      try {
-        hostToast()?.show(translateUi('exports:artworkArchiveDownload.downloaded'));
-      } catch {
-        /* The download itself already succeeded. */
-      }
-      modal.current?.hideOverlay();
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        clear(
-          error instanceof Error && error instanceof ArtworkArchiveError
-            ? error.displayMessage
-            : adminMessage('exports:artworkArchive.errors.downloadUnavailable'),
-        );
-        deny(error);
-      }
-    } finally {
-      if (request.current === controller) {
-        busyClaim.current = false;
-        dispatch({ type: 'download-finished', attempt: currentAttempt });
-      }
-    }
+  function download() {
+    return downloadExport(
+      adminMessage('exports:artworkArchive.progress.checkingOrder'),
+      adminMessage('exports:artworkArchive.errors.downloadUnavailable'),
+      async (archive, { signal, isCurrent }) => {
+        const zip = await archive.download(signal, localization);
+        if (!isCurrent()) return;
+        if (Date.now() >= archive.expiresAt)
+          throw new ArtworkArchiveError('accessExpired', adminMessage('exports:artworkArchive.errors.accessExpired'));
+        const url = URL.createObjectURL(zip);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = archive.filename;
+        if (Date.now() >= archive.expiresAt) {
+          URL.revokeObjectURL(url);
+          throw new ArtworkArchiveError('accessExpired', adminMessage('exports:artworkArchive.errors.accessExpired'));
+        }
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        try {
+          hostToast()?.show(translateUi('exports:artworkArchiveDownload.downloaded'));
+        } catch {
+          /* The download itself already succeeded. */
+        }
+        modal.current?.hideOverlay();
+      },
+    );
   }
   const orderNotes: OrderNote[] = (result?.purchases ?? purchases).map((purchase) => ({
     purchase,

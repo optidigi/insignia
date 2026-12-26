@@ -1,18 +1,12 @@
 import { type PurchaseView, PurchaseViewSchema } from '@insignia/contracts';
 import { adminMessage } from '@insignia/ui-localization/admin';
 import { formatExactCount } from '@insignia/ui-localization/core';
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { useId, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { authenticatedJson } from '../shared/admin-request';
-import {
-  initialPreparedExportState,
-  type PreparedExportEvent,
-  type PreparedExportState,
-  preparedExportReducer,
-} from '../shared/prepared-export-state';
+import { usePreparedExport } from '../shared/prepared-export-state';
 import {
   assertProductionSheetAvailable,
-  type ExportMessage,
   ProductionSheetError,
   productionOrderMessage,
   productionOrderName,
@@ -38,177 +32,83 @@ export default function PurchaseProductionSheet({
 }) {
   const id = useId();
   const localization = useAdminLocale();
-  const [sheet, setSheet] = useState<ProductionSheetResult | null>(null);
-  const [flow, dispatch] = useReducer<
-    PreparedExportState<ExportMessage>,
-    PreparedExportEvent<ExportMessage>,
-    undefined
-  >(preparedExportReducer, undefined, () => initialPreparedExportState<ExportMessage>());
-  const message = flow.message;
-  const phase = flow.progress;
-  const busy = flow.phase === 'preparing' || flow.phase === 'downloading';
-  const attempt = useRef(0);
-  const busyClaim = useRef(false);
   const [open, setOpen] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
-  const controller = useRef<AbortController | null>(null);
-  const retained = useRef<ProductionSheetResult | null>(null);
-  const snapshot = useRef<PurchaseView | null>(null);
-  const identity = productionSheetIdentity(purchase);
-  const currentIdentity = useRef(identity);
-  currentIdentity.current = identity;
-  function clear(message?: ExportMessage) {
-    controller.current?.abort();
-    controller.current = null;
-    retained.current?.dispose();
-    retained.current = null;
-    snapshot.current = null;
-    setSheet(null);
-    busyClaim.current = false;
-    dispatch({ type: 'invalidated', attempt: ++attempt.current, ...(message ? { message } : {}) });
+  const expired = adminMessage('exports:productionSheet.errors.artworkExpiredRetry');
+  const {
+    result: sheet,
+    busy,
+    progress: phase,
+    message,
+    clear,
+    prepare: prepareExport,
+    download: downloadExport,
+  } = usePreparedExport<ProductionSheetResult & { source: PurchaseView }>({
+    identity: productionSheetIdentity(purchase),
+    orderChanged: () => (open ? adminMessage('exports:productionSheet.errors.orderChanged') : undefined),
+    expired,
+    describeError: (error) => (error instanceof ProductionSheetError ? error.displayMessage : undefined),
+    deny,
+  });
+  function assertLive(prepared: ProductionSheetResult) {
+    if (Date.now() >= prepared.expiresAt) throw new ProductionSheetError('artworkExpiredRetry', expired);
   }
-  useLayoutEffect(() => {
-    clear(open ? adminMessage('exports:productionSheet.errors.orderChanged') : undefined);
-    return clear;
-  }, [identity]);
-  useEffect(() => {
-    if (!sheet) return;
-    const timer = setTimeout(
-      () => {
-        if (retained.current !== sheet) return;
-        clear(adminMessage('exports:productionSheet.errors.artworkExpiredRetry'));
+  function prepare() {
+    return prepareExport(
+      adminMessage('exports:productionSheet.progress.readingOrder'),
+      adminMessage('exports:productionSheet.errors.prepareFailed'),
+      async ({ signal, report }) => {
+        setPageIndex(0);
+        const fresh = PurchaseViewSchema.parse(
+          await authenticatedJson(productionSheetOrderPath(purchase.purchaseId), { signal }),
+        );
+        assertProductionSheetAvailable(fresh);
+        const { renderProductionSheet } = await import('../shared/production-sheet-render');
+        const result = await renderProductionSheet(
+          fresh,
+          signal,
+          (progress) => report(progress.label),
+          undefined,
+          localization,
+        );
+        return { ...result, source: fresh };
       },
-      Math.max(0, Math.min(sheet.expiresAt - Date.now(), 2_147_483_647)),
+      assertLive,
     );
-    return () => clearTimeout(timer);
-  }, [sheet]);
-  async function prepare() {
-    if (busyClaim.current) return;
-    clear();
-    busyClaim.current = true;
-    const outputLocale = localization;
-    const currentAttempt = attempt.current;
-    dispatch({
-      type: 'preparation-started',
-      attempt: currentAttempt,
-      label: adminMessage('exports:productionSheet.progress.readingOrder'),
-    });
-    setPageIndex(0);
-    const request = new AbortController();
-    controller.current = request;
-    const requestedIdentity = identity;
-    let result: ProductionSheetResult | undefined;
-    try {
-      const fresh = PurchaseViewSchema.parse(
-        await authenticatedJson(productionSheetOrderPath(purchase.purchaseId), { signal: request.signal }),
-      );
-      assertProductionSheetAvailable(fresh);
-      const { renderProductionSheet } = await import('../shared/production-sheet-render');
-      result = await renderProductionSheet(
-        fresh,
-        request.signal,
-        (progress) => {
-          if (controller.current === request && !request.signal.aborted)
-            dispatch({ type: 'preparation-progress', attempt: currentAttempt, label: progress.label });
-        },
-        undefined,
-        outputLocale,
-      );
-      if (request.signal.aborted || requestedIdentity !== currentIdentity.current) {
-        result.dispose();
-        return;
-      }
-      if (Date.now() >= result.expiresAt)
-        throw new ProductionSheetError(
-          'artworkExpiredRetry',
-          adminMessage('exports:productionSheet.errors.artworkExpiredRetry'),
-        );
-      retained.current = result;
-      snapshot.current = fresh;
-      setSheet(result);
-      dispatch({ type: 'prepared', attempt: currentAttempt });
-    } catch (error) {
-      result?.dispose();
-      if (!request.signal.aborted) {
-        clear(
-          error instanceof Error && error instanceof ProductionSheetError
-            ? error.displayMessage
-            : adminMessage('exports:productionSheet.errors.prepareFailed'),
-        );
-        deny(error);
-      }
-    } finally {
-      if (controller.current === request) {
-        busyClaim.current = false;
-        dispatch({ type: 'download-finished', attempt: currentAttempt });
-      }
-    }
   }
-  async function download() {
-    const prepared = retained.current,
-      source = snapshot.current,
-      request = controller.current;
-    if (!prepared || !source || !request || busyClaim.current) return;
-    busyClaim.current = true;
-    const currentAttempt = attempt.current;
-    dispatch({
-      type: 'download-started',
-      attempt: currentAttempt,
-      label: adminMessage('exports:productionSheet.progress.checkingOrder'),
-    });
-    try {
-      const fresh = PurchaseViewSchema.parse(
-        await authenticatedJson(productionSheetOrderPath(purchase.purchaseId), { signal: request.signal }),
-      );
-      assertProductionSheetAvailable(fresh);
-      if (productionSheetChanged(source, fresh))
-        throw new ProductionSheetError('orderChanged', adminMessage('exports:productionSheet.errors.orderChanged'));
-      if (Date.now() >= prepared.expiresAt)
-        throw new ProductionSheetError(
-          'artworkExpiredRetry',
-          adminMessage('exports:productionSheet.errors.artworkExpiredRetry'),
+  function download() {
+    return downloadExport(
+      adminMessage('exports:productionSheet.progress.checkingOrder'),
+      adminMessage('exports:productionSheet.errors.downloadUnavailable'),
+      async (prepared, { signal, isCurrent, report }) => {
+        const { source } = prepared;
+        const fresh = PurchaseViewSchema.parse(
+          await authenticatedJson(productionSheetOrderPath(purchase.purchaseId), { signal }),
         );
-      dispatch({
-        type: 'preparation-progress',
-        attempt: currentAttempt,
-        label: adminMessage('exports:productionSheet.progress.preparingPdf'),
-      });
-      const { productionSheetPdf } = await import('../shared/production-sheet-render');
-      const bytes = await productionSheetPdf(prepared, productionOrderName(source), request.signal);
-      if (request.signal.aborted || retained.current !== prepared) return;
-      if (Date.now() >= prepared.expiresAt)
-        throw new ProductionSheetError(
-          'artworkExpiredRetry',
-          adminMessage('exports:productionSheet.errors.artworkExpiredRetry'),
-        );
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      const name =
-        productionOrderName(source)
-          .replace(/[^a-zA-Z0-9_-]/g, '')
-          .slice(0, 70) || source.purchaseId;
-      anchor.download = `${localization.t('exports:productionSheet.fileName')}-${name}.pdf`;
-      anchor.click();
-      anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (error) {
-      if (!request.signal.aborted) {
-        clear(
-          error instanceof Error && error instanceof ProductionSheetError
-            ? error.displayMessage
-            : adminMessage('exports:productionSheet.errors.downloadUnavailable'),
-        );
-        deny(error);
-      }
-    } finally {
-      if (controller.current === request) {
-        busyClaim.current = false;
-        dispatch({ type: 'download-finished', attempt: currentAttempt });
-      }
-    }
+        assertProductionSheetAvailable(fresh);
+        if (productionSheetChanged(source, fresh))
+          throw new ProductionSheetError('orderChanged', adminMessage('exports:productionSheet.errors.orderChanged'));
+        assertLive(prepared);
+        report(adminMessage('exports:productionSheet.progress.preparingPdf'));
+        const { productionSheetPdf } = await import('../shared/production-sheet-render');
+        const bytes = await productionSheetPdf(prepared, productionOrderName(source), signal);
+        if (!isCurrent()) return;
+        assertLive(prepared);
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        const name =
+          productionOrderName(source)
+            .replace(/[^a-zA-Z0-9_-]/g, '')
+            .slice(0, 70) || source.purchaseId;
+        anchor.download = `${localization.t('exports:productionSheet.fileName')}-${name}.pdf`;
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+    );
   }
-  const source = snapshot.current ?? purchase;
+  const source = sheet?.source ?? purchase;
   const sheetVariants = source.groups.flatMap((group) => group.variants);
   const formattedQuantity = formatExactCount(remainingTotal(sheetVariants), localization.formatLocale);
   const itemSummary =

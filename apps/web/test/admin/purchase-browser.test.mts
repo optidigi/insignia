@@ -1574,6 +1574,56 @@ test('losing access before the download clears the finished production sheet', {
   assert.equal(await held(), 0);
 });
 
+for (const [action, file] of [
+  ['Production sheet', 'Download PDF'],
+  ['Production sheets', 'Download PDF'],
+  ['Download artwork', 'Download ZIP'],
+] as const) {
+  test(`closing ${action} during its download check lets a fresh export finish`, { timeout: 40000 }, async (t) => {
+    const { page, base, open, held, download } = await openExports(t, 2);
+    const single = action === 'Production sheet';
+    await page.goto(`${base}/admin/orders${single ? `/${id}` : ''}`);
+    if (!single) await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+    const show = () => (single ? open(action) : page.getByRole('button', { name: action, exact: true }).press('Enter'));
+    const button = page.getByRole('button', { name: file, exact: true });
+    await show();
+    await button.waitFor();
+
+    const path = `${base}/api/purchases/v1/${id}${file === 'Download PDF' ? '?note=1&pixels=1' : ''}`;
+    const late = Promise.withResolvers<void>();
+    const replied = Promise.withResolvers<void>();
+    await page.route(
+      path,
+      async (route) => {
+        await late.promise;
+        await route.fulfill({ status: 403, json: { error: 'DENIED' } }).catch(() => {});
+        replied.resolve();
+      },
+      { times: 1 },
+    );
+    const recheck = page.waitForRequest(path);
+    let downloads = 0;
+    page.on('download', () => downloads++);
+    await button.click();
+    const pending = await recheck;
+    const aborted = page.waitForEvent('requestfailed', (request) => request === pending);
+    try {
+      await page.keyboard.press('Escape');
+      await aborted;
+      await button.waitFor({ state: 'hidden' });
+      assert.equal(await held(), 0);
+      await show();
+      await button.waitFor();
+    } finally {
+      late.resolve();
+    }
+    await replied.promise;
+    const bytes = await download(file);
+    assert.equal(downloads, 1);
+    assert.ok(bytes.subarray(0, 4).equals(Buffer.from(file === 'Download PDF' ? '%PDF' : 'PK\x03\x04')));
+  });
+}
+
 for (const [kind, action, expired] of [
   ['batch of production sheets', 'Production sheets', 'Artwork access expired. Prepare the sheets again.'],
   ['artwork ZIP', 'Download artwork', 'Artwork access expired. Prepare the files again.'],
