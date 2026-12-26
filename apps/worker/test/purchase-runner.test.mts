@@ -79,6 +79,7 @@ function unverifiedRunner(read: () => VerifiedOrder, offer: HistoricalPurchaseOf
         failPurchaseReconciliation: async () => {
           calls.push('recover');
         },
+        getMatchEvidence: async () => null,
         getOffer: async () => {
           calls.push('offer');
           return offer;
@@ -141,7 +142,7 @@ test('orders with no Insignia customization complete discovery without a look at
   );
 });
 
-test('a customized order of a store that cannot be verified is not stored, and is tried again', async () => {
+test('a customized order of a store that gives no certain answer is not stored, and is tried again', async () => {
   const { order, offer } = signed('2');
   const { runner, calls, facts, verify } = unverifiedRunner(() => order, offer);
   assert.equal(await runner.discoverChanges(), 0);

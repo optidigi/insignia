@@ -11,6 +11,7 @@ import {
   signedForV3,
   verifyLineSetV3,
 } from '@insignia/cart-authorization';
+import { StoreReleaseError } from '../keys/store-release.js';
 import { localDay } from '../quote/accept-quote.js';
 import { isAcceptedShopifyApiVersion } from '../shopify/api-version.js';
 import {
@@ -62,47 +63,58 @@ export function isStaffDraftOrder({ checkoutOrigin }: Pick<VerifiedOrder, 'check
     /^[a-f0-9]{64}$/.test(checkoutOrigin.checkoutTokenDigest ?? '')
   );
 }
+async function checkoutEvidence(
+  order: VerifiedOrder,
+  offer: HistoricalPurchaseOffer,
+  { checkout, matches }: PurchasePorts,
+): Promise<PurchaseBindingEvidence> {
+  if (order.contextVerified && order.country !== null && order.marketId !== null)
+    return { kind: 'provider_context', country: order.country, marketId: order.marketId };
+  // Partial or contradictory context is never replaced by the signed quote; only wholly unavailable context may
+  // use the matching proof.
+  if (order.contextVerified || order.country !== null || order.marketId !== null) fail('CONTEXT_UNVERIFIED');
+  // The checkout happened once, so the store's state now adds nothing to a match. Recorded lines never grow.
+  const matched = await matches?.get({
+    shopId: order.shopId,
+    orderId: order.orderId,
+    authorizationSetId: offer.authorization.setId,
+  });
+  if (matched) return matched;
+  if (!checkout) fail('CONTEXT_UNVERIFIED');
+  const origin = order.checkoutOrigin;
+  if (
+    !origin ||
+    !origin.creatorAppId ||
+    !/^gid:\/\/shopify\/App\/[1-9][0-9]{0,19}$/.test(origin.creatorAppId) ||
+    (origin.sourceName !== 'web' && !isStaffDraftOrder(order)) ||
+    !origin.checkoutTokenDigest ||
+    !/^[a-f0-9]{64}$/.test(origin.checkoutTokenDigest)
+  )
+    fail('CHECKOUT_ORIGIN_UNVERIFIED');
+  // Admission observes this installation's Functions; it can't vouch for an earlier installation's checkout.
+  if (offer.quote.installationGeneration !== order.installationGeneration) fail('CHECKOUT_ENFORCEMENT_UNVERIFIED');
+  const admission = await checkout.admit({ order });
+  if (
+    !admission ||
+    admission.creatorAppId !== origin.creatorAppId ||
+    validTime(admission.enforcementObservedAt) < validTime(order.observedAt)
+  )
+    fail('CHECKOUT_ENFORCEMENT_UNVERIFIED');
+  return {
+    kind: 'signed_offer_order_match',
+    creatorAppId: origin.creatorAppId,
+    checkoutTokenDigest: origin.checkoutTokenDigest,
+    enforcementObservedAt: admission.enforcementObservedAt,
+    checkoutContext: null,
+  };
+}
 async function bind(
   order: VerifiedOrder,
   offer: HistoricalPurchaseOffer,
   mapped: PurchaseBinding['lines'],
-  checkout: PurchasePorts['checkout'],
+  ports: PurchasePorts,
 ): Promise<PurchaseBinding> {
-  let evidence: PurchaseBindingEvidence;
-  if (order.contextVerified && order.country !== null && order.marketId !== null) {
-    evidence = { kind: 'provider_context', country: order.country, marketId: order.marketId };
-  } else {
-    // Partial or contradictory context is never replaced by the signed quote; only wholly unavailable context may
-    // use the matching proof.
-    if (order.contextVerified || order.country !== null || order.marketId !== null || !checkout)
-      fail('CONTEXT_UNVERIFIED');
-    const origin = order.checkoutOrigin;
-    if (
-      !origin ||
-      !origin.creatorAppId ||
-      !/^gid:\/\/shopify\/App\/[1-9][0-9]{0,19}$/.test(origin.creatorAppId) ||
-      (origin.sourceName !== 'web' && !isStaffDraftOrder(order)) ||
-      !origin.checkoutTokenDigest ||
-      !/^[a-f0-9]{64}$/.test(origin.checkoutTokenDigest)
-    )
-      fail('CHECKOUT_ORIGIN_UNVERIFIED');
-    // Admission observes this installation's Functions; it can't vouch for an earlier installation's checkout.
-    if (offer.quote.installationGeneration !== order.installationGeneration) fail('CHECKOUT_ENFORCEMENT_UNVERIFIED');
-    const admission = await checkout.admit({ order });
-    if (
-      !admission ||
-      admission.creatorAppId !== origin.creatorAppId ||
-      validTime(admission.enforcementObservedAt) < validTime(order.observedAt)
-    )
-      fail('CHECKOUT_ENFORCEMENT_UNVERIFIED');
-    evidence = {
-      kind: 'signed_offer_order_match',
-      creatorAppId: origin.creatorAppId,
-      checkoutTokenDigest: origin.checkoutTokenDigest,
-      enforcementObservedAt: admission.enforcementObservedAt,
-      checkoutContext: null,
-    };
-  }
+  const evidence = await checkoutEvidence(order, offer, ports);
   const collectedAt = validTime(offer.payloadCollectedAt);
   const expiresAt = validTime(offer.payloadExpiresAt);
   if (collectedAt > validTime(order.createdAt) || expiresAt <= collectedAt)
@@ -187,7 +199,7 @@ async function verifyOffer(
   offer: HistoricalPurchaseOffer,
   prefix: string,
   lines: readonly VerifiedOrder['lines'][number][],
-  checkout: PurchasePorts['checkout'],
+  ports: PurchasePorts,
 ): Promise<PurchaseBinding> {
   const { quote, authorization } = offer;
   const carriers = lines.map((line) => {
@@ -274,7 +286,7 @@ async function verifyOffer(
     })
     // Stable whatever order Shopify lists split parts in.
     .sort((a, b) => a.lineIndex - b.lineIndex || (a.orderLineId < b.orderLineId ? -1 : 1));
-  return bind(order, offer, mapped, checkout);
+  return bind(order, offer, mapped, ports);
 }
 /** A webhook only selects a read; its body and cart claims never create purchase authority. */
 export async function reconcilePurchase(
@@ -335,12 +347,13 @@ export async function reconcilePurchase(
         authorizationSetId: uuid(header.setHex),
       });
       if (!offer) fail('AUTHORIZATION_HISTORY_UNAVAILABLE');
-      bindings.push(await verifyOffer(order, offer, prefix, lines, ports.checkout));
+      bindings.push(await verifyOffer(order, offer, prefix, lines, ports));
     }
   } catch (error) {
     if (error instanceof CheckoutUnverifiedError) throw error;
     bindings.length = 0;
-    exception = error instanceof Error ? error.message : 'PURCHASE_BINDING_FAILED';
+    if (error instanceof StoreReleaseError) exception = 'CHECKOUT_ENFORCEMENT_UNVERIFIED';
+    else exception = error instanceof Error ? error.message : 'PURCHASE_BINDING_FAILED';
   }
   return ports.store.reconcile({ order, bindings, exception, firstPaidAt: order.edited ? null : firstPaidTime(order) });
 }

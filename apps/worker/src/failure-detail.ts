@@ -1,4 +1,4 @@
-import type { CredentialUnavailableCause } from '@insignia/application';
+import { type CredentialUnavailableCause, StoreReleaseError } from '@insignia/application';
 import { type DurableCore, PurchaseStateError } from '@insignia/database';
 import {
   describeUnexpectedError,
@@ -125,6 +125,7 @@ function failureCodes(
     };
   if (error instanceof Error && error.name === 'PublicationAdminError' && 'kind' in error)
     return { failureKind: `product_fields.${String(error.kind)}` as WorkerFailureKind };
+  if (error instanceof StoreReleaseError) return { failureKind: `store_release.${error.reason}` };
   if (error instanceof PurchaseStateError)
     return { failureKind: `purchase_state.${error.code.toLowerCase()}` as WorkerFailureKind };
   if (error instanceof Error && error.name === 'UninstallSubscriptionError') {

@@ -1,4 +1,4 @@
-import { type PurchasePorts, reconcilePurchase, type VerifiedOrder } from '@insignia/application';
+import { type PurchasePorts, reconcilePurchase, StoreReleaseError, type VerifiedOrder } from '@insignia/application';
 import {
   assertPurchaseDiscoveryBudget,
   type DurableCore,
@@ -49,8 +49,9 @@ export function createPurchaseRunner(input: {
   // Without exact 64-bit ids, receipts could be closed wrongly.
   if (!webhookIdParsingSupported()) throw new Error('PURCHASE_RUNNER_JSON_SOURCE_UNSUPPORTED');
   const offers: PurchasePorts['offers'] = { get: (target) => input.core.purchases.getOffer(target) };
-  const reconcile = (target: OrderTarget, store: PurchasePorts['store']) =>
-    reconcilePurchase(target, { checkout: input.checkout, orders: input.orders, offers, store });
+  const matches: PurchasePorts['matches'] = { get: (target) => input.core.purchases.getMatchEvidence(target) };
+  const reconcile = (target: OrderTarget, store: PurchasePorts['store'], checkout = input.checkout) =>
+    reconcilePurchase(target, { checkout, orders: input.orders, offers, matches, store });
   async function processInbox(inboxId: string) {
     const hint = await input.core.purchases.claimPurchaseReconciliationHint(inboxId);
     if (!hint) return 'deferred' as const;
@@ -70,17 +71,38 @@ export function createPurchaseRunner(input: {
     }
   }
   const unreadable = new Map<string, { kind: PurchaseDiscoverySkip['failureKind']; attempts: number }>();
-  const reconcileDiscovered = (target: OrderTarget) =>
-    reconcile(target, { reconcile: (observation) => input.core.purchases.reconcile(observation) });
+  /** Returns why the store check refused an order, which is then recorded without a match and tried again. */
+  async function reconcileDiscovered(target: OrderTarget): Promise<StoreReleaseError | undefined> {
+    const { checkout } = input;
+    let refusal: StoreReleaseError | undefined;
+    await reconcile(
+      target,
+      { reconcile: (observation) => input.core.purchases.reconcile(observation) },
+      checkout && {
+        admit: (request) =>
+          checkout.admit(request).catch((error: unknown) => {
+            if (error instanceof StoreReleaseError) refusal = error;
+            throw error;
+          }),
+      },
+    );
+    return refusal;
+  }
   async function discoverOrder(
     target: OrderTarget,
     updatedAt: string,
   ): Promise<{ skip: PurchaseDiscoverySkip; error: unknown; key: string } | undefined> {
     const key = JSON.stringify([target.shopId, target.installationGeneration, target.orderId, updatedAt]);
     try {
-      await reconcileDiscovered(target);
+      const refusal = await reconcileDiscovered(target);
       unreadable.delete(key);
-      return undefined;
+      return (
+        refusal && {
+          skip: { orderId: target.orderId, updatedAt, failureKind: 'store_mismatch' },
+          error: refusal,
+          key,
+        }
+      );
     } catch (error) {
       const failureKind = deterministicOrderRead(error);
       const streak = unreadable.get(key);
@@ -126,7 +148,7 @@ export function createPurchaseRunner(input: {
             const outcome = await discoverOrder({ ...claim, orderId: order.orderId }, order.updatedAt);
             if (outcome) skipped.push(outcome);
           }
-          // An order that can never be read must not pin the window and hide every later order.
+          // An order that can't be read or matched must not pin the window and hide every later order.
           await input.core.purchases.completePurchaseDiscovery({
             ...claim,
             nextCursor: page.nextCursor,
@@ -138,7 +160,7 @@ export function createPurchaseRunner(input: {
             try {
               input.onError?.(
                 'PURCHASE_DISCOVERY_ORDER_SKIPPED',
-                new WorkerTargetFailure(claim, error, 'Discovery skipped an unreadable order', true),
+                new WorkerTargetFailure(claim, error, 'Discovery skipped an order', true),
               );
             } catch {}
           }
@@ -157,7 +179,7 @@ export function createPurchaseRunner(input: {
       let resolved = 0;
       for (const skip of due) {
         try {
-          await reconcileDiscovered(skip);
+          if (await reconcileDiscovered(skip)) continue;
           await input.core.purchases.resolvePurchaseDiscoverySkip(skip);
           resolved++;
         } catch (error) {

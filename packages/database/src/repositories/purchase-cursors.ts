@@ -12,7 +12,13 @@ export type PurchaseDiscoveryClaim = {
 export type PurchaseDiscoverySkip = {
   orderId: string;
   updatedAt: string;
-  failureKind: 'invalid_provider_shape' | 'incomplete_order' | 'order_unavailable' | 'provider_order_error';
+  /** `store_mismatch`: recorded without a match, because the store check refused it. */
+  failureKind:
+    | 'invalid_provider_shape'
+    | 'incomplete_order'
+    | 'order_unavailable'
+    | 'provider_order_error'
+    | 'store_mismatch';
 };
 export type PurchaseDiscoverySkipRetry = {
   shopId: string;
@@ -25,6 +31,7 @@ const SKIP_FAILURE_KINDS = new Set([
   'incomplete_order',
   'order_unavailable',
   'provider_order_error',
+  'store_mismatch',
 ]);
 function assertDiscoverySkips(skipped: readonly PurchaseDiscoverySkip[]): void {
   if (

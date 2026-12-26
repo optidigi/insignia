@@ -90,8 +90,8 @@ export function createPurchaseListRepository(db: Kysely<Database>) {
   };
 }
 
-/** Discovery retries a failed Functions check within 5 minutes and once more later, so 30 minutes covers a
- * failed pass or two. Every other refusal is final. */
+/** Discovery reads an order refused by the store check again within 5 minutes and once more later, so 30 minutes
+ * covers a failed pass or two. The hourly retries after that are silent. Every other refusal is final. */
 export const beingMatched = (shopId: string) => sql<boolean>`(o.created_at>clock_timestamp()-interval '30 minutes'
   AND EXISTS(SELECT 1 FROM purchase_observations x WHERE x.purchase_id=o.purchase_id AND x.exception='CHECKOUT_ENFORCEMENT_UNVERIFIED')
   AND NOT EXISTS(SELECT 1 FROM purchase_bindings b WHERE b.purchase_id=o.purchase_id)

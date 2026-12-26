@@ -73,8 +73,8 @@ test('an order of a store that shows the running release is admitted on one requ
 for (const [name, change, reason] of STORE_MISMATCHES)
   test(`an order is not admitted while the store shows ${name}`, async (t) => {
     await assert.rejects(admit(t, change), (error: Error) => {
-      assert.equal(error.name, 'CheckoutUnverifiedError');
-      assert.equal((error.cause as { reason?: string }).reason, reason);
+      assert.equal(error.name, 'StoreReleaseError');
+      assert.equal((error as { reason?: string }).reason, reason);
       return true;
     });
   });

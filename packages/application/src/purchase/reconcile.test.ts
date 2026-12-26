@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { required } from '../../test/fixture-assertions.js';
 import { signedOrderFixture } from '../../test/signed-order-fixture.js';
-import type { PurchaseObservation, VerifiedOrder } from './model.js';
+import { StoreReleaseError } from '../keys/store-release.js';
+import { CheckoutUnverifiedError, type PurchaseObservation, type VerifiedOrder } from './model.js';
 import { firstPaidTime, reconcilePurchase } from './reconcile.js';
 
 function fixture() {
@@ -12,6 +13,18 @@ function fixture() {
     store: { reconcile: vi.fn(async (observation: unknown) => observation) },
   };
   return { order, offer, ports };
+}
+/** As Shopify reports every order: without a country or Market. */
+function unlocated() {
+  const { offer, ports, ...rest } = fixture();
+  const order: VerifiedOrder = {
+    ...rest.order,
+    country: null,
+    marketId: null,
+    contextVerified: false,
+    checkoutOrigin: { creatorAppId: 'gid://shopify/App/77', sourceName: 'web', checkoutTokenDigest: 'a'.repeat(64) },
+  };
+  return { order, offer, ports: { ...ports, orders: { read: async () => order } } };
 }
 describe('verified purchase reconciliation', () => {
   it('passes only scoped order identity to independent readers for discovery and inbox reconciliation', async () => {
@@ -73,6 +86,50 @@ describe('verified purchase reconciliation', () => {
       exception: null,
       bindings: [{ authorizationSetId: '22222222-2222-4222-8222-222222222222' }],
     });
+  });
+
+  it('stores an order without a match when the store check refuses it, and nothing without a certain answer', async () => {
+    for (const [error, stored] of [
+      [new StoreReleaseError('functions_not_blocking'), 1],
+      [new CheckoutUnverifiedError(), 0],
+    ] as const) {
+      const { order, ports } = unlocated();
+      const admit = vi.fn(async () => Promise.reject(error));
+      const result = reconcilePurchase(
+        { shopId: order.shopId, installationGeneration: '1', orderId: order.orderId },
+        { ...ports, checkout: { admit } },
+      );
+      if (stored) expect(await result).toMatchObject({ bindings: [], exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED' });
+      else await expect(result).rejects.toBe(error);
+      expect(ports.store.reconcile).toHaveBeenCalledTimes(stored);
+    }
+  });
+
+  it('reuses the evidence of an order already matched to the same set, but still verifies its lines', async () => {
+    const { order, offer, ports } = unlocated();
+    const evidence = {
+      kind: 'signed_offer_order_match' as const,
+      creatorAppId: 'gid://shopify/App/77',
+      checkoutTokenDigest: 'a'.repeat(64),
+      enforcementObservedAt: '2026-10-20T10:01:00.000Z',
+      checkoutContext: null,
+    };
+    const matches = { get: vi.fn(async () => evidence) };
+    const checkout = { admit: vi.fn(async () => Promise.reject(new CheckoutUnverifiedError())) };
+    const read = () =>
+      reconcilePurchase(
+        { shopId: order.shopId, installationGeneration: '1', orderId: order.orderId },
+        { ...ports, checkout, matches },
+      );
+    expect(await read()).toMatchObject({ exception: null, bindings: [{ evidence }] });
+    expect(matches.get).toHaveBeenCalledWith({
+      shopId: order.shopId,
+      orderId: order.orderId,
+      authorizationSetId: offer.authorization.setId,
+    });
+    required(order.lines[0]).variantId = 'gid://shopify/ProductVariant/9';
+    expect(await read()).toMatchObject({ exception: 'ORDER_LINE_MISMATCH', bindings: [] });
+    expect(checkout.admit).not.toHaveBeenCalled();
   });
 
   it('refuses unknown origins, absent or stale enforcement and partial provider context', async () => {

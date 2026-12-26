@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { reconcilePurchase } from '@insignia/application';
+import {
+  CheckoutUnverifiedError,
+  reconcilePurchase,
+  StoreReleaseError,
+  type VerifiedOrder,
+} from '@insignia/application';
 import { currencyExponent, LINE_ATTRIBUTE } from '@insignia/cart-authorization';
 import type { PurchaseDiscoverySkip } from '@insignia/database';
 import { createDurableCore } from '@insignia/database';
@@ -759,6 +764,186 @@ test("first discovery does not record a customized order created before the shop
       [shopId],
     );
     assert.deepEqual(stored.rows, [{ order_id: afterInstall, exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE' }]);
+  } finally {
+    await db.destroy();
+    await core.close();
+  }
+});
+
+test('an order the store check refuses is recorded, holds up no other, and gets its design once the store passes', {
+  skip: !process.env.DATABASE_URL,
+}, async () => {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const db = createDatabase(new Pool({ connectionString: process.env.DATABASE_URL }));
+  const core = createDurableCore(pool);
+  try {
+    const fixture = await purchaseFixture(db);
+    const scope = { shopId: fixture.shopId, installationGeneration: '1', kind: 'merchant' as const };
+    await pool.query("UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z' WHERE shop_id=$1", [
+      fixture.shopId,
+    ]);
+    await pool.query(
+      "INSERT INTO purchase_offer_payloads(shop_id,installation_generation,quote_id,collected_at,expires_at,payload,erased_at) VALUES($1,1,$2,'2026-09-29T11:00:00Z','2026-10-06T11:00:00Z',NULL,'2026-10-06T11:00:00Z')",
+      [fixture.shopId, fixture.quote.quoteId],
+    );
+    await pool.query(
+      `INSERT INTO shop_credentials(shop_id,installation_generation,state,access_expires_at,refresh_expires_at,scopes,wrapping_key_id,access_envelope,refresh_envelope)
+       VALUES($1,1,'active',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day','read_orders','synthetic','{}','{}')`,
+      [fixture.shopId],
+    );
+    const refusedOrder = 'gid://shopify/Order/750001';
+    const laterOrder = 'gid://shopify/Order/750002';
+    const line = (index: number, lineId = `gid://shopify/LineItem/75000${index}`): VerifiedOrder['lines'][number] => {
+      const economic = fixture.quote.economics.lines[index];
+      assert.ok(economic);
+      return {
+        lineId,
+        productId: '101',
+        variantId: economic.variantId,
+        quantity: 1,
+        currentQuantity: 1,
+        originalUnitPriceMinor: economic.unitPriceMinor,
+        sellingPlanId: null,
+        attributes: [{ key: LINE_ATTRIBUTE, value: fixture.authorization.members[index]?.carrier ?? '' }],
+      };
+    };
+    let change: Partial<VerifiedOrder> = {};
+    let store: Error | null = new StoreReleaseError('functions_not_blocking');
+    let looks = 0;
+    const runner = createPurchaseRunner({
+      core,
+      checkout: {
+        async admit({ order }) {
+          looks++;
+          if (store) throw store;
+          return { creatorAppId: 'gid://shopify/App/77', enforcementObservedAt: order.observedAt };
+        },
+      },
+      orders: {
+        async changes(target) {
+          return {
+            ...target,
+            orders:
+              target.shopId === fixture.shopId
+                ? [refusedOrder, laterOrder].map((orderId) => ({ orderId, updatedAt: SINCE }))
+                : [],
+            observedAt: target.until,
+            nextCursor: null,
+          };
+        },
+        async read(target) {
+          return orderFixture({
+            ...target,
+            createdAt: '2026-09-29T13:00:00.000Z',
+            updatedAt: '2026-09-29T13:00:00.000Z',
+            observedAt: new Date().toISOString(),
+            currency: 'USD',
+            totalPriceMinor: '2001',
+            financialStatus: 'PAID',
+            checkoutOrigin: {
+              creatorAppId: 'gid://shopify/App/77',
+              sourceName: 'web',
+              checkoutTokenDigest: 'a'.repeat(64),
+            },
+            lines:
+              target.orderId === refusedOrder
+                ? [line(0), line(1)]
+                : // A carrier that names no offer: recorded for review without a look at the store.
+                  [{ ...line(0, 'gid://shopify/LineItem/750009'), attributes: [{ key: LINE_ATTRIBUTE, value: 'x' }] }],
+            ...(target.orderId === refusedOrder ? change : {}),
+          });
+        },
+      },
+    });
+    const discover = async () => {
+      await pool.query(
+        'UPDATE purchase_reconciliation_cursors SET next_attempt_at=clock_timestamp() WHERE shop_id=$1',
+        [fixture.shopId],
+      );
+      const { rows } = await pool.query('SELECT clock_timestamp() AS at');
+      const done = async () =>
+        (
+          await pool.query(
+            'SELECT 1 FROM purchase_reconciliation_cursors WHERE shop_id=$1 AND watermark>=$2 AND window_until IS NULL',
+            [fixture.shopId, rows[0].at],
+          )
+        ).rowCount === 1;
+      for (let attempt = 0; attempt < 20 && !(await done()); attempt++) await runner.discoverChanges(20);
+      assert.equal(await done(), true, 'the window completes');
+    };
+    const skips = async () =>
+      (
+        await pool.query(
+          'SELECT order_id,failure_kind,resolved_at IS NOT NULL AS resolved FROM purchase_discovery_skips WHERE shop_id=$1',
+          [fixture.shopId],
+        )
+      ).rows;
+    const retry = async () => {
+      await pool.query(
+        "UPDATE purchase_discovery_skips SET skipped_at=skipped_at-interval '1 hour',last_attempt_at=last_attempt_at-interval '1 hour' WHERE shop_id=$1",
+        [fixture.shopId],
+      );
+      await runner.retryDiscoverySkips(20);
+    };
+    const stored = async () => {
+      const purchase = await core.purchases.getByOrder(scope, refusedOrder);
+      assert.ok(purchase);
+      return purchase;
+    };
+
+    await discover();
+    const refused = await stored();
+    assert.deepEqual(
+      [refused.bindings.length, refused.observations[0]?.exception, refused.beingMatched, refused.firstPaidAt],
+      [0, 'CHECKOUT_ENFORCEMENT_UNVERIFIED', true, null],
+    );
+    assert.ok(await core.purchases.getByOrder(scope, laterOrder), 'the later order is found too');
+    const open = { order_id: refusedOrder, failure_kind: 'store_mismatch', resolved: false };
+    assert.deepEqual(await skips(), [open]);
+    await retry();
+    assert.deepEqual(await skips(), [open]);
+    assert.equal((await stored()).bindings.length, 0);
+
+    store = null;
+    await retry();
+    assert.deepEqual(await skips(), [{ ...open, resolved: true }]);
+    const matched = await stored();
+    assert.deepEqual(
+      [matched.bindings[0]?.lines.length, matched.observations[0]?.exception, matched.firstPaidAt],
+      [2, null, '2026-09-29T13:00:00.000Z'],
+    );
+
+    store = new CheckoutUnverifiedError();
+    looks = 0;
+    const refund = {
+      refundId: 'gid://shopify/Refund/750001',
+      occurredAt: '2026-09-30T09:00:00.000Z',
+      currency: 'USD',
+      amountMinor: '2001',
+      lines: [],
+    };
+    change = {
+      updatedAt: '2026-09-30T10:00:00.000Z',
+      cancelledAt: '2026-09-30T09:00:00.000Z',
+      financialStatus: 'REFUNDED',
+      refunds: [refund],
+    };
+    await discover();
+    const cancelled = await stored();
+    assert.deepEqual(cancelled.refunds, [refund]);
+    assert.equal(cancelled.observations[0]?.cancelledAt, '2026-09-30T09:00:00.000Z');
+    assert.equal(cancelled.observations[0]?.exception, null);
+
+    change = {
+      updatedAt: '2026-10-01T10:00:00.000Z',
+      edited: true,
+      lines: [line(0), line(1), line(1, 'gid://shopify/LineItem/750003')],
+    };
+    await discover();
+    const edited = await stored();
+    assert.equal(edited.observations[0]?.exception, 'UNSUPPORTED_ORDER_EDIT');
+    assert.deepEqual(edited.bindings, matched.bindings, 'an added line gets no design');
+    assert.equal(looks, 0);
   } finally {
     await db.destroy();
     await core.close();

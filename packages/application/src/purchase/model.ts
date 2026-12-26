@@ -97,7 +97,7 @@ export type PurchaseBindingEvidence =
       enforcementObservedAt: string;
       checkoutContext: null;
     };
-/** The store couldn't be verified for an otherwise qualifying order: it is read again later. */
+/** The store gave no usable answer about an otherwise qualifying order: nothing is stored and it is read again. */
 export class CheckoutUnverifiedError extends Error {
   constructor(options?: ErrorOptions) {
     super('CHECKOUT_UNVERIFIED', options);
@@ -105,7 +105,8 @@ export class CheckoutUnverifiedError extends Error {
   }
 }
 export interface SupportedCheckoutPurchasePort {
-  /** Null: the order can never be admitted. Throws `CheckoutUnverifiedError` to have it read again. */
+  /** Null: the order can never be admitted. Throws `StoreReleaseError` when the store doesn't match now, and
+   * `CheckoutUnverifiedError` without a certain answer. */
   admit(input: { order: VerifiedOrder }): Promise<{
     creatorAppId: string;
     enforcementObservedAt: string;
@@ -128,6 +129,14 @@ export interface PurchasePorts {
       quoteId: string;
       authorizationSetId: string;
     }): Promise<HistoricalPurchaseOffer | null>;
+  };
+  /** What this order was matched to this set with, or null. Without the port every order needs a new admission. */
+  matches?: {
+    get(input: {
+      shopId: string;
+      orderId: string;
+      authorizationSetId: string;
+    }): Promise<PurchaseBindingEvidence | null>;
   };
   store: { reconcile(observation: PurchaseObservation): Promise<unknown> };
 }

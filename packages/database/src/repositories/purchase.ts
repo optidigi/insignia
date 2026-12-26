@@ -9,6 +9,7 @@ import {
   orderCarriesBinding,
   orderedGroups,
   type PurchaseBinding,
+  type PurchaseBindingEvidence,
   type PurchaseObservation,
   purchaseInstallation,
   purchaseOutcome,
@@ -807,6 +808,10 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       await sql`UPDATE inbox_messages m SET state='failed',last_error_class='ATTEMPTS_EXHAUSTED_AFTER_LEASE',lease_owner=NULL,lease_until=NULL,next_attempt_at=NULL FROM shopify_webhook_deliveries d WHERE d.inbox_id=m.id AND m.state='leased' AND m.lease_until<=clock_timestamp() AND m.attempts>=${PURCHASE_RECEIPT_ATTEMPTS} AND ${ORDER_TOPICS}`.execute(
         db,
       );
+      // Nothing reads an order for an ended installation; a new one finds it by discovery.
+      await sql`UPDATE inbox_messages m SET state='processed',last_error_class='INSTALLATION_ENDED',lease_owner=NULL,lease_until=NULL,next_attempt_at=NULL FROM shopify_webhook_deliveries d,installation_generations i WHERE d.inbox_id=m.id AND i.shop_id=m.shop_id AND i.generation=m.installation_generation AND i.deactivated_at IS NOT NULL AND (m.state IN ('pending','failed') OR (m.state='leased' AND m.lease_until<=clock_timestamp())) AND ${ORDER_TOPICS}`.execute(
+        db,
+      );
       // Selects with every condition SQL can express, so receipts hint() would refuse take no slots; one whose body
       // it refuses is closed for good.
       const hints: PurchaseReconciliationHint[] = [];
@@ -893,6 +898,18 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         }),
         nextCursor: ids.length > limit ? (pageIds.at(-1) ?? null) : null,
       };
+    },
+    async getMatchEvidence(input: {
+      shopId: string;
+      orderId: string;
+      authorizationSetId: string;
+    }): Promise<PurchaseBindingEvidence | null> {
+      const found = await sql<{
+        evidence: PurchaseBindingEvidence | null;
+      }>`SELECT b.economics->'purchaseEvidence' AS evidence FROM purchase_orders o JOIN purchase_bindings b USING(purchase_id) WHERE o.shop_id=${input.shopId} AND o.order_id=${input.orderId} AND b.set_id=${input.authorizationSetId}::uuid`.execute(
+        db,
+      );
+      return found.rows[0]?.evidence ?? null;
     },
     async getOffer(input: {
       shopId: string;

@@ -95,6 +95,7 @@ export const WORKER_FAILURE_KINDS = [
   ] as const),
   'uninstall_subscription.unavailable',
   ...providerKinds('purchase_state', ['not_found', 'conflict', 'invalid', 'locked', 'expired', 'not_ready'] as const),
+  ...providerKinds('store_release', ['installation', 'scopes', 'functions_not_blocking', 'functions'] as const),
   ...providerKinds('privacy_recovery', [
     'lock_unavailable',
     'canceled',

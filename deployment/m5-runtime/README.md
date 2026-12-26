@@ -89,14 +89,15 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 | 106 no publish hold | **Can't publish, list products or run the `snapshot` queries.** | Put the old images back and migrate down right after. An unfinished publish then goes on in the old image. |
 | 107 no activation evidence | Keep working. | Gives finished publishes an empty evidence mark, for the older images. |
 | 108 no release records | From before 107: **can't sign, publish or admit orders.** From 107 on: work on either schema. | Puts empty tables back, without the old verifier or its roles. That doesn't bring an image from before 107 back: fix forward. |
+| 109 retry of refused orders | Keep working. | Deletes the retries of refused orders. |
 
 ### Next production release
 
 Production runs an image from before migration 98. The release that brings the newer ones has a fixed order:
 
 1. **Before the images:** remove `TRACK_VERIFIER_IMAGE` and `DERIVE_VERIFIER_MANIFEST_SHA256` from infra's `prod.env`, because no verifier image is built any more; the verifier keeps running. Then migrations 98 to 104, then `scripts/worker/queue-roles.sql` as the schema owner. Without 100 and those grants saving a method fails; without 104 no upload can start.
-2. **The images.** In the [promote check](#promote-to-production) only the line `production ledger` may fail, with exactly 105 to 108 as not applied.
-3. **At once after the images:** 105 to 108, in order. The new web can't finish a publish until 107 is applied, and the monitor's snapshot needs 106.
+2. **The images.** In the [promote check](#promote-to-production) only the line `production ledger` may fail, with exactly 105 to 109 as not applied.
+3. **At once after the images:** 105 to 109, in order. The new web can't finish a publish until 107 is applied, and the monitor's snapshot needs 106.
 4. **After 105 there is no way back to `3ee3ab1d` without migrating down, and after 108 none at all.** So check signing, a publish and an order between 107 and 108.
 5. **Clean up** once no older image is needed. Remove the verifier service and the publish hold's settings, scripts and secrets from infra. Then drop the four unused roles. Migrations can't, because roles belong to the whole server. As the schema owner, in each database of that server:
    ```sql
@@ -194,14 +195,14 @@ SELECT shop_id,installation_generation,credential_version,state,forced_refresh_a
 FROM shop_credentials WHERE shop_id='<shopId>' OR forced_refresh_at>clock_timestamp()-interval '1 hour';
 ```
 
-**Failed order receipts.** A failed order webhook is tried 12 times, 5 seconds to 15 minutes apart. After that the receipt stays `failed` and recurring discovery reconciles the order. Don't reset attempts or place a second order to repair it.
+**Failed order receipts.** A failed order webhook is tried 12 times, 5 seconds to 15 minutes apart. After that the receipt stays `failed` and recurring discovery reconciles the order. When the installation ends, its open order receipts are closed as `INSTALLATION_ENDED`. Don't reset attempts or place a second order to repair it.
 
 **`UnsupportedPayloadRetentionBlocked`.** A webhook's payload was erased before its effect was seen. List what still counts:
 ```sql
 SELECT topic, category_count FROM pending_shopify_webhook_obligations(100) WHERE topic LIKE 'orders/%' OR topic='refunds/create';
 ```
 
-**`PURCHASE_DISCOVERY_ORDER_SKIPPED`.** Discovery skipped an order that kept failing. It is retried for 7 days, then the row stays for review. It may be a customized order without its design: look it up in Shopify by its ID, and fix the reader if the failure is ours.
+**`PURCHASE_DISCOVERY_ORDER_SKIPPED`.** Discovery skipped an order that kept failing. It is retried for 7 days, then the row stays for review. It may be a customized order without its design: look it up in Shopify by its ID, and fix the reader if the failure is ours. With `store_mismatch` the order is recorded without a match, because the store check refused it; the log's `failureKind` says why. It is matched once the store passes.
 ```sql
 SELECT shop_id,installation_generation,order_id,order_updated_at,failure_kind,skipped_at,last_attempt_at
 FROM purchase_discovery_skips WHERE resolved_at IS NULL ORDER BY skipped_at;

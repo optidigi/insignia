@@ -500,6 +500,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261225000300_drop_publish_hold.sql',
         '20261225000400_publish_without_activation_evidence.sql',
         '20261225000500_drop_release_records.sql',
+        '20261226000100_retry_store_refused_orders.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');

@@ -177,10 +177,10 @@ describe('purchaseOutcome', () => {
 
   it.each<[string, Partial<PurchaseObservation>, Partial<RecordedPurchase>, ReturnType<typeof outcome>]>([
     ['keeps an earlier installation’s binding and its payment', {}, {}, outcome(null, PAID)],
+    ['keeps the binding of its own installation', {}, { installationGeneration: '2' }, outcome(null, PAID)],
     ['still reports an edit', changedLine({ quantity: 1 }), {}, outcome(EDIT)],
     ['still reports lost markers', { order: unmarked }, {}, outcome('CUSTOMIZATION_MARKERS_MISSING')],
     ['keeps no other refusal', { exception: 'CHECKOUT_ORIGIN_UNVERIFIED' }, {}, outcome('CHECKOUT_ORIGIN_UNVERIFIED')],
-    ['keeps nothing for the installation that bound it', {}, { installationGeneration: '2' }, outcome(REFUSED)],
     ['keeps nothing for a purchase never bound', {}, { authorizationSetIds: [], lines: [] }, outcome(REFUSED)],
   ])('refused admission: %s', (_label, change, stored, expected) => {
     expect(

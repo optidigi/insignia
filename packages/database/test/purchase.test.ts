@@ -2019,7 +2019,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const read = await awaitingLogo();
     expect(await read('PAID', null, 'INVALID_PROVIDER_TIME')).toEqual({ ...clean, exception: 'INVALID_PROVIDER_TIME' });
   });
-  it('keeps an earlier installation’s binding when a reinstall re-reads the order, but still flags edits, lost markers and unbound orders (#818)', async () => {
+  it('keeps a binding when a later store check or a reinstall refuses the order, but still flags edits, lost markers and unbound orders (#818)', async () => {
     const { input, fixture } = await bound(),
       repo = createPurchaseRepository(db);
     await sql`UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z' WHERE shop_id=${fixture.shopId}`.execute(
@@ -2063,8 +2063,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       }),
     );
     expect(refused.bindings).toHaveLength(1);
-    expect(refused.observations[0]?.exception).toBe('CHECKOUT_ENFORCEMENT_UNVERIFIED');
-    expect(refused.firstPaidAt).toBeNull();
+    expect(refused.observations[0]?.exception).toBeNull();
+    expect(refused.firstPaidAt).toBe('2026-10-13T10:00:00.000Z');
     const generation = await db
       .transaction()
       .execute((tx) => createTenantRepository(tx).startInstallation(tx, fixture.shopId));

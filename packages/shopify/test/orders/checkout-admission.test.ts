@@ -89,8 +89,8 @@ describe('current checkout purchase admission', () => {
     const { config, order, provider } = fixture();
     change(provider);
     await expect(createShopifyCheckoutPurchaseAdmission(config).admit({ order })).rejects.toMatchObject({
-      name: 'CheckoutUnverifiedError',
-      cause: { name: 'StoreReleaseError', reason },
+      name: 'StoreReleaseError',
+      reason,
     });
     expect(config.fetchImpl).toHaveBeenCalledTimes(1);
   });

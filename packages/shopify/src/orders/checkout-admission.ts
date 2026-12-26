@@ -5,6 +5,7 @@ import {
   isStaffDraftOrder,
   type ProviderTenantScopePort,
   STORE_RELEASE_MAX_AGE_MS,
+  StoreReleaseError,
   type SupportedCheckoutPurchasePort,
 } from '@insignia/application';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
@@ -102,6 +103,7 @@ export function createShopifyCheckoutPurchaseAdmission(config: CheckoutAdmission
         assertStoreRelease(store, active, finished);
         return { creatorAppId, enforcementObservedAt: finished.toISOString() };
       } catch (error) {
+        if (error instanceof StoreReleaseError) throw error;
         throw new CheckoutUnverifiedError({ cause: error });
       }
     },

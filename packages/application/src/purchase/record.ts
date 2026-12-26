@@ -100,12 +100,9 @@ export function purchaseOutcome(
 ): { exception: string | null; firstPaidAt: string | null } {
   const { order, bindings } = input;
   const bound = recorded !== null && recorded.authorizationSetIds.length > 0;
-  // A later installation's refusal says nothing about an earlier checkout: the stored binding is kept, and
-  // edits, markers and payment are still checked.
-  const keptBinding =
-    bound &&
-    recorded.installationGeneration !== order.installationGeneration &&
-    input.exception === 'CHECKOUT_ENFORCEMENT_UNVERIFIED';
+  // A later refusal, also one that raced the match, says nothing about the checkout: the stored binding is kept,
+  // and edits, markers and payment are still checked.
+  const keptBinding = bound && input.exception === 'CHECKOUT_ENFORCEMENT_UNVERIFIED';
   let exception = keptBinding ? null : input.exception;
   if (
     recorded &&
