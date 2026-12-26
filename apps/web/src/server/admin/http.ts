@@ -460,14 +460,11 @@ async function handleAuthenticatedAdminRequest(
   try {
     if (route.kind === 'methods' || route.kind === 'method') {
       if (!services.methods) return adminJson(503, { error: 'Method library unavailable' });
-      if (route.kind === 'methods' && request.method === 'GET') {
-        const methods = services.methods;
-        const catalog = methods.catalog;
-        if (url.searchParams.get('view') === 'catalog')
-          return catalog
-            ? adminJson(200, await readWithCurrentGrant(request, services, actor, (current) => catalog(current)))
-            : adminJson(503, { error: 'Method catalog unavailable' });
-        return adminJson(200, await readWithCurrentGrant(request, services, actor, (current) => methods.list(current)));
+      if (route.kind === 'methods' && request.method === 'GET' && url.searchParams.get('view') === 'catalog') {
+        const catalog = services.methods.catalog;
+        return catalog
+          ? adminJson(200, await readWithCurrentGrant(request, services, actor, (current) => catalog(current)))
+          : adminJson(503, { error: 'Method catalog unavailable' });
       }
       const item = route.kind === 'method';
       const methodId = item && METHOD_ID.test(route.methodId) ? route.methodId.toLowerCase() : null;
@@ -521,24 +518,17 @@ async function handleAuthenticatedAdminRequest(
         );
         return adminJson(result.kind === 'conflict' ? 409 : result.kind === 'created' ? 201 : 200, result);
       }
-      const deleting = request.method === 'DELETE';
-      const name = typeof body?.name === 'string' ? body.name.trim() : '';
       if (
+        route.kind !== 'method' ||
+        request.method !== 'DELETE' ||
         !body ||
-        Object.keys(body).sort().join(',') !== (item ? (deleting ? 'version' : 'name,version') : 'name') ||
-        (!deleting &&
-          (!name ||
-            name.length > 80 ||
-            Array.from(name).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127))) ||
-        (item && (typeof body.version !== 'string' || !/^[1-9][0-9]{0,17}$/.test(body.version)))
+        Object.keys(body).join(',') !== 'version' ||
+        typeof body.version !== 'string' ||
+        !/^[1-9][0-9]{0,17}$/.test(body.version)
       )
         return adminJson(422, { error: 'Invalid method command' });
-      const result = item
-        ? deleting
-          ? await services.methods.delete(actor, route.methodId, body.version as string, key, methodAuthority)
-          : await services.methods.rename(actor, route.methodId, body.version as string, name, key)
-        : await services.methods.create(actor, name, key);
-      return adminJson(result.kind === 'conflict' ? 409 : result.kind === 'created' ? 201 : 200, result);
+      const result = await services.methods.delete(actor, route.methodId, body.version, key, methodAuthority);
+      return adminJson(result.kind === 'conflict' ? 409 : 200, result);
     }
     if (route.kind === 'billing') {
       if (request.method !== 'GET') return adminJson(405, { error: 'Method not allowed' });

@@ -415,9 +415,6 @@ test('an incoming imported binding is refreshed from the current catalogue befor
     methodCatalog: {
       listConfigurations: async () => [current],
       saveConfiguration: async () => null,
-      list: async () => [],
-      create: async () => null,
-      rename: async () => null,
       delete: async () => false,
     },
   });

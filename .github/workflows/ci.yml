@@ -129,7 +129,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # history: full where a check reads fixed historical refs (storefront's d490e4d CSS baseline).
         include:
           - suite: workspace-static
             browsers: ''
@@ -144,23 +143,18 @@ jobs:
           - suite: storefront
             shard: 1/3
             browsers: chromium firefox
-            history: full
           - suite: storefront
             shard: 2/3
             browsers: chromium firefox
-            history: full
           - suite: storefront
             shard: 3/3
             browsers: chromium firefox
-            history: full
           - suite: publication
             browsers: chromium
           - suite: functions
             browsers: ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: ${{ matrix.history == 'full' && '0' || '1' }}
       - uses: ./.github/actions/restore-workspace
       # The browser binaries download from Playwright's CDN in seconds; the slow part is the
       # Ubuntu mirror serving their system packages, so the cache keeps those .deb files.
@@ -323,8 +317,8 @@ jobs:
       - uses: ./.github/actions/restore-workspace
       - name: Release profiles and promote check
         run: node --test scripts/release/profiles.test.mts scripts/release/promote-check.test.mts
-      - name: Current signing and historical settlement controls
-        run: node --test --test-concurrency=1 scripts/database/owner-settlement.test.mts scripts/runtime/signing-provision.test.mts scripts/runtime/signing-automatic.test.mts
+      - name: Current signing controls
+        run: node --test --test-concurrency=1 scripts/runtime/signing-provision.test.mts scripts/runtime/signing-automatic.test.mts
       - name: Initialize runtime schema
         # The database job owns migration idempotence and the full database suite on the same image.
         run: corepack pnpm db:migrate

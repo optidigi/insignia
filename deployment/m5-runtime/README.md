@@ -46,7 +46,7 @@
 
 - **`INSIGNIA_STORE_SETUP_ENABLED=1`** in web: web sets up a new store's Functions and its first signing key by itself ([spec §6.2](../../docs/specification.md#62-function-installation-and-projections)). Any other value, or none, stops that.
 - **`INSIGNIA_WORKER_HEALTH_HOST`** accepts only `127.0.0.1` (default) and `0.0.0.0`. The worker serves `/live`, `/ready` and `/metrics` on port 4301. Infra sets `0.0.0.0` and publishes it on the host's loopback only (production `127.0.0.1:9464`, staging `9465`) for the [heartbeat](../alerts/README.md#vps-producer-and-aggregate-sources). Never publish it on a public interface.
-- **Plans.** Infra's Compose file carries the deployed mapping, now [monthly-plan-entitlement-policy-candidate.json](../m8-journey/monthly-plan-entitlement-policy-candidate.json). [`entitlement-policy.json`](entitlement-policy.json) is the older Standard-only policy. Changes follow the [monthly plan rollout](../m8-journey/monthly-plan-rollout.md).
+- **Plans.** Infra's Compose file carries the deployed mapping, now [monthly-plan-entitlement-policy-candidate.json](../m8-journey/monthly-plan-entitlement-policy-candidate.json). Changes follow the [monthly plan rollout](../m8-journey/monthly-plan-rollout.md).
 
 A release changes only image pins and `INSIGNIA_RELEASE_PROFILE` in infra. Any other change is a reviewed infra change first. Keep these when you edit Compose: non-root users, read-only root filesystems, `cap_drop: ALL`, `init: true`, the signer without port or router labels, the worker without the proxy network but with outbound DNS and TLS, and web's `stop_grace_period` at 40 seconds.
 

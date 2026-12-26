@@ -45,14 +45,6 @@ test('owner purchase grant rejects privileged flags, inherited roles, ownership 
     await client.query(`ALTER TABLE m8_role_owned_${role} OWNER TO CURRENT_USER`);
     await client.query(`DROP TABLE m8_role_owned_${role}`);
     await client.query(script);
-    const skipDelta = (
-      await readFile(new URL('../../../deployment/m5-runtime/discovery-skip-grants.sql', import.meta.url), 'utf8')
-    ).replaceAll('insignia_queue_consume', role);
-    await client.query(skipDelta);
-    await client.query(`GRANT DELETE ON purchase_discovery_skips TO ${role}`);
-    await assert.rejects(client.query(skipDelta), /unqualified_discovery_skip_mutation/);
-    await client.query('ROLLBACK');
-    await client.query(`REVOKE DELETE ON purchase_discovery_skips FROM ${role}`);
     assert.deepEqual(
       (
         await client.query(

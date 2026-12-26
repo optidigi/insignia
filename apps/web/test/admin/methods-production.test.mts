@@ -7,7 +7,7 @@ import { createMethodLibrary } from '../../src/server/admin/methods.ts';
 import { adminActor, required } from './support/fixtures.mts';
 
 const connectionString = process.env.DATABASE_URL;
-test('durable method templates isolate tenants, replay commands, CAS edits, preserve copied drafts and reject stale installations', {
+test('the method library isolates tenants, replays commands, caps, keeps copied drafts and rejects stale installations', {
   skip: !connectionString,
 }, async () => {
   const core = createDurableCore(new Pool({ connectionString }));
@@ -22,9 +22,26 @@ test('durable method templates isolate tenants, replay commands, CAS edits, pres
       canEdit: true,
     });
   }
+  function method(name: string) {
+    return {
+      id: randomUUID(),
+      name,
+      explanation: '',
+      pricing: 'product' as const,
+      amount: '',
+      assignment: 'manual' as const,
+      productIds: [],
+      tags: [],
+      tagMatch: 'any' as const,
+    };
+  }
   const a = actor(),
     b = actor();
-  const service = createMethodLibrary(core);
+  const service = createMethodLibrary(core, { currency: async () => 'USD' });
+  assert.ok(service.saveConfiguration);
+  assert.ok(service.catalog);
+  const { saveConfiguration, catalog } = service;
+  const methods = async (current: ReturnType<typeof actor>) => (await catalog(current)).methods;
   try {
     for (const current of [a, b])
       await core.transactions.run((tx) =>
@@ -34,36 +51,39 @@ test('durable method templates isolate tenants, replay commands, CAS edits, pres
           shopifyShopId: current.shopId.split('/').at(-1),
         }),
       );
+    const embroidery = method('Embroidery');
     const [first, replay] = await Promise.all([
-      service.create(a, 'Embroidery', 'create-method-1'),
-      service.create(a, 'Embroidery', 'create-method-1'),
+      saveConfiguration(a, embroidery, null, 'create-method-1'),
+      saveConfiguration(a, embroidery, null, 'create-method-1'),
     ]);
     assert.equal(first.kind, 'created');
     assert.deepEqual(first, replay);
-    assert.equal(first.method.version, '1');
     const authorization = await core.tenants.getActiveAuthorizationScope({
       shopId: a.tenantShopId,
       installationGeneration: '1',
     });
     const recorded = await core.commands.lookup({
       shopId: a.tenantShopId,
-      namespace: `merchant-method-create:1:${required(authorization).authorizationGeneration}`,
+      namespace: `merchant-method-configure:1:${required(authorization).authorizationGeneration}`,
       key: 'create-method-1',
     });
     assert.ok(recorded);
     assert.equal(required(recorded.resultRef).includes('Embroidery'), false);
-    assert.equal(required(recorded.resultRef).includes(first.method.id), true);
+    assert.equal(required(recorded.resultRef).includes(embroidery.id), true);
 
-    await assert.rejects(() => service.create(a, 'Print', 'create-method-1'), /digest|request/i);
-    assert.deepEqual(await service.list(b), { methods: [] });
+    await assert.rejects(() => saveConfiguration(a, method('Print'), null, 'create-method-1'), /digest|request/i);
+    assert.deepEqual(await methods(b), []);
     const filled = await Promise.all(
-      Array.from({ length: 100 }, (_, index) => service.create(b, `Method ${index}`, `fill-method-${index}`)),
+      Array.from({ length: 100 }, (_, index) =>
+        saveConfiguration(b, method(`Method ${index}`), null, `fill-method-${index}`),
+      ),
     );
     assert.equal(filled.filter((result) => result.kind === 'created').length, 100);
-    assert.equal((await service.create(b, 'Over capacity', 'method-over-capacity')).kind, 'conflict');
-    assert.equal((await service.list(b)).methods.length, 100);
+    assert.equal((await saveConfiguration(b, method('Over capacity'), null, 'method-over-capacity')).kind, 'conflict');
+    assert.equal((await methods(b)).length, 100);
 
-    assert.equal((await service.rename(b, first.method.id, '1', 'Foreign', 'foreign-rename')).kind, 'conflict');
+    assert.equal((await saveConfiguration(b, embroidery, '1', 'foreign-save')).kind, 'conflict');
+    assert.equal((await service.delete(b, embroidery.id, '1', 'foreign-delete')).kind, 'conflict');
     const configId = randomUUID();
     const draft = { methods: [{ id: 'product-method-1' }], labels: { methods: { 'product-method-1': 'Embroidery' } } };
     await core.transactions.run((tx) =>
@@ -75,29 +95,28 @@ test('durable method templates isolate tenants, replay commands, CAS edits, pres
         draftValue: draft,
       }),
     );
-    const renamed = await service.rename(a, first.method.id, '1', 'Thread embroidery', 'rename-method-1');
+    const thread = { ...embroidery, name: 'Thread embroidery' };
+    const renamed = await saveConfiguration(a, thread, '1', 'rename-method-1');
     assert.equal(renamed.kind, 'saved');
     assert.equal(renamed.method.version, '2');
-    assert.equal((await service.create(a, 'Embroidery', 'create-method-1')).kind, 'conflict');
+    assert.equal((await saveConfiguration(a, embroidery, null, 'create-method-1')).kind, 'conflict');
 
-    assert.equal((await service.rename(a, first.method.id, '1', 'Stale', 'rename-stale')).kind, 'conflict');
-    assert.equal((await service.delete(a, first.method.id, '1', 'delete-stale')).kind, 'conflict');
-    assert.deepEqual(await service.delete(a, first.method.id, '2', 'delete-method-1'), { kind: 'deleted' });
-    assert.deepEqual(await service.delete(a, first.method.id, '2', 'delete-method-1'), { kind: 'deleted' });
-    assert.deepEqual(await service.list(a), { methods: [] });
+    assert.equal((await service.delete(a, embroidery.id, '1', 'delete-stale')).kind, 'conflict');
+    assert.deepEqual(await service.delete(a, embroidery.id, '2', 'delete-method-1'), { kind: 'deleted' });
+    assert.deepEqual(await service.delete(a, embroidery.id, '2', 'delete-method-1'), { kind: 'deleted' });
+    assert.deepEqual(await methods(a), []);
     assert.deepEqual(required(await core.configs.getConfig(a.tenantShopId, configId)).draftValue, draft);
     await core.transactions.run((tx) => core.tenants.deactivateCurrent(tx, a.tenantShopId, '1'));
-    await assert.rejects(() => service.list(a), /Current tenant/);
-    await assert.rejects(() => service.create(a, 'Embroidery', 'create-method-1'), /Current tenant/);
+    await assert.rejects(() => methods(a), /Current tenant/);
+    await assert.rejects(() => saveConfiguration(a, embroidery, null, 'create-method-1'), /Current tenant/);
+    await assert.rejects(() => service.delete(a, embroidery.id, '2', 'delete-method-1'), /Current tenant/);
     const generation = await core.transactions.run((tx) => core.tenants.startInstallation(tx, a.tenantShopId));
     const reinstalled = { ...a, installationGeneration: generation };
-    const fresh = await service.create(reinstalled, 'New install method', 'create-method-1');
+    const fresh = await saveConfiguration(reinstalled, method('New install method'), null, 'create-method-1');
     assert.equal(fresh.kind, 'created');
-    assert.notEqual(fresh.method.id, first.method.id);
-    assert.equal(fresh.method.name, 'New install method');
-    assert.deepEqual((await service.list(reinstalled)).methods, [fresh.method]);
+    assert.deepEqual(await methods(reinstalled), [fresh.method]);
 
-    await assert.rejects(() => service.create(b, 'x'.repeat(81), 'long-method'), /Invalid/);
+    await assert.rejects(() => saveConfiguration(b, method('x'.repeat(81)), null, 'long-method'));
   } finally {
     await core.close();
   }
@@ -153,8 +172,9 @@ test('rich method configuration survives reload, isolates tenants and detects ve
     assert.equal(saved.kind, 'saved');
     assert.equal((await service.saveConfiguration(actor, configuration, '1', 'rich-method-stale')).kind, 'conflict');
     assert.equal((await service.saveConfiguration(actor, configuration, null, 'rich-method-create')).kind, 'conflict');
-    assert.equal((await service.rename(actor, configuration.id, '2', 'Printing', 'rich-rename')).kind, 'saved');
-    assert.deepEqual((await service.catalog(actor)).methods[0]?.configuration, { ...updated, name: 'Printing' });
+    const renamed = { ...updated, name: 'Printing' };
+    assert.equal((await service.saveConfiguration(actor, renamed, '2', 'rich-rename')).kind, 'saved');
+    assert.deepEqual((await service.catalog(actor)).methods[0]?.configuration, renamed);
     assert.equal((await service.delete(actor, configuration.id, '3', 'rich-delete')).kind, 'deleted');
     assert.deepEqual((await service.catalog(actor)).methods, []);
   } finally {

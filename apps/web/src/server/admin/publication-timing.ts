@@ -22,10 +22,6 @@ export function timePublication<T>(
   );
 }
 
-export function outsidePublicationTiming<T>(run: () => T): T {
-  return timing.outside(run);
-}
-
 export function publicationStage<T>(stage: PublicationTimingStage, run: () => Promise<T>): Promise<T> {
   return timing.stage(stage, run);
 }

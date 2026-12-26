@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { executeCommand } from '@insignia/application';
 import {
   type MethodConfiguration,
@@ -35,66 +34,6 @@ export function createMethodLibrary(
   }
   function authority(scope: ActiveAuthorizationScope) {
     return sha256CanonicalJson(scope);
-  }
-  async function command(
-    actor: AdminActor,
-    action: string,
-    key: string,
-    request: unknown,
-    work: (tx: DurableTransaction) => Promise<MethodOutcome>,
-    expectedAuthority?: string,
-  ): Promise<MethodOutcome> {
-    if (!actor.canEdit || !actor.canRead) throw new Error('Edit permission required');
-    return core.transactions.run(async (tx) => {
-      // Lock before dedup's shop FK key-share, avoiding concurrent lock upgrades.
-      const scope = await authorized(actor, tx);
-      if (expectedAuthority !== undefined && authority(scope) !== expectedAuthority)
-        throw new MethodAuthorizationError('Method authorization changed');
-      const result = await executeCommand(
-        { run: <T>(run: (transaction: DurableTransaction) => Promise<T>) => run(tx) },
-        core.commands,
-        {
-          shopId: actor.tenantShopId,
-          namespace: `merchant-method-${action}:${scope.installationGeneration}:${scope.authorizationGeneration}`,
-          key,
-          requestDigest: sha256CanonicalJson({
-            request,
-            installationGeneration: scope.installationGeneration,
-            authorizationGeneration: scope.authorizationGeneration,
-            authorizationEpoch: scope.authorizationEpoch,
-          }),
-        },
-        async () => {
-          const outcome = await work(tx);
-          // Dedup persists identity and version only, never a second private name copy.
-          return JSON.stringify(
-            outcome.kind === 'created' || outcome.kind === 'saved'
-              ? { kind: outcome.kind, id: outcome.method.id, version: outcome.method.version }
-              : outcome,
-          );
-        },
-      );
-      const stored = JSON.parse(result.resultRef) as
-        | Exclude<MethodOutcome, { method: unknown }>
-        | { kind: 'created' | 'saved'; id: string; version: string };
-      if (!('id' in stored)) return stored;
-      const method = (await core.methodCatalog.list(tx, actor.tenantShopId)).find(
-        (item) => item.id === stored.id && item.version === stored.version,
-      );
-      // A replay must not invent a success for a row changed or deleted since.
-      return method ? { kind: stored.kind, method } : conflict();
-    });
-  }
-
-  function name(value: string) {
-    if (
-      !value ||
-      value !== value.trim() ||
-      value.length > 80 ||
-      Array.from(value).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)
-    )
-      throw new Error('Invalid method name');
-    return value;
   }
   function identity(id: string, version: string) {
     if (
@@ -220,65 +159,43 @@ export function createMethodLibrary(
       await core.transactions.run((tx) => authorized(actor, tx));
       return currency ? core.livePrices.use(actor.tenantShopId, id, currency) : { changed: 0, own: 0 };
     },
-    list: (actor) =>
-      core.transactions.run(async (tx) => {
-        if (!actor.canRead) throw new Error('Read permission required');
-        await authorized(actor, tx);
-        return { methods: await core.methodCatalog.list(tx, actor.tenantShopId) };
-      }),
-    async create(actor, value, key) {
-      const validName = name(value);
-      return command(actor, 'create', key, { name: validName }, async (tx) => {
-        const method = await core.methodCatalog.create(tx, actor.tenantShopId, randomUUID(), validName);
-        return method
-          ? { kind: 'created', method }
-          : {
-              kind: 'conflict',
-              message: 'The library holds up to 100 methods. Remove an unused template before adding another.',
-            };
-      });
-    },
-    async rename(actor, id, version, value, key) {
-      identity(id, version);
-      const validName = name(value);
-      return command(actor, 'rename', key, { id, version, name: validName }, async (tx) => {
-        const method = await core.methodCatalog.rename(tx, actor.tenantShopId, id, version, validName);
-        if (method) {
-          const current = (await core.methodCatalog.listConfigurations(tx, actor.tenantShopId)).find(
-            (entry) => entry.configuration.id === id,
-          );
-          if (!current) throw new Error('Saved Method configuration unavailable');
-          await reconcileSelectedMethodDrafts({
-            core,
-            transaction: tx,
-            shopId: actor.tenantShopId,
-            methodId: id,
-            current,
-          });
-        }
-        return method ? { kind: 'saved', method } : conflict();
-      });
-    },
     async delete(actor, id, version, key, expectedAuthority) {
       identity(id, version);
-      return command(
-        actor,
-        'delete',
-        key,
-        { id, version },
-        async (tx) => {
-          if (!(await core.methodCatalog.delete(tx, actor.tenantShopId, id, version))) return conflict();
-          await reconcileSelectedMethodDrafts({
-            core,
-            transaction: tx,
+      if (!actor.canEdit || !actor.canRead) throw new Error('Edit permission required');
+      return core.transactions.run(async (tx) => {
+        // Lock before dedup's shop FK key-share, avoiding concurrent lock upgrades.
+        const scope = await authorized(actor, tx);
+        if (expectedAuthority !== undefined && authority(scope) !== expectedAuthority)
+          throw new MethodAuthorizationError('Method authorization changed');
+        const result = await executeCommand(
+          { run: <T>(run: (transaction: DurableTransaction) => Promise<T>) => run(tx) },
+          core.commands,
+          {
             shopId: actor.tenantShopId,
-            methodId: id,
-            current: null,
-          });
-          return { kind: 'deleted' };
-        },
-        expectedAuthority,
-      );
+            namespace: `merchant-method-delete:${scope.installationGeneration}:${scope.authorizationGeneration}`,
+            key,
+            requestDigest: sha256CanonicalJson({
+              request: { id, version },
+              installationGeneration: scope.installationGeneration,
+              authorizationGeneration: scope.authorizationGeneration,
+              authorizationEpoch: scope.authorizationEpoch,
+            }),
+          },
+          async () => {
+            if (!(await core.methodCatalog.delete(tx, actor.tenantShopId, id, version)))
+              return JSON.stringify(conflict());
+            await reconcileSelectedMethodDrafts({
+              core,
+              transaction: tx,
+              shopId: actor.tenantShopId,
+              methodId: id,
+              current: null,
+            });
+            return JSON.stringify({ kind: 'deleted' });
+          },
+        );
+        return JSON.parse(result.resultRef) as MethodOutcome;
+      });
     },
   };
 }

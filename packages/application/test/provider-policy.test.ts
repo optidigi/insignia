@@ -157,6 +157,19 @@ test('recurring-only live trial uses the provider boundary without an allowance 
   ).toBe('NOT_METERED');
 });
 
+test('an annual plan grants the same features during its trial and its twelve-month cycle', () => {
+  for (const period of [
+    { trialEndsAt: '2026-10-13T12:00:00.000Z', currentBillingCycle: null },
+    { currentBillingCycle: { startTime: '2026-09-01T00:00:00.000Z', endTime: '2027-09-01T00:00:00.000Z' } },
+  ]) {
+    expect(projectEntitlement(snapshot({ billingPeriod: 'ANNUAL', ...period }), recurring, context(at))).toMatchObject({
+      recognizedPolicyId: 'flat-only',
+      features: ['quote', 'advanced-art'],
+      qualifyingUsageDisposition: 'NOT_METERED',
+    });
+  }
+});
+
 test('recurring-only admission rejects extra or missing provider items, usage, foreign identity and unsupported time windows', () => {
   for (const overrides of [
     { items: [] },

@@ -1,7 +1,6 @@
 import { createHmac, randomBytes, randomUUID, sign } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { ArtworkError, createArtworkUsabilityPort, createMerchantPreviewCapture } from '@insignia/application';
-import { LINE_ATTRIBUTE, verifyLineSetV3 } from '@insignia/cart-authorization';
 import type { BuyerDesired } from '@insignia/contracts';
 import { verifyShopifyWebhook } from '@insignia/shopify';
 import { Pool } from 'pg';
@@ -197,8 +196,7 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
   });
   now = new Date('2026-10-02T12:00:00.000Z');
   const renewalBody = { ...body, idempotencyKey: randomUUID() };
-  const publicKey = fixture.keys.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
-  return { accepted, publicKey, renew: (pool: Pool) => services(pool).renew(scope, accepted.quoteId, renewalBody) };
+  return { accepted, renew: (pool: Pool) => services(pool).renew(scope, accepted.quoteId, renewalBody) };
 }
 
 async function renewalInsertPrivileges(web: Pool) {
@@ -208,137 +206,8 @@ async function renewalInsertPrivileges(web: Pool) {
   return rows.map(({ attname }) => attname);
 }
 
-async function stagingRenewalGrant(owner: Pool, web: Pool, webAddress: URL, names: string[], worker: string) {
-  // Models the provisioned staging database before the renewal grant.
-  await owner.query(`REVOKE INSERT(${renewalInsertColumns.join(',')})
-    ON public.quote_authorization_renewals FROM insignia_runtime`);
-  await owner.query(
-    (await runtimeSql('lifecycle/runtime-grants.sql'))
-      .replaceAll(':"web_role"', 'insignia_runtime')
-      .replaceAll(':"worker_role"', worker),
-  );
-  await owner.query('CREATE TABLE public.schema_migrations(version varchar(255) PRIMARY KEY)');
-  await owner.query('INSERT INTO public.schema_migrations SELECT unnest($1::text[])', [
-    names.map((name) => name.split('_')[0]),
-  ]);
-  expect(await renewalInsertPrivileges(web)).toEqual([]);
-
-  const { accepted, publicKey, renew } = await ownedUsdQuote(owner, web);
-  const quoteRows = async () =>
-    (await owner.query('SELECT * FROM public.accepted_quotes WHERE quote_id=$1', [accepted.quoteId])).rows;
-  const setRows = async () =>
-    (
-      await owner.query('SELECT set_id FROM public.quote_authorization_sets WHERE quote_id=$1 ORDER BY set_id', [
-        accepted.quoteId,
-      ])
-    ).rows.map(({ set_id }) => set_id);
-  const renewalRows = async () =>
-    (
-      await owner.query('SELECT set_id,created_at FROM public.quote_authorization_renewals WHERE quote_id=$1', [
-        accepted.quoteId,
-      ])
-    ).rows;
-  const original = await quoteRows();
-  expect(original).toHaveLength(1);
-  await expect(renew(web)).rejects.toMatchObject({
-    code: '42501',
-    message: 'permission denied for table quote_authorization_renewals',
-  });
-  expect(await renewalRows()).toEqual([]);
-  expect(await setRows()).toEqual([accepted.setId]);
-
-  // The only catalog entries allowed to change are the 13 target column ACLs.
-  const authority = async () =>
-    (
-      await owner.query(
-        `SELECT jsonb_build_object(
-          'ledger',(SELECT jsonb_agg(version ORDER BY version) FROM public.schema_migrations),
-          'memberships',(SELECT jsonb_agg(to_jsonb(m) ORDER BY oid) FROM pg_auth_members m),
-          'schemas',(SELECT jsonb_agg(jsonb_build_array(oid,nspowner,nspacl) ORDER BY oid) FROM pg_namespace),
-          'relations',(SELECT jsonb_agg(jsonb_build_array(oid,relowner,relacl,relrowsecurity) ORDER BY oid)
-            FROM pg_class WHERE relnamespace='public'::regnamespace),
-          'functions',(SELECT jsonb_agg(jsonb_build_array(oid,proowner,proacl) ORDER BY oid)
-            FROM pg_proc WHERE pronamespace='public'::regnamespace),
-          'policies',(SELECT jsonb_agg(to_jsonb(p) ORDER BY oid) FROM pg_policy p),
-          'columns',(SELECT jsonb_agg(jsonb_build_array(a.attrelid,a.attnum,a.attacl) ORDER BY a.attrelid,a.attnum)
-            FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid WHERE c.relnamespace='public'::regnamespace
-              AND NOT (a.attrelid='public.quote_authorization_renewals'::regclass AND a.attname=ANY($1::name[])))
-        ) AS value`,
-        [renewalInsertColumns],
-      )
-    ).rows[0].value;
-  const before = await authority();
-  const delta = await runtimeSql('m8-journey/staging-quote-renewal-grant.sql');
-  await owner.query('DELETE FROM public.schema_migrations WHERE version=$1', [issuanceMigration.split('_')[0]]);
-  await expect(owner.query(delta)).rejects.toThrow('quote_renewal_schema_81_required');
-  await owner.query('ROLLBACK');
-  await owner.query('INSERT INTO public.schema_migrations VALUES ($1)', [issuanceMigration.split('_')[0]]);
-  await owner.query('GRANT INSERT ON public.quote_authorization_renewals TO insignia_runtime');
-  await expect(owner.query(delta)).rejects.toThrow('unqualified_web_quote_renewal_authority');
-  await owner.query('ROLLBACK');
-  await owner.query('REVOKE INSERT ON public.quote_authorization_renewals FROM insignia_runtime');
-  await owner.query(delta.replace('COMMIT;', 'ROLLBACK;'));
-  expect(await renewalInsertPrivileges(web)).toEqual([]);
-  expect(await authority()).toEqual(before);
-  await owner.query(delta);
-  await owner.query(delta);
-  expect(await authority()).toEqual(before);
-  expect(await renewalInsertPrivileges(web)).toEqual(renewalInsertColumns);
-  expect(
-    (
-      await web.query(`SELECT has_table_privilege('public.quote_authorization_renewals','INSERT') AS table_insert,
-        has_any_column_privilege('public.quote_authorization_renewals','INSERT WITH GRANT OPTION') AS grant_option`)
-    ).rows,
-  ).toEqual([{ table_insert: false, grant_option: false }]);
-
-  const renewed = await renew(web);
-  expect(renewed.quoteId).toBe(accepted.quoteId);
-  expect(renewed.setId).not.toBe(accepted.setId);
-  expect(renewed.validThroughDay).toBe(accepted.validThroughDay + 3);
-  expect(renewed.buckets).toMatchObject([{ variantId: '1', quantity: 2 }]);
-  const signed = verifyLineSetV3(
-    renewed.buckets.map(({ properties }) => properties[LINE_ATTRIBUTE] ?? ''),
-    publicKey,
-  );
-  expect(signed.header).toMatchObject({
-    quoteHex: accepted.quoteId.replaceAll('-', ''),
-    setHex: renewed.setId.replaceAll('-', ''),
-    currency: 'USD',
-    validThroughDay: renewed.validThroughDay,
-  });
-  expect(signed.records).toEqual([{ index: 0, variantId: '1', unitMinor: '1100', baseMinor: '1000' }]);
-
-  const fresh = new Pool({ connectionString: webAddress.href, max: 1, connectionTimeoutMillis: 5000 });
-  try {
-    expect(await renew(fresh)).toEqual(renewed);
-  } finally {
-    await fresh.end();
-  }
-  expect(await renewalRows()).toEqual([{ set_id: renewed.setId, created_at: expect.any(Date) }]);
-  expect(await setRows()).toEqual([accepted.setId, renewed.setId].sort());
-  expect(await quoteRows()).toEqual(original);
-  for (const statement of [
-    'INSERT INTO public.quote_authorization_renewals(created_at) VALUES (DEFAULT)',
-    'UPDATE public.quote_authorization_renewals SET material_hash=material_hash WHERE false',
-    'DELETE FROM public.quote_authorization_renewals WHERE false',
-    'TRUNCATE public.quote_authorization_renewals',
-  ]) {
-    await expect(web.query(statement)).rejects.toMatchObject({ code: '42501' });
-  }
-  if (process.env.CREDENTIAL_RECONNECT_TEST === '1') {
-    const wrongPassword = new URL(webAddress);
-    wrongPassword.password = randomBytes(32).toString('hex');
-    const wrong = new Pool({ connectionString: wrongPassword.href, connectionTimeoutMillis: 1500 });
-    try {
-      await expect(wrong.query('SELECT current_user')).rejects.toMatchObject({ code: '28P01' });
-    } finally {
-      await wrong.end();
-    }
-  }
-}
-
 it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
-  'qualifies canonical and staging renewal grants with the restricted web LOGIN on schema 81',
+  'qualifies renewal with the restricted web LOGIN and refuses an unqualified security definer',
   async () => {
     const address = qualificationAddress();
     const suffix = randomUUID().replaceAll('-', '');
@@ -399,8 +268,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await expect(owner.query(script)).rejects.toThrow('unqualified_web_security_definer');
       await owner.query('ROLLBACK');
       await owner.query('DROP FUNCTION public.signing_key_scope(text)');
-      // The staging grant requires exactly the schema-81 ledger, no later migrations.
-      await stagingRenewalGrant(owner, web, address, names.slice(0, issuance + 1), worker);
     } finally {
       await web.end();
       await owner.end();
@@ -528,15 +395,24 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       ).replaceAll('insignia_runtime', login);
       await owner.query(methodGrant);
       const templateId = randomUUID();
-      const template = await core.transactions.run((tx) =>
-        core.methodCatalog.create(tx, shopId, templateId, 'Embroidery'),
-      );
-      expect(template).toEqual({ id: templateId, name: 'Embroidery', version: '1' });
+      const template = {
+        id: templateId,
+        name: 'Embroidery',
+        explanation: '',
+        pricing: 'product' as const,
+        amount: '',
+        assignment: 'manual' as const,
+        productIds: [],
+        tags: [],
+        tagMatch: 'any' as const,
+      };
       expect(
-        await core.transactions.run((tx) =>
-          core.methodCatalog.rename(tx, shopId, templateId, '1', 'Thread embroidery'),
-        ),
-      ).toEqual({ id: templateId, name: 'Thread embroidery', version: '2' });
+        await core.transactions.run((tx) => core.methodCatalog.saveConfiguration(tx, shopId, template, null)),
+      ).toEqual({ configuration: template, version: '1' });
+      const renamed = { ...template, name: 'Thread embroidery' };
+      expect(
+        await core.transactions.run((tx) => core.methodCatalog.saveConfiguration(tx, shopId, renamed, '1')),
+      ).toEqual({ configuration: renamed, version: '2' });
       expect(await core.transactions.run((tx) => core.methodCatalog.delete(tx, shopId, templateId, '1'))).toBe(false);
       expect(await core.transactions.run((tx) => core.methodCatalog.delete(tx, shopId, templateId, '2'))).toBe(true);
       await expect(web.query('TRUNCATE method_catalog')).rejects.toMatchObject({ code: '42501' });
@@ -737,19 +613,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         [purchaseId, shopId, 'gid://shopify/Order/123', now, 'USD'],
       );
       expect((await core.purchases.get(authority, purchaseId))?.originalTotalMinor).toBe('100');
-      await owner.query(`REVOKE SELECT(shop_id,order_id) ON customer_order_erasure_fences FROM ${login},${queue}`);
-      await owner.query(`REVOKE SELECT(shop_id,installation_generation) ON shop_privacy_fences FROM ${login},${queue}`);
-      await expect(core.purchases.missingOrderNames(authority)).rejects.toMatchObject({ code: '42501' });
-      const labelGrants = (
-        await readFile(
-          new URL('../../../deployment/m5-runtime/order-label-runtime-grants.sql', import.meta.url),
-          'utf8',
-        )
-      )
-        .replaceAll(':"web_role"', login)
-        .replaceAll(':"worker_role"', queue);
-      await owner.query(labelGrants);
-      await owner.query(labelGrants);
       expect(await core.purchases.missingOrderNames(authority)).toEqual(['gid://shopify/Order/123']);
       await core.purchases.rememberOrderNames(authority, { 'gid://shopify/Order/123': '#123' });
       expect(await core.purchases.missingOrderNames(authority)).toEqual([]);
@@ -1361,7 +1224,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
             },
             read: async (pool: Pool) => {
               const fresh = createDurableCore(pool);
-              return fresh.transactions.run((tx) => fresh.methodCatalog.list(tx, shopId));
+              return fresh.transactions.run((tx) => fresh.methodCatalog.listConfigurations(tx, shopId));
             },
           },
           {

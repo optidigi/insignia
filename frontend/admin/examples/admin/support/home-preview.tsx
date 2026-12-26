@@ -2,14 +2,14 @@ import { render } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import MerchantHome from '../../../src/islands/MerchantHome.js';
 import { AdminLocaleProvider, getAdminLocaleController } from '../../../src/shared/admin-i18n.js';
+import type { HomePanel, MerchantHomeModel } from '../../../src/shared/merchant-home.js';
 import {
   homeGuidanceCompletedSteps,
   homeGuidanceIsDismissed,
   homePreferenceStorage,
   saveHomeGuidanceCompletedSteps,
   saveHomeGuidanceDismissed,
-} from '../../../src/shared/home-guidance-preference.js';
-import type { HomePanel, MerchantHomeModel } from '../../../src/shared/merchant-home.js';
+} from './home-guidance-preference.mts';
 import { type HomeExampleId, homeExample, homeExamples } from './home-preview-fixtures.mts';
 
 const requestedExample = new URLSearchParams(window.location.search).get('__home_example') ?? 'operating';

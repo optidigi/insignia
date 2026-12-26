@@ -369,59 +369,6 @@ export function projectScene(
   return scene;
 }
 
-export function applyGeometryCommand(state: EditorState, command: GeometryCommand): EditorState {
-  if (command.baseVersion !== state.version) throw new Error('stale editor command');
-  validateGeometry(state.geometry);
-  const nextVersion = state.version + 1;
-  switch (command.kind) {
-    case 'select-placement':
-      if (
-        command.placementId &&
-        !state.geometry.views
-          .find((view) => view.id === state.viewId)
-          ?.placements.some((placement) => placement.id === command.placementId)
-      )
-        throw new Error('unknown placement');
-      return { ...state, version: nextVersion, selectedPlacementId: command.placementId };
-    case 'select-step':
-      if (command.stepId && !state.geometry.steps.some((step) => step.id === command.stepId))
-        throw new Error('unknown decoration step');
-      return { ...state, version: nextVersion, selectedStepId: command.stepId };
-    case 'select-view':
-      if (!state.geometry.views.some((view) => view.id === command.viewId)) throw new Error('unknown view');
-      return { ...state, version: nextVersion, viewId: command.viewId, selectedPlacementId: undefined };
-    case 'select-variant':
-      return { ...state, version: nextVersion, variantId: command.variantId };
-    case 'set-placement-rect': {
-      validateRect(command.rect);
-      let found = false;
-      const views = state.geometry.views.map((view) =>
-        view.id !== command.viewId
-          ? view
-          : {
-              ...view,
-              placements: view.placements.map((placement) => {
-                if (placement.id !== command.placementId) return placement;
-                found = true;
-                if (!command.variantId) return { ...placement, rect: { ...command.rect } };
-                const overrides = (placement.variantOverrides ?? []).filter(
-                  (item) => item.variantId !== command.variantId,
-                );
-                return {
-                  ...placement,
-                  variantOverrides: [...overrides, { variantId: command.variantId, rect: { ...command.rect } }],
-                };
-              }),
-            },
-      );
-      if (!found) throw new Error('unknown placement');
-      const geometry = { ...state.geometry, views };
-      validateGeometry(geometry);
-      return { ...state, version: nextVersion, geometry };
-    }
-  }
-}
-
 /** Calibration belongs to the source image, independent of canvas viewport and zoom. */
 export function calibratedDimensions(
   calibration: {

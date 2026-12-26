@@ -53,9 +53,7 @@ export interface AdminActor {
   canUploadArtwork?: boolean;
 }
 
-export type MethodTemplate = { id: string; name: string; version: string };
-export type MethodOutcome =
-  { kind: 'created' | 'saved'; method: MethodTemplate } | { kind: 'deleted' } | { kind: 'conflict'; message: string };
+export type MethodOutcome = { kind: 'deleted' } | { kind: 'conflict'; message: string };
 export type MethodConfigurationOutcome =
   { kind: 'created' | 'saved'; method: VersionedMethodConfiguration } | { kind: 'conflict'; message: string };
 export interface MethodLibrary {
@@ -75,9 +73,6 @@ export interface MethodLibrary {
     expectedCurrency?: string,
   ): Promise<MethodConfigurationOutcome>;
   livePrices?(actor: AdminActor, id: string): Promise<LivePriceUse>;
-  list(actor: AdminActor): Promise<{ methods: MethodTemplate[] }>;
-  create(actor: AdminActor, name: string, key: string): Promise<MethodOutcome>;
-  rename(actor: AdminActor, id: string, version: string, name: string, key: string): Promise<MethodOutcome>;
   delete(
     actor: AdminActor,
     id: string,

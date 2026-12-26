@@ -1,4 +1,4 @@
-import type { ProductConfigurationSummary } from './admin-view.js';
+import type { ProductConfigurationSummary } from '../../../src/shared/admin-view.js';
 
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)

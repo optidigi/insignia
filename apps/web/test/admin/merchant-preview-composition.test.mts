@@ -7,10 +7,7 @@ import { test } from 'node:test';
 import type { MerchantPreviewRecord } from '@insignia/application';
 import { createCatalogImageReader } from '@insignia/shopify';
 import { createInspectionGate } from '../../src/server/admin/inspection-gate.ts';
-import {
-  createMerchantPublicationCapture,
-  createMerchantPublicationPreviews,
-} from '../../src/server/admin/merchant-previews.ts';
+import { createMerchantPublicationPreviews } from '../../src/server/admin/merchant-previews.ts';
 import { adminActor, required, unexpected } from './support/fixtures.mts';
 
 const actor = adminActor({
@@ -50,7 +47,7 @@ function fixture() {
   const objects = new Map<string, Buffer>();
   let reads = 0;
   let inspections = 0;
-  const input: Parameters<typeof createMerchantPublicationCapture>[0] = {
+  const input: Parameters<typeof createMerchantPublicationPreviews>[0] = {
     store: {
       getUploads: unexpected,
       getForRevision: unexpected,
@@ -130,12 +127,12 @@ function fixture() {
 }
 test('publication captures each selected image once and reuses frozen assets for the exact command', async () => {
   const f = fixture();
-  const capture = createMerchantPublicationCapture(f.input);
+  const capture = createMerchantPublicationPreviews(f.input).capture;
   const first = await capture(actor, request);
   assert.equal(first.length, 2);
   assert.equal(f.objects.size, 4);
   assert.equal(f.reads, 2);
-  assert.deepEqual(await createMerchantPublicationCapture(f.input)(actor, request), first);
+  assert.deepEqual(await createMerchantPublicationPreviews(f.input).capture(actor, request), first);
   assert.equal(f.inspections, 2);
   assert.match(required(first[0]).assetId, /^[a-f0-9-]{36}$/);
 });
@@ -143,13 +140,13 @@ test('publication captures each selected image once and reuses frozen assets for
 test('missing images stay unavailable; dimension changes reject before storing an asset', async () => {
   const missing = fixture();
   missing.input.readImage = async () => null;
-  assert.deepEqual(await createMerchantPublicationCapture(missing.input)(actor, request), []);
+  assert.deepEqual(await createMerchantPublicationPreviews(missing.input).capture(actor, request), []);
   assert.equal(missing.rows.size, 0);
   assert.equal(missing.objects.size, 0);
   const changed = fixture();
   const inspect = changed.input.inspect;
   changed.input.inspect = async (bytes) => ({ ...(await inspect(bytes)), width: 11 });
-  await assert.rejects(createMerchantPublicationCapture(changed.input)(actor, request), /dimensions changed/);
+  await assert.rejects(createMerchantPublicationPreviews(changed.input).capture(actor, request), /dimensions changed/);
   assert.equal(changed.rows.size, 0);
   assert.equal(changed.objects.size, 0);
 });
@@ -167,22 +164,22 @@ test('lost storage acknowledgement preserves the same unresolved command asset w
       throw Error('acknowledgement lost');
     },
   });
-  const capture = createMerchantPublicationCapture(f.input);
+  const capture = createMerchantPublicationPreviews(f.input).capture;
   await assert.rejects(capture(actor, request));
   assert.equal(required([...f.rows.values()][0]).state, 'WRITING');
-  await assert.rejects(createMerchantPublicationCapture(f.input)(actor, request), { code: 'UNRESOLVED' });
+  await assert.rejects(createMerchantPublicationPreviews(f.input).capture(actor, request), { code: 'UNRESOLVED' });
   assert.equal(writes, 2, 'both independent in-flight captures settle once; retry dispatches no writes');
 });
 
 test('authorization changes and conflicting geometry never dispatch capture writes', async () => {
   const f = fixture();
   await assert.rejects(
-    createMerchantPublicationCapture(f.input)({ ...actor, canEdit: false }, request),
+    createMerchantPublicationPreviews(f.input).capture({ ...actor, canEdit: false }, request),
     /authorization/,
   );
   const conflict = structuredClone(request);
   required(conflict.draft.geometry.views[1]).image = { ...required(conflict.draft.geometry.views[1]).image, width: 11 };
-  await assert.rejects(createMerchantPublicationCapture(f.input)(actor, conflict), /dimensions conflict/);
+  await assert.rejects(createMerchantPublicationPreviews(f.input).capture(actor, conflict), /dimensions conflict/);
   const read = f.input.readImage;
   f.input.readImage = async (...args) => {
     const bytes = await read(...args);
@@ -191,7 +188,7 @@ test('authorization changes and conflicting geometry never dispatch capture writ
     };
     return bytes;
   };
-  await assert.rejects(createMerchantPublicationCapture(f.input)(actor, request), /generation changed/);
+  await assert.rejects(createMerchantPublicationPreviews(f.input).capture(actor, request), /generation changed/);
   assert.equal(f.rows.size, 0);
   assert.equal(f.objects.size, 0);
 });
@@ -236,7 +233,7 @@ test('gallery publication captures only authenticated product-owned gallery byte
       geometry: { views: [{ image: { ...image, revisionId: 'image_12' }, variantImages: [] }] },
     },
   };
-  const captured = await createMerchantPublicationCapture(f.input)(actor, gallery);
+  const captured = await createMerchantPublicationPreviews(f.input).capture(actor, gallery);
   assert.equal(captured.length, 1);
   assert.equal(captured[0]?.imageRevisionId, 'image_12');
   assert.equal(f.objects.size, 2);
@@ -247,7 +244,7 @@ test('gallery publication captures only authenticated product-owned gallery byte
       geometry: { views: [{ image: { ...image, revisionId: 'image_13' }, variantImages: [] }] },
     },
   };
-  await assert.rejects(createMerchantPublicationCapture(f.input)(actor, forged), /INVALID_REFERENCE/);
+  await assert.rejects(createMerchantPublicationPreviews(f.input).capture(actor, forged), /INVALID_REFERENCE/);
   assert.equal(f.objects.size, 2);
 });
 
@@ -286,7 +283,7 @@ test('rich products capture a bounded group of independent photos together and r
       },
     },
   };
-  const pending = createMerchantPublicationCapture(f.input)(actor, rich);
+  const pending = createMerchantPublicationPreviews(f.input).capture(actor, rich);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
@@ -307,7 +304,7 @@ test('rich products capture a bounded group of independent photos together and r
   );
   assert.equal(f.inspections, 7);
   assert.equal(maxInspecting, 1, 'the native private host has one inspection slot');
-  assert.deepEqual(await createMerchantPublicationCapture(f.input)(actor, rich), bindings);
+  assert.deepEqual(await createMerchantPublicationPreviews(f.input).capture(actor, rich), bindings);
   assert.equal(reads, 7);
 });
 
@@ -336,9 +333,11 @@ test('a failed photo group drains started captures and never starts the next gro
     },
   };
   let settled = false;
-  const captured = createMerchantPublicationCapture(f.input)(actor, rich).finally(() => {
-    settled = true;
-  });
+  const captured = createMerchantPublicationPreviews(f.input)
+    .capture(actor, rich)
+    .finally(() => {
+      settled = true;
+    });
   const rejected = assert.rejects(captured, /photo unavailable/);
   await started.promise;
   assert.equal(settled, false, 'failure must not leave sibling captures running after returning');
@@ -394,7 +393,7 @@ test('#656 O3: previews read ahead are only read: no row, claim or object, and c
   assert.equal(f.inspections, 2, 'and their inspections');
   assert.equal(sources.held(), 0, 'and holds none of them afterwards');
   const plain = fixture();
-  assert.deepEqual(await createMerchantPublicationCapture(plain.input)(actor, request), captured);
+  assert.deepEqual(await createMerchantPublicationPreviews(plain.input).capture(actor, request), captured);
 });
 
 test("#656 O3: the read-ahead holds at most capture's first group, each source until capture takes it", async () => {

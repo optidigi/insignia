@@ -67,9 +67,6 @@ export function createRequestTiming<Stage extends string, Kind extends string = 
       if ('error' in settled) throw settled.error;
       return settled.value;
     },
-    outside<T>(run: () => T): T {
-      return context.exit(run);
-    },
     async call<T>(kind: Kind, run: () => Promise<T>): Promise<T> {
       const timing = context.getStore()?.timing;
       if (!timing) return run();

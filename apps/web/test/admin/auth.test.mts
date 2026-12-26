@@ -11,10 +11,9 @@ import {
   AdminInstallationReconciliationError,
   adminAuthenticationLogRecord,
   createAdminAuthenticationCache,
-  createAdminAuthenticator,
   createAdminGrantAuthenticator,
 } from '../../src/server/admin/auth.ts';
-import { required } from './support/fixtures.mts';
+import { createAdminAuthenticator, required } from './support/fixtures.mts';
 
 const now = Date.now();
 const identity = { shop: 'alpha.myshopify.com', staffId: '123', sessionId: 'session-123', expiresAtMs: now + 60_000 };

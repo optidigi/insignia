@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import {
+  type AdminAuthenticationOptions,
+  createAdminGrantAuthenticator,
+  type OnlineAdminGrant,
+} from '../../../src/server/admin/auth.ts';
 import type { AdminServices } from '../../../src/server/admin/contracts.js';
 import { createMerchantConfigService } from '../../../src/server/merchant-config.ts';
 export function required<T>(value: T | null | undefined): T {
@@ -18,6 +23,13 @@ export function jsonRecord(text: string): Record<string, unknown> {
 export const unexpected = (): never => {
   throw new Error('Unexpected fixture boundary');
 };
+export function createAdminAuthenticator<G extends OnlineAdminGrant>(
+  ...args: Parameters<typeof createAdminGrantAuthenticator<G>>
+) {
+  const authenticate = createAdminGrantAuthenticator<G>(...args);
+  return async (request: Request, options: AdminAuthenticationOptions = {}) =>
+    (await authenticate(request, options))?.actor ?? null;
+}
 type AdminOverrides = Omit<Partial<AdminServices>, 'catalog' | 'configs' | 'methods'> & {
   catalog?: Partial<AdminServices['catalog']>;
   configs?: Partial<AdminServices['configs']>;
@@ -28,9 +40,7 @@ export function adminServices(overrides: AdminOverrides = {}): AdminServices {
     appOrigin: 'https://app.example',
     authenticate: unexpected,
     ...overrides,
-    methods: overrides.methods
-      ? { list: unexpected, create: unexpected, rename: unexpected, delete: unexpected, ...overrides.methods }
-      : undefined,
+    methods: overrides.methods ? { delete: unexpected, ...overrides.methods } : undefined,
     catalog: {
       list: unexpected,
       get: unexpected,

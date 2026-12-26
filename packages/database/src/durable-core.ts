@@ -65,7 +65,7 @@ import {
 import { createLivePriceRepository, type LivePriceRepository } from './repositories/live-prices.js';
 import { createMerchantPreferencesRepository } from './repositories/merchant-preferences.js';
 import { createMerchantPreviewRepository } from './repositories/merchant-preview.js';
-import { createMethodCatalogRepository, type MethodTemplate } from './repositories/method-catalog.js';
+import { createMethodCatalogRepository } from './repositories/method-catalog.js';
 import {
   createProductPresenceRepository,
   isShopifyProductDeleted,
@@ -133,15 +133,6 @@ export interface DurableCore {
       expectedVersion: string | null,
       currency?: string,
     ): Promise<VersionedMethodConfiguration | null>;
-    list(transaction: DurableTransaction, shopId: string): Promise<MethodTemplate[]>;
-    create(transaction: DurableTransaction, shopId: string, id: string, name: string): Promise<MethodTemplate | null>;
-    rename(
-      transaction: DurableTransaction,
-      shopId: string,
-      id: string,
-      version: string,
-      name: string,
-    ): Promise<MethodTemplate | null>;
     delete(transaction: DurableTransaction, shopId: string, id: string, version: string): Promise<boolean>;
   };
   readonly preferences: {
@@ -459,10 +450,6 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       listConfigurations: (tx, shopId) => createMethodCatalogRepository(resolve(tx)).listConfigurations(shopId),
       saveConfiguration: (tx, shopId, value, version, currency) =>
         createMethodCatalogRepository(resolve(tx)).saveConfiguration(shopId, value, version, currency),
-      list: (tx, shopId) => createMethodCatalogRepository(resolve(tx)).list(shopId),
-      create: (tx, shopId, id, name) => createMethodCatalogRepository(resolve(tx)).create(shopId, id, name),
-      rename: (tx, shopId, id, version, name) =>
-        createMethodCatalogRepository(resolve(tx)).rename(shopId, id, version, name),
       delete: (tx, shopId, id, version) => createMethodCatalogRepository(resolve(tx)).delete(shopId, id, version),
     },
     preferences: {

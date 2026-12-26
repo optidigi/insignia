@@ -2,13 +2,18 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { draft, response } from '../../../../frontend/admin/examples/admin/support/product-fixture.mts';
 import { jsonRecord } from './support/fixtures.mts';
-import { draft, response } from './support/product-fixture.mts';
 
 const state = process.env.INSIGNIA_PREVIEW_STATE ?? 'normal';
 if (!['normal', 'empty', 'denied', 'unavailable', 'loading'].includes(state))
   throw new Error('INSIGNIA_PREVIEW_STATE must be normal, empty, denied, unavailable or loading');
-const fixtures = jsonRecord(await readFile(new URL('./support/preview-fixtures.json', import.meta.url), 'utf8'));
+const fixtures = jsonRecord(
+  await readFile(
+    new URL('../../../../frontend/admin/examples/admin/support/preview-fixtures.json', import.meta.url),
+    'utf8',
+  ),
+);
 const config = response(draft());
 config.product.title = 'Cotton crewneck — local sample';
 if (config.product.imageUrl)
