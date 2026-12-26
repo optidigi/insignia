@@ -1,7 +1,6 @@
 import type { OrderFulfillmentStatus } from '@insignia/contracts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 
-/** Shopify's shipping status, with the word and badge of Shopify's own order list. */
 export default function FulfillmentStatusBadge({ status }: { status: OrderFulfillmentStatus }) {
   const { t } = useAdminLocale();
   const labels: Record<OrderFulfillmentStatus, string> = {

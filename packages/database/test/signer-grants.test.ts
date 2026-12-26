@@ -21,8 +21,6 @@ async function delta(file: string, roles: Record<string, string>) {
   return text;
 }
 
-// Applies the shipped deltas to disposable copies of the web and signer roles, then issues a real
-// v3 authorization through the signer socket.
 describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and issuance', () => {
   it('only the signer reads private envelopes; web provisions and signs through the socket', async () => {
     const owner = await openTestDatabase();
@@ -75,7 +73,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and is
       if (!scope) throw new Error('Test installation missing');
       const today = Math.floor(Date.now() / 86_400_000);
 
-      // Provisioning: web receives only the public half.
       const created = await client.provision({ version: 1, scope, keyId: 1, firstDay: today - 1, lastDay: 0x7fffffff });
       expect(Object.keys(created).sort()).toEqual(['keyId', 'publicKeyFingerprint', 'publicKeyHex']);
       const listed = await webStore.list(scope);
@@ -83,7 +80,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and is
       expect(listed[0]).toMatchObject({ state: 'pending', wrappingKeyId: 'signing-test', privateEnvelope: null });
       await new SigningKeyLifecycle(webStore).activate(scope, 1);
 
-      // Issuance through the socket verifies under the published public key.
       const signerForScope = client.authorizationSigner(scope);
       const started = performance.now();
       const issued = await issueLineSetV3(
@@ -113,7 +109,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and is
       // Restricted roles may turn JIT off too (createDatabase); a refused statement below drops its connection.
       for (const pool of pools) expect((await pool.query('SHOW jit')).rows).toEqual([{ jit: 'off' }]);
 
-      // Web cannot read or insert envelopes, delete keys or change identity.
       for (const statement of [
         `SELECT private_envelope FROM signing_keys WHERE shop_id='${shopId}'`,
         `SELECT * FROM signing_keys WHERE shop_id='${shopId}'`,
@@ -122,7 +117,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and is
         `UPDATE signing_keys SET public_key=public_key WHERE shop_id='${shopId}'`,
       ])
         await expect(webPool.query(statement)).rejects.toMatchObject({ code: '42501' });
-      // The signer cannot delete keys, change their state or window, or read other tenant tables.
       const signerPool = pools[1] as Pool;
       for (const statement of [
         `DELETE FROM signing_keys WHERE shop_id='${shopId}'`,
@@ -132,7 +126,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and is
       ])
         await expect(signerPool.query(statement)).rejects.toMatchObject({ code: '42501' });
 
-      // Rotation: the signer creates key 2, web activates it and scrubs key 1 without reading it.
       await client.provision({ version: 1, scope, keyId: 2, firstDay: today - 1, lastDay: 0x7fffffff });
       await new SigningKeyLifecycle(webStore).activate(scope, 2);
       const envelopes = await raw.query(
@@ -143,7 +136,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and is
         { key_id: 1, held: false },
         { key_id: 2, held: true },
       ]);
-      // A retired key no longer signs; the active one does.
       await expect(
         client.authorizationSigner(scope).signLineSet({
           message: Buffer.alloc(0),
@@ -156,12 +148,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('separate signer grants and is
           setHex: '',
         }),
       ).rejects.toThrow();
-      // KEK rotation through the signer store re-wraps only the private half that remains.
       const rotated = { currentKeyId: 'signing-next', keys: { 'signing-next': randomBytes(32), ...ring.keys } };
       const rewrap = new SigningKeyLifecycle(signer.store, rotated);
       expect(await rewrap.rewrap(scope, 1)).toBeNull();
       expect(await rewrap.rewrap(scope, 2)).toEqual({ from: 'signing-test', to: 'signing-next' });
-      // Audit entries carry scope, key, outcome and duration only.
       for (const entry of audit)
         expect(
           Object.keys(entry).every((key) =>

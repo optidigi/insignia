@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
-// The German brief addresses merchants and buyers formally (Sie) in every catalog.
 const germanCatalogs = new URL('../src/catalogs/de/', import.meta.url);
 const informal = /\b(du|dich|dir|dein(e|en|em|er|es)?)\b/i;
 

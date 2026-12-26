@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { BuyerRejectedError, type QuotePersistenceDeadline } from '@insignia/application';
+import { BuyerRejectedError } from '@insignia/application';
 import {
   decodeLineCarrierV3,
   decodePrefixV3,
@@ -13,7 +13,6 @@ import type { Database } from '../client/database.js';
 import { runInsideFence } from '../client/fence-reads.js';
 import { BuyerStateError } from './buyer.js';
 import { validateStoredPublishedValue } from './config.js';
-import { authorizationIsIssued, beginTimedIssuance, confirmTimedIssuance } from './quote-issuance.js';
 
 type RevisionFence = {
   configId: string;
@@ -34,8 +33,6 @@ type AcceptanceInput = {
   effectiveRevisions: readonly RevisionFence[];
 };
 type StoredResult = {
-  persistenceDeadline?: QuotePersistenceDeadline;
-  provisionalIssuanceExpiresAt?: Date;
   quote: {
     quoteId: string;
     schemaVersion: string;
@@ -135,7 +132,6 @@ function uuidHex(value: string): string {
   return value.replaceAll('-', '').toLowerCase();
 }
 
-/** Compare every persisted claim to the immutable economic row before INSERT. */
 export function validateAuthorizationMetadata(value: StoredResult): void {
   const { quote, authorization } = value;
   if (!Number.isSafeInteger(authorization.keyId) || authorization.keyId < 1 || authorization.keyId > 65535)
@@ -212,11 +208,8 @@ export async function assertNewAuthorizationKey(transaction: Kysely<Database>, v
   }
 }
 
-/** Opaque PostgreSQL facade for the application quote service. The exclusive shop and installation
- * row lock holds installation changes (reinstall, uninstall), publication activation, authorization
- * epoch bumps, signing key provisioning, rotation and revocation, and same-key acceptance until
- * commit. It stays exclusive:
- * a shared lock would let a stream of acceptances starve those writers (#381). */
+/** The exclusive shop and installation lock holds installs, activation, key and epoch changes until commit. It
+ * stays exclusive: shared locks would let a stream of acceptances starve those writers. */
 export class PgAcceptedQuoteRepository {
   constructor(private readonly database: Kysely<Database>) {}
 
@@ -271,21 +264,19 @@ export class PgAcceptedQuoteRepository {
       valid_through_day: number;
       envelope_carrier: string;
       member_carriers: unknown;
-      provisional_issuance_expires_at: Date | null;
     }>`
       SELECT q.request_digest, q.authorization_generation::text, q.authorization_epoch::text,
         i.authorization_generation::text AS current_authorization_generation,
         i.authorization_epoch::text AS current_authorization_epoch,
         q.quote_value, a.set_id::text, a.key_id,
         a.public_key_fingerprint, a.first_valid_day, a.last_valid_day, a.valid_through_day,
-        a.envelope_carrier, a.member_carriers, a.provisional_issuance_expires_at
+        a.envelope_carrier, a.member_carriers
       FROM accepted_quotes q
       JOIN quote_authorization_sets a ON a.quote_id = q.quote_id
       JOIN shops s ON s.shop_id = q.shop_id AND s.current_generation = q.installation_generation
       JOIN installation_generations i ON i.shop_id = s.shop_id AND i.generation = s.current_generation
       WHERE q.shop_id = ${input.shopId} AND q.installation_generation = ${input.installationGeneration}::bigint
         AND i.deactivated_at IS NULL AND q.idempotency_key = ${input.idempotencyKey}
-        AND ${authorizationIsIssued}
       ORDER BY a.created_at ASC LIMIT 1 FOR SHARE OF s, i`.execute(transaction);
     const row = found.rows[0];
     if (!row) return null;
@@ -300,7 +291,6 @@ export class PgAcceptedQuoteRepository {
     await assertReplayKeyUsable(transaction, input, row.key_id, row.public_key_fingerprint);
     return {
       quote: row.quote_value,
-      ...(row.provisional_issuance_expires_at && { provisionalIssuanceExpiresAt: row.provisional_issuance_expires_at }),
       authorization: {
         setId: row.set_id,
         keyId: row.key_id,
@@ -350,7 +340,7 @@ export class PgAcceptedQuoteRepository {
       const command = await this.lockBuyerCommand(transaction, input);
       const completed = await this.completed<T>(transaction, input);
       if (completed) return { outcome: 'accepted', result: completed };
-      // An incomplete retained receipt must never be interpreted as absence.
+      // An incomplete retained receipt must never be read as absence.
       const receipt = await sql`SELECT 1 FROM accepted_quotes WHERE shop_id=${input.shopId}
         AND installation_generation=${input.installationGeneration}::bigint AND idempotency_key=${input.idempotencyKey}`.execute(
         transaction,
@@ -365,7 +355,7 @@ export class PgAcceptedQuoteRepository {
     });
   }
 
-  /** The version shoppers customize. A product whose customization was taken off (`optional`) has none. */
+  /** A product whose customization was taken off (`optional`) has none. */
   async getEffective(shopId: string, productId: string) {
     const result = await sql<{
       config_id: string;
@@ -417,11 +407,9 @@ export class PgAcceptedQuoteRepository {
       input.effectiveRevisions.length === 0
     )
       throw new Error('invalid accepted quote command');
-    const stored = await this.database.transaction().execute(async (transaction) => {
-      // Provider IO completed before this fence, so the lock is held only for stored checks and
-      // signing. A waiter gives up quickly with SQLSTATE 55P03 (retryable) instead of queueing.
-      // Stored-fact reads inside `commit` run on this connection (runInsideFence): a holder that
-      // needed another pool connection would wait for waiters holding them all (#381).
+    return this.database.transaction().execute(async (transaction) => {
+      // Provider IO is already done, so a waiter gives up quickly (55P03, retryable). Reads inside `commit` use this
+      // connection: a holder needing another would wait for waiters that hold them all.
       await sql`SET LOCAL lock_timeout = '2s'`.execute(transaction);
       const active = await sql<{ generation: string; authorization_generation: string; authorization_epoch: string }>`
         SELECT s.current_generation::text AS generation,
@@ -445,7 +433,7 @@ export class PgAcceptedQuoteRepository {
         authorization_generation: string;
         authorization_epoch: string;
         quote_value: unknown;
-        set_id: string;
+        set_id: string | null;
         key_id: number;
         public_key_fingerprint: string;
         first_valid_day: number;
@@ -453,14 +441,11 @@ export class PgAcceptedQuoteRepository {
         valid_through_day: number;
         envelope_carrier: string;
         member_carriers: unknown;
-        provisional_issuance_expires_at: Date | null;
-        issued: boolean;
       }>`
         SELECT q.request_digest, q.authorization_generation::text, q.authorization_epoch::text,
           q.quote_value, a.set_id::text, a.key_id,
           a.public_key_fingerprint, a.first_valid_day, a.last_valid_day, a.valid_through_day,
-          a.envelope_carrier, a.member_carriers, a.provisional_issuance_expires_at,
-          ${authorizationIsIssued} AS issued
+          a.envelope_carrier, a.member_carriers
         FROM accepted_quotes q LEFT JOIN quote_authorization_sets a ON a.quote_id = q.quote_id
         WHERE q.shop_id = ${input.shopId} AND q.installation_generation = ${input.installationGeneration}::bigint
           AND q.idempotency_key = ${input.idempotencyKey}
@@ -473,13 +458,10 @@ export class PgAcceptedQuoteRepository {
         )
           throw new Error('idempotency key belongs to revoked authorization identity');
         if (row.request_digest !== input.requestDigest) throw new Error('idempotency digest conflict');
-        if (!row.issued) throw new BuyerStateError('CONFLICT');
+        if (!row.set_id) throw new BuyerStateError('CONFLICT');
         await assertReplayKeyUsable(transaction, input, row.key_id, row.public_key_fingerprint);
         return {
           quote: row.quote_value,
-          ...(row.provisional_issuance_expires_at && {
-            provisionalIssuanceExpiresAt: row.provisional_issuance_expires_at,
-          }),
           authorization: {
             setId: row.set_id,
             keyId: row.key_id,
@@ -519,8 +501,6 @@ export class PgAcceptedQuoteRepository {
       }
 
       const result = await runInsideFence(this.database, transaction, commit);
-      const { persistenceDeadline } = result;
-      if (persistenceDeadline) await beginTimedIssuance(transaction, persistenceDeadline);
       validateEconomicConservation(result);
       validateAuthorizationMetadata(result);
       await assertNewAuthorizationKey(transaction, result);
@@ -554,21 +534,14 @@ export class PgAcceptedQuoteRepository {
       await sql`
         INSERT INTO quote_authorization_sets (set_id, quote_id, shop_id, installation_generation,
           authorization_generation, authorization_epoch, key_id, public_key_fingerprint,
-          first_valid_day, last_valid_day, valid_through_day, envelope_carrier, member_carriers,
-          provisional_issuance_expires_at)
+          first_valid_day, last_valid_day, valid_through_day, envelope_carrier, member_carriers)
         VALUES (${authorization.setId}::uuid, ${quote.quoteId}::uuid, ${quote.shopId},
           ${quote.installationGeneration}::bigint, ${quote.authorizationGeneration}::uuid,
           ${quote.authorizationEpoch}::bigint, ${authorization.keyId}, ${authorization.publicKeyFingerprint},
           ${authorization.firstValidDay}, ${authorization.lastValidDay}, ${authorization.validThroughDay},
           ${authorization.envelopeCarrier},
-          ${JSON.stringify(authorization.members)}::jsonb, ${persistenceDeadline?.expiresAt ?? null})`.execute(
-        transaction,
-      );
-      persistenceDeadline?.assertOpen();
+          ${JSON.stringify(authorization.members)}::jsonb)`.execute(transaction);
       return result;
     });
-    if (stored.persistenceDeadline)
-      await confirmTimedIssuance(this.database, stored.authorization.setId, stored.persistenceDeadline);
-    return stored;
   }
 }

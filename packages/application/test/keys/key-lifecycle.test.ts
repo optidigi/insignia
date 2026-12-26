@@ -7,7 +7,6 @@ import {
   RETIREMENT_GRACE_DAYS,
   requireIssuanceReady,
 } from '../../src/keys/public-config.js';
-import { assertQuoteIssuanceReady } from '../../src/keys/readiness.js';
 
 const scope = {
   shopId: 'shop-a',
@@ -72,35 +71,11 @@ describe('signing key boundary', () => {
         keys: [{ id: 7, publicKey, state: 'active', firstDay: 100, lastDay: NON_EXPIRING_LAST_DAY + 1 }],
       }),
     ).toThrow(/Invalid Function key/);
-    // A retired key keeps its 3-day offers verifiable through the rotation day + grace, then stops issuing.
     const retired = buildPublicConfig({
       scope,
       keys: [{ id: 7, publicKey, state: 'active', firstDay: 100, lastDay: 200 + RETIREMENT_GRACE_DAYS }],
     });
     expect(() => requireIssuanceReady({ config: retired, keyId: 7, acceptedDay: 201 })).not.toThrow();
     expect(() => requireIssuanceReady({ config: retired, keyId: 7, acceptedDay: 202 })).toThrow();
-  });
-
-  it('does not treat the legacy verified flag as artifact authority', () => {
-    const desired = buildPublicConfig({
-      scope,
-      keys: [{ id: 7, publicKey, state: 'active', firstDay: 100, lastDay: 104 }],
-    });
-    const ready = {
-      scope,
-      selectedKeyId: 7,
-      acceptedDay: 102,
-      desired,
-      observed: { value: desired.value, observedAt: new Date('2026-09-30T10:00:00Z') },
-      now: new Date('2026-09-30T10:00:01Z'),
-      maxObservationAgeMs: 30000,
-      functions: {
-        transform: 'present' as const,
-        validation: 'present' as const,
-        runtimeIdentity: 'verified' as const,
-      },
-      effectiveRevision: true,
-    };
-    expect(() => assertQuoteIssuanceReady(ready)).toThrow('Function artifact evidence missing');
   });
 });

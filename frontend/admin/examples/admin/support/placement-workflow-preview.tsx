@@ -1,4 +1,3 @@
-/** Loopback-only product editor composition. */
 import { render } from 'preact';
 import { PlacementEditor } from '../../../src/islands/SelectedProductEditor.tsx';
 import { placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
@@ -33,7 +32,6 @@ async function start() {
     const example = setupExample();
     data = applyPlacementSetupExample(data, example);
     const stored = readPlacementPreviewProduct(example, data.id);
-    // Product identity comes from the catalog, even when a saved draft used an older title.
     if (stored) data = { ...stored, title: data.title };
     root.removeAttribute('role');
     root.removeAttribute('aria-label');
@@ -51,7 +49,6 @@ async function start() {
             loadMethods: loadPlacementMethodCatalog,
             createMethod: createPlacementPreviewMethod,
             copyPorts: createDemoPlacementSetupCopyPorts(),
-            // The demo has no store.
             preview: (_product, _live, onError) => onError('no-store-page'),
             save: async (product) => {
               if (!writePlacementPreviewProduct(example, product)) throw new Error('Demo storage unavailable');

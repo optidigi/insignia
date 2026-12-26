@@ -1,6 +1,6 @@
 # Delivery and resource permissions
 
-This document owns engineering procedure and effective permissions. The [specification](../architecture/implementation-plan.md) owns product/technical requirements; [current state](state.md#active-assignment) owns assignments, observations, defects and every remaining owner/operator action. Historical task instructions are not a second execution policy.
+This document owns engineering procedure and effective permissions. The [specification](../specification.md) owns product/technical requirements; [current state](state.md#active-assignment) owns assignments, observations, defects and every remaining owner/operator action. Historical task instructions are not a second execution policy.
 
 ## Engineering ownership
 
@@ -52,7 +52,7 @@ Pull requests run the packaging jobs only when they touch the
 failed packaging and qualification steps keep their logs. Same-repository `release/` PRs also keep the
 full archives for [Shopify version binding](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version).
 [Release image custody](../../.github/workflows/images.yml) publishes the archives of the marked
-merge-group run, or of the push run itself (the five app images, private, and the public marketing site
+merge-group run, or of the push run itself (the four app images, private, and the public marketing site
 image), to GHCR and verifies their manifest digests; only a docs-route push publishes nothing. App and site are one product with one
 [release](../../deployment/m5-runtime/README.md#release-channels).
 Production keeps the current running images and the data and configuration needed to run them.
@@ -60,6 +60,8 @@ Use the repository's [artifact custody procedure](../../deployment/m5-runtime/RE
 for streaming images, off-host rollback custody and post-deploy cleanup.
 
 ## UI state and effects
+
+**The owner approves every visible change first** (owner, 25 December 2026): a screen, layout, control or text that merchants or shoppers see. Show it running on a local or staging page they can open, before and after, for one bounded change at a time. Merge only after their yes. This holds for reviews and clean-ups too; a fault in the UI is reported with a proposal.
 
 Reuse the selected presentation, reducers and existing real service ports. Use a reducer or explicit state machine when related transitions, asynchronous work or recovery would otherwise create conflicting flags. Keep simple independent controls local; a new state framework is not a default requirement.
 
@@ -98,12 +100,12 @@ Preserve protected `insignia-rewrite-dev`, the unrelated legacy Stitchs, Superfu
 
 ## Signing-key validity
 
-Owner decision, 11 November 2026, which replaces the 9 November 31-day span: per-shop signing keys do not expire routinely; a new key's last valid day is the sentinel `2147483647`. Rotate only for a suspected leak (epoch bump plus revocation), a reinstall (new generation) or an explicit owner rotation. Retiring a key scrubs its private half at once and shortens its window to the retirement day + 3; the worker's daily job destroys it once the window has closed. Private keys live only in the separate `insignia-signer` container, under a dedicated wrapping key kept outside database backups. For a suspected leak, one owner emergency run (#375) revokes the keys, bumps the epoch and publishes; the procedure is in the [runtime README](../../deployment/m5-runtime/README.md#signing-wrapping-key-kek-custody). Do not propose scheduled rotation; strengthen key custody instead. Spec: [§5.5](../architecture/implementation-plan.md#55-keyconfiguration-rollout).
+Owner decision, 11 November 2026, which replaces the 9 November 31-day span: per-shop signing keys do not expire routinely; a new key's last valid day is the sentinel `2147483647`. Rotate only for a suspected leak (epoch bump plus revocation), a reinstall (new generation) or an explicit owner rotation. Retiring a key scrubs its private half at once and shortens its window to the retirement day + 3; the worker's daily job destroys it once the window has closed. Private keys live only in the separate `insignia-signer` container, under a dedicated wrapping key kept outside database backups. For a suspected leak, one owner emergency run (#375) revokes the keys, bumps the epoch and publishes; the procedure is in the [runtime README](../../deployment/m5-runtime/README.md#signing-wrapping-key-kek-custody). Do not propose scheduled rotation; strengthen key custody instead. Spec: [§5.5](../specification.md#55-keyconfiguration-rollout).
 
 ## Native work and continuity
 
 Inspect current browser/tool capability before dependent work. Use the functioning supported host browser or authorized existing-session route; earlier login failures do not prove every current route blocked. If a route reaches login/human verification, stop that route, report the exact owner action once and continue useful independent work. Never repeat/evade verification, export cookies/tokens, expose debugging ports or infer native authentication from synthetic fixtures. Native access is rechecked, not promised by a handoff.
 
-Distinguish not dispatched, proved no effect, acknowledged and unresolved writes. Reconcile ambiguity before redispatch; preserve durable operation identities and existing idempotent mechanisms. Current deployed finite freshness/invalidation policy remains exact until deliberately qualified changes; session/credential expiry and historical timestamps are never extended or restamped. The 10 November buyer acceptance decisions ([spec §8.4](../architecture/implementation-plan.md#84-acceptance-and-cart-application)) keep the 30-second trusted-release window and add only the bounded refresh and short reuse windows recorded there. Independent release/installation/permission/Function authority remains separate from application liveness.
+Distinguish not dispatched, proved no effect, acknowledged and unresolved writes. Reconcile ambiguity before redispatch; preserve durable operation identities and existing idempotent mechanisms. Current deployed finite freshness/invalidation policy remains exact until deliberately qualified changes; session/credential expiry and historical timestamps are never extended or restamped. The 10 November buyer acceptance decisions ([spec §8.4](../specification.md#84-acceptance-and-cart-application)) keep the 30-second trusted-release window and add only the bounded refresh and short reuse windows recorded there. Independent release/installation/permission/Function authority remains separate from application liveness.
 
 Deploy qualified immutable packages under the current runbooks, with actual private configuration and rollback custody. Agent sessions and mutable development checkouts are not runtime dependencies. Keep secrets outside Git/chat/logs. A fresh clone supports local work without native credentials; actual operations require the checklist's private custody/access. Record interruption state truthfully rather than claiming background work or future cleanup is scheduled.

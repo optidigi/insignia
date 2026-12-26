@@ -17,7 +17,6 @@ interface ReviewPanelProps {
   quoteStatus?: 'loading' | 'unavailable';
   productionChoices?: Record<string, string>;
   quoteReview?: DesignerQuoteReview;
-  /** The items to price each print for; absent when those prices don't add up to the quote. */
   printQuantity?: number;
   onSelectQuoteGroup?: (id: string) => void;
   config: ProductConfig;
@@ -25,7 +24,6 @@ interface ReviewPanelProps {
   artworks: Artwork[];
   quantities: Quantities;
   colorRows: string[];
-  /** The colour in the picture. */
   color: string;
   onSelectColor: (color: string) => void;
   onEditArtwork: (id: string) => void;
@@ -321,7 +319,6 @@ interface ReviewArtworkProps {
   methodLabel: string;
   sizeLabel: string;
   price?: string;
-  /** How the price is made up, such as "25 × €5.00". */
   calculation?: string;
   artwork: Artwork | undefined;
   customPosition: boolean;

@@ -48,7 +48,6 @@ async function currentPurchase(purchaseId: string, signal: AbortSignal): Promise
   return purchase;
 }
 
-/** Prepare only explicitly selected orders. A rejected order is visible, never silently omitted. */
 export async function prepareProductionBatch(
   references: readonly Reference[],
   signal: AbortSignal,
@@ -89,7 +88,7 @@ export async function prepareProductionBatch(
         sheet = await renderProductionSheet(
           purchase,
           signal,
-          (status) => progress(index, references.length, status.label),
+          undefined,
           { maxPages: 200 - pages, maxBytes: 64 * 1024 * 1024 - bytes },
           localization,
         );
@@ -145,7 +144,6 @@ export async function prepareProductionBatch(
   }
 }
 
-/** Recheck every included order immediately before creating the single download. */
 export async function productionBatchPdf(
   batch: ProductionBatch,
   signal: AbortSignal,

@@ -128,7 +128,7 @@
       "product": "Configurar un producto",
       "storefront": "Conectar el tema",
       "test": "Probar una personalización",
-      "order-card": "Mostrar los diseños en los pedidos de Shopify"
+      "order-card": "Ver los diseños en tus pedidos de Shopify"
     },
     "stepLabels": {
       "product": "configuración del producto",
@@ -155,7 +155,10 @@
       "markDone": "Marcar como hecho"
     },
     "order-card": {
-      "description": "En un ordenador, abre un pedido en Shopify. En «Bloques», haz clic en «+ Bloque», elige Insignia y fija el bloque.",
+      "description": "Añade la tarjeta de Insignia a tu página de pedidos. Solo tienes que hacerlo una vez.",
+      "openOrder": "Abre un pedido en un ordenador.",
+      "addBlock": "En «Bloques», haz clic en «+ Bloque» y elige Insignia.",
+      "pin": "Haz clic en la chincheta para que la tarjeta aparezca en todos los pedidos.",
       "action": "Abrir pedidos"
     },
     "hideAction": "Ocultar",

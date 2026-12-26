@@ -1,16 +1,15 @@
-/** Loopback-only scenario adapter for the production MerchantHome island. */
 import { render } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import MerchantHome from '../../../src/islands/MerchantHome.js';
 import { AdminLocaleProvider, getAdminLocaleController } from '../../../src/shared/admin-i18n.js';
+import type { HomePanel, MerchantHomeModel } from '../../../src/shared/merchant-home.js';
 import {
   homeGuidanceCompletedSteps,
   homeGuidanceIsDismissed,
   homePreferenceStorage,
   saveHomeGuidanceCompletedSteps,
   saveHomeGuidanceDismissed,
-} from '../../../src/shared/home-guidance-preference.js';
-import type { HomePanel, MerchantHomeModel } from '../../../src/shared/merchant-home.js';
+} from './home-guidance-preference.mts';
 import { type HomeExampleId, homeExample, homeExamples } from './home-preview-fixtures.mts';
 
 const requestedExample = new URLSearchParams(window.location.search).get('__home_example') ?? 'operating';
@@ -139,9 +138,7 @@ function installExamplePicker(activeExample: HomeExampleId): void {
     control.append(select);
     const before = footer.querySelector('[data-demo-picker]');
     footer.insertBefore(control, before ?? footer.firstChild);
-  } catch {
-    // The preview remains readable when it is opened outside the local host shell.
-  }
+  } catch {}
 }
 
 if (mount)
@@ -153,7 +150,6 @@ if (mount)
   );
 installExamplePicker(example);
 
-// Native Shopify links are represented by an explicit local handoff outside the embedded preview.
 document.addEventListener(
   'click',
   (event) => {

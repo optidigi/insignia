@@ -1,7 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-/** Resolve the installed decoder/parser dependency closure, never the application or all node_modules. */
 export function inspectionRuntimeMounts(): string[] {
   const packages = new Map<string, string>();
   const visit = (name: string, from: string, optional = false): void => {

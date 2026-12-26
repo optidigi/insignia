@@ -1,4 +1,3 @@
-/** Read product-owned saved snapshots for Methods. Eligibility does not establish usage or readiness. */
 import type { MethodProduct } from '../../../src/methods/method-configuration.mts';
 import { priceIn } from '../../../src/methods/method-workflow-prices.mts';
 import { type PlacementProduct, placementSetupIssue } from '../../../src/placement/placement-workflow-model.mts';

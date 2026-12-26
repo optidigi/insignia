@@ -12,7 +12,6 @@ export interface TranslatorOptions extends LocaleResolutionOptions {
   readonly onMissingKey?: (qualifiedKey: string) => void;
 }
 
-/** One explicit locale resource supplied by an audience-specific translator. */
 export interface FixedLocaleResource {
   readonly locale: string;
   readonly catalog: TranslationCatalog;
@@ -117,7 +116,6 @@ function safeFallback(engine: I18nextStringRuntime): string {
     : 'Unavailable';
 }
 
-/** Creates a request- or component-scoped synchronous i18next translator. */
 export function createFixedTranslator<MessageTable extends object>(
   catalogs: Readonly<Partial<Record<SupportedLanguage, TranslationCatalog>> & { en: TranslationCatalog }>,
   namespaces: readonly string[],
@@ -159,8 +157,7 @@ export function createFixedTranslator<MessageTable extends object>(
   });
   void initialization.catch(() => undefined);
 
-  // i18next's broad overloads model selectors, objects, and optional options.
-  // This wrapper only uses qualified string keys and already-validated text params.
+  // i18next's overloads are broader than this use: qualified string keys and validated params.
   const engine = instance as unknown as I18nextStringRuntime;
 
   const translate = ((qualifiedKey: string, values?: unknown) => {

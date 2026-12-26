@@ -61,9 +61,6 @@ test('fresh built worker process observes current payload expiry without provide
 
 async function fixture({ observability }: { observability?: Observability } = {}) {
   assert.ok(connectionString, 'Owned PostgreSQL test DATABASE_URL is required');
-  // Each application inbox has exactly its own configured queue namespace.
-  // Sharing application rows across independent test queue schemas would make
-  // a cleanup-absence assertion refer to the wrong queue owner.
   const admin = new Pool({ connectionString });
   const database = `m5retention_worker_${randomUUID().replaceAll('-', '')}`;
   const url = new URL(connectionString);
@@ -141,8 +138,6 @@ test('bounded recovery advances past100 settled quarantines after an independent
       older.push(receipt.id);
       await f.queue.ensureWebhookEnqueued(receipt.id);
     }
-    // Real pinned queue claims/completion establish the starting backlog without
-    // spending100 polling intervals. Public handlers still quarantine each body.
     const handlers = durableHandlers.createDurableWorkerHandlers(f.core, {
       async refresh() {
         throw new Error('no provider requests');
@@ -190,8 +185,6 @@ test('bounded recovery advances past100 settled quarantines after an independent
       credentialKeysReady: true,
     });
     await restartedQueue.start();
-    // Persisted fair selection must advance within two bounded100-row cycles.
-    // Business pending is retained; neither completed jobs nor ACKs supply authority.
     await durableHandlers.recoverPendingUninstalls(restartedCore, restartedQueue);
     await durableHandlers.recoverPendingUninstalls(restartedCore, restartedQueue);
     const recovered = await restartedBoss.findJobs(WEBHOOK_QUEUE, { id: target.id });
@@ -209,8 +202,6 @@ test('bounded recovery advances past100 settled quarantines after an independent
     assert.equal(required(await restartedCore.tenants.getCurrentAdminInstallation(shopId)).active, true);
     assert.equal(required(await restartedCore.webhooks.getById(target.id)).resolution, 'unqualified');
     assert.equal(required(await restartedCore.webhooks.getById(target.id)).state, 'pending');
-    // Confirmed tail jobs are still audited. Deleting this exact associated job
-    // cannot recreate its budget or conceal the unresolved obligation.
     await restartedBoss.deleteJob(WEBHOOK_QUEUE, target.id);
     await durableHandlers.recoverPendingUninstalls(restartedCore, restartedQueue);
     assert.deepEqual(await restartedBoss.findJobs(WEBHOOK_QUEUE, { id: target.id }), []);
@@ -256,7 +247,6 @@ test('durable transport selection survives unaudited crash and concurrent locked
           }),
         ).id,
       );
-    // Tie only trusted fixture collection order; unsigned trigger times do not order selection.
     await f.pool.query(
       "UPDATE inbox_messages SET received_at=statement_timestamp()-interval '1 second' WHERE id=ANY($1::uuid[])",
       [ids],
@@ -293,8 +283,6 @@ test('durable transport selection survives unaudited crash and concurrent locked
     );
     await blocker.query('COMMIT');
     assert.deepEqual(await waitingSelection, [ordered[1]]);
-    // Neither selector audits the queue. Durable timestamps rotate after those
-    // exact held-lock intervals; overlapping post-release snapshots may repeat an audit.
     assert.deepEqual(await independent.webhooks.selectUninstallRecoveryIds(1), [ordered[0]]);
     const rotated = await independent.webhooks.selectUninstallRecoveryIds(1);
     assert.equal(rotated.length, 1);
@@ -340,8 +328,6 @@ test('durable transport selection survives unaudited crash and concurrent locked
       ).rows[0].n,
       3,
     );
-    // Actual stopped transport rejects every audit. Selection commits without
-    // a fabricated ACK, inbox success or a consumed first-send reservation.
     await f.queue.stop();
     assert.equal(await durableHandlers.recoverPendingUninstalls(f.core, f.queue), 0);
     const all = [...ids, newcomer.id];
@@ -455,7 +441,6 @@ test(
         .split('\n')
         .map(logRecord)
         .filter((record) => record.level === 50);
-      // One class per unresolved receipt: the generic uninstall class duplicated this count.
       assert.deepEqual(
         alerts.map((record) => [record.errorClass, record.count]),
         [['TransientPayloadExpiredUnresolved', 1]],
@@ -476,9 +461,6 @@ test(
   },
 );
 
-// Processed receipts keep their immutable obligation facts (#488 counts every one), but their payload
-// retention already happened: nothing is blocked, and an error line repeated hourly forever only hides
-// real failures. Only unresolved receipts alert; a class whose last receipt resolves clears at info.
 for (const [category, errorClass] of [
   ['app/uninstalled', 'TransientPayloadExpiredUnresolved'],
   ['shop/redact', 'PrivacyRetentionBlocked'],
@@ -502,7 +484,6 @@ for (const [category, errorClass] of [
         const overdue = async () => {
           let id: string;
           if (category === 'unknown') {
-            // Routing lost without a recorded topic, as in the database suite's unindexed receipt.
             id = randomUUID();
             const payload = Buffer.from('synthetic unknown payload');
             await f.pool.query(
@@ -546,7 +527,6 @@ for (const [category, errorClass] of [
             .map((record) => [record.level, record.event, record.errorClass, record.count]);
         };
         const processed = await overdue();
-        // Synthetic completion before byte expiry; the facts row is still written and still counted.
         await f.pool.query("UPDATE inbox_messages SET state='processed' WHERE id=$1", [processed]);
         assert.deepEqual(await pass(), []);
         assert.equal(
@@ -637,8 +617,6 @@ test(
       const alert = records.find((record) => record.errorClass === 'UnsupportedPayloadRetentionBlocked');
       assert.ok(alert);
       assert.equal(alert.count, 99);
-      // A second bounded erasure pass records the remaining obligations. The
-      // diagnostic sample stays at 100, but the worker must alert all 101.
       const later = await durableHandlers.maintainWebhookRetention(f.core, f.queue);
       assert.equal(later.blockedUnsupportedIds.length, 100);
       assert.equal(later.blockedUnsupportedCount, 101);
@@ -687,8 +665,8 @@ test(
           externalInstallationId: 'gid://shopify/AppInstallation/111',
         }),
       );
-      // The 7 Nov shape: three order topics for one order, each failed after
-      // five attempts, then its bytes erased at the 7-day retention.
+      // The 7 Nov shape: three order topics for one order, each failed five times, bytes erased at
+      // 7-day retention.
       const ids: string[] = [];
       for (const topic of ['orders/updated', 'orders/paid', 'orders/create']) {
         const receipt = await f.core.webhooks.receive({
@@ -709,13 +687,11 @@ test(
         [ids],
       );
       await new Promise((resolve) => setTimeout(resolve, 40));
-      // Before discovery covers them they are real unresolved obligations.
       const uncovered = await durableHandlers.maintainWebhookRetention(f.core, f.queue);
       assert.deepEqual(uncovered.erasedIds.filter((id) => ids.includes(id)).sort(), [...ids].sort());
       assert.equal(uncovered.blockedUnsupportedCount, 3);
       assert.equal(required(alerts().at(-1)).count, 3);
       assert.equal(required(alerts().at(-1)).level, 50);
-      // A discovery watermark past them is no evidence: they stay open.
       await f.pool.query(
         `INSERT INTO purchase_reconciliation_cursors(shop_id,installation_generation,watermark)
          SELECT shop_id,installation_generation,max(received_at)+interval '90 minutes' FROM inbox_messages
@@ -725,8 +701,6 @@ test(
       const stillOpen = await durableHandlers.maintainWebhookRetention(f.core, f.queue);
       assert.equal(stillOpen.blockedUnsupportedCount, 3);
       assert.equal(required(alerts().at(-1)).level, 50);
-      // As on rewrite-dev: discovery recorded #1005 (created 2 s before the
-      // deliveries), its paid fact and one observation about 90 minutes later.
       const purchaseId = randomUUID();
       await f.pool.query(
         `INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor)
@@ -790,7 +764,6 @@ test('a lost ACK never gives a failed job a second retry budget', postgres, asyn
     const failed = await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id });
     await assert.rejects(f.queue.ensureWebhookEnqueued(f.receipt.id), /exhausted/);
     assert.deepEqual(await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id }), failed);
-    // The receipt stays failed without the job too.
     await f.boss.deleteJob(WEBHOOK_QUEUE, f.receipt.id);
     await assert.rejects(f.queue.ensureWebhookEnqueued(f.receipt.id), /exhausted/);
     assert.deepEqual(await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id }), []);
@@ -805,7 +778,6 @@ test('a lost ACK never gives a failed job a second retry budget', postgres, asyn
   }
 });
 
-/** Every queue attempt of the only queued job fails. */
 async function exhaustJob(f: Awaited<ReturnType<typeof fixture>>, id: string) {
   for (let attempt = 0; attempt <= 5; attempt++) {
     const [job] = await f.boss.fetch(WEBHOOK_QUEUE, { batchSize: 1, includeMetadata: true });
@@ -826,7 +798,6 @@ async function handoffState(f: Awaited<ReturnType<typeof fixture>>, id: string) 
   return rows[0];
 }
 
-/** The queue runs each receipt exactly once, and another delivery afterwards adds nothing. */
 async function assertRunsOnce(f: Awaited<ReturnType<typeof fixture>>, ids: string[]) {
   const jobs = await f.boss.fetch(WEBHOOK_QUEUE, { batchSize: 100 });
   assert.deepEqual(jobs.map((job) => job.id).sort(), [...ids].sort());
@@ -838,7 +809,6 @@ async function assertRunsOnce(f: Awaited<ReturnType<typeof fixture>>, ids: strin
   assert.deepEqual(await f.boss.fetch(WEBHOOK_QUEUE, { batchSize: 100 }), []);
 }
 
-/** Polls PostgreSQL until a session of `application` waits as given, or `settled` reports an earlier end. */
 async function waitsOn(pool: Pool, application: string, event: string, settled = () => false) {
   for (let index = 0; index < 250 && !settled(); index++) {
     const { rowCount } = await pool.query(
@@ -933,7 +903,6 @@ test('a redelivery during a send that timed out but still commits shares its job
   try {
     await queue.start();
     await redelivering.start();
-    // Holds the first insert open after it wrote its row and before it commits.
     await f.pool.query(`CREATE FUNCTION hold_insert() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN PERFORM pg_advisory_xact_lock(1095); RETURN NULL; END $$;
       CREATE TRIGGER hold_insert AFTER INSERT ON ${f.schema}.job_common FOR EACH ROW EXECUTE FUNCTION hold_insert()`);
@@ -961,7 +930,6 @@ test('a redelivery during a send that timed out but still commits shares its job
 
 test('a duplicate delivery between two transactions of the first one loses nothing', postgres, async () => {
   const f = await fixture();
-  // Pauses the first delivery right after its first commit, where a duplicate can overtake it.
   let reachCommit = () => {};
   let resume = () => {};
   const committed = new Promise<void>((resolve) => {
@@ -1035,7 +1003,6 @@ test('a finished job outlasts the payload, so an unacknowledged send never runs 
     const [job] = await f.boss.fetch(WEBHOOK_QUEUE);
     await f.boss.complete(WEBHOOK_QUEUE, required(job).id);
     const age = async (interval: string) => {
-      // The collection time is immutable to ordinary sessions.
       await f.pool.query(`BEGIN; SET LOCAL session_replication_role=replica;
         UPDATE inbox_messages SET received_at=received_at-interval '${interval}',
           collected_at=collected_at-interval '${interval}',purge_after=purge_after-interval '${interval}'
@@ -1160,7 +1127,6 @@ for (const [stalled, lockMode] of [
               [f.receipt.id],
             )
           ).rows[0];
-        // PostgreSQL cancelled the statement, so no job exists and the next delivery may send it.
         assert.deepEqual(await state(), { queue_handoff_state: 'unconfirmed', state: 'pending' });
         assert.deepEqual(await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id }), []);
         assert.equal((await queue.ensureWebhookEnqueued(f.receipt.id)).status, 'enqueued');
@@ -1327,8 +1293,6 @@ test('real pg-boss terminal retry metadata cannot be reset or recreated', postgr
       );
       if (attempt < 5) {
         assert.equal(required((await f.boss.findJobs(WEBHOOK_QUEUE, { id: job.id }))[0]).state, 'retry');
-        // Advance only this disposable test job's schedule through the public
-        // API. Queue policy, retryCount and retryLimit remain the pinned values.
         await f.boss.update(WEBHOOK_QUEUE, undefined, { id: job.id, startAfter: new Date(0) });
       }
     }
@@ -1370,7 +1334,6 @@ test(
       const redact = await f.core.webhooks.receive(delivery);
       await f.queue.ensureWebhookEnqueued(redact.id);
       await exhaustJob(f, redact.id);
-      // Shopify redelivers: the handoff finds the failed job and marks the receipt failed and exhausted.
       await assert.rejects(f.queue.ensureWebhookEnqueued(redact.id), /exhausted/);
       const before = required(
         await f.pool.query(
@@ -1425,7 +1388,7 @@ test('restricted consumer grants permit only required retention and queue metada
     await f.pool.query(`CREATE ROLE ${role} LOGIN PASSWORD '${testPassword}'; GRANT insignia_queue_consume TO ${role}`);
     const url = new URL(f.connectionString);
     url.username = role;
-    // Disposable synthetic credentials work with both local trust and CI SCRAM.
+    // Works with both local trust and CI SCRAM.
     url.password = testPassword;
     restrictedPool = new Pool({ connectionString: url.href });
     restrictedCore = createDurableCore(new Pool({ connectionString: url.href }));
@@ -1460,7 +1423,6 @@ test('restricted consumer grants permit only required retention and queue metada
       ).rows[0].allowed,
       false,
     );
-    // #863: privacy recovery runs on the existing queue and privacy grants alone.
     const redact = await f.core.webhooks.receive({
       shopDomain: domain,
       topic: 'customers/redact',
@@ -1584,8 +1546,6 @@ test(
       });
       await producerQueue.start();
       await assert.rejects(producerQueue.ensureWebhookEnqueued(f.receipt.id), { code: '42501' });
-      // This tests only the additional handoff component, not all web ingress or
-      // production role provisioning. The actual production grants remain unknown.
       await f.pool.query(`GRANT USAGE ON SCHEMA public TO ${role};
       GRANT SELECT(id,source,retention_class,erasure_state,purge_after,state,last_error_class) ON inbox_messages TO ${role};
       GRANT UPDATE(state,last_error_class) ON inbox_messages TO ${role};

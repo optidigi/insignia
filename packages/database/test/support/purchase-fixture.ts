@@ -13,7 +13,6 @@ const repositories = {
   createPublicationRepository,
 };
 
-/** A new shop, or the given one, with one published product and an active signing key. */
 export async function publishedShop(
   db: Kysely<Database>,
   options?: Parameters<typeof publishShop>[3],
@@ -22,7 +21,6 @@ export async function publishedShop(
   return publishShop(repositories, db, shop ?? (await createTestShop(db)), options);
 }
 
-/** A published shop with one signed, accepted quote. */
 export async function purchaseFixture(
   db: Kysely<Database>,
   options?: Parameters<typeof publishShop>[3],
@@ -35,10 +33,7 @@ export async function purchaseFixture(
   return { ...shop, quote, authorization };
 }
 
-/**
- * One order line carrying an Insignia marker that verification could not bind. The store records
- * only orders with markers (or an existing purchase), so fixtures of failed verification need one.
- */
+/** The store records only orders with markers (or an existing purchase), so failed-verification fixtures need one. */
 export function unverifiedCustomizedLine() {
   return {
     lineId: 'gid://shopify/LineItem/1',

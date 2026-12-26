@@ -4,13 +4,7 @@ import { type GeometryV1, validateGeometry } from '@insignia/ui-visualizer/geome
 import { useEffect, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { purchasedVariantLabel } from '../shared/purchase-presentation.ts';
-import {
-  nothingToMake,
-  orderItemCount,
-  quantitiesOutdated,
-  remainingQuantity,
-  remainingTotal,
-} from '../shared/purchase-remaining.ts';
+import { nothingToMake, orderItemCount, quantitiesOutdated, remainingTotal } from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney, purchaseRate } from '../shared/purchase-view';
 import AdminDisclosure from './AdminDisclosure';
 
@@ -29,7 +23,7 @@ export function PurchasedItemImage({
     (group) =>
       group.productId === line.productId && group.variants.some((variant) => variant.variantId === line.variantId),
   );
-  // The retained DTO has no order-line-to-design key. An image is safe only for one matching design.
+  // The retained DTO has no order-line-to-design key: an image is safe only for one matching design.
   const matching = candidates.length === 1 ? candidates : [];
   const deadline = Math.min(
     ...matching.map((group) => Date.parse(group.payloadExpiresAt)).filter((time) => time > now),
@@ -49,9 +43,7 @@ export function PurchasedItemImage({
         src = image ? group.imageUrls[image.revisionId] : undefined;
         if (src) break;
       }
-    } catch {
-      // Erased or unavailable design metadata has no current-product fallback.
-    }
+    } catch {}
     if (src) break;
   }
   return (
@@ -63,7 +55,6 @@ export function PurchasedItemImage({
   );
 }
 
-/** Purchased line values remain distinct from the full order total and Shopify settlement. */
 export default function PurchaseItems({ purchase, aside = false }: { purchase: PurchaseView; aside?: boolean }) {
   const { t, formatLocale } = useAdminLocale();
   const products = new Map<string, PurchaseView['lines']>();
@@ -156,7 +147,7 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
                               t('orders:items.refundedCount', {
                                 formattedCount: number.format(item.refundedQuantity ?? 0),
                               }),
-                              t('orders:items.leftToMake', { formattedCount: number.format(remainingQuantity(item)) }),
+                              orderItemCount([item], t, formatLocale),
                             ].join(' · ')}
                           </s-text>
                         )}

@@ -24,7 +24,6 @@ import { purchaseFixture } from './support/purchase-fixture.js';
 type Fixture = Awaited<ReturnType<typeof purchaseFixture>>;
 type Core = ReturnType<typeof createDurableCore>;
 
-// Lean pricing accepts one final nonnegative surcharge per method/placement/size.
 const leanRule = {
   id: 'lean-unit',
   scope: { kind: 'step', placementId: 'front', methodId: 'method', stepId: 'step' },
@@ -33,7 +32,6 @@ const leanRule = {
 };
 const ownerBinding = 'b'.repeat(64);
 
-/** #386: renewal prices and observes readiness before its shop fence, like acceptance. */
 describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
   let database: Kysely<Database>;
   let observer: Pool;
@@ -63,11 +61,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
     authorizationEpoch: fixture.authorizationEpoch,
   });
 
-  /**
-   * Production buyer composition (stored reads on the shared pool) over a real accepted quote, with synthetic
-   * provider reads. `beforeFence` runs after preparation, before the renewal takes the shop fence; `inFence`
-   * runs first inside it. Provider reads made while the fence is held are recorded.
-   */
+  /** `beforeFence` runs after preparation, before the renewal takes the shop fence; `inFence` runs first inside it. */
   async function renewalFixture(core: Core, companyLocationId?: string) {
     const fixture = await purchaseFixture(database, { pricingRules: [leanRule] });
     const scope = scopeOf(fixture);
@@ -81,8 +75,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       return value();
     };
     const observe: NonNullable<QuoteAuthorityPorts['readiness']['observe']> = async ({ quote }) => {
-      // Production readiness: release evidence, public config and Function ownership from Shopify, and the
-      // effective revisions from the store; inside the fence only the stored signing-key configuration.
       await provider('release-and-functions', () => undefined);
       const effective = await Promise.all(
         quote.effectiveRevisions.map((revision) => core.acceptedQuotes.getEffective(quote.shopId, revision.productId)),
@@ -91,7 +83,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       return {
         async assertCurrent() {
           await keys.desiredPublicConfig(scope, new Date());
-          // Production readiness compares the key selected before the fence with the active durable key.
           const active = (await core.signingKeys.list(scope)).filter((key) => key.state === 'active');
           if (active.length !== 1 || active[0]?.keyId !== selectedKeyId) throw new Error('Buyer signing key changed');
         },
@@ -119,7 +110,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       storeConversions: async () => [],
       artwork: {
         replayBinding: () => ownerBinding,
-        // A stored fact, re-read inside the fence at signing (#390); not a provider read.
         readUsability: async (input) =>
           input.choices.map((choice) => ({
             ...choice,
@@ -278,7 +268,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
   }
 
   it('lets ten concurrent acceptances in the shop through while a renewal holds the fence (production pool size)', async () => {
-    // The buyer bootstrap's pool: ten connections shared by the fence holder and every waiting acceptance.
+    // As the buyer bootstrap's pool: ten connections shared by the fence holder and every waiting acceptance.
     const core = createDurableCore(
       new Pool({ connectionString: process.env.DATABASE_URL, max: 10, connectionTimeoutMillis: 5000 }),
     );
@@ -348,7 +338,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
           companyLocationId: '5210341642',
         });
       }
-      // Back on Functions that can't read such a set: a finished renewal is still answered, a new one asks for a review.
       f.composition.maxLineFlags = 1;
       const signed = f.signatures();
       expect((await f.renew('company-renewal')).authorization).toEqual(renewed.authorization);
@@ -362,7 +351,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
   it('rejects a renewal whose stored facts changed between preparation and the fence, without signing', async () => {
     const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL, max: 4 }));
     try {
-      // Epoch bump (suspected leak): the accepted quote's authorization identity is no longer current.
       const epoch = await renewalFixture(core);
       const before = epoch.signatures();
       epoch.hooks.beforeFence = async () => {
@@ -376,7 +364,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       expect(epoch.signatures()).toBe(before);
       expect(await epoch.renewals()).toBe(0);
 
-      // Republish: the effective publication operation the renewal priced against was replaced.
       const republished = await renewalFixture(core);
       republished.hooks.beforeFence = async () => {
         const { shopId, configId, revisionId, generation } = republished.fixture;
@@ -416,7 +403,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       expect(republished.signatures()).toBe(signed);
       expect(await republished.renewals()).toBe(0);
 
-      // Key rotation: the key selected before the fence is no longer the active durable key.
       const rotated = await renewalFixture(core);
       rotated.hooks.beforeFence = async () => {
         const next = generateKeyPairSync('ed25519');
@@ -438,7 +424,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       expect(rotated.signatures()).toBe(beforeRotation);
       expect(await rotated.renewals()).toBe(0);
 
-      // Uninstall: the installation the quote belongs to is deactivated.
       const uninstalled = await renewalFixture(core);
       uninstalled.hooks.beforeFence = async () => {
         expect(
@@ -482,7 +467,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
     let releaseTimer: NodeJS.Timeout | undefined;
     const holdFence = async (f: Awaited<ReturnType<typeof renewalFixture>>) => {
       await holder.query('BEGIN');
-      // The fence every signing-key writer, epoch bump and uninstall takes (FOR UPDATE OF s, i).
       await holder.query('SELECT * FROM signing_key_scope($1, $2::bigint, true)', [
         f.fixture.shopId,
         f.fixture.generation,
@@ -495,14 +479,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       await holder.query('ROLLBACK').catch(() => {});
     };
     try {
-      // Held before the renewal starts: the replay lookup is the first statement to wait.
       const early = await renewalFixture(core);
       await holdFence(early);
       let started = Date.now();
       await expect(early.renew('fence-held-early')).rejects.toMatchObject({ code: '55P03' });
       expect(Date.now() - started).toBeLessThan(6000);
       await release();
-      // Taken after preparation: the renewal's own fence statement waits.
       const late = await renewalFixture(core);
       late.hooks.beforeFence = async () => {
         await holdFence(late);

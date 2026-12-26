@@ -1,7 +1,7 @@
 import { type PublishedConfig, validatePublishedConfig } from '../config/model.js';
 import { type PricingInput, priceProposal } from './evaluate.js';
 
-/** Authoring targets only. Draft validation and pricing each check the amounts against the currency's decimals. */
+/** Draft validation and pricing each check the amounts against the currency's decimals. */
 export function validateLeanConfig(input: PublishedConfig): PublishedConfig {
   const config = validatePublishedConfig(input);
   for (const rule of config.pricingRules) {
@@ -19,10 +19,8 @@ export function validateLeanConfig(input: PublishedConfig): PublishedConfig {
   return config;
 }
 
-/** Constrain new inputs, then reuse the retained exact-money engine and original protocol economics. */
 export function priceLeanProposal(input: PricingInput) {
   const configs = input.configs.map(validateLeanConfig);
-  // One rate prices everything, and only when the shopper's currency is not the store's.
   const { fx, currency } = input;
   if (
     configs.some(({ shopCurrency }) =>

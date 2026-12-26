@@ -1,4 +1,3 @@
-/** Measuring the product image in the placement editor: the known-length form and the resulting size estimate. */
 import { centimetres } from '@insignia/visualizer/fit';
 import { printAreaMm } from '@insignia/visualizer/geometry';
 import { useRef } from 'preact/hooks';
@@ -130,15 +129,7 @@ export function PlacementMeasurementControls({
   );
 }
 
-/** Stands where the estimated size would: measuring is optional, so it says only what it is good for. */
-export function PlacementMeasurementOffer({
-  outdated,
-  onMeasure,
-}: {
-  /** The image changed after it was measured, so that measurement no longer counts. */
-  outdated: boolean;
-  onMeasure(): void;
-}) {
+export function PlacementMeasurementOffer({ outdated, onMeasure }: { outdated: boolean; onMeasure(): void }) {
   const { t: translateUi } = useAdminLocale();
   return (
     <div class="placement-image-scale placement-measurement-offer" data-measurement-offer="">

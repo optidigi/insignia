@@ -109,7 +109,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('merchant-owned preview lifecy
     const f = await fixture();
     const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     const digest = '4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6';
-    // Provider decoding/storage are explicit local doubles; the application and PostgreSQL store are real.
     const objects = new Map<string, Uint8Array>();
     let writes = 0;
     const capture = createMerchantPreviewCapture({
@@ -170,10 +169,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('merchant-owned preview lifecy
     const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     const objects = new Map<string, Uint8Array>();
     const removals: string[] = [];
-    // An early synthetic capture clock gives these fixtures queue priority through valid state transitions.
+    // An early capture clock gives these fixtures queue priority.
     const capturedAt = new Date('1800-01-01T00:00:00Z');
     let clock = capturedAt;
-    // Real application and durable store; only catalog/inspection/storage ports are local doubles.
     const capture = createMerchantPreviewCapture({
       store,
       clock: () => clock,
@@ -275,7 +273,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('merchant-owned preview lifecy
     await releaseEndedFiles(core.purchases);
     expect(await store.selectCleanup(100, now)).not.toContain(f.row.assetId);
     expect((await store.markDeleting(other.row.assetId, now))?.state).toBe('DELETING');
-    // Read as the photos of the installation the order belongs to, by the reinstalled shop.
     expect((await store.getForRevision(f.scope, target)).map((r) => r.assetId)).toEqual([f.row.assetId]);
     expect(await store.getForRevision({ ...f.scope, installationGeneration: '2' }, target)).toEqual([]);
 
@@ -471,7 +468,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('merchant-owned preview lifecy
       rows.push(f.row);
     }
     const blocked = new Set(rows.slice(0, 3).map((r) => r.assetId));
-    // Isolate deterministic queue ordering from other fixtures in this shared disposable test DB.
+    // Isolates queue ordering from other fixtures in the shared database.
     for (let index = 0; index < rows.length; index++)
       await pool.query('UPDATE merchant_preview_assets SET updated_at=$2 WHERE asset_id=$1', [
         rows[index]?.assetId,

@@ -25,9 +25,7 @@ interface Props {
   appliedFilters?: ComponentChildren;
 }
 
-/** App-owned search surface. Public Polaris owns all actions and overlays.
- * A standard input avoids copying Shopify's private contenteditable query editor.
- */
+/** A standard input avoids copying Shopify's private contenteditable query editor. */
 export default function AdminIndexToolbar({
   id,
   label,
@@ -53,8 +51,7 @@ export default function AdminIndexToolbar({
   useLayoutEffect(() => {
     const field = input.current;
     if (!field) return;
-    // Bind the platform's lowercase events explicitly; Preact's JSX event
-    // casing does not normalize composition events in every browser.
+    // Preact's JSX event casing doesn't normalize composition events in every browser.
     const start = () => {
       composing.current = true;
     };
@@ -166,7 +163,6 @@ export default function AdminIndexToolbar({
   );
 }
 
-/** Applied filters edit through their label and clear through Polaris' remove control. */
 export function AdminFilterChip({
   toolbarId,
   label,

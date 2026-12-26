@@ -5,9 +5,6 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { record, required } from './support/fixtures.mts';
 
-// Scope: the real built preview-media module in an isolated browser against a local stand-in for the presigned
-// storage URL. Not a native R2 observation.
-
 const pixel = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
   'base64',
@@ -99,13 +96,12 @@ test('preview media follows the storage provider, not the browser clock', { time
       response.setHeader('Content-Type', 'text/html');
       return response.end(`<!doctype html><script type="module">${harness}</script>`);
     }
-    // An expired presigned URL is refused by the storage provider.
     if (path === '/p/expired.png') {
       response.statusCode = 403;
       return response.end('<Error><Code>AccessDenied</Code></Error>');
     }
     if (path === '/p/hang.png') return;
-    // A refusal that carries no cross-origin permission surfaces in the browser as a failed fetch.
+    // A refusal without CORS permission surfaces in the browser as a failed fetch.
     if (path === '/p/dropped.png') return request.socket.destroy();
     response.setHeader('Content-Type', 'image/png');
     response.end(pixel);
@@ -130,31 +126,25 @@ test('preview media follows the storage provider, not the browser clock', { time
       ] as const),
     );
 
-  // A descriptor that is "expired" by the browser clock (a fast clock) but still valid at the provider loads at once.
   const skewed = await run(['/p/ok.png'], 'past');
   assert.deepEqual(skewed, { requests: 1, ok: true, blob: true });
   assert.equal(hits['/p/ok.png'], 1);
 
-  // A URL the provider refuses is replaced once by a fresh descriptor of the same photo.
   const refreshed = await run(['/p/expired.png', '/p/ok.png'], 'future');
   assert.deepEqual(refreshed, { requests: 2, ok: true, blob: true });
   assert.equal(hits['/p/expired.png'], 1);
 
-  // Also when the refusal reaches the browser only as a failed fetch.
   const dropped = await run(['/p/dropped.png', '/p/ok.png'], 'past');
   assert.deepEqual(dropped, { requests: 2, ok: true, blob: true });
 
-  // A second refusal is final: one refresh, no loop.
   const refused = await run(['/p/expired.png'], 'future');
   assert.equal(refused.ok, false);
   assert.equal(refused.requests, 2);
   assert.equal(hits['/p/expired.png'], 3);
 
-  // Several refused photos are re-described in one request, not one per photo.
   const batch = record(await page.evaluate(() => Reflect.get(window, 'batch')()));
   assert.deepEqual(batch, { requests: 2, loaded: 3 });
 
-  // An abort (the editor went away) and a stalled download are not refusals: no second descriptor request.
   const aborted = record(await page.evaluate(() => Reflect.get(window, 'stalled')('abort')));
   assert.deepEqual(aborted, { requests: 1, failed: true, name: 'AbortError' });
   const timedOut = record(await page.evaluate(() => Reflect.get(window, 'stalled')('timeout')));

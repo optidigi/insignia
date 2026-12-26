@@ -13,7 +13,6 @@ test('order times show in the shop time zone with its label, or labelled UTC whe
   const utc = (date: string) => `${date} UTC`;
   // ICU versions differ in which space they put before AM/PM.
   const shown = (...args: Parameters<typeof formatShopDateTime>) => formatShopDateTime(...args).replace(/\s/g, ' ');
-  // The Orders list and the order detail share this one format, so one order shows one time.
   assert.equal(shown('en-US', created, 'America/New_York', utc), 'Nov 16, 2026, 04:46 PM EST');
   assert.equal(shown('en-GB', created, 'Europe/Amsterdam', utc), '16 Nov 2026, 22:46 CET');
   assert.equal(shown('en-US', created, undefined, utc), 'Nov 16, 2026, 9:46 PM UTC');
@@ -51,7 +50,6 @@ test('archive preparation requires verified metadata instead of treating an ordi
 test('a resolved single-variant line shows no variant label; only a failed lookup says unavailable', () => {
   const unavailable = 'Variant name unavailable';
   assert.equal(purchasedVariantLabel({ title: 'Shirt', variantTitle: 'Blue / M' }, unavailable), 'Blue / M');
-  // Shopify gives no variant title for a product's only ("Default Title") variant.
   assert.equal(purchasedVariantLabel({ title: 'Shirt', variantTitle: null }, unavailable), null);
   assert.equal(purchasedVariantLabel({ title: 'Shirt' }, unavailable), null);
   assert.equal(purchasedVariantLabel({ title: null, variantTitle: null }, unavailable), unavailable);

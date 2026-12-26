@@ -235,6 +235,13 @@ export default function HomeGettingStarted({
                               </div>
                             )}
                             <s-paragraph>{testBlocked ? t('home:guidance.test.blocked') : description}</s-paragraph>
+                            {step.id === 'order-card' && (
+                              <s-ordered-list>
+                                <s-list-item>{t('home:guidance.order-card.openOrder')}</s-list-item>
+                                <s-list-item>{t('home:guidance.order-card.addBlock')}</s-list-item>
+                                <s-list-item>{t('home:guidance.order-card.pin')}</s-list-item>
+                              </s-ordered-list>
+                            )}
                             <div class="home-guide__action">
                               {actionContent ?? (
                                 <s-button

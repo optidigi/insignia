@@ -6,7 +6,6 @@ import { jsonRecord } from './validation.mts';
 const privateName =
   /(?:^\.env(?:\.|$)|\.env$|^(?:auth|session|context|credentials|inspection|m6-r2)\.json$|\.pem$|\.key$)/i;
 
-/** Validate the existing pnpm portable worker before copying any runtime files. */
 export async function validatePortableWorker(workerPackage: string) {
   const worker = await realpath(workerPackage);
   assert.equal(jsonRecord(await readFile(join(worker, 'package.json'), 'utf8')).name, '@insignia/worker');
@@ -26,7 +25,6 @@ export async function validatePortableWorker(workerPackage: string) {
   return worker;
 }
 
-/** Copy only the allowlisted closure of a previously validated portable worker. */
 export async function copyPortableWorker(worker: string, destination: string) {
   for (const name of ['dist', 'node_modules', 'package.json'])
     await cp(join(worker, name), join(destination, name), {

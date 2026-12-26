@@ -1,6 +1,6 @@
 import { readRequestJsonObject, withRequestBodyReader } from '../request-body.ts';
 
-/** One bounded read shared by capability verification and declaration handling. No tee/clone. */
+/** One bounded read shared by capability verification and declaration handling. No tee or clone. */
 const bodies = new WeakMap<Request, Promise<Record<string, unknown> | null>>();
 export function artworkJsonBody(request: Request): Promise<Record<string, unknown> | null> {
   const existing = bodies.get(request);

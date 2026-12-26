@@ -3,13 +3,13 @@ import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
 import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
 import { loadArtworkStorageProfile } from '@insignia/storage';
 import { Pool } from 'pg';
+import { separateFileFaults } from './artwork/file-fault.js';
 import { inspectArtwork } from './artwork/inspection.js';
 import { startArtworkInspectionProcess } from './artwork-process.js';
 import { qualifyArtworkRuntimeRole } from './artwork-role.js';
 import { createArtworkRunner } from './artwork-runner.js';
 
-/** Dedicated Linux host entrypoint, with inspection-only DB/storage credentials.
- * No Shopify secret, signing envelope, pg-boss consumer or unisolated fallback. */
+/** No Shopify secret, signing envelope, pg-boss consumer or unisolated fallback. */
 function required(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error('Artwork host configuration required');
@@ -39,9 +39,10 @@ try {
   const service = createArtworkService({
     store: core.artwork,
     storage,
-    inspect: inspectArtwork,
-    // One asset's failed cleanup stays durable and backs off; codes and its attempt count only (#465, #474).
-    // The failure reason and the review flag are on the row.
+    inspect: separateFileFaults(inspectArtwork, (attempt) =>
+      observability.logger.warn('queue_job_rejected', { errorClass: 'ARTWORK_FILE_FAILED', attempt }),
+    ),
+    // Failed cleanup stays durable and backs off; log codes and the attempt count only.
     onCleanupError: (errorClass, attempt) =>
       observability.logger.warn('queue_job_rejected', { errorClass, ...(attempt === undefined ? {} : { attempt }) }),
     onCleanupReview: (count) => observability.metrics.artworkCleanupReview(count),
@@ -51,7 +52,7 @@ try {
         store: core.merchantPreviews,
         onCleanupError: (errorClass) => observability.logger.error('queue_job_rejected', { errorClass }),
         storage,
-        // Cleanup owns only existing durable rows. This process never reads Shopify.
+        // This process never reads Shopify.
         readImage: async () => {
           throw new Error('Merchant catalog access is unavailable in cleanup');
         },

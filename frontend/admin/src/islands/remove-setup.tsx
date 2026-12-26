@@ -1,4 +1,3 @@
-/** Removing setups: from the Products list and from the editor's "More actions". */
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import Dialog from '../methods/method-dialog.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
@@ -12,13 +11,11 @@ import {
   type SetupToRemove,
 } from './product-setup-removal.js';
 
-/** With more products than this, the question gives their number only. */
 const NAMED = 5;
 
 /** Their texts tell the merchant to publish again, which is not what they were doing. */
 const ABOUT_PUBLISHING = new Set<unknown>(['STORE_PREPARING', 'STORE_SETUP_INTERRUPTED']);
 
-/** What became of a removal: how many setups are gone, and why the others aren't. */
 export function RemovalResult({ total, notRemoved }: { total: number; notRemoved: readonly SetupNotRemoved[] }) {
   const { t, formatLocale } = useAdminLocale();
   const removed = total - notRemoved.length;
@@ -58,7 +55,6 @@ export default function RemoveSetupDialog({
 }: {
   products: readonly SetupToRemove[];
   onClose(): void;
-  /** Also after the merchant closed the dialog meanwhile, which stops the removal. */
   onFinished(notRemoved: SetupNotRemoved[]): void;
 }) {
   const { t } = useAdminLocale();

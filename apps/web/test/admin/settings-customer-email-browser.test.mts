@@ -3,18 +3,12 @@ import { test } from 'node:test';
 import type { Page } from 'playwright';
 import { browserFixture, preferences, routePolaris } from './support/selected-browser.mts';
 
-/** Built Settings page against a synthetic preferences service: the "Email customers about missing artwork" switch. */
-
 type Scenario = {
   enabled?: boolean;
   canEdit?: boolean;
-  /** How the next save answers: saved (default), a server error, or a version conflict after another change. */
   save?: 'saved' | 'error' | 'conflict';
-  /** Answers for the next saves, before falling back to `save`. */
   saveOutcomes?: ('saved' | 'error')[];
-  /** Holds each save's answer until the test releases it. */
   hold?: { release?: () => void };
-  /** Without Shopify's toast (no host), the page confirms in its own status text. */
   noToast?: boolean;
   readFails?: boolean;
   saves?: { key: string | null; body: unknown }[];
@@ -65,7 +59,6 @@ async function openSettings(t: Parameters<typeof browserFixture>[0], scenario: S
     const outcome = scenario.saveOutcomes?.shift() ?? scenario.save;
     if (outcome === 'error') return route.fulfill({ status: 503, json: { error: 'Store preferences unavailable' } });
     if (outcome === 'conflict') {
-      // Another staff member already turned it off.
       view = { ...view, notificationsVersion: '4', notifications: { customerArtworkEmail: false } };
       return route.fulfill({
         status: 409,
@@ -84,13 +77,11 @@ async function openSettings(t: Parameters<typeof browserFixture>[0], scenario: S
 }
 
 const emailSwitch = (page: Page, name = 'Email customers about missing artwork') =>
-  // Polaris renders the switch as a native checkbox in its shadow root.
   page.getByRole('checkbox', { name, exact: true });
 
 test('the store choice is on by default and turning it off saves only that choice', { timeout: 30000 }, async (t) => {
   const saves: { key: string | null; body: unknown }[] = [];
   const page = await openSettings(t, { saves });
-  // The section host has no box of its own; its heading is drawn by Polaris.
   await page.locator('s-section[heading="Customer emails"]').waitFor({ state: 'attached' });
   const control = emailSwitch(page);
   await control.click({ trial: true });
@@ -159,10 +150,9 @@ test('an unreadable store choice is explained instead of guessed', { timeout: 30
 
 test('the choice reads in the merchant language', { timeout: 30000 }, async (t) => {
   const page = await openSettings(t, { locale: 'nl' });
-  // The section host has no box of its own; its heading is drawn by Polaris.
   await page.locator('s-section[heading="E-mails aan klanten"]').waitFor({ state: 'attached' });
   const control = emailSwitch(page, 'Klanten mailen als er een ontwerp ontbreekt');
-  await control.click({ trial: true }); // enabled once the store choice is read
+  await control.click({ trial: true });
   assert.equal(await control.isChecked(), true);
 });
 
@@ -196,7 +186,6 @@ test('a change shows Saving… while it is saved and Shopify confirms it once', 
   const page = await openSettings(t, { hold });
   const control = emailSwitch(page);
   await control.click({ trial: true });
-  // Screen readers hear the progress because the polite status region exists before its text changes.
   await status(page).waitFor({ state: 'attached' });
   assert.equal(await status(page).getAttribute('role'), 'status');
   assert.equal((await status(page).innerText()).trim(), '');
@@ -211,7 +200,6 @@ test('a change shows Saving… while it is saved and Shopify confirms it once', 
   assert.deepEqual(await toasts(page), ['Setting saved.']);
   assert.equal((await status(page).innerText()).trim(), '', 'the toast is the confirmation');
   assert.equal(await control.isChecked(), false);
-  // Keyboard users keep their place on the switch after the save.
   await page.waitForFunction(() => document.activeElement?.id === 'customer-artwork-email');
 });
 
@@ -232,15 +220,12 @@ test('a failed save offers Try again, which resumes only the unresolved change',
   await control.click();
   await page.getByText('Your change couldn’t be saved. Try again.', { exact: true }).waitFor();
   assert.deepEqual(await toasts(page), []);
-  // The resumed write saves; any further new write would fail, so a second write would report a false failure.
   scenario.saveOutcomes = ['saved'];
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await page.waitForFunction(() => (window as unknown as { insigniaToasts: string[] }).insigniaToasts.length === 1);
   assert.equal(await control.isChecked(), false);
   assert.equal(await page.getByText('Your change couldn’t be saved. Try again.', { exact: true }).count(), 0);
-  // The retry button leaves with its banner; focus returns to the switch instead of the document.
   await page.waitForFunction(() => document.activeElement?.id === 'customer-artwork-email');
-  // Try again resends the unresolved first write with its original key, and nothing else.
   assert.deepEqual(
     saves.map((save) => (save.body as { notifications: unknown }).notifications),
     [{ customerArtworkEmail: false }, { customerArtworkEmail: false }],

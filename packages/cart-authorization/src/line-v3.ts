@@ -1,12 +1,8 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { currencyExponent } from './currency.ts';
 
-/**
- * Cart-line authorization v3: one Ed25519 signature per issuance over a header that commits to a
- * Merkle root of per-line records. Every customized cart line carries the shared signed prefix
- * (header + signature), its own record and its inclusion proof, so it verifies without any other
- * line. Quantity and totals are deliberately not signed. Exact layout: docs/architecture/CART-LINE-V3.md.
- */
+/** One Ed25519 signature per issuance over a header that commits to a Merkle root of line records; quantity and
+ * totals are not signed. Layout: docs/architecture/CART-LINE-V3.md. */
 export const DOMAIN_V3 = Buffer.from('Insignia\0CartLineAuthorization\0v3\0', 'ascii');
 export const LEAF_LABEL_V3 = Buffer.from('Insignia\0CartLine\0v3\0', 'ascii');
 export const LINE_ATTRIBUTE = '_insignia_line_v3';
@@ -16,8 +12,8 @@ export const SIGNATURE_BYTES = 64;
 export const PREFIX_V3_BYTES = HEADER_V3_BYTES + SIGNATURE_BYTES;
 /** 177 bytes is a multiple of 3, so the prefix is an exact, padding-free 236-character string. */
 export const PREFIX_V3_CHARS = 236;
-/** Header flags: bit 0 says that every record also signs the garment's own unit price (`baseMinor`). Bit 1, only beside
- * bit 0, that these are a company's own prices and that `marketId` holds its Shopify B2B location. */
+/** Header flags: bit 0, every record signs the garment's unit price; bit 1, only with bit 0, the prices are a
+ * company's own and `marketId` holds its Shopify B2B location. */
 const BASE_PRICE_FLAGS_V3 = 1;
 export const COMPANY_FLAGS_V3 = 3;
 const RECORD_V3_BYTES = 17;
@@ -50,7 +46,7 @@ export interface AuthorizationSigner {
   signLineSet(input: SignLineSetInput): Promise<SignLineSetResult>;
 }
 export interface HeaderV3 {
-  /** 1 or `COMPANY_FLAGS_V3`: whom the set serves. 0, without base prices, only on orders from before 23 December 2026. */
+  /** 0 (no base prices) only on older stored orders. */
   flags: number;
   keyId: number;
   generationHex: string;
@@ -66,16 +62,14 @@ export interface HeaderV3 {
   validThroughDay: number;
   rootHex: string;
 }
-/** The claims of one signed line: quote-global index, real variant, pre-discount unit price. */
 export interface LineRecordV3 {
   index: number;
   variantId: string;
   unitMinor: string;
-  /** Shopify's own unit price in the signed currency, without the customization. Present unless flags = 0. */
+  /** Without the customization; present unless flags = 0. */
   baseMinor?: string;
 }
 export interface LineCarrierV3 {
-  /** The first 236 characters, identical on every line of one issued set. */
   prefix: string;
   header: HeaderV3;
   signature: Buffer;
@@ -98,7 +92,6 @@ function hexBytes(text: string, bytes: number, name: string): Buffer {
     throw new Error(`${name}: invalid bytes`);
   return Buffer.from(text, 'hex');
 }
-/** Proof depth is fixed by the signed line count: ceil(log2 n), 0 for one line. */
 export function depthForCount(count: number): number {
   unsigned(count, MAX_LINES_V3, 'count');
   if (count < 1) throw new Error('count: at least one line');
@@ -111,7 +104,6 @@ function recordBytes(flags: number): number {
   return flags === 0 ? RECORD_V3_BYTES : RECORD_WITH_BASE_V3_BYTES;
 }
 const signsBase = (record: LineRecordV3) => record.baseMinor !== undefined;
-/** Whether a set was signed for this country and Market or, for a company, this country and company location. */
 export function signedForV3(
   header: { flags?: number; country: string; marketId: string },
   context: { country: string; marketId: string; companyLocationId?: string },
@@ -275,13 +267,11 @@ export function merkleRootV3(records: readonly LineRecordV3[]): Buffer {
 function proofFromLevels(tree: readonly Buffer[][], index: number): Buffer[] {
   return tree.slice(0, -1).map((level, k) => at(level, (index >> k) ^ 1));
 }
-/** Sibling hashes from leaf to root; bit k of the index selects the side at level k. */
 export function merkleProofV3(records: readonly LineRecordV3[], index: number): Buffer[] {
   const all = levels(records);
   unsigned(index, records.length - 1, 'index');
   return proofFromLevels(all, index);
 }
-/** Recompute the root from one record and its proof. Requires the proof length the count fixes. */
 export function proofRootV3(record: LineRecordV3, proof: readonly Uint8Array[], count: number): Buffer {
   const depth = depthForCount(count);
   checkRecord(record, count);
@@ -302,16 +292,11 @@ function canonical(text: unknown, bytes: number): Buffer {
   if (raw.length !== bytes || raw.toString('base64url') !== text) throw new Error('noncanonical carrier');
   return raw;
 }
-/** Decode the shared 236-character prefix: header + signature. */
 export function decodePrefixV3(text: unknown): { header: HeaderV3; signature: Buffer } {
   const raw = canonical(text, PREFIX_V3_BYTES);
   return { header: decodeHeaderV3(raw.subarray(0, HEADER_V3_BYTES)), signature: raw.subarray(HEADER_V3_BYTES) };
 }
-/**
- * Strict canonical structure decode of one line carrier. It checks the exact length implied by the
- * signed flags and count, the record index against that count and the proof length; it does not verify the
- * signature or the Merkle inclusion (see verifyLineCarrierV3).
- */
+/** Structure only: the signature and Merkle inclusion are not verified here. */
 export function decodeLineCarrierV3(text: unknown): LineCarrierV3 {
   if (typeof text !== 'string' || text.length < PREFIX_V3_CHARS) throw new Error('invalid carrier');
   const prefix = text.slice(0, PREFIX_V3_CHARS);
@@ -326,7 +311,7 @@ export function decodeLineCarrierV3(text: unknown): LineCarrierV3 {
   );
   return { prefix, header, signature, record, proof };
 }
-/** Inclusion check only: the record and proof hash to the root the header signs. */
+/** Inclusion only: the signature is not verified here. */
 export function lineCarrierIncludedV3(carrier: LineCarrierV3): boolean {
   return proofRootV3(carrier.record, carrier.proof, carrier.header.count).equals(
     Buffer.from(carrier.header.rootHex, 'hex'),
@@ -349,7 +334,6 @@ export function encodeLineCarrierV3(prefix: Uint8Array, record: LineRecordV3, pr
 export function lineRefV3(setHex: string, index: number): string {
   return Buffer.concat([hexBytes(setHex, 16, 'set'), Buffer.of(unsigned(index, 0xff, 'index'))]).toString('base64url');
 }
-/** `flags` is 3 when the prices are a company's own, 1 otherwise. */
 export type HeaderV3Claims = Omit<HeaderV3, 'rootHex' | 'count' | 'flags'> & {
   /** Signs for this Shopify B2B location instead of `marketId`. */
   companyLocationId?: string;
@@ -418,12 +402,8 @@ export async function issueLineSetV3(
   };
 }
 
-/**
- * Lean v3 issuance signs a unit price that holds at any quantity. Refuse economics whose price
- * depends on quantity: setup allocation, quantity-selected components, split buckets or non-linear totals.
- * Each record also carries the garment price the quote was calculated from; linear economics
- * list one line per priced variant, in the same order.
- */
+/** A signed unit price must hold at any quantity, so economics that depend on quantity are refused.
+ * Economics lines are one per priced variant, in record order. */
 export function linearLineRecordsV3(economics: {
   groups: readonly {
     setupMinor: string;
@@ -485,13 +465,8 @@ export function linearLineRecordsV3(economics: {
   });
 }
 
-/**
- * Verify carriers that claim one signed set (e.g. the lines of one order): one shared prefix, canonical
- * structure, in-range indices, Merkle inclusion and one Ed25519 signature under the given raw public key.
- * A split signed line repeats its index: only the byte-identical carrier may repeat, so at most `count`
- * distinct indices appear. Records are returned per carrier, in input order. Context, day window, key
- * admission and each part's variant, price and quantity belong to the caller.
- */
+/** Only the byte-identical carrier may repeat an index (a split line). Context, day window, key admission and
+ * each part's variant, price and quantity are the caller's checks. */
 export function verifyLineSetV3(
   carriers: readonly string[],
   publicKey: Uint8Array,

@@ -3,9 +3,7 @@ import { Pool } from 'pg';
 
 type Overrides = { [K in keyof DurableCore]?: Partial<DurableCore[K]> };
 
-/** Complete real repository interfaces, with a transport that can never reach PostgreSQL.
- * Tests override only the operations their scenario permits; an unexpected SQL operation fails.
- */
+/** Never reaches PostgreSQL: an unexpected SQL operation fails. */
 export function durableCoreFixture(overrides: Overrides): DurableCore {
   const pool = new Pool();
   const deny = () => {

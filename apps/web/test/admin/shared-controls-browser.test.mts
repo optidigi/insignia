@@ -183,6 +183,3 @@ test('missing app configuration renders stable Polaris recovery without bootstra
   await page.screenshot({ path: '/tmp/insignia-canonical-unavailable-mobile.png', fullPage: true });
   assert.deepEqual([...apiRequests], []);
 });
-
-// Selected Methods resource browsing, cancel, save, loss recovery and deletion now run
-// through the actual selected route in selected-methods-browser.test.mts.

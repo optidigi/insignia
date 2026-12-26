@@ -28,7 +28,7 @@ export function qualificationTarget(value: unknown, suffix = randomUUID().replac
 }
 
 export async function qualifyRuntime(ownerValue: string | undefined) {
-  // Replace any prior invocation's evidence before parsing configuration or connecting.
+  // Replace earlier evidence before parsing configuration or connecting.
   await mkdir(evidence, { recursive: true });
   await writeFile(
     new URL('runtime-role-ci.json', evidence),
@@ -151,7 +151,7 @@ export async function qualifyRuntime(ownerValue: string | undefined) {
   } finally {
     try {
       if (created) {
-        // This identifier was newly created here, never supplied by the caller.
+        // Newly created here, never supplied by the caller.
         await ownerPool.query(`DROP DATABASE ${database} WITH (FORCE)`);
         result.databaseRemoved = true;
       }

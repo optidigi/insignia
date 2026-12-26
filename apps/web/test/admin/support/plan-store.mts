@@ -1,21 +1,15 @@
 import type { BillingView, IncludedProductsPage } from '@insignia/contracts';
 import type { Page } from 'playwright';
 
-/** A synthetic store whose plan includes a limited number of customizable products (#1332), answering what Home, Products
- * and the window read. */
 export type PlanStore = {
   published: number;
   places: number;
-  /** `coming`: a smaller plan starts later. `current`: it is in force. `none`: the store has no plan. */
   plan: 'coming' | 'current' | 'none';
   startsAt?: string;
   timeZone?: string;
-  /** Not the store owner. */
   staff?: boolean;
   chosen?: string[];
-  /** A chosen product was deleted in Shopify. */
   deleted?: boolean;
-  /** The editor's own product (number 111). `published`: it is one of the store's published products, without orders. */
   editor?: 'published' | 'draft';
 };
 
@@ -31,7 +25,6 @@ const named: [title: string, orders: number][] = [
   ['Bucket hat', 27],
   ['Zip hoodie', 21],
 ];
-/** Product number 1001 sells best; every eighth unnamed one is a cap, to search for. */
 function catalog(count: number) {
   const caps = ['Kids cap, navy', 'Team cap, black', 'Team cap, red', 'Trucker cap'];
   let cap = 0;
@@ -46,7 +39,6 @@ function catalog(count: number) {
 const imageUrl = (title: string) =>
   `https://cdn.shopify.com/plan-store/${title.toLowerCase().match(/hoodie|mug|tote|cap|hat|bottle|polo/)?.[0] ?? 'shirt'}.svg`;
 
-/** Answers the page's reads. `saves` holds every choice the window sent. */
 export async function planStore(page: Page, store: PlanStore) {
   const products = catalog(store.published);
   const editorProduct = { id: '111', title: 'Synthetic selected hoodie', orders: 0 };
@@ -60,7 +52,6 @@ export async function planStore(page: Page, store: PlanStore) {
     saves,
     reads,
     chosen: store.chosen ?? null,
-    /** The answer to the next save, instead of saving it. */
     refuse: null as { status: number; json: unknown } | null,
   };
   const forSale = () => state.chosen ?? products.slice(0, store.places).map(({ id }) => id);
@@ -134,7 +125,6 @@ export async function planStore(page: Page, store: PlanStore) {
     const ids = params.get('ids')?.split(',');
     const text = params.get('q')?.toLowerCase() ?? '';
     const cursor = params.get('cursor');
-    // The product that is being published isn't in the list yet.
     const publishing = params.get('publishing');
     const all =
       publishing && !products.some(({ id }) => id === publishing) ? [editorProduct, ...products] : [...products];

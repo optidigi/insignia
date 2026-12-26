@@ -127,7 +127,7 @@
       "product": "Product configureren",
       "storefront": "Je thema koppelen",
       "test": "Personalisatie testen",
-      "order-card": "Ontwerpen tonen bij Shopify-bestellingen"
+      "order-card": "Ontwerpen bekijken in je Shopify-bestellingen"
     },
     "stepLabels": {
       "product": "productconfiguratie",
@@ -154,7 +154,10 @@
       "markDone": "Markeren als voltooid"
     },
     "order-card": {
-      "description": "Open op een computer een bestelling in Shopify. Klik onder Blokken op + Blok, kies Insignia en maak het blok vast.",
+      "description": "Voeg de Insignia-kaart toe aan je bestelpagina. Dit doe je maar één keer.",
+      "openOrder": "Open een bestelling op een computer.",
+      "addBlock": "Klik onder Blokken op + Blok en kies Insignia.",
+      "pin": "Klik op de punaise, zodat de kaart bij elke bestelling staat.",
       "action": "Bestellingen openen"
     },
     "hideAction": "Verbergen",

@@ -23,8 +23,7 @@ export type WebhookPayloadErasure = {
   blockedUnsupportedCount: number;
 };
 
-/** Raw body passed HMAC verification. Bounded routing headers are not covered
- * by that HMAC; their legacy use as routing metadata remains unqualified. */
+/** The raw body passed HMAC verification; the routing headers are not covered by it. */
 export type VerifiedShopifyDelivery = {
   shopDomain: string;
   topic: string;
@@ -34,7 +33,7 @@ export type VerifiedShopifyDelivery = {
   eventId: string | null;
   name: string | null;
   rawBody: Uint8Array;
-  /** Private dedicated-destination route only; never parsed from webhook JSON/headers. */
+  /** Private dedicated-destination route only; never parsed from webhook JSON or headers. */
   uninstallCapabilityDigest?: string;
 };
 
@@ -79,9 +78,7 @@ function validate(input: VerifiedShopifyDelivery): void {
   }
 }
 
-/** Signed Shop identity is a diagnostic, not uninstall-purpose or generation
- * authority. Domain can be null in Shopify's Shop payload; when present it
- * must agree with the claimed routing domain. */
+/** The signed Shop identity is a diagnostic, not uninstall or generation authority. Its domain can be null. */
 function signedUninstallShop(body: Uint8Array, headerDomain: string): { id: string; domainMatches: boolean } {
   let value: unknown;
   try {
@@ -130,8 +127,7 @@ async function bindUninstallAuthority(tx: Transaction<Database>, inboxId: string
 }
 
 async function snapshotGenericScope(tx: Transaction<Database>, id: string) {
-  // Historical migration rehearsals retain the generic fail-closed contract.
-  // Missing lifecycle schema grants no authority or enrollment readiness.
+  // Without the lifecycle schema (historical migration rehearsals) nothing is authorized: fail closed.
   const available = (
     await sql<{
       available: boolean;
@@ -162,7 +158,6 @@ export type LockedShopifyReceipt = {
   };
 };
 
-/** Locks the receipt's inbox row, then reads its routing. */
 export async function lockById(tx: Transaction<Database>, id: string): Promise<LockedShopifyReceipt | null> {
   const inbox = await tx
     .selectFrom('inbox_messages')
@@ -171,8 +166,7 @@ export async function lockById(tx: Transaction<Database>, id: string): Promise<L
     .forUpdate()
     .executeTakeFirst();
   if (!inbox) return null;
-  // Read routing AFTER the inbox lock; a pre-wait snapshot could miss a
-  // handoff that was just confirmed or overlook durable exhaustion.
+  // Read routing after the inbox lock: a pre-wait snapshot could miss a confirmed handoff or durable exhaustion.
   const routing = await tx
     .selectFrom('shopify_webhook_deliveries')
     .selectAll()
@@ -205,8 +199,7 @@ async function lockQueueById(
 }
 
 export async function payloadUsable(tx: Transaction<Database>, id: string): Promise<boolean> {
-  // Re-evaluate database wall time AFTER obtaining any row lock. Transaction
-  // start time and a value projected before a lock wait are insufficient.
+  // Re-evaluate database wall time after any row lock: a value from before the lock wait is stale.
   const result = await tx
     .selectFrom('inbox_messages')
     .select(
@@ -219,7 +212,7 @@ export async function payloadUsable(tx: Transaction<Database>, id: string): Prom
   return result?.usable === true;
 }
 
-/** The receipt's tenant and installation, under the inbox lock; may bind a first-install receipt. */
+/** Under the inbox lock; may bind a first-install receipt. */
 export async function resolveLocked(
   tx: Transaction<Database>,
   locked: LockedShopifyReceipt,
@@ -232,9 +225,7 @@ export async function resolveLocked(
     return { shopId: locked.inbox.shop_id, generation: locked.inbox.installation_generation, resolution: 'expired' };
   if (locked.routing.queue_handoff_state === 'exhausted')
     return { shopId: locked.inbox.shop_id, generation: locked.inbox.installation_generation, resolution: 'exhausted' };
-  // Lock the shop alone first. A join taken before waiting on reinstall can
-  // retain an old installation snapshot; the subsequent read sees the committed
-  // generation while this same lock remains held through receipt resolution.
+  // Lock the shop alone first: a join taken before waiting on a reinstall can hold an old installation snapshot.
   const shopQuery = tx.selectFrom('shops').select('shop_id');
   const shop = await (locked.inbox.shop_id !== null
     ? shopQuery.where('shop_id', '=', locked.inbox.shop_id)
@@ -296,14 +287,13 @@ export async function resolveLocked(
         generation: authority.installation_generation,
         resolution: authority.installation_generation === current.current_generation ? 'resolved' : 'stale',
       };
-    // Generic HMAC authenticates this Shop body, not the claimed topic/time or
-    // app installation. This also excludes old pending header-derived bindings;
-    // preserve their stored evidence without treating it as current authority.
+    // HMAC authenticates this Shop body, not the claimed topic, time or installation, so it is no authority;
+    // this also excludes old header-derived bindings.
     return { shopId: current.shop_id, generation: null, resolution: 'unqualified' };
   }
   if (current.deactivated_at !== null) return { shopId: null, generation: null, resolution: 'stale' };
-  // First-install deliveries may precede local installation persistence. On
-  // reinstall, a trigger timestamp before activation belongs to the old era.
+  // A first-install delivery may precede the stored installation. On reinstall, one stamped before activation
+  // belongs to the old era.
   if (
     (current.current_generation !== '1' || locked.routing.topic === 'app/uninstalled') &&
     locked.routing.triggered_at < current.activated_at
@@ -338,13 +328,8 @@ function assertSame(locked: LockedShopifyReceipt, input: VerifiedShopifyDelivery
 
 export function createShopifyWebhookRepository(database: Kysely<Database>) {
   return {
-    /** The callback receives queue identity state only, never an SQL executor.
-     * Hold the inbox lock across handoff; processors must independently enforce
-     * the database deadline immediately before their business effects.
-     *
-     * Until a handoff is confirmed, an interrupted one rolls back and the next delivery may send again: the
-     * job ID is the inbox ID, so the queue keeps one job, and a finished job outlasts the payload. A confirmed
-     * receipt is never sent again (`unknown` is a reservation left by an older release). */
+    /** Holds the inbox lock across the handoff; processors still enforce the database deadline. An interrupted
+     * handoff is sent again (job ID = inbox ID, so the queue keeps one job); a confirmed one never. */
     async withQueueHandoff(
       id: string,
       confirm: (state: WebhookQueueHandoffState) => Promise<WebhookQueueHandoffOutcome>,
@@ -365,8 +350,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
         const outcome = await confirm(state);
         if (!['enqueued', 'already_enqueued', 'exhausted', 'missing'].includes(outcome))
           throw new TypeError('Invalid webhook queue acknowledgement');
-        // A failed job does not exhaust an order receipt with attempts left: the purchase recovery pass
-        // owns them (#903), so the handoff stays confirmed and the duplicate delivery is acknowledged.
+        // A failed job doesn't exhaust a receipt the recovery pass still owns: the duplicate delivery is acknowledged.
         const handedOver = outcome === 'exhausted' && (await purchaseReceiptOutlastsQueueJob(tx, id));
         const terminal = !handedOver && (outcome === 'exhausted' || outcome === 'missing');
         await tx
@@ -399,7 +383,6 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
         return handedOver ? 'already_enqueued' : outcome;
       });
     },
-    /** Retry only exact associated queue cleanup after durable deadline exclusion. */
     async cleanupExpiredQueueJobs(limit: number, remove: (id: string) => Promise<boolean>): Promise<string[]> {
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError('Invalid webhook cleanup limit');
       return database.transaction().execute(async (tx) => {
@@ -410,7 +393,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
           .where('delivery.queue_cleanup_pending', '=', true)
           .where('inbox.source', '=', 'shopify')
           .where('inbox.retention_class', '=', 'shopify-webhook')
-          // Raw SQL is not bracketed for you: without these, OR would also select receipts already cleaned (#1138).
+          // Raw SQL isn't bracketed for you: without these, OR would also select receipts already cleaned.
           .where(sql<boolean>`(inbox.erasure_state='erased' OR NOT coalesce(
             isfinite(inbox.purge_after) AND inbox.purge_after > clock_timestamp(), false))`)
           .orderBy('delivery.inbox_id')
@@ -446,8 +429,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
           .orderBy('inbox.purge_after', 'asc')
           .orderBy('inbox.id', 'asc')
           .limit(limit);
-        // Expiration authorizes only exact-row byte erasure. Body-bound minimal
-        // facts remain purpose-unqualified; delivery metadata never widens scope.
+        // Expiry authorizes only erasing that row's bytes; delivery metadata never widens scope.
         const rows = await expiredQuery.forUpdate('inbox').skipLocked().execute();
         const erasedIds: string[] = [];
         for (const row of rows) {
@@ -466,10 +448,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
         }>`SELECT * FROM public.pending_shopify_webhook_obligations(${limit})`.execute(tx);
         const uninstall = pending.rows.filter((row) => row.topic === 'app/uninstalled');
         const blocked = pending.rows.filter((row) => row.topic !== 'app/uninstalled');
-        // Uninstall, privacy and unknown totals include processed history whose facts can never be
-        // deleted; its payload retention already happened. Alerts count only unresolved receipts, or
-        // they would repeat forever once a processed receipt's bytes expire. The unsupported category
-        // already excludes settled receipts in SQL (#488).
+        // Alerts count only unresolved receipts: totals that include processed history would repeat forever.
         return {
           erasedIds,
           unresolvedExpiredCount: Number(uninstall[0]?.unresolved_count ?? 0),
@@ -497,8 +476,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
         .selectFrom('inbox_messages')
         .select(sql<string>`count(*)`.as('count'))
         .where('source', '=', 'shopify')
-        // Old bindings cannot hide generic uninstall obligations. The indexed
-        // topic selects conservative diagnostics, never installation authority.
+        // Old bindings can't hide generic uninstall obligations; the topic is diagnostic, never installation authority.
         .where(sql<boolean>`(shop_id IS NULL OR EXISTS (
           SELECT 1 FROM shopify_webhook_deliveries delivery
           WHERE delivery.inbox_id=inbox_messages.id AND delivery.topic='app/uninstalled'
@@ -528,8 +506,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
         .execute();
       return rows.map((row) => row.inbox_id);
     },
-    /** Commit only transport selection, not success or send permission. Rows
-     * rotate durably even if the caller crashes before auditing their queue. */
+    /** Commits only the selection, so rows rotate even if the caller crashes before auditing their queue. */
     async selectUninstallRecoveryIds(limit: number): Promise<string[]> {
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError('Invalid uninstall recovery limit');
       return database.transaction().execute(async (tx) => {
@@ -553,9 +530,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
           .execute();
         const ids: string[] = [];
         for (const row of rows) {
-          // Inbox was locked first. Read delivery AFTER that lock, in the same
-          // order as handoff/processing, so a previous statement snapshot cannot
-          // override a committed exhaustion or authorize a fresh send.
+          // Read delivery after the inbox lock, so an older snapshot can't override a committed exhaustion and resend.
           const state = await lockQueueById(tx, row.inbox_id);
           if (state === null || state === 'exhausted' || !(await payloadUsable(tx, row.inbox_id))) continue;
           const inbox = await tx
@@ -607,8 +582,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
             };
           }
         }
-        // The generic M3-001 key remains per generation. Shopify additionally
-        // has a stable key that never changes when the inbox row is resolved.
+        // Shopify also has a stable key that never changes when the inbox row is resolved.
         const inserted = await tx
           .insertInto('inbox_messages')
           .values({
@@ -715,8 +689,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
       });
     },
 
-    /** Generic receipts lack independent uninstall-generation authority.
-     * Queue transport settlement does not complete this pending obligation. */
+    /** Generic receipts lack uninstall-generation authority: queue settlement doesn't complete the obligation. */
     async processUninstall(
       id: string,
     ): Promise<
@@ -736,7 +709,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
         if (!locked) return 'not_found';
         if (locked.routing.topic !== 'app/uninstalled') throw new TypeError('Inbox is not an uninstall delivery');
         if (!(await payloadUsable(tx, id))) return 'expired';
-        // Historical completion is retained as recorded, never replayed or upgraded.
+        // Historical completion is kept as recorded, never replayed.
         if (locked.inbox.state === 'processed') return 'already_processed';
         if (locked.routing.queue_handoff_state === 'exhausted') return 'exhausted';
         const resolved = await resolveLocked(tx, locked);
@@ -769,8 +742,8 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
             .execute();
           return outcome;
         }
-        // No generic receipt may deactivate, revoke credentials, clear effective
-        // publication pointers, or become processed/stale from unsigned headers.
+        // No generic receipt may deactivate, revoke, clear publication pointers or become processed from unsigned
+        // headers.
         return resolved.resolution === 'unqualified' ? 'unqualified' : 'unresolved';
       });
     },

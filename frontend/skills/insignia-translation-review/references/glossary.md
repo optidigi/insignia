@@ -1,6 +1,6 @@
 # Glossary
 
-What our terms mean, so that a translation keeps the difference. The English catalogs are in `frontend/localization/src/catalogs/en/`; the [specification](../../../../docs/architecture/implementation-plan.md) defines the behaviour. The chosen words are in [languages](languages.md).
+What our terms mean, so that a translation keeps the difference. The English catalogs are in `frontend/localization/src/catalogs/en/`; the [specification](../../../../docs/specification.md) defines the behaviour. The chosen words are in [languages](languages.md).
 
 ## Products and options
 

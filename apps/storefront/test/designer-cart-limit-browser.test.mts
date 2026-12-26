@@ -43,7 +43,7 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
   };
   const english = {
     message:
-      'Your cart has reached the customization limit of 32 customized cart lines and 10,000 customized items. Remove items from your cart or lower quantities to continue.',
+      'Cart limit exceeded: up to 32 customized lines and 10,000 customized items. Each option is one line. Choose fewer options or items, or remove some from your cart.',
     action: 'Edit quantities',
   };
 
@@ -57,7 +57,7 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
   }
   assert.deepEqual(await review('locale=de&server'), {
     message:
-      'Ihr Warenkorb hat die Höchstgrenze von 32 personalisierten Warenkorbpositionen und 10.000 personalisierten Artikeln erreicht. Entfernen Sie Artikel aus Ihrem Warenkorb oder verringern Sie die Mengen, um fortzufahren.',
+      'Warenkorblimit überschritten: höchstens 32 personalisierte Positionen und 10.000 personalisierte Artikel. Jede Option ist eine Position. Wählen Sie weniger Optionen oder Artikel oder entfernen Sie einige aus dem Warenkorb.',
     action: 'Mengen bearbeiten',
   });
   // Over 200 cart lines in total: generic copy, since 32 / 10,000 is not what the buyer exceeded.

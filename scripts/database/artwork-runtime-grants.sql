@@ -1,6 +1,5 @@
--- Owner-applied configuration after the M6 artwork migration and existing queue-role setup.
--- Creates a separate NOLOGIN inspection capability, not a login or deployment grant.
--- The purchase/queue capability never inherits original-artwork access.
+-- Owner-applied after the artwork migration and queue-role setup. The purchase/queue role never inherits
+-- original-artwork access.
 BEGIN;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='insignia_queue_consume') THEN
@@ -43,7 +42,6 @@ DO $$ BEGIN
   END IF;
 END $$;
 GRANT USAGE ON SCHEMA public TO insignia_artwork_inspect;
--- Close prior inspection-group tenant table/column privileges before rebuilding locks.
 DO $$ DECLARE relation text; columns text; privilege text; BEGIN
   FOREACH relation IN ARRAY ARRAY['shops','installation_generations'] LOOP
     EXECUTE format('REVOKE ALL ON public.%I FROM insignia_artwork_inspect',relation);
@@ -54,13 +52,11 @@ DO $$ DECLARE relation text; columns text; privilege text; BEGIN
     END LOOP;
   END LOOP;
 END $$;
--- Tenant/generation checks and FOR UPDATE tenant locks; identities cannot be rewritten.
 GRANT SELECT ON public.shops, public.installation_generations TO insignia_artwork_inspect;
 GRANT UPDATE(updated_at) ON public.shops TO insignia_artwork_inspect;
 GRANT UPDATE(deactivated_at) ON public.installation_generations TO insignia_artwork_inspect;
 REVOKE ALL ON public.artwork_assets FROM PUBLIC, insignia_queue_consume, insignia_artwork_inspect;
--- Table REVOKE cannot close obsolete column grants. Close every current column,
--- including later owner-kind additions, before rebuilding the purpose boundary.
+-- A table REVOKE does not close column grants, so close every current column.
 DO $$ DECLARE columns text; privilege text; BEGIN
   SELECT string_agg(quote_ident(attname),', ' ORDER BY attnum) INTO columns
     FROM pg_attribute WHERE attrelid='public.artwork_assets'::regclass AND attnum>0 AND NOT attisdropped;
@@ -68,7 +64,7 @@ DO $$ DECLARE columns text; privilege text; BEGIN
     EXECUTE format('REVOKE %s (%s) ON public.artwork_assets FROM PUBLIC, insignia_queue_consume, insignia_artwork_inspect',privilege,columns);
   END LOOP;
 END $$;
--- Purchase reconciliation needs identity/readiness only, not storage keys.
+-- Identity and readiness only, never storage keys.
 GRANT SELECT(asset_id,shop_id,state,expires_at) ON public.artwork_assets TO insignia_queue_consume;
 GRANT SELECT ON public.artwork_assets TO insignia_artwork_inspect;
 GRANT UPDATE(state, claim_id, claim_until, manifest, rejection, owner_hash,
@@ -76,10 +72,8 @@ GRANT UPDATE(state, claim_id, claim_until, manifest, rejection, owner_hash,
   cleanup_attempts, cleanup_failure, cleanup_review_at,
   quarantine_cleanup_attempts, quarantine_cleanup_failure, quarantine_cleanup_review_at)
   ON public.artwork_assets TO insignia_artwork_inspect;
--- This is a table/column privilege boundary, not per-row or expiry-only SQL isolation.
--- Scoped repositories and the immutable-identity trigger enforce the application contract.
--- No INSERT, DELETE, tenant/key/size/collection/expiry UPDATE or sequence grants.
--- Effective PUBLIC privileges must not survive the group's explicit rebuild.
+-- Not row isolation: repositories and the identity trigger enforce the rest. Effective PUBLIC privileges must not
+-- survive the rebuild.
 DO $$ BEGIN
   IF EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped

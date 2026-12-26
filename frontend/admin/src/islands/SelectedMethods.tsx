@@ -36,19 +36,16 @@ import { scrollInPage, showAfterDialog } from '../shared/scroll-in-page.ts';
 
 const indexPath = '/admin/methods';
 const saveBarId = 'method-draft-save-bar';
-/** Live products that a new price of the method changes on Save, and those with only prices of their own. */
 export type LivePrices = { changed: number; own: number };
 type MethodNotice =
   | { kind: 'method-unavailable' }
   | { kind: 'storage-failure' }
-  /** The save may be stored. */
   | { kind: 'unanswered' }
   | { kind: 'busy' }
   | { kind: 'saved'; created: boolean }
   | { kind: 'duplicated' }
   | { kind: 'deleted'; count: number };
 
-/** Problems stay on the page until they are read or solved. */
 const isProblem = (notice: MethodNotice) => ['storage-failure', 'unanswered', 'busy'].includes(notice.kind);
 const isDone = (notice: MethodNotice) => ['saved', 'duplicated', 'deleted'].includes(notice.kind);
 
@@ -66,7 +63,6 @@ function formatMethodNotice(notice: MethodNotice, t: ReturnType<typeof useAdminL
   });
 }
 
-/** Selected presentation/reducer shared by demo and production; persistence is a port. */
 export default function SelectedMethods({
   initial,
   products,
@@ -83,7 +79,6 @@ export default function SelectedMethods({
   readOnly?: boolean;
   initial: MethodConfiguration[];
   products: MethodProduct[];
-  /** Resolves with the methods as stored. */
   persist(next: MethodConfiguration[]): Promise<MethodConfiguration[]>;
   /** An earlier save may be stored although it failed here; the next one, or Discard, settles it. */
   hasUnfinished?(): boolean;
@@ -159,7 +154,6 @@ export default function SelectedMethods({
     setAffected(null);
     if (!newPrice || !current || !livePrices) return;
     let shown = true;
-    // Without an answer there is no line; saving works the same.
     livePrices(current.id).then(
       (value) => shown && setAffected(value),
       () => {},
@@ -178,7 +172,6 @@ export default function SelectedMethods({
   const historyPosition = useRef(0);
   const restoringHistory = useRef(false);
   const allowedTraversal = useRef(false);
-  // Every product can add any library method; the list shows the products whose setup uses it.
   const matched = editor ? productsUsing(editor, products) : [];
   const filteredProducts = matched.filter(
     (product) =>
@@ -279,7 +272,6 @@ export default function SelectedMethods({
       historyPosition.current = position;
       showPath(location.pathname, false);
     };
-    // Native host and in-app navigation must use the same unsaved-change guard.
     const links = (event: MouseEvent) => {
       if (
         event.defaultPrevented ||
@@ -317,7 +309,6 @@ export default function SelectedMethods({
       document.removeEventListener('click', links, true);
     };
   }, []);
-  /** `busy`: Shopify was throttling and nothing happened; the same save can simply be tried again. */
   async function persistMethods(
     next: MethodConfiguration[],
   ): Promise<MethodConfiguration[] | 'busy' | 'unanswered' | 'failed'> {
@@ -400,14 +391,13 @@ export default function SelectedMethods({
     const stored = await persistMethods(next);
     if (typeof stored === 'string') return;
     if (!stored.some((method) => method.id === value.id)) {
-      // Its deletion, confirmed earlier, has now been finished.
       sendWorkflow({ type: 'methods-stored', methods: stored });
       setNotice({ kind: 'storage-failure' });
       return;
     }
     sendWorkflow({ type: 'method-saved', sessionId: currentState.editorSessionId, method: value });
     sendWorkflow({ type: 'methods-stored', methods: stored });
-    // A created method gets its own URL; the query (host context, locale) stays so a reload reopens it.
+    // The query (host context, locale) stays, so a reload reopens the method.
     history.replaceState(
       { methodPosition: historyPosition.current },
       '',
@@ -419,8 +409,7 @@ export default function SelectedMethods({
     if (readOnly || writing.current) return;
     const { editorSessionId: sessionId, editor, methods } = workflowRef.current;
     if (hasUnfinished?.()) {
-      // The earlier save may have arrived: finish it and put back what was there before. That deletes a method it
-      // created, so what is on the page gets another identity.
+      // Finishing the earlier save can delete a method it created, so this one gets a new identity.
       newIdentities.current.delete(sessionId);
       const stored = await persistMethods(methods);
       if (typeof stored === 'string') return;
@@ -501,7 +490,6 @@ export default function SelectedMethods({
     const stored = await persistMethods(next);
     if (typeof stored === 'string') {
       claimedDialogCommits.current.delete(dialog.id);
-      // The notice stands on the page, behind the dialog.
       sendWorkflow({ type: 'removal-canceled', id: dialog.id });
       showAfterDialog(() => noticeBox.current);
       return;
@@ -596,7 +584,7 @@ export default function SelectedMethods({
               </s-menu>
             </>
           )}
-          {/* Shopify's own message says that something is done; without it, the page does. */}
+          {/* Shopify's own toast says that something is done; without a host, the page does. */}
           {notice && !(isDone(notice) && hostToast()) && (
             <div ref={noticeBox} tabIndex={-1} class={`method-notice${editor ? ' is-detail' : ''}`}>
               <s-box paddingBlockEnd="base">

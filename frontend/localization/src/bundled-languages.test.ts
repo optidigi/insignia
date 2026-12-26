@@ -53,7 +53,6 @@ describe('complete bundled languages', () => {
     }
   });
 
-  // AdminValueSummary shows `view` and is named by one of these (WCAG 2.5.3, label in name).
   it('keeps the visible summary action inside every accessible name that replaces it', () => {
     for (const language of SUPPORTED_LANGUAGES) {
       const { t } = createAdminTranslator(language);

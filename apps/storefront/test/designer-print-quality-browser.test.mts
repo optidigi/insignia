@@ -8,7 +8,6 @@ const note = (edge: number) =>
   `This image may look blurry when printed. For a sharp print, use at least ${edge} × ${edge} pixels.`;
 const shownNote = (edge: number) => `${label}\n${note(edge)}`;
 const said = (edge: number) => `${label}. Chest: ${note(edge)}`;
-// A 500 pixel square is sharp enough 10 cm wide (127 pixels per inch) and not 20 cm wide (64).
 const product = {
   ...designerProduct,
   positions: [
@@ -68,7 +67,6 @@ for (const engine of [chromium, firefox])
     });
     const shown = ui.locator('.print-quality-note');
     const heading = ui.locator('.print-card-heading');
-    // A placement that costs nothing says so instead of "+$0.00".
     assert.match(await heading.innerText(), /Included/);
     if ((await heading.getAttribute('aria-expanded')) !== 'true') await heading.click();
     assert.equal(await shown.count(), 0, 'sharp enough at the small size');
@@ -85,13 +83,11 @@ for (const engine of [chromium, firefox])
     await page.keyboard.press('ArrowUp');
     assert.deepEqual(await heard(ui), [], 'moving the image does not repeat it');
 
-    // Another image that is too small too reads the same, and is said again.
     await ui.locator('.artwork-choice').click();
     await ui.getByRole('button', { name: 'Small.png', exact: true }).click();
     assert.deepEqual(await heard(ui), [said(788)]);
     await ui.getByRole('button', { name: /10 cm/ }).click();
     await ui.getByRole('button', { name: /20 cm/ }).click();
-    // Another size needs other pixels.
     assert.deepEqual(await heard(ui), [said(394), said(788)]);
     await ui.getByRole('button', { name: /10 cm/ }).click();
     assert.equal((await shown.innerText()).replace(/\n+/g, '\n'), shownNote(394));

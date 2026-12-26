@@ -15,8 +15,6 @@ const back = 'https://cdn.shopify.com/s/files/1/0/files/shirt-navy-back.jpg?v=1'
 // Shopify shop IDs are unique across the shared test database.
 const uniqueShopifyShopId = () => String(BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 12)}`) + 1n);
 
-// The QA products' shape (#438): Shopify media where the featured image repeats the first media
-// image, two saved views, no methods yet, then one newly added default placement.
 function setupWith(placements: unknown[]) {
   return SelectedProductSetupSchema.parse({
     version: 'selected-product-setup-v1',
@@ -110,12 +108,9 @@ test('a draft with a newly added placement that has no method or size yet saves,
       return result;
     };
 
-    // Two views without placements already saved fine before the fix.
     assert.equal((await save([])).kind, 'saved');
-    // The reported failure: one new placement with only its default size and no method.
     const chest = randomUUID();
     assert.deepEqual(await save([newPlacement(chest)]), { kind: 'saved', draftVersion });
-    // A placement with a method but every size removed is also unfinished authoring work.
     const sleeve = randomUUID();
     assert.equal(
       (await save([newPlacement(chest), newPlacement(sleeve, { methodIds: ['print'], sizes: [] })])).kind,
@@ -153,7 +148,6 @@ test('a draft with a newly added placement that has no method or size yet saves,
     assert.equal(config.effectiveRevisionId, null);
     assert.equal(config.publicationSequence, '0');
 
-    // Only completeness is deferred: values of an unfinished placement are still validated.
     const rejected = async (placements: unknown[], code: string) => {
       const result = await save(placements);
       assert.equal(result.kind, 'invalid');
@@ -184,7 +178,6 @@ test('a draft with a newly added placement that has no method or size yet saves,
     assert.equal(preciseResult.kind === 'invalid' && preciseResult.code, 'PRICE_AMOUNT_INVALID');
     assert.equal(required((await service.read(actor, productId)).config).draftVersion, draftVersion);
 
-    // Completing the placement projects it as before.
     const complete = await save([newPlacement(chest, { methodIds: ['print'] })]);
     assert.equal(complete.kind, 'saved');
     const completed = MerchantDraftSchema.parse(required(view.config).draft);
@@ -325,7 +318,6 @@ test('a draft that becomes invalid after Method reconciliation is a coded 422 an
   const base = createDurableCore(new Pool({ connectionString: database }));
   const catalogMethodId = randomUUID();
   let inheritedAmount = '5.001';
-  // The library price is applied only inside the save transaction, after the pre-transaction check.
   const core = {
     ...base,
     methodCatalog: {
@@ -426,7 +418,6 @@ test('a draft that becomes invalid after Method reconciliation is a coded 422 an
     assert.equal(body.noEffect, true);
     assert.deepEqual(recorded, [{ action: 'save', code: 'PRICE_AMOUNT_INVALID' }]);
     assert.equal(required((await service.read(actor, productId)).config).draftVersion, '1');
-    // Nothing durable kept the key: once the library price is valid the same request saves.
     inheritedAmount = '5.00';
     const saved = await put();
     assert.equal(saved.status, 200);

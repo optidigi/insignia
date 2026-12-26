@@ -1,4 +1,3 @@
-/** Deterministic local-only large catalog fixture. Synthetic entries borrow original demo images and config links. */
 import type { MethodConfiguration, MethodProduct } from '../../../src/methods/method-configuration.mts';
 
 const catalogSize = 60;

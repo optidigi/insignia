@@ -1,6 +1,5 @@
 import { hasControlCharacters, isCredentialText } from './usable-credential.js';
 
-/** A validated pair still has to be encrypted and generation-checked by the durable port. */
 export type ExpiringOfflineTokenPair = {
   schemaVersion: 'm3-offline-credential-v1';
   accessToken: string;
@@ -20,7 +19,6 @@ export type CredentialClaim = {
 };
 
 export type CredentialAcquire =
-  /** `credentialVersion` names the stored pair the token belongs to, for `markAccessRejected`. */
   | { kind: 'usable'; accessToken: string; accessExpiresAt: Date; credentialVersion?: string }
   | CredentialClaim
   /** `expired`: this call found the stored refresh token expired and marked the credential. */
@@ -45,10 +43,7 @@ export interface OfflineCredentialLifecyclePort {
     credentialVersion: string;
     pair: ExpiringOfflineTokenPair;
   }): Promise<'replaced' | 'stale' | 'inactive'>;
-  /**
-   * Ends the claim without a new pair. With `retryAfterMs` the claim is kept that long instead, as backoff, so
-   * acquires are `busy` meanwhile and nothing calls Shopify again before it ends.
-   */
+  /** With `retryAfterMs` the claim is kept that long as backoff instead. */
   releaseClaim(input: {
     shopId: string;
     installationGeneration: string;
@@ -62,27 +57,16 @@ export interface OfflineCredentialLifecyclePort {
     claimId: string;
     credentialVersion: string;
   }): Promise<'marked' | 'stale' | 'inactive'>;
-  /**
-   * Shopify refused this claim's refresh token with a terminal answer, documented or not (#790). Like
-   * `markReauthRequired`, unless several shops reached such a refusal within a short window: then the refusal
-   * is app-wide, not this credential's, and the claim is `held` (kept, refreshing again later, and exchangeable
-   * by the next admin session) instead. Concurrent refusals must not each count zero others.
-   */
+  /** Like `markReauthRequired`, unless several shops were refused within a short window: then the refusal is
+   * app-wide and the claim is `held`. Concurrent refusals must not each count zero others. */
   markRefusedReauthRequired(input: {
     shopId: string;
     installationGeneration: string;
     claimId: string;
     credentialVersion: string;
   }): Promise<'marked' | 'held' | 'stale' | 'inactive'>;
-  /**
-   * Shopify refused this version's unexpired access token (an Admin 401). Marks that access token expired so
-   * the next acquire claims a refresh. Only an active pair of exactly this version whose access token has not
-   * yet expired is marked, so each credential version is forced to refresh at most once.
-   *
-   * #912: a version that a forced refresh stored under an hour ago is not forced again: Shopify accepts the
-   * refresh token but not the access tokens it issues. Like a refused refresh, the credential then becomes
-   * `reauth_required`, or is `held` when the fleet guard finds the refusal app-wide.
-   */
+  /** Expires the access token of exactly this version, so each version forces at most one refresh. A version that
+   * a forced refresh stored under an hour ago is not forced again: `reauth_required`, or `held`. */
   markAccessRejected(input: {
     shopId: string;
     installationGeneration: string;
@@ -94,24 +78,18 @@ export interface OfflineRefreshTransport {
   refresh(input: { shopDomain: string; refreshToken: string }): Promise<ExpiringOfflineTokenPair>;
 }
 
-/** Why a credential became `reauth-required`: a fixed code, never a provider message. */
+/** A fixed code, never a provider message. */
 export type ReauthTransition = {
-  /** `forced_refresh_rejected`: an Admin 401 on a version a forced refresh stored under an hour ago (#912). */
   failure:
     | 'refresh_terminal_invalid_refresh'
     | 'refresh_terminal_refused'
     | 'refresh_token_expired'
     | 'forced_refresh_rejected';
-  /** Shopify's HTTP status for a refused refresh. */
   providerStatus?: number;
 };
 
-/**
- * Shopify accepted a refresh, so it retired the claimed refresh token, but its new pair was not stored (#936):
- * `claim_stale`, the claim was no longer this refresh's (another holder or an exchange took it over, or the
- * credential moved on); `store_failed`, storing it failed twice. The credential may then look like #790 (its
- * stored refresh token refused). Reported once, never with a token.
- */
+/** Shopify retired the claimed refresh token but the new pair was not stored: `claim_stale`, the claim was no
+ * longer this refresh's; `store_failed`, storing failed twice. Never carries a token. */
 export type CredentialUnpersistedEvent = {
   shopId: string;
   installationGeneration: string;
@@ -124,11 +102,6 @@ export type RefreshWorkflowResult =
   | { kind: 'reauth_required'; transition?: ReauthTransition }
   | { kind: 'busy' | 'inactive' | 'missing' | 'stale' }
   | { kind: 'retryable' | 'blocked'; failure: string }
-  /**
-   * The fleet guard held a terminal refusal instead of clearing the credential (#790): several shops were
-   * refused at once, so the cause is app-wide. The credential refreshes again after the hold, and the next
-   * admin session exchanges it as if it were `reauth-required`.
-   */
   | { kind: 'blocked'; failure: 'refused_fleet'; providerStatus?: number };
 
 export class InvalidOfflineCredentialError extends Error {
@@ -176,14 +149,10 @@ function refreshFailureStatus(error: unknown): number | undefined {
     : undefined;
 }
 
-/**
- * After an answer that names no cause in this credential (`unexpected_status`, `malformed_response`), the claim
- * is kept this long rather than released, so an app-wide fault does not send every acquire, buyer requests
- * included, back to Shopify's token endpoint. An ordinary lease (at most 300 s), never a hold.
- */
+/** A cause outside this credential keeps the claim this long, so an app-wide fault doesn't send every acquire
+ * to Shopify's token endpoint. */
 export const REFRESH_BLOCKED_BACKOFF_MS = 60_000;
 
-/** Shopify refused the refresh token itself, so no retry with it can succeed (#790). */
 function terminalRefreshFailure(failure: string | null): ReauthTransition['failure'] | undefined {
   if (failure === 'terminal_invalid_refresh') return 'refresh_terminal_invalid_refresh';
   if (failure === 'terminal_refused') return 'refresh_terminal_refused';
@@ -244,8 +213,8 @@ export async function refreshExpiringOfflineCredentials(
     const terminal = terminalRefreshFailure(failure);
     if (terminal) {
       const providerStatus = refreshFailureStatus(error);
-      // Every refusal is fleet-guarded, the documented one too: Shopify answers `401 invalid_request` for an
-      // unknown token as well, so a deploy with the wrong app credentials would get it for every shop.
+      // Even the documented refusal is fleet-guarded: Shopify answers `401 invalid_request` for an unknown token
+      // too, so wrong app credentials would get it for every shop.
       const marked = await credentials.markRefusedReauthRequired(claim);
       if (marked === 'held')
         return {
@@ -264,9 +233,7 @@ export async function refreshExpiringOfflineCredentials(
       await credentials.releaseClaim(claim);
       return { kind: 'retryable', failure };
     }
-    // `invalid_request` is the transport refusing to send the call at all (in the Shopify adapter: a stored shop
-    // domain outside `*.myshopify.com`, which the shops table does not enforce, a refresh token it rejects, or an
-    // invalid clock). A local fault that no immediate retry fixes, so it backs off like an unexplained answer.
+    // `invalid_request` is our transport refusing to send (shop domain, token or clock), so it backs off too.
     const blocked =
       error instanceof InvalidOfflineCredentialError
         ? 'malformed_response'
@@ -280,10 +247,8 @@ export async function refreshExpiringOfflineCredentials(
     await credentials.releaseClaim({ ...claim, retryAfterMs: REFRESH_BLOCKED_BACKOFF_MS });
     return { kind: 'blocked', failure: blocked };
   }
-  // Shopify has retired the claimed refresh token, so the new pair is the credential's only future: retry a failed
-  // store once (a transient database error). The claim and version fence it, not the lease, so a slow store still
-  // lands unless another holder took the claim over. A first attempt that committed before failing makes the retry
-  // `stale`, reported like a lost claim.
+  // Shopify has retired the old refresh token, so retry a failed store once. The claim and version fence it,
+  // not the lease.
   const unpersisted = (stage: CredentialUnpersistedEvent['stage']) => {
     try {
       hooks.onUnpersisted?.({ shopId: input.shopId, installationGeneration: input.installationGeneration, stage });

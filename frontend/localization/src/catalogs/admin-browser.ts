@@ -18,10 +18,10 @@ export async function prepareAdminCatalog(language: ResolvedLocale['activeLangua
   loaded[language] = (await loadCatalog[language]()).default;
 }
 
-// Match the server snapshot during island hydration, before applying the browser preference.
+// Match the server snapshot during hydration, before applying the browser preference.
 const { activeLanguage } = resolveLocale(document.documentElement.dataset.adminRequestedLocale);
 await prepareAdminCatalog(activeLanguage).catch(async () => {
-  // Wait for streamed islands to arrive before discarding markup in the unavailable language.
+  // Wait for streamed islands before discarding markup in the unavailable language.
   if (document.readyState === 'loading')
     await new Promise<void>((resolve) =>
       document.addEventListener('readystatechange', () => resolve(), { once: true }),

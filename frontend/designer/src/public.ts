@@ -1,4 +1,4 @@
-/** Public Designer API. Kept free of style imports so the published declarations need no CSS module support. */
+/** Kept free of style imports, so published declarations need no CSS module support. */
 
 export { configSchema, type ProductConfig } from './config';
 export { Designer, type DesignerProps } from './designer';

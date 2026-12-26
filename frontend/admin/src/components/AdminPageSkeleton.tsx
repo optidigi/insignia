@@ -27,7 +27,6 @@ function SkeletonRow({ trailing, task = false }: { trailing?: 'chevron' | 'badge
   );
 }
 
-/** Shared by the route shell and an in-place billing retry. */
 export function BillingContentSkeleton({ label }: { label?: string }) {
   const { t } = useAdminLocale();
   label ??= t('admin-shell:loading.billingDetails');
@@ -130,7 +129,6 @@ function LanguagePreferenceSkeleton() {
   );
 }
 
-/** Mirrors the language overview or compact editor without adding fake controls. */
 export function TranslationsContentSkeleton({ label, editor = false }: { label?: string; editor?: boolean } = {}) {
   return (
     <div
@@ -364,7 +362,6 @@ function DestinationSkeleton({
   );
 }
 
-/** Reserve the pinned Page composition without upgrading decorative loading markup. */
 function AdminPageSkeleton({ pathname, search = '' }: { pathname: string; search?: string }) {
   const { t } = useAdminLocale();
   const { heading, layout, inlineSize } = adminRoute(pathname, t);

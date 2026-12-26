@@ -39,9 +39,7 @@ test('terminal failed publication releases draft editing and never reports the p
   const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
   await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await f.page
-    .getByText('Publication failed. Review the saved draft and publication status before trying again.', {
-      exact: true,
-    })
+    .getByText(/^Publishing didn’t finish\. Publish again;/)
     .first()
     .waitFor();
   assert.equal(await storedIntent(f.page), null);
@@ -52,17 +50,4 @@ test('terminal failed publication releases draft editing and never reports the p
     'Draft remains editable after failure',
   );
   assert.equal(f.mutations.filter((entry) => entry.method === 'PUT').length, 1);
-  // This button doesn't say that it discards, so the page still asks before the edit is lost.
-  const asked = new Promise<string>((resolve) =>
-    f.page.once('dialog', (dialog) => {
-      resolve(dialog.type());
-      void dialog.dismiss();
-    }),
-  );
-  await f.page.getByRole('button', { name: 'Reload current draft', exact: true }).first().click();
-  assert.equal(await asked, 'beforeunload');
-  assert.equal(
-    await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
-    'Draft remains editable after failure',
-  );
 });

@@ -165,7 +165,6 @@
     "variant": "Variante",
     "quantity": "Quantità",
     "refundedCount": "Rimborsati o rimossi: {{formattedCount}}",
-    "leftToMake": "Ancora da produrre: {{formattedCount}}",
     "nothingToMake": "Rimborsato o rimosso: non produrre",
     "conversion": "Personalizzazione: {{storeAmount}} al tasso di cambio {{rate}} = {{paidAmount}}",
     "empty": "Gli articoli acquistati devono essere verificati."

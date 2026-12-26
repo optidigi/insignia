@@ -8,13 +8,11 @@ test('the copy of a copy counts on from the first name', () => {
     names.push(uniqueCopyName(names.at(-1) ?? '', names, 60, true, 'View'));
     assert.equal(names.at(-1), expected);
   }
-  // Names from before this rule, and a free number.
   assert.equal(uniqueCopyName('Front (copy) (copy) (copy 2)', [], 60, true, 'View'), 'Front (copy)');
   assert.equal(
     uniqueCopyName('Front (copy 2)', ['front (COPY)', 'Front (copy 2)'], 60, true, 'View'),
     'Front (copy 3)',
   );
-  // Only the end of the name counts, and a name of nothing else keeps a name.
   assert.equal(uniqueCopyName('(copy) of front', [], 60, true, 'View'), '(copy) of front (copy)');
   assert.equal(uniqueCopyName('(copy)', [], 60, true, 'View'), 'View (copy)');
 });

@@ -11,11 +11,7 @@
     {
       "customType": "regex",
       "description": "Packaged Node runtime constants asserted at runtime; scripts/ci/node-runtime-pins.test.mts requires them to equal .node-version",
-      "managerFilePatterns": [
-        "/^scripts/runtime/node-runtime\\.mts$/",
-        "/^deployment/release-verifier/artifact\\.mts$/",
-        "/^deployment/artwork-inspector/start\\.mts$/"
-      ],
+      "managerFilePatterns": ["/^scripts/runtime/node-runtime\\.mts$/", "/^deployment/artwork-inspector/start\\.mts$/"],
       "matchStrings": ["const [A-Z_]+_NODE_VERSION = 'v(?<currentValue>\\d+\\.\\d+\\.\\d+)';"],
       "depNameTemplate": "node",
       "datasourceTemplate": "node-version"
@@ -60,7 +56,7 @@
       "groupSingleUpdates": true
     },
     {
-      "description": "A Node major changes the runtime for every image and the packaged verifier; it opens as its own PR, waits for approval on the Dependency Dashboard and never auto-merges",
+      "description": "A Node major changes the runtime for every image; it opens as its own PR, waits for approval on the Dependency Dashboard and never auto-merges",
       "matchDepNames": ["node", "public.ecr.aws/docker/library/node"],
       "matchManagers": ["nodenv", "npm", "dockerfile", "custom.regex"],
       "matchUpdateTypes": ["major"],

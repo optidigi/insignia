@@ -1,8 +1,7 @@
 import type { PoolClient } from 'pg';
 import { QUEUE_SCHEMA_VERSION, WEBHOOK_QUEUE } from '../../apps/worker/dist/queue-contract.js';
 
-/** Queue schemas whose `pgboss.job` this cleanup has been reviewed against. Migration 49 only replaced
- * `create_queue` and added an index, so an archive taken on 48 is restored with the same statements. */
+/** `pgboss.job` schemas this cleanup is reviewed against. */
 export const RESTORABLE_QUEUE_SCHEMAS: ReadonlySet<number> = new Set([48, QUEUE_SCHEMA_VERSION]);
 
 /** Run in the offline owner's transaction after the selected inboxes are erased. */

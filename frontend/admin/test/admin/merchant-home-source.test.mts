@@ -219,7 +219,6 @@ test('getting-started steps are observed from the published product, a fully con
   assert.deepEqual(homeObservedGuidanceSteps('active', false), ['storefront']);
   assert.deepEqual(homeObservedGuidanceSteps('available', true), ['product']);
   assert.deepEqual(homeObservedGuidanceSteps('unknown', false), []);
-  // Owner decision, 18 November 2026: a recorded order (test orders included) proves the customization test.
   assert.deepEqual(homeObservedGuidanceSteps('active', true, true), ['product', 'storefront', 'test']);
   assert.deepEqual(homeObservedGuidanceSteps('unknown', false, true), ['test']);
   assert.deepEqual(homeGuidanceWithObservedSteps({ dismissed: false, completedSteps: ['test'] }, ['product']), {

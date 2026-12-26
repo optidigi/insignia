@@ -127,7 +127,7 @@
       "product": "Produkt konfigurieren",
       "storefront": "Theme verbinden",
       "test": "Produktanpassung testen",
-      "order-card": "Gestaltungen in Shopify-Bestellungen anzeigen"
+      "order-card": "Gestaltungen in Ihren Shopify-Bestellungen sehen"
     },
     "stepLabels": {
       "product": "Produkteinrichtung",
@@ -154,7 +154,10 @@
       "markDone": "Als erledigt markieren"
     },
     "order-card": {
-      "description": "Öffnen Sie am Computer eine Bestellung in Shopify. Klicken Sie unter „Blöcke“ auf „+ Block“, wählen Sie Insignia und heften Sie den Block an.",
+      "description": "Fügen Sie Ihrer Bestellseite die Insignia-Karte hinzu. Das machen Sie nur einmal.",
+      "openOrder": "Öffnen Sie eine Bestellung am Computer.",
+      "addBlock": "Klicken Sie unter „Blöcke“ auf „+ Block“ und wählen Sie Insignia.",
+      "pin": "Klicken Sie auf die Stecknadel, damit die Karte bei jeder Bestellung erscheint.",
       "action": "Bestellungen öffnen"
     },
     "hideAction": "Ausblenden",

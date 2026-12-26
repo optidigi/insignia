@@ -7,7 +7,6 @@ const socket = 'postgresql:///insignia_recovery_1?host=%2Fprivate%2Fsocket';
 
 test('expiry replay reaches only a restored copy, by private socket or plain loopback', () => {
   assert.deepEqual(isolatedTarget({ DATABASE_URL: loopback }), { href: loopback, socket: null });
-  // backup.mts passes the port of its own socket on.
   assert.equal(isolatedTarget({ DATABASE_URL: socket, PGPORT: '5433' }).socket, '/private/socket');
   for (const environment of [
     {},

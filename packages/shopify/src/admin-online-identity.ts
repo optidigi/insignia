@@ -1,4 +1,3 @@
-/** Shopify SDK boundary for an embedded staff session. Tokens stay server side. */
 import '@shopify/shopify-api/adapters/node';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
@@ -44,7 +43,6 @@ const stageMessages: Record<AdminOnlineIdentityStage, string> = {
   INSTALLATION_PROVIDER_READ_FAILED: 'Installation read failed',
   INSTALLATION_PROVIDER_SHAPE_OR_IDENTITY_MISMATCH: 'Installation response mismatch',
 };
-/** Bounded Shopify failure code for diagnostics; never a provider message or body. */
 export type AdminProviderCode =
   | 'THROTTLED'
   | 'MAX_COST_EXCEEDED'
@@ -58,9 +56,8 @@ export type AdminProviderCode =
   | 'HTTP_OTHER'
   | 'TIMEOUT'
   | 'NETWORK';
-/** Only bounded classification survives the SDK/provider boundary; no cause/body/token. */
+/** Only a bounded classification crosses the SDK boundary: no cause, body or token. */
 export class AdminOnlineIdentityError extends Error {
-  /** Shopify was throttling or degraded; the same request can succeed later. */
   readonly transient: boolean;
   readonly providerCode?: AdminProviderCode;
   constructor(
@@ -100,7 +97,7 @@ export type AdminInstallationRead = {
 const shopDomain = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
 const onlineExchangeSignal = new AsyncLocalStorage<AbortSignal>();
 const onlineExchangeTransport = new AsyncLocalStorage<typeof fetch>();
-/** Preserve the SDK's fetch implementation, adding the request's abort signal only inside token exchange. */
+/** Adds the request's abort signal only inside token exchange. */
 export function deadlineAwareOnlineFetch(baseFetch: typeof fetch): typeof fetch {
   return (url, options) =>
     (onlineExchangeTransport.getStore() ?? baseFetch)(url, {
@@ -140,9 +137,7 @@ function refreshableExchangeError(error: unknown): boolean {
   );
 }
 
-/** SDK15/jose5 erase structured JWT causes. Compare only exact pinned messages locally;
- * never emit the SDK message, or attach its cause. Unknown failures keep the aggregate
- * stage. This classifies rejection and grants no authority. */
+/** The SDK and jose erase structured JWT causes: compare exact pinned messages, never emit or attach them. */
 function rejectedSessionStage(error: unknown): AdminOnlineIdentityStage {
   if (!(error instanceof InvalidJwtError)) return 'SESSION_TOKEN_REJECTED';
   if (error.message === 'Session token had invalid API key') return 'SESSION_TOKEN_AUDIENCE_REJECTED';
@@ -177,7 +172,7 @@ export function createAdminOnlineIdentity(input: {
   apiSecret: string;
   hostName: string;
   fetchImpl?: typeof fetch;
-  /** Test transport only; production leaves this unset and uses the Shopify SDK. */
+  /** Test transport only. */
   exchangeOnlineImpl?: (token: string, identity: VerifiedStaffIdentity) => Promise<OnlineSession>;
 }) {
   if (!input.apiKey || !input.apiSecret || !input.hostName)
@@ -187,10 +182,10 @@ export function createAdminOnlineIdentity(input: {
     apiSecretKey: input.apiSecret,
     scopes: ['read_products', 'write_products'],
     hostName: input.hostName,
-    // Admin API version (spec §6.10); session-token decoding, token exchange and HMAC checks do not depend on it.
+    // Session-token decoding, token exchange and HMAC checks do not depend on the API version.
     apiVersion: ApiVersion.October26,
     isEmbeddedApp: true,
-    // Dedicated bounded diagnostics own logging; SDK messages/bodies are never logged.
+    // Our bounded diagnostics own logging; SDK messages and bodies are never logged.
     logger: { log: () => {} },
   });
   const verify = async (token: string): Promise<VerifiedStaffIdentity> => {
@@ -369,8 +364,7 @@ export function createAdminOnlineIdentity(input: {
         throw new OfflineExchangeError();
       }
     },
-    /** Retries only throttled or 5xx reads, at most twice, waiting for Shopify's advertised restore time.
-     * `budgetMs` is the caller's remaining read budget (at most INSTALLATION_READ_BUDGET_MS). */
+    /** Retries only throttled or 5xx reads, at most twice. `budgetMs` is the caller's remaining read budget. */
     async readInstallation(
       grant: Pick<OnlineStaffGrant, 'shop' | 'accessToken'>,
       budgetMs = INSTALLATION_READ_BUDGET_MS,
@@ -543,11 +537,8 @@ export function createAdminOnlineIdentity(input: {
 }
 
 const INSTALLATION_READ_ATTEMPTS = 3;
-/** Total time for an installation read including throttle waits. The admin browser client
- * gives a whole request 10 s; with a typical sub-second exchange this leaves room for the
- * server to answer 409 BUSY before that deadline instead of being cut off. */
+/** The admin browser gives a request 10 s: this leaves room to answer 409 BUSY before it is cut off. */
 export const INSTALLATION_READ_BUDGET_MS = 6000;
-/** Shortest provider attempt worth starting; a retry needs at least this much budget left. */
 export const MIN_INSTALLATION_ATTEMPT_MS = 1000;
 const RETRYABLE_READ_CODES = new Set<AdminProviderCode>(['THROTTLED', 'HTTP_429', 'HTTP_5XX', 'INTERNAL_SERVER_ERROR']);
 const TRANSIENT_READ_CODES = new Set<AdminProviderCode>([...RETRYABLE_READ_CODES, 'TIMEOUT', 'NETWORK']);
@@ -557,7 +548,6 @@ function readFailure(providerCode: AdminProviderCode): AdminOnlineIdentityError 
     transient: TRANSIENT_READ_CODES.has(providerCode),
   });
 }
-/** Time until the bucket again holds the requested cost, from Shopify's GraphQL cost extension. */
 function throttleRestoreMs(body: object): number | undefined {
   const cost = (body as { extensions?: { cost?: Record<string, unknown> } }).extensions?.cost;
   const status = cost?.throttleStatus as Record<string, unknown> | undefined;

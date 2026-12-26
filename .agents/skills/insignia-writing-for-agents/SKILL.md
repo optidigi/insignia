@@ -9,7 +9,7 @@ For any document that an agent reads: a skill, `AGENTS.md`, or a document it lin
 
 ## What to keep
 
-- **One place per fact.** Link to the owner instead of repeating it. Current status lives in [state](../../../docs/delivery/state.md), workflow in the [operating model](../../../docs/delivery/operating-model.md), requirements in the [specification](../../../docs/architecture/implementation-plan.md).
+- **One place per fact.** Link to the owner instead of repeating it. Current status lives in [state](../../../docs/delivery/state.md), workflow in the [operating model](../../../docs/delivery/operating-model.md), requirements in the [specification](../../../docs/specification.md).
 - **Write what cannot be looked up**: the unwritten rule, the reason for a choice, the trap that no error message explains. Scripts, folder listings and options are in the repository and go stale in a document.
 - **Delete what changes nothing.** Ask of each sentence: would the agent act differently without it? If not, remove the whole sentence. "Be thorough" does nothing.
 - **No diary.** Write what is true now, in the present tense. Git keeps what was. Keep a date or issue only when the reader needs it to decide something.

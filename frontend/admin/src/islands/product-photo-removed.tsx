@@ -1,18 +1,14 @@
-/** The notices that a photo of the setup is gone, and the way to a new one. */
 import type { PlacementProduct } from '@insignia/contracts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { issueNames } from './selected-product-notices.ts';
 import type { PlacementPublicationIssue } from './selected-product-publication.ts';
 
-/** A product photo the setup uses was changed or removed in Shopify. */
 export default function ProductPhotoRemovedNotice({
   step,
   live,
   onChoose,
 }: {
-  /** Where the draft still uses such a photo; absent once the merchant chose others. */
   step: PlacementPublicationIssue | undefined;
-  /** Shoppers see the old photo until the next publish. */
   live: boolean;
   onChoose(step: PlacementPublicationIssue): void;
 }) {
@@ -39,7 +35,6 @@ export default function ProductPhotoRemovedNotice({
   );
 }
 
-/** An uploaded photo the setup showed is no longer stored. */
 export function UploadedPhotoGoneNotice({
   step,
   product,

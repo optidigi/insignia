@@ -103,7 +103,6 @@ function observeTextElement(element: HTMLElement, listener: MeasureListener): ()
   };
 }
 
-/** Returns whether a constrained text element is clipped in either dimension. */
 export function useTextOverflow(ref: TextElementRef, text: string): boolean {
   const [overflowing, setOverflowing] = useState(false);
 

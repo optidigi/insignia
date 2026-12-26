@@ -405,14 +405,14 @@ test('a refused artwork tells the merchant which limit it broke, and the next fi
 }, async (t) => {
   const { page, storage, image, attachable, choose } = await openUploader(t);
   const said = (text: string) => page.getByText(text, { exact: true }).waitFor();
-  await said('Up to 5 MB.');
-  await choose('heavy.svg', Buffer.alloc(5 * 1024 * 1024 + 1));
-  await said('Choose an image no larger than 5 MB.');
+  await said('Up to 20 MB.');
+  await choose('heavy.svg', Buffer.alloc(20 * 1024 * 1024 + 1));
+  await said('Choose an image no larger than 20 MB.');
   assert.equal(storage.admissions, 0, 'a file over the byte limit is never sent');
   for (const [rejection, text] of [
     [
       'DIMENSIONS_TOO_LARGE',
-      'This image is too large (max 12000 px per side and 40 megapixels). Resize it and try again.',
+      'This image is too large (max 12000 px per side and 50 megapixels). Resize it and try again.',
     ],
     ['TOO_LARGE_TO_PROCESS', 'This image is too large to check. Resize it and try again.'],
     ['INSPECTION_REJECTED', "We can't use this file. Save it as a PNG and try again."],
@@ -1149,9 +1149,9 @@ test('refunded items are marked and left out of what is still to make, on the or
   const sheets = await sheetPages(page);
   await page.goto(`${base}/admin/orders/${id}`);
   const items = page.locator('.purchase-items');
-  await items.getByText('1 refunded or removed · 2 left to make', { exact: true }).waitFor();
+  await items.getByText('1 refunded or removed · 2 items', { exact: true }).waitFor();
   assert.equal(await items.getByText('Refunded or removed: don’t make', { exact: true }).count(), 2);
-  await page.getByText('2 left to make', { exact: true }).filter({ visible: true }).first().waitFor();
+  await page.getByText('2 items', { exact: true }).filter({ visible: true }).first().waitFor();
   assert.match(await items.innerText(), /135\.00/, 'the paid amount stays that of the ordered quantity');
   const shirt = page.getByRole('region', { name: 'Purchased shirt customization', exact: true });
   await shirt.getByText('Blue / M × 2 (1 refunded or removed) · Blue / L × 0 (2 refunded or removed)').waitFor();
@@ -1175,18 +1175,15 @@ test('refunded items are marked and left out of what is still to make, on the or
   assert.deepEqual(row('1. Purchased shirt'), ['1. Purchased shirt', 'Variant', 'Quantity']);
   assert.deepEqual(row('Blue / M'), ['Blue / M', '1 refunded or removed', '2']);
   assert.deepEqual(row('Blue / L'), ['Blue / L', '2 refunded or removed', '0']);
-  assert.deepEqual(row('Plain mug'), ['Plain mug', '2 refunded or removed', '0']);
   const totals = drawn.flatMap((text, index) => (text === 'Total' ? [drawn[index + 1]] : []));
-  assert.deepEqual(totals, ['2', '0'], 'what is left to make of the shirt and of the mug');
-  assert.equal(drawn.filter((text) => text === 'Refunded or removed: don’t make').length, 1, 'only on the mug');
+  assert.deepEqual(totals, ['2'], 'what is left to make of the shirt; the mug has no page');
+  assert.equal(drawn.filter((text) => /mug|don’t make/.test(text)).length, 0);
   // The logo is twice as wide as high, in an area of 10 by 10 centimetres.
   assert.deepEqual(
     drawn.filter((text) => /\d cm$/.test(text)),
     ['10 × 5 cm', '10 × 5 cm'],
     'the size to print on each side of the shirt',
   );
-  const unmeasured = drawn.filter((text) => text.startsWith('Not measured.')).length;
-  assert.equal(unmeasured, 2, 'on each side of the mug only');
   await page.keyboard.press('Escape');
 
   // One file for both sides, named after both; the payment status is in the merchant's words.
@@ -1320,6 +1317,8 @@ async function openExports(t: TestContext, count: number) {
     /** The place whose logo the shopper changed after the page read the order. */
     changed: undefined as string | undefined,
     denied: false,
+    /** The file behind every logo link. */
+    logo: image,
   };
   const changed = (url: string) => !!storage.changed && new URL(url).searchParams.get('place') === storage.changed;
   const advance = async (ms: number) => {
@@ -1362,8 +1361,8 @@ async function openExports(t: TestContext, count: number) {
         json: {
           url: `https://private.example/logo.png?end=${now() + 300000}`,
           expiresAt: until(300000),
-          sha256: createHash('sha256').update(image).digest('hex'),
-          byteLength: image.byteLength,
+          sha256: createHash('sha256').update(storage.logo).digest('hex'),
+          byteLength: storage.logo.byteLength,
           contentType: 'image/png',
         },
       }),
@@ -1371,7 +1370,7 @@ async function openExports(t: TestContext, count: number) {
   }
   await page.route('https://private.example/**', (r) =>
     now() < Number(new URL(r.request().url()).searchParams.get('end'))
-      ? r.fulfill({ contentType: 'image/png', body: image, headers: { 'Access-Control-Allow-Origin': '*' } })
+      ? r.fulfill({ contentType: 'image/png', body: storage.logo, headers: { 'Access-Control-Allow-Origin': '*' } })
       : r.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' } }),
   );
   await page.addInitScript(() => {
@@ -1468,6 +1467,20 @@ test('a finished artwork ZIP stays past the end of its file links', { timeout: 2
   await page.getByRole('button', { name: 'Download ZIP', exact: true }).waitFor();
   await advance(30 * 60000);
   assert.ok((await download('Download ZIP')).toString('utf8').includes('.png'));
+});
+
+test('an order with four of the largest artwork files downloads as one ZIP', { timeout: 60000 }, async (t) => {
+  const { page, base, orders, storage, open, download } = await openExports(t, 1);
+  storage.logo = Buffer.alloc(20 * 1024 * 1024);
+  const order = required(orders[0]);
+  order.groups = Array.from({ length: 4 }, (_, index) => {
+    const group = required(order.groups[index % 2]);
+    const currentAssetId = `${index}829a06c-e8c5-40aa-9167-4fb47e443231`;
+    return { ...group, index, placements: group.placements.map((placement) => ({ ...placement, currentAssetId })) };
+  });
+  await page.goto(`${base}/admin/orders/${id}`);
+  await open('Download artwork');
+  assert.ok((await download('Download ZIP')).byteLength > 4 * storage.logo.byteLength);
 });
 
 test('a logo that the shopper changed meanwhile gets on no sheet and in no ZIP', { timeout: 20000 }, async (t) => {
@@ -1601,6 +1614,30 @@ for (const [kind, action, expired] of [
     assert.equal(downloads, 0);
   });
 }
+
+test('sheets for several orders name the order they are at, and leave out what is refunded', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, base, orders, storage, pdf, download } = await openExports(t, 2);
+  const first = required(orders[0]);
+  // The orders share their designs, so only the first one gets its own.
+  first.groups = first.groups.map((group, index) => ({
+    ...group,
+    variants: group.variants.map((variant) => ({ ...variant, ...(index && { refundedQuantity: variant.quantity }) })),
+  }));
+  const progress = new Set<string>();
+  storage.beforeLogo = async () => {
+    progress.add(
+      await page.locator('s-modal[heading="Production sheets"] div[role="status"] > s-stack > s-text').innerText(),
+    );
+  };
+  await page.goto(`${base}/admin/orders`);
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+  await page.getByRole('button', { name: 'Production sheets', exact: true }).press('Enter');
+  await pdf.waitFor();
+  assert.deepEqual([...progress], ['Preparing order 1 of 2', 'Preparing order 2 of 2']);
+  assert.equal(pdfPages(await download('Download PDF')), 3, 'one design of the first order, two of the second');
+});
 
 test('slow logos leave the garment photos of later designs on the production sheet', { timeout: 20000 }, async (t) => {
   const { page, base, storage, delay, open, pdf } = await openExports(t, 1);
@@ -1905,13 +1942,14 @@ test('names stay when Shopify is busy; one lost read is silent, three offer Try 
     status === 200 ? r.fulfill({ json: current }) : r.fulfill({ status, json: { error: 'NO' } }),
   );
   const reads = countReads(page);
-  const minute = async (reading = true) => {
-    const answer =
-      reading && page.waitForResponse((response) => response.url().endsWith(`/purchases/v1/${id}?pixels=1`));
-    await page.clock.fastForward(61_000);
+  const answered = async (action: () => Promise<unknown>) => {
+    const answer = page.waitForResponse((response) => response.url().endsWith(`/purchases/v1/${id}?pixels=1`));
+    await action();
     await answer;
     await settle(page);
   };
+  const pass = () => page.clock.fastForward(61_000);
+  const minute = () => answered(pass);
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByRole('heading', { name: '#1001', exact: true }).waitFor();
   const date = page.locator('s-text[data-date-time="2026-10-12T12:00:00Z"]');
@@ -1953,7 +1991,7 @@ test('names stay when Shopify is busy; one lost read is silent, three offer Try 
   await minute();
   assert.equal(await failed.count(), 1);
   status = 200;
-  await retry.click();
+  await answered(() => retry.click());
   await failed.waitFor({ state: 'detached' });
 
   // It also ends by itself.
@@ -1971,7 +2009,7 @@ test('names stay when Shopify is busy; one lost read is silent, three offer Try 
     .waitFor();
   assert.equal(await page.getByText('Purchased shirt', { exact: true }).count(), 0);
   const before = reads();
-  await minute(false);
+  await pass();
   await setHidden(page, false);
   await settle(page);
   assert.equal(reads(), before, 'nothing is asked after access ended');

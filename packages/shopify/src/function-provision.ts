@@ -18,7 +18,6 @@ const fail = (kind: 'invalid_request' | 'not_dispatched' | 'user_error' | 'ambig
 const gid = (type: string, value: unknown): value is string =>
   typeof value === 'string' && new RegExp(`^gid://shopify/${type}/[1-9][0-9]*$`).test(value);
 
-/** One step of turning blocking on for a new store's deployments (spec §6.2). */
 export type FunctionBlockingStep = 'validation_block' | 'transform_delete' | 'transform_create_blocking';
 const STEPS: Record<FunctionBlockingStep, { operation: FunctionBlockingOperation; query: string; field: string }> = {
   validation_block: {
@@ -38,8 +37,8 @@ const STEPS: Record<FunctionBlockingStep, { operation: FunctionBlockingOperation
   },
 };
 
-/** Internal operator capability only. Fresh prestate, durable admission and exact readback belong to the owner workflow.
- * One dispatched attempt per kind or step; no retry or automatic compensation. */
+/** Operator capability only; the owner workflow does prestate, admission and readback. One attempt per kind
+ * or step, no retry or compensation. */
 export function createFunctionProvisioningPort(config: {
   transport: PublicationAdminTransport;
   appKey: string;
@@ -69,7 +68,6 @@ export function createFunctionProvisioningPort(config: {
       ref.handle === 'insignia-experimental-v2-validation'
     );
   };
-  /** Dispatches one fixed write at most once and returns its payload, or throws a classified failure. */
   async function dispatch(
     slot: string,
     request: Omit<PublicationAdminRequest, 'tenant'>,
@@ -107,7 +105,7 @@ export function createFunctionProvisioningPort(config: {
     return jsonObject(raw) ?? fail('ambiguous_write');
   }
   return {
-    /** Creates a new store's deployment without blockOnFailure (fail open until ready). */
+    /** Without blockOnFailure: fail open until ready. */
     async create(
       kind: 'transform' | 'validation',
       tenant: PublicationTenant,
@@ -136,7 +134,7 @@ export function createFunctionProvisioningPort(config: {
         },
       );
     },
-    /** One step of turning blocking on; `id` names the existing deployment for block and delete. */
+    /** `id` names the existing deployment to block or delete. */
     async promote(
       step: FunctionBlockingStep,
       tenant: PublicationTenant,

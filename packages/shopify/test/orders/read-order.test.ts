@@ -7,7 +7,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { readShopifyOrder } from '../../src/orders/read-order.js';
 import { array, graphqlRequest, integer, jsonRecord, record, required, string } from '../fixture-assertions.js';
 
-/** Replaces the final character with a different one, so the tamper can never be a no-op. */
 function alterLastChar(value: string): string {
   const altered = `${value.slice(0, -1)}${value.endsWith('A') ? 'B' : 'A'}`;
   expect(altered).not.toBe(value);
@@ -44,7 +43,7 @@ const tx = {
 const order = () => ({
   id: target.orderId,
   checkoutToken: null as string | null,
-  app: { id: 'gid://shopify/App/77' } as { id: string } | null,
+  app: { id: 'gid://shopify/App/580111' } as { id: string } | null,
   sourceName: 'web' as string | null,
   createdAt: '2026-10-12T12:00:00Z',
   processedAt: '2026-10-12T12:00:00Z',
@@ -122,7 +121,6 @@ describe('independent Shopify order reconciliation', () => {
       { key: '_insignia_ref_v3', value: ref },
       { key: '_insignia_line_v3', value: carrier },
     ]);
-    // The readable label is on both lines, in whatever words; the signed ones stay the same.
     d.fetchImpl.mockImplementation(
       async () =>
         new Response(
@@ -326,7 +324,6 @@ describe('independent Shopify order reconciliation', () => {
       orders: { read: async () => facts },
       offers: { get: async () => offer },
       store: { reconcile: commit },
-      checkout: { admit: async () => ({ creatorAppId: 'gid://shopify/App/77', enforcementObservedAt: observed }) },
     };
     const bound = (await reconcilePurchase(target, ports)) as PurchaseObservation;
     expect(bound.exception).toBeNull();
@@ -355,7 +352,7 @@ describe('independent Shopify order reconciliation', () => {
     const d = fixture();
     const result = await readShopifyOrder(target, d);
     expect(result).toMatchObject({
-      checkoutOrigin: { creatorAppId: 'gid://shopify/App/77', sourceName: 'web', checkoutTokenDigest: null },
+      checkoutOrigin: { creatorAppId: 'gid://shopify/App/580111', sourceName: 'web', checkoutTokenDigest: null },
       country: null,
       marketId: null,
       contextVerified: false,
@@ -384,7 +381,7 @@ describe('independent Shopify order reconciliation', () => {
         new Response(
           JSON.stringify({
             data: {
-              order: { ...order(), app: { id: reads++ === 0 ? 'gid://shopify/App/77' : 'gid://shopify/App/88' } },
+              order: { ...order(), app: { id: reads++ === 0 ? 'gid://shopify/App/580111' : 'gid://shopify/App/88' } },
             },
           }),
         ),
@@ -628,7 +625,7 @@ describe('independent Shopify order reconciliation', () => {
     await expect(readShopifyOrder(target, d)).rejects.toThrow('access_denied');
   });
   it('reports a Shopify-side or unrecognised GraphQL error on a 200 response as its own kind, not as an unsupported order shape', async () => {
-    // Discovery skips an unsupported shape after a few attempts; a provider error on an order only after a long streak.
+    // Discovery skips an unsupported shape after a few attempts; a provider error only after a long streak.
     const d = fixture();
     for (const errors of [
       [{ message: 'Internal error', extensions: { code: 'INTERNAL_SERVER_ERROR' } }],
@@ -704,7 +701,6 @@ describe('independent Shopify order reconciliation', () => {
         orders: { read: async () => ({ ...facts, lines: facts.lines.slice(1) }) },
         offers: { get: offers },
         store: { reconcile: async (observation: PurchaseObservation) => observation },
-        checkout: { admit: vi.fn() },
       })) as PurchaseObservation;
       expect(offers).not.toHaveBeenCalled();
       return { attributes: facts.lines[1]?.attributes, exception };
@@ -718,7 +714,6 @@ describe('independent Shopify order reconciliation', () => {
       attributes: [ref, emptied],
       exception: refused,
     });
-    // Another property beside a good carrier changes nothing about that carrier.
     const beside = await readOrder(
       [{ key: 'k'.repeat(300), value: '' }, ref],
       group(signed, long('Note'), long(ref.key)),

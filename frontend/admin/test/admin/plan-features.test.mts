@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { logoLaterSetting, planFeatures } from '../../src/shared/plan-features.ts';
 
-// What /api/admin/billing reports for each monthly plan.
 const free = { productionTools: false, logoLater: false };
 const standard = { productionTools: false, logoLater: false };
 const pro = { productionTools: true, logoLater: true };
@@ -40,7 +39,6 @@ test('before the plan is known, artwork after checkout is not called a Pro featu
     logoLater: null,
     productionToolsUpgrade: false,
   });
-  // An older server that does not send the field.
   assert.deepEqual(planFeatures(true, { productionTools: true }), {
     productionTools: true,
     logoLater: null,
@@ -61,9 +59,7 @@ test('the editor switch: available on Pro, unavailable on Free and Standard, and
 });
 
 test('production tools are called Pro-only only when the plan is known to lack them', () => {
-  // Stale, missing or unrecognized plans: billing sends productionTools false and leaves logoLater out.
   assert.equal(planFeatures(true, { productionTools: false }).productionToolsUpgrade, false);
   assert.equal(planFeatures(true, null).productionToolsUpgrade, false);
-  // The actions stay disabled while the plan is unknown, as before.
   assert.equal(planFeatures(true, { productionTools: false }).productionTools, false);
 });

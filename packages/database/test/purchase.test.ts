@@ -34,7 +34,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
   afterAll(async () => {
     await db?.destroy();
   });
-  /** A lock from the time that merchants could lock artwork. */
   async function lockedBefore(shopId: string, purchaseId: string, version: number) {
     await sql`INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind)
       VALUES(gen_random_uuid(),${shopId},1,${purchaseId}::uuid,${version},'LOCK')`.execute(db);
@@ -61,7 +60,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
   }
   async function observation(): Promise<PurchaseObservation> {
     const { shopId, generation } = await createTestShop(db);
-    // The installation was active when the order was created; an order from before it is never recorded.
     await installedSince(shopId, '2026-09-01T00:00:00Z');
     return {
       order: {
@@ -356,7 +354,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     await expect(
       sql`UPDATE purchase_bindings SET economics='{}' WHERE purchase_id=${purchase.purchaseId}::uuid`.execute(db),
     ).rejects.toThrow(/immutable/);
-    // Uninstalled longer than order data is kept without a reinstall.
     await sql`UPDATE installation_generations SET activated_at=activated_at-interval '72 hours',deactivated_at=clock_timestamp()-interval '72 hours' WHERE shop_id=${fixture.shopId}`.execute(
       db,
     );
@@ -418,7 +415,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
   });
 
   it('records each part of a split signed line as its own purchase line, idempotently, and refuses a part of another economic line', async () => {
-    // A "Buy X get Y" discount split signed line 0 into order lines 55 (quantity 1) and 57 (quantity 2).
     const { input, fixture } = await bound(),
       repo = createPurchaseRepository(db);
     const binding = input.bindings[0]!;
@@ -492,7 +488,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         throw rolledBack;
       }),
     ).rejects.toBe(rolledBack);
-    // The rollback left migration 91 in place.
     const after = await sql<{
       n: number;
     }>`SELECT count(*)::int AS n FROM pg_constraint WHERE conname='purchase_lines_purchase_id_set_id_line_index_key'`.execute(
@@ -506,13 +501,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       repo = createPurchaseRepository(db);
     const quote = purchaseQuote(fixture);
     const offer = purchaseOffer(fixture, quote);
-    // A second accept command, not a retry of the fixture's.
     await new PgAcceptedQuoteRepository(db).accept({ ...offer.input, idempotencyKey: 'second-command' }, async () => ({
       quote,
       authorization: offer.authorization,
     }));
     const first = input.bindings[0]!;
-    // Index 0 of the second set is another economic line than index 0 of the first: the guard is per set.
     input.bindings = [
       first,
       {
@@ -535,7 +528,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         [offer.authorization.setId, 0, '2'],
       ]),
     );
-    // Within the second set, a further row on index 0 must still be its economic line.
     await expect(
       sql`INSERT INTO purchase_lines VALUES(${fixture.shopId},${fixture.generation}::bigint,${p.purchaseId}::uuid,${offer.authorization.setId}::uuid,'gid://shopify/LineItem/61',0,${fixture.productId},'1',1,1001::numeric)`.execute(
         db,
@@ -582,7 +574,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(offer?.payloadCollectedAt).toBe('2026-10-01T09:00:00.000Z');
     expect(offer?.payloadExpiresAt).toBe('2026-10-08T09:00:00.000Z');
   });
-  /** Test clock: the receipt's backoff has elapsed (the database clock cannot be advanced). */
+  /** The database clock can't be advanced, so the backoff is moved into the past. */
   async function retryDue(inboxId: string) {
     await sql`UPDATE inbox_messages SET next_attempt_at=clock_timestamp() WHERE id=${inboxId}::uuid AND next_attempt_at IS NOT NULL`.execute(
       db,
@@ -590,7 +582,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
   }
   const databaseNow = async () =>
     (await sql<{ now: Date }>`SELECT clock_timestamp() AS now`.execute(db)).rows[0]!.now.getTime();
-  /** A confirmed signed order receipt for the observed order, ready for its first attempt. */
   async function orderReceipt(
     core: ReturnType<typeof createDurableCore>,
     input: PurchaseObservation,
@@ -640,8 +631,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         last_error_class: string | null;
       }>`SELECT state,attempts,last_error_class FROM inbox_messages WHERE id=${inboxId}::uuid`.execute(db)
     ).rows[0];
-  // Spec §11: exponential backoff from 5 seconds, cap 15 minutes, up to 12 automated attempts.
-  // Delay in seconds after failed attempt 1..11; the 12th failure ends automated retries.
+  // Spec §11: delay in seconds after failed attempts 1 to 11; the 12th failure ends the retries.
   const RETRY_DELAYS = [5, 10, 20, 40, 80, 160, 320, 640, 900, 900, 900];
   it('retries a failing order receipt from 5 s doubling to a 15-minute cap and stops after 12 attempts (#491)', async () => {
     const input = await observation(),
@@ -660,13 +650,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         const delay = Date.parse(hint!.nextAttemptAt!) - failedAt;
         expect(delay).toBeLessThan(RETRY_DELAYS[attempt - 1]! * 1000 + 1000);
         delays.push(Math.floor(delay / 1000));
-        // Not due yet: neither the recovery pass nor a queue retry may claim it.
         expect(await selected(repo, id)).toBe(false);
         expect(await repo.claimPurchaseReconciliationHint(id)).toBeNull();
         await retryDue(id);
       }
       expect(delays).toEqual(RETRY_DELAYS);
-      // Budget spent: the receipt stays failed, is never reselected and is left to discovery.
       await retryDue(id);
       expect(await selected(repo, id)).toBe(false);
       expect(await repo.claimPurchaseReconciliationHint(id)).toBeNull();
@@ -692,7 +680,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
     try {
       const id = await orderReceipt(core, input);
-      // A duplicate delivery finds the job failed: before any attempt, and with one attempt left.
       for (const row of [
         { state: 'pending', attempts: 0, last_error_class: null },
         { state: 'failed', attempts: 11, last_error_class: 'PURCHASE_RECONCILIATION_UNAVAILABLE' },
@@ -706,7 +693,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         expect(await receiptRow(id)).toEqual(row);
         expect(await selected(repo, id)).toBe(true);
       }
-      // The receipt's last attempt: now the failed job exhausts it, as before.
       expect(await failAttempt(repo, id)).toBe(12);
       expect(await core.webhooks.withQueueHandoff(id, async () => 'exhausted')).toBe('exhausted');
       expect(await handoffState(id)).toBe('exhausted');
@@ -772,7 +758,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const repo = createPurchaseRepository(db),
       core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
     try {
-      /** A receipt with its 12th and last attempt claimed and in flight. */
       const lastAttempt = async (input: PurchaseObservation) => {
         const id = await orderReceipt(core, input);
         while ((await receiptRow(id))!.attempts < PURCHASE_RECEIPT_ATTEMPTS - 1) {
@@ -781,7 +766,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         }
         const claim = await repo.claimPurchaseReconciliationHint(id);
         expect(claim?.attempts).toBe(PURCHASE_RECEIPT_ATTEMPTS);
-        // A duplicate delivery finds the job failed: the attempt in flight keeps the receipt.
         expect(await core.webhooks.withQueueHandoff(id, async () => 'exhausted')).toBe('already_enqueued');
         expect(await handoffState(id)).toBe('confirmed');
         expect(await receiptRow(id)).toEqual({
@@ -791,7 +775,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         });
         return { id, claimToken: claim!.claimToken };
       };
-      // The attempt then fails for the last time, as it would have without the duplicate delivery.
       const failing = await lastAttempt(await observation());
       await repo.failPurchaseReconciliation({
         inboxId: failing.id,
@@ -803,14 +786,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         attempts: PURCHASE_RECEIPT_ATTEMPTS,
         last_error_class: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
       });
-      // Nothing retries it now, so the next duplicate delivery exhausts it.
       expect(await core.webhooks.withQueueHandoff(failing.id, async () => 'exhausted')).toBe('exhausted');
       expect(await receiptRow(failing.id)).toEqual({
         state: 'failed',
         attempts: PURCHASE_RECEIPT_ATTEMPTS,
         last_error_class: 'webhook_queue_exhausted',
       });
-      // Or the attempt succeeds.
       const input = await observation();
       const succeeding = await lastAttempt(input);
       requirePurchase(await repo.reconcile({ ...input, inboxId: succeeding.id, claimToken: succeeding.claimToken }));
@@ -819,7 +800,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         attempts: PURCHASE_RECEIPT_ATTEMPTS,
         last_error_class: null,
       });
-      // A last attempt whose lease expired is not in flight: the failed job exhausts the receipt.
       const expired = await lastAttempt(await observation());
       await sql`UPDATE inbox_messages SET lease_until=clock_timestamp()-interval '1 second' WHERE id=${expired.id}::uuid`.execute(
         db,
@@ -847,14 +827,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
           last_error_class: 'webhook_queue_exhausted',
         });
       };
-      // Its installation was deactivated.
       const uninstalled = await observation();
       const inactive = await orderReceipt(core, uninstalled);
       await sql`UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=${uninstalled.order.shopId}`.execute(
         db,
       );
       await exhausted(inactive, { state: 'pending', attempts: 0 });
-      // The recovery pass found its body unusable and closed it (as #495 leaves it).
       const unusable = await orderReceipt(core, await observation());
       await sql`UPDATE inbox_messages SET state='failed',last_error_class='RECEIPT_BODY_UNUSABLE' WHERE id=${unusable}::uuid`.execute(
         db,
@@ -894,9 +872,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await failAttempt(repo, id);
       await retryDue(id);
       await failAttempt(repo, id);
-      // Meanwhile recurring discovery reconciles the same order without a receipt.
       const discovered = requirePurchase(await repo.reconcile(input));
-      // The receipt still waits for its backoff, then processes against the recorded facts.
       expect(await repo.claimPurchaseReconciliationHint(id)).toBeNull();
       await retryDue(id);
       const claim = await repo.claimPurchaseReconciliationHint(id);
@@ -933,7 +909,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       expect((await core.webhooks.eraseExpiredPayloads(100)).blockedUnsupportedIds).toContain(id);
       requirePurchase(await repo.reconcile(input));
       expect((await core.webhooks.eraseExpiredPayloads(100)).blockedUnsupportedIds).not.toContain(id);
-      // No fabricated processing and no further retry: still failed with its spent budget.
       expect(await receiptRow(id)).toEqual({
         state: 'failed',
         attempts: 12,
@@ -945,7 +920,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await core.close();
     }
   });
-  /** Test clock: places the receipts at fixed, increasing receive times days ago, ahead of other tests' receipts. */
   async function receivedDaysAgo(ids: string[], days: number) {
     for (const [index, id] of ids.entries())
       await sql`UPDATE inbox_messages SET received_at=clock_timestamp()-make_interval(days=>${days})+make_interval(secs=>${index}) WHERE id=${id}::uuid`.execute(
@@ -956,14 +930,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const repo = createPurchaseRepository(db),
       core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
     try {
-      // Rejected by a condition the selection can express: the installation was deactivated.
       const uninstalled = await observation();
       const stale: string[] = [];
       for (let index = 0; index < 21; index++) stale.push(await orderReceipt(core, uninstalled));
       await sql`UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=${uninstalled.order.shopId}`.execute(
         db,
       );
-      // Rejected only by the hint itself: a signed body naming another resource.
       const input = await observation();
       const malformed: string[] = [];
       for (let index = 0; index < 21; index++) malformed.push(await orderReceipt(core, input, 'orders/paid', 'Shop'));
@@ -1003,8 +975,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
           )
         ).rows;
       const before = await identity();
-      // One pass reads at most five pages (5 x 20); every unusable body it read leaves the scan for good.
-      // (Other test files share the database, so their receipts may take some of those pages.)
+      // One pass reads at most five pages; other test files share the database and may take some of them.
       const first = await repo.selectPurchaseRecoveryHints(20);
       expect(first.some((hint) => hint.inboxId === due)).toBe(false);
       const closed = (await identity()).filter((row) => row.last_error_class === 'RECEIPT_BODY_UNUSABLE');
@@ -1016,7 +987,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
           state: 'failed',
           last_error_class: 'RECEIPT_BODY_UNUSABLE',
         });
-      // Later passes reach the due receipt.
       let reached = false;
       for (let pass = 0; pass < 5 && !reached; pass++)
         reached = (await repo.selectPurchaseRecoveryHints(20)).some((hint) => hint.inboxId === due);
@@ -1040,7 +1010,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     try {
       const id = await orderReceipt(core, input, 'orders/paid', 'Order', true);
       await receivedDaysAgo([id], 8);
-      // Simulates a runtime whose reviver receives no `context` (no `context.source`).
+      // Simulates a runtime whose reviver gets no `context.source`.
       JSON.parse = (text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) =>
         parse(text, reviver && ((key, value) => reviver(key, value)));
       expect(webhookIdParsingSupported()).toBe(false);
@@ -1078,10 +1048,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
           )
         ).rows[0];
       const before = await identity();
-      // The worker claims the 12th attempt and crashes: no success and no failure is recorded.
       expect((await repo.claimPurchaseReconciliationHint(id))?.attempts).toBe(12);
       await repo.selectPurchaseRecoveryHints(1000);
-      expect((await receiptRow(id))?.state).toBe('leased'); // An unexpired lease is still the worker's.
+      expect((await receiptRow(id))?.state).toBe('leased');
       await sql`UPDATE inbox_messages SET lease_until=clock_timestamp()-interval '1 second' WHERE id=${id}::uuid`.execute(
         db,
       );
@@ -1105,7 +1074,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         attempts: 12,
         last_error_class: 'ATTEMPTS_EXHAUSTED_AFTER_LEASE',
       });
-      // #488/#490: a failed receipt still alerts after erasure until discovery records its order.
       await sql`UPDATE inbox_messages SET purge_after=clock_timestamp()+interval '20 milliseconds' WHERE id=${id}::uuid`.execute(
         db,
       );
@@ -1167,7 +1135,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         topic: 'orders/paid',
         attempts: 0,
       });
-      expect(await repo.claimPurchaseReconciliationHint(receipt.id)).toBeNull(); // No confirmed queue budget yet.
+      expect(await repo.claimPurchaseReconciliationHint(receipt.id)).toBeNull();
       await core.webhooks.withQueueHandoff(receipt.id, async () => 'enqueued');
       for (let index = 0; index < 4; index++) {
         const claim = await repo.claimPurchaseReconciliationHint(receipt.id);
@@ -1384,7 +1352,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         listed: [],
       });
 
-    // The same exceptions on an order that carries Insignia markers are recorded for review.
     for (const exception of ['UNSUPPORTED_ORDER_EDIT', 'ORDER_LINE_MISMATCH']) {
       const order = await ordinaryOrder(undefined, marker);
       const recorded = requirePurchase(await repo.reconcile({ order, bindings: [], exception, firstPaidAt: null }));
@@ -1403,7 +1370,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(purchase.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
     expect(edited.listed.map((row) => row?.purchaseId)).toEqual([purchase.purchaseId]);
 
-    // A marker on a line the merchant removed by an edit still makes the order customized.
     const removedMarked = await reconcileThroughApplication(
       await ordinaryOrder((value) => {
         value.edited = true;
@@ -1427,8 +1393,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(removed.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
     expect(removedMarked.listed.map((row) => row?.purchaseId)).toEqual([removed.purchaseId]);
 
-    // An existing unbound purchase re-read without markers is kept: marker presence is not stored,
-    // so a known row cannot be told apart from a customized order whose markers were edited away.
+    // Marker presence is not stored, so a known row can't be told from a customized order whose markers were
+    // edited away.
     const unboundOrder = await ordinaryOrder(undefined, marker);
     const unbound = requirePurchase(
       await repo.reconcile({
@@ -1455,7 +1421,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       unbound.purchaseId,
     ]);
 
-    // A known purchase that later loses its markers still records the new exception.
     const { input } = await bound();
     const original = requirePurchase(await repo.reconcile(input));
     const unmarked = requirePurchase(
@@ -1503,20 +1468,16 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       ).rows;
     try {
       await installedSince(shopId, '2026-11-23T18:06:06Z');
-      // First discovery looks back 60 days and reads a test order an earlier environment's quote marked.
       const preInstall = order('101', '2026-10-14T09:00:00.000Z');
       expect(await repo.reconcile(preInstall)).toEqual({ kind: 'not_customized' });
-      // A receipt for such an order completes without a record.
       const receipt = await orderReceipt(core, preInstall);
       const claim = await repo.claimPurchaseReconciliationHint(receipt);
       expect(await repo.reconcile({ ...preInstall, inboxId: receipt, claimToken: claim!.claimToken })).toEqual({
         kind: 'not_customized',
       });
       expect((await receiptRow(receipt))?.state).toBe('processed');
-      // An unknown quote on an order the installation saw created is still flagged.
       const later = requirePurchase(await repo.reconcile(order('102', '2026-11-24T09:00:00.000Z')));
       expect(later.observations[0]?.exception).toBe('AUTHORIZATION_HISTORY_UNAVAILABLE');
-      // A pre-install order this database already recorded keeps reconciling (#818 rows stay reviewable).
       await installedSince(shopId, '2026-09-01T00:00:00Z');
       const known = requirePurchase(await repo.reconcile(order('103', '2026-10-15T09:00:00.000Z')));
       await installedSince(shopId, '2026-11-23T18:06:06Z');
@@ -1533,7 +1494,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         { order_id: 'gid://shopify/Order/103', installation_generation: '1' },
       ]);
 
-      // Reinstall: generation 1 ran 1 September to 1 October, generation 2 from 1 November.
       const generation = await db
         .transaction()
         .execute((tx) => createTenantRepository(tx).startInstallation(tx, shopId));
@@ -1541,12 +1501,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         db,
       );
       await installedSince(shopId, '2026-11-01T00:00:00Z', generation);
-      // An order generation 1 saw created still records under generation 1.
       requirePurchase(await repo.reconcile(order('104', '2026-09-15T09:00:00.000Z', generation)));
-      // An order between the installations is not pre-install and still records unbound for review.
       const between = requirePurchase(await repo.reconcile(order('105', '2026-10-15T09:00:00.000Z', generation)));
       expect(between.observations[0]?.exception).toBe('AUTHORIZATION_HISTORY_UNAVAILABLE');
-      // Before generation 1 is still before the shop's first installation.
       expect(await repo.reconcile(order('106', '2026-08-15T09:00:00.000Z', generation))).toEqual({
         kind: 'not_customized',
       });
@@ -1563,7 +1520,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
   it('still binds an order whose quote this database holds, whatever its creation time', async () => {
     const { input, fixture } = await bound(),
       repo = createPurchaseRepository(db);
-    // The fixture's installation is activated after the order's creation time.
     expect(new Date(input.order.createdAt) < (await activatedAt(fixture.shopId))).toBe(true);
     const purchase = requirePurchase(await createPurchaseRepository(db).reconcile(input));
     expect(purchase.bindings).toHaveLength(1);
@@ -1797,7 +1753,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         payload: unknown;
       }>`SELECT payload FROM purchase_offer_payloads WHERE quote_id=${quoteId}::uuid`.execute(db)
     ).rows[0]?.payload;
-    expect(original).toEqual(rawRequest); // Historical read normalization does not rewrite collection evidence.
+    expect(original).toEqual(rawRequest);
     if (!offer) throw new Error('missing verified historical offer');
     const observed = await observation();
     observed.order = {
@@ -1910,8 +1866,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(unmatched.bindings).toEqual([]);
     const listed = async (artwork: 'needed' | 'complete' | 'unavailable') =>
       (await repo.list(scope, { artwork })).map((purchase) => purchase?.purchaseId);
-    // The live check of the Functions may have failed just now: the next discovery read can still match the order, so
-    // nothing final is said of it yet (spec §5.5).
     const late = requirePurchase(await repo.reconcile(refused(7)));
     expect([unmatched.beingMatched, late.beingMatched, pending.beingMatched]).toEqual([true, true, false]);
     expect(await listed('needed')).toEqual([pending.purchaseId]);
@@ -1928,21 +1882,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       });
     await recorded(unmatched.purchaseId, 29);
     expect((await repo.get(scope, unmatched.purchaseId))?.beingMatched).toBe(true);
-    // Never matched to its design, so there is no artwork to ask for.
     await recorded(unmatched.purchaseId, 30);
     expect((await repo.get(scope, unmatched.purchaseId))?.beingMatched).toBe(false);
-    // Missing artwork the merchant can still collect stays "needed"; erased design detail cannot be collected.
     expect(new Set(await listed('needed'))).toEqual(new Set([pending.purchaseId, late.purchaseId]));
     expect(new Set(await listed('unavailable'))).toEqual(new Set([erased.purchaseId, unmatched.purchaseId]));
     expect(await listed('complete')).toEqual([]);
-    // After a reinstall the earlier installation's design detail stays as it was, until its data must be erased.
     const generation = await db
       .transaction()
       .execute((tx) => createTenantRepository(tx).startInstallation(tx, fixture.shopId));
     const reinstalled = async (artwork: 'needed' | 'unavailable') =>
       (await repo.list({ ...scope, installationGeneration: generation }, { artwork })).map((p) => p?.purchaseId);
     expect(new Set(await reinstalled('needed'))).toEqual(new Set([pending.purchaseId, late.purchaseId]));
-    // An order from before the reinstall that is read only now is never matched later, so that is said at once.
     await recorded(unmatched.purchaseId, 0);
     expect(new Set(await reinstalled('unavailable'))).toEqual(new Set([erased.purchaseId, unmatched.purchaseId]));
     await sql`UPDATE installation_generations SET activated_at=activated_at-interval '73 hours',deactivated_at=deactivated_at-interval '73 hours' WHERE shop_id=${fixture.shopId} AND generation=1`.execute(
@@ -2002,7 +1952,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     await observe(4, null, 'INVALID_PAYMENT_TIME');
     expect(await listed(), 'an older payment verdict is no review').toEqual([0, 1]);
   });
-  /** One bound order whose customer still owes the logo, read once a day from 14 October on. */
   async function awaitingLogo() {
     const { input } = await bound(),
       repo = createPurchaseRepository(db);
@@ -2039,13 +1988,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(await atOnce('PAID', later)).toEqual(once);
     expect(await atOnce('REFUNDED', null)).toEqual(once);
 
-    // An odd payment on an order not paid yet, as once stored, takes nothing from its later payment.
     const byParts = await awaitingLogo();
     expect(await byParts('PARTIALLY_PAID', null, 'INVALID_PAYMENT_TIME')).toEqual({ exception: null, ...none });
     expect(await byParts('PAID', paidAt)).toEqual(once);
     expect(await byParts('PAID', later)).toEqual(once);
 
-    // Nor does a read of the paid order that could not verify it.
     const refused = await awaitingLogo();
     const code = 'CHECKOUT_ENFORCEMENT_UNVERIFIED';
     expect(await refused('PAID', paidAt, code)).toEqual({ exception: code, ...none });
@@ -2055,7 +2002,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
   it('opens an order flagged for its payments before without a review, and never emails its customer late', async () => {
     const clean = { exception: null, firstPaidAt: null, emails: 0 };
     for (const stored of [
-      // A free order without payments had no paid time and no verdict either.
       null,
       'PAYMENT_TIME_UNAVAILABLE',
       'PAYMENT_SEQUENCE_AMBIGUOUS',
@@ -2076,7 +2022,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
   it('keeps an earlier installation’s binding when a reinstall re-reads the order, but still flags edits, lost markers and unbound orders (#818)', async () => {
     const { input, fixture } = await bound(),
       repo = createPurchaseRepository(db);
-    // Generation 1 was active when these orders were created and bound them.
     await sql`UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z' WHERE shop_id=${fixture.shopId}`.execute(
       db,
     );
@@ -2085,7 +2030,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       ...input,
       order: { ...input.order, orderId: `gid://shopify/Order/${prefix}${number}` },
     }));
-    // Not paid yet when generation 1 last read them.
     for (const { order } of orders) order.financialStatus = 'PENDING';
     const [clean, edited, stripped, refunded, erased, unbound, sameGeneration, otherCode] = orders as [
       PurchaseObservation,
@@ -2105,7 +2049,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       expect(purchase.observations[0]?.exception).toBeNull();
       expect(purchase.firstPaidAt).toBeNull();
     }
-    // The installation that bound an order still flags its own admission refusal on a re-read.
     const refused = requirePurchase(
       await repo.reconcile({
         ...sameGeneration,
@@ -2125,7 +2068,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const generation = await db
       .transaction()
       .execute((tx) => createTenantRepository(tx).startInstallation(tx, fixture.shopId));
-    // Generation 2 re-reads each order after Shopify updated it. It never admits generation 1's offer.
     type Change = Partial<Omit<PurchaseObservation, 'order'>> & { order?: Partial<PurchaseObservation['order']> };
     const reread = (observation: PurchaseObservation, { order, ...change }: Change = {}) =>
       repo.reconcile({
@@ -2154,14 +2096,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
 
     const verified = await kept(clean, { firstPaidAt: '2026-10-13T10:00:00.000Z' });
     expect(verified.observations[0]?.exception).toBeNull();
-    // The paid fact records Shopify's payment only: no customer notice or usage for an earlier installation.
     expect(verified.firstPaidAt).toBe('2026-10-13T10:00:00.000Z');
     for (const table of ['customer_artwork_notifications', 'm9_order_usage'])
       expect(
         (await sql`SELECT 1 FROM ${sql.table(table)} WHERE purchase_id=${verified.purchaseId}::uuid`.execute(db)).rows,
       ).toEqual([]);
 
-    // Only an admission refusal is kept: any other verification failure on the re-read stays flagged.
     const origin = await kept(otherCode, {
       exception: 'CHECKOUT_ORIGIN_UNVERIFIED',
       firstPaidAt: '2026-10-13T10:00:00.000Z',
@@ -2176,7 +2116,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     });
     expect(changed.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
 
-    // Without markers verification finds nothing to bind and raises no exception of its own.
     const unmarked = await kept(stripped, {
       exception: null,
       order: {
@@ -2211,13 +2150,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     );
     expect((await kept(erased)).observations[0]?.exception).toBeNull();
 
-    // An order generation 1 never bound stays unverified: generation 2 cannot vouch for its checkout.
     const never = requirePurchase(await reread(unbound));
     expect(never.installationGeneration).toBe('1');
     expect(never.bindings).toEqual([]);
     expect(never.observations[0]?.exception).toBe('CHECKOUT_ENFORCEMENT_UNVERIFIED');
 
-    // After a shop erasure of generation 1, its orders are not stored again.
     const inbox = randomUUID();
     await sql`INSERT INTO inbox_messages(id,source,payload,payload_sha256,received_at,collected_at,retention_class,purge_after) VALUES(${inbox}::uuid,'synthetic','synthetic'::bytea,encode(sha256('synthetic'::bytea),'hex'),clock_timestamp(),clock_timestamp(),'synthetic',clock_timestamp()+interval '1 day')`.execute(
       db,
@@ -2236,7 +2173,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const { input, fixture } = await bound(),
       repo = createPurchaseRepository(db),
       scope = { shopId: fixture.shopId, installationGeneration: '1', kind: 'merchant' as const };
-    // One design without artwork that holds every ordered unit.
     const design = {
       group: {
         productId: fixture.productId,
@@ -2271,14 +2207,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const removed = await edit(1, 0);
     expect(removed.observations[0]).toMatchObject({ exception: 'ORDER_EDITED', currentQuantities: counts(0) });
     expect(removed.bindings).toEqual(original.bindings);
-    // Nothing is left to make, so the list asks for no artwork; it does once a unit is back.
     const listed = async (artwork: 'needed' | 'complete') =>
       (await repo.list(scope, { artwork })).some((row) => row?.purchaseId === original.purchaseId);
     expect([await listed('needed'), await listed('complete')]).toEqual([false, true]);
     const again = await edit(2, 1);
     expect(again.observations[0]).toMatchObject({ exception: 'ORDER_EDITED', currentQuantities: counts(1) });
     expect([await listed('needed'), await listed('complete')]).toEqual([true, false]);
-    // The migration can be rolled back and applied again while such reads are stored.
     const [up = '', down = ''] = (
       await readFile(new URL('../migrations/20261224000300_edited_order_quantities.sql', import.meta.url), 'utf8')
     ).split('-- migrate:down');
@@ -2314,7 +2248,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         design: { placements: [{ placementId, artwork: { kind: 'deferred', intentId: placementId } }] },
       },
     });
-    // Two signed designs; the v3 order contains only design 1 (economics line 1) at a new quantity.
     input.bindings = [
       {
         ...binding,
@@ -2349,7 +2282,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         assetId: usable,
         ownerHash: 'b'.repeat(64),
       });
-    // The unordered design (signed index 0) is not production work: no attachment slot.
     await expect(attach(0, 'front', 0)).rejects.toMatchObject({ code: 'EXPIRED' });
     const attached = await attach(1, 'back', 0);
     expect(attached.artworkState).toBe('READY');
@@ -2357,8 +2289,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const complete = await repo.list(scope, { artwork: 'complete' });
     expect(complete.map((p) => p?.purchaseId)).toContain(purchase.purchaseId);
   });
-  // Spec §10.4: 7 days is for unfinished work; a recorded order keeps its production detail until six
-  // calendar months after collection (less a 2-day time-zone margin), never longer.
+  // Spec §10.4: a recorded order keeps its production detail until six calendar months after collection
+  // (less a 2-day time-zone margin), never longer.
   async function retention(purchaseId: string, assetIds: string[]) {
     const payload = (
       await sql<{
@@ -2406,7 +2338,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       expect(p.bindings[0]?.payloadExpiresAt).toBe(payload.expires_at.toISOString());
       expect(assets[used]?.expires_at).toEqual(assets[used]?.deadline);
       expect(+assets[draft]!.expires_at).toBeLessThanOrEqual(+assets[draft]!.week);
-      // The inspector's retention sweep, eight days on: the abandoned upload goes, the order's stays.
       const later = new Date(+now + 8 * 86400000);
       expect(await store.markDeleting(used, later)).toBeNull();
       expect((await store.markDeleting(draft, later))?.assetId).toBe(draft);
@@ -2444,7 +2375,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     referencing(input, used);
     const p = requirePurchase(await repo.reconcile(input));
     const extended = await retention(p.purchaseId, [used]);
-    // Rewind to the pre-migration state: recorded with the session's 7-day deadlines.
     await db.transaction().execute(async (tx) => {
       await sql`ALTER TABLE artwork_assets DISABLE TRIGGER artwork_identity_guard`.execute(tx);
       await sql`ALTER TABLE purchase_design_payloads DISABLE TRIGGER purchase_payload_guard`.execute(tx);
@@ -2466,7 +2396,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(await backfill()).toBe(2);
     expect(await backfill()).toBe(0);
     expect(await retention(p.purchaseId, [used])).toEqual(extended);
-    // No writer can shorten a deadline or pass the six-month CHECK; new uploads start at 7 days at most.
     await expect(
       sql`UPDATE artwork_assets SET expires_at=expires_at-interval '1 day' WHERE asset_id=${used}::uuid`.execute(db),
     ).rejects.toThrow(/immutable/);
@@ -2493,7 +2422,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       scope = { shopId: fixture.shopId, installationGeneration: '1', kind: 'merchant' as const };
     const p = requirePurchase(await repo.reconcile(input));
     const shared = await asset(fixture.shopId, 'merchant', now);
-    // Another attachment of the same artwork: it has read the asset and is about to extend it.
     const pool = new Pool({ connectionString: process.env.DATABASE_URL }),
       other = await pool.connect();
     try {
@@ -2528,7 +2456,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       pool = new Pool({ connectionString: process.env.DATABASE_URL }),
       store = createArtworkRepository(pool);
     try {
-      // Uploaded and collected 6.5 days ago; accepted now, so its 7-day deadline is 12 hours away.
       const collected = new Date(+now - 6.5 * 86400000),
         art = await asset(fixture.shopId, 'guest', collected);
       referencing(input, art);
@@ -2547,9 +2474,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       expect(+offer.expires_at).toBeGreaterThan(+now + 89 * 86400000);
       expect(+offer.expires_at).toBeLessThan(+now + 91 * 86400000);
       expect(offer.asset_until).toEqual(offer.expires_at);
-      // Not ordered yet: the inspector leaves it alone until the 90 days are over.
       expect(await store.markDeleting(art, new Date(+now + 80 * 86400000))).toBeNull();
-      // Staff approve the draft 80 days later.
       const binding = input.bindings[0]!;
       binding.payloadCollectedAt = collected.toISOString();
       binding.payloadExpiresAt = offer.expires_at.toISOString();
@@ -2594,7 +2519,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       expect(+graceEnd).toBeGreaterThan(+now + 89 * 86400000);
       expect(+graceEnd).toBeLessThan(+now + 91 * 86400000);
       expect(until.find((r) => r.asset_id === fresh)!.expires_at).toEqual(graceEnd);
-      // An upload that never reached a cart keeps its 7 days.
       const loose = await asset(fixture.shopId, 'guest', now);
       expect((await store.markDeleting(loose, new Date(+now + 7 * 86400000 + 1000)))?.assetId).toBe(loose);
       expect(await store.markDeleting(art, new Date(+graceEnd - 1000))).toBeNull();
@@ -2618,7 +2542,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await client.query('ROLLBACK TO SAVEPOINT probe');
     };
     try {
-      // Created, granted and dropped inside one rolled-back transaction.
       await client.query('BEGIN');
       await client.query(`CREATE ROLE ${role} NOLOGIN`);
       await client.query(
@@ -2686,7 +2609,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       );
     });
   });
-  /** Runs `work` on its own connection and returns every statement it sent, as verb, first table and lock. */
   async function statementsOf(work: (repo: ReturnType<typeof createPurchaseRepository>) => Promise<unknown>) {
     const sent: string[] = [];
     const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
@@ -2704,7 +2626,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     } finally {
       await own.destroy();
     }
-    // The connection's own setup (createDatabase) is not the work's.
     return sent
       .filter((text) => text !== 'SET jit=off')
       .map((text) => {
@@ -2715,7 +2636,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         return [text.split(' ')[0]!.toLowerCase(), table, lock?.toLowerCase()].filter(Boolean).join(' ');
       });
   }
-  /** Read back of the recorded purchase after the commit. */
   const READ_BACK = [
     'select shops',
     'select purchase_orders',
@@ -2748,13 +2668,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       ...change,
     });
 
-    // An ordinary order ends before the installation and erasure reads.
     expect(
       await statementsOf((repo) =>
         repo.reconcile({ order: order('1', { lines: [] }), bindings: [], exception: null, firstPaidAt: null }),
       ),
     ).toEqual([...LOCKED, 'commit']);
-    // An order from before the first installation ends before the erasure read.
     expect(
       await statementsOf((repo) =>
         repo.reconcile({
@@ -2767,7 +2685,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     ).toEqual([...LOCKED, 'select installation_generations', 'commit']);
 
     const toRecord = [...LOCKED, 'select installation_generations', 'select shop_privacy_fences'];
-    // A first binding: one binding, two lines, one design payload, the payment and the refund.
     expect(await statementsOf((repo) => repo.reconcile(input))).toEqual([
       ...toRecord,
       'insert purchase_orders',
@@ -2785,7 +2702,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       'commit',
       ...READ_BACK,
     ]);
-    // A re-read compares the stored lines and writes no binding again.
     expect(await statementsOf((repo) => repo.reconcile(input))).toEqual([
       ...toRecord,
       'select purchase_bindings',
@@ -2796,7 +2712,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       'commit',
       ...READ_BACK,
     ]);
-    // An edited order records its exception and no payment.
     expect(
       await statementsOf((repo) => repo.reconcile({ ...input, order: { ...input.order, totalPriceMinor: '9200' } })),
     ).toEqual([
@@ -2808,7 +2723,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       'commit',
       ...READ_BACK,
     ]);
-    // An unverified order is recorded without a binding or a payment.
     expect(
       await statementsOf((repo) =>
         repo.reconcile({ ...input, order: order('3'), bindings: [], exception: 'INVALID_ORDER_CARRIERS' }),
@@ -2821,7 +2735,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       'commit',
       ...READ_BACK,
     ]);
-    // A binding whose line the order does not carry rolls back after the stored quote was read.
     expect(
       await statementsOf((repo) =>
         expect(

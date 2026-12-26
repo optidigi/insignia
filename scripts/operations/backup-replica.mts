@@ -1,4 +1,4 @@
-/** Encrypted archives only. Single-dispatch immutable remote backup namespace. */
+/** Encrypted archives only, in a create-once remote namespace. */
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { type FileHandle, link, lstat, mkdir, open, readdir, realpath, rename, unlink } from 'node:fs/promises';
@@ -256,7 +256,7 @@ export async function replicate({
   await privateDirectory(journalDirectory);
   const pending = join(journalDirectory, receipt.id + '.pending.json'),
     complete = join(journalDirectory, receipt.id + '.complete.json');
-  // An independently observed complete response may settle an earlier lost receipt acknowledgement.
+  // A complete response observed independently may settle an earlier lost acknowledgement.
   if (await remoteComplete(transport, receipt, now, maxBytes)) {
     valid(receipt, Date.now());
     try {
@@ -394,7 +394,7 @@ export async function pruneReplica({ transport, now = Date.now() }: ReplicaOptio
           fail();
       }
       if (Date.parse(receipt.expiresAt) > now) continue;
-      // A negative GET cannot settle an in-flight PUT. Preserve its deadline and HOLD.
+      // A negative GET cannot settle an in-flight PUT: preserve its deadline and HOLD.
       if (!parts.has('archive.cms')) fail();
       const ownership = await transport.request('HEAD', id + '/archive.cms');
       await ownership.body?.cancel();
@@ -405,7 +405,7 @@ export async function pruneReplica({ transport, now = Date.now() }: ReplicaOptio
         ownership.headers.get('x-amz-meta-sha256') !== receipt.sha256
       )
         fail();
-      // Known ownership/deadline, not successful payload integrity, authorizes expiry.
+      // Known ownership and deadline, not payload integrity, authorize expiry.
       await put(
         transport,
         id + '/deleting.json',

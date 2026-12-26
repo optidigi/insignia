@@ -20,7 +20,6 @@ test('each placement is judged at its own size, and only where that size and the
       [{ id: 'art', name: 'Art', url: '', width: 1, height: 1, ...(pixels && { pixels }) }],
       (id) => ({ name: id, ...areas[id] }) as never,
     ).map(({ id, needed }) => `${id} ${needed.width}x${needed.height}`);
-  // The rule itself is tested with `lowResolution`, which the merchant's order page uses too.
   assert.deepEqual(noted({ width: 283, height: 283 }), ['chest 394x394', 'back 1182x1182']);
   assert.deepEqual(noted({ width: 284, height: 284 }), ['back 1182x1182']);
   assert.deepEqual(noted({ width: 20, height: 20 }).length, 3, 'nothing where the photo was not measured');

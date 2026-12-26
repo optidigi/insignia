@@ -2,10 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 type Size = { width: number; height: number };
 
-/**
- * The sizes of product photos, by URL: `null` for one that did not load, absent while unknown. The photos in
- * `sources` are loaded to measure them; a photo on screen reports its own size through `setPhotoSize`.
- */
+/** `null` for a photo that did not load, absent while unknown. */
 export function usePhotoSizes(sources: readonly string[], onFailure: ((src: string) => void) | undefined) {
   const [photoSizes, setPhotoSizes] = useState<Record<string, Size | null>>({});
   useEffect(() => {

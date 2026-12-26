@@ -127,7 +127,7 @@
       "product": "Configure a product",
       "storefront": "Connect your theme",
       "test": "Test a customization",
-      "order-card": "Show designs on Shopify orders"
+      "order-card": "See designs in your Shopify orders"
     },
     "stepLabels": {
       "product": "product setup",
@@ -154,7 +154,10 @@
       "markDone": "Mark as done"
     },
     "order-card": {
-      "description": "On a computer, open an order in Shopify. Under Blocks, click + Block, choose Insignia, then pin it.",
+      "description": "Add the Insignia card to your order page. You only do this once.",
+      "openOrder": "Open an order on a computer.",
+      "addBlock": "Under Blocks, click + Block and choose Insignia.",
+      "pin": "Click the pin, so the card shows on every order.",
       "action": "Open orders"
     },
     "hideAction": "Hide",

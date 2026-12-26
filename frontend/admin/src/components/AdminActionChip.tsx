@@ -6,7 +6,6 @@ type ActionChipIcon = JSX.IntrinsicElements['s-icon']['type'];
 type ActionChipCommand = JSX.IntrinsicElements['button']['command'];
 type ActionChipClick = JSX.IntrinsicElements['button']['onClick'];
 
-/** Compact action control for dense resource-selection rows. */
 export default function AdminActionChip({
   children,
   accessibilityLabel,
@@ -29,7 +28,6 @@ export default function AdminActionChip({
   loading?: boolean;
   commandFor?: string;
   command?: ActionChipCommand;
-  /** Id of the element that explains the control, e.g. why it is disabled. */
   describedBy?: string;
   onClick?: ActionChipClick;
 }) {
@@ -46,7 +44,7 @@ export default function AdminActionChip({
     const menu = button.ownerDocument.getElementById(commandFor);
     if (menu?.localName !== 's-menu') return;
 
-    // The pinned Polaris runtime emits ToggleEvent on the menu host. Its Menu typings omit the event.
+    // The pinned Polaris runtime emits ToggleEvent on the menu host; its Menu typings omit it.
     const syncExpanded = (event: ToggleEvent) => {
       if (event.target === menu) button.setAttribute('aria-expanded', String(event.newState === 'open'));
     };

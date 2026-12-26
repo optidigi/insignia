@@ -1,4 +1,3 @@
-/** Application policy for an observed, versioned subscription projection. Provider prices are not policy. */
 import { MAX_INCLUDED_PRODUCTS } from '@insignia/contracts';
 import type { ProviderTenantScopePort } from '../shopify/provider-scope.js';
 export type ProviderSubscriptionSnapshot = {
@@ -6,7 +5,6 @@ export type ProviderSubscriptionSnapshot = {
   sourceApiVersion: '2026-07';
   appId: string;
   shopId: string;
-  /** M3 tenant identity and generation bind this observation across reinstall. */
   tenantShopId: string;
   installationGeneration: string;
   observedAt: string;
@@ -23,7 +21,6 @@ export type UnscopedProviderSubscriptionSnapshot = Omit<
   'tenantShopId' | 'installationGeneration'
 >;
 
-/** Bind a verified provider read to the authenticated M3 tenant/install before projection. */
 export async function bindProviderSubscription(
   snapshot: UnscopedProviderSubscriptionSnapshot,
   scope: { appId: string; shopId: string; tenantShopId: string; installationGeneration: string },
@@ -54,9 +51,9 @@ export type PlanFeaturePolicy = {
   planHandle: string;
   policyId: string;
   features: readonly string[];
-  /** How many customizable products the plan includes (#1332). Left out: no limit. */
+  /** Left out: no limit. */
   includedProducts?: number;
-  /** What Billing calls the plan, and its monthly price in USD, such as "49.99". */
+  /** The plan's name in Billing and its monthly price in USD, such as "49.99". */
   name?: string;
   monthlyAmount?: string;
 };
@@ -71,7 +68,7 @@ export type EntitlementProjection = {
   recognizedPolicyId: string | null;
   trial: boolean;
   features: string[];
-  /** How many customizable products a recognized plan includes; null: no limit. It grants nothing by itself. */
+  /** null: no limit. It grants nothing by itself. */
   includedProducts: number | null;
   includedUsage: number | null;
   observedUsageQuantity: string | null;
@@ -84,9 +81,8 @@ export type EntitlementProjection = {
   sourceApiVersion: string | null;
 };
 
-/** The plan's number of customizable products; null: no limit. A policy from before `includedProducts` says one product
- * with `m5.one-product`. That feature stays on Free as long as an older server, which reads its absence as "no limit",
- * may run again. */
+/** `m5.one-product` means a limit of one. It stays on Free while an older server, which reads its absence
+ * as "no limit", may run again. */
 export function planIncludedProducts(plan: Pick<PlanFeaturePolicy, 'features' | 'includedProducts'>): number | null {
   return plan.includedProducts ?? (plan.features.includes('m5.one-product') ? 1 : null);
 }
@@ -112,7 +108,7 @@ export function validEntitlementPolicy(config: EntitlementPolicyConfig): boolean
       plan.features.some((feature: string) => !feature)
     )
       return false;
-    // A plan applies to every shop subscribed to its handle; the read is already bound to the requesting shop.
+    // A plan applies to every shop subscribed to its handle; the read is already bound to the shop.
     if (plan.billing !== 'recurring-only' || 'usageHandle' in plan || 'includedUsage' in plan || 'shopId' in plan)
       return false;
     if (
@@ -135,7 +131,6 @@ export function validEntitlementPolicy(config: EntitlementPolicyConfig): boolean
   }
   return true;
 }
-/** Fail closed for stale, malformed or unrecognized current provider state. */
 export function projectEntitlement(
   snapshot: ProviderSubscriptionSnapshot | null,
   config: EntitlementPolicyConfig,
@@ -145,7 +140,7 @@ export function projectEntitlement(
     tenantShopId: string;
     installationGeneration: string;
     now: Date;
-    /** #1305: a shopper check may accept an older answer than the policy's maxAgeMs; the paid period still counts. */
+    /** A shopper check may accept an answer older than maxAgeMs; the paid period still counts. */
     maxAgeMs?: number;
   },
 ): EntitlementProjection {
@@ -166,7 +161,7 @@ export function projectEntitlement(
           age >= 0 &&
           age <= (context.maxAgeMs ?? config.maxAgeMs) &&
           snapshot.schemaVersion === 'm4-active-subscription-v1' &&
-          // Partner API snapshots stay on 2026-07 while Admin requests use 2026-10 (spec §6.10).
+          // Partner API snapshots stay on 2026-07 while Admin requests use 2026-10.
           snapshot.sourceApiVersion === '2026-07' &&
           snapshot.appId === context.appId &&
           snapshot.shopId === context.shopId &&

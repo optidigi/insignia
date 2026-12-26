@@ -1,4 +1,3 @@
-/** Bind current build outputs, full theme assets and replay receipts to source; fail on missing output. */
 import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';

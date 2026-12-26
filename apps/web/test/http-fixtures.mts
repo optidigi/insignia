@@ -21,7 +21,6 @@ export function coreFixture(overrides: Overrides): MutableCore {
   Object.defineProperty(pool, 'query', { value: deny });
   Object.defineProperty(pool, 'connect', { value: deny });
   const core = createDurableCore(pool);
-  // Every order list asks this beside its page.
   core.purchases.firstOrderReadPending = async () => false;
   for (const key in overrides) {
     const value: unknown = Object.getOwnPropertyDescriptor(overrides, key)?.value;
@@ -29,55 +28,6 @@ export function coreFixture(overrides: Overrides): MutableCore {
     if (!Reflect.set(core, key, replacement)) throw new Error('HTTP repository override unavailable');
   }
   return core;
-}
-export function releaseEvidenceFixture(
-  observedAt = '2000-01-01T00:00:00.000Z',
-  expiresAt = '2000-01-01T00:00:30.000Z',
-): NonNullable<Awaited<ReturnType<DurableCore['trustedReleaseRecords']['read']>>> {
-  const build = {
-    schemaVersion: 2 as const,
-    shopId: 'tenant',
-    installationGeneration: '1',
-    appClientId: 'synthetic-app',
-    sourceCommit: 'a'.repeat(40),
-    appVersionRef: '100',
-    devPreviewRef: null,
-    transform: {
-      functionId: 'transform',
-      handle: 'transform',
-      apiType: 'cart_transform' as const,
-      apiVersion: '2026-07',
-      inputQuerySha256: 'a'.repeat(64),
-      wasmSha256: 'b'.repeat(64),
-    },
-    validation: {
-      functionId: 'validation',
-      handle: 'validation',
-      apiType: 'cart_checkout_validation' as const,
-      apiVersion: '2026-07',
-      inputQuerySha256: 'c'.repeat(64),
-      wasmSha256: 'd'.repeat(64),
-    },
-    targetModules: {
-      transform: { moduleId: 'transform', target: 'cart.transform.run', export: 'cart_transform_run' },
-      validation: {
-        moduleId: 'validation',
-        target: 'cart.validations.generate.run',
-        export: 'cart_validations_generate_run',
-      },
-    },
-  };
-  return {
-    expectedBuild: build,
-    record: {
-      version: 'm5-trusted-release-v1',
-      recordId: '00000000-0000-4000-8000-000000000001',
-      activeAppVersionRef: '100',
-      attestation: { ...build, evidenceKind: 'RELEASE_BOUND', observedAt, expiresAt, targetObservedAt: observedAt },
-    },
-    activeVersionEvidenceSha256: 'e'.repeat(64),
-    evidenceDigest: 'f'.repeat(64),
-  };
 }
 type ArtworkService = ReturnType<typeof createArtworkService>;
 export function artworkStatus(
@@ -124,7 +74,6 @@ export function effectiveRevision(overrides: Partial<EffectiveQuoteRevision> = {
   };
 }
 type BuyerServices = ReturnType<typeof createBuyerServices>;
-/** Every setting the buyer server needs to start, all synthetic. */
 export function buyerEnvironment() {
   return {
     INSIGNIA_M7_BUYER_ENABLED: '1',
@@ -151,7 +100,6 @@ export function buyerEnvironment() {
         },
       ],
     }),
-    INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON: JSON.stringify({ appKey: 'synthetic-app' }),
   };
 }
 export function buyerFixture(

@@ -115,8 +115,6 @@ test('generic cleanup accounting freezes its local ceiling and cannot use an old
     expect(await core.webhooks.processUninstall(current.id)).toBe('deactivated');
     await core.uninstallPrivacy.recoverPending();
     await core.uninstallLifecycle.coverGenericCleanup();
-    // Generation 1 is fenced and generation 2 has its own authenticated
-    // callback: the generic receipt resolves, but claims no privacy cleanup.
     expect((await core.webhooks.getById(second.id))?.state).toBe('processed');
     expect(
       (await pool.query('SELECT classification FROM generic_uninstall_dispositions WHERE inbox_id=$1', [second.id]))
@@ -179,7 +177,7 @@ async function harness() {
     core,
     shopId,
     install,
-    /** Shopify's two deliveries per uninstall: the generic app-wide one first, then the private one. */
+    /** Shopify sends two deliveries per uninstall: the app-wide one first, then the private one. */
     async uninstall(digest: string, processPrivate = true) {
       const generic = await core.webhooks.receive(delivery(shopBody));
       const authenticated = await core.webhooks.receive(delivery(shopBody, 'app/uninstalled', digest));
@@ -187,7 +185,7 @@ async function harness() {
       return generic.id;
     },
     shopRedact: () => core.webhooks.receive(delivery({ shop_id: provider, shop_domain: shopDomain }, 'shop/redact')),
-    /** The three cleanup steps, repeated: other test files share the database, and their expired rows can fill a batch. */
+    /** Repeated: other test files share the database, and their expired rows can fill a batch. */
     async expireRoute(id: string) {
       for (let round = 0; round < 50; round++) {
         await core.webhooks.eraseExpiredPayloads(100);
@@ -227,7 +225,6 @@ test('a generic uninstall resolves without erasure once its generation is deacti
     const digest = await h.install();
     const generic = await h.uninstall(digest);
     expect(await h.core.uninstallLifecycle.coverGenericCleanup()).toBeGreaterThanOrEqual(1);
-    // Processed, but no privacy disposition and the payload keeps its ordinary 7-day expiry.
     expect(await h.state(generic)).toEqual({ state: 'processed', erasure_state: 'retained', disposition: false });
     await h.core.uninstallLifecycle.coverGenericCleanup();
     expect(await h.state(generic)).toEqual({ state: 'processed', erasure_state: 'retained', disposition: false });
@@ -236,11 +233,9 @@ test('a generic uninstall resolves without erasure once its generation is deacti
 test('a generic uninstall stays pending without an authenticated callback or fence for every generation', () =>
   withHarness(async (h) => {
     const first = await h.install();
-    // Delivered to the private destination but not yet processed: no proof yet.
     const unprocessed = await h.uninstall(first, false);
     await h.core.uninstallLifecycle.coverGenericCleanup();
     expect((await h.state(unprocessed)).state).toBe('pending');
-    // A reinstall deactivates generation 1 without proving its uninstall.
     const second = await h.install();
     const generic = await h.uninstall(second);
     await h.core.uninstallLifecycle.coverGenericCleanup();
@@ -253,7 +248,6 @@ test('a generic uninstall snapshotted on a live reinstall waits for that install
     const first = await h.install();
     await h.uninstall(first);
     const second = await h.install();
-    // Generic delivery for generation 1 arrives after the reinstall: ceiling 2, still active.
     const late = await h.uninstall(first, false);
     await h.core.uninstallLifecycle.coverGenericCleanup();
     expect((await h.state(late)).state).toBe('pending');
@@ -270,8 +264,6 @@ test('an expired generic uninstall is still resolved, and never holds shop erasu
     const redact = await h.shopRedact();
     expect((await h.core.customerPrivacy.processInbox(redact.id)).kind).toBe('SHOP_ERASURE_STAGED');
     const second = await h.install();
-    // Generation 2 is uninstalled, but the generic receipt is never processed
-    // before its route expires (the behaviour before this change).
     const generic = await h.uninstall(second);
     await h.pool.query('UPDATE inbox_messages SET purge_after=clock_timestamp() WHERE id=$1', [generic]);
     await h.expireRoute(generic);
@@ -279,7 +271,6 @@ test('an expired generic uninstall is still resolved, and never holds shop erasu
       (await h.pool.query('SELECT topic FROM shopify_expired_transport WHERE inbox_id=$1', [generic])).rows,
     ).toEqual([{ topic: 'app/uninstalled' }]);
     expect((await h.state(generic)).state).toBe('pending');
-    // Before migration 93 it counted as an open data request here.
     expect(await held()).toBe(false);
     await h.core.uninstallLifecycle.coverGenericCleanup();
     expect(await h.state(generic)).toEqual({ state: 'processed', erasure_state: 'erased', disposition: false });
@@ -288,8 +279,6 @@ test('an expired generic uninstall is still resolved, and never holds shop erasu
 
 test('a fenced generation whose callback rows were finalized still counts as proven uninstalled', () =>
   withHarness(async (h) => {
-    // Production shape of generation 1 for 6252cc38, 1a5e8f58 and 0cb4bd8b:
-    // shop/redact fenced and finalized it, which deleted its callback rows.
     await h.uninstall(await h.install());
     const redact = await h.shopRedact();
     expect((await h.core.customerPrivacy.processInbox(redact.id)).kind).toBe('SHOP_ERASURE_STAGED');
@@ -310,7 +299,6 @@ test('a fenced generation whose callback rows were finalized still counts as pro
     for (let round = 0; round < 100 && (await authorityRows(1)) > 0; round++) {
       await h.core.uninstallPrivacy.recoverPending(100);
       await h.core.uninstallLifecycle.coverGenericCleanup(100);
-      // Only this shop's receipts: other test files share the database and may hold row locks.
       await h.pool.query(
         'UPDATE inbox_messages SET purge_after=clock_timestamp() WHERE shop_id=$1 AND purge_after>clock_timestamp()',
         [h.shopId],
@@ -323,13 +311,11 @@ test('a fenced generation whose callback rows were finalized still counts as pro
     }
     expect(await authorityRows(1)).toBe(0);
     expect(result).not.toBe('drained');
-    // Reinstall; generation 2 is uninstalled by its own processed callback.
     const generic = await h.uninstall(await h.install());
     await h.core.uninstallLifecycle.coverGenericCleanup();
     expect(await h.state(generic)).toEqual({ state: 'processed', erasure_state: 'retained', disposition: false });
   }));
 
-// Interplay with successor erasure (#785). Skips until its migration exists.
 test('a resolved expired generic receipt lets a reinstalled shop erase (6252cc38 with successor erasure)', (context) =>
   withHarness(async (h) => {
     const successor = await h.pool.query(
@@ -337,7 +323,6 @@ test('a resolved expired generic receipt lets a reinstalled shop erase (6252cc38
     );
     if (!successor.rows[0].present) context.skip();
     const pass = async () => {
-      // One worker reconciliation pass, restricted to this shop's finalization.
       await h.core.uninstallPrivacy.recoverPending(100);
       await h.core.uninstallLifecycle.coverGenericCleanup(100);
       await h.core.webhooks.cleanupExpiredQueueJobs(100, async () => true);
@@ -356,9 +341,6 @@ test('a resolved expired generic receipt lets a reinstalled shop erase (6252cc38
     };
     await h.uninstall(await h.install());
     const second = await h.install();
-    // Production race: the generation-2 private callback is collected, the
-    // request arrives a moment later (BLOCKED, generation 2 still active), then
-    // the callback deactivates generation 2.
     const generic = await h.uninstall(second, false);
     const authenticated = (
       await h.pool.query(
@@ -371,10 +353,8 @@ test('a resolved expired generic receipt lets a reinstalled shop erase (6252cc38
     expect((await h.core.customerPrivacy.processInbox(redact.id)).kind).toBe('SHOP_ERASURE_BLOCKED');
     expect(await h.core.webhooks.processUninstall(authenticated)).toBe('deactivated');
     await h.core.uninstallPrivacy.recoverPending(100);
-    // The generic route expires while the receipt is still pending.
     await h.pool.query('UPDATE inbox_messages SET purge_after=clock_timestamp() WHERE id=$1', [generic]);
     await h.expireRoute(generic);
-    // Successor erasure needs generation 2 inactive for 48 hours.
     await h.pool.query(
       `UPDATE installation_generations SET activated_at=activated_at-interval '72 hours',
          deactivated_at=deactivated_at-interval '72 hours' WHERE shop_id=$1 AND generation=2`,

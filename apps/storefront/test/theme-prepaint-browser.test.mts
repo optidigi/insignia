@@ -5,11 +5,6 @@ import { Liquid } from 'liquidjs';
 import { type Browser, chromium, type Page } from 'playwright';
 import { createStorefrontTestServer, eligibilityAnswer, serverPort } from './support.mts';
 
-/**
- * Manual Customise block + app embed: the native purchase controls the embed script hides are already hidden at
- * first paint, so the server-rendered Customise button does not move when the script arrives. The pre-paint rule
- * never hides controls the script would keep, and the script alone owns them once it runs.
- */
 const BROWSER_TEST_TIMEOUT_MS = 60_000;
 const generation = 'a'.repeat(32);
 
@@ -68,7 +63,6 @@ const css = `<style>
   footer{height:300px;background:#eee}
 </style>`;
 
-/** Horizon-like product section: the payment button sits above the manual block, as on rewrite-dev. */
 function productPage(blocks: { manual: string; embed: string }, form = 'action="/cart/add"') {
   return `<!doctype html><html lang="en"><head><meta name="viewport" content="width=412">${css}</head><body>
     <main><div class="shopify-section"><section class="product"><h1>Shirt</h1>
@@ -94,7 +88,6 @@ async function open(browser: Browser, origin: string, body: string): Promise<Pag
   await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
     route.fulfill(eligibilityAnswer(route.request().url(), () => false)),
   );
-  // The theme page arrives without the Insignia script, as on a slow storefront; the test loads it later.
   await page.route(`${origin}/product`, (route) => route.fulfill({ contentType: 'text/html', body }));
   await page.goto(`${origin}/product`);
   return page;
@@ -138,7 +131,6 @@ test('manual Customise block + app embed: purchase controls are hidden at first 
     assert.ok(before.width > 0 && before.height > 0);
     await loadScript(page);
     assert.deepEqual(await box(page), before, `${JSON.stringify(embedSettings)} keeps the first-paint box`);
-    // The script now owns the controls: the same ones hidden, by its own inline style.
     assert.deepEqual(await visible(page), [false, false]);
     assert.equal(
       await page.locator('button[name="add"]').evaluate((button) => button.style.getPropertyPriority('display')),
@@ -162,7 +154,6 @@ test('the pre-paint rule never hides controls the embed script keeps, and yields
     await server.close();
   });
   const origin = `http://127.0.0.1:${serverPort(server.httpServer)}`;
-  // Ordinary and optional products: no rule, controls stay (the manual block renders nothing for them).
   for (const mode of [null, 'optional'] as const) {
     const blocks = await renderBlocks(mode);
     assert.equal(blocks.embed.includes('data-insignia-prepaint'), false);
@@ -171,25 +162,20 @@ test('the pre-paint rule never hides controls the embed script keeps, and yields
     await page.close();
   }
   const required = await renderBlocks('required');
-  // Embed only (automatic placement): unchanged, the script hides the controls and inserts its own button.
   {
     const page = await open(browser, origin, productPage({ manual: '', embed: required.embed }));
     assert.deepEqual(await visible(page), [true, true], 'automatic placement is unchanged before the script');
     await page.close();
   }
-  // Manual block alone: the embed is not enabled, so nothing hides the theme's controls.
   {
     const page = await open(browser, origin, productPage({ manual: required.manual, embed: '' }));
     assert.deepEqual(await visible(page), [true, true], 'manual block alone keeps the controls');
     await page.close();
   }
-  // A form for another product, a cross-origin form or a manual block outside the form's own section is left
-  // alone (with automatic placement off, the script would not hide these either).
   const manualOnly = await renderBlocks('required', { auto_placement: false });
   for (const body of [
     productPage(manualOnly).replace('data-product-id="111"', 'data-product-id="222"'),
     productPage(manualOnly, 'action="//other.example/cart/add"'),
-    // The URL parser reads a backslash as a slash: this is //other.example as well.
     productPage(manualOnly, 'action="/\\other.example/cart/add"'),
     productPage(manualOnly)
       .replace('<form action="/cart/add">', '<section class="nested"><form action="/cart/add">')
@@ -199,8 +185,6 @@ test('the pre-paint rule never hides controls the embed script keeps, and yields
     assert.deepEqual(await visible(page), [true, true], 'the script would not hide these controls');
     await page.close();
   }
-  // CSS cannot see a manual button the theme hides with its own stylesheet; the script can. Once the script runs it
-  // alone decides, so its "keep the controls" wins over the pre-paint rule.
   const page = await open(
     browser,
     origin,

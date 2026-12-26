@@ -1,6 +1,4 @@
--- Apply only as the reviewed schema owner after the customer privacy migration.
--- Extends the existing queue capability with one body-bound function, never raw
--- artwork, receipt-table mutations, helper execution or storage credentials.
+-- Apply as the schema owner, after the customer privacy migration.
 BEGIN;
 DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='insignia_queue_consume' AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls)

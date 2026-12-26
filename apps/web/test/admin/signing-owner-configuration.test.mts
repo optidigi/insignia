@@ -29,7 +29,6 @@ test('built startup holds no wrapping key and refuses browser/path/release metad
     };
     const config = parseSigningOwnerConfiguration(metadata, env);
     assert.equal(config.directory, '/var/lib/insignia/signing-owner/attempt');
-    // Wrapping keys live only in the signer process; the owner action configuration has none.
     assert.deepEqual(Object.keys(config).sort(), ['binding', 'directory', 'plan']);
     for (const extra of [
       { directory: '/tmp/browser' },
@@ -38,7 +37,6 @@ test('built startup holds no wrapping key and refuses browser/path/release metad
       { observation: {} },
     ])
       assert.throws(() => parseSigningOwnerConfiguration({ ...metadata, ...extra }, env));
-    // An emergency plan (#375) is armed the same way, under its own version.
     const emergency = {
       version: 'm5-signing-emergency-plan-v1',
       binding: metadata.binding,

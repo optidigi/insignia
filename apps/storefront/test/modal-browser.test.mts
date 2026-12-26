@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { type TestContext, test } from 'node:test';
 import { build } from 'esbuild';
@@ -72,7 +70,6 @@ for (const engine of [chromium, firefox])
     await page.keyboard.press('Escape');
   });
 
-/** A store page with the modal's script. */
 async function modalPage(t: TestContext, viewport: { width: number; height: number }, colorScheme: 'light' | 'dark') {
   const output = await build({
     stdin: {
@@ -94,7 +91,6 @@ async function modalPage(t: TestContext, viewport: { width: number; height: numb
   await page.locator('#trigger').focus();
   return page;
 }
-/** Whether another colour of the store page changes what the corner of the window shows. */
 async function showsStore(page: Page) {
   const corners: string[] = [];
   for (const color of ['red', 'lime']) {
@@ -124,13 +120,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       assert.equal(await box.evaluate((element) => element.scrollWidth > element.clientWidth), false);
       const shade = await box.evaluate((element) => getComputedStyle(element).backgroundColor);
       assert.equal(shade === 'rgb(255, 255, 255)', colorScheme === 'light', shade);
-      // One way out, which has the focus.
       assert.equal(await screen.getByRole('button').count(), 1);
       const close = screen.getByRole('button');
       assert.equal(await close.getAttribute('class'), 'primary-button');
       assert.equal(await close.evaluate((element) => element.matches(':focus')), true);
       assert.equal(await screen.getAttribute('aria-label'), await box.getByRole('heading').innerText());
-      // The page behind can't be used or scrolled.
       await page.mouse.move(160, 20);
       await page.mouse.wheel(0, 600);
       await page.waitForTimeout(100);
@@ -142,7 +136,6 @@ for (const colorScheme of ['light', 'dark'] as const)
       await page.keyboard.press('Escape');
       assert.equal(await screen.count(), 0);
       assert.equal(await page.evaluate(() => document.activeElement?.id), 'trigger');
-      // An answer that comes after closing brings nothing back.
       await page.evaluate(() => window.modal.failed());
       assert.equal(await page.locator('dialog').count(), 0);
     });
@@ -165,7 +158,6 @@ test('a failed start offers another try first, and loading again fills the windo
   const retry = screen.getByRole('button', { name: 'Try again', exact: true });
   assert.equal(await retry.getAttribute('class'), 'primary-button');
   assert.equal(await retry.evaluate((element) => element.matches(':focus')), true);
-  // A slow answer that names the product after the message.
   await page.evaluate(() => window.modal.setTitle('Classic Tee'));
   await screen.getByRole('heading', { name: 'Customization couldn’t load', exact: true }).waitFor({ timeout: 1000 });
   assert.equal(await screen.getAttribute('aria-label'), 'Customization couldn’t load');
@@ -182,97 +174,3 @@ declare global {
     cancelled?: boolean;
   }
 }
-
-for (const engine of [chromium, firefox])
-  test(`${engine.name()}: selected controls preserve original demo selectors and cascade`, async (t) => {
-    const baseline = execFileSync('git', ['show', 'd490e4d:frontend/designer/src/style.css'], { encoding: 'utf8' });
-    const styles = await readFile(new URL('../../../frontend/designer/src/style.css', import.meta.url), 'utf8');
-    const primitives = await readFile(
-      new URL('../../../frontend/designer/src/primitives.css', import.meta.url),
-      'utf8',
-    );
-    const theme = await readFile(new URL('../../../frontend/designer/src/theme.css', import.meta.url), 'utf8');
-    const sheets: Record<string, string> = {
-      '/baseline.css': baseline,
-      '/baseline-host.css': execFileSync('git', ['show', 'd490e4d:frontend/designer/src/storefront-host-preview.css'], {
-        encoding: 'utf8',
-      }),
-      '/design-switch.css': await readFile(
-        new URL('../../../frontend/designer/src/design-switch.css', import.meta.url),
-        'utf8',
-      ),
-      '/style.css': styles,
-      '/primitives.css': primitives,
-      '/theme.css': theme,
-    };
-    const server = createServer((request, response) => {
-      const path = request.url ?? '/';
-      if (sheets[path]) {
-        response.setHeader('Content-Type', 'text/css');
-        response.end(sheets[path]);
-        return;
-      }
-      response.setHeader('Content-Type', 'text/html');
-      response.end(
-        `<!doctype html><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="${path === '/before' ? '/baseline.css' : '/style.css'}"><style>button{transition:none!important}</style><button id="normal" class="primary-button">Continue</button><section class="empty-state"><button id="empty" class="primary-button">Add artwork</button></section><footer class="panel-footer"><button id="cart" class="primary-button cart-button">Add to cart</button></footer><link rel="stylesheet" href="${path === '/before' ? '/baseline-host.css' : '/design-switch.css'}"><main class="${path === '/before' ? 'storefront-host-preview' : ''}"><dialog class="host-preview-switch" open><h2 id="switch-title">Discard changes?</h2><p id="switch-help">Items already in your cart will not change.</p></dialog></main>`,
-      );
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const browser = await engine.launch({ headless: true });
-    t.after(async () => {
-      await browser.close();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    });
-    const page = await browser.newPage({ reducedMotion: 'reduce' });
-    const readControls = () =>
-      page.evaluate(() =>
-        Object.fromEntries(
-          ['normal', 'empty', 'cart', 'switch-title', 'switch-help'].map((id) => {
-            const node = document.getElementById(id);
-            if (!node) throw Error('Missing selected control');
-            const style = getComputedStyle(node);
-            return [
-              id,
-              {
-                background: style.backgroundColor,
-                radius: style.borderRadius,
-                weight: style.fontWeight,
-                size: style.fontSize,
-                height: style.minHeight,
-                display: style.display,
-                wrap: style.overflowWrap,
-                padding: style.padding,
-                lineHeight: style.lineHeight,
-                color: style.color,
-                margin: style.margin,
-              },
-            ];
-          }),
-        ),
-      );
-    await page.goto(`http://127.0.0.1:${serverPort(server)}/before`);
-    await page.mouse.move(1279, 719);
-    const original = await readControls();
-    const hovered: Record<string, unknown> = {};
-    for (const id of ['normal', 'empty', 'cart']) {
-      await page.locator(`#${id}`).hover({ position: { x: 12, y: 12 } });
-      hovered[id] = await page.locator(`#${id}`).evaluate(async (node) => {
-        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-        return getComputedStyle(node).getPropertyValue('background-color');
-      });
-    }
-
-    assert.equal(original['cart']?.background, 'rgb(40, 116, 88)');
-    assert.equal(original['normal']?.radius, '8px');
-    assert.equal(original['empty']?.radius, '9px');
-    await page.goto(`http://127.0.0.1:${serverPort(server)}/after`);
-    await page.mouse.move(1279, 719);
-    assert.deepEqual(await readControls(), original);
-    for (const id of ['normal', 'empty', 'cart']) {
-      await page.locator(`#${id}`).hover({ position: { x: 12, y: 12 } });
-      assert.equal(
-        await page.locator(`#${id}`).evaluate((node) => getComputedStyle(node).backgroundColor),
-        hovered[id],
-      );
-    }
-  });

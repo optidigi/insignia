@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
-// Home's guide tells the merchant which button to choose, so it quotes the button's own label.
 for (const locale of ['en', 'nl', 'de', 'fr', 'es', 'it'])
   test(`the ${locale} guide quotes the Preview in store button`, async () => {
     const [products, home] = await Promise.all(

@@ -127,12 +127,10 @@ export const configSchema = z
           maximumHeight: z.number().positive().max(100).optional(),
           sizeLabels: z.array(label).optional(),
           sizeBounds: sizeBounds.optional(),
-          /** The physical box of each size, where known. */
           printAreasMm: z
             .array(z.strictObject({ width: z.number().positive(), height: z.number().positive() }))
             .optional(),
           dimensions: z.array(z.number().positive()).min(1),
-          /** Names each size across publications; without them a size is known by its place in the list. */
           sizeIds: z.array(label).optional(),
           methodSizePrices: z.record(id, z.array(cents.nullable()).min(1)),
           methodIds: z.array(id).min(1),

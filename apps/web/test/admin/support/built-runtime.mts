@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { record } from './fixtures.mts';
-/** These are generated from the checked production source by each test's esbuild invocation. */
 export async function builtProduction(url: string) {
   const value: unknown = await import(url);
   const isModule = (

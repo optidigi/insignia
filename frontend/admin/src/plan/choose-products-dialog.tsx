@@ -1,4 +1,3 @@
-/** The window where the store owner chooses which products a limited plan keeps for sale (#1332). */
 import type { IncludedProductsPage } from '@insignia/contracts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import Dialog from '../methods/method-dialog.tsx';
@@ -20,31 +19,25 @@ export default function ChooseProductsDialog({
   onChanged,
   onSaved,
 }: {
-  /** The plan's number of customizable products. When it changes, the window starts again. */
   places: number;
-  /** The number of the product whose publish found no free place: it is added to the list and selected. */
   publishing?: string | undefined;
   onClose(): void;
-  /** The choice or the plan is no longer what this window shows: read the plan again. */
   onChanged(): void;
   onSaved(productIds: string[]): void;
 }) {
   const { t } = useAdminLocale();
   const [tab, setTab] = useState<Tab>('all');
   const [search, setSearch] = useState('');
-  /** The search the list shows. */
   const [query, setQuery] = useState('');
   const [list, setList] = useState<List>({ rows: [], nextCursor: null, state: 'loading' });
   const [choice, setChoice] = useState<{ total: number; version: string } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
-  /** Every product seen so far, so the Selected tab can show what a search or another page found. */
   const [known, setKnown] = useState<ReadonlyMap<string, Row>>(new Map());
-  /** What the Selected tab lists: a product that is deselected there stays until the tab is opened again. */
+  /** A product deselected on the Selected tab stays listed until the tab is opened again. */
   const [shown, setShown] = useState<string[]>([]);
   const [saving, setSaving] = useState<'no' | 'yes' | 'changed' | 'failed'>('no');
   const reading = useRef<AbortController | null>(null);
   const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  /** What is typed in the search now, also while a read is running. */
   const typed = useRef('');
   const listElement = useRef<HTMLDivElement>(null);
   const focusRow = useRef<number | null>(null);
@@ -56,7 +49,6 @@ export default function ChooseProductsDialog({
   function learn(rows: Row[]) {
     setKnown((previous) => new Map([...previous, ...rows.map((row) => [row.id, row] as const)]));
   }
-  /** One read at a time: a newer search or page replaces an older one. */
   async function run(read: (signal: AbortSignal) => Promise<void>) {
     reading.current?.abort();
     const controller = new AbortController();
@@ -68,7 +60,6 @@ export default function ChooseProductsDialog({
       if (!controller.signal.aborted) setList((previous) => ({ ...previous, state: 'failed' }));
     }
   }
-  /** The first page with the stored choice, and the selected products that aren't on it. */
   async function open() {
     await run(async (signal) => {
       const page = await get({}, signal);
@@ -81,7 +72,7 @@ export default function ChooseProductsDialog({
       if (signal.aborted) return;
       learn([...found.values()]);
       setChoice({ total, version });
-      // One that Shopify doesn't have anymore can't stay selected: nobody could see or deselect it.
+      // One that Shopify no longer has can't stay selected: nobody could see or deselect it.
       const present = chosen.filter((id) => found.has(id));
       setSelected(present);
       setShown(present);
@@ -90,7 +81,6 @@ export default function ChooseProductsDialog({
       if (typed.current) void load(typed.current, null);
     });
   }
-  /** The next rows of the list for `text`, starting again without a cursor. A search reads on until it has a page. */
   const load = (text: string, cursor: string | null) =>
     run(async (signal) => {
       let rows = cursor ? list.rows : [];
@@ -115,7 +105,7 @@ export default function ChooseProductsDialog({
   }, [places]);
   useEffect(() => {
     if (focusRow.current === null || list.rows.length <= focusRow.current) return;
-    // "Show more" moves down or away: go on at the first new product.
+    // "Show more" moves down or away, so go on at the first new product.
     listElement.current?.querySelectorAll<HTMLElement>('s-checkbox')[focusRow.current]?.focus();
     focusRow.current = null;
   }, [list.rows.length]);
@@ -149,8 +139,7 @@ export default function ChooseProductsDialog({
       );
     } catch (error) {
       const changed = error && typeof error === 'object' && 'status' in error && error.status === 409;
-      // Someone chose or published meanwhile, or the plan changed: show what is stored now, and let the merchant
-      // decide again. Another number of products starts the window again; a plan where everything fits closes it.
+      // Changed elsewhere: show what is stored now, and let the merchant decide again.
       if (changed) {
         onChanged();
         await open();

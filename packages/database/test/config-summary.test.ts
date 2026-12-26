@@ -28,7 +28,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
     await database?.destroy();
   });
 
-  /** The blank draft a new setup starts with, and a removed one goes back to. */
   const blank = { methods: [], placements: [] };
   async function draftConfig(shop: { shopId: string }, productId = productNumber(), draftValue: unknown = {}) {
     const configId = randomUUID();
@@ -128,7 +127,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
     expect(await list(undefined, live.productId, 2)).toEqual([draft.productId]);
     expect(await list(undefined, foreign.productId), 'another shop’s product is no place in this list').toEqual([]);
 
-    // Setups of one instant still page without gaps or repeats.
     await sql`UPDATE product_configs SET created_at='2026-01-01' WHERE shop_id=${shop.shopId}`.execute(database);
     const all = await list();
     expect(all).toHaveLength(3);

@@ -108,7 +108,7 @@
     "notVerified": "Not confirmed",
     "orderAllowed": "App access allowed",
     "orderNeeded": "App access needed",
-    "productPermissionSummary": "Insignia’s Shopify permissions: product editing {{productEditing}}, publication settings {{publicationSettings}}.",
+    "productPermissionSummary": "Insignia’s Shopify permissions: product editing {{productEditing}}.",
     "granted": "granted",
     "notGranted": "not granted"
   },

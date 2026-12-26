@@ -11,7 +11,7 @@ import {
 } from '@insignia/application';
 import { AUDIT_TRAIL, currencyConversion } from './currency-conversion.js';
 import { jsonObject } from './json-object.js';
-/** Admin GraphQL 2026-10 (spec §6.10), requiring read_products. Contextual prices resolve active Markets only. */
+/** Needs read_products; contextual prices resolve active Markets only. */
 export const CONTEXTUAL_PRICING_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 export const CONTEXTUAL_PRICING_BATCH_SIZE = 25;
 export const CONTEXTUAL_PRICING_MAX_VARIANTS = 100;
@@ -35,7 +35,6 @@ const variantQuery = (
   }
 }`;
 const QUERY = variantQuery('$country: CountryCode!', 'country: $country');
-/** A company's own prices, with what would make them depend on the quantity. */
 const COMPANY_QUERY = variantQuery(
   '$country: CountryCode!, $companyLocationId: ID!',
   'country: $country, companyLocationId: $companyLocationId',
@@ -43,7 +42,7 @@ const COMPANY_QUERY = variantQuery(
         quantityRule { isDefault }
         quantityPriceBreaks(first: 1) { nodes { minimumQuantity } }`,
 );
-/** One variant each of the store's first 50 products: a rate shows on any product without a fixed price. */
+/** A rate shows on any product without a fixed price. */
 const STORE_QUERY = `query InsigniaStoreConversions($country: CountryCode!) {
   products(first: 50) {
     nodes {
@@ -76,9 +75,7 @@ export type VariantContextSnapshot = {
   context: CatalogCountryContext;
   amount: string;
   currencyCode: string;
-  /** How Shopify converted this price, when its record shows that. */
   conversion?: CurrencyConversion;
-  /** New snapshots carry the request version; one observed at an earlier accepted version stays valid. */
   sourceApiVersion: AcceptedShopifyApiVersion;
   observedAt: string;
   freshUntil: string;
@@ -112,7 +109,6 @@ export class ContextualPricingError extends Error {
     this.kind = kind;
     this.correlation = { requestId: safeRequestId(requestId) };
   }
-  /** Throttling, timeouts and Shopify 5xx: a later retry can succeed. */
   get transient(): boolean {
     return this.kind === 'throttled' || this.kind === 'network_or_timeout' || this.kind === 'provider_unavailable';
   }
@@ -127,11 +123,7 @@ export type AdminGraphqlRead = {
 };
 
 export interface AdminGraphqlReadTransport {
-  /**
-   * Read-only transport resolves credentials for the exact tenant/install and returns parsed JSON.
-   * Credential states must throw ContextualPricingError with the corresponding credential kind;
-   * raw network failures are sanitized by this adapter.
-   */
+  /** Credential states must throw ContextualPricingError with that kind; raw network failures are sanitized here. */
   execute(request: AdminGraphqlRead): Promise<{ status: number; body: unknown; requestId?: string | null }>;
 }
 
@@ -143,7 +135,7 @@ export interface AdminCredentialSource {
   acquire(input: { shopId: string; installationGeneration: string }): Promise<AdminCredentialAcquire>;
 }
 
-/** HTTP implementation; injected credential source must fence the active installation generation. */
+/** The injected credential source must fence the active installation generation. */
 export function createShopifyAdminGraphqlReadTransport(config: {
   credentials: AdminCredentialSource;
   fetchImpl?: typeof fetch;
@@ -302,7 +294,6 @@ function classifyGraphqlErrors(body: Record<string, unknown>): ContextualPricing
   // MAX_COST_EXCEEDED is a query over Shopify's cost limit; unlike THROTTLED, a retry cannot fix it.
   if (codes.some((code) => code === 'THROTTLED')) return 'throttled';
   if (codes.some((code) => code === 'ACCESS_DENIED')) return 'forbidden';
-  // A Shopify-side failure: a retry seconds later succeeds, as for the other Admin readers.
   if (codes.some((code) => code === 'INTERNAL_SERVER_ERROR')) return 'provider_unavailable';
   return 'graphql_error';
 }
@@ -353,7 +344,6 @@ function parseNode(
   return { amount, currencyCode, ...(conversion && { conversion }) };
 }
 
-/** One bounded read; every failure leaves as its own ContextualPricingError kind. */
 async function readData(
   dependencies: ContextualPricingDependencies,
   request: Omit<AdminGraphqlRead, 'apiVersion'>,
@@ -383,7 +373,6 @@ async function readData(
   return { data: jsonObject(body.data), requestId };
 }
 
-/** The conversions Shopify shows on other products of the store in this country, for a product that shows none. */
 export async function resolveStoreConversions(
   input: Omit<VariantContextRequest, 'productId' | 'variantIds'>,
   dependencies: ContextualPricingDependencies,
@@ -406,7 +395,7 @@ export async function resolveStoreConversions(
   });
 }
 
-/** Resolves one country at a time; no result is usable across shops, installs, products or contexts. */
+/** No result is usable across shops, installs, products or contexts. */
 export async function resolveVariantContext(
   input: VariantContextRequest,
   dependencies: ContextualPricingDependencies,
@@ -464,7 +453,6 @@ export async function resolveVariantContext(
   return results;
 }
 
-/** Application must revalidate a stored snapshot at the point of quote use. */
 export function assertFreshVariantContext(
   snapshot: VariantContextSnapshot,
   target: Omit<VariantContextRequest, 'variantIds'> & { variantId: string },

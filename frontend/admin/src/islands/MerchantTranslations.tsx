@@ -28,8 +28,8 @@ import {
 } from './customer-translations-workflow';
 import '../styles/merchant-translations.css';
 
-// Not offered: old developer-only copy (saved overlays stay readable data), and what the storefront says without
-// having read the shop's wording: to a company buyer, and for a product that can't be customized now.
+// Not offered: old developer-only copy (saved overlays stay readable), and what the storefront says before it has
+// read the shop's wording.
 const unofferedCopy = new Set([
   'customer:host.personalise',
   'customer:host.savedDesigns',
@@ -43,8 +43,8 @@ const unofferedCopy = new Set([
   'customer:recovery.itemGone',
   'customer:recovery.cantEdit',
   'customer:recovery.otherSession',
-  // An older Designer that doesn't know one of these drops all of the shop's own wording in that language. Offer them
-  // once the Shopify app version with them is live everywhere.
+  // An older Designer that doesn't know one of these drops all of the shop's wording in that language. Offer them
+  // once the app version with them is live everywhere.
   'customer:artwork.lowResolution',
   'customer:quantities.soldOut',
 ]);
@@ -93,7 +93,6 @@ const sectionId = (entry: CustomerWordingManifestEntry) =>
   entry.group.id.startsWith('common.') ? 'common' : (entry.group.id.split('.')[1] ?? 'chrome');
 type Confirmation = { kind: 'switch'; locale: string } | { kind: 'reset' | 'remove' | 'clear' };
 
-/** Test-host ports are accepted only in the explicit loopback review environment. */
 function localPreviewOptions(): { demo?: boolean; storagePort?: CustomerTranslationsStoragePort; readOnly?: boolean } {
   if (typeof window === 'undefined') return {};
   const url = new URL(window.location.href);

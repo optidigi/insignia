@@ -100,7 +100,6 @@ test('Products show the Shopify variant count instead of the bounded variant vec
     productVariantCount({ ...base, variantsTruncated: true, variantsCount: { count: 2048, precision: 'AT_LEAST' } }),
     { count: 2048, atLeast: true },
   );
-  // Without Shopify's count a truncated vector only proves more than the variants that were read.
   assert.deepEqual(productVariantCount({ ...base, variantsTruncated: true }), { count: 9, atLeast: true });
   assert.deepEqual(productVariantCount({ ...base, variants: variants.slice(0, 3) }), { count: 3, atLeast: false });
   const summary = productConfigurationCsv([

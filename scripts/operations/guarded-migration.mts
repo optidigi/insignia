@@ -1,18 +1,5 @@
-/**
- * Prints the SQL that applies the next migration after an expected ledger, for psql running as the schema
- * owner inside the database container (deployment/m5-runtime/README.md, "Apply a migration through the
- * guarded schema owner"). It does what `dbmate up` does for one file, the `-- migrate:up` block and its
- * schema_migrations row in one transaction, under a 5 s lock_timeout, and refuses unless the ledger is
- * exactly the expected prefix of the migrations shipped next to this script, before and after.
- *
- * Usage: guarded-migration.mts <ledger rows before> <last version before> [--dry-run] [--allow-manual]
- * The operations image ships this script, the migrations and the pinned dbmate.
- *
- * A migration whose letters, with everything else removed, contain "manualapply" (the `insignia:manual-apply` marker in
- * any spelling, with or without "insignia") is refused, like
- * `transaction:false`, so the automatic staging deploy stops before the new images start. An operator applies it
- * by hand with --allow-manual; the automatic deploy never passes that option.
- */
+/** Prints SQL for psql that applies the next migration only if the ledger matches exactly. Refuses manual-apply and
+ * `transaction:false` migrations, so automatic deploys stop. */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +13,7 @@ export function readMigrations(directory: string): Migration[] {
     .map((file) => ({ version: file.slice(0, 14), file, source: readFileSync(join(directory, file), 'utf8') }));
 }
 
-// Keeps a migration out of automatic deploys. Fails closed: only the letters are compared, case-folded after NFKC,
-// so any spelling of "manual apply" anywhere in the file refuses it. infra's bin/insignia-migrate folds the same way.
+// Fails closed: only NFKC case-folded letters are compared. infra's bin/insignia-migrate folds the same way.
 export const marksManualApply = (source: string) =>
   source
     .normalize('NFKC')
@@ -58,7 +44,7 @@ export function guardedMigrationSql(
   if (next.source.includes('transaction:false')) throw new Error(`${next.file} uses transaction:false: not supported`);
   if (!allowManual && marksManualApply(next.source))
     throw new Error(`${next.file} is marked insignia:manual-apply: apply it by hand with --allow-manual`);
-  // dbmate's own markers: `--` then optional spaces, `migrate:up` / `migrate:down`, options to the line end.
+  // dbmate's own markers: `--`, optional spaces, then `migrate:up` or `migrate:down`.
   const up = next.source.match(/^--\s*migrate:up[^\n]*\n([\s\S]*?)(?=^--\s*migrate:down|(?![\s\S]))/m);
   if (!up) throw new Error(`${next.file} has no -- migrate:up block`);
   const before = migrations.slice(0, at + 1).map(({ version }) => version);

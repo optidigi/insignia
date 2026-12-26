@@ -16,7 +16,6 @@ export type PositionValidationPorts = {
   ): Promise<{ state: string; expiresAt: Date; manifest: { width: number; height: number } | null } | null>;
   now(): Date;
 };
-/** The signed design binds exact micros; the server checks the complete footprint against immutable publication. */
 export async function validateBuyerProductionPositions(
   groups: readonly BuyerDesiredGroup[],
   ports: PositionValidationPorts,

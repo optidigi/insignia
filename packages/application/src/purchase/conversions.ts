@@ -2,12 +2,11 @@ import { currencyExponent } from '@insignia/cart-authorization';
 import { FX_RESOLUTION_VERSION, type FxResolution, parseMinor } from '@insignia/domain';
 import type { AcceptedQuote } from '../quote/accept-quote.js';
 
-/** One surcharge per garment as the merchant entered it and as the shopper paid it. */
 export type PurchaseConversion = {
   shopCurrency: string;
   shopExponent: number;
   shopMinor: string;
-  /** Rate and fee multiplied, in full. */
+  /** Rate times fee, unrounded. */
   rate: string;
   minor: string;
 };
@@ -29,7 +28,7 @@ type PricedBinding = {
 const acceptedEconomics = (binding: PricedBinding) =>
   (binding.economics as { economics?: AcceptedQuote['economics'] } | null)?.economics;
 
-/** Whether the order charges another unit price than the shopper accepted, which only an order made from a draft can. */
+/** Only an order made from a draft can charge another price than the shopper accepted. */
 export function orderPriceDiffers(bindings: readonly PricedBinding[]): boolean {
   return bindings.some((binding) => {
     const accepted = acceptedEconomics(binding)?.lines;
@@ -39,16 +38,13 @@ export function orderPriceDiffers(bindings: readonly PricedBinding[]): boolean {
   });
 }
 
-/**
- * The distinct conversions behind the ordered designs' surcharges; none when the shopper paid in the store's currency.
- * Nor for a line whose price differs from the accepted one: that order was not charged the signed surcharge.
- */
+/** A line whose price differs from the accepted one was not charged the signed surcharge. */
 export function purchaseConversions(bindings: readonly PricedBinding[]): PurchaseConversion[] {
   const found = new Map<string, PurchaseConversion>();
   for (const binding of bindings) {
     const economics = acceptedEconomics(binding);
     const fx = economics?.fx;
-    // The version names the stored shape. Orders from before conversion have no fx.
+    // Orders from before conversion have no fx.
     if (!economics || fx?.version !== FX_RESOLUTION_VERSION) continue;
     const shopExponent = currencyExponent(fx.fromCurrency);
     if (shopExponent === undefined) continue;

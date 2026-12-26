@@ -28,7 +28,6 @@ const usable = {
 };
 type Seam = { credentials: AdminCredentialSource; fetchImpl: typeof fetch; clock: () => Date };
 
-/** One call per reader that checks an acquired credential before it sends. */
 const readers = {
   publication: ({ credentials, fetchImpl, clock }: Seam) =>
     createPublicationAdminAdapter({
@@ -71,7 +70,6 @@ async function outcome(read: (seam: Seam) => Promise<unknown>, credential: objec
 }
 
 type Outcomes = Partial<Record<keyof typeof readers, string>>;
-/** What each reader answers when it refuses a credential. */
 const REFUSED: Required<Outcomes> = {
   publication: 'credential_inactive',
   variants: 'credential_unavailable',
@@ -84,7 +82,7 @@ const REFUSED: Required<Outcomes> = {
 const SENT = Object.fromEntries(Object.keys(REFUSED).map((name) => [name, 'sent'])) as Required<Outcomes>;
 const label = (length: number) => `${'a'.repeat(length)}.myshopify.com`;
 
-/** The recipient reader's source already asked for the margin; it checks the shop and plain expiry only. */
+/** The recipient source already asked for the margin; this reader checks only the shop and plain expiry. */
 const recipient = 'sent';
 test.each<[string, object, Outcomes, number?]>([
   ['a usable credential', {}, SENT],

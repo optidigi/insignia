@@ -25,7 +25,6 @@ function isConfigured({ config }: ConfigView, viewCount: number): boolean {
 const methodLinks = ({ config }: ConfigView) =>
   (config && MerchantDraftSchema.parse(config.draft).selectedSetup?.methodBindings) || {};
 
-/** Loads real snapshots and saves copies, with their links to the methods, using each target's original CAS/journal. */
 export function createSelectedProductCopyPorts(input: {
   storage: Custody;
   request?: Request;
@@ -57,7 +56,7 @@ export function createSelectedProductCopyPorts(input: {
     async hydrate(ids, signal) {
       if (!authority) throw new Error('Load the store before snapshots');
       const capturedAuthority = authority;
-      // The signal ends this read only: the same client saves the copy later, which must not be cut off halfway.
+      // The signal ends this read only: the later save must not be cut off halfway.
       let reading = true;
       const scopedRequest: Request = (path, init) => {
         if (path === '/api/admin/preferences') return Promise.resolve(capturedAuthority);
@@ -103,7 +102,7 @@ export function createSelectedProductCopyPorts(input: {
       if (entry.view.product.isGiftCard || editorPending(product.id)) return { product, readiness: 'unavailable' };
       if (entry.client.hasPending()) {
         if (!input.storage.getItem(pendingIntentKey(product.id))) return { product, readiness: 'unavailable' };
-        // This represents only a resumable copy intent; save() may replay that exact request, never replace it.
+        // A resumable copy intent only: save() may replay that exact request, never replace it.
         return { product: { ...product, views: [] }, readiness: 'ready' };
       }
       const value = selectedProductFromConfig(entry.view);

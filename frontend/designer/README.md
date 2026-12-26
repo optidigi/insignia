@@ -2,7 +2,7 @@
 
 The Designer is the window in which a buyer customizes a product. The Shopify theme keeps the product page, cart and checkout. The same component runs in the storefront, in the merchant's customer preview, on the artwork page of an order, and in a local preview with sample products.
 
-The buyer flow, saved drafts, quotes and cart are specified in the [specification, §8](../../docs/architecture/implementation-plan.md#8-storefront). This document explains how the code is divided and the rules that code must keep.
+The buyer flow, saved drafts, quotes and cart are specified in the [specification, §8](../../docs/specification.md#8-storefront). This document explains how the code is divided and the rules that code must keep.
 
 ## Parts
 
@@ -48,13 +48,13 @@ Mount `Designer` with a product configuration (`configSchema` in `src/config.ts`
 - An expired quote keeps its total and button. Pressing Add fetches a new quote: the same terms (`material hash`) continue in that click, other terms are shown and need another click. Returning to the tab renews an expired quote once. There is no periodic refresh, because each quote uses one of the session's limited number.
 - While an add is pending, the design cannot be edited or sent twice.
 - After a confirmed add the window stays as it was while the cart page opens. If the page is still there after 4 seconds, the button opens the cart by hand. After an unknown or failed add the buyer stays where they are.
-- What happens when [the product changed](../../docs/architecture/implementation-plan.md#product-changed) or [cart items can't stay](../../docs/architecture/implementation-plan.md#cart-items-that-cant-stay) is in the specification.
+- What happens when [the product changed](../../docs/specification.md#product-changed) or [cart items can't stay](../../docs/specification.md#cart-items-that-cant-stay) is in the specification.
 
 ## Editing and closing
 
 - Opening an item from the cart edits that item; the cart and its accepted price stay until the replacement is confirmed. Switching to another item with unsaved changes asks first.
 - Only real changes to artwork, options or quantities count as unsaved. Fetching a quote does not.
-- Closing keeps the design while the page is open. The saved draft covers a reload. Drafts, what the browser may store and when a draft is offered again are in [§8.2](../../docs/architecture/implementation-plan.md#82-state-model).
+- Closing keeps the design while the page is open. The saved draft covers a reload. Drafts, what the browser may store and when a draft is offered again are in [§8.2](../../docs/specification.md#82-state-model).
 - Starting anew removes only this browser's pointers to the draft, never files or orders on the server.
 
 ## Positions and photos

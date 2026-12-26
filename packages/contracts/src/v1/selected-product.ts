@@ -1,5 +1,3 @@
-/** Selected editor authoring contract, shared by the browser and authenticated persistence boundary. */
-
 import { sha256 } from '@noble/hashes/sha2.js';
 import { z } from 'zod';
 import { PublishedConfigSchema } from './pricing-config.js';
@@ -30,7 +28,7 @@ export type PlacementCalibration = z.infer<typeof placementCalibrationSchema>;
 export type CalibrationPoint = PlacementCalibration['a'];
 export type CalibrationImage = Pick<PlacementCalibration, 'imageUrl' | 'imageWidth' | 'imageHeight'>;
 
-/** The edges of a rectangle are calculated, so two edges on the same line can differ by a rounding error. */
+/** Calculated edges on the same line can differ by a rounding error. */
 export const RECT_TOLERANCE = 1e-9;
 /** A chosen artwork position is kept in whole millionths of the photo: up to half a millionth beside the real one. */
 export const POSITION_TOLERANCE = 1e-6;
@@ -41,7 +39,6 @@ export function rectInImage(rect: NormalizedRect): boolean {
   return movementRectContainsPlacementRect({ centerX: 0.5, centerY: 0.5, width: 1, height: 1 }, rect);
 }
 
-/** Whether a movement area contains the complete maximum artwork rectangle. */
 export function movementRectContainsPlacementRect(movement: NormalizedRect, placement: NormalizedRect): boolean {
   return (
     movement.centerX - movement.width / 2 <= placement.centerX - placement.width / 2 + RECT_TOLERANCE &&
@@ -320,7 +317,6 @@ export const placementProductSchema = z
     images: z.array(editorProductImageSchema),
     views: z.array(editorViewSchema),
     methods: z.array(editorMethodSchema),
-    /** Retained production-only choices; their absence leaves ordinary selected UI unchanged. */
     productionChoices: z
       .strictObject({
         definitions: PublishedConfigSchema.shape.productionOptions,
@@ -346,7 +342,6 @@ export type EditorMethod = z.infer<typeof editorMethodSchema>;
 export type EditorProductImage = z.infer<typeof editorProductImageSchema>;
 export type PlacementProduct = z.infer<typeof placementProductSchema>;
 
-/** Decoration sizes are placement-local in the selected editor; commerce steps have stable global identities. */
 export function selectedStepIdentity(placementId: string, sizeId: string): string {
   const valid = (value: string) => /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
   if (!valid(placementId) || !valid(sizeId)) throw new Error('Unsupported decoration size identity');
@@ -367,7 +362,7 @@ export function selectedPriceIdentity(stepId: string, methodId: string): string 
   return `price_${Array.from(sha256(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** Read retained publications against their actual immutable step binding. New writes always use selectedStepIdentity. */
+/** Retained publications are read against their actual step binding; new writes use `selectedStepIdentity`. */
 export function readSelectedStepIdentity(
   placementId: string,
   sizeId: string,

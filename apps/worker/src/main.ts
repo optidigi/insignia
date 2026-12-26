@@ -1,13 +1,6 @@
 import { createAdminReadCredentialSource } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
-import {
-  assertSelectedRuntimeAppIdentity,
-  createReleaseVerificationClient,
-  createShopifyOfflineRefreshTransport,
-  readShopifyOrder,
-  readShopifyOrderChanges,
-  resolveRuntimeReleaseProfile,
-} from '@insignia/shopify';
+import { createShopifyOfflineRefreshTransport, readShopifyOrder, readShopifyOrderChanges } from '@insignia/shopify';
 import { loadCredentialKeys, resolveWorkerHealthHost } from './config.js';
 import { createWorkerDatabase } from './database.js';
 import { runLocalDiagnostic } from './diagnostic.js';
@@ -22,9 +15,6 @@ import {
 import { createWorkerLeftoverProductFields } from './leftover-product-fields.js';
 import { createWorkerResources, exitAfterFailedStart, startWorkerProcess } from './process.js';
 import { createWorkerProductPresence } from './product-presence.js';
-import { createWorkerPublicationAbandonment } from './publication-abandonment.js';
-import { createProductionPurchaseAdmission, resolveNativePurchaseQualification } from './purchase-admission.js';
-import { createPurchaseReleasePreparation } from './purchase-release.js';
 import { createPurchaseRunner } from './purchase-runner.js';
 import { createWorkerReconciliation } from './reconciliation.js';
 import { createSchemaLedgerCheck } from './schema-ledger.js';
@@ -41,8 +31,6 @@ if (process.argv.includes('--diagnostic')) {
 } else {
   if (process.env.INSIGNIA_ARTWORK_HOST_RUNNER === '1')
     throw new Error('Use the dedicated artwork inspection entrypoint');
-  // A deployment whose Shopify app is not its release profile's app never starts.
-  assertSelectedRuntimeAppIdentity(process.env);
   const connectionString = required('DATABASE_URL');
   const keys = loadCredentialKeys(process.env);
   const clientId = required('SHOPIFY_CLIENT_ID');
@@ -53,9 +41,7 @@ if (process.argv.includes('--diagnostic')) {
   const healthHost = resolveWorkerHealthHost(process.env);
   const { pool, core, queue } = createWorkerDatabase(connectionString, keys);
   const transport = createShopifyOfflineRefreshTransport({ clientId, clientSecret });
-  // The shop's offline token (the app's granted scopes) through M3's fenced refresh lifecycle.
-  // Purchase and lifecycle reads use it; so does #466's abandoned-hold restore, for exactly one
-  // status-only product write (spec §6.1 offline-token exception).
+  // Purchase and lifecycle reads use the shop's offline token.
   const offlineCredentials = createAdminReadCredentialSource({
     tenants: core.tenants,
     credentials: credentialLifecycle(core),
@@ -64,45 +50,7 @@ if (process.argv.includes('--diagnostic')) {
     onRefusalHeld: credentialRefusalHeldReporter(queue.observability),
     onRefreshUnpersisted: credentialUnpersistedReporter(queue.observability),
   });
-  // #466 B. Validated before the worker starts: a bound outside its range is a startup error.
-  const publicationAbandonment = createWorkerPublicationAbandonment({
-    core,
-    env: process.env,
-    appClientId: clientId,
-    credentials: offlineCredentials,
-    observability: queue.observability,
-  });
-  const releaseProfile =
-    process.env.INSIGNIA_M8_PURCHASE_ENABLED === '1'
-      ? resolveRuntimeReleaseProfile(process.env.INSIGNIA_RELEASE_PROFILE)
-      : undefined;
-  const qualification = releaseProfile
-    ? resolveNativePurchaseQualification({
-        appId: required('INSIGNIA_SHOPIFY_APP_ID'),
-        appClientId: clientId,
-        releaseProfile,
-      })
-    : null;
-  const checkout = releaseProfile
-    ? createProductionPurchaseAdmission({
-        core,
-        credentials: offlineCredentials,
-        qualification,
-        releaseProfile: releaseProfile.name,
-      })
-    : undefined;
-  const prepareRelease =
-    checkout && releaseProfile
-      ? createPurchaseReleasePreparation({
-          core,
-          collector: createReleaseVerificationClient(undefined, releaseProfile.activeVersionRef),
-          qualification,
-          releaseProfile: releaseProfile.name,
-        })
-      : undefined;
   const reportFailure = createWorkerFailureReporter({ core, logger: queue.observability.logger });
-  // #945: on unless INSIGNIA_PRODUCT_PRESENCE_SWEEP=off; an unknown value is a startup error. One ordinary
-  // read-only presence query per shop with the shop's offline token (spec §6.5.1).
   const productPresence = createWorkerProductPresence({
     core,
     env: process.env,
@@ -110,7 +58,6 @@ if (process.argv.includes('--diagnostic')) {
     observability: queue.observability,
     onFailure: (failure) => void reportFailure('PRODUCT_PRESENCE_UNAVAILABLE', failure),
   });
-  // On unless INSIGNIA_LEFTOVER_PRODUCT_FIELDS=off: product fields of an ended installation or a duplicate go.
   const leftoverProductFields = createWorkerLeftoverProductFields({
     core,
     env: process.env,
@@ -122,8 +69,6 @@ if (process.argv.includes('--diagnostic')) {
     process.env.INSIGNIA_M8_PURCHASE_ENABLED === '1'
       ? createPurchaseRunner({
           core,
-          checkout,
-          prepareRelease,
           orders: {
             read: (target) =>
               withCredentialCause(offlineCredentials, (credentials) =>
@@ -170,7 +115,6 @@ if (process.argv.includes('--diagnostic')) {
     queue,
     purchases: purchaseRunner,
     lifecycle,
-    publicationAbandonment,
     productPresence,
     leftoverProductFields,
   });
@@ -191,7 +135,7 @@ if (process.argv.includes('--diagnostic')) {
     process.on(signal, () => {
       if (stopping) return;
       stopping = true;
-      // During a fault exit, running.stop() waits for it, and release() is the one it already began.
+      // During a fault exit, running.stop() waits for it, and release() is the one already begun.
       void (async () => {
         await resources.stopPasses();
         await running.stop();

@@ -58,8 +58,7 @@ test('real process death before transaction and after quarantine recovers transp
   timeout: 60_000,
 }, async () => {
   assert.ok(process.env.DATABASE_URL);
-  // Recovery scans the application inbox as well as its queue. Own both so a
-  // previous suite's pending receipts cannot compete with this process control.
+  // Recovery scans the application inbox as well as its queue, so own both.
   const database = await isolatedDatabase();
   const { connectionString } = database;
   const pool = new Pool({ connectionString });
@@ -96,7 +95,6 @@ test('real process death before transaction and after quarantine recovers transp
         name: null,
         rawBody: Buffer.from(JSON.stringify({ id: shopifyShopId, myshopify_domain: domain })),
       });
-      // Simulate committed inbox followed by producer death before send: no receipt/job yet.
       assert.equal((await pool.query('select count(*)::int n from pgboss.job where id=$1', [receipt.id])).rows[0].n, 0);
       await recoverPendingUninstalls(core, producer);
       assert.equal((await pool.query('select count(*)::int n from pgboss.job where id=$1', [receipt.id])).rows[0].n, 1);
@@ -116,7 +114,7 @@ test('real process death before transaction and after quarantine recovers transp
       const pre = (await pool.query('select state, attempts from inbox_messages where id=$1', [receipt.id])).rows[0];
       assert.equal(pre.state, 'pending');
       assert.equal(pre.attempts, 0);
-      // Explicit synthetic clock seam: make the real acquired lease expired, without waiting 120s.
+      // Expire the acquired lease instead of waiting 120 s.
       await pool.query("update pgboss.job set started_on=now()-interval '121 seconds' where id=$1 and state='active'", [
         receipt.id,
       ]);
@@ -126,8 +124,7 @@ test('real process death before transaction and after quarantine recovers transp
       );
       await maintenance.supervise(WEBHOOK_QUEUE);
       assert.equal((await maintenance.findJobs(WEBHOOK_QUEUE, { id: receipt.id }))[0]?.state, 'retry');
-      // Explicit synthetic backoff seam, like the lease-expiry one: the retry is really scheduled 5-10s out
-      // (spec §11 backoff base); make it due now instead of widening the wait.
+      // The retry is scheduled 5-10 s out; make it due now.
       await pool.query("update pgboss.job set start_after=now() where id=$1 and state='retry'", [receipt.id]);
       child = fork(new URL('./crash-child.mts', import.meta.url), ['normal'], {
         env,

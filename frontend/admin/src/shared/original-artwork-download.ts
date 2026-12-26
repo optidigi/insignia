@@ -1,5 +1,4 @@
-/** Original URLs are signed with an attachment Content-Disposition by storage.
- * Navigate directly so downloads do not depend on object-storage CORS or popups. */
+/** Storage signs originals as attachments, so navigating avoids CORS and popups. */
 export function startOriginalArtworkDownload(url: string): void {
   window.open(url, '_self');
 }

@@ -160,7 +160,7 @@ test('a logo past its keeping time is unavailable, and two designs of one produc
   );
 });
 
-test('refunded units come off, and a design with nothing left asks for no artwork', async () => {
+test('refunded units come off, and nothing is shown of what has nothing left', async () => {
   const card = await read(
     order([
       design(0, { variants: [{ variantId: '12', quantity: 6, refundedQuantity: 4 }] }),
@@ -168,16 +168,38 @@ test('refunded units come off, and a design with nothing left asks for no artwor
         variants: [{ variantId: '12', quantity: 6, refundedQuantity: 6 }],
         placements: [placement('front', null)],
       }),
+      design(2, {
+        variants: [
+          { variantId: '12', quantity: 6, refundedQuantity: 6 },
+          { variantId: '13', quantity: 4 },
+        ],
+      }),
+      design(3, {
+        variants: [
+          { variantId: '12', quantity: 0 },
+          { variantId: '13', quantity: 4 },
+        ],
+      }),
     ]),
   );
   assert.deepEqual(
-    card.designs.map(({ title, badge, placements }) => [title, badge, placements[0]?.badge]),
+    card.designs.map(({ title, badge, photo }) => [title, badge, photo]),
     [
-      ['2 × Heavy T-shirt · Design 1', undefined, undefined],
+      ['2 × Heavy T-shirt · Design 1', undefined, 'https://files.example/navy.png'],
+      ['4 × Heavy T-shirt · Design 3', undefined, 'https://files.example/shared.png'],
+      ['4 × Heavy T-shirt · Design 4', undefined, 'https://files.example/shared.png'],
+    ],
+  );
+  assert.equal(card.more, undefined, 'the refunded design is not counted as one more');
+  const off = { variants: [{ variantId: '12', quantity: 6, refundedQuantity: 6 }] };
+  const refunded = await read(order([design(0, off), design(1, { ...off, placements: [placement('front', null)] })]));
+  assert.deepEqual(
+    refunded.designs.map(({ title, badge, placements }) => [title, badge, placements[0]?.badge]),
+    [
+      ['Heavy T-shirt · Design 1', 'Refunded or removed: don’t make', undefined],
       ['Heavy T-shirt · Design 2', 'Refunded or removed: don’t make', undefined],
     ],
   );
-  // Staff edited the order and its counts could not be read: no count is better than an old one.
   const edited = await read(order([design(0)], { orderEditedAt: null }));
   assert.equal(edited.designs[0]?.title, 'Heavy T-shirt');
   const unread = await read(order([design(0)], { quantitiesUnread: true }));
@@ -223,7 +245,6 @@ test('a deleted design and an order that is still being matched each show their 
 const origin = 'https://insignia.example';
 const cardOrigin = 'https://extensions.shopifycdn.com';
 const actor = actorFixture({ tenantShopId: 'shop', canReadOrders: true, canReadArtwork: true, canUploadArtwork: true });
-/** `customized` is Shopify's answer for an order that Insignia has not recorded; null when it returns no order. */
 function services(customized: boolean | null, change: Partial<typeof actor> = {}) {
   const asked: { shopId: string; orderId: string }[] = [];
   return {

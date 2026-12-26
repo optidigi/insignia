@@ -2,7 +2,6 @@ import { lstat, realpath } from 'node:fs/promises';
 import { request } from 'node:http';
 import { dirname, isAbsolute } from 'node:path';
 
-/** Deployment-owned Unix socket (`ARTWORK_WORKER_READY_SOCKET`); never buyer input. */
 export async function ensureArtworkInspectionReady(input: { socketPath?: string }): Promise<void> {
   const { socketPath } = input;
   if (!socketPath || !isAbsolute(socketPath)) throw new Error('Artwork inspection configuration invalid');

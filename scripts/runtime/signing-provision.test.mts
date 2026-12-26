@@ -71,17 +71,23 @@ const failures: Record<string, (f: Awaited<ReturnType<typeof fixture>>) => void>
     const exchange = f.identity.exchangeOnline;
     f.identity.exchangeOnline = async (...args) => ({ ...(await exchange(...args)), userScopes: [] });
   },
-  'unknown trusted release': (f) => {
-    f.ports.core = {
-      ...f.ports.core,
-      trustedReleaseRecords: { ...f.ports.core.trustedReleaseRecords, read: async () => null },
-    };
+  'another Function build': (f) => {
+    f.store.transform = 'drift';
   },
-  'wrong trusted version': (f) => {
-    f.record.expectedBuild.appVersionRef = '1158986629121';
+  'a missing validation Function': (f) => {
+    f.store.validation = 'missing';
   },
-  'stale Function observation': (f) => {
-    f.observed.observedAt = new Date(clockStart - 30001).toISOString();
+  'a cart transform that does not block': (f) => {
+    f.store.transform = 'non_blocking';
+  },
+  'a missing scope': (f) => {
+    f.store.installation = { id: 'gid://shopify/AppInstallation/321', missingScopes: ['read_orders'] };
+  },
+  'Functions of another installation': (f) => {
+    f.store.installation = { id: 'gid://shopify/AppInstallation/999', missingScopes: [] };
+  },
+  'a stale look at the store': (f) => {
+    f.store.observedAt = new Date(clockStart - 30001).toISOString();
   },
   'first day is future': (f) => {
     f.plan.firstDay += 1;
@@ -130,7 +136,6 @@ test('unknown pending-key commit never causes a new seed or publication attempt'
   const f = await fixture();
   const provision = f.ports.signer.provision;
   try {
-    // The signer committed the pending key but its acknowledgement was lost.
     f.ports.signer.provision = async (input) => {
       await provision(input);
       throw Error('SYNTHETIC_SIGNER_TRANSPORT_ERROR');
@@ -288,10 +293,10 @@ test('existing lifecycle publishes exact config and activates only after qualifi
     await f.close();
   }
 });
-test('a pending-key wait cannot carry expired release authority into provider publication', async () => {
+test('a pending-key wait cannot carry an expired look at the store into provider publication', async () => {
   const f = await fixture();
   try {
-    f.record.record.attestation.expiresAt = new Date(clockStart + 5000).toISOString();
+    f.store.observedAt = new Date(clockStart - 25_000).toISOString();
     const provision = f.ports.signer.provision;
     f.ports.signer.provision = async (x) => {
       const created = await provision(x);
@@ -320,11 +325,9 @@ test('retained key rotation publishes both keys by CAS before activating fresh k
     });
     await f.lifecycle.activate(f.scope, 1);
     const old = required(f.rows.find((row) => row.id === 1));
-    // Activation scrubs the outgoing private half; the public half and identity are retained.
     const publicHalf = () =>
       digest({ ...old, state: undefined, lastDay: undefined, privateEnvelope: undefined, wrappingKeyId: undefined });
     const retained = publicHalf();
-    // The fixture shop is in Asia/Tokyo; the retiring key's window ends 3 shop days after rotation.
     const retireThrough = f.ports.app.localDay(new Date(clockStart), 'Asia/Tokyo').ordinal + 3;
     const originalScope = { ...f.scope };
     const prior = await f.lifecycle.desiredPublicConfig(f.scope);
@@ -419,7 +422,6 @@ test('non-expiring rotation shortens the retiring key before publication and kee
     f.transport.execute = async (request) => {
       if (request.operation === 'set') {
         const old = required(f.rows.find((row) => row.id === 1));
-        // The retirement window is stored before publication, while key 1 still signs.
         assert.equal(old.state, 'active');
         assert.equal(old.lastDay, today + 3);
         const fields = request.variables.metafields as { value: string }[];
@@ -444,7 +446,6 @@ test('non-expiring rotation shortens the retiring key before publication and kee
       ],
     );
     assert.equal(f.publicValue(), (await f.lifecycle.desiredPublicConfig(f.scope)).value);
-    // A sentinel key is issuance ready on any later day; the retired key is not.
     const current = await f.lifecycle.desiredPublicConfig(f.scope);
     assert.doesNotThrow(() =>
       f.ports.app.requireIssuanceReady({ config: current, keyId: 2, acceptedDay: today + 10_000 }),
@@ -462,12 +463,10 @@ test('rotation proceeds when the published config still lists a destroyed key wh
     await f.lifecycle.activate(f.scope, 1);
     await f.lifecycle.createPending({ scope: f.scope, keyId: 2, firstDay: today - 1, lastDay: 0x7fffffff });
     await f.lifecycle.activate(f.scope, 2);
-    // Published while key 1 was still retiring; the daily job destroyed it afterwards.
     f.setPublicValue((await f.lifecycle.desiredPublicConfig(f.scope)).value);
     required(f.rows.find((row) => row.id === 1)).state = 'destroyed';
     const result = await provisionSigningKey(f.plan, 'SYNTHETIC_ID_TOKEN', f.ports);
     assert.equal(result.classification, 'SIGNING_KEY_CONFIG_PROVISIONED');
-    // The new publication drops the destroyed key.
     const published = JSON.parse(f.publicValue() ?? '{}') as { keys: { id: number }[] };
     assert.deepEqual(
       published.keys.map((key) => key.id),
@@ -496,9 +495,8 @@ test('rotation still stops when a destroyed key with an open window is published
   }
 });
 
-// #334: an owner rotation that stopped part-way, or an emergency epoch bump or revocation, leaves the
-// stored config ahead of the published one. Quote readiness stops (exact comparison) until the
-// owner rotation publishes it; these cover that the rotation can.
+// An interrupted rotation or emergency leaves the stored config ahead of the published one: quote readiness stops
+// until the owner rotation publishes it.
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const NON_EXPIRING = 0x7fffffff;
 async function publishedActiveKey1(f: Fixture) {
@@ -578,7 +576,6 @@ test('a rotation stopped after shortening the outgoing key blocks issuance until
     f.ports.journal = await reserveSigningProvisionRun(join(f.directory, 'non-expiring-run'), f.plan);
     interruptions['it stopped before publishing']?.(f);
     await provisionSigningKey(f.plan, 'SYNTHETIC_ID_TOKEN', f.ports);
-    // The stored config now has the pending key and the shortened window; the published one has neither.
     assert.equal(await issuanceReady(f, 1), false);
     f.ports.journal = await reserveSigningProvisionRun(join(f.directory, 'resume-run'), f.plan);
     assert.equal(
@@ -587,7 +584,6 @@ test('a rotation stopped after shortening the outgoing key blocks issuance until
     );
     assert.equal(await issuanceReady(f, 7), true);
     assert.equal(required(f.rows.find((row) => row.id === 7)).lastDay, NON_EXPIRING);
-    // The tolerated differences and the replaced published value are journaled.
     const tolerance = JSON.parse(
       await readFile(join(f.directory, 'resume-run', 'published-config-tolerance.json'), 'utf8'),
     );
@@ -653,7 +649,6 @@ test('a suspected leak after a stopped rotation: revoke both keys, bump the epoc
       interruptions['it stopped before publishing']?.(f);
       await provisionSigningKey(f.plan, 'SYNTHETIC_ID_TOKEN', f.ports);
       assert.equal(required(f.rows.find((row) => row.id === 2)).state, 'pending');
-      // The abandoned pending key can only be revoked; it was never published.
       await f.lifecycle.revoke(f.scope, 2, 'incident-2', 'abandoned pending key');
       if (bump) {
         await f.lifecycle.revoke(f.scope, 1, 'incident-1', 'suspected leak');
@@ -772,7 +767,6 @@ test('rotate, then the daily job destroys the outgoing key: issuance stays ready
       'SIGNING_KEY_CONFIG_PROVISIONED',
     );
     const outgoing = required(f.rows.find((row) => row.id === 1));
-    // Window closed (last day before UTC day − 1); the worker destroys it and nothing republishes.
     const later = new Date((outgoing.lastDay + 2) * 86_400_000 + 3_600_000);
     outgoing.state = 'destroyed';
     assert.equal(await issuanceReady(f, 7, later), true);
@@ -781,8 +775,6 @@ test('rotate, then the daily job destroys the outgoing key: issuance stays ready
   }
 });
 
-// #375: one owner command revokes named keys, optionally bumps the epoch, and publishes the stricter
-// config by compare-and-set with an exact readback. Publish-only mode changes no key.
 type EmergencyPlan = Parameters<typeof applySigningEmergency>[0];
 const leak = (overrides: Partial<EmergencyPlan> = {}): EmergencyPlan => ({
   authorizationEpoch: 0,
@@ -805,7 +797,6 @@ const sha256 = (value: string | null) =>
   createHash('sha256')
     .update(value ?? '')
     .digest('hex');
-/** Counts every way a key could be created or activated; an emergency must reach none of them. */
 function keyCreationProbe(f: Fixture) {
   const calls: string[] = [];
   const { provision } = f.ports.signer;
@@ -846,9 +837,7 @@ test('a leaked active key: revoke plus epoch bump publishes by compare-and-set; 
     ]);
     assert.equal(f.requests.filter((operation) => operation === 'set').length, 1);
     assert.deepEqual(calls, []);
-    // No active key remains: issuance is blocked, which is the intended emergency result.
     assert.equal(await issuanceReady(f, 1).catch(() => false), false);
-    // Journal: prior published digest, differences, new digest and readback.
     const read = async (name: string) => JSON.parse(await readFile(join(f.directory, 'emergency-run', name), 'utf8'));
     const precheck = await read('emergency-precheck.json');
     assert.equal(precheck.publishedSha256, sha256(before));
@@ -869,7 +858,6 @@ test('a leaked active key: revoke plus epoch bump publishes by compare-and-set; 
       JSON.parse(await readFile(join(f.directory, 'emergency-run', 'result.json'), 'utf8')).classification,
       'SIGNING_EMERGENCY_PUBLISHED',
     );
-    // Then rotate to a fresh key with the bumped epoch: issuance continues.
     assert.equal(
       (await provisionSigningKey(f.plan, 'SYNTHETIC_ID_TOKEN', f.ports)).classification,
       'SIGNING_KEY_CONFIG_PROVISIONED',
@@ -980,7 +968,6 @@ test('publish-only publishes a saved but unpublished revocation and epoch bump, 
     assert.equal(f.scope.authorizationEpoch, 1);
     assert.equal(f.publicValue(), stored);
     assert.deepEqual(calls, []);
-    // Already published: a second run reads back only.
     const again = await emergency(f, publishOnly, 'again-run');
     assert.equal(again.classification, 'SIGNING_EMERGENCY_PUBLISHED');
     assert.equal(again.publicConfigWriteAttempted, false);
@@ -1012,7 +999,6 @@ test('publish-only stops when the published config differs other than by tighten
 });
 
 test('an emergency never creates or activates a key', async () => {
-  // A plan is only revocations, an optional epoch bump and the no-active-key consent.
   for (const plan of [
     { ...leak(), activateKeyId: 7 },
     { ...leak(), keyId: 7, firstDay: 0, lastDay: NON_EXPIRING },
@@ -1031,7 +1017,6 @@ test('an emergency never creates or activates a key', async () => {
       await provisionSigningKey(f.plan, 'SYNTHETIC_ID_TOKEN', f.ports);
       const calls = keyCreationProbe(f);
       const before = f.publicValue();
-      // The plan does not name pending key 7.
       const result = await emergency(f, leak({ revokeKeyIds: [], bumpEpoch: true, allowNoActiveKey: false }));
       assert.deepEqual(calls, [], pending);
       assert.equal(required(f.rows.find((row) => row.id === 7)).state, 'pending', pending);
@@ -1058,7 +1043,6 @@ test('an emergency never creates or activates a key', async () => {
 });
 
 test('an emergency and a concurrent rotation are serialized: the later writer stops without overwriting', async () => {
-  // A rotation paused before publishing; the emergency revokes its pending key too.
   for (const pendingInPlan of [false, true]) {
     const f = await fixture();
     try {
@@ -1086,15 +1070,11 @@ test('an emergency and a concurrent rotation are serialized: the later writer st
       release();
       const rotated = await rotation;
       if (!pendingInPlan) {
-        // The rotation's pending key is not in the plan, so the emergency refuses before any write.
         assert.equal(result.classification, 'SIGNING_EMERGENCY_STOPPED');
         assert.equal(rotated.classification, 'SIGNING_KEY_CONFIG_PROVISIONED');
         assert.equal(await issuanceReady(f, 7), true);
       } else {
         assert.equal(result.classification, 'SIGNING_EMERGENCY_PUBLISHED');
-        // The rotation sees the bumped epoch and stops: no publication, no activation.
-        // The rotation's compare-and-set is stale (in production its credential check also sees the
-        // bumped epoch): it stops without publishing or activating.
         assert.equal(rotated.classification, 'SIGNING_KEY_CONFIG_STOPPED');
         assert.equal(rotated.publicConfigWriteAcknowledged, false);
         assert.equal(rotated.activationAttempted, false);
@@ -1112,7 +1092,6 @@ test('an emergency and a concurrent rotation are serialized: the later writer st
       await f.close();
     }
   }
-  // A rotation completes while the emergency is paused after reading the published config.
   for (const writer of ['rotation', 'another compare-and-set writer'] as const) {
     const f = await fixture();
     try {
@@ -1136,14 +1115,11 @@ test('an emergency and a concurrent rotation are serialized: the later writer st
       assert.equal(raced.classification, 'SIGNING_EMERGENCY_STOPPED', writer);
       assert.equal(raced.publicConfigWriteAcknowledged, false, writer);
       assert.equal(raced.ambiguousOperation, null, writer);
-      // The concurrent writer's publication stands.
       assert.equal(published(f).epoch, 0, writer);
       assert.equal(required(published(f).keys[0]).revoked, false, writer);
       if (writer !== 'rotation') assert.match(required(f.publicValue()), /"maxBuckets":31/);
       if (writer === 'rotation') {
-        // Its pre-check saw the rotation's key in the database: it stopped before any write.
         assert.equal(f.scope.authorizationEpoch, 0);
-        // Re-running the same plan completes against the rotation's publication.
         const again = await emergency(f, leak(), 'again-run');
         assert.equal(again.classification, 'SIGNING_EMERGENCY_PUBLISHED');
         assert.equal(again.activeKeyId, 7);
@@ -1151,7 +1127,6 @@ test('an emergency and a concurrent rotation are serialized: the later writer st
         assert.equal(f.scope.authorizationEpoch, 1);
         assert.equal(await issuanceReady(f, 7), true);
       } else {
-        // The compare-and-set was refused after the database changes; the same plan completes them.
         assert.equal(raced.publicConfigWriteAttempted, true);
         assert.equal(f.scope.authorizationEpoch, 1);
       }

@@ -1,4 +1,4 @@
-/** Owned PostgreSQL18 fixture. Never reads an ambient database endpoint. */
+/** Never reads an ambient database endpoint. */
 import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -49,9 +49,7 @@ if (args[0] === '--help') {
   const socket = join(root, 'socket');
   const data = join(root, 'data');
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  // The default suite also has separately admitted role/restore targets. Never
-  // inherit those targets or opt-ins into an owned-cluster invocation. A custom
-  // command can explicitly configure its own extra test environment if intended.
+  // Never pass other suites' targets or opt-ins into an owned-cluster run.
   const auxiliarySelectors = new Set([
     'DATABASE_URL',
     'WEB_RUNTIME_GRANTS_TEST_URL',

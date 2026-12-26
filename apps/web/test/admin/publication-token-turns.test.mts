@@ -7,13 +7,13 @@ import { build } from 'esbuild';
 import { Pool } from 'pg';
 import type { createMerchantCatalog } from '../../src/server/admin/merchant-catalog.ts';
 import type { createPublicationActivation } from '../../src/server/admin/publication-activation.ts';
+import { createPublicationAuthority } from '../../src/server/admin/publication-authority.ts';
 import type { createStaffSessions } from '../../src/server/admin/staff-session.ts';
+import { SYNTHETIC_INSTALLATION_ID, syntheticStoreRelease } from './support/synthetic-activation.mts';
 
-// About 60 publishes a test: the model's Shopify answers at once.
 process.env.PUBLICATION_LATENCY_MS = '1';
 const { database, firstPublication } = await import('./support/publication-latency.mts');
 
-/** The real staff sessions, publication ports and coordinator; only Shopify is a double. */
 let modules: {
   createStaffSessions: typeof createStaffSessions;
   createPublicationActivation: typeof createPublicationActivation;
@@ -47,9 +47,10 @@ const FIELDS: Record<string, [key: string, type: string]> = {
   InsigniaReadPolicy: ['insignia_policy_v2', 'single_line_text_field'],
 };
 
-/** A store on which another request of the same staff session (a publish in a second tab) exchanges its online
- * token while the publish's Shopify call number `at` is in flight. As observed, Shopify refuses the older token
- * from the moment it handles the exchange, before it answers. */
+/**
+ * As observed, Shopify refuses the older token from the moment it handles the exchange, before it
+ * answers.
+ */
 async function store(t: TestContext) {
   let accepted = '';
   let exchanges = 0;
@@ -62,7 +63,7 @@ async function store(t: TestContext) {
     actor: NonNullable<Awaited<ReturnType<ReturnType<typeof createStaffSessions>['authenticate']>>>;
   }>();
   const f = await firstPublication(core, {
-    async compose({ shopId, providerShop, appId, clientId, count, products }) {
+    async compose({ shopId, providerShop, appId, count }) {
       const scope = await core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration: '1' });
       assert.ok(scope);
       const shop = scope.shopDomain;
@@ -71,7 +72,7 @@ async function store(t: TestContext) {
         shopId,
         shopifyShopId: providerShop,
         currentGeneration: '1',
-        externalInstallationId: 'gid://shopify/AppInstallation/1',
+        externalInstallationId: SYNTHETIC_INSTALLATION_ID,
       };
       const scopes = ['read_products', 'write_products'];
       const sessions = modules.createStaffSessions({
@@ -119,7 +120,6 @@ async function store(t: TestContext) {
           call.status = 401;
           return new Response(null, { status: 401 });
         }
-        if (operation.startsWith('InsigniaAvailability')) return products(init);
         if (operation === 'InsigniaSetMetafield') {
           await count('metafield write');
           const [{ ownerId, key, type, value, compareDigest }] = variables.metafields;
@@ -149,74 +149,26 @@ async function store(t: TestContext) {
       const actor = await signIn();
       assert.ok(actor);
       composed.resolve({ sessions, actor });
-      const sha = (digit: string) => digit.repeat(64);
-      const functionIdentity = (kind: 'transform' | 'validation') => ({
-        functionId: `gid://shopify/ShopifyFunction/${kind === 'transform' ? 1 : 2}`,
-        handle: `synthetic-${kind}`,
-        apiType: kind === 'transform' ? ('cart_transform' as const) : ('cart_checkout_validation' as const),
-        apiVersion: '2026-07',
-        inputQuerySha256: sha('b'),
-      });
-      const artifact = { shopId, installationGeneration: '1', appClientId: clientId };
-      const expected = {
-        ...artifact,
-        schemaVersion: 1 as const,
-        sourceCommit: 'd'.repeat(40),
-        appVersionRef: 'synthetic-release',
-        devPreviewRef: null,
-        transform: { ...functionIdentity('transform'), wasmSha256: sha('c') },
-        validation: { ...functionIdentity('validation'), wasmSha256: sha('c') },
-      };
-      const { createServerActivationReadiness } = await import('../../src/server/admin/release-evidence.ts');
       return modules.createPublicationActivation({
         core,
-        app: { appId, appClientId: clientId },
-        releaseProfile: { name: 'production' } as never,
+        appId,
         sessions,
-        authority: { mayWrite: () => true, verify: async () => true } as never,
-        readiness: createServerActivationReadiness(
-          {
-            expectedBuild: { read: async () => expected },
-            observeFunctions: async () => ({
-              transform: 'present',
-              validation: 'present',
-              observation: {
-                ...artifact,
-                observedAt: new Date().toISOString(),
-                transform: functionIdentity('transform'),
-                validation: functionIdentity('validation'),
-              },
-            }),
-            currentDay: () => 20727,
-          },
-          {
-            read: async () => ({
-              version: 'm5-trusted-release-v1',
-              recordId: 'synthetic-release-1',
-              activeAppVersionRef: 'synthetic-release',
-              attestation: {
-                ...expected,
-                evidenceKind: 'RELEASE_BOUND',
-                observedAt: new Date().toISOString(),
-                expiresAt: new Date(Date.now() + 25_000).toISOString(),
-              },
-            }),
-          },
-        ),
+        authority: createPublicationAuthority({
+          sessions,
+          observe: async () => syntheticStoreRelease(shopId, new Date()),
+        }),
       })(actor);
     },
   });
-  /** Runs one request with the other tab's exchange landing on its call number `call`, if any. */
   const run = async (call: number, request: () => Promise<unknown>) => {
     sent.length = 0;
     at = call;
     const result = (await request()) as { state?: string };
     await Promise.all(others.splice(0));
-    const writes = sent.filter(({ operation }) => /SetMetafield|Status$/.test(operation)).length;
+    const writes = sent.filter(({ operation }) => /SetMetafield$/.test(operation)).length;
     // `operations` is sorted: reads sent together can arrive in any order.
     const seen = {
       state: result.state,
-      product: f.status(),
       writes,
       refused: sent.filter(({ status }) => status !== 200).map(({ operation }) => operation),
     };
@@ -255,19 +207,15 @@ for (const kind of ['publish', 'takeOff'] as const)
     };
     const { seen: alone, order } = await attempt(-1);
     const { operations, ...outcome } = alone;
-    // The hold and restore; the shop's config (unchanged by a take-off), registration twice and policy.
-    const writes = kind === 'publish' ? 6 : 5;
-    assert.deepEqual(outcome, { state: 'ACTIVE', product: 'ACTIVE', writes, refused: [] });
+    const writes = kind === 'publish' ? 4 : 3;
+    assert.deepEqual(outcome, { state: 'ACTIVE', writes, refused: [] });
     const kinds = [...new Set(operations)];
     assert.deepEqual(kinds, [
-      'InsigniaAvailabilityV3Product',
-      'InsigniaAvailabilityV3Status',
       'InsigniaReadPolicy',
       'InsigniaReadPublicConfig',
       'InsigniaReadRegistration',
       'InsigniaSetMetafield',
     ]);
-    // Every call of a publish; of a take-off, which takes the same steps, the first and last call of each kind.
     const calls =
       kind === 'publish'
         ? [...order.keys()]

@@ -128,7 +128,7 @@
       "product": "Configura un prodotto",
       "storefront": "Collega il tema",
       "test": "Prova una personalizzazione",
-      "order-card": "Mostra le personalizzazioni negli ordini Shopify"
+      "order-card": "Vedi le personalizzazioni nei tuoi ordini Shopify"
     },
     "stepLabels": {
       "product": "configurazione del prodotto",
@@ -155,7 +155,10 @@
       "markDone": "Segna come completato"
     },
     "order-card": {
-      "description": "Su un computer, apri un ordine in Shopify. In “Blocchi”, fai clic su “+ Blocco”, scegli Insignia e fissa il blocco.",
+      "description": "Aggiungi la scheda Insignia alla pagina dell’ordine. Lo fai una volta sola.",
+      "openOrder": "Apri un ordine su un computer.",
+      "addBlock": "In “Blocchi”, fai clic su “+ Blocco” e scegli Insignia.",
+      "pin": "Fai clic sulla puntina, così la scheda compare in ogni ordine.",
       "action": "Apri gli ordini"
     },
     "hideAction": "Nascondi",

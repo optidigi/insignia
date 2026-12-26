@@ -1,4 +1,3 @@
-/** Session-only editor selection. It never contains product configuration or draft data. */
 import { z } from 'zod';
 
 const selectionSchema = z
@@ -19,7 +18,6 @@ export type PlacementVariantEditorSelection = {
 type PlacementVariantEditorSelectionView = {
   id: string;
   placementIds: readonly string[];
-  /** The variant photo to start on: the one that is the view's own photo, where the shared area is drawn. */
   mainAppearanceKey?: string | undefined;
 };
 

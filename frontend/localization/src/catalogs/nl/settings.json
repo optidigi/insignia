@@ -108,7 +108,7 @@
     "notVerified": "Niet bevestigd",
     "orderAllowed": "App-toegang toegestaan",
     "orderNeeded": "App-toegang vereist",
-    "productPermissionSummary": "Shopify-machtigingen van Insignia: producten bewerken {{productEditing}}, publicatie-instellingen {{publicationSettings}}.",
+    "productPermissionSummary": "Shopify-machtigingen van Insignia: producten bewerken {{productEditing}}.",
     "granted": "toegekend",
     "notGranted": "niet toegekend"
   },

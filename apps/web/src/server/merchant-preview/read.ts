@@ -3,8 +3,10 @@ import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry
 
 type Scope = { shopId: string; installationGeneration: string };
 export type FrozenPreviewReader = ReturnType<typeof createFrozenPreviewReader>;
-/** Callers authenticate the buyer/merchant and select the revision server-side.
- * Only immutable revision bindings supply keys; live catalog URLs never fill missing history. */
+/**
+ * Callers authenticate and select the revision server-side. Only immutable revision bindings
+ * supply keys; live catalog URLs never fill gaps.
+ */
 export function createFrozenPreviewReader(input: {
   store: Pick<MerchantPreviewStore, 'getForRevision'>;
   storage: Pick<ArtworkStorage, 'presignRead'>;
@@ -23,7 +25,6 @@ export function createFrozenPreviewReader(input: {
       ...(view.image ? [view.image] : []),
       ...view.variantImages.map((item) => item.image),
     ]);
-    // Frozen product imagery is optional; no lookup authority means no image URL.
     const rows = await input.store
       .getForRevision(scope, {
         productId: target.productId,

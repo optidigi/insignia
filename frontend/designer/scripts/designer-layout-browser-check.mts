@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
 
-// Buyer test-round findings before the resubmission: layout, names and messages on the selector fixture.
 const root = fileURLToPath(new URL('../', import.meta.url));
 let origin: string;
 let vite: ViteDevServer | undefined;
@@ -98,7 +97,6 @@ test('T3a-2: the per-item price says "from" only when variant prices differ', as
 test('T4-5: the step panel shows a clear focus ring, and each Review Edit button has its own name', async () => {
   const page = await open('productionOption');
   try {
-    // A keyboard step change moves focus to the step's panel.
     await page.locator('.panel-footer .primary-button').focus();
     await page.keyboard.press('Enter');
     await page.locator('#design-controls:focus').waitFor();

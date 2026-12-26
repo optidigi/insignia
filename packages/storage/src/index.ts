@@ -5,7 +5,7 @@ export { loadArtworkStorageProfile } from './profile.js';
 
 /** The largest stored file: an artwork original. */
 const MAX_OBJECT_BYTES = 20 * 1024 * 1024;
-/** Longest life of a link, in seconds: a slow phone needs minutes to send a large file. */
+/** In seconds: a slow phone needs minutes to send a large file. */
 const UPLOAD_LINK_SECONDS = 600;
 const READ_LINK_SECONDS = 300;
 
@@ -33,7 +33,7 @@ function mime(value: string): string {
     invalid();
   return value;
 }
-/** A download under this name. A name outside plain ASCII is also sent encoded (RFC 6266), which browsers prefer. */
+/** A name outside plain ASCII is also sent encoded (RFC 6266), which browsers prefer. */
 function attachment(filename: string): string {
   const plain = filename.replace(/[^a-zA-Z0-9_. -]/g, '-');
   if (plain === filename) return `attachment; filename="${filename}"`;
@@ -203,10 +203,8 @@ export function createR2ArtworkStorage(config: {
       )
         invalid();
       const headers = { 'content-type': mime(contentType) };
-      // Sign the exact declaration, so a different ingress length invalidates SigV4.
-      // Browsers forbid setting Content-Length manually; File/Blob bodies supply it.
-      // Return only headers the browser is allowed to set. Native R2/browser
-      // enforcement remains a required qualification, independent of local signing.
+      // Signing the exact length makes any other invalid. Browsers forbid setting Content-Length (the body supplies
+      // it), so only settable headers are returned.
       const signedHeaders = { ...headers, 'content-length': String(byteLength) };
       return { url: await presign(key, expiresAt, 'PUT', signedHeaders), headers };
     },

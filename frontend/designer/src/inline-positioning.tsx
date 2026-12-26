@@ -33,7 +33,6 @@ interface SharedProps {
   print: Print;
   artwork: Artwork;
   imageAspectRatio: number;
-  /** The chosen colours, the shown one first. Empty until every photo's shape is known. */
   photos: readonly PhotoPlacement[];
   constraintMessage?: string | undefined;
   onChange: (nextPrint: Print) => void;
@@ -46,7 +45,6 @@ export interface InlineArtworkProps extends Omit<SharedProps, 'config'> {
 }
 
 export interface InlinePositionControlsProps extends SharedProps {
-  /** Why the artwork can't stay where it is, or can't be moved. */
   notice?: string | undefined;
   canUndo: boolean;
   onUndo: () => void;
@@ -133,7 +131,6 @@ function contentSize(imageAspectRatio: number) {
   };
 }
 
-/** One step of the arrow keys or buttons; null where the artwork can't be moved. */
 function nudged(
   { position, print, artwork, photos }: Pick<SharedProps, 'position' | 'print' | 'artwork' | 'photos'>,
   deltaX: number,
@@ -266,8 +263,7 @@ export function InlineArtwork({
   function commitDrag(pointerId: number) {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== pointerId) return;
-    // Retire the gesture before releasing capture or updating the parent.
-    // A later lost-capture/pointerup event must not commit it twice.
+    // Retire the gesture before releasing capture, so a later event can't commit it twice.
     dragRef.current = null;
     setDragCenter(null);
     if (buttonRef.current?.hasPointerCapture(pointerId)) buttonRef.current.releasePointerCapture(pointerId);

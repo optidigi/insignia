@@ -1,5 +1,3 @@
-// Pure exact-money primitive from the reviewed M0-004 allocation model.
-// This is not a buyer authorization issuer or a complete pricing engine.
 export const U64_MAX = (1n << 64n) - 1n;
 
 function scaleFor(exponent: number): bigint {
@@ -23,8 +21,7 @@ export function parseMinor(lexical: string, exponent: number): bigint {
   return amount;
 }
 
-/** An amount as Shopify writes it. Shopify adds zeros a currency doesn't have ("1500.0" for JPY); a real fraction
- * beyond the currency's decimals is still refused. */
+/** Shopify adds zeros a currency doesn't have ("1500.0" for JPY); a real extra fraction is still refused. */
 export function parseShopifyMinor(lexical: string, exponent: number): bigint {
   const match = /^([0-9]+)\.([0-9]+)$/.exec(lexical);
   const significant = match?.[2]?.replace(/0+$/, '');

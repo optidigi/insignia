@@ -1,7 +1,6 @@
 /**
- * Walk the primary JPEG marker stream, including stuffed scan bytes, up to its EOI. Phone photos append MPF
- * secondary images (gain maps, depth) and vendor trailers after the primary EOI; those bytes are inert to the
- * primary decode and are kept only in the download-only original.
+ * Phone photos append secondary images and vendor trailers after the primary EOI; they are inert
+ * and kept only in the original.
  */
 export function assertSingleJpeg(bytes: Buffer): void {
   let offset = 2;

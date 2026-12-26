@@ -1,6 +1,5 @@
 import type { PlacementPublicationIssue } from './selected-product-publication.ts';
 
-/** What a publish problem's button opens. `field`: the setting is on the page and is brought into view and focused. */
 export type PublishIssueStep =
   | 'choose-image'
   | 'choose-variant-image'

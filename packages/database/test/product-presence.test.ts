@@ -21,7 +21,6 @@ import { openTestDatabase } from './support/postgres.js';
 let nextProduct = 900_000 + Math.floor(Math.random() * 100_000);
 const productNumber = () => String(nextProduct++);
 
-/** #945: a stored setup whose Shopify product was deleted is marked, never removed, and live reads skip it. */
 describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify', () => {
   let database: Kysely<Database>;
   beforeAll(async () => {
@@ -162,7 +161,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
     expect(again?.shopify_deleted_at).toEqual(first?.shopify_deleted_at);
     expect([again?.draft_version, again?.updated_at]).toEqual([before?.draft_version, before?.updated_at]);
     expect(await isShopifyProductDeleted(database, target.shopId, productId)).toBe(true);
-    // Another tenant's setup for the same product number is untouched; an unknown product marks nothing.
     expect((await row(other.shopId, productId))?.shopify_deleted_at).toBeNull();
     expect(await markShopifyProductDeleted(database, target.shopId, productNumber())).toBe(false);
   });
@@ -184,7 +182,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
         },
       },
     };
-    // The fixture skips the row guards to create the state a retired upload leaves behind.
+    // Skips the row guards to create the state a retired upload leaves behind.
     await withTransaction(database, async (tx) => {
       await sql`SET LOCAL session_replication_role = replica`.execute(tx);
       await sql`INSERT INTO product_configs(shop_id,config_id,external_product_id,draft_schema_version,draft_value)
@@ -195,13 +193,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
     await sql`UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=${target.shopId}`.execute(
       database,
     );
-    // A draft rewrite is refused by the upload guard ...
     await expect(
       sql`UPDATE product_configs SET draft_value=jsonb_set(draft_value,'{changed}','true') WHERE shop_id=${target.shopId}`.execute(
         database,
       ),
     ).rejects.toThrow(/active merchant upload authority required/);
-    // ... while marking fires none of the guards.
     expect(await markShopifyProductDeleted(database, target.shopId, productId)).toBe(true);
     expect(await isShopifyProductDeleted(database, target.shopId, productId)).toBe(true);
   });
@@ -311,12 +307,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
       });
       expect((await row(target.shopId, productId))?.shopify_deleted_at).toBeNull();
 
-      // A receipt resolved to generation 1 is stale once the shop reinstalls; it is processed, not deferred.
       const early = await deliver(target, `{"id":${productId}}`);
       await withTransaction(database, (tx) => createTenantRepository(tx).startInstallation(tx, target.shopId));
       expect(await presence.processDeleteInbox(early.id)).toBe('stale');
       expect(await inboxState(early.id)).toBe('processed');
-      // A receipt for a shop Insignia does not know resolves to no tenant; it is processed too.
       const unknownShop = await deliver(
         { shopDomain: `m${randomUUID().replaceAll('-', '')}.myshopify.com` },
         `{"id":${productId}}`,
@@ -383,12 +377,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
       const batch = ours[0]!;
       expect(batch).toMatchObject({ installationGeneration: '1', shopGid: `gid://shopify/Shop/${busy.shopifyShopId}` });
       expect(batch.productIds).toHaveLength(100);
-      // Never checked first (97 of them), then the oldest checks; the day-old check and the marked setup are not due.
+      // Never checked first (97 of them), then the oldest checks; the day-old check and the marked setup aren't due.
       expect(batch.productIds.slice(97)).toEqual(products.slice(0, 3));
       expect(batch.productIds).not.toContain(products[3]);
       expect(batch.productIds).not.toContain(products[4]);
       expect(due.length).toBeLessThanOrEqual(5);
-      // An excluded shop is not selected.
       expect((await presence.selectDue({ excludeShopIds: [busy.shopId] })).map((item) => item.shopId)).not.toContain(
         busy.shopId,
       );
@@ -413,7 +406,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
       expect(after?.shopify_deleted_at).toBeNull();
       expect(after?.shopify_checked_at).toBeInstanceOf(Date);
       expect([after?.draft_version, after?.updated_at]).toEqual([before?.draft_version, before?.updated_at]);
-      // Ids outside the batch are refused.
       await expect(presence.apply(batch, { deleted: [productNumber()], present: [] })).rejects.toThrow();
 
       const reinstalled = await shop();

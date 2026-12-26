@@ -1,19 +1,4 @@
-/**
- * Operator command: destroy the signing keys of ONE named, already deactivated installation
- * generation. Since migration 71 every deactivation destroys its generation's keys itself; this
- * covers a generation deactivated before that. It never sweeps: the operator names the shop and
- * the generation, and it refuses a generation that is still active.
- *
- *   DATABASE_URL=<schema owner> node scripts/database/destroy-generation-signing-keys.mts \
- *     --shop <tenant shop uuid> --generation <n> [--apply]
- *
- * Without --apply it is a dry run: it prints the generation's keys (id, state, whether a private
- * half remains) and the ids it would destroy. With --apply it destroys them through the existing
- * lifecycle operation (SigningKeyLifecycle.destroyInactiveInstallationKeys), which re-checks the
- * deactivation under row locks. Public keys stay, so the generation's recorded orders still verify.
- * Output is one JSON line; no key material or connection string is ever printed. It imports
- * packages/database/dist: build that package first (corepack pnpm --filter @insignia/database build).
- */
+/** Destroys the signing keys of one deactivated generation: deployment/m5-runtime/README.md. */
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Pool } from 'pg';
@@ -24,7 +9,6 @@ export type GenerationKeyInspection = {
   keys: { keyId: number; state: string; holdsPrivateHalf: boolean }[];
 };
 export interface GenerationSigningKeyPort {
-  /** Null when the shop has no such generation. */
   inspect(shopId: string, generation: string): Promise<GenerationKeyInspection | null>;
   destroy(shopId: string, generation: string): Promise<number>;
   close(): Promise<void>;
@@ -104,7 +88,7 @@ async function connect(connectionString: string): Promise<GenerationSigningKeyPo
       );
       const row = installation.rows[0];
       if (!row) return null;
-      // Only whether a private half remains; its contents are never selected.
+      // A private half's contents are never selected.
       const keys = await pool.query<{ key_id: number; state: string; holds_private_half: boolean }>(
         `SELECT key_id, state, private_envelope IS NOT NULL AS holds_private_half FROM signing_keys
          WHERE shop_id=$1 AND installation_generation=$2::bigint ORDER BY key_id`,

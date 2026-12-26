@@ -24,7 +24,7 @@ Read the [publication flow](../../docs/architecture/publication-flow.md). A publ
 
 ## Errors for buyers
 
-Throw `BuyerRejectedError` and map it in the one table `REJECTIONS` in `apps/web/src/server/buyer/http.ts` ([§8.3](../../docs/architecture/implementation-plan.md#83-http-contracts)).
+Throw `BuyerRejectedError` and map it in the one table `REJECTIONS` in `apps/web/src/server/buyer/http.ts` ([§8.3](../../docs/specification.md#83-http-contracts)).
 
 - **Anything a buyer can act on, or that passes, must be 4xx.** Shopify's app proxy replaces a 5xx with a bare 500 and drops the code, message and `Retry-After`.
 - Temporary is 409 `BUSY` with `Retry-After`; 503 is for the unexpected.
@@ -35,4 +35,4 @@ Throw `BuyerRejectedError` and map it in the one table `REJECTIONS` in `apps/web
 - Shopify returns GIDs where stored quotes have numeric IDs. Normalize where you read, then compare exactly. Never replace an accepted order's names with today's.
 - The artwork scan runs in the separate inspector package, one file at a time, not in the worker container. Test that package when you change its timing.
 - The inspector's service being `active` does not mean its socket is ready. Check the socket; a connection refused at startup proves that nothing was sent and is no reason to restart it.
-- A new Shopify app version needs a [release profile](../../deployment/release-verifier/README.md#adding-a-release-profile). Keep the running and the rollback profile of each environment.
+- A new Shopify app version needs a [release profile](../../deployment/m5-runtime/README.md#adding-a-release-profile). Keep the running and the rollback profile of each environment.

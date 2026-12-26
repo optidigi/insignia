@@ -211,7 +211,6 @@ async function verifyReplicaCli(artifact: string) {
   }
 }
 
-/** The relocated package carries every migration, the pinned dbmate and the guarded migration command. */
 async function verifyMigrator(artifact: string, manifest: Record<string, unknown>) {
   const repository = join(import.meta.dirname, '../..');
   const migrations = (await readdir(join(repository, 'packages/database/migrations'))).filter((name) =>
@@ -272,7 +271,6 @@ test('operations package relocates with its complete module paths, executable No
         assert(object(manifest.files)[file], 'third-party notices must be byte-bound by the artifact');
       }
     }
-    // Every Go module the shipped binary records must have its licence in the notices.
     const goModules = [
       ...(await readFile(join(artifact, 'bin/dbmate'), 'latin1')).matchAll(/\ndep\t(\S+)\t(\S+)\th1:/g),
     ].map((match) => `${match[1]}@${match[2]}`);

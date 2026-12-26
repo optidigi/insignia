@@ -138,8 +138,6 @@ function sceneFor(
     };
     const revisionId = `placement-preview:${view.id}`;
     const scene = projectScene(state, viewport, { [revisionId]: view.imageUrl });
-    // Presentation never changes saved geometry. A view is the overview; an
-    // individual placement focuses editing on that area alone.
     const placements =
       task === 'preview' || task === 'measure'
         ? []
@@ -299,7 +297,6 @@ export default function PlacementCanvas({
   const [measureFeedback, setMeasureFeedback] = useState<MeasureFeedback | null>(null);
   const suppressMeasureClick = useRef(false);
   const pendingMeasure = useRef<{ pointerId: number; line: MeasurementLine; pointerType: string } | null>(null);
-  /** Where the pointer that set the first point went down: moving it draws the line, releasing it ends the line. */
   const measureDrag = useRef<{ pointerId: number; a: CalibrationPoint; x: number; y: number } | null>(null);
   const statusId = useId();
   const drawingId = useId();
@@ -410,8 +407,7 @@ export default function PlacementCanvas({
     const camera = cameraRef.current;
     const x = (event.clientX - bounds.left - camera.x) / camera.scale;
     const y = (event.clientY - bounds.top - camera.y) / camera.scale;
-    // Keep pointer downs in the resize handles' full screen-space hit area
-    // out of the scrollport pan capture path.
+    // Keep pointer downs on the resize handles' hit area out of the pan capture path.
     const margin = current.selectedId ? 24 / camera.scale : 0;
     return current.view.placements.some(({ id, rect }) => {
       if (current.selectedId && id !== current.selectedId) return false;
@@ -439,7 +435,7 @@ export default function PlacementCanvas({
       ![0, 1].includes(event.button)
     )
       return;
-    // A new pointer interaction takes over from spring-back before Konva edits the area.
+    // Take over from spring-back before Konva edits the area.
     stopCameraAnimation();
     if (event.button !== 1 && !pointerMode.current.space && hitsArea(event)) return;
     event.preventDefault();
@@ -465,7 +461,7 @@ export default function PlacementCanvas({
     finePlacement.current = event.altKey;
     if (panGesture.current?.pointerId !== event.pointerId) {
       if (event.isPrimary && cameraAnimation.current === null) {
-        // Finish Konva's pointer-up commit before resuming any interrupted spring-back.
+        // Finish Konva's pointer-up commit before resuming an interrupted spring-back.
         cameraAnimation.current = requestAnimationFrame(() => {
           cameraAnimation.current = null;
           settleCamera();
@@ -759,7 +755,7 @@ export default function PlacementCanvas({
       return;
     }
 
-    // Reveal controls after release so this gesture cannot hit a newly mounted field or action.
+    // Reveal controls after release, so this gesture can't hit a newly mounted field or action.
     pendingMeasure.current = {
       pointerId: event.pointerId,
       line: { a: measureFirst, b: { x: point.x, y: point.y } },
@@ -768,7 +764,6 @@ export default function PlacementCanvas({
     if (event.currentTarget instanceof HTMLElement) event.currentTarget.setPointerCapture(event.pointerId);
   }
 
-  /** The line of a drag from the first point. A click leaves the first point waiting for the second. */
   function draggedMeasure(event: PointerEvent) {
     const drag = measureDrag.current;
     const element = surface.current;
@@ -911,7 +906,7 @@ export default function PlacementCanvas({
         suppressMeasureClick.current = false;
       }}
       onClickCapture={(event) => {
-        // Point B reveals controls under this gesture. Its trailing click must not activate them.
+        // Point B reveals controls under this gesture: its trailing click must not activate them.
         if (!suppressMeasureClick.current || event.detail === 0) return;
         suppressMeasureClick.current = false;
         event.preventDefault();
@@ -922,7 +917,7 @@ export default function PlacementCanvas({
         {measuring && !preview && !drawing && (
           <div class="placement-canvas-measure-prompt">
             <div class="placement-measure-prompt-text">
-              {/* The row keeps the height of its longest text, so the photo stays still between the points. */}
+              {/* The row keeps the height of its longest text, so the photo stays still between points. */}
               {(['chooseKnownPoints', 'chooseEnd', 'enterKnownLength'] as const).map((text) => (
                 <div key={text} data-text={translateUi(`editor:canvas.${text}`)} aria-hidden="true" />
               ))}
@@ -1165,7 +1160,7 @@ export default function PlacementCanvas({
               )}
             </section>
           </div>
-          {/* On the right: Shopify's own bar covers the bottom left and middle of an embedded page. */}
+          {/* Shopify's own bar covers the bottom left and middle of an embedded page. */}
           <div class="placement-canvas-controls">
             <fieldset class="placement-zoom-controls" aria-label={translateUi('editor:canvas.canvasZoom')}>
               <s-button
@@ -1320,7 +1315,6 @@ export default function PlacementCanvas({
             )}
             {!preview && !drawing && !editingLocked && status === 'ready' && onStartMeasure && (
               <div class={`placement-canvas-ruler ${measuring ? 'is-active' : ''}`}>
-                {/* Keep native icon-button metrics; the empty glyph reserves the custom ruler's slot. */}
                 <s-button
                   icon="empty"
                   variant="tertiary"

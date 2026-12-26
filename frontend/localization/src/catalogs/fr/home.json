@@ -128,7 +128,7 @@
       "product": "Configurer un produit",
       "storefront": "Connecter votre thème",
       "test": "Tester une personnalisation",
-      "order-card": "Afficher les personnalisations dans les commandes Shopify"
+      "order-card": "Voir les personnalisations dans vos commandes Shopify"
     },
     "stepLabels": {
       "product": "configuration du produit",
@@ -155,7 +155,10 @@
       "markDone": "Marquer comme terminé"
     },
     "order-card": {
-      "description": "Sur un ordinateur, ouvrez une commande dans Shopify. Sous « Blocs », cliquez sur « + Bloc », choisissez Insignia, puis épinglez le bloc.",
+      "description": "Ajoutez la carte Insignia à votre page de commande. Vous ne le faites qu’une fois.",
+      "openOrder": "Ouvrez une commande sur un ordinateur.",
+      "addBlock": "Sous « Blocs », cliquez sur « + Bloc » et choisissez Insignia.",
+      "pin": "Cliquez sur l’épingle pour que la carte s’affiche sur chaque commande.",
       "action": "Ouvrir les commandes"
     },
     "hideAction": "Masquer",

@@ -68,7 +68,6 @@ test('a failed, busy or conflicting save settles back to the last confirmed valu
     assert.equal(customerEmailSettingChecked(after), true, notice);
     assert.equal(after.phase === 'ready' && after.notice, notice);
   }
-  // After a conflict the page reads the current value again; the notice stays until it is shown with it.
   const reread = run(
     [
       { type: 'save-conflicted', operation: 1 },

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 
-/** Provider-boundary fixture only; never native enrollment evidence. */
 export function uninstallSubscriptionFixture(
   identity: () => { shopId: string; shop: string; installationId: string; appClientId: string },
 ) {

@@ -17,10 +17,8 @@ import { openTestDatabase } from './support/postgres.js';
 const SENTINEL = 0x7fffffff;
 const today = Math.floor(Date.now() / 86_400_000);
 
-/**
- * Disposable web and signer LOGIN roles (own generated password, so SCRAM is exercised where the
- * cluster requires it) with exactly the shipped signing-key deltas, and one installation.
- */
+/** Web and signer LOGIN roles with exactly the shipped signing-key deltas; own passwords exercise SCRAM where
+ * the cluster requires it. */
 async function deployedRoles(run: (fixture: Awaited<ReturnType<typeof open>>) => Promise<void>) {
   const fixture = await open();
   try {
@@ -141,13 +139,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('signing-key envelope writer a
       const { scope, shopId } = fixture;
       const signerLifecycle = new SigningKeyLifecycle(fixture.signer.store, fixture.ring);
       const webLifecycle = new SigningKeyLifecycle(fixture.web.store);
-      // Signer provision (INSERT) and web activation (state only).
       await signerLifecycle.createPending({ scope, keyId: 1, firstDay: 100, lastDay: SENTINEL });
       await webLifecycle.activate(scope, 1);
       const before = (await envelopes(fixture)).find((row) => row.key_id === 1);
       expect(before).toMatchObject({ state: 'active', wrapping_key_id: 'signing-test' });
 
-      // Web cannot write, replace or drop the active key's envelope.
       const where = `WHERE shop_id='${shopId}' AND key_id=1`;
       for (const statement of [
         `UPDATE signing_keys SET private_envelope='{"kid":"garbage"}'::jsonb, wrapping_key_id='garbage' ${where}`,
@@ -157,10 +153,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('signing-key envelope writer a
       ])
         await expect(fixture.web.pool.query(statement)).rejects.toMatchObject({ code: '42501' });
       expect((await envelopes(fixture)).find((row) => row.key_id === 1)).toEqual(before);
-      // Assigning the unchanged value is not an envelope write.
       await fixture.web.pool.query(`UPDATE signing_keys SET wrapping_key_id=wrapping_key_id ${where}`);
 
-      // Signer KEK re-wrap of a pending/active envelope is allowed.
       const rotated = {
         currentKeyId: 'signing-next',
         keys: { 'signing-next': randomBytes(32), ...fixture.ring.keys },
@@ -169,11 +163,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('signing-key envelope writer a
         from: 'signing-test',
         to: 'signing-next',
       });
-      // The schema owner (migrations) is not restricted.
       await fixture.raw.query(`UPDATE signing_keys SET wrapping_key_id='owner-kek' ${where}`);
       await fixture.raw.query(`UPDATE signing_keys SET wrapping_key_id='signing-next' ${where}`);
 
-      // Rotation: web schedules the outgoing window, activates key 2 and scrubs key 1 in that statement.
       const ring2 = { currentKeyId: 'signing-next', keys: rotated.keys };
       await new SigningKeyLifecycle(fixture.signer.store, ring2).createPending({
         scope,
@@ -183,7 +175,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('signing-key envelope writer a
       });
       await fixture.web.store.scheduleRetirement(scope, 1, 105);
       await webLifecycle.activate(scope, 2);
-      // Web revokes a pending key and the active key, scrubbing each.
       await new SigningKeyLifecycle(fixture.signer.store, ring2).createPending({
         scope,
         keyId: 3,
@@ -203,13 +194,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('signing-key envelope writer a
         { key_id: 2, state: 'revoked', held: false },
         { key_id: 3, state: 'revoked', held: false },
       ]);
-      // Worker destruction job (definer function) destroys the closed window.
       const owned = new PgSigningKeyRepository(fixture.owner);
       while ((await owned.destroyExpired(100)) > 0);
       expect((await envelopes(fixture)).find((row) => row.key_id === 1)?.state).toBe('destroyed');
 
-      // Uninstall: deactivation destroys the installation's keys, scrubbing the active key in the same
-      // transaction (migration 71); web's explicit destruction then finds nothing left.
       await new SigningKeyLifecycle(fixture.signer.store, ring2).createPending({
         scope,
         keyId: 4,
@@ -238,14 +226,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('signing-key envelope writer a
         await fixture.raw.query(`SELECT encode(public_key,'hex') AS hex FROM signing_keys WHERE shop_id=$1`, [shopId])
       ).rows[0].hex as string;
 
-      // A revoke on its own web connection, whose backend pid lets us see it wait for a row lock.
       const revokePool = fixture.web.connect(1);
       const revokeStore = new PgSigningKeyRepository(createDatabase(revokePool));
       const revokePid = (await revokePool.query('SELECT pg_backend_pid() AS pid')).rows[0].pid as number;
       const waiting = async () =>
         (await fixture.raw.query('SELECT 1 FROM pg_locks WHERE pid=$1 AND NOT granted', [revokePid])).rowCount === 1;
 
-      // 1. The signer has checked the key and is about to sign when the revoke starts.
       let paused!: () => void;
       let release!: () => void;
       const atSign = new Promise<void>((resolve) => {
@@ -269,17 +255,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('signing-key envelope writer a
       });
       const deadline = Date.now() + 5_000;
       while (!revoked && !(await waiting()) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-      // The revoke cannot commit while the signature is in flight.
       expect(revoked).toBe(false);
       expect(await waiting()).toBe(true);
       release();
       const issued = await signed;
       await revoke;
       expect(verifyLineSetV3(issued.carriers, Buffer.from(publicHex, 'hex')).header.keyId).toBe(1);
-      // Every later signature sees the committed revocation.
       await expect(issue(client, scope, 1)).rejects.toThrow();
 
-      // 2. A revoke that holds the row uncommitted: the signature waits and then sees it revoked.
       await new SigningKeyLifecycle(fixture.signer.store, fixture.ring).createPending({
         scope,
         keyId: 2,

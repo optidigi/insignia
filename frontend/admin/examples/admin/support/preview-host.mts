@@ -1,6 +1,5 @@
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
 
-/** Preview-only host chrome. Never imported by the production application. */
 const frame = document.querySelector<HTMLIFrameElement>('iframe');
 const title = document.querySelector('s-heading');
 const icon = document.querySelector<HTMLElementTagNameMap['s-icon']>('[data-page-icon]');
@@ -23,7 +22,6 @@ let editorHistoryTooltips: Record<'undo' | 'redo', HTMLElement> | null = null;
 customElements.whenDefined('s-page').then(() => {
   document.documentElement.dataset.previewReady = 'true';
 });
-// Shopify supplies this navigation in the actual host. This proxy is local-only.
 const navigation = document.querySelector('[data-preview-navigation]');
 function hostTransition(active: boolean) {
   for (const control of [actions, breadcrumbs, document.querySelector('.preview-mobile-actions')]) {
@@ -48,7 +46,6 @@ function showDestination(path: string) {
   const present = () => {
     destinationFrame = undefined;
     if (pendingNavigation !== path) return;
-    // Keep the current heading with its current body until the iframe commits.
     if (frame?.contentDocument?.location.pathname === path) {
       if (title) title.textContent = next.heading;
       if (icon) icon.type = next.icon;
@@ -79,8 +76,8 @@ function navigate(path: string) {
     if (allowed) openDestination(path);
     return;
   }
-  // Send the app's real navigation guard a link event, then navigate only if it allows it.
-  // Programmatic custom-element clicks do not supply the internal anchor's default action.
+  // Programmatic custom-element clicks don't run the internal anchor's default action, so send the app's navigation
+  // guard a link event first.
   const source = frame.contentDocument.createElement('s-link');
   source.setAttribute('href', path);
   source.hidden = true;
@@ -204,8 +201,7 @@ function ensureEditorProxies() {
   redoTooltip.id = 'preview-editor-redo-tooltip';
   redoTooltip.textContent = 'Redo';
   history.append(undo, redo);
-  // A closed tooltip can occupy a zero-width flex item. Keep overlays outside
-  // the button group so showing one cannot add/remove a flex gap.
+  // A closed tooltip can be a zero-width flex item, so overlays stay outside the button group.
   const tooltipLayer = document.createElement('div');
   tooltipLayer.className = 'preview-editor-tooltips';
   tooltipLayer.append(panelTooltip, undoTooltip, redoTooltip);
@@ -341,7 +337,7 @@ function mobilePageActions(
       return source ? [{ source, index: -1, itemIndex: -1, editorControl: name }] : [];
     }),
   ];
-  // Hide the structural wrapper: the custom button's own display can override [hidden].
+  // The custom button's own display can override [hidden], so hide its wrapper.
   trigger.parentElement?.toggleAttribute('hidden', entries.length === 0);
   menu.replaceChildren(
     ...entries.map(({ source, index, itemIndex, editorControl }) => {
@@ -367,7 +363,6 @@ function mobilePageActions(
     }),
   );
 }
-// Preview-only stand-in for the embedded app's App Bridge Save Bar.
 type PreviewSaveAction = 'discard' | 'save';
 function sourceSaveButton(source: Element | null, action: PreviewSaveAction) {
   const buttons = Array.from(source?.querySelectorAll<HTMLElementTagNameMap['s-button']>('s-button') ?? []);
@@ -488,9 +483,7 @@ function sync() {
         new URLSearchParams(app.location.search).get('__variant_example') ??
         app.defaultView?.sessionStorage.getItem('insignia-placement-example') ??
         'configured';
-    } catch {
-      /* Optional local preview storage. */
-    }
+    } catch {}
   }
   for (const control of document.querySelectorAll<HTMLElement>('[data-demo-picker],[data-demo-artwork]'))
     control.hidden = isMethods || isPlacement || isProducts;
@@ -504,9 +497,7 @@ function sync() {
     try {
       catalog.value =
         app.defaultView?.sessionStorage.getItem('insignia-method-catalog') === 'large' ? 'large' : 'small';
-    } catch {
-      /* Optional local storage may be disabled. */
-    }
+    } catch {}
   }
   for (const control of document.querySelectorAll<
     HTMLElementTagNameMap['s-button'] | HTMLElementTagNameMap['s-select']
@@ -566,8 +557,7 @@ function sync() {
         link.href = back.href;
         link.addEventListener('click', (event) => {
           event.preventDefault();
-          // The iframe can reload without changing the header signature. Resolve
-          // the current link so its navigation guard belongs to the current draft.
+          // The iframe can reload without changing the header signature, so resolve the current link.
           const currentBack = frame?.contentDocument?.querySelector<HTMLElementTagNameMap['s-link']>(
             's-page > s-link[slot="breadcrumb-actions"]',
           );
@@ -616,8 +606,7 @@ function sync() {
         existingMenu?.remove();
         return;
       }
-      // Host menus must anchor to the visible host button. Forward only their actions
-      // into the app; forwarding the hidden source trigger anchors at the frame origin.
+      // Forwarding the hidden source trigger anchors a host menu at the frame origin.
       const menu = existingMenu ?? document.createElement('s-menu');
       menu.id = menuId;
       menu.setAttribute('accessibilitylabel', source.getAttribute('accessibilitylabel') ?? 'Page actions');
@@ -644,7 +633,6 @@ function sync() {
   url.searchParams.delete('__preview_frame');
   if (url.href !== location.href) history.replaceState(null, '', url);
 }
-// Update the local mobile menu before Polaris opens it, including immediately after an iframe navigation.
 document.querySelector('[data-mobile-page-trigger]')?.addEventListener('click', sync, { capture: true });
 frame?.addEventListener('load', () => {
   observedDocument?.removeEventListener('insignia:admin-revealed', sync);

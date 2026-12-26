@@ -1,5 +1,3 @@
-/** Server-side fixture adaptation for the preview-only placement workflow. */
-
 import {
   type EditorPlacement,
   type EditorProductImage,
@@ -85,7 +83,6 @@ export async function loadPlacementProducts(): Promise<PlacementProduct[]> {
               .map(([sourceMethodId, placementMethodPrice]) => {
                 const methodId = sourceMethodIds[sourceMethodId];
                 if (!methodId) return undefined;
-                // Printing uses the Methods demo's fixed amount. Only product-priced methods carry size prices.
                 if (methodSeeds.find((method) => method.id === methodId)?.pricing === 'fixed') return undefined;
                 const sourceMethodPrice = source.methods.find((method) => method.id === sourceMethodId)?.price ?? 0;
                 const cents =
