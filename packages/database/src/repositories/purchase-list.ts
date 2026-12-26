@@ -18,16 +18,31 @@ export const RETIRED_PAYMENT_EXCEPTIONS = [
 export function createPurchaseListRepository(db: Kysely<Database>) {
   return {
     async rememberNames(shopId: string, values: Record<string, string | null>) {
-      for (const [orderId, name] of Object.entries(values)) {
+      const entries = Object.entries(values);
+      if (!entries.length) return;
+      for (const [orderId, name] of entries) {
         if (
           !/^gid:\/\/shopify\/Order\/[1-9][0-9]*$/.test(orderId) ||
           (name !== null && (!name.trim() || name.length > 512 || /[\p{Cc}]/u.test(name)))
         )
           throw new Error('INVALID_ORDER_LABEL');
-        await sql`INSERT INTO purchase_order_labels(shop_id,purchase_id,order_name) SELECT o.shop_id,o.purchase_id,${name} FROM purchase_orders o WHERE o.shop_id=${shopId} AND o.order_id=${orderId} AND NOT EXISTS(SELECT 1 FROM customer_order_erasure_fences f WHERE f.shop_id=o.shop_id AND f.order_id=o.order_id) AND NOT EXISTS(SELECT 1 FROM shop_privacy_fences f WHERE f.shop_id=o.shop_id AND f.installation_generation>=o.installation_generation) ON CONFLICT(shop_id,purchase_id) DO UPDATE SET order_name=EXCLUDED.order_name,observed_at=clock_timestamp()`.execute(
-          db,
-        );
       }
+      const orderIds = entries.map(([orderId]) => orderId);
+      const names = entries.map(([, name]) => name);
+      // Overlapping searches acquire label locks in purchase ID order.
+      await sql`
+        INSERT INTO purchase_order_labels(shop_id,purchase_id,order_name)
+        SELECT o.shop_id,o.purchase_id,labels.order_name
+        FROM unnest(${orderIds}::text[],${names}::text[]) AS labels(order_id,order_name)
+        JOIN purchase_orders o ON o.shop_id=${shopId} AND o.order_id=labels.order_id
+        WHERE NOT EXISTS(
+          SELECT 1 FROM customer_order_erasure_fences f WHERE f.shop_id=o.shop_id AND f.order_id=o.order_id
+        ) AND NOT EXISTS(
+          SELECT 1 FROM shop_privacy_fences f WHERE f.shop_id=o.shop_id AND f.installation_generation>=o.installation_generation
+        )
+        ORDER BY o.purchase_id
+        ON CONFLICT(shop_id,purchase_id) DO UPDATE SET order_name=EXCLUDED.order_name,observed_at=clock_timestamp()
+      `.execute(db);
     },
     async missingNames(shopId: string, limit = 100): Promise<string[]> {
       const result = await sql<{
