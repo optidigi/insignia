@@ -371,6 +371,8 @@ export async function prepareArtworkArchive(
           else chunks.push(data as Uint8Array<ArrayBuffer>);
         });
         try {
+          // Yield between chunks once the ZIP work has used about half a frame.
+          let yieldAt = performance.now() + 8;
           for (const [path, data] of [...files.entries(), ['README.txt', strToU8(manifest)] as const]) {
             requireLive(expiresAt, caller);
             const file = new ZipPassThrough(path);
@@ -378,7 +380,10 @@ export async function prepareArtworkArchive(
             for (let offset = 0; offset < data.length; offset += 256 * 1024) {
               requireLive(expiresAt, caller);
               file.push(data.subarray(offset, offset + 256 * 1024), offset + 256 * 1024 >= data.length);
-              await pause();
+              if (performance.now() >= yieldAt) {
+                await pause();
+                yieldAt = performance.now() + 8;
+              }
             }
           }
           zip.end();
