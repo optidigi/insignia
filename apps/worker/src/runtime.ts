@@ -69,6 +69,8 @@ export interface PgBossRuntime {
   removeExpiredWebhookJob(inboxId: string): Promise<boolean>;
   enqueueRefresh(shopId: string, installationGeneration: number): Promise<string>;
   work(handlers: WorkerHandlers): Promise<void>;
+  /** Stops consumer intake and drains active jobs while leaving queue operations available. */
+  stopWork(): Promise<void>;
   stop(): Promise<void>;
   schemaVersion(): ReturnType<QueueAdapter['schemaVersion']>;
   checkDurableReady(): Promise<boolean>;
@@ -125,6 +127,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
   let workersStarted = false;
   let stopped = false;
   const workerIds = new Map<string, string>();
+  let workShutdown: Promise<void> | undefined;
   let faulted = false;
   // So a probe that started before a newer fault cannot clear it.
   let faultGeneration = 0;
@@ -266,6 +269,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
 
   async function work(handlers: WorkerHandlers): Promise<void> {
     requireStarted();
+    if (workShutdown) throw new Error('Queue workers are stopping');
     if (options.credentialKeysReady !== true) throw new Error('Credential wrapping keys not configured');
     if (workersStarted) throw new Error('Workers already registered');
     const webhookWorkerId = await boss.work(
@@ -381,14 +385,21 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     }
   }
 
+  function stopWork(): Promise<void> {
+    // Stop both consumers before waiting. pg-boss 12.42.1 can complete an aborted job if its
+    // forced failure write fails. The process deadline leaves a hung attempt for queue expiry.
+    workShutdown ??= Promise.all([...workerIds].map(([name, id]) => boss.offWork(name, { id, wait: true }))).then(
+      () => {},
+    );
+    return workShutdown;
+  }
+
   async function stop(): Promise<void> {
     if (stopped) return;
     stopped = true;
     try {
       if (started) {
-        // Stop both consumers before waiting. pg-boss 12.42.1 can complete an aborted job if its
-        // forced failure write fails. The process deadline leaves a hung attempt for queue expiry.
-        await Promise.all([...workerIds].map(([name, id]) => boss.offWork(name, { id, wait: true })));
+        await stopWork();
         await boss.stop({ graceful: true, timeout: 30_000 });
       }
     } finally {
@@ -404,13 +415,15 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     removeExpiredWebhookJob,
     enqueueRefresh,
     work,
+    stopWork,
     stop,
     schemaVersion: () => {
       requireStarted();
       return boss.schemaVersion();
     },
     async checkDurableReady() {
-      if (!started || !workersStarted || stopped || faulted || options.credentialKeysReady !== true) return false;
+      if (!started || !workersStarted || workShutdown || stopped || faulted || options.credentialKeysReady !== true)
+        return false;
       try {
         await checkContract();
         return true;
@@ -436,7 +449,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       return true;
     },
     get durableReady() {
-      return started && workersStarted && !stopped && !faulted && options.credentialKeysReady === true;
+      return started && workersStarted && !workShutdown && !stopped && !faulted && options.credentialKeysReady === true;
     },
     observability,
   };

@@ -136,8 +136,9 @@ if (process.argv.includes('--diagnostic')) {
   void reconciliation.runOnce();
   void checkSchemaLedger();
   installWorkerSignalHandlers(async () => {
+    // Stop intake immediately and keep the queue open for passes already using it.
+    await Promise.all([running.stopWork(), resources.stopPasses()]);
     // During a fault exit, running.stop() waits for it, and release() is the one already begun.
-    await resources.stopPasses();
     await running.stop();
     await resources.release();
   });

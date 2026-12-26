@@ -43,6 +43,7 @@ test('process starts queues and workers before readiness; stop makes readiness u
       events.push('queue.work');
       ready = true;
     },
+    async stopWork() {},
     async stop() {
       events.push('queue.stop');
       ready = false;
@@ -101,6 +102,7 @@ test('startup failure closes a started queue without reporting readiness', async
     async work() {
       throw new Error('synthetic worker registration failure');
     },
+    async stopWork() {},
     async stop() {
       events.push('stop');
     },
@@ -552,6 +554,7 @@ test('a stop during a fault exit waits for it, and the pool closes once after th
     events,
     url: () => url,
     overrides: {
+      async stopWork() {},
       stop: () =>
         new Promise<void>((resolve) => {
           events.push('queue.stop');
@@ -579,7 +582,7 @@ test('a stop during a fault exit waits for it, and the pool closes once after th
   while (!events.includes('queue.stop')) await delay(10);
   let signalled = false;
   const signal = (async () => {
-    await resources.stopPasses();
+    await Promise.all([running.stopWork(), resources.stopPasses()]);
     await running.stop();
     await resources.release();
   })().then(() => {

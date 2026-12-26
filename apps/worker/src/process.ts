@@ -78,6 +78,10 @@ export async function startWorkerProcess(input: {
       get durableReady() {
         return !stopping && input.queue.durableReady;
       },
+      stopWork() {
+        stopping = true;
+        return input.queue.stopWork();
+      },
       stop() {
         if (!shutdown) {
           stopping = true;
