@@ -54,6 +54,13 @@ const REMOVED_PRODUCT_BUILD: FunctionBuild = Object.freeze({
   transform: { inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520' },
   validation: { inputQuerySha256: '4b2b302de40ce9f5168eeed3dec4eff75f485148124925f38d51f62750c77ed5' },
 });
+/** No longer asks Shopify for the Market, and refuses a line without a signed base price. */
+const NO_MARKET_BUILD: FunctionBuild = Object.freeze({
+  sourceCommit: 'f1e6813cfb70feebec850fe53e93e1a5c87144c8',
+  apiVersion: '2026-10',
+  transform: { inputQuerySha256: 'ea82c73f6d7471e7f509774786e06ce5eda11b6448ea3a8d6fdf77070e6e9471' },
+  validation: { inputQuerySha256: 'ea207f0d01972648defc43053150516e455a46653f1f5df005c9821f6baf7c74' },
+});
 interface ReleaseProfileEntry {
   /** The value of `INSIGNIA_RELEASE_PROFILE`. */
   readonly name: string;
@@ -75,16 +82,16 @@ const entries = [
     maxLineFlags: 1,
   },
   {
-    name: 'staging-insignia-staging-27-0cafc81e',
-    activeVersionRef: '1311515344897',
-    functions: REMOVED_PRODUCT_BUILD,
+    name: 'staging-insignia-staging-28-4aaf9271',
+    activeVersionRef: '1312320684033',
+    functions: NO_MARKET_BUILD,
     app: SHOPIFY_APPS.staging,
     maxLineFlags: 3,
   },
-  // The rollback of Staging 27. Remove it and its binding file once Staging 28 is live.
+  // The rollback of Staging 28. Remove it and its binding file once Staging 29 is live.
   {
-    name: 'staging-insignia-staging-26-c57a0572',
-    activeVersionRef: '1311376736257',
+    name: 'staging-insignia-staging-27-0cafc81e',
+    activeVersionRef: '1311515344897',
     functions: REMOVED_PRODUCT_BUILD,
     app: SHOPIFY_APPS.staging,
     maxLineFlags: 3,
