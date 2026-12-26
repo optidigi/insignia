@@ -50,21 +50,15 @@ export function createPurchaseRunner(input: {
   const offers: PurchasePorts['offers'] = { get: (target) => input.core.purchases.getOffer(target) };
   const reconcile = (target: OrderTarget, store: PurchasePorts['store']) =>
     reconcilePurchase(target, { orders: input.orders, offers, store });
-  async function processInbox(inboxId: string, signal?: AbortSignal) {
-    signal?.throwIfAborted();
+  async function processInbox(inboxId: string) {
     const hint = await input.core.purchases.claimPurchaseReconciliationHint(inboxId);
     if (!hint) return 'deferred' as const;
     try {
-      signal?.throwIfAborted();
       await reconcile(hint, {
-        reconcile: (observation) => {
-          signal?.throwIfAborted();
-          return input.core.purchases.reconcile({ ...observation, inboxId, claimToken: hint.claimToken });
-        },
+        reconcile: (observation) =>
+          input.core.purchases.reconcile({ ...observation, inboxId, claimToken: hint.claimToken }),
       });
     } catch (error) {
-      // Queue expiry leaves the receipt for its own lease and recovery pass.
-      signal?.throwIfAborted();
       await input.core.purchases.failPurchaseReconciliation({
         inboxId,
         claimToken: hint.claimToken,
