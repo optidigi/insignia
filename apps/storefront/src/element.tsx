@@ -171,14 +171,16 @@ export class InsigniaBuyer extends HTMLElement {
     const inputs = this.buyerContext();
     if (!/^[1-9][0-9]{0,19}$/.test(inputs.productId)) return;
     const controller = new AbortController();
+    const response = fetchBuyerConfig(inputs, controller.signal);
+    void response.catch(() => {});
     InsigniaBuyer.preparationOwner = this;
     const preparation = {
       context,
       controller,
       expiresAt: Date.now() + 60000,
-      source: import('./buyer').then(async ({ buyerPresentationExpiry, createBuyerApi, noteAnswer }) => {
-        const api = createBuyerApi(inputs);
-        const source = await noteAnswer(this, api.config(controller.signal));
+      source: import('./buyer').then(async ({ buyerPresentationExpiry, noteAnswer, readBuyerConfig }) => {
+        controller.signal.throwIfAborted();
+        const source = await noteAnswer(this, readBuyerConfig(inputs, response, controller.signal));
         preparation.expiresAt = buyerPresentationExpiry(source, preparation.expiresAt);
         if (
           controller.signal.aborted ||

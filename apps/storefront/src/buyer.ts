@@ -250,10 +250,11 @@ export function createBuyerApi({
     method: 'POST' | 'PUT' = 'POST',
   ): Promise<T> {
     const encoded = body === undefined ? undefined : JSON.stringify(body);
+    const options = buyerRequestOptions(signal);
     const response = await fetchImpl(url, {
-      ...buyerRequestOptions(signal),
+      ...options,
       method: body === undefined ? 'GET' : method,
-      headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      headers: { ...options.headers, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       ...(encoded === undefined ? {} : { body: encoded }),
       // Keepalive lets a design save survive leaving the page; browsers refuse larger keepalive bodies.
       ...(method === 'PUT' && encoded && new TextEncoder().encode(encoded).byteLength <= 48 * 1024
@@ -359,14 +360,12 @@ export function createBuyerApi({
       }
       // The Ajax cart is already verified: dispatch before returning and let the request survive
       // navigation.
+      const options = buyerRequestOptions();
       void fetchImpl(url, {
+        ...options,
         method: 'POST',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        redirect: 'error',
         keepalive: true,
-        signal: AbortSignal.timeout(10000),
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        headers: { ...options.headers, 'Content-Type': 'application/json' },
         body: encoded,
       }).catch(() => {});
     },

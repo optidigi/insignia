@@ -8,7 +8,7 @@ export type BuyerConfigContext = {
   companyLocationId?: string;
 };
 
-export function buyerRequestOptions(signal?: AbortSignal): RequestInit {
+export function buyerRequestOptions(signal?: AbortSignal) {
   return {
     // Shopify's storefront access gate needs its same-origin cookie.
     credentials: 'same-origin',
@@ -16,7 +16,7 @@ export function buyerRequestOptions(signal?: AbortSignal): RequestInit {
     redirect: 'error',
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
     headers: { Accept: 'application/json' },
-  };
+  } satisfies RequestInit;
 }
 
 export async function fetchBuyerConfig(
