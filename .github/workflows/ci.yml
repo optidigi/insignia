@@ -323,8 +323,8 @@ jobs:
       - uses: ./.github/actions/restore-workspace
       - name: Release profiles and promote check
         run: node --test scripts/release/profiles.test.mts scripts/release/promote-check.test.mts
-      - name: Current signing and historical settlement controls
-        run: node --test --test-concurrency=1 scripts/database/owner-settlement.test.mts scripts/runtime/signing-provision.test.mts scripts/runtime/signing-automatic.test.mts
+      - name: Current signing controls
+        run: node --test --test-concurrency=1 scripts/runtime/signing-provision.test.mts scripts/runtime/signing-automatic.test.mts
       - name: Initialize runtime schema
         # The database job owns migration idempotence and the full database suite on the same image.
         run: corepack pnpm db:migrate

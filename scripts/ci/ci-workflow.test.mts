@@ -100,8 +100,7 @@ function workflowSafety(source: string) {
     JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['check:database'],
     'corepack pnpm db:migrate && corepack pnpm db:migrate && corepack pnpm test:database',
   );
-  for (const kept of ['scripts/release/promote-check.test.mts', 'scripts/database/owner-settlement.test.mts'])
-    assert.ok(qualification.includes(kept), kept);
+  assert.ok(qualification.includes('scripts/release/promote-check.test.mts'));
   const backend = stepsOf(source, 'web-backend').block;
   assert.ok(backend.includes("find test -type f -name '*.test.mts' ! -name '*browser*'"));
   for (const kept of ['webhook-metadata-boundary.test.mts', 'uninstall-authority.test.mts'])
