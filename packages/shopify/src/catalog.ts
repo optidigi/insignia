@@ -6,6 +6,7 @@ import {
   transientStatus,
   withAdminDeadline,
 } from './admin-deadline.js';
+import { createBoundedJsonReader } from './bounded-json.js';
 /** An HTTP 401 requires a different credential. */
 export class CatalogReadError extends Error {
   constructor(
@@ -568,7 +569,18 @@ export function createCatalogTransport(input: {
                       : operation === 'search'
                         ? searchQuery
                         : currencyQuery;
-      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      const responseBody = createBoundedJsonReader(
+        1_000_000,
+        (kind) =>
+          new CatalogReadError(
+            kind,
+            {
+              missing_body: 'Catalog response body missing',
+              too_large: 'Catalog response too large',
+              invalid_json: 'Catalog JSON response invalid',
+            }[kind],
+          ),
+      );
       return withAdminDeadline(
         async (signal) => {
           const body = JSON.stringify({ query, variables });
@@ -594,37 +606,11 @@ export function createCatalogTransport(input: {
               response.status === 429 ? 'throttled' : 'http_5xx',
             );
           if (!response.ok) throw new CatalogReadError('http_error', 'Catalog read failed', response.status);
-          reader = response.body?.getReader();
-          if (!reader) throw new CatalogReadError('missing_body', 'Catalog response body missing');
-          const chunks: Uint8Array[] = [];
-          let bytes = 0;
-          try {
-            for (;;) {
-              const part = await reader.read();
-              if (part.done) break;
-              bytes += part.value.byteLength;
-              if (bytes > 1_000_000) throw new CatalogReadError('too_large', 'Catalog response too large');
-              chunks.push(part.value);
-            }
-          } catch (error) {
-            void reader.cancel().catch(() => {});
-            if (error instanceof CatalogReadError || signal.aborted) throw error;
-            throw new ShopifyAdminUnavailableError('Catalog read failed', 'network');
-          } finally {
-            reader.releaseLock();
-          }
-          const buffer = new Uint8Array(bytes);
-          let offset = 0;
-          for (const chunk of chunks) {
-            buffer.set(chunk, offset);
-            offset += chunk.byteLength;
-          }
-          let payload: unknown;
-          try {
-            payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer));
-          } catch {
-            throw new CatalogReadError('invalid_json', 'Catalog JSON response invalid');
-          }
+          const payload = await responseBody.read(response, (error) =>
+            error instanceof CatalogReadError || signal.aborted
+              ? error
+              : new ShopifyAdminUnavailableError('Catalog read failed', 'network'),
+          );
           const errors = (payload as { errors?: unknown } | null)?.errors;
           if (graphqlThrottled(errors)) throw new ShopifyAdminUnavailableError('Catalog read throttled', 'throttled');
           if (graphqlInternalError(errors))
@@ -635,9 +621,7 @@ export function createCatalogTransport(input: {
           return (payload as { data: T }).data;
         },
         'Catalog read',
-        () => {
-          void reader?.cancel().catch(() => {});
-        },
+        responseBody.cancel,
       );
     },
   };

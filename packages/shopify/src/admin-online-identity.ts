@@ -16,6 +16,7 @@ import {
 } from '@shopify/shopify-api';
 import { abstractFetch, setAbstractFetchFunc } from '@shopify/shopify-api/runtime';
 import { graphqlThrottled, ShopifyAdminUnavailableError, withAdminDeadline } from './admin-deadline.js';
+import { createBoundedJsonReader } from './bounded-json.js';
 
 export type AdminOnlineIdentityStage =
   | 'SESSION_TOKEN_SIGNATURE_REJECTED'
@@ -399,7 +400,16 @@ export function createAdminOnlineIdentity(input: {
     timeoutMs: number,
   ): Promise<AdminInstallationRead> {
     {
-      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      const tooLarge = () => new Error('Installation response too large');
+      const responseBody = createBoundedJsonReader(
+        INSTALLATION_MAX_BODY,
+        (kind) => {
+          if (kind === 'too_large') return tooLarge();
+          if (kind === 'missing_body') return new Error('Installation response body missing');
+          return new AdminOnlineIdentityError('INSTALLATION_PROVIDER_SHAPE_OR_IDENTITY_MISMATCH');
+        },
+        { awaitCancellation: true },
+      );
       return withAdminDeadline(
         async (signal) => {
           const response = await (input.fetchImpl ?? fetch)(
@@ -431,37 +441,8 @@ export function createAdminOnlineIdentity(input: {
             );
           }
           const length = response.headers.get('content-length');
-          if (length && Number(length) > 32_000) throw new Error('Installation response too large');
-          reader = response.body?.getReader();
-          if (!reader) throw new Error('Installation response body missing');
-          const chunks: Uint8Array[] = [];
-          let bytes = 0;
-          try {
-            for (;;) {
-              const part = await reader.read();
-              if (part.done) break;
-              bytes += part.value.byteLength;
-              if (bytes > 32_000) throw new Error('Installation response too large');
-              chunks.push(part.value);
-            }
-          } catch (error) {
-            await reader.cancel().catch(() => {});
-            throw error;
-          } finally {
-            reader.releaseLock();
-          }
-          const buffer = new Uint8Array(bytes);
-          let offset = 0;
-          for (const chunk of chunks) {
-            buffer.set(chunk, offset);
-            offset += chunk.byteLength;
-          }
-          let body: unknown;
-          try {
-            body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer));
-          } catch {
-            throw new AdminOnlineIdentityError('INSTALLATION_PROVIDER_SHAPE_OR_IDENTITY_MISMATCH');
-          }
+          if (length && Number(length) > INSTALLATION_MAX_BODY) throw tooLarge();
+          const body = await responseBody.read(response);
           if (!body || typeof body !== 'object' || Array.isArray(body))
             throw new AdminOnlineIdentityError('INSTALLATION_PROVIDER_SHAPE_OR_IDENTITY_MISMATCH');
           if ('errors' in body) {
@@ -522,9 +503,7 @@ export function createAdminOnlineIdentity(input: {
           };
         },
         'Installation read',
-        () => {
-          void reader?.cancel().catch(() => {});
-        },
+        responseBody.cancel,
         timeoutMs,
       ).catch((error: unknown) => {
         if (error instanceof AdminOnlineIdentityError) throw error;
@@ -536,6 +515,7 @@ export function createAdminOnlineIdentity(input: {
   }
 }
 
+const INSTALLATION_MAX_BODY = 32_000;
 const INSTALLATION_READ_ATTEMPTS = 3;
 /** The admin browser gives a request 10 s: this leaves room to answer 409 BUSY before it is cut off. */
 export const INSTALLATION_READ_BUDGET_MS = 6000;

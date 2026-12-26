@@ -1,5 +1,6 @@
 import { isUsableCredential, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { graphqlTransient, transientStatus, withAdminDeadline } from '../admin-deadline.js';
+import { createBoundedJsonReader } from '../bounded-json.js';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
 import { jsonObject } from '../json-object.js';
 
@@ -63,7 +64,7 @@ export async function readVariantAvailability(
   )
     throw new VariantAvailabilityError('invalid_request');
   const clock = dependencies.clock ?? (() => new Date());
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const responseBody = createBoundedJsonReader(MAX_BODY, () => new VariantAvailabilityError('invalid_provider_shape'));
   try {
     return await withAdminDeadline(
       async (signal) => {
@@ -88,31 +89,7 @@ export async function readVariantAvailability(
         if (response.status !== 200) await response.body?.cancel().catch(() => {});
         if (transientStatus(response.status)) throw new VariantAvailabilityError('provider_unavailable');
         if (response.status !== 200) throw new VariantAvailabilityError('provider_error');
-        reader = response.body?.getReader();
-        if (!reader) throw new VariantAvailabilityError('invalid_provider_shape');
-        let bytes = 0;
-        const chunks: Uint8Array[] = [];
-        try {
-          for (;;) {
-            const part = await reader.read();
-            if (part.done) break;
-            bytes += part.value.byteLength;
-            if (bytes > MAX_BODY) throw new VariantAvailabilityError('invalid_provider_shape');
-            chunks.push(part.value);
-          }
-        } catch (error) {
-          void reader.cancel().catch(() => {});
-          throw error;
-        } finally {
-          reader.releaseLock();
-        }
-        const buffer = Buffer.concat(chunks);
-        let payload: Record<string, unknown> | null;
-        try {
-          payload = jsonObject(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer)));
-        } catch {
-          throw new VariantAvailabilityError('invalid_provider_shape');
-        }
+        const payload = jsonObject(await responseBody.read(response));
         if (graphqlTransient(payload?.errors)) throw new VariantAvailabilityError('provider_unavailable');
         if (payload?.errors !== undefined) throw new VariantAvailabilityError('provider_error');
         const nodes = jsonObject(payload?.data)?.nodes;
@@ -152,9 +129,7 @@ export async function readVariantAvailability(
         };
       },
       'Variant availability',
-      () => {
-        void reader?.cancel().catch(() => {});
-      },
+      responseBody.cancel,
     );
   } catch (error) {
     if (error instanceof VariantAvailabilityError) throw error;
