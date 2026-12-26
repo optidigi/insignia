@@ -141,16 +141,16 @@ Delete this section when both environments are done.
    - Do this twice in separate folders. The two `.js` files must be equal; only the `.js.map` differs.
    - Put the extension with this `dist/` in the package, with its `node_modules` reachable. After creating the candidate, compare the file with `.shopify/deploy-bundle/<card uid>/dist/insignia-order-card.js`.
 2. Read the candidate back through App Management: one new version, still inactive; the Active version unchanged; the same module registrations (uuid and identifier) in both versions, plus one for the order card in an app's first version with it; only the expected modules changed. Unchanged Functions keep identical config, `module_wasm_size_bytes` included. Record the binding's `moduleHash` ([method](#adding-a-release-profile)).
-3. Bind it while it is inactive, in a PR from a `release/` branch, so CI keeps the qualified archives. It holds one release profile entry and one binding file ([steps](#adding-a-release-profile)). Run the native purchase qualification tests on it.
+3. Bind it while it is inactive, in a PR from a `release/` branch, so CI keeps the qualified archives. It holds one release profile entry and one binding file ([steps](#adding-a-release-profile)).
 4. Let the binding reach the running images. The new profile stays unused until the environment selects it.
-5. Release the candidate with exactly one `app release`, then switch `INSIGNIA_RELEASE_PROFILE` for web and worker in one infra change. On production, follow [Activate a production Shopify version](#activate-a-production-shopify-version).
-6. Check that a store gets a signed price and that the worker admits its order.
+5. Release the candidate with exactly one `app release`, then switch `INSIGNIA_RELEASE_PROFILE` for web in one infra change. On production, follow [Activate a production Shopify version](#activate-a-production-shopify-version).
+6. Check that a store gets a signed price and that the worker matches its order.
 
 ### Adding a release profile
 
 [`runtime-release-profile.ts`](../../packages/shopify/src/runtime-release-profile.ts) lists the running and the rollback release of each environment, with what the [store check](../../docs/specification.md#store-check) expects of a store. There is no default. For a new version, in one PR:
 
-- Add an entry, as the first of its app: `name` (production: the version tag; staging: `staging-` plus the version tag), `activeVersionRef` (the version's ID), `functions` (the Function build it runs), `app`, `admitsPurchases` (whether the worker may admit purchases made under it) and `maxLineFlags` (the highest header `flags` its Functions accept: 1 for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price), 3 also for [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices)). For production not 3 before the [condition for company drafts](../../docs/specification.md#company-buyers-shopify-b2b) is met.
+- Add an entry, as the first of its app: `name` (production: the version tag; staging: `staging-` plus the version tag), `activeVersionRef` (the version's ID), `functions` (the Function build it runs), `app` and `maxLineFlags` (the highest header `flags` its Functions accept: 1 for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price), 3 also for [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices)). For production not 3 before the [condition for company drafts](../../docs/specification.md#company-buyers-shopify-b2b) is met.
 - Add `<version tag>-release-binding.json` here, with the readback of the inactive version. `scripts/release/profiles.test.mts` fails unless every entry has its binding file and the two agree.
 - Only for a new Function build: add its constant in the same file (source commit, API version, input-query hashes) and the header flags it reads in `profiles.test.mts`. `CURRENT_FUNCTION_BUILD` in [`profiles.mts`](../../scripts/release/profiles.mts) always describes the current source.
 - Only for other scopes: change `REQUIRED_SCOPES` in the same file. All profiles share it, so a scope that a running version doesn't request yet stops signing for its stores.
@@ -160,7 +160,7 @@ A binding's `moduleHash` is the SHA-256 of the canonical JSON (keys sorted at ev
 
 ### Signing pause
 
-Creating the candidate changes nothing at runtime. In step 5 signing, publishing and purchase admission stop only when the two versions differ in the Functions' API version or a required scope ([store check](../../docs/specification.md#store-check)). Then they wait until the app version and the running profile agree, about a minute in either order. Prices that are already signed keep working and the worker retries waiting orders.
+Creating the candidate changes nothing at runtime. In step 5 signing and publishing stop only when the two versions differ in the Functions' API version or a required scope ([store check](../../docs/specification.md#store-check)). Then they wait until the app version and the running profile agree, about a minute in either order. Prices that are already signed keep working and orders are still matched.
 
 ## Unfinished publishes
 
@@ -199,7 +199,7 @@ SELECT shop_id,installation_generation,credential_version,state,forced_refresh_a
 FROM shop_credentials WHERE shop_id='<shopId>' OR forced_refresh_at>clock_timestamp()-interval '1 hour';
 ```
 
-**Failed order receipts.** A failed order webhook is tried 12 times, 5 seconds to 15 minutes apart. After that the receipt stays `failed` and recurring discovery reconciles the order. Don't reset attempts or place a second order to repair it.
+**Failed order receipts.** A failed order webhook is tried 12 times, 5 seconds to 15 minutes apart. After that the receipt stays `failed` and recurring discovery reconciles the order. When the installation ends, its open order receipts are closed as `INSTALLATION_ENDED`. Don't reset attempts or place a second order to repair it.
 
 **`UnsupportedPayloadRetentionBlocked`.** A webhook's payload was erased before its effect was seen. List what still counts:
 ```sql
@@ -240,7 +240,7 @@ Web's `buyer_request_timing` lines carry the outcome in `market` and `token`. `s
 
 **`worker_queue_fault`** (level 50). The queue connection failed; 45 seconds later the worker exits (`worker_queue_fault_exit`) and Docker starts it again. When it keeps failing, compare the [queue schema](#upgrade-the-queue-schema-from-48-to-49).
 
-**Every admin and buyer route answers 503 while `/live` is 200:** web has no `INSIGNIA_RELEASE_PROFILE`. No log line names the cause. A worker without it exits at start, and an empty or unknown value stops both.
+**Every admin and buyer route answers 503 while `/live` is 200:** web has no `INSIGNIA_RELEASE_PROFILE`. No log line names the cause. An empty or unknown value stops web. The worker doesn't read it.
 
 **Private keys of an ended installation** are destroyed when it ends. For a generation where that didn't happen, from a checkout after `corepack pnpm install --frozen-lockfile && corepack pnpm --filter @insignia/database build`, as the schema owner:
 ```sh
@@ -525,13 +525,13 @@ Staging 15 works only while production runs an image that still has its profile,
    shopify app release --config shopify.app.prod.toml --version "$CANDIDATE_VERSION_TAG" --allow-updates
    ```
 2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, and the Active module config matches the candidate's `moduleHash`. If this fails, don't merge the infra PR; roll back.
-3. Merge the infra PR at once. infra-sync recreates web and worker with the new profile. [Signing pauses](#signing-pause) only when the versions differ in something the store check compares.
+3. Merge the infra PR at once. infra-sync recreates web with the new profile. [Signing pauses](#signing-pause) only when the versions differ in something the store check compares.
 
 `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in infra's `prod.env` pauses signing and purchase processing around a switch, when you need that. Infra's [README](https://github.com/Optidigi/infra#readme) says how to set and clear it.
 
 **Verify:**
 - `/var/lib/infra/last-sync.json` on the host shows the infra commit with an empty `failed`. The containers can be healthy before that.
-- Web and worker run the candidate profile and all services are healthy, without restarts and without warn or error lines.
+- Web runs the candidate profile and all services are healthy, without restarts and without warn or error lines.
 - The storefront serves the candidate's theme asset version, and every served asset equals the candidate package's.
 - On the production development stores, a USD and an NL/EUR test cart reach checkout at the quoted total. One NL/EUR test order may be paid with the test payment method; its purchase must be recorded.
 - Record the activation in [Deployed identities](../../docs/delivery/state.md#deployed-identities).
@@ -549,7 +549,7 @@ Staging 15 works only while production runs an image that still has its profile,
   | Host inspector | `sha256:af01c45059f8e3a3e9e5d880ab731ee9d99ed6c593379f57e2f54c69d92dfa60` | `sha256:e8ac7e57e9523bee20733cdc3b5ef588b279ab0ff533a184e0b3f184aceebde0` |
   | Site | `sha256:8a5f4ece2465c232e7296411890fb9aa7beefe9a5be08cc8ce102f6768fbe967` | `sha256:5c6641327ec7eecd738732b7c1f1753bf86894c811f884474a16defc49bb0b23` |
 
-- **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, and web and worker run the restored profile and are healthy.
+- **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, web runs the restored profile, and web and worker are healthy.
 
 ## Apply a migration through the guarded schema owner
 

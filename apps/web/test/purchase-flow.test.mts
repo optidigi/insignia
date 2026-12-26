@@ -628,13 +628,6 @@ const fromDraft = {
     checkoutTokenDigest: 'a'.repeat(64),
   },
 } satisfies Partial<VerifiedOrder>;
-const admitted = {
-  admit: async ({ order }: { order: VerifiedOrder }) => ({
-    creatorAppId: String(order.checkoutOrigin?.creatorAppId),
-    enforcementObservedAt: order.observedAt,
-  }),
-};
-
 test('a draft order recorded with an exception gets its design on its next read, at the price staff agreed', {
   skip: !database,
 }, async (t) => {
@@ -657,7 +650,7 @@ test('a draft order recorded with an exception gets its design on its next read,
   f.order.observedAt = new Date(+f.now() + 5000).toISOString();
   const result = await reconcilePurchase(
     { shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId },
-    { ...f.ports, checkout: admitted },
+    f.ports,
   );
   assert.equal(result.purchaseId, refused.purchaseId);
   const view = required(await f.services.get(f.actor, result.purchaseId));
@@ -686,7 +679,7 @@ test('a draft approved after its design was deleted says what to do and keeps th
   });
   const result = await reconcilePurchase(
     { shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId },
-    { ...f.ports, checkout: admitted },
+    f.ports,
   );
   const view = required(await f.services.get(f.actor, result.purchaseId));
   assert.deepEqual(view.exceptions, []);
@@ -734,7 +727,7 @@ test('an order first read after a reinstall stays without its design (spec §5.5
     marketId: null,
     contextVerified: false,
     checkoutOrigin: {
-      creatorAppId: 'gid://shopify/App/77',
+      creatorAppId: 'gid://shopify/App/580111',
       sourceName: 'web',
       checkoutTokenDigest: 'a'.repeat(64),
     },
@@ -756,10 +749,7 @@ test('an order first read after a reinstall stays without its design (spec §5.5
     authorizationSetId: f.accepted.setId,
   });
   assert.ok(offer?.designPayload, 'the design itself is still stored and readable');
-  const result = await reconcilePurchase(
-    { ...scope, orderId: f.order.orderId },
-    { ...f.ports, checkout: { admit: () => assert.fail('the later installation cannot vouch for this checkout') } },
-  );
+  const result = await reconcilePurchase({ ...scope, orderId: f.order.orderId }, f.ports);
   assert.deepEqual(result.bindings, []);
   assert.equal(result.observations.at(-1)?.exception, 'CHECKOUT_ENFORCEMENT_UNVERIFIED');
   const view = required(

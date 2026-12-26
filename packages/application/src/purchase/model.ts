@@ -94,23 +94,8 @@ export type PurchaseBindingEvidence =
       kind: 'signed_offer_order_match';
       creatorAppId: string;
       checkoutTokenDigest: string;
-      enforcementObservedAt: string;
       checkoutContext: null;
     };
-/** The store couldn't be verified for an otherwise qualifying order: it is read again later. */
-export class CheckoutUnverifiedError extends Error {
-  constructor(options?: ErrorOptions) {
-    super('CHECKOUT_UNVERIFIED', options);
-    this.name = 'CheckoutUnverifiedError';
-  }
-}
-export interface SupportedCheckoutPurchasePort {
-  /** Null: the order can never be admitted. Throws `CheckoutUnverifiedError` to have it read again. */
-  admit(input: { order: VerifiedOrder }): Promise<{
-    creatorAppId: string;
-    enforcementObservedAt: string;
-  } | null>;
-}
 export type PurchaseObservation = {
   order: VerifiedOrder;
   bindings: readonly PurchaseBinding[];
@@ -119,7 +104,6 @@ export type PurchaseObservation = {
   firstPaidAt: string | null;
 };
 export interface PurchasePorts {
-  checkout?: SupportedCheckoutPurchasePort;
   orders: { read(input: { shopId: string; installationGeneration: string; orderId: string }): Promise<VerifiedOrder> };
   offers: {
     get(input: {

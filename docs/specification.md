@@ -268,9 +268,9 @@ An uninstall destroys the generation's keys and removes the Functions. The shop'
 - **The configuration.** A new generation that has no key, or only its first pending one, may replace the configuration of another generation by compare-and-set. A configuration that claims the current generation while it has no keys stops provisioning.
 - **Accepted window.** The new Functions are deployed before that replacement. Until it succeeds they still accept carts signed by the old generation, within those carts' three days. The order of such a cart is never matched to its design, because the old installation was inactive when it was placed.
 - **Product fields.** The first publish of the new generation may replace fields that belong to a proven earlier, ended installation of the same shop, or that Shopify's Duplicate copied, and what the latest publish left when it ended halfway. Other or half-written fields are refused with `PUBLICATION_ANCHOR_CONFLICT` before anything is written, and need support. The worker removes leftover and copied fields, so that the product is an ordinary one until it is published. [After a reinstall](architecture/publication-flow.md#after-a-reinstall) and [a duplicated product](architecture/publication-flow.md#a-duplicated-product) own the exact rules.
-- **Orders.** An order that the earlier installation matched keeps its match, and its design stays readable ([§10.4](#104-retention-and-erasure)). An order that wasn't read before the uninstall, normally a matter of seconds, is recorded without a match (`CHECKOUT_ENFORCEMENT_UNVERIFIED`), because nothing can prove afterwards which Functions checked it.
+- **Orders.** An order that the earlier installation matched keeps its match, and its design stays readable ([§10.4](#104-retention-and-erasure)). An order that wasn't read before the uninstall, normally a matter of seconds, is recorded without a match (`CHECKOUT_ENFORCEMENT_UNVERIFIED`), because the installation that signed it has ended.
 
-**Orders without a match** show "Needs review" and "Artwork unavailable", never "Artwork needed". The order page and the artwork download say that Insignia couldn't match the order to its design and that the merchant should check it in Shopify. One refusal can still turn around: the live check of the Functions can fail once, and the order is read again within minutes. So an order of the current installation refused for `CHECKOUT_ENFORCEMENT_UNVERIFIED` shows "Still being checked" for 30 minutes after it was first recorded, and the artwork filter lists it only under All. The orders list and Home use one rule for this. While the first read of a new installation's orders can't be finished yet (at most ten minutes), both say that recent orders are still being looked for.
+**Orders without a match** show "Needs review" and "Artwork unavailable", never "Artwork needed". The order page and the artwork download say that Insignia couldn't match the order to its design and that the merchant should check it in Shopify. While the first read of a new installation's orders can't be finished yet (at most ten minutes), the orders list and Home say that recent orders are still being looked for.
 
 ### 5.6 Exact decimal boundary
 
@@ -336,7 +336,7 @@ Every store has one Insignia Cart Transform and one independent validation, both
   - Before anything is created, the same staff member is confirmed with a fresh online exchange. A check that creates nothing doesn't pay for that.
   - After a check that failed, the early checks rest a minute for that store; a publish always checks at once.
   - A store with another app's cart transform or validation is left to the owner. When only one of ours is missing, as after an interrupted creation, it is created non-blocking.
-- **Nothing customized meanwhile.** Without `blockOnFailure` a Function reads as `non_blocking`, and the [store check](#store-check) refuses to sign, publish or admit. The publish is refused with `STORE_PREPARING` and no effect.
+- **Nothing customized meanwhile.** Without `blockOnFailure` a Function reads as `non_blocking`, and the [store check](#store-check) refuses to sign or publish. The publish is refused with `STORE_PREPARING` and no effect.
 - **What the merchant sees.** Home and the product editor say that the store is getting ready, why, and from what local time it can publish. The publish review still opens, so the merchant sees what is left to set up, but can't be confirmed. The time is the newest `createdAt` plus the wait; while the creation runs, a provisional time that is never earlier. The review of a product that isn't published also waits while fields of an earlier installation are being removed.
 - **The wait is 30 minutes** (`FUNCTION_BLOCKING_WAIT_MS`), from the newest non-blocking Function's own `createdAt` in Shopify, so it survives restarts. Shopify gives no signal that a Function runs.
 - **Blocking is turned on by the next publish** after the wait, never in the background, because the offline token makes no Function change (§6.1). Every write follows a fresh read and is read back:
@@ -384,6 +384,8 @@ The app TOMLs own the webhook list: orders created, paid and updated, refunds cr
 
 **Recording orders:**
 - An order is recorded at creation, matched to its signed set by the signature, the line's membership and the real product, variant and price. If Shopify gives no country, that is recorded as unknown beside the signed country. Another country or Market is fine; the currency must match. For a [set without base prices](architecture/CART-LINE-V3.md#sets-without-base-prices) all three must match.
+- The order itself is enough: no live look at the store follows a payment. The match verifies the signature, the set, the variant, the unit price, the currency, the signed days, the installation's window and the key's revocation on the order that Shopify stored. The store's Functions as they are now would say nothing about that checkout.
+- An order that Shopify returns without its Market is matched only when the online store's checkout created it (app 580111, source `web`) or staff did from a draft. Any other origin is recorded without a match (`CHECKOUT_ORIGIN_UNVERIFIED`).
 - A new installation looks back 60 days. An order from before the shop's first installation is not recorded unless it matches an offer in the database. An unmatched order from between two installations is recorded for review.
 - The order lines are the truth for quantities. Purchase pages, sheets and artwork use only designs that have an ordered line.
 
@@ -778,7 +780,7 @@ Acceptance checks the quote's hash and end, the live publication, the plan, the 
 
 <a id="store-check"></a>
 
-**Store check.** Signing, publishing and purchase admission each read the store's own Admin API and compare the answer with the selected release profile ([`runtime-release-profile.ts`](../packages/shopify/src/runtime-release-profile.ts)). One request returns everything. All of this must hold, in an answer at most 30 seconds old at the moment of signing, writing or admitting:
+**Store check.** Signing and publishing each read the store's own Admin API and compare the answer with the selected release profile ([`runtime-release-profile.ts`](../packages/shopify/src/runtime-release-profile.ts)). One request returns everything. All of this must hold, in an answer at most 30 seconds old at the moment of signing or writing:
 
 - **Installation:** the profile's app (ID and client ID), and the installation this shop is stored with.
 - **Scopes:** every scope in `REQUIRED_SCOPES`. Extra ones don't matter.

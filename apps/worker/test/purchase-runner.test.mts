@@ -1,4 +1,4 @@
-import { CheckoutUnverifiedError, type HistoricalPurchaseOffer, type VerifiedOrder } from '@insignia/application';
+import type { HistoricalPurchaseOffer, VerifiedOrder } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import { signedOrderFixture } from '../../../packages/application/test/signed-order-fixture.ts';
 import { orderFixture } from './support/order-fixture.mts';
@@ -27,7 +27,7 @@ const plainLine = {
   sellingPlanId: null,
   attributes: [],
 };
-const origin = { creatorAppId: 'gid://shopify/App/77', sourceName: 'web', checkoutTokenDigest: 'a'.repeat(64) };
+const origin = { creatorAppId: 'gid://shopify/App/580111', sourceName: 'web', checkoutTokenDigest: 'a'.repeat(64) };
 
 function signed(offerGeneration: '1' | '2') {
   const { order, offer } = signedOrderFixture();
@@ -41,7 +41,7 @@ function signed(offerGeneration: '1' | '2') {
   return { order: customized, offer };
 }
 
-function unverifiedRunner(read: () => VerifiedOrder, offer: HistoricalPurchaseOffer | null = null) {
+function recordingRunner(read: () => VerifiedOrder, offer: HistoricalPurchaseOffer | null = null) {
   const calls: string[] = [];
   const facts: Observation[] = [];
   const hint = {
@@ -64,7 +64,6 @@ function unverifiedRunner(read: () => VerifiedOrder, offer: HistoricalPurchaseOf
     cursor: null,
     claimToken: 'token',
   };
-  let verified = false;
   const runner = createPurchaseRunner({
     core: durableCoreFixture({
       purchases: {
@@ -90,13 +89,6 @@ function unverifiedRunner(read: () => VerifiedOrder, offer: HistoricalPurchaseOf
         },
       },
     }),
-    checkout: {
-      admit: async ({ order }) => {
-        calls.push('admit');
-        if (!verified) throw new CheckoutUnverifiedError();
-        return { creatorAppId: origin.creatorAppId, enforcementObservedAt: order.observedAt };
-      },
-    },
     orders: {
       async changes() {
         return {
@@ -115,18 +107,11 @@ function unverifiedRunner(read: () => VerifiedOrder, offer: HistoricalPurchaseOf
       },
     },
   });
-  return {
-    runner,
-    calls,
-    facts,
-    verify: () => {
-      verified = true;
-    },
-  };
+  return { runner, calls, facts };
 }
 
-test('orders with no Insignia customization complete discovery without a look at the store', async () => {
-  const { runner, calls, facts } = unverifiedRunner(() => orderFixture({ lines: [plainLine], totalPriceMinor: '100' }));
+test('orders with no Insignia customization complete discovery', async () => {
+  const { runner, calls, facts } = recordingRunner(() => orderFixture({ lines: [plainLine], totalPriceMinor: '100' }));
   assert.equal(await runner.discoverChanges(), 2);
   assert.deepEqual(calls, [
     'order:gid://shopify/Order/1',
@@ -141,28 +126,20 @@ test('orders with no Insignia customization complete discovery without a look at
   );
 });
 
-test('a customized order of a store that cannot be verified is not stored, and is tried again', async () => {
+test('a paid customized order is matched on its first read, by discovery and by webhook', async () => {
   const { order, offer } = signed('2');
-  const { runner, calls, facts, verify } = unverifiedRunner(() => order, offer);
-  assert.equal(await runner.discoverChanges(), 0);
-  assert.deepEqual(calls, ['order:gid://shopify/Order/1', 'offer', 'admit', 'discovery-failed']);
-  calls.length = 0;
-  await assert.rejects(runner.processInbox('inbox'), /PURCHASE_RECONCILIATION_UNAVAILABLE/);
-  assert.deepEqual(calls, ['order:gid://shopify/Order/1', 'offer', 'admit', 'recover']);
-  assert.equal(facts.length, 0);
-  calls.length = 0;
-  verify();
+  const { runner, facts } = recordingRunner(() => order, offer);
+  assert.equal(await runner.discoverChanges(), 2);
   await runner.processInbox('inbox');
-  assert.deepEqual(calls, ['order:gid://shopify/Order/1', 'offer', 'admit', 'fact:gid://shopify/Order/1']);
   assert.deepEqual(
     facts.map((fact) => [fact.exception, fact.bindings[0]?.evidence?.kind]),
-    [[null, 'signed_offer_order_match']],
+    Array(3).fill([null, 'signed_offer_order_match']),
   );
 });
 
-test("an earlier installation's customized order is recorded unbound without a look at the store and never blocks the window", async () => {
+test("an earlier installation's customized order is recorded unbound and never blocks the window", async () => {
   const { order, offer } = signed('1');
-  const { runner, calls, facts } = unverifiedRunner(() => order, offer);
+  const { runner, calls, facts } = recordingRunner(() => order, offer);
   assert.equal(await runner.discoverChanges(), 2);
   assert.deepEqual(calls, [
     'order:gid://shopify/Order/1',
@@ -182,9 +159,9 @@ test("an earlier installation's customized order is recorded unbound without a l
   );
 });
 
-test('a customized order whose binding fails before admission needs no look at the store', async () => {
+test('a customized order without its signed offer is recorded unbound', async () => {
   const { order } = signed('2');
-  const { runner, calls, facts } = unverifiedRunner(() => order, null);
+  const { runner, calls, facts } = recordingRunner(() => order, null);
   await runner.processInbox('inbox');
   assert.deepEqual(calls, ['order:gid://shopify/Order/1', 'offer', 'fact:gid://shopify/Order/1']);
   assert.equal(facts[0]?.exception, 'AUTHORIZATION_HISTORY_UNAVAILABLE');

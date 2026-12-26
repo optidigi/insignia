@@ -13,17 +13,18 @@ import {
 } from '@insignia/cart-authorization';
 import { localDay } from '../quote/accept-quote.js';
 import { isAcceptedShopifyApiVersion } from '../shopify/api-version.js';
-import {
-  CheckoutUnverifiedError,
-  type HistoricalPurchaseOffer,
-  type PurchaseBinding,
-  type PurchaseBindingEvidence,
-  type PurchasePorts,
-  type VerifiedOrder,
+import type {
+  HistoricalPurchaseOffer,
+  PurchaseBinding,
+  PurchaseBindingEvidence,
+  PurchasePorts,
+  VerifiedOrder,
 } from './model.js';
 
 /** Shared with the Functions; quantity itself is not signed. */
 const MAX_CUSTOMIZED_UNITS = 10000;
+/** Shopify's online store checkout; its orders have source `web`. */
+const ONLINE_STORE_APP = 'gid://shopify/App/580111';
 function uuid(hex: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
@@ -62,44 +63,28 @@ export function isStaffDraftOrder({ checkoutOrigin }: Pick<VerifiedOrder, 'check
     /^[a-f0-9]{64}$/.test(checkoutOrigin.checkoutTokenDigest ?? '')
   );
 }
-async function bind(
-  order: VerifiedOrder,
-  offer: HistoricalPurchaseOffer,
-  mapped: PurchaseBinding['lines'],
-  checkout: PurchasePorts['checkout'],
-): Promise<PurchaseBinding> {
+function bind(order: VerifiedOrder, offer: HistoricalPurchaseOffer, mapped: PurchaseBinding['lines']): PurchaseBinding {
   let evidence: PurchaseBindingEvidence;
   if (order.contextVerified && order.country !== null && order.marketId !== null) {
     evidence = { kind: 'provider_context', country: order.country, marketId: order.marketId };
   } else {
     // Partial or contradictory context is never replaced by the signed quote; only wholly unavailable context may
     // use the matching proof.
-    if (order.contextVerified || order.country !== null || order.marketId !== null || !checkout)
-      fail('CONTEXT_UNVERIFIED');
+    if (order.contextVerified || order.country !== null || order.marketId !== null) fail('CONTEXT_UNVERIFIED');
     const origin = order.checkoutOrigin;
     if (
-      !origin ||
-      !origin.creatorAppId ||
-      !/^gid:\/\/shopify\/App\/[1-9][0-9]{0,19}$/.test(origin.creatorAppId) ||
-      (origin.sourceName !== 'web' && !isStaffDraftOrder(order)) ||
+      !origin?.creatorAppId ||
+      !((origin.creatorAppId === ONLINE_STORE_APP && origin.sourceName === 'web') || isStaffDraftOrder(order)) ||
       !origin.checkoutTokenDigest ||
       !/^[a-f0-9]{64}$/.test(origin.checkoutTokenDigest)
     )
       fail('CHECKOUT_ORIGIN_UNVERIFIED');
-    // Admission observes this installation's Functions; it can't vouch for an earlier installation's checkout.
+    // The order of a cart from before a reinstall is never matched (spec §5.5).
     if (offer.quote.installationGeneration !== order.installationGeneration) fail('CHECKOUT_ENFORCEMENT_UNVERIFIED');
-    const admission = await checkout.admit({ order });
-    if (
-      !admission ||
-      admission.creatorAppId !== origin.creatorAppId ||
-      validTime(admission.enforcementObservedAt) < validTime(order.observedAt)
-    )
-      fail('CHECKOUT_ENFORCEMENT_UNVERIFIED');
     evidence = {
       kind: 'signed_offer_order_match',
       creatorAppId: origin.creatorAppId,
       checkoutTokenDigest: origin.checkoutTokenDigest,
-      enforcementObservedAt: admission.enforcementObservedAt,
       checkoutContext: null,
     };
   }
@@ -182,13 +167,12 @@ function verifyHistory(
 }
 /** Quantity is not signed: the order's counts are the truth. A discount may split one signed line into order
  * lines with the identical carrier; each is bound on its own and their quantities add up. */
-async function verifyOffer(
+function verifyOffer(
   order: VerifiedOrder,
   offer: HistoricalPurchaseOffer,
   prefix: string,
   lines: readonly VerifiedOrder['lines'][number][],
-  checkout: PurchasePorts['checkout'],
-): Promise<PurchaseBinding> {
+): PurchaseBinding {
   const { quote, authorization } = offer;
   const carriers = lines.map((line) => {
     const values = line.attributes.filter((attribute) => attribute.key === LINE_ATTRIBUTE);
@@ -274,7 +258,7 @@ async function verifyOffer(
     })
     // Stable whatever order Shopify lists split parts in.
     .sort((a, b) => a.lineIndex - b.lineIndex || (a.orderLineId < b.orderLineId ? -1 : 1));
-  return bind(order, offer, mapped, checkout);
+  return bind(order, offer, mapped);
 }
 /** A webhook only selects a read; its body and cart claims never create purchase authority. */
 export async function reconcilePurchase(
@@ -335,10 +319,9 @@ export async function reconcilePurchase(
         authorizationSetId: uuid(header.setHex),
       });
       if (!offer) fail('AUTHORIZATION_HISTORY_UNAVAILABLE');
-      bindings.push(await verifyOffer(order, offer, prefix, lines, ports.checkout));
+      bindings.push(verifyOffer(order, offer, prefix, lines));
     }
   } catch (error) {
-    if (error instanceof CheckoutUnverifiedError) throw error;
     bindings.length = 0;
     exception = error instanceof Error ? error.message : 'PURCHASE_BINDING_FAILED';
   }

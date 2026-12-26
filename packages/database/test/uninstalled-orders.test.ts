@@ -3,6 +3,7 @@ import type { PurchaseObservation } from '@insignia/application';
 import { sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { collectDatabaseSnapshot } from '../../../scripts/operations/heartbeat-snapshot.mts';
 import { createArtworkRepository } from '../src/repositories/artwork.js';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
 import { createPurchaseRepository } from '../src/repositories/purchase.js';
@@ -474,6 +475,53 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
       );
     });
     expect(await clean(f.bought)).toEqual([true]);
+  });
+
+  it('finishes the failed order receipts of an ended installation only, so they stop counting as stalled', async () => {
+    const ended = await lifecycle.createShop();
+    const active = await lifecycle.createShop();
+    const webhooks = createShopifyWebhookRepository(db);
+    const failed = async (id: string) => {
+      await sql`UPDATE inbox_messages SET state='failed',attempts=12 WHERE id=${id}::uuid`.execute(db);
+      return id;
+    };
+    const receipt = async (shop: typeof ended, topic: string) => {
+      const { id } = await webhooks.receive({
+        shopDomain: shop.shopDomain,
+        topic,
+        apiVersion: '2026-10',
+        deliveryId: randomUUID(),
+        triggeredAt: new Date(0),
+        eventId: null,
+        name: null,
+        rawBody: Buffer.from(JSON.stringify({ id: '1', admin_graphql_api_id: 'gid://shopify/Order/1' })),
+      });
+      return failed(id);
+    };
+    const order = await receipt(ended, 'orders/paid');
+    const refund = await receipt(ended, 'refunds/create');
+    const kept = [
+      await failed(await lifecycle.receive(ended, 'app/uninstalled')),
+      await failed(await lifecycle.receive(ended, 'shop/redact')),
+    ];
+    const other = await receipt(active, 'orders/paid');
+    await lifecycle.privateUninstall(ended, 1);
+    const state = async (id: string) =>
+      (await pool.query('SELECT state,last_error_class FROM inbox_messages WHERE id=$1', [id])).rows[0];
+    const stalled = async () => {
+      const client = await pool.connect();
+      try {
+        return (await collectDatabaseSnapshot(client)).processing.stalledCount;
+      } finally {
+        client.release();
+      }
+    };
+    const before = await stalled();
+    await orders.selectPurchaseRecoveryHints(1);
+    expect(before - (await stalled())).toBeGreaterThanOrEqual(2);
+    for (const id of [order, refund])
+      expect(await state(id)).toEqual({ state: 'processed', last_error_class: 'INSTALLATION_ENDED' });
+    for (const id of [...kept, other]) expect(await state(id)).toMatchObject({ state: 'failed' });
   });
 
   it('counts from when Shopify reported the uninstall, also when it was processed much later', async () => {

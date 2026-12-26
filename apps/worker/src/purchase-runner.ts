@@ -33,7 +33,6 @@ function deterministicOrderRead(error: unknown): PurchaseDiscoverySkip['failureK
 
 export function createPurchaseRunner(input: {
   core: DurableCore;
-  checkout?: PurchasePorts['checkout'];
   orders: {
     read(target: { shopId: string; installationGeneration: string; orderId: string }): Promise<VerifiedOrder>;
     changes?(target: ShopifyOrderChangesTarget): Promise<ShopifyOrderChangesPage>;
@@ -50,7 +49,7 @@ export function createPurchaseRunner(input: {
   if (!webhookIdParsingSupported()) throw new Error('PURCHASE_RUNNER_JSON_SOURCE_UNSUPPORTED');
   const offers: PurchasePorts['offers'] = { get: (target) => input.core.purchases.getOffer(target) };
   const reconcile = (target: OrderTarget, store: PurchasePorts['store']) =>
-    reconcilePurchase(target, { checkout: input.checkout, orders: input.orders, offers, store });
+    reconcilePurchase(target, { orders: input.orders, offers, store });
   async function processInbox(inboxId: string) {
     const hint = await input.core.purchases.claimPurchaseReconciliationHint(inboxId);
     if (!hint) return 'deferred' as const;
