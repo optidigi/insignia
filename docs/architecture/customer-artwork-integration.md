@@ -20,7 +20,7 @@ A customer can fill an empty place, and change that artwork until the store take
 ## The link
 
 - `POST /api/admin/purchases/:purchaseId/artwork-link` needs permission to read orders and to read and upload artwork. The browser sends one request UUID and keeps it after an unclear answer, so a retry gives the same link.
-- The secret is only in the URL's fragment (`#capability=`), which is not sent to a server. The page removes it at once, keeps it in memory and sends it in the `Authorization` header to `POST /api/customer-artwork/v1`. Neither browser storage nor the database holds it; PostgreSQL stores its hash.
+- The secret is only in the URL's fragment (`#capability=`), which is not sent to a server. The page removes it from the address at once, keeps it in `sessionStorage` so that a refresh of the same tab works, and sends it in the `Authorization` header to `POST /api/customer-artwork/v1`. The database holds only its hash.
 - It is bound to one shop, installation, order and request, and to the restore epoch. It ends with the design's original retention date, as do the upload and its previews. Uninstalling, revoking it or erasing the order's design ends it earlier.
 - Restoring a backup removes its links and notices and raises the epoch, so old links stay dead and old email is not sent again.
 

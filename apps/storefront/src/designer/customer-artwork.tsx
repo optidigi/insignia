@@ -396,10 +396,20 @@ function CustomerArtwork({ capability }: { capability: string }) {
     />
   );
 }
-export function mountCustomerArtwork() {
-  const capability = new URLSearchParams(location.hash.slice(1)).get('capability');
-  // Remove the fragment before any later navigation or copying.
+/** Takes the secret out of the address before it can be copied, and keeps it for this tab so that a refresh works. */
+function takeCapability() {
+  const key = 'insignia:artwork-upload';
+  const opened = new URLSearchParams(location.hash.slice(1)).get('capability');
   history.replaceState(null, '', location.pathname);
+  try {
+    if (opened) sessionStorage.setItem(key, opened);
+    return opened ?? sessionStorage.getItem(key);
+  } catch {
+    return opened;
+  }
+}
+export function mountCustomerArtwork() {
+  const capability = takeCapability();
   if (!capability || !/^[a-f0-9]{64}$/.test(capability)) {
     const { t } = createCustomerTranslator(navigator.languages[0]);
     const message = document.createElement('p');
