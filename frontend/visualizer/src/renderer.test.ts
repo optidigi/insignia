@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyGeometryCommand, type EditorState, type GeometryCommand, projectScene } from './geometry.js';
+import { type EditorState, type GeometryCommand, projectScene } from './geometry.js';
 import { createVisualizerWithKonva } from './renderer.js';
 
 class FakeNode {
@@ -899,8 +899,18 @@ describe('imperative renderer boundary', () => {
     });
     expect(placement.attrs.x).toBe(202);
     const command = commands[0];
-    if (!command) throw new Error('missing geometry command');
-    const owner = applyGeometryCommand(state, command);
+    if (command?.kind !== 'set-placement-rect') throw new Error('missing geometry command');
+    const owner = {
+      ...state,
+      version: state.version + 1,
+      geometry: {
+        ...state.geometry,
+        views: state.geometry.views.map((view) => ({
+          ...view,
+          placements: [{ id: command.placementId, rect: command.rect }],
+        })),
+      },
+    };
     renderer.update(projectScene(owner, { width: 500, height: 300, pixelRatio: 1 }));
     expect(placement.attrs.x).toBe(154);
     placement.attrs.scaleX = 1.5;

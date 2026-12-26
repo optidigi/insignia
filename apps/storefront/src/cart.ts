@@ -854,27 +854,6 @@ export function createAjaxCartAdapter({
       }
     );
   }
-  /** Only tests call this. */
-  async function reconcile(): Promise<CartApplication> {
-    return (
-      (await lock.run(async () => {
-        let current: CartSnapshot | null = null;
-        try {
-          current = await read();
-          const pending = loadIntent();
-          if (pending?.phase === 'pending' && (await digest(logicalState(current))) === pending.goal) {
-            settle(pending);
-            return {
-              status: 'applied' as const,
-              cart: current,
-              ...(pending.abandoned.length ? { recovery: 'late_effects_possible' as const } : {}),
-            };
-          }
-        } catch {}
-        return { status: 'review_required' as const, cart: current, reason: 'mutation_unresolved' as const };
-      })) ?? { status: 'review_required', cart: null, reason: 'busy' }
-    );
-  }
   async function remove(keys: readonly string[], expectedFingerprint: string): Promise<boolean> {
     return !!(await lock.run(async () => {
       if ((await read()).fingerprint !== expectedFingerprint) return false;
@@ -882,5 +861,5 @@ export function createAjaxCartAdapter({
       return true;
     }));
   }
-  return { read, apply, remove, reconcile };
+  return { read, apply, remove };
 }

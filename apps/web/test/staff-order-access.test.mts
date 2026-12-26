@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  createAdminAuthenticationCache,
-  createAdminAuthenticator,
-  type OnlineAdminGrant,
-} from '../src/server/admin/auth.ts';
+import { createAdminAuthenticationCache, type OnlineAdminGrant } from '../src/server/admin/auth.ts';
 import type { AdminActor } from '../src/server/admin/contracts.js';
 import { type AdminRoute, handleAdminRequest } from '../src/server/admin/http.ts';
 import { handleMerchantMediaRequest } from '../src/server/admin/merchant-media-http.ts';
@@ -12,7 +8,7 @@ import { handlePreferencesRequest } from '../src/server/admin/preferences-http.t
 import { handleArtworkRequest } from '../src/server/artwork/http.ts';
 import { handleMerchantArtworkLinkRequest } from '../src/server/customer-artwork/http.ts';
 import { handlePurchaseRequest } from '../src/server/purchase/http.ts';
-import { adminServices } from './admin/support/fixtures.mts';
+import { adminServices, createAdminAuthenticator } from './admin/support/fixtures.mts';
 import { artworkAdmission, artworkFixture, artworkStatus, purchaseHttpFixture } from './http-fixtures.mts';
 
 const PEOPLE = {

@@ -258,9 +258,3 @@ export function createMerchantPublicationPreviews(input: {
   };
   return { capture, prefetch };
 }
-
-export function createMerchantPublicationCapture(
-  input: Parameters<typeof createMerchantPublicationPreviews>[0],
-): PublicationPreviewCapture {
-  return createMerchantPublicationPreviews(input).capture;
-}

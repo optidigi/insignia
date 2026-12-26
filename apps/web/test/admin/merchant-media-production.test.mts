@@ -9,7 +9,7 @@ import type { ArtworkStorage } from '@insignia/application';
 import { CONFIG_DRAFT_STORAGE_VERSION, createDurableCore } from '@insignia/database';
 import { Pool } from 'pg';
 import { createMerchantMediaService } from '../../src/server/admin/merchant-media.ts';
-import { createMerchantPublicationCapture } from '../../src/server/admin/merchant-previews.ts';
+import { createMerchantPublicationPreviews } from '../../src/server/admin/merchant-previews.ts';
 import { isolatedDatabase } from '../support/isolated-database.mts';
 import { adminActor, unexpected } from './support/fixtures.mts';
 
@@ -345,7 +345,7 @@ test('uploaded originals are privately recaptured into separate immutable public
     const sourceId = randomUUID();
     const descriptor = await f.service.upload(f.actor, f.productId, sourceId, png);
     await f.save([descriptor.image]);
-    const capture = createMerchantPublicationCapture({
+    const capture = createMerchantPublicationPreviews({
       store: f.core.merchantPreviews,
       storage: async () => f.storage,
       current: async () => {
@@ -363,7 +363,7 @@ test('uploaded originals are privately recaptured into separate immutable public
         previewMimeType: 'image/png',
         preview: png,
       }),
-    });
+    }).capture;
     const geometry = {
       version: 'm5-geometry-v1',
       views: [
@@ -495,7 +495,7 @@ test('a reinstalled shop opens its setup with the photo it uploaded before the u
       [image],
     );
     await assert.rejects(f.service.read(f.actor, f.productId, [image.id]), /Scope changed/);
-    const capture = createMerchantPublicationCapture({
+    const capture = createMerchantPublicationPreviews({
       store: f.core.merchantPreviews,
       storage: async () => f.storage,
       current: async () => {},
@@ -511,7 +511,7 @@ test('a reinstalled shop opens its setup with the photo it uploaded before the u
         previewMimeType: 'image/png',
         preview: png,
       }),
-    });
+    }).capture;
     const [binding] = await capture(actor, {
       productId: f.productId,
       configId: f.configId,

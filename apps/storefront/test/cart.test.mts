@@ -762,7 +762,6 @@ test('partial unknown delivery permits explicit observed removal, retains tombst
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, count);
   required(late)();
   const after = await reloaded.read();
-  assert.equal((await reloaded.reconcile()).status, 'review_required');
   assert.equal(
     (
       await reloaded.apply(freshDesired(), {
@@ -774,7 +773,7 @@ test('partial unknown delivery permits explicit observed removal, retains tombst
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, count);
 });
 
-test('restart can read-reconcile a witnessed complete goal after both acknowledgement and first observation were lost', async () => {
+test('restart settles a witnessed complete goal after both acknowledgement and first observation were lost', async () => {
   let state: CartMutationIntent | null = null,
     flag = false,
     failRead = false;
@@ -806,7 +805,7 @@ test('restart can read-reconcile a witnessed complete goal after both acknowledg
   assert.equal((await first.apply(desired, { expectedFingerprint: before.fingerprint })).reason, 'mutation_unresolved');
   const writes = remote.requests.filter((r) => r.method === 'POST').length;
   const reload = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
-  assert.equal((await reload.reconcile()).status, 'applied');
+  assert.equal((await reload.apply(desired, { expectedFingerprint: before.fingerprint })).status, 'applied');
   assert.equal(flag, false);
   assert.equal(state, null);
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, writes);
@@ -833,7 +832,7 @@ test('unchanged before-state is not delivery proof; explicit removal permits fre
   const first = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   const before = await first.read();
   assert.equal((await first.apply(desired, { expectedFingerprint: before.fingerprint })).reason, 'mutation_unresolved');
-  assert.equal((await first.reconcile()).reason, 'mutation_unresolved');
+  assert.equal((await first.apply(desired, { expectedFingerprint: before.fingerprint })).reason, 'mutation_unresolved');
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, 1);
   const remove = await first.apply([], { expectedFingerprint: before.fingerprint, repair: true });
   assert.equal(remove.status, 'applied');

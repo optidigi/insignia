@@ -688,14 +688,3 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
     };
   };
 }
-
-export function createAdminAuthenticator<G extends OnlineAdminGrant>(
-  port: AdminIdentityPort<G>,
-  now: () => number = Date.now,
-  diagnostic: AdminAuthenticationDiagnostic = () => {},
-  cache?: AdminAuthenticationCache<G>,
-) {
-  const authenticate = createAdminGrantAuthenticator(port, now, diagnostic, cache);
-  return async (request: Request, options: AdminAuthenticationOptions = {}): Promise<AdminActor | null> =>
-    (await authenticate(request, options))?.actor ?? null;
-}
