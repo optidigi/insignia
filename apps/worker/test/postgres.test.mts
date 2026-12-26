@@ -7,7 +7,7 @@ import { Pool } from 'pg';
 import { PgBoss } from 'pg-boss';
 import { installQueue } from '../../../scripts/database/install-queue.mts';
 import { createDurableWorkerHandlers } from '../dist/handlers.js';
-import { createPgBossRuntime, WEBHOOK_QUEUE } from '../dist/runtime.js';
+import { createPgBossRuntime, REFRESH_QUEUE, WEBHOOK_QUEUE } from '../dist/runtime.js';
 import { queueBoundaryHandoff } from './queue-handoff-fixture.mts';
 
 const schema = 'pgboss_m3002_worker';
@@ -80,6 +80,114 @@ test('PostgreSQL pg-boss starts, retries, settles and replays after restart', {
     assert.deepEqual(existing.data, { inboxId });
   } finally {
     await restarted.stop();
+  }
+});
+
+test('shutdown drains a blocked webhook without taking new refresh work', {
+  skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
+  timeout: 30_000,
+}, async (t) => {
+  const connectionString = process.env.DATABASE_URL;
+  assert.ok(connectionString);
+  await installQueue(connectionString, schema);
+  const options = { connectionString, schema, webhookHandoff: queueBoundaryHandoff };
+  const observer = new PgBoss({ connectionString, schema, migrate: false, schedule: false, supervise: false });
+  const producer = createPgBossRuntime({ ...options, boss: observer });
+  const worker = createPgBossRuntime({ ...options, credentialKeysReady: true });
+  const replacement = createPgBossRuntime({ ...options, credentialKeysReady: true });
+  const pool = new Pool({ connectionString, max: 2, statement_timeout: 15_000 });
+  const lockOwner = await pool.connect();
+  let signalWebhookStarted: () => void = () => {};
+  const webhookStarted = new Promise<void>((resolve) => {
+    signalWebhookStarted = resolve;
+  });
+  const inboxId = randomUUID();
+  const shopId = randomUUID();
+  const lockId = 717116;
+  let webhookAttempts = 0;
+  let refreshAttemptsWhileStopping = 0;
+  let refreshAttemptsAfterRestart = 0;
+  let stopping: Promise<void> | undefined;
+  let stopped = false;
+  const jobState = async (queue: string, id: string) => (await observer.findJobs(queue, { id }))[0]?.state;
+  const waitForRefreshState = async (id: string, state: 'retry' | 'completed', ms: number) => {
+    const deadline = Date.now() + ms;
+    do {
+      if ((await jobState(REFRESH_QUEUE, id)) === state) return;
+      await delay(50);
+    } while (Date.now() < deadline);
+  };
+  try {
+    await lockOwner.query('SELECT pg_advisory_lock($1)', [lockId]);
+    await producer.start();
+    await worker.start();
+    await producer.ensureWebhookEnqueued(inboxId);
+    await worker.work({
+      async processInbox() {
+        webhookAttempts++;
+        signalWebhookStarted();
+        await pool.query('SELECT pg_advisory_xact_lock($1)', [lockId]);
+      },
+      async refreshCredential() {
+        refreshAttemptsWhileStopping++;
+        return 'contention';
+      },
+    });
+    await Promise.race([
+      webhookStarted,
+      delay(5_000, undefined, { ref: false }).then(() => assert.fail('Webhook did not start')),
+    ]);
+    stopping = worker.stop().then(() => {
+      stopped = true;
+    });
+    const refreshId = await producer.enqueueRefresh(shopId, 1);
+    // Give the refresh consumer time to pick up a job while the webhook still holds its slot.
+    await waitForRefreshState(refreshId, 'retry', 5_000);
+    assert.equal(stopped, false, 'shutdown must still be draining the active webhook');
+    await lockOwner.query('SELECT pg_advisory_unlock($1)', [lockId]);
+    await stopping;
+    const stateAfterStop = await jobState(REFRESH_QUEUE, refreshId);
+
+    await replacement.start();
+    await replacement.work({
+      async processInbox() {
+        webhookAttempts++;
+      },
+      async refreshCredential() {
+        refreshAttemptsAfterRestart++;
+      },
+    });
+    await waitForRefreshState(refreshId, 'completed', 10_000);
+    const results = {
+      webhookState: await jobState(WEBHOOK_QUEUE, inboxId),
+      webhookAttempts,
+      stateAfterStop,
+      refreshState: await jobState(REFRESH_QUEUE, refreshId),
+      refreshAttemptsWhileStopping,
+      refreshAttemptsAfterRestart,
+    };
+    t.diagnostic(JSON.stringify(results));
+    assert.deepEqual(results, {
+      webhookState: 'completed',
+      webhookAttempts: 1,
+      stateAfterStop: 'created',
+      refreshState: 'completed',
+      refreshAttemptsWhileStopping: 0,
+      refreshAttemptsAfterRestart: 1,
+    });
+  } finally {
+    try {
+      await lockOwner.query('SELECT pg_advisory_unlock_all()');
+    } finally {
+      lockOwner.release();
+      const shutdown = await Promise.allSettled([
+        stopping ?? worker.stop(),
+        replacement.stop(),
+        producer.stop(),
+        pool.end(),
+      ]);
+      for (const result of shutdown) if (result.status === 'rejected') throw result.reason;
+    }
   }
 });
 

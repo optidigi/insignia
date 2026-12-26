@@ -137,7 +137,6 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       });
       for (const listener of faultListeners) listener();
     });
-  const workerIds: { name: string; id: string }[] = [];
 
   function requireStarted() {
     if (!started || stopped) throw new Error('Queue runtime is not active');
@@ -330,9 +329,8 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
         }
       },
     );
-    workerIds.push({ name: WEBHOOK_QUEUE, id: webhookWorkerId });
     try {
-      const refreshWorkerId = await boss.work(
+      await boss.work(
         REFRESH_QUEUE,
         { batchSize: 1, includeMetadata: true },
         async (jobs: QueueAttempt[]) => {
@@ -372,11 +370,9 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
           }
         },
       );
-      workerIds.push({ name: REFRESH_QUEUE, id: refreshWorkerId });
       workersStarted = true;
     } catch (error) {
       await boss.offWork(WEBHOOK_QUEUE, { id: webhookWorkerId, wait: true });
-      workerIds.length = 0;
       throw error;
     }
   }
@@ -385,9 +381,9 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     if (stopped) return;
     stopped = true;
     try {
-      for (const worker of workerIds) await boss.offWork(worker.name, { id: worker.id, wait: true });
-    } finally {
+      // pg-boss stops all consumers together before draining their active attempts.
       if (started) await boss.stop({ graceful: true, timeout: 30_000 });
+    } finally {
       started = false;
       workersStarted = false;
       observability.logger.info('worker_stopped');

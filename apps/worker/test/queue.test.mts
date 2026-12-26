@@ -251,7 +251,7 @@ test('workers pass IDs only to injected durable handlers; failed attempt retries
   assert.match(metrics, /insignia_inbox_processing_total\{outcome="success"\} 1/);
   assert.match(metrics, /insignia_credential_refresh_total\{outcome="success"\} 1/);
   await queue.stop();
-  assert.ok(boss.calls.some((call) => Array.isArray(call) && call[0] === 'offWork'));
+  assert.deepEqual(boss.calls.at(-1), ['stop', { graceful: true, timeout: 30_000 }]);
 });
 
 async function webhookWorker(process: () => Promise<'deferred' | undefined>) {
