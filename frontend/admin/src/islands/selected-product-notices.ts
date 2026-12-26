@@ -34,6 +34,7 @@ export type PlacementNotice =
         | 'storage-save-failed'
         | 'draft-saved'
         | 'publish-succeeded'
+        | 'publish-succeeded-first'
         | 'publish-succeeded-not-active'
         | 'changes-discarded'
         | 'position-reverted'
@@ -266,6 +267,12 @@ export function placementNoticeText(
       return t(
         production
           ? 'editor:placementWorkflowPreview.publishedLive'
+          : 'editor:placementWorkflowPreview.notices.publishSucceeded',
+      );
+    case 'publish-succeeded-first':
+      return t(
+        production
+          ? 'editor:placementWorkflowPreview.publishedFirst'
           : 'editor:placementWorkflowPreview.notices.publishSucceeded',
       );
     case 'publish-succeeded-not-active':

@@ -12,14 +12,15 @@ import { useAdminPageReady } from '../shared/admin-page-ready.js';
 import { billingDate } from '../shared/billing-display.js';
 import { safePluralCount } from '../shared/home-activity-period.js';
 import { homeActionReducer, initialHomeActionState } from '../shared/home-workflow-state.js';
-import type {
-  HomeGuidanceStepId,
-  HomeOrder,
-  HomeOrdersPanel,
-  HomePanel,
-  HomeProductsPanel,
-  HomeSetup,
-  MerchantHomeModel,
+import {
+  type HomeGuidanceStepId,
+  type HomeOrder,
+  type HomeOrdersPanel,
+  type HomePanel,
+  type HomeProductsPanel,
+  type HomeSetup,
+  homeGuidanceStepIds,
+  type MerchantHomeModel,
 } from '../shared/merchant-home.js';
 import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing.js';
 import { useProductPicker } from '../shared/use-product-picker.ts';
@@ -769,7 +770,7 @@ export default function MerchantHome({
     (model.products.catalog === 'no-products' || model.products.catalog === 'unconfigured');
   const firstUse = productSetupMissing && knownNoOrders;
   const guideVisible = model.products.state === 'ready' && Boolean(model.guidance && !model.guidance.dismissed);
-  const guideIncomplete = (model.guidance?.completedSteps?.length ?? 0) < 3;
+  const guideIncomplete = (model.guidance?.completedSteps?.length ?? 0) < homeGuidanceStepIds.length;
   const draft = model.products.state === 'ready' ? model.products.drafts[0] : undefined;
   const initialGuide = knownNoOrders && guideVisible;
   const hideInitialProductPanel =

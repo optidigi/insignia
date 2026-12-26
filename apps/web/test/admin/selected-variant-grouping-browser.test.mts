@@ -269,7 +269,10 @@ test('a colour image that does not load holds publishing until a retry loads it'
   release();
   await retry.waitFor({ state: 'detached' });
   assert.equal(await row.getByText(/Image unavailable|Loading image/).count(), 0);
-  await review('Publish setup');
+  // Nothing holds it anymore: the publish starts, with a save.
+  const started = f.page.waitForRequest((request) => request.method() === 'PUT');
+  await publish.evaluate((button: HTMLElement) => button.click());
+  await started;
   assert.equal(requests, 3, 'One request per try');
 });
 

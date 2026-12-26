@@ -36,8 +36,6 @@ test('terminal failed publication releases draft editing and never reports the p
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
     .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
-  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
   await f.page
     .getByText(/^Publishing didn’t finish\. Publish again;/)
     .first()

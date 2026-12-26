@@ -4,6 +4,7 @@ import { Designer } from '../../src/designer';
 import type { Artwork } from '../../src/model';
 import { createProductModel } from '../../src/model';
 import type { DesignerPorts } from '../../src/runtime';
+import { buildShopifyVariantMatrix } from '../../src/shopify-variant-matrix';
 import '../../src/style.css';
 import '../../src/theme.css';
 import '../../src/polish.css';
@@ -32,6 +33,18 @@ const sizes = (
 const sizeIds = sizes.map((size) => size.id);
 const missingSize = parameters.get('missingSize');
 const whiteSizeIds = missingSize ? sizeIds.filter((id) => id !== 'xl') : sizeIds;
+function sizeOptions() {
+  const variants = ['Small', 'Large'].map((value, index) => ({
+    id: String(100 + index),
+    available: true,
+    label: value,
+    selectedOptions: [{ name: 'Size', value }],
+  }));
+  const matrix = buildShopifyVariantMatrix({ variants }, parameters.has('groupPhotos') ? ['Size'] : []);
+  if (matrix.status !== 'ready') throw new Error(matrix.reason);
+  const { colors, sizes, variantMatrix, optionPresentation } = matrix;
+  return { colors, sizes, variantMatrix, optionPresentation };
+}
 const config = configSchema.parse({
   id: 'preview-selector-fixture',
   name: 'Preview selector fixture',
@@ -93,6 +106,7 @@ const config = configSchema.parse({
       ids.map((columnId, column) => ({ rowId, columnId, variantId: String(100 + 10 * row + column), available: true })),
     ),
   }),
+  ...(parameters.has('sizeOnly') && sizeOptions()),
   views: Array.from({ length: count }, (_, index) => ({
     ...([
       { id: 'front', label: 'Front with a very long merchant supplied view name', illustration: 'front' },
@@ -143,6 +157,7 @@ const ports: DesignerPorts = {
     },
   },
   cart: {
+    otherLines: async () => Number(parameters.get('otherLines') ?? 0),
     commit: async () => {
       throw new Error('Not used by selector checks');
     },

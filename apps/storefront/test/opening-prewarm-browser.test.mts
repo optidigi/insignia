@@ -2,19 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium, firefox } from 'playwright';
 import { blueShirtConfig } from './buyer-configs.mts';
-import { createStorefrontTestServer, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
+import { createStorefrontTestServer, deferred, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
 
 const BROWSER_TEST_TIMEOUT_MS = 60_000;
-
-function deferred() {
-  let resolve: () => void = () => {
-    throw new Error('Deferred not initialized');
-  };
-  const promise = new Promise<void>((accept) => {
-    resolve = accept;
-  });
-  return { promise, resolve };
-}
 
 const config = { ...blueShirtConfig, title: 'Prepared shirt', shopCurrency: 'USD' };
 const sessionGrant = () => ({

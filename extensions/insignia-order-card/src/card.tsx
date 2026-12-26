@@ -6,6 +6,10 @@ import type { OrderCard } from './order-card.ts';
 
 declare const shopify: Api;
 
+const RETRY_MS = 2000;
+/** Too slow, Shopify busy, too many requests: another try can work. Every other 4xx is a definite refusal. */
+const TEMPORARY = [408, 409, 429];
+
 export default function card() {
   render(<Card />, document.body);
 }
@@ -17,13 +21,18 @@ function Card() {
     const orderId = shopify.data.selected[0]?.id.split('/').at(-1);
     // Shopify puts the reader's token on a request to the app's own address. The server writes the texts, in the
     // language of the locale file that Shopify picked here; it answers 404 with a text as well.
-    fetch(`/api/purchases/v1/order-card/${orderId}?locale=${t('locale')}`)
-      .then(async (response) => {
-        if (!response.ok && response.status !== 404) throw new Error(`${response.status}`);
-        const answer: OrderCard = await response.json();
-        setCard(answer.designs ? answer : 'failed');
-      })
-      .catch(() => setCard('failed'));
+    const url = `/api/purchases/v1/order-card/${orderId}?locale=${t('locale')}`;
+    async function load(retry: boolean): Promise<void> {
+      const response = await fetch(url).catch(() => null);
+      const answer: OrderCard | null | undefined = await response?.json().catch(() => null);
+      if (answer?.designs) return setCard(answer);
+      const refused =
+        response && response.status >= 400 && response.status < 500 && !TEMPORARY.includes(response.status);
+      if (refused || !retry) return setCard('failed');
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      return load(false);
+    }
+    void load(true);
   }, []);
   return (
     <s-admin-block heading="Insignia">

@@ -153,7 +153,7 @@ test('a typed comma fixed price in the placement Method dialog is saved as 7.50'
   await f.open();
   await f.page.getByRole('button', { name: 'Edit Printing price', exact: true }).click();
   const modal = f.page.locator('s-modal').filter({ has: f.page.locator('[data-method-price-field]') });
-  const price = modal.getByRole('textbox', { name: 'Price per placement per item', exact: true });
+  const price = modal.getByRole('textbox', { name: 'Price per placement', exact: true });
   await typeInto(price, '7,5');
   assert.equal(await price.inputValue(), '7,5');
   await price.blur();
@@ -172,7 +172,7 @@ for (const text of ambiguous)
     await f.open();
     await f.page.getByRole('button', { name: 'Edit Printing price', exact: true }).click();
     const modal = f.page.locator('s-modal').filter({ has: f.page.locator('[data-method-price-field]') });
-    const price = modal.getByRole('textbox', { name: 'Price per placement per item', exact: true });
+    const price = modal.getByRole('textbox', { name: 'Price per placement', exact: true });
     await typeInto(price, text);
     await price.blur();
     assert.equal(await price.inputValue(), text);

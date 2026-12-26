@@ -271,3 +271,17 @@ test('250 variants are filled in quickly', () => {
   assert.equal(Object.keys(photosOf(filled)).length, 25);
   assert.ok(performance.now() - started < 2000);
 });
+
+test('a size missing a photo for just one finish keeps the main image, even with shared links', () => {
+  const { filled } = shop({ Size: ['Small', 'Large'], Finish: ['Matte', 'Gloss'] }, ({ Size, Finish }) =>
+    Size === 'Small' ? 'main' : Finish === 'Gloss' ? 'large' : null,
+  );
+  assert.deepEqual(setupOf(filled).groupingOptionIds, ['Size', 'Finish']);
+  assert.deepEqual(photosOf(filled), {
+    'Small / Matte': 'main',
+    'Small / Gloss': 'main',
+    'Large / Matte': undefined,
+    'Large / Gloss': 'large',
+  });
+  assert.equal(variantPhotoCoverageIssues(filled).length, 1);
+});

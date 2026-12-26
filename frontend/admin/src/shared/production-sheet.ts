@@ -7,7 +7,7 @@ import {
 } from '@insignia/ui-localization/admin';
 import { formatMoney } from '@insignia/ui-localization/money';
 import { centimetres, fitSize, lowResolution } from '@insignia/visualizer/fit';
-import { formatOrderEditedDate } from './purchase-presentation.ts';
+import { formatShopDay } from './purchase-presentation.ts';
 import { amountRefunded, nothingToMake, refundsSettled } from './purchase-remaining.ts';
 
 const english = createAdminTranslator('en');
@@ -251,7 +251,7 @@ export function productionOrderWarnings(
             code: 'orderEdited',
             tone: 'informational',
             message: adminMessage('exports:productionSheet.warnings.orderEdited', {
-              date: formatOrderEditedDate(formatLocale, purchase.orderEditedAt, purchase.timeZone),
+              date: formatShopDay(formatLocale, purchase.orderEditedAt, purchase.timeZone),
             }),
             archiveMessage: null,
           } satisfies ProductionWarning,

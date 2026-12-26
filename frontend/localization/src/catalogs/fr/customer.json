@@ -136,6 +136,7 @@
     "soldOut": "Épuisé",
     "noMatchingOptions": "Aucune option correspondante",
     "addOption": "+ Ajouter une option",
+    "cartOptionLimit": "Votre panier peut contenir {{formattedMax}} options différentes. Retirez-en {{formattedCount}} pour continuer.",
     "noOptionsAvailable": "Aucune option n’est disponible pour le moment."
   },
   "options": {
@@ -263,7 +264,7 @@
     "cartRejectedStock": "Le stock est insuffisant pour ajouter cet article au panier. Nous n’avons pas modifié votre panier et votre personnalisation est toujours disponible. Réduisez la quantité ou réessayez plus tard.",
     "cartUndoneStock": "Le stock est insuffisant pour cette quantité. Rien n'a été ajouté à votre panier et votre personnalisation est toujours disponible. Réduisez la quantité ou réessayez plus tard.",
     "cartUnconfirmed": "Nous n’avons pas pu confirmer la mise à jour de votre panier, nous l’avons donc annulée. Votre personnalisation est toujours disponible. Veuillez réessayer.",
-    "cartLimit": "Limite du panier dépassée : {{formattedMaxLines}} lignes et {{formattedMaxItems}} articles personnalisés au maximum. Chaque option compte pour une ligne. Choisissez moins d’options ou d’articles, ou retirez-en de votre panier.",
+    "cartLimit": "Votre panier peut contenir {{formattedMaxLines}} options différentes et {{formattedMaxItems}} articles personnalisés. Retirez-en quelques-uns pour continuer.",
     "cartLineLimit": "Votre panier contient trop d’articles pour ajouter cette personnalisation. Retirez des articles de votre panier pour continuer.",
     "reviewRequired": "Ce produit a changé depuis son ouverture, par exemple son prix ou son stock. Vérifiez vos choix et réessayez.",
     "artworkExpired": "Votre visuel a expiré. Remplacez-le pour continuer.",

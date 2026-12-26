@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } fro
 import { DecimalField } from '../components/DecimalField.tsx';
 import { availablePlacementMethods, type PlacementMethodCatalog } from '../islands/selected-method-choices.ts';
 import Dialog from '../methods/method-dialog.tsx';
-import { formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
+import { formatPrice, parsePrice, shownPriceText } from '../methods/method-workflow-prices.mts';
 import { priceProblemText } from '../methods/price-problem.ts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import {
@@ -288,43 +288,68 @@ export default function PlacementMethodManager({
     send({ type: 'size-price-edited', sessionId, sizeId, methodId, value });
   }
 
-  /** Under a price of the product's own: the method's price, and the way back to it. */
-  function methodPriceRow(target: PriceTarget, sizeName?: string) {
+  /** Whether the product has a price of its own here, with the changes in this window. */
+  function hasOwnPrice(target: PriceTarget) {
+    if (includesPrice(state.followedPrices, target)) return false;
     const edited =
       target.sizeId === undefined
         ? state.editedMethodIds.includes(target.methodId)
         : includesPrice(state.editedPriceCells, target);
+    return edited || ownPrice(target);
+  }
+
+  /** Under a size's own price: the way back to the method's price. */
+  function methodPriceRow(target: PriceTarget, sizeName: string) {
     const amount = methodPrice(target.methodId);
-    if (amount === null || includesPrice(state.followedPrices, target) || !(edited || ownPrice(target))) return null;
+    if (amount === null || library === 'loading' || !hasOwnPrice(target)) return null;
+    const price = priceLabel(amount, translateUi, formatLocale, currency);
     return (
       <div class="pm-manager__method-price">
-        <s-text color="subdued">
-          {translateUi('editor:placementMethodManager.methodPrice', {
-            price: priceLabel(amount, translateUi, formatLocale, currency),
-          })}
-        </s-text>
-        <div>
-          <s-button
-            variant="tertiary"
-            disabled={library === 'loading'}
-            {...(sizeName
-              ? {
-                  accessibilityLabel: translateUi('editor:placementMethodManager.useMethodPriceForSize', { sizeName }),
-                }
-              : {})}
-            onClick={(event) => {
-              // The row goes away with its button.
-              event.currentTarget
-                .closest('[data-method-price]')
-                ?.querySelector<HTMLElement>('[data-method-price-field]')
-                ?.focus({ preventScroll: true });
-              send({ type: 'method-price-used', sessionId, target, amount });
-            }}
-          >
-            {translateUi('editor:placementMethodManager.useMethodPrice')}
-          </s-button>
-        </div>
+        <s-link
+          accessibilityLabel={translateUi('editor:placementMethodManager.useMethodPriceForSize', { price, sizeName })}
+          onClick={(event) => {
+            // The row goes away with its button.
+            event.currentTarget
+              .closest('[data-method-price]')
+              ?.querySelector<HTMLElement>('[data-method-price-field]')
+              ?.focus({ preventScroll: true });
+            send({ type: 'method-price-used', sessionId, target, amount });
+          }}
+        >
+          {translateUi('editor:placementMethodManager.useMethodPrice', { price })}
+        </s-link>
       </div>
+    );
+  }
+
+  /** One price for the whole method. An empty field follows the method's price, when there is one to follow. */
+  function fixedPriceField(method: EditorMethod) {
+    const inherited = methodPrice(method.id);
+    const target = { methodId: method.id };
+    return (
+      <DecimalField
+        currency={currency}
+        label={translateUi('editor:placementMethodManager.pricePerPlacementPerGarment')}
+        value={inherited !== null && !hasOwnPrice(target) ? '' : method.amount}
+        placeholder={inherited === null ? undefined : shownPriceText(inherited, currency, formatLocale)}
+        error={errors[method.id] && priceProblemText(method.amount, currency, locale)}
+        details={
+          inherited === null
+            ? undefined
+            : translateUi('editor:placementMethodManager.fixedPriceDetails', {
+                price: priceLabel(inherited, translateUi, formatLocale, currency),
+              })
+        }
+        data-method-price-field
+        data-method-price-invalid={!!errors[method.id]}
+        onValue={(amount) =>
+          send(
+            inherited !== null && !amount.trim()
+              ? { type: 'method-price-used', sessionId, target, amount: inherited }
+              : { type: 'fixed-price-edited', sessionId, methodId: method.id, amount },
+          )
+        }
+      />
     );
   }
 
@@ -622,29 +647,7 @@ export default function PlacementMethodManager({
             )}
             <div class={activeMethod?.pricing === 'fixed' ? 'pm-manager__price-form' : 'pm-manager__price-list'}>
               {activeMethod?.pricing === 'fixed' ? (
-                <s-stack gap="base" data-method-price="">
-                  <s-paragraph>
-                    {translateUi('editor:placementMethodManager.fixedPriceDetails', { methodName: activeMethod.name })}
-                  </s-paragraph>
-                  <DecimalField
-                    currency={currency}
-                    label={translateUi('editor:placementMethodManager.pricePerPlacementPerGarment')}
-                    value={activeMethod.amount}
-                    error={errors[activeMethod.id] && priceProblemText(activeMethod.amount, currency, locale)}
-                    details={translateUi('editor:placementMethodManager.freePriceDetails')}
-                    data-method-price-field
-                    data-method-price-invalid={!!errors[activeMethod.id]}
-                    onValue={(amount) => {
-                      send({
-                        type: 'fixed-price-edited',
-                        sessionId,
-                        methodId: activeMethod.id,
-                        amount,
-                      });
-                    }}
-                  />
-                  {methodPriceRow({ methodId: activeMethod.id })}
-                </s-stack>
+                fixedPriceField(activeMethod)
               ) : draft.sizes.length ? (
                 draft.sizes.map((size) => {
                   const value = size.prices[screen.methodId] ?? '';

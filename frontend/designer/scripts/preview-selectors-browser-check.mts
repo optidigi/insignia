@@ -295,3 +295,37 @@ test('quantity options distinguish missing variants from unavailable legacy choi
     await page.close();
   }
 });
+
+for (const grouped of [false, true])
+  test(`size-only quantities and review with ${grouped ? 'size-specific' : 'shared'} photos`, async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 844 } });
+    try {
+      await page.goto(
+        `${origin}/scripts/fixtures/preview-selectors.html?sizeOnly&otherLines=31${grouped ? '&groupPhotos' : ''}`,
+      );
+      await page.locator('.steps button').nth(1).click();
+      const entry = page.locator('.quantity-entry');
+      await entry.waitFor();
+      assert.doesNotMatch(await entry.innerText(), /Selection|Colou?r/i);
+      const optionPrefix = grouped ? '' : 'Size ';
+      const small = entry.getByRole('textbox', { name: `${optionPrefix}Small quantity`, exact: true });
+      const large = entry.getByRole('textbox', { name: `${optionPrefix}Large quantity`, exact: true });
+      await large.fill('42');
+      await small.fill('1');
+      const limit = page.locator('.quantity-cart-limit');
+      await limit.waitFor();
+      assert.match(await limit.innerText(), /32 different options.*Remove 1/);
+      await small.fill('0');
+      await limit.waitFor({ state: 'hidden' });
+      await page.locator('.panel-footer .primary-button').click();
+      const review = page.locator('.review-items');
+      await review.waitFor();
+      const preview = page.locator('.garment-stage [role="img"]').first();
+      assert.match((await preview.getAttribute('aria-label')) ?? '', grouped ? /^Large / : /^Size /);
+      assert.match(await review.innerText(), /Large/);
+      assert.match(await review.innerText(), /42/);
+      assert.doesNotMatch(await review.innerText(), /Small|Selection|Colou?r/i);
+    } finally {
+      await page.close();
+    }
+  });

@@ -213,7 +213,7 @@ A customer who buys for a company pays the company's own garment price from Shop
 - **The Functions decide.** A set is signed for one company location, or for buyers without one, and is refused for anyone else ([company prices](architecture/CART-LINE-V3.md#company-prices)).
 - **The server** asks Shopify for the price at the location the storefront names. That name proves nothing, so the storefront also sends the garment prices the page showed, and the server quotes only when they equal Shopify's exactly. Otherwise it refuses without saying why. A right guess is confirmed, so a session gets at most 20 refusals ([limits](#82-state-model)).
 - **The storefront** gets `company-location` from the theme's Liquid, never who the customer or company is. The prices come from Shopify's `/products/<handle>.js` in the company's own session. The configuration names the handle only when the page asks for it (`company=1`) and the release profile's `maxLineFlags` is 3.
-- **Refused:** a product with volume prices or a quantity rule for that company, a product outside its catalog, and every product while the handle is missing. Customize then explains it in its own sentence, before any session; Settings doesn't offer that sentence for editing. The first publish review names this limit; below `maxLineFlags` 3 it says that companies can't buy the product yet. When such a product is already in the cart, the Designer names it as the item to remove, because the whole cart is signed together.
+- **Refused:** a product with volume prices or a quantity rule for that company, a product outside its catalog, and every product while the handle is missing. Customize then explains it in its own sentence, before any session; Settings doesn't offer that sentence for editing. The product editor doesn't name this limit (owner, 25 December 2026: no rare cases there). When such a product is already in the cart, the Designer names it as the item to remove, because the whole cart is signed together.
 - **Cart.** Items signed for another location, or added before logging in as a company, need a review, which signs them at the right prices. They are never renewed.
 - **Limits.** Shopify's page gives hundredths, so a company price with a third decimal counts as shown when it is less than one hundredth away; quote and checkout use the exact price. A product sold only to companies stays unavailable, because the stock check asks as a visitor.
 - **Payment terms.** The order is recorded with its design at creation. The automatic email about missing artwork waits for full payment; the merchant can share the upload link before that.
@@ -337,7 +337,7 @@ Every store has one Insignia Cart Transform and one independent validation, both
   - After a check that failed, the early checks rest a minute for that store; a publish always checks at once.
   - A store with another app's cart transform or validation is left to the owner. When only one of ours is missing, as after an interrupted creation, it is created non-blocking.
 - **Nothing customized meanwhile.** Without `blockOnFailure` a Function reads as `non_blocking`, and the [store check](#store-check) refuses to sign or publish. The publish is refused with `STORE_PREPARING` and no effect.
-- **What the merchant sees.** Home and the product editor say that the store is getting ready, why, and from what local time it can publish. The publish review still opens, so the merchant sees what is left to set up, but can't be confirmed. The time is the newest `createdAt` plus the wait; while the creation runs, a provisional time that is never earlier. The review of a product that isn't published also waits while fields of an earlier installation are being removed.
+- **What the merchant sees.** Home and the product editor say that the store is getting ready, why, and from what local time it can publish. The publish window then opens and also lists what is left to set up, but can't be confirmed. The time is the newest `createdAt` plus the wait; while the creation runs, a provisional time that is never earlier. The review of a product that isn't published also waits while fields of an earlier installation are being removed.
 - **The wait is 30 minutes** (`FUNCTION_BLOCKING_WAIT_MS`), from the newest non-blocking Function's own `createdAt` in Shopify, so it survives restarts. Shopify gives no signal that a Function runs.
 - **Blocking is turned on by the next publish** after the wait, never in the background, because the offline token makes no Function change (§6.1). Every write follows a fresh read and is read back:
   1. `validationUpdate` sends title, `enable: true` and `blockOnFailure: true`, because omitted fields become false.
@@ -516,6 +516,8 @@ Astro owns routing, authorization and rendering: every page is a file, and there
 
 **Card on Shopify's order page** (`extensions/insignia-order-card`). It shows the first three designs with photo, the quantity without refunded or removed units, and per placement the logo, name, method and size, in the words of our own order page, with **Open in Insignia**. It never shows customer data or the order note. It reads one route, `GET /api/purchases/v1/order-card/{Shopify order number ID}`, with the same rights as the order page; only this route answers Shopify's extension origin. An order that isn't recorded yet but has `_insignia_` properties says that it isn't ready. An order that needs review says so without designs. An unknown order gives 404. Each store adds and pins the card itself; Shopify shows it on desktop only and cuts it at about 300 pixels with "Show more".
 
+After a temporary failure the card asks once more, then shows its error; a refusal shows the error at once.
+
 **Billing and settings.** The current contract, its dates and the technical limits, with a button to Shopify's own plan page. There is no usage screen.
 
 **Narrow screens.** Where the Orders or Products table is at most 760 px wide, each order or product is a block that never scrolls sideways, and an order's artwork status is its first label.
@@ -526,7 +528,7 @@ The [frontend ownership map](../frontend/README.md) shows which component belong
 
 **Home** shows the setup guide and order statistics of 30 days. It has one red message when shoppers can't customize: a product is live, the installation's first one went live more than a day ago, and Shopify surely reports both the app embed and the manual block off in the published theme. An unclear answer never shows it, and without a plan only the plan message shows.
 
-**Customer texts** in Settings are saved at once, apart from publishing products. **Turning Insignia on** in the theme is the merchant's own step and publishes no theme. **`/admin/signing`** is for the operator and answers 404 where the deployment has no signing owner.
+**App permissions** in Settings is listed only while one is missing that the merchant can allow. **Customer texts** in Settings are saved at once, apart from publishing products. **Turning Insignia on** in the theme is the merchant's own step and publishes no theme. **`/admin/signing`** is for the operator and answers 404 where the deployment has no signing owner.
 
 **Requests.** The browser never decides the tenant, the staff member or a private file name. The server derives production data and prices itself instead of trusting what the page sends. A 401 is tried once more with a fresh token. A failure without an answer is held back for up to 5 seconds while the page is leaving, because a navigation cancels its requests.
 
@@ -580,6 +582,8 @@ Escape does exactly what Close does. An open dialog closes first. An edited desi
 
 **Sold out in Quantities.** A choice says **Sold out** only when Shopify reports the variant unavailable for the whole store. One that only the theme reports as unavailable may just not be offered in this Market: it shows a dash, or "Unavailable" in the short list. A combination that doesn't exist shows a dash.
 
+**Cart limit in Quantities.** A cart holds 32 customized lines, and each option with a quantity is one. Over that, Quantities says how many options to remove, counting those of other designs in the cart. It never blocks a step.
+
 **Printed size.** When the product was measured, the Designer shows the printed size of the buyer's artwork ("30 × 18 cm"), or "Up to 30 × 24 cm" without artwork. It is the same calculation as the production sheet (`@insignia/visualizer/fit`), rounded to half a centimetre; "Up to" rounds down. A size below half a centimetre and a product that wasn't measured show nothing.
 
 **Print quality.** A PNG or JPEG below 72 pixels per inch at its printed size gets the note **Low resolution**, with the pixels needed for a sharp print (100 per inch). It stands at the placement and once per image in Review, is announced when it first applies or changes, and blocks nothing. There is none for a vector file, a product that wasn't measured or on the page where a customer uploads after ordering.
@@ -598,7 +602,7 @@ When the line has left the cart meanwhile, the page loads again, so a link never
 
 **Without a link** on the cart page, one button **Edit customized items** stands above checkout. Other pages have no such button. When something needs attention, every page shows a box with the reason and **Review customized items**.
 
-**Items that can't be ordered anymore** are the exception: only the cart page has a notice, with **Remove it** ([§8.3](#cart-items-that-cant-stay)). Their rows say **Can't be ordered anymore** without a link, but only when the theme writes Shopify's key of the line in the row, as Dawn and Horizon do.
+**Items that can't be ordered anymore** are the exception: only the cart page has a notice, with **Remove** ([§8.3](#cart-items-that-cant-stay)). Their rows say **Can't be ordered anymore** without a link, but only when the theme writes Shopify's key of the line in the row, as Dawn and Horizon do.
 
 **From a product page** the Designer opens that product's design when the cart holds one; an item that needs review comes first.
 
@@ -745,7 +749,7 @@ Every Add signs all customized items of the cart as one set, so an item that can
 - After a confirmed Add, the first view of the cart page in that tab says once what left: "Blue shirt was removed from your cart. It can't be ordered anymore." or "2 items were removed from your cart. They can't be ordered anymore." The Designer itself says nothing about other items. A notice that needs the buyer goes first.
 - A failed read removes nothing.
 - An edited item that has left the cart is added as a new one. A quantity changed in the cart is followed, unless the buyer changed it in the Designer too.
-- While `gone` items are in the cart, only the cart page talks about them: "One customized item can't be ordered anymore." with **Remove it**, which asks the server again and takes out only those lines. With a session the page asks the server once per state of the cart, and again after Back from checkout. Without one it counts only lines whose signed days are over in every time zone.
+- While `gone` items are in the cart, only the cart page talks about them: by product name when it is one product ("Hoodie can't be ordered anymore."), otherwise with their number. The button below it (**Remove item**, or **Remove 3 items**) asks the server again and takes out only those lines. With a session the page asks the server once per state of the cart, and again after Back from checkout. Without one it counts only lines whose signed days are over in every time zone.
 
 **Removing by hand.** One customized item is removed in the cart itself. Removing several is confirmed first, with each product and quantity. Removing everything needs no prices, so it also works when prices can't be shown.
 
@@ -884,7 +888,7 @@ The database itself enforces what must be unique: a product's configuration, a r
 | Database backups | Encrypted, seven days, and never past the deadlines of what is in them |
 
 - A signed offer never outlives its artwork. When the artwork ends too soon, the buyer uploads it again or, where allowed, chooses to send it later.
-- Merchants see a warning 30 and 7 days before artwork is deleted, and can download it. An unfinished order doesn't delay the deletion.
+- The order page says until when its files are available: one line under the order's date, with the first day a file is deleted. In the last seven days that line stands out and says to download what is still needed. An unfinished order doesn't delay the deletion.
 - Deleting covers previews, thumbnails, quotes, design payloads and jobs, not only the original. File names and hashes can be personal data too.
 - Buyers' artwork is never relabelled as merchant photos to keep it longer.
 
@@ -1013,7 +1017,7 @@ Health checks separate a running process, the database, a recent worker pass and
 ### Methods and prices
 
 - Name, description and price of a method in the library fill in for every product that follows them. Whether a product follows is stored explicitly, separately for text and price, never guessed from equal values.
-- A product's own price stays. **Use method price** makes it follow the method again, for all or one size, when the product is linked to the method and the method has a price in the shop's currency.
+- A product's own price stays. An empty price field, or **Use method price** beside a size, makes it follow the method again, when the product is linked to the method and the method has a price in the shop's currency.
 - A copied setup keeps this: what followed the method follows it in the copy. Copies from before that was stored count as own prices.
 - Every method is available on every product. A method added in the editor is a library method.
 - Deleting a method keeps configured copies in drafts; the merchant chooses to keep or remove them before the next publish.
@@ -1035,7 +1039,7 @@ Health checks separate a running process, the database, a recent worker pass and
 
 ### Publishing a setup
 
-- **Every published product requires customization.** There is no optional setting. The first publish review says that the product can then only be bought customized. A first draft changes nothing for shoppers, and later drafts don't change what is live.
+- **Every published product requires customization.** There is no optional setting. **Publish** starts at once: a window opens only when there is something to answer (what is left to set up, default names at the first publish, a full plan, the wait for a new store) or when publishing takes longer than ten seconds. After the first publish the message says that customers now have to customize the product to buy it. A first draft changes nothing for shoppers, and later drafts don't change what is live.
 - The review lists every problem at once, and each button opens the step that solves it. The outline marks each view and placement from the same list: red when something stopped working, grey for a step not taken yet.
 - For a product that is Draft or Archived in Shopify the editor says that customers can't see it; publishing is allowed.
 - Every publish that goes live is confirmed, also when its window was closed earlier.

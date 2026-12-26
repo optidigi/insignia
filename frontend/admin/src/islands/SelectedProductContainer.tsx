@@ -107,11 +107,9 @@ const FOCUS_CHECK_DELAY_MS = 500;
 function SelectedProductContainer({
   productId,
   monthlyBilling = false,
-  companyPrices = false,
 }: {
   productId: string;
   monthlyBilling?: boolean;
-  companyPrices?: boolean;
 }) {
   const billing = useMonthlyBilling(monthlyBilling);
   const { t, formatLocale } = useAdminLocale();
@@ -751,6 +749,7 @@ function SelectedProductContainer({
     const owned = client.current;
     const until = await owned?.preparingUntil().catch(() => null);
     if (client.current === owned) setPreparingUntil(until ?? null);
+    return !!until && Date.parse(until) > Date.now();
   }
   const askTakeOff =
     canEdit.current && view?.config?.publication.activeRevisionId ? () => setTakeOff('asking') : undefined;
@@ -779,7 +778,6 @@ function SelectedProductContainer({
           setupCopyUpgrade: billing.productionToolsUpgrade,
           logoLaterAllowed: billing.logoLater,
           shopifyStatus: view.product.status,
-          companyPrices,
           hasPublished: !!view.config?.publication.activeRevisionId,
           publicationFailed:
             !!view.config &&

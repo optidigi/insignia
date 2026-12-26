@@ -8,7 +8,7 @@ import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
 import { type AjaxItem, fetchBody, lineCarriers, requestUrl, v3Carrier } from './support.mts';
 
 type State = 'keep' | 'named' | 'gone';
-type InCart = { product: string; quantity: number; state?: State };
+type InCart = { product: string; title?: string; quantity: number; state?: State };
 
 const product = (id: string, change: Partial<BuyerConfig> = {}): BuyerConfig => ({
   ...shirtConfig,
@@ -55,10 +55,11 @@ function shop(
   let lines = inCart.map((item, index) => ({ ...item, key: `custom-${index}` }));
   let items: AjaxItem[] = [
     { key: 'ordinary', variant_id: 7, quantity: 2, properties: { note: 'gift' } },
-    ...lines.map(({ key, product: id, quantity }, index) => ({
+    ...lines.map(({ key, product: id, quantity, title }, index) => ({
       key,
       variant_id: Number(`${id}1`),
       quantity,
+      title,
       product_title: `Product ${id}`,
       properties: { _insignia_line_v3: v3Carrier(`${id}1`, index + 2) },
     })),
@@ -248,6 +249,7 @@ test('items that can’t be ordered anymore leave with Add to cart, which writes
 
 for (const [name, cart, removed] of [
   ['one', [{ product: '222', quantity: 1, state: 'named' }], [1, 'Product 222']],
+  ['a size', [{ product: '222', quantity: 1, title: 'Apron - XL', state: 'gone' }], [1, 'Apron - XL']],
   ['one that can’t be ordered', [{ product: '222', quantity: 1, state: 'gone' }], [1, 'Product 222']],
   [
     'several, counted as the cart does',

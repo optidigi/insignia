@@ -42,8 +42,7 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
     };
   };
   const english = {
-    message:
-      'Cart limit exceeded: up to 32 customized lines and 10,000 customized items. Each option is one line. Choose fewer options or items, or remove some from your cart.',
+    message: 'Your cart can hold 32 different options and 10,000 customized items. Remove some to continue.',
     action: 'Edit quantities',
   };
 
@@ -57,7 +56,7 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
   }
   assert.deepEqual(await review('locale=de&server'), {
     message:
-      'Warenkorblimit überschritten: höchstens 32 personalisierte Positionen und 10.000 personalisierte Artikel. Jede Option ist eine Position. Wählen Sie weniger Optionen oder Artikel oder entfernen Sie einige aus dem Warenkorb.',
+      'Ihr Warenkorb hat Platz für 32 verschiedene Optionen und 10.000 personalisierte Artikel. Entfernen Sie einige, um fortzufahren.',
     action: 'Mengen bearbeiten',
   });
   // Over 200 cart lines in total: generic copy, since 32 / 10,000 is not what the buyer exceeded.
@@ -65,4 +64,40 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
     message: 'Your cart has too many items to add this customization. Remove items from your cart to continue.',
     action: 'Edit quantities',
   });
+});
+
+test('Quantities says how many options to remove once the cart can’t hold them, with what the cart already has', async (t) => {
+  const sizes = Array.from({ length: 8 }, (_, index) => ({ id: `s${index}`, label: `Size ${index + 1}` }));
+  const config = {
+    ...designerProduct,
+    sizes,
+    colors: [{ ...designerProduct.colors[0], availableSizeIds: sizes.map(({ id }) => id) }],
+    variantMatrix: sizes.map(({ id }, index) => ({
+      rowId: 'white',
+      columnId: id,
+      variantId: String(101 + index),
+      available: true,
+    })),
+  };
+  const html = `<!doctype html><html><body><script type="module">
+ import {createDesignerFrame} from '/host.js';
+ createDesignerFrame({config:${JSON.stringify(config)},locale:'en',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{}),otherLines:async()=>26}},onClose(){}});
+ </script></body></html>`;
+  const { browser, origin } = await openShop(t, chromium, html, await designerScripts());
+  const page = await browser.newPage({ viewport: { width: 360, height: 740 } });
+  page.setDefaultTimeout(10000);
+  await page.goto(origin);
+  const ui = page.frameLocator('dialog > iframe');
+  await ui.locator('.steps button').nth(1).click();
+  const limit = ui.locator('.quantity-cart-limit');
+  const fill = (index: number) => ui.locator(`#quantity-white-s${index}`).fill('2');
+  for (const index of [0, 1, 2, 3, 4, 5]) await fill(index);
+  assert.equal(await limit.count(), 0, '32 of 32 fits');
+  await fill(6);
+  await limit.getByText('Your cart can hold 32 different options. Remove 1 to continue.', { exact: true }).waitFor();
+  await fill(7);
+  await limit.getByText(/Remove 2 to continue\.$/).waitFor();
+  await ui.locator('#quantity-white-s6').fill('0');
+  await ui.locator('#quantity-white-s7').fill('0');
+  await limit.waitFor({ state: 'detached' });
 });

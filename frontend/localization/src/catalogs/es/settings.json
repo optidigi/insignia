@@ -387,6 +387,7 @@
       "customer_quantities_unavailableSelection": "Selección no disponible",
       "customer_quantities_selectionName": "Nombre de la selección",
       "customer_quantities_removeUnavailableToContinue": "Quita las opciones no disponibles para continuar",
+      "customer_quantities_cartOptionLimit": "Carrito lleno",
       "customer_quantities_checkQuantity": "Comprueba la cantidad",
       "customer_quantities_useWholeNumbers": "Usa números enteros",
       "customer_quantities_fieldLabel": "Etiqueta del campo",

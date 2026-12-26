@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import { Liquid } from 'liquidjs';
 import { type BrowserType, chromium, firefox, type Page } from 'playwright';
 import { blueShirtConfig } from './buyer-configs.mts';
-import { createStorefrontTestServer, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
+import { createStorefrontTestServer, deferred, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
 
 const BROWSER_TEST_TIMEOUT_MS = 60_000;
 
@@ -207,7 +207,7 @@ for (const engine of [chromium, firefox]) {
     timeout: BROWSER_TEST_TIMEOUT_MS,
   }, async (t) => {
     const { page } = await fixture(t, engine);
-    const stylesheet = Promise.withResolvers<void>();
+    const stylesheet = deferred();
     await page.route('**/insignia-designer.css', async (route) => {
       await stylesheet.promise;
       await route.continue();

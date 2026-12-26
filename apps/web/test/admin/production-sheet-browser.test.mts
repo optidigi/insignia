@@ -257,6 +257,47 @@ test('a sheet gives every product its own page: variants, quantities, total, the
   assert.ok(words(bag).includes('Missing'));
 });
 
+test('one photo can need different print positions by size or material, even after a refund', {
+  timeout: 60000,
+}, async (t) => {
+  const { print } = await printer(t);
+  const purchase = order([
+    {
+      title: 'Apron',
+      variants: [
+        ['Small', 2],
+        ['XL', 3],
+      ],
+      sides: [['Front', [{}]]],
+    },
+    {
+      title: 'Bag',
+      variants: [
+        ['M / Canvas', 1],
+        ['M / Linen', 4],
+      ],
+      sides: [['Front', [{}]]],
+    },
+    { title: 'Notebook', variants: [[null, 1]], sides: [['Front', [{}]]] },
+  ]);
+  for (const group of purchase.groups.slice(0, 2)) {
+    const geometry = group.geometry as { views: { placements: object[] }[] };
+    Object.assign(required(geometry.views[0]?.placements[0]), {
+      variantOverrides: [{ variantId: '2', rect: { centerX: 0.7, centerY: 0.5, width: 0.15, height: 0.15 } }],
+    });
+  }
+  const whole = (await print(purchase)).flat();
+  assert.equal(photos(whole).length, 5);
+  for (const label of ['Small', 'XL', 'M / Canvas', 'M / Linen'])
+    assert.equal(words(whole).filter((text) => text === label).length, 2, label);
+  for (const entry of [required(purchase.lines[0]), required(purchase.groups[0]?.variants[0])])
+    entry.refundedQuantity = 2;
+  const left = (await print(purchase)).flat();
+  assert.equal(photos(left).length, 4);
+  assert.equal(words(left).filter((text) => text === 'Small').length, 1, 'only in the count table');
+  assert.equal(words(left).filter((text) => text === 'XL').length, 2, 'also identifies the remaining photo');
+});
+
 test('what is refunded or removed gets no page and no photo, and no total counts it', { timeout: 60000 }, async (t) => {
   const { print } = await printer(t);
   const shirt: Product = {

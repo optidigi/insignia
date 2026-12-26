@@ -250,6 +250,8 @@ export type PlacementDialogState =
       revision: number;
       issues: PlacementPublicationIssue[];
       error: 'conflict' | 'storage-error' | 'busy' | 'pending' | null;
+      /** Publishing started without a question; the window only opens when something needs an answer. */
+      direct: boolean;
     };
 
 export const initialPlacementDialogState: PlacementDialogState = { kind: 'closed' };
@@ -286,7 +288,9 @@ export type PlacementDialogEvent =
       product: PlacementProduct;
       revision: number;
       issues: PlacementPublicationIssue[];
+      direct: boolean;
     }
+  | { type: 'publish-questioned'; id: string }
   | { type: 'publish-issues-updated'; id: string; issues: PlacementPublicationIssue[] }
   | { type: 'publish-failed'; id: string; reason: 'conflict' | 'storage-error' | 'busy' | 'pending' }
   | { type: 'dialog-closed'; id: string };
@@ -298,6 +302,8 @@ export function placementDialogReducer(state: PlacementDialogState, event: Place
     return state.kind === 'copy-placement' && state.id === event.id
       ? { ...state, targetViewId: event.targetViewId }
       : state;
+  if (event.type === 'publish-questioned')
+    return state.kind === 'publish' && state.id === event.id ? { ...state, direct: false } : state;
   if (event.type === 'publish-issues-updated')
     return state.kind === 'publish' && state.id === event.id ? { ...state, issues: event.issues, error: null } : state;
   if (event.type === 'publish-failed')
@@ -338,6 +344,7 @@ export function placementDialogReducer(state: PlacementDialogState, event: Place
         revision: event.revision,
         issues: [...event.issues],
         error: null,
+        direct: event.direct,
       };
   }
 }

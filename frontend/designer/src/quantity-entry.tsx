@@ -82,6 +82,7 @@ export function QuantityEntry({
   const longList = layout.kind === 'list' && config.sizes.length > 12;
   const unnamed = config.colors[0]?.nameSource === 'default-variant';
   const generic = config.colors[0]?.nameSource === 'generic-selection';
+  const genericColumn = config.optionPresentation?.columnOption.labelSource === 'generic-selection';
   const columnOptionLabel = config.optionPresentation?.columnOption.label ?? t('customer:options.genericLabel');
 
   const rowName = useCallback(
@@ -110,13 +111,13 @@ export function QuantityEntry({
       if (!row || !size) continue;
       names.set(
         `${rowId}:${sizeId}`,
-        unnamed
-          ? t('customer:quantities.productFieldLabel', { productName: config.productName })
+        unnamed || genericColumn
+          ? t('customer:quantities.productFieldLabel', { productName: unnamed ? config.productName : rowName(row) })
           : t('customer:quantities.fieldLabel', { rowName: rowName(row), sizeLabel: size.label }),
       );
     }
     return names;
-  }, [config, layout, compact, colorRows, t, unnamed, rowName]);
+  }, [config, layout, compact, colorRows, t, unnamed, genericColumn, rowName]);
 
   function field(cell: QuantityCell, caption: string | null, stepper: boolean) {
     const { rowId, sizeId } = cell;
@@ -309,7 +310,7 @@ export function QuantityEntry({
                 {!unnamed && (
                   <div className="compact-quantity-identity">
                     <strong>{primary}</strong>
-                    <span>{secondary}</span>
+                    {!genericColumn && <span>{secondary}</span>}
                   </div>
                 )}
                 {cell.available ? (
@@ -370,7 +371,7 @@ export function QuantityEntry({
                     </button>
                   )}
                 </div>
-                {!generic && <span className="quantity-axis-label">{columnOptionLabel}</span>}
+                {!generic && !genericColumn && <span className="quantity-axis-label">{columnOptionLabel}</span>}
                 <div className={layout.kind === 'list' ? 'quantity-choice-list' : 'quantity-grid'}>
                   {visibleSizes.map((size) => {
                     const cell = cells.get(`${row.id}:${size.id}`);
@@ -380,7 +381,7 @@ export function QuantityEntry({
                         <span>{t('customer:quantities.soldOut')}</span>
                       </div>
                     ) : cell ? (
-                      field(cell, size.label, false)
+                      field(cell, genericColumn ? null : size.label, false)
                     ) : (
                       <div className="quantity-missing" key={`${row.id}:${size.id}`}>
                         <span>{size.label}</span>

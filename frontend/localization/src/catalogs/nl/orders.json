@@ -225,7 +225,6 @@
       "changed": "Het ontwerp is gewijzigd. Laad de bestelpagina opnieuw voordat je verdergaat.",
       "attachFailed": "Het ontwerp kon niet worden toegevoegd. Laad de bestelpagina opnieuw en probeer het opnieuw.",
       "retentionEnded": "Ontwerp niet meer beschikbaar.",
-      "deleteSoon": "Download het bestand voordat het op {{date}} wordt verwijderd.",
       "originalArtwork": "Origineel ontwerpbestand",
       "previewHeading": "Ontwerpvoorbeeld: {{placementName}}",
       "previewAlt": "Gecontroleerd PNG-bestand {{placementName}}",
@@ -285,6 +284,8 @@
       "customization": "Personalisatie van {{productName}}",
       "ariaLabel": "{{productName}}, ontwerp {{formattedNumber}}",
       "heading": "{{productName}} · Ontwerp {{formattedNumber}}",
+      "filesUntil": "Bestanden beschikbaar tot {{date}}",
+      "filesDeleted": "Bestanden worden op {{date}} verwijderd. Download wat je nog nodig hebt.",
       "noPlacementsHeading": "Personalisatie moet worden gecontroleerd"
     },
     "payment": {

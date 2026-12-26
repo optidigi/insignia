@@ -231,7 +231,6 @@
       "changed": "Le visuel a changé. Rechargez la page de commande avant de continuer.",
       "attachFailed": "Impossible d’ajouter le visuel. Rechargez la page de commande et réessayez.",
       "retentionEnded": "Le visuel n’est plus disponible.",
-      "deleteSoon": "Téléchargez le fichier avant sa suppression le {{date}}.",
       "originalArtwork": "Visuel original",
       "previewHeading": "Aperçu du visuel : {{placementName}}",
       "previewAlt": "Aperçu PNG vérifié, {{placementName}}",
@@ -292,6 +291,8 @@
       "customization": "Personnalisation de {{productName}}",
       "ariaLabel": "{{productName}}, personnalisation {{formattedNumber}}",
       "heading": "{{productName}} · Personnalisation {{formattedNumber}}",
+      "filesUntil": "Fichiers disponibles jusqu’au {{date}}",
+      "filesDeleted": "Les fichiers seront supprimés le {{date}}. Téléchargez ceux dont vous avez encore besoin.",
       "noPlacementsHeading": "Personnalisation à vérifier"
     },
     "payment": {
