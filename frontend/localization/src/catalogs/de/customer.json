@@ -133,6 +133,7 @@
     "soldOut": "Ausverkauft",
     "noMatchingOptions": "Keine passenden Optionen",
     "addOption": "+ Option hinzufügen",
+    "cartOptionLimit": "Ihr Warenkorb hat Platz für {{formattedMax}} verschiedene Optionen. Entfernen Sie {{formattedCount}}, um fortzufahren.",
     "noOptionsAvailable": "Derzeit sind keine Optionen verfügbar."
   },
   "options": {
@@ -257,7 +258,7 @@
     "cartRejectedStock": "Für diesen Artikel ist nicht genug Bestand vorhanden. Wir haben Ihren Warenkorb nicht geändert und Ihre Personalisierung ist weiterhin vorhanden. Verringern Sie die Menge oder versuchen Sie es später erneut.",
     "cartUndoneStock": "Für diese Menge ist nicht genug Bestand vorhanden. Es wurde nichts in Ihren Warenkorb gelegt und Ihre Personalisierung ist weiterhin vorhanden. Verringern Sie die Menge oder versuchen Sie es später erneut.",
     "cartUnconfirmed": "Wir konnten die Aktualisierung Ihres Warenkorbs nicht bestätigen und haben sie rückgängig gemacht. Ihre Personalisierung ist weiterhin vorhanden. Bitte versuchen Sie es erneut.",
-    "cartLimit": "Warenkorblimit überschritten: höchstens {{formattedMaxLines}} personalisierte Positionen und {{formattedMaxItems}} personalisierte Artikel. Jede Option ist eine Position. Wählen Sie weniger Optionen oder Artikel oder entfernen Sie einige aus dem Warenkorb.",
+    "cartLimit": "Ihr Warenkorb hat Platz für {{formattedMaxLines}} verschiedene Optionen und {{formattedMaxItems}} personalisierte Artikel. Entfernen Sie einige, um fortzufahren.",
     "cartLineLimit": "Ihr Warenkorb enthält zu viele Artikel, um diese Personalisierung hinzuzufügen. Entfernen Sie Artikel aus Ihrem Warenkorb, um fortzufahren.",
     "reviewRequired": "Dieses Produkt hat sich seit dem Öffnen geändert, zum Beispiel beim Preis oder Bestand. Prüfen Sie Ihre Auswahl und versuchen Sie es erneut.",
     "artworkExpired": "Ihr Motiv ist abgelaufen. Ersetzen Sie es, um fortzufahren.",

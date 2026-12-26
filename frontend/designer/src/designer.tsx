@@ -1,4 +1,4 @@
-import { ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_MEGAPIXELS, ARTWORK_MAX_MIB } from '@insignia/contracts';
+import { ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_MEGAPIXELS, ARTWORK_MAX_MIB, BUYER_CART_CAPACITY } from '@insignia/contracts';
 import type { SupportedLanguage } from '@insignia/ui-localization/core';
 import { selectedLanguagePreference } from '@insignia/ui-localization/core';
 import { type CustomerWordingOverlay, customerMessage } from '@insignia/ui-localization/customer';
@@ -289,11 +289,12 @@ function DesignerSession({
     document.documentElement.dir = dir;
     document.title = t('customer:chrome.designerTitle', { productName: sourceConfig.productName });
   }, [ownsDocumentLanguage, lang, dir, t, sourceConfig.productName]);
-  const genericSelection = t('customer:options.selectionFallback');
   const config = useMemo(() => {
     const { methods, sizes, optionPresentation } = sourceConfig;
     const translated = methods.some((method) => method.translations);
     const genericColumn = optionPresentation?.columnOption.labelSource === 'generic-selection';
+    // When photos group every option, the matrix has one synthetic column. Name it for
+    // the real axis (e.g. Size) rather than asking buyers for a second “Selection”.
     if (!translated && !genericColumn) return sourceConfig;
     return {
       ...sourceConfig,
@@ -309,15 +310,15 @@ function DesignerSession({
       }),
       ...(genericColumn && {
         sizes: sizes.map((size) =>
-          size.labelSource === 'generic-selection' ? { ...size, label: genericSelection } : size,
+          size.labelSource === 'generic-selection' ? { ...size, label: optionPresentation.rowOption.label } : size,
         ),
         optionPresentation: {
           ...optionPresentation,
-          columnOption: { ...optionPresentation.columnOption, label: genericSelection },
+          columnOption: { ...optionPresentation.columnOption, label: optionPresentation.rowOption.label },
         },
       }),
     };
-  }, [sourceConfig, formatLocale, genericSelection]);
+  }, [sourceConfig, formatLocale]);
   const accordionExample = initialPrints.length > 0;
   const { colors, sizes, positions, views } = config;
   const optionPresentation = resolveOptionPresentation(config.optionPresentation);
@@ -718,6 +719,29 @@ function DesignerSession({
     (sum, value) => sum + (isValidQuantity(value ?? 0, config.maxQuantity) ? (value ?? 0) : 0),
     0,
   );
+  const [otherCartLines, setOtherCartLines] = useState(0);
+  useEffect(() => {
+    if (step !== 1 || !designerOpen || suspended || !ports.cart.otherLines) return;
+    const reading = new AbortController();
+    ports.cart
+      .otherLines({ requestId: editing ?? '', signal: reading.signal })
+      .then((lines) => {
+        if (!reading.signal.aborted) setOtherCartLines(lines);
+      })
+      // Then only this design counts here; adding to the cart checks the whole cart again.
+      .catch(() => {});
+    return () => reading.abort();
+  }, [step, designerOpen, suspended, editing, ports]);
+  /** Every option with a quantity becomes one line in the cart. */
+  const cartLines = otherCartLines + Object.values(quantities).filter((value) => (value ?? 0) > 0).length;
+  const cartLinesOver = cartLines - BUYER_CART_CAPACITY.variants;
+  const cartLimitText =
+    step === 1 && cartLinesOver > 0
+      ? t('customer:quantities.cartOptionLimit', {
+          formattedCount: new Intl.NumberFormat(formatLocale).format(cartLinesOver),
+          formattedMax: new Intl.NumberFormat(formatLocale).format(BUYER_CART_CAPACITY.variants),
+        })
+      : '';
   function colorQuantity(id: ColorId): number {
     return sizes.reduce((sum, size) => {
       const value = quantities[`${id}:${size.id}`] ?? 0;
@@ -2101,17 +2125,15 @@ function DesignerSession({
                                 })}
                               </fieldset>
                             )}
-                            {(p.artworkId !== null || prints.length > 1) && (
-                              <div className="print-card-bottom">
-                                <button type="button" onClick={() => removePrint(p.id)}>
-                                  {t(
-                                    p.artworkId !== null
-                                      ? 'customer:artwork.removeArtwork'
-                                      : 'customer:quantities.remove',
-                                  )}
-                                </button>
-                              </div>
-                            )}
+                            <div className="print-card-bottom">
+                              <button type="button" onClick={() => removePrint(p.id)}>
+                                {t(
+                                  p.artworkId !== null
+                                    ? 'customer:artwork.removeArtwork'
+                                    : 'customer:quantities.remove',
+                                )}
+                              </button>
+                            </div>
                           </PrintPanel>
                         </article>
                       );
@@ -2247,7 +2269,7 @@ function DesignerSession({
                         : t('customer:chrome.viewCart')
                       : reviewUpdated
                         ? t('customer:review.updated')
-                        : ''
+                        : cartLimitText
                   }
                 />
                 {reviewUpdated && <p className="review-updated">{t('customer:review.updated')}</p>}
@@ -2257,6 +2279,7 @@ function DesignerSession({
                     <span id="cart-failure">{failureView.detail || message(failureView.message)}</span>
                   </div>
                 )}
+                {cartLimitText && <p className="quantity-cart-limit">{cartLimitText}</p>}
                 {validationIssues.length > 0 && (
                   <button type="button" className="validation-return" onClick={showValidation}>
                     {t('customer:validation.issueCount', {

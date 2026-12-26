@@ -1911,6 +1911,8 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.customerLink.help': object;
   'orders:purchaseArtwork.design.ariaLabel': { formattedNumber: string; productName: string };
   'orders:purchaseArtwork.design.customization': { productName: string };
+  'orders:purchaseArtwork.design.filesDeleted': { date: string };
+  'orders:purchaseArtwork.design.filesUntil': { date: string };
   'orders:purchaseArtwork.design.heading': { formattedNumber: string; productName: string };
   'orders:purchaseArtwork.design.noPlacementsHeading': object;
   'orders:purchaseArtwork.design.productUnavailable': object;
@@ -1932,7 +1934,6 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.placement.attach': object;
   'orders:purchaseArtwork.placement.attachFailed': object;
   'orders:purchaseArtwork.placement.changed': object;
-  'orders:purchaseArtwork.placement.deleteSoon': { date: string };
   'orders:purchaseArtwork.placement.download': object;
   'orders:purchaseArtwork.placement.fallback': { formattedNumber: string };
   'orders:purchaseArtwork.placement.lowResolution': object;
@@ -2506,6 +2507,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_postOrder_title': object;
   'settings:translations.fields.customer_postOrder_unavailable': object;
   'settings:translations.fields.customer_quantities_addOption': object;
+  'settings:translations.fields.customer_quantities_cartOptionLimit': object;
   'settings:translations.fields.customer_quantities_checkQuantity': object;
   'settings:translations.fields.customer_quantities_decreaseQuantity': object;
   'settings:translations.fields.customer_quantities_fieldLabel': object;
@@ -2917,6 +2919,7 @@ export interface CustomerMessageTable {
   'customer:postOrder.title': object;
   'customer:postOrder.unavailable': object;
   'customer:quantities.addOption': object;
+  'customer:quantities.cartOptionLimit': { formattedCount: string; formattedMax: string };
   'customer:quantities.checkQuantity': object;
   'customer:quantities.decreaseQuantity': { quantityName: string };
   'customer:quantities.fieldLabel': { rowName: string; sizeLabel: string };

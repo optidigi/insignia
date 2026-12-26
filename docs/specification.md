@@ -526,7 +526,7 @@ The [frontend ownership map](../frontend/README.md) shows which component belong
 
 **Home** shows the setup guide and order statistics of 30 days. It has one red message when shoppers can't customize: a product is live, the installation's first one went live more than a day ago, and Shopify surely reports both the app embed and the manual block off in the published theme. An unclear answer never shows it, and without a plan only the plan message shows.
 
-**Customer texts** in Settings are saved at once, apart from publishing products. **Turning Insignia on** in the theme is the merchant's own step and publishes no theme. **`/admin/signing`** is for the operator and answers 404 where the deployment has no signing owner.
+**App permissions** in Settings is listed only while one is missing that the merchant can allow. **Customer texts** in Settings are saved at once, apart from publishing products. **Turning Insignia on** in the theme is the merchant's own step and publishes no theme. **`/admin/signing`** is for the operator and answers 404 where the deployment has no signing owner.
 
 **Requests.** The browser never decides the tenant, the staff member or a private file name. The server derives production data and prices itself instead of trusting what the page sends. A 401 is tried once more with a fresh token. A failure without an answer is held back for up to 5 seconds while the page is leaving, because a navigation cancels its requests.
 
@@ -579,6 +579,8 @@ Escape does exactly what Close does. An open dialog closes first. An edited desi
 **Start.** A new design starts with the variant and quantity from the product form: 1 when the theme has no readable quantity, 0 when no variant is chosen or it isn't for sale. The quantity stays within the theme's `min` and `max`. Until the buyer changes it, it isn't unsaved work, follows the product page, and moves along to another colour. A resumed design or one from the cart keeps its own quantities.
 
 **Sold out in Quantities.** A choice says **Sold out** only when Shopify reports the variant unavailable for the whole store. One that only the theme reports as unavailable may just not be offered in this Market: it shows a dash, or "Unavailable" in the short list. A combination that doesn't exist shows a dash.
+
+**Cart limit in Quantities.** A cart holds 32 customized lines, and each option with a quantity is one. Over that, Quantities says how many options to remove, counting those of other designs in the cart. It never blocks a step.
 
 **Printed size.** When the product was measured, the Designer shows the printed size of the buyer's artwork ("30 × 18 cm"), or "Up to 30 × 24 cm" without artwork. It is the same calculation as the production sheet (`@insignia/visualizer/fit`), rounded to half a centimetre; "Up to" rounds down. A size below half a centimetre and a product that wasn't measured show nothing.
 
@@ -884,7 +886,7 @@ The database itself enforces what must be unique: a product's configuration, a r
 | Database backups | Encrypted, seven days, and never past the deadlines of what is in them |
 
 - A signed offer never outlives its artwork. When the artwork ends too soon, the buyer uploads it again or, where allowed, chooses to send it later.
-- Merchants see a warning 30 and 7 days before artwork is deleted, and can download it. An unfinished order doesn't delay the deletion.
+- The order page says until when its files are available: one line under the order's date, with the first day a file is deleted. In the last seven days that line stands out and says to download what is still needed. An unfinished order doesn't delay the deletion.
 - Deleting covers previews, thumbnails, quotes, design payloads and jobs, not only the original. File names and hashes can be personal data too.
 - Buyers' artwork is never relabelled as merchant photos to keep it longer.
 

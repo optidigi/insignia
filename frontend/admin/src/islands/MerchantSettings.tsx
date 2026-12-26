@@ -28,6 +28,7 @@ import {
   createMerchantPreferencesClient,
   MerchantPreferencesConflictError,
 } from '../shared/merchant-preferences-client.js';
+import { permissionNeeds, type ScopeDetail } from './permissions-state';
 
 const destinations = [
   {
@@ -41,16 +42,16 @@ const destinations = [
     href: '/admin/settings/translations',
   },
   {
-    title: 'settings:destinations.permissions.title',
-    description: 'settings:destinations.permissions.description',
-    href: '/admin/settings/permissions',
-  },
-  {
     title: 'settings:destinations.billing.title',
     description: 'settings:destinations.billing.description',
     href: '/admin/settings/billing',
   },
 ] as const;
+const permissions = {
+  title: 'settings:destinations.permissions.title',
+  description: 'settings:destinations.permissions.description',
+  href: '/admin/settings/permissions',
+} as const;
 const automaticLanguageValue = 'automatic';
 
 function MerchantSettings({ real = false }: { real?: boolean }) {
@@ -141,17 +142,33 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
     });
     return () => cancelAnimationFrame(frame);
   }, [emailSaving]);
-  const rows =
-    real && canReadPrivacy
+  const [permissionMissing, setPermissionMissing] = useState(false);
+  useEffect(() => {
+    const scopes = (window as unknown as { shopify?: { scopes?: { query(): Promise<ScopeDetail> } } }).shopify?.scopes;
+    if (!real || !scopes) return;
+    void scopes
+      .query()
+      .then((detail) => {
+        const { checkout, product } = permissionNeeds(detail);
+        if (mounted.current) setPermissionMissing(checkout.length + product.length > 0);
+      })
+      // Nothing the merchant can allow here.
+      .catch(() => {});
+  }, [real]);
+  const rows = [
+    ...destinations,
+    // The page only helps while there is something to allow. Home links to it when access is refused.
+    ...(permissionMissing ? [permissions] : []),
+    ...(real && canReadPrivacy
       ? [
-          ...destinations,
           {
             title: 'settings:destinations.privacy.title',
             description: 'settings:destinations.privacy.description',
             href: '/admin/settings/privacy',
           } as const,
         ]
-      : destinations;
+      : []),
+  ];
   const { t: translateUi } = useAdminLocale();
   // Shopify's toast confirms an immediate save; the page's own status text is the fallback without a host.
   const emailStatus = emailSaving

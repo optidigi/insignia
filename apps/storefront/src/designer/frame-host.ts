@@ -387,7 +387,9 @@ export function createDesignerFrame(input: {
             if (!controller.signal.aborted) send('insignia:designer:preparing', { id: data.id });
           },
         } as CartRequest);
-      } else throw new Error('Unsupported designer operation');
+      } else if (data.action === 'other-lines' && input.ports?.cart.otherLines)
+        value = await input.ports.cart.otherLines({ ...data.request, signal: controller.signal });
+      else throw new Error('Unsupported designer operation');
       if (!controller.signal.aborted) {
         if (data.action === 'commit' && matchesCartReceipt(value, data.request) && value.authority === 'shopify')
           applied = data.request;

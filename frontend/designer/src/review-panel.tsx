@@ -48,7 +48,7 @@ export function ReviewPanel({
 }: ReviewPanelProps) {
   const { t, formatLocale, moneyLocale } = useLocale();
   const optionPresentation = resolveOptionPresentation(config.optionPresentation);
-  const { rowOption } = optionPresentation;
+  const { rowOption, columnOption } = optionPresentation;
   const { positionFor, methodFor, printPrice, unitPrice, money, basePriceRange, moneyRange } = createProductModel(
     config,
     moneyLocale,
@@ -200,7 +200,7 @@ export function ReviewPanel({
                     {countLabel}
                   </div>
                 )}
-                {row.color.nameSource !== 'default-variant' && (
+                {row.color.nameSource !== 'default-variant' && columnOption.labelSource !== 'generic-selection' && (
                   <dl className={`review-size-list${rowOption.display === 'named-choice' ? ' named-choice-list' : ''}`}>
                     {row.sizes.map((size) => (
                       <div key={size.id}>

@@ -133,6 +133,7 @@
     "soldOut": "Sold out",
     "noMatchingOptions": "No matching options",
     "addOption": "+ Add option",
+    "cartOptionLimit": "Your cart can hold {{formattedMax}} different options. Remove {{formattedCount}} to continue.",
     "noOptionsAvailable": "No options are currently available."
   },
   "options": {
@@ -257,7 +258,7 @@
     "cartRejectedStock": "There isn't enough stock to add this to your cart. We didn't change your cart and your customization is still here. Lower the quantity or try again later.",
     "cartUndoneStock": "Not enough stock for this quantity. Nothing was added to your cart and your customization is still here. Lower the quantity or try again later.",
     "cartUnconfirmed": "We couldn't confirm your cart update, so we undid it. Your customization is still here. Please try again.",
-    "cartLimit": "Cart limit exceeded: up to {{formattedMaxLines}} customized lines and {{formattedMaxItems}} customized items. Each option is one line. Choose fewer options or items, or remove some from your cart.",
+    "cartLimit": "Your cart can hold {{formattedMaxLines}} different options and {{formattedMaxItems}} customized items. Remove some to continue.",
     "cartLineLimit": "Your cart has too many items to add this customization. Remove items from your cart to continue.",
     "reviewRequired": "This product changed since you opened it, for example its price or stock. Check your choices and try again.",
     "artworkExpired": "Your artwork has expired. Replace it to continue.",

@@ -191,3 +191,11 @@ test('a proposal names the company location and the garment prices the page show
   await company.live.ports.review!.prepare(request([{ variantId: '101', quantity: 1 }]));
   assert.deepEqual(company.proposals[0]?.company, { locationId: '77', prices: { '101': '1000' } });
 });
+
+test('the lines of other designs are what the limit counts besides the open design', async () => {
+  const { live } = fixture([retained(1)], { ordinary: 3 });
+  const { signal } = new AbortController();
+  assert.equal(await live.ports.cart.otherLines!({ requestId: '', signal }), 1);
+  live.registerDesign('open', retained(1));
+  assert.equal(await live.ports.cart.otherLines!({ requestId: 'open', signal }), 0);
+});

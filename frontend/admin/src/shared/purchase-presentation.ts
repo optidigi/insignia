@@ -28,13 +28,9 @@ export function purchasedVariantLabel(
 
 export { PurchaseOriginalDownloadSchema } from '@insignia/contracts';
 
-const DAY_MS = 86_400_000;
-export function artworkDeletionWarning(expiresAt: string, now: number): 'warning' | 'critical' | null {
-  const left = Date.parse(expiresAt) - now;
-  if (!(left > 0) || left > 30 * DAY_MS) return null;
-  return left <= 7 * DAY_MS ? 'critical' : 'warning';
-}
-export function formatOrderEditedDate(locale: string, value: string, timeZone: string | undefined): string {
+/** In its last week the day an order's files are deleted stands out (spec §10.4). */
+export const deletedSoon = (deletesAt: number, now: number) => deletesAt - now <= 7 * 86_400_000;
+export function formatShopDay(locale: string, value: string, timeZone: string | undefined): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: timeZone ?? 'UTC' }).format(new Date(value));
 }
 export function formatShopDateTime(
