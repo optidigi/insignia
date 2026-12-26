@@ -38,7 +38,7 @@
   },
   "devDependencies": {
     "@astrojs/compiler-rs": "0.6.0",
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "@swc/core": "1.16.32",
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
