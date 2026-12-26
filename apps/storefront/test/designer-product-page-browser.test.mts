@@ -188,6 +188,33 @@ for (const engine of [chromium, firefox]) {
     await step(page, -1);
     await left(page);
   });
+
+  test(`${engine.name()}: a prepared Designer uses the product selection at the click`, {
+    timeout: BROWSER_TEST_TIMEOUT_MS,
+  }, async (t) => {
+    const { page } = await fixture(t, engine);
+    await page.evaluate(() => {
+      const form = document.createElement('form');
+      form.action = '/cart/add';
+      form.innerHTML = '<input name="id" value="333"><input name="quantity" value="2">';
+      document.querySelector('insignia-buyer')?.before(form);
+    });
+    await trigger(page).focus();
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLIFrameElement>('dialog:not([open]) > iframe[srcdoc]')?.style.visibility ===
+        'visible',
+    );
+    await page.locator('dialog:not([open]) > iframe[srcdoc]').evaluate((frame) => {
+      frame.id = 'prepared-frame';
+    });
+    await page.locator('form [name="id"]').fill('222');
+    await page.locator('form [name="quantity"]').fill('4');
+    await open(page);
+    assert.equal(await page.locator('dialog:modal > #prepared-frame').count(), 1);
+    await openQuantities(page);
+    assert.equal(await designer(page).locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
+  });
 }
 
 test('a theme iframe that takes our step back does not stop Back from closing the next Designer', {
@@ -273,7 +300,7 @@ test('a fresh design starts with the variant and quantity of the product form', 
 }, async (t) => {
   const { page } = await fixture(t, chromium);
   const quantity = designer(page).locator('input[inputmode=numeric]:enabled').first();
-  for (const [form, expected] of [
+  for (const [form, expected, search = '?product'] of [
     [
       '<form action="/cart/add"><input name="id" value="222"></form><input name="quantity" form="buy" value="3" max="5">' +
         '<form action="/cart/add" id="buy"><input name="id" value="222"></form>',
@@ -282,11 +309,15 @@ test('a fresh design starts with the variant and quantity of the product form', 
     ['<form action="/cart/add"><input name="id" value="222"><input name="quantity" value="9" max="5"></form>', '5'],
     ['<form action="/cart/add"><input name="id" value="222"></form>', '1'],
     ['<form action="/cart/add"><input name="id" value=""></form>', '0'],
+    ['<form action="/cart/add"><input name="id" value=""></form>', '1', '?variant=222'],
   ] as const) {
-    await page.evaluate((markup) => {
-      history.replaceState({ theme: 'state' }, '', '/?product');
-      document.body.innerHTML = `<main>${markup}<insignia-buyer product-id="111" country="US"></insignia-buyer></main>`;
-    }, form);
+    await page.evaluate(
+      ([markup, query]) => {
+        history.replaceState({ theme: 'state' }, '', `/${query}`);
+        document.body.innerHTML = `<main>${markup}<insignia-buyer product-id="111" country="US"></insignia-buyer></main>`;
+      },
+      [form, search],
+    );
     await open(page);
     await openQuantities(page);
     assert.equal(await quantity.inputValue(), expected);

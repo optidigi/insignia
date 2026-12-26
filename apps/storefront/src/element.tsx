@@ -349,7 +349,7 @@ export class InsigniaBuyer extends HTMLElement {
     modal?: ReturnType<typeof createDesignerModal>,
   ): Promise<LiveDesigner> {
     const generation = this.generation;
-    const { mountLiveDesigner } = await import('./designer/controller');
+    const { mountLiveDesigner, readProductPageSelection } = await import('./designer/controller');
     return mountLiveDesigner({
       initiallyHidden,
       modal,
@@ -365,7 +365,7 @@ export class InsigniaBuyer extends HTMLElement {
       storage: sessionStorage,
       repair: this.hasAttribute('repair'),
       line: this.line,
-      productPageSelection: () => this.productPageSelection(),
+      productPageSelection: () => readProductPageSelection(this),
       unavailableVariantIds: this.variantIds('unavailable-variant-ids'),
       listedVariantIds: this.variantIds('variant-ids'),
       isCurrent: () => generation === this.generation,
@@ -419,43 +419,6 @@ export class InsigniaBuyer extends HTMLElement {
     };
     this.stopBusy = stopBusy;
     return stopBusy;
-  }
-  /**
-   * The variant and quantity chosen in this product's form, read when the Designer opens. Only a starting point for a
-   * fresh design (#499): the Designer maps it to a variant it offers, and quotes still decide everything.
-   */
-  private productPageSelection() {
-    const productId = this.getAttribute('product-id');
-    const forms = [
-      ...(this.closest('.shopify-section, section, product-info, main') ?? document).querySelectorAll<HTMLFormElement>(
-        'form[action*="/cart/add"]',
-      ),
-    ];
-    let variantId: string | undefined;
-    let quantity = 1;
-    for (const form of forms) {
-      const product = form.querySelector<HTMLInputElement>('input[name="product-id"]')?.value;
-      if (product && productId && product !== productId) continue;
-      const value = form.querySelector<HTMLInputElement | HTMLSelectElement>('[name="id"]')?.value ?? '';
-      if (!/^[1-9][0-9]{0,19}$/.test(value)) continue;
-      variantId ??= value;
-      if (value !== variantId) continue;
-      // The quantity field may stand outside its form (`form` attribute), and a theme's instalments form, which can
-      // come first, has none.
-      const field = [...form.elements].find((control) => (control as HTMLInputElement).name === 'quantity') as
-        | HTMLInputElement
-        | undefined;
-      const chosen = Number(field?.value);
-      if (!field || !Number.isSafeInteger(chosen) || chosen < 1) continue;
-      // The theme writes Shopify's purchase limits of the variant on the field.
-      quantity = Math.max(Math.min(chosen, Number(field.max) || chosen), Number(field.min) || 1);
-      break;
-    }
-    if (!variantId) {
-      const fromUrl = new URLSearchParams(location.search).get('variant') ?? '';
-      if (/^[1-9][0-9]{0,19}$/.test(fromUrl)) variantId = fromUrl;
-    }
-    return variantId ? { variantId, quantity } : undefined;
   }
   /** Shows an existing Designer again; true when nothing else is to be opened. */
   private async reopen(frame: NonNullable<InsigniaBuyer['liveFrame']>, generation: number) {
