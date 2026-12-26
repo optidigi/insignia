@@ -53,6 +53,7 @@ async function secondTab(t: TestContext, { published = false, first = structured
   await f.open();
   return {
     page: f.page,
+    setStorePreparingUntil: f.setStorePreparingUntil,
     saves,
     otherTabSaves: (next: MerchantDraft) => {
       stored = { version: stored.version + 1, draft: next };
@@ -161,7 +162,6 @@ test('unsaved or open work keeps its place with the warning; once it is gone, th
     ['Copy setup', () => pageAction('Copy setup to products'), closeDialog],
     ['Remove setup', () => pageAction('Remove setup'), closeDialog],
     ['Take off', () => pageAction('Take off customization'), closeDialog],
-    ['Publish', () => publish(page).evaluate((element: HTMLElement) => element.click()), closeDialog],
   ];
   let shown = 'Right chest';
   let going = true;
@@ -184,6 +184,24 @@ test('unsaved or open work keeps its place with the warning; once it is gone, th
       shown = next;
       going = true;
     });
+});
+
+test('an open publish review keeps the draft until the merchant closes it', { timeout: 45_000 }, async (t) => {
+  const e = await secondTab(t, { first: named('Right chest') });
+  // An ordinary publish goes straight through. A store still being set up needs a review.
+  e.setStorePreparingUntil(new Date(Date.now() + 20 * 60_000).toISOString());
+  await publish(e.page).evaluate((element: HTMLElement) => element.click());
+  const review = e.page.locator('s-modal').filter({ hasText: 'Publish customization?' });
+  await review.locator('[data-publish-wait]').waitFor();
+  e.otherTabSaves(named('Other tab'));
+  await e.look();
+  await warning(e.page).waitFor();
+  assert.equal(await name(e.page).inputValue(), 'Right chest');
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await review.waitFor({ state: 'hidden' });
+  await e.look();
+  await nameBecomes(e.page, 'Other tab');
+  await assertQuiet(e.page);
 });
 
 test('a drag in progress is left alone, and then counts as unsaved', { timeout: 45_000 }, async (t) => {
