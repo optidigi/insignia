@@ -5,7 +5,7 @@ import {
   type SelectedProductSetup,
 } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
-import { type BuyerConfigContext, buyerRequestOptions, fetchBuyerConfig } from './buyer-request.ts';
+import { type BuyerConfigContext, type BuyerResponse, buyerRequestOptions, fetchBuyerConfig } from './buyer-request.ts';
 import {
   adoptTabSession,
   type BuyerSessionGrant,
@@ -114,9 +114,9 @@ const usable = (value: Session) =>
   Number.isFinite(Date.parse(value.expiresAt)) &&
   Date.parse(value.expiresAt) > Date.now();
 
-async function decodeBuyerResponse<T>(response: Response, route?: string): Promise<T> {
+async function decodeBuyerResponse<T>(response: Response, route?: string, body = response.text()): Promise<T> {
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
+    const error = await body.then(JSON.parse).catch(() => ({}));
     throw Object.assign(
       new Error(typeof error?.message === 'string' ? error.message : 'Customization request unavailable'),
       {
@@ -138,7 +138,7 @@ async function decodeBuyerResponse<T>(response: Response, route?: string): Promi
       },
     );
   }
-  const text = await response.text();
+  const text = await body;
   if (text.length > 1048576) throw new Error('Response too large');
   const parsed: unknown = JSON.parse(text);
   if (!route) return parsed as T;
@@ -159,11 +159,12 @@ async function decodeBuyerResponse<T>(response: Response, route?: string): Promi
 /** Validate the public answer and resolve any company prices before handing it to the Designer. */
 export async function readBuyerConfig(
   { proxyBase, productId, companyLocationId }: BuyerConfigContext,
-  response: Promise<Response>,
+  { response, body }: BuyerResponse,
   signal?: AbortSignal,
   fetchImpl = fetch,
 ): Promise<BuyerConfig> {
-  const config = await decodeBuyerResponse<BuyerConfig>(await response, 'config');
+  signal?.throwIfAborted();
+  const config = await decodeBuyerResponse<BuyerConfig>(response, 'config', body);
   if (!companyLocationId) return config;
   // A different product comes from the cart, so its name says what to remove.
   const item = config.productId === productId ? undefined : config.title;
@@ -322,7 +323,7 @@ export function createBuyerApi({
     config: async (signal?: AbortSignal, targetProduct = productId) => {
       const context = { proxyBase, productId, country, marketId, companyLocationId };
       if (!/^[1-9][0-9]{0,19}$/.test(targetProduct)) throw new Error('Invalid product');
-      const response = fetchBuyerConfig({ ...context, productId: targetProduct }, signal, fetchImpl);
+      const response = await fetchBuyerConfig({ ...context, productId: targetProduct }, signal, fetchImpl);
       return readBuyerConfig(context, response, signal, fetchImpl);
     },
     async private<T>(

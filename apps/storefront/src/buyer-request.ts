@@ -9,17 +9,18 @@ export type BuyerConfigContext = {
 };
 
 export function buyerRequestOptions(signal?: AbortSignal) {
+  const deadline = AbortSignal.timeout(10000);
   return {
     // Shopify's storefront access gate needs its same-origin cookie.
     credentials: 'same-origin',
     cache: 'no-store',
     redirect: 'error',
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
+    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
     headers: { Accept: 'application/json' },
   } satisfies RequestInit;
 }
 
-export async function fetchBuyerConfig(
+export async function requestBuyerConfig(
   { proxyBase, productId, country, marketId, companyLocationId }: BuyerConfigContext,
   signal?: AbortSignal,
   fetchImpl = fetch,
@@ -32,3 +33,12 @@ export async function fetchBuyerConfig(
   if (companyLocationId) params.set('company', '1');
   return fetchImpl(`${proxyBase}/v1/config?${params}`, buyerRequestOptions(signal));
 }
+
+// Finish the transport before the lazy Designer code handles the response.
+export async function fetchBuyerConfig(context: BuyerConfigContext, signal?: AbortSignal, fetchImpl = fetch) {
+  const response = await requestBuyerConfig(context, signal, fetchImpl);
+  const body = response.text();
+  await body.catch(() => {});
+  return { response, body };
+}
+export type BuyerResponse = Awaited<ReturnType<typeof fetchBuyerConfig>>;

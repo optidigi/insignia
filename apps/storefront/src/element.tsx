@@ -1,5 +1,5 @@
 import type { BuyerConfig } from './buyer';
-import { fetchBuyerConfig } from './buyer-request';
+import { type BuyerConfigContext, fetchBuyerConfig, requestBuyerConfig } from './buyer-request';
 import { adoptTabSession, readBuyerSession, sharedBuyerStorage } from './buyer-session';
 import type { trackCartFocus } from './cart-focus';
 import { isCustomized, LINE, shownLabel } from './cart-line';
@@ -26,6 +26,15 @@ const loadDesignerModal = (locale: string) =>
     await modal.prepareDesignerLanguage(locale);
     return modal;
   });
+function loadConfig(context: BuyerConfigContext, signal: AbortSignal) {
+  const reply = fetchBuyerConfig(context, signal);
+  const buyer = import('./buyer');
+  const config = Promise.all([reply, buyer]).then(([response, { readBuyerConfig }]) =>
+    readBuyerConfig(context, response, signal),
+  );
+  void config.catch(() => {});
+  return { buyer, config };
+}
 // Touch devices have no hover: the first press is the earliest intent, ahead of its click.
 const intentEvents = ['pointerenter', 'focus', 'pointerdown', 'touchstart'] as const;
 // The open Designer's context: a change discards a prepared or retained Designer.
@@ -146,11 +155,22 @@ export class InsigniaBuyer extends HTMLElement {
   }
   private clearPreparation() {
     if (InsigniaBuyer.preparationOwner === this) InsigniaBuyer.preparationOwner = undefined;
-    this.preparation?.controller.abort();
-    this.preparation?.warm?.destroy();
-    clearTimeout(this.preparation?.expiryTimer);
-    this.preparation?.removeAssets?.();
+    const preparation = this.preparation;
     this.preparation = undefined;
+    if (!preparation) return;
+    preparation.controller.abort();
+    preparation.warm?.destroy();
+    clearTimeout(preparation.expiryTimer);
+    preparation.removeAssets?.();
+  }
+  private currentPreparation() {
+    const preparation = this.preparation;
+    if (
+      preparation?.context === this.context() &&
+      !preparation.controller.signal.aborted &&
+      preparation.expiresAt > Date.now()
+    )
+      return preparation;
   }
   /** Buyer intent: fetch public presentation and the Designer's immutable assets ahead of a likely click. */
   private prepare() {
@@ -160,27 +180,19 @@ export class InsigniaBuyer extends HTMLElement {
       if (owner.mounting || owner.liveFrame) return;
       owner.clearPreparation();
     }
-    const context = this.context();
-    if (
-      this.preparation?.context === context &&
-      !this.preparation.controller.signal.aborted &&
-      this.preparation.expiresAt > Date.now()
-    )
-      return;
+    if (this.currentPreparation()) return;
     this.clearPreparation();
     const inputs = this.buyerContext();
     if (!/^[1-9][0-9]{0,19}$/.test(inputs.productId)) return;
     const controller = new AbortController();
-    const response = fetchBuyerConfig(inputs, controller.signal);
-    void response.catch(() => {});
+    const { buyer, config } = loadConfig(inputs, controller.signal);
     InsigniaBuyer.preparationOwner = this;
-    const preparation = {
-      context,
+    const preparation: NonNullable<InsigniaBuyer['preparation']> = {
+      context: this.context(),
       controller,
       expiresAt: Date.now() + 60000,
-      source: import('./buyer').then(async ({ buyerPresentationExpiry, noteAnswer, readBuyerConfig }) => {
-        controller.signal.throwIfAborted();
-        const source = await noteAnswer(this, readBuyerConfig(inputs, response, controller.signal));
+      source: buyer.then(async ({ buyerPresentationExpiry, noteAnswer }) => {
+        const source = await noteAnswer(this, config, controller.signal);
         preparation.expiresAt = buyerPresentationExpiry(source, preparation.expiresAt);
         if (
           controller.signal.aborted ||
@@ -201,9 +213,6 @@ export class InsigniaBuyer extends HTMLElement {
         else preparation.warm = warm;
         return source;
       }),
-      warm: undefined as LiveDesigner | undefined,
-      expiryTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-      removeAssets: undefined as (() => void) | undefined,
     };
     this.preparation = preparation;
     void preparation.source.catch(() => {
@@ -241,22 +250,18 @@ export class InsigniaBuyer extends HTMLElement {
     const check = ++this.marketCheck;
     this.marketRefused = false;
     // Attributes arrive one by one: ask once they have settled, for the final context.
-    queueMicrotask(() => {
+    queueMicrotask(async () => {
       const { proxyBase, productId, country, marketId } = this.buyerContext();
       if (check !== this.marketCheck || !this.isConnected || !this.soldOut() || !/^[1-9][0-9]{0,19}$/.test(productId))
         return;
       const context = { proxyBase, productId, country, marketId };
       const key = contextKey(context);
       if (failedSoldOutChecks.has(key)) return;
-      const apply = (refused: boolean | undefined) => {
-        if (refused === undefined) failedSoldOutChecks.add(key);
-        if (check !== this.marketCheck || !refused) return;
-        this.marketRefused = true;
-        this.syncAvailability();
-      };
-      const answer = contextSupport(context);
-      if (typeof answer === 'boolean') apply(answer);
-      else void answer.then(apply);
+      const refused = await contextSupport(context, key);
+      if (refused === undefined) failedSoldOutChecks.add(key);
+      if (check !== this.marketCheck || !refused) return;
+      this.marketRefused = true;
+      this.syncAvailability();
     });
   }
   private quietLabel = false;
@@ -481,12 +486,7 @@ export class InsigniaBuyer extends HTMLElement {
       this.root.textContent = 'Customization unavailable';
       return;
     }
-    const prepared =
-      this.preparation?.context === this.context() &&
-      !this.preparation.controller.signal.aborted &&
-      this.preparation.expiresAt > Date.now()
-        ? this.preparation
-        : undefined;
+    const prepared = this.currentPreparation();
     if (!prepared) this.clearPreparation();
     if (prepared?.warm?.ready) {
       const warm = prepared.warm;
@@ -503,17 +503,8 @@ export class InsigniaBuyer extends HTMLElement {
     };
     // Start the public read while the lazy code and language load. Apply its
     // answer only once the opening still owns the localized dialog.
-    const coldResponse = prepared ? undefined : fetchBuyerConfig(context, opening.signal);
-    void coldResponse?.catch(() => {});
+    const cold = prepared ? undefined : loadConfig(context, opening.signal);
     preloadOpenPath(locale);
-    const buyer = import('./buyer');
-    const coldConfig =
-      coldResponse &&
-      buyer.then(({ readBuyerConfig }) => {
-        opening.signal.throwIfAborted();
-        return readBuyerConfig(context, coldResponse, opening.signal);
-      });
-    void (coldConfig ?? buyer).catch(() => {});
     let modal: Awaited<ReturnType<typeof loadDesignerModal>>;
     try {
       modal = await loadDesignerModal(locale);
@@ -563,16 +554,13 @@ export class InsigniaBuyer extends HTMLElement {
       pending.destroy();
     };
     try {
-      const { noteAnswer, readBuyerConfig } = await buyer;
-      const candidate = prepared ? await prepared.source : undefined;
+      let source = await prepared?.source;
       opening.signal.throwIfAborted();
-      const source =
-        candidate && prepared && prepared.expiresAt > Date.now()
-          ? candidate
-          : await noteAnswer(
-              this,
-              coldConfig ?? readBuyerConfig(context, fetchBuyerConfig(context, opening.signal), opening.signal),
-            );
+      if (!source || (prepared && prepared.expiresAt <= Date.now())) {
+        const { buyer, config } = cold ?? loadConfig(context, opening.signal);
+        const { noteAnswer } = await buyer;
+        source = await noteAnswer(this, config, opening.signal);
+      }
       if (generation !== this.generation) return;
       if (prepared) {
         prepared.warm?.destroy();
@@ -663,24 +651,19 @@ const contextAnswers = new Map<string, boolean | Promise<boolean | undefined>>()
 type StorefrontContext = { proxyBase: string; productId: string; country: string; marketId?: string };
 const contextKey = (input: StorefrontContext) =>
   JSON.stringify([input.proxyBase, input.productId, input.country, input.marketId ?? '']);
-function contextSupport(input: StorefrontContext): boolean | Promise<boolean | undefined> {
-  const key = contextKey(input);
+function contextSupport(input: StorefrontContext, key = contextKey(input)) {
   const known = contextAnswers.get(key);
   if (known !== undefined) return known;
-  const asked = fetchBuyerConfig(input)
-    .then(
-      async (response) => {
-        if (response.ok) {
-          // Only the status matters: the presentation is not needed here.
-          void response.body?.cancel().catch(() => {});
-          return false;
-        }
-        if (response.status !== 422) return undefined;
-        const body: unknown = await response.json().catch(() => null);
-        return (body as { code?: unknown } | null)?.code === 'UNSUPPORTED_MARKET' ? true : undefined;
-      },
-      () => undefined,
-    )
+  const asked = requestBuyerConfig(input)
+    .then(async (response) => {
+      if (response.ok) {
+        // Only the status matters: the presentation is not needed here.
+        void response.body?.cancel().catch(() => {});
+        return false;
+      }
+      if (response.status === 422 && (await response.json())?.code === 'UNSUPPORTED_MARKET') return true;
+    })
+    .catch(() => undefined)
     .then((answer) => {
       if (answer === undefined) contextAnswers.delete(key);
       else contextAnswers.set(key, answer);
