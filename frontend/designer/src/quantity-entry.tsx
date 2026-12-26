@@ -1,7 +1,6 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useMemo, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
-import { itemCount } from './item-count';
 import { IconX } from './legacy-icons';
 import { LiveMessage } from './live-message';
 import { isValidQuantity, type Quantities } from './model';
@@ -84,19 +83,46 @@ export function QuantityEntry({
   const generic = config.colors[0]?.nameSource === 'generic-selection';
   const columnOptionLabel = config.optionPresentation?.columnOption.label ?? t('customer:options.genericLabel');
 
-  function rowName(row: ProductConfig['colors'][number] | undefined): string {
-    if (!row) return t('customer:options.genericLabel');
-    return row.nameSource === 'generic-selection'
-      ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
-      : row.name;
+  const rowName = useCallback(
+    (row: ProductConfig['colors'][number]): string => {
+      return row.nameSource === 'generic-selection'
+        ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
+        : row.name;
+    },
+    [config.optionPresentation, t],
+  );
+
+  const formatCount = useMemo(() => new Intl.NumberFormat(formatLocale).format, [formatLocale]);
+  function countLabel(count: number) {
+    return t('customer:quantities.quantityCount', { count, formattedCount: formatCount(count) });
   }
 
+  const fieldNames = useMemo(() => {
+    const rows = new Map(config.colors.map((row) => [row.id, row]));
+    const sizes = new Map(config.sizes.map((size) => [size.id, size]));
+    const selectedRows = new Set(colorRows);
+    const names = new Map<string, string>();
+    for (const { rowId, sizeId } of layout.cells) {
+      if (!compact && !selectedRows.has(rowId)) continue;
+      const row = rows.get(rowId);
+      const size = sizes.get(sizeId);
+      if (!row || !size) continue;
+      names.set(
+        `${rowId}:${sizeId}`,
+        unnamed
+          ? t('customer:quantities.productFieldLabel', { productName: config.productName })
+          : t('customer:quantities.fieldLabel', { rowName: rowName(row), sizeLabel: size.label }),
+      );
+    }
+    return names;
+  }, [config, layout, compact, colorRows, t, unnamed, rowName]);
+
   function field(cell: QuantityCell, caption: string | null, stepper: boolean) {
-    const row = config.colors.find((row) => row.id === cell.rowId);
-    const size = config.sizes.find((size) => size.id === cell.sizeId);
-    if (!row || !size) return null;
-    const key = `${row.id}:${size.id}`;
-    const target = `quantity-${row.id}-${size.id}`;
+    const { rowId, sizeId } = cell;
+    const key = `${rowId}:${sizeId}`;
+    const name = fieldNames.get(key);
+    if (name === undefined) return null;
+    const target = `quantity-${rowId}-${sizeId}`;
     const value = quantities[key] ?? 0;
     const invalid = !isValidQuantity(value, config.maxQuantity);
     const issue = validationIssues.find((issue) => issue.target === target);
@@ -112,9 +138,6 @@ export function QuantityEntry({
         : Number.isFinite(value)
           ? `${value || (stepper ? 0 : '')}`
           : '';
-    const name = unnamed
-      ? t('customer:quantities.productFieldLabel', { productName: config.productName })
-      : t('customer:quantities.fieldLabel', { rowName: rowName(row), sizeLabel: size.label });
     // Not really disabled at a limit: that would drop the keyboard focus of the buyer who pressed.
     const atMinimum = value <= 0;
     const atMaximum = value >= config.maxQuantity;
@@ -128,7 +151,7 @@ export function QuantityEntry({
         id={target}
         type="text"
         inputMode="numeric"
-        name={`${row.id}-${size.id}-quantity`}
+        name={`${rowId}-${sizeId}-quantity`}
         disabled={!cell.available}
         title={!cell.available ? t('customer:quantities.unavailableForSelection') : undefined}
         autoComplete="off"
@@ -138,8 +161,8 @@ export function QuantityEntry({
         value={shown}
         placeholder={cell.available ? '0' : '—'}
         onFocus={(event) => {
-          setFocusedSize(size.id);
-          onSelectRow(row.id);
+          setFocusedSize(sizeId);
+          onSelectRow(rowId);
           event.currentTarget.select();
           revealAboveFooter(event.currentTarget);
         }}
@@ -157,7 +180,7 @@ export function QuantityEntry({
           const text = event.currentTarget.value;
           setTyped((current) => ({ ...current, [key]: text }));
           setStepped(null);
-          onChange(row.id, size.id, enteredQuantity(text));
+          onChange(rowId, sizeId, enteredQuantity(text));
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter') return;
@@ -244,7 +267,7 @@ export function QuantityEntry({
                   <strong>{name}</strong>
                   <small>
                     {isValidQuantity(value ?? 0, config.maxQuantity)
-                      ? t('customer:quantities.quantityCount', itemCount(value ?? 0, formatLocale))
+                      ? countLabel(value ?? 0)
                       : t('customer:quantities.checkQuantity')}
                   </small>
                 </span>
@@ -326,9 +349,7 @@ export function QuantityEntry({
                     {!named && <span className="mini-swatch" style={{ background: row.hex }} />}
                     <strong>{rowName(row)}</strong>
                   </div>
-                  <span className="quantity-group-count">
-                    {count > 0 ? t('customer:quantities.quantityCount', itemCount(count, formatLocale)) : ''}
-                  </span>
+                  <span className="quantity-group-count">{count > 0 ? countLabel(count) : ''}</span>
                   {colorRows.length > 1 && (
                     <button
                       type="button"
@@ -394,10 +415,7 @@ export function QuantityEntry({
           {t('customer:quantities.noOptionsAvailable')}
         </p>
       )}
-      <LiveMessage
-        event={stepped}
-        text={stepped ? t('customer:quantities.quantityCount', itemCount(stepped.count, formatLocale)) : ''}
-      />
+      <LiveMessage event={stepped} text={stepped ? countLabel(stepped.count) : ''} />
     </div>
   );
 }
