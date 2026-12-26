@@ -52,7 +52,7 @@ Pull requests run the packaging jobs only when they touch the
 failed packaging and qualification steps keep their logs. Same-repository `release/` PRs also keep the
 full archives for [Shopify version binding](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version).
 [Release image custody](../../.github/workflows/images.yml) publishes the archives of the marked
-merge-group run, or of the push run itself (the five app images, private, and the public marketing site
+merge-group run, or of the push run itself (the four app images, private, and the public marketing site
 image), to GHCR and verifies their manifest digests; only a docs-route push publishes nothing. App and site are one product with one
 [release](../../deployment/m5-runtime/README.md#release-channels).
 Production keeps the current running images and the data and configuration needed to run them.

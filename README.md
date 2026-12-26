@@ -44,7 +44,7 @@ printed URL. See the [frontend guide](frontend/README.md) for UI ownership and p
 | `corepack pnpm check:types` | Type-check the workspace projects. |
 | `corepack pnpm test:unit` | Run the core package and worker tests. |
 | `corepack pnpm test:browser` | Run the web and storefront suites. See the [browser setup](frontend/README.md#checks). |
-| `corepack pnpm test:runtime` | Run the offline Shopify restore replay and runtime entry checks. |
+| `corepack pnpm test:runtime` | Run the runtime entry checks. |
 | `corepack pnpm test:database:isolated` | Run migrations and tests on a disposable [PostgreSQL 18 fixture](packages/database/README.md). |
 | `corepack pnpm check` | Run the full workspace checks, including Rust and browser coverage. |
 

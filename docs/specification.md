@@ -429,7 +429,7 @@ A plan can include a limited number of customizable products (`includedProducts`
 
 **What the merchant sees.** Home and Products show one message while the plan leaves published products out: before a smaller plan starts, with the day in the store's time zone, and afterwards until the store owner has chosen, or again when a chosen product was deleted or taken off. Without a plan it offers one. When everything fits, or Shopify didn't answer, nothing is shown. The Products list says "Stays available", "Available until" with the day, or "Unavailable".
 
-**Choosing.** One window lists the published products, best sellers first, with a search over all. It opens from the message, from a selection on Products, and from the publish dialog when the plan is full, with the editor's product in it. Only the store owner can choose; other staff can read it. A save names the choice it started from, so a choice made meanwhile is never overwritten.
+**Choosing.** One window lists the published products, best sellers first, with a search over all. It opens from the message, from a selection on Products, and from the publish dialog when the plan is full, with the editor's product in it. Only the store owner sees it and can choose. A save names the choice it started from, so a choice made meanwhile is never overwritten.
 
 #### Order counts and the production sheet
 

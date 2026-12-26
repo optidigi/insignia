@@ -92,20 +92,25 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 
 ### Next production release
 
-Production runs an image from before migration 98. The release that brings the newer ones has a fixed order:
+Production runs an image from before migration 98. **The server goes first, on the running Shopify version's profile, and the Shopify version last.** So signing never pauses; publishing and saving some method prices fail for the few minutes between steps 3 and 4. Do it in one session:
 
-1. **Before the images:** remove `TRACK_VERIFIER_IMAGE` and `DERIVE_VERIFIER_MANIFEST_SHA256` from infra's `prod.env`, because no verifier image is built any more; the verifier keeps running. Then migrations 98 to 104, then `scripts/worker/queue-roles.sql` as the schema owner. Without 100 and those grants saving a method fails; without 104 no upload can start.
-2. **The images.** In the [promote check](#promote-to-production) only the line `production ledger` may fail, with exactly 105 to 108 as not applied.
-3. **At once after the images:** 105 to 108, in order. The new web can't finish a publish until 107 is applied, and the monitor's snapshot needs 106.
-4. **After 105 there is no way back to `3ee3ab1d` without migrating down, and after 108 none at all.** So check signing, a publish and an order between 107 and 108.
-5. **Clean up** once no older image is needed. Remove the verifier service and the publish hold's settings, scripts and secrets from infra. Then drop the four unused roles. Migrations can't, because roles belong to the whole server. As the schema owner, in each database of that server:
+1. **Prepare.** Create the Shopify version inactive and merge its profile and binding ([steps 1 to 4](#deploy-next)), so that one set of images carries it. Remove `TRACK_VERIFIER_IMAGE` and `DERIVE_VERIFIER_MANIFEST_SHA256` from infra's `prod.env`, because no verifier image is built any more; the verifier keeps running.
+2. **No unfinished publish.** Both counts must be 0, now and again before 105: the new images can't restore a product that the old one still holds, and 106 refuses. Then apply migrations 98 to 104.
    ```sql
-   DROP OWNED BY insignia_publication_hold, insignia_publication_operator;
+   SELECT count(*) FROM m4_publication_progress WHERE phase<>'active';
+   SELECT count(*) FROM m5_activation_state WHERE hold IS NOT NULL AND kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED');
+   ```
+3. **The images.** In the [promote check](#promote-to-production) only the line `production ledger` may fail, with exactly 105 to 108 as not applied.
+4. **At once after the images:** 105, 106 and 107. Until 107 no publish can finish, and a method price that live products inherit can't be saved. The monitor's snapshot needs 106. Then check signing, a publish and an order, and apply 108. After 105 there is no way back to `3ee3ab1d` without migrating down, and after 108 none at all.
+5. **The Shopify version**, then the profile ([step 5](#deploy-next)). Until both are live, don't publish a product with more than 100 variant photos and don't take customization off: the old storefront file can't open such a product, and the old Functions don't refuse a taken-off one.
+6. **Clean up** once no older image is needed. Remove the verifier service and the publish hold's settings, scripts and secrets from infra. Then drop the five unused roles. Migrations can't, because roles belong to the whole server. As the schema owner, in each database of that server:
+   ```sql
+   DROP OWNED BY insignia_publication_hold, insignia_publication_operator, insignia_release_append;
    DROP OWNED BY insignia_release_operator, insignia_release_owner;
    ```
    and then once:
    ```sql
-   DROP ROLE insignia_publication_hold, insignia_publication_operator;
+   DROP ROLE insignia_publication_hold, insignia_publication_operator, insignia_release_append;
    DROP ROLE insignia_release_operator, insignia_release_owner;
    ```
 
