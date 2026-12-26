@@ -359,6 +359,12 @@ test('shutdown keeps the application pool open for expired queue handlers', {
         mayFinish.release();
         await Promise.allSettled([shutdown ?? worker.stop(), observer.stop()]);
         await closePool();
+        const cleanupPool = new Pool({ connectionString, statement_timeout: 5_000 });
+        try {
+          await cleanupPool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+        } finally {
+          await cleanupPool.end();
+        }
       }
     });
   }
