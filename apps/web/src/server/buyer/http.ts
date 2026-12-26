@@ -177,6 +177,8 @@ function classifyFailure(error: unknown): {
       retryable: true,
       errorClass: busy,
     };
+  if (error instanceof StoreReleaseError)
+    return { status: 409, code: 'UNAVAILABLE', message: FAILED, errorClass: 'StoreReleaseMismatch' };
   return {
     status: 503,
     code: 'UNAVAILABLE',
@@ -190,15 +192,13 @@ function classifyFailure(error: unknown): {
             ? 'TypeError'
             : provider === false
               ? 'ProviderReadUnavailable'
-              : error instanceof StoreReleaseError
-                ? 'StoreReleaseMismatch'
-                : error instanceof EntitlementObservationUnavailableError
-                  ? 'EntitlementObservationUnavailable'
-                  : error instanceof Error && error.name === 'SignerUnavailableError'
-                    ? 'SignerUnavailable'
-                    : error instanceof Error && error.name === 'PublicConfigDriftError'
-                      ? 'PublicConfigDrift'
-                      : 'UnexpectedFailure',
+              : error instanceof EntitlementObservationUnavailableError
+                ? 'EntitlementObservationUnavailable'
+                : error instanceof Error && error.name === 'SignerUnavailableError'
+                  ? 'SignerUnavailable'
+                  : error instanceof Error && error.name === 'PublicConfigDriftError'
+                    ? 'PublicConfigDrift'
+                    : 'UnexpectedFailure',
   };
 }
 
@@ -398,7 +398,7 @@ async function handleRequest(
                 }
               : {}),
           },
-          failure.status >= 500 ? 'error' : failure.retryable ? 'warn' : 'info',
+          failure.code === 'UNAVAILABLE' ? 'error' : failure.retryable ? 'warn' : 'info',
         );
       } catch {}
     }

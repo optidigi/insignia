@@ -701,8 +701,6 @@ test('a revoked token, missing scope or retired API version stays 503 UNAVAILABL
     [new CatalogContextUnavailable('wrong_identity'), 'ProviderReadUnavailable'],
     [new Error('Catalog read failed'), 'UnexpectedFailure'],
     [new Error('REVIEW_REQUIRED'), 'UnexpectedFailure'],
-    [new StoreReleaseError('functions'), 'StoreReleaseMismatch'],
-    [new StoreReleaseError('scopes'), 'StoreReleaseMismatch'],
   ] as const;
   for (const [error, errorClass] of cases)
     assert.deepEqual(
@@ -715,6 +713,21 @@ test('a revoked token, missing scope or retired API version stays 503 UNAVAILABL
         logged: [{ errorClass, level: 'error' }],
       },
       error.message,
+    );
+});
+
+test('a store that customization is switched off for is 409 UNAVAILABLE, so the shopper sees why, at error level', async () => {
+  for (const reason of ['functions', 'scopes'] as const)
+    assert.deepEqual(
+      await failure(new StoreReleaseError(reason)),
+      {
+        status: 409,
+        code: 'UNAVAILABLE',
+        retryable: undefined,
+        retryAfter: null,
+        logged: [{ errorClass: 'StoreReleaseMismatch', level: 'error' }],
+      },
+      reason,
     );
 });
 

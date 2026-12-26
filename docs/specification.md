@@ -683,11 +683,12 @@ Shopify's app proxy replaces every 5xx with a bare 500, while 4xx answers pass t
 | A lifetime limit of this session ([§8.2](#82-state-model)) | 429 | `RATE_LIMITED`, reason `SESSION_QUOTA` |
 | Too many sessions for this visitor | 429 + `Retry-After` | `SESSION_RATE_LIMITED` |
 | Temporary: a lock wait of 2 seconds, the shop's day changed while signing, a look at the store that got too old before signing, Shopify throttling, 5xx, timeout or network failure, or prices that show different rates | 409 + `Retry-After` | `BUSY` with `retryable: true` |
+| The store check doesn't match, for example because the merchant switched off the checkout option in Shopify | 409 | `UNAVAILABLE` |
 | Anything else: missing Shopify permission, malformed answer, database time limit, shop-wide artwork ceiling | 503 | `UNAVAILABLE` |
 
 **Retries.** Only `BUSY` says that the same request may be repeated. The storefront repeats an acceptance by itself at most twice, after `Retry-After` limited to 1 to 10 seconds, plus a little chance. Uploads and a failed draft save have their own rules; no other buyer request is repeated by itself.
 
-**Logging.** Refusals that the buyer can act on are logged at info, `BUSY` at warn with its cause, and only 503 as an error. A 503 for the store check names whether the store didn't match or couldn't be read.
+**Logging.** Refusals that the buyer can act on are logged at info, `BUSY` at warn with its cause, and only `UNAVAILABLE` as an error. For the store check it names whether the store didn't match or couldn't be read.
 
 #### What the Designer says
 
