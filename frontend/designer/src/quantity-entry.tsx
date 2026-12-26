@@ -82,6 +82,7 @@ export function QuantityEntry({
   const longList = layout.kind === 'list' && config.sizes.length > 12;
   const unnamed = config.colors[0]?.nameSource === 'default-variant';
   const generic = config.colors[0]?.nameSource === 'generic-selection';
+  const genericColumn = config.optionPresentation?.columnOption.labelSource === 'generic-selection';
   const columnOptionLabel = config.optionPresentation?.columnOption.label ?? t('customer:options.genericLabel');
 
   function rowName(row: ProductConfig['colors'][number] | undefined): string {
@@ -348,7 +349,7 @@ export function QuantityEntry({
                     </button>
                   )}
                 </div>
-                {!generic && <span className="quantity-axis-label">{columnOptionLabel}</span>}
+                {!generic && !genericColumn && <span className="quantity-axis-label">{columnOptionLabel}</span>}
                 <div className={layout.kind === 'list' ? 'quantity-choice-list' : 'quantity-grid'}>
                   {visibleSizes.map((size) => {
                     const cell = cells.get(`${row.id}:${size.id}`);

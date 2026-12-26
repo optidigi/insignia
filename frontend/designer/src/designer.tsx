@@ -289,11 +289,12 @@ function DesignerSession({
     document.documentElement.dir = dir;
     document.title = t('customer:chrome.designerTitle', { productName: sourceConfig.productName });
   }, [ownsDocumentLanguage, lang, dir, t, sourceConfig.productName]);
-  const genericSelection = t('customer:options.selectionFallback');
   const config = useMemo(() => {
     const { methods, sizes, optionPresentation } = sourceConfig;
     const translated = methods.some((method) => method.translations);
     const genericColumn = optionPresentation?.columnOption.labelSource === 'generic-selection';
+    // When photos group every option, the matrix has one synthetic column. Name it for
+    // the real axis (e.g. Size) rather than asking buyers for a second “Selection”.
     if (!translated && !genericColumn) return sourceConfig;
     return {
       ...sourceConfig,
@@ -309,15 +310,15 @@ function DesignerSession({
       }),
       ...(genericColumn && {
         sizes: sizes.map((size) =>
-          size.labelSource === 'generic-selection' ? { ...size, label: genericSelection } : size,
+          size.labelSource === 'generic-selection' ? { ...size, label: optionPresentation.rowOption.label } : size,
         ),
         optionPresentation: {
           ...optionPresentation,
-          columnOption: { ...optionPresentation.columnOption, label: genericSelection },
+          columnOption: { ...optionPresentation.columnOption, label: optionPresentation.rowOption.label },
         },
       }),
     };
-  }, [sourceConfig, formatLocale, genericSelection]);
+  }, [sourceConfig, formatLocale]);
   const accordionExample = initialPrints.length > 0;
   const { colors, sizes, positions, views } = config;
   const optionPresentation = resolveOptionPresentation(config.optionPresentation);
