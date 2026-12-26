@@ -383,7 +383,7 @@ export default function PlacementVariantPhotoPanel({
                   ? translateUi('editor:variantPanel.selectedCount', {
                       formattedCount: new Intl.NumberFormat(formatLocale).format(selected.length),
                     })
-                  : translateUi('editor:variantPanel.photoCount', {
+                  : translateUi('editor:variantPanel.selectPhotos', {
                       count: visibleGroups.length,
                       formattedCount: new Intl.NumberFormat(formatLocale).format(visibleGroups.length),
                     })

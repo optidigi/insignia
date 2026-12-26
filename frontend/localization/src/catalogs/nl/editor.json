@@ -659,8 +659,6 @@
     "viewImages": "Foto’s",
     "selectPhotos_one": "{{formattedCount}} foto selecteren",
     "selectPhotos_other": "Alle {{formattedCount}} foto’s selecteren",
-    "photoCount_one": "{{formattedCount}} foto",
-    "photoCount_other": "{{formattedCount}} foto’s",
     "alsoVariesBy": "Verschilt ook op basis van",
     "additionalOption": "Extra afbeeldingsoptie",
     "sameImageForAll": "Dezelfde afbeelding voor alle varianten.",

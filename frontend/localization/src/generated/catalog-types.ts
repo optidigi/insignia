@@ -1165,7 +1165,6 @@ export interface AdminMessageTable {
   'editor:variantPanel.missingCount': { formattedCount: string };
   'editor:variantPanel.noMatchingVariants': object;
   'editor:variantPanel.otherShape': object;
-  'editor:variantPanel.photoCount': { count: number; formattedCount: string };
   'editor:variantPanel.photosVaryBy': object;
   'editor:variantPanel.previewGroup': { groupName: string };
   'editor:variantPanel.productVariant': object;

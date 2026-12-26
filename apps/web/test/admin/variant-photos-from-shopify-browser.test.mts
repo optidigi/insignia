@@ -94,7 +94,7 @@ test('six colours open filled in; one button confirms five photos and one undo t
   const { f, page, panel, place, toCheck, undo } = await shop(t, mugs);
   await button(page, 'Group by Colour').waitFor();
   assert.equal(await panel.locator('[data-photo-group-key]').count(), 6);
-  await panel.getByText('6 photos', { exact: true }).waitFor();
+  await panel.getByText('Select all 6 photos', { exact: true }).waitFor();
   assert.equal(await undo().isDisabled(), true, 'the photos are part of the start');
   assert.equal(await page.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true }))), true);
   assert.equal(await button(page, /^Yes, confirm/).count(), 0, 'nothing to check without an artwork area');
@@ -315,3 +315,19 @@ for (const withFinish of [false, true]) {
     assert.equal(await panel.getByText('Check', { exact: true }).count(), 0);
   });
 }
+
+test('Select all names the filtered photos and selects only those without changing the product', async (t) => {
+  const { f, panel, card } = await shop(t, [...mugs, { name: 'Light blue' }, { name: 'Navy' }, { name: 'Pink' }]);
+  const selection = panel.locator('.variant-photo-panel__selection');
+  await selection.getByText('Select all 9 photos', { exact: true }).waitFor();
+  await panel.getByRole('searchbox', { name: 'Search photos' }).fill('blue');
+  await selection.getByText('Select all 2 photos', { exact: true }).waitFor();
+  await selection.getByRole('checkbox').click();
+  await selection.getByText('2 selected', { exact: true }).waitFor();
+  await panel.getByRole('searchbox', { name: 'Search photos' }).fill('');
+  await card('Pink').waitFor();
+  assert.equal(await panel.locator('.is-selected[data-photo-group-key]').count(), 2);
+  assert.equal(await card('Pink').getByRole('checkbox').isChecked(), false);
+  await button(f.page, 'Use one image').waitFor();
+  assert.equal(f.mutations.length, 0);
+});

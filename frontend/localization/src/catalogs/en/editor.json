@@ -391,8 +391,6 @@
     "viewImages": "Photos",
     "selectPhotos_one": "Select {{formattedCount}} photo",
     "selectPhotos_other": "Select all {{formattedCount}} photos",
-    "photoCount_one": "{{formattedCount}} photo",
-    "photoCount_other": "{{formattedCount}} photos",
     "alsoVariesBy": "Also varies by",
     "additionalOption": "Additional image option",
     "sameImageForAll": "Same image for all variants.",

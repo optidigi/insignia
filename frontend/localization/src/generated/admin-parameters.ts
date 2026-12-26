@@ -1193,7 +1193,6 @@ export const adminParameterContracts = {
   'editor:variantPanel.missingCount': { formattedCount: 'string' },
   'editor:variantPanel.noMatchingVariants': {},
   'editor:variantPanel.otherShape': {},
-  'editor:variantPanel.photoCount': { count: 'number', formattedCount: 'string' },
   'editor:variantPanel.photosVaryBy': {},
   'editor:variantPanel.previewGroup': { groupName: 'string' },
   'editor:variantPanel.productVariant': {},
