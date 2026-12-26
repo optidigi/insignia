@@ -130,16 +130,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   function cancelSearch() {
     clearTimeout(searchTimer.current);
     activeRequest.current?.abort();
-    sequence.current++;
+    return ++sequence.current;
   }
   function changeSearch(value: string) {
-    cancelSearch();
-    dispatch({ type: 'search-typed', value, request: sequence.current });
+    dispatch({ type: 'search-typed', value, request: cancelSearch() });
     searchTimer.current = setTimeout(() => void load(value.trim(), [null]), 300);
-  }
-  function submitSearch(value: string) {
-    cancelSearch();
-    void load(value.trim(), [null]);
   }
   useAdminPageReady(state.kind !== 'loading');
   function changeConfigurationFilter(value: ConfigurationFilter, refresh = true) {
@@ -172,12 +167,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     return page;
   }
   async function load(query: string, pages: (string | null)[], fresh = false, select: string[] = []) {
-    clearTimeout(searchTimer.current);
-    activeRequest.current?.abort();
+    const request = cancelSearch();
     const controller = new AbortController();
     activeRequest.current = controller;
-    clearSelection();
-    const request = ++sequence.current;
     dispatch({ type: 'read-started', query, cursors: pages, request });
     const url = new URL(location.href);
     url.searchParams.delete('id_token');
@@ -194,7 +186,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       dispatch({ type: 'read-succeeded', page, request });
       if (select.length) changeSelection(select);
     } catch (error) {
-      if (request !== sequence.current || controller.signal.aborted) return;
+      if (request !== sequence.current) return;
       const status = typeof error === 'object' && error !== null && 'status' in error ? error.status : null;
       dispatch({ type: 'read-failed', denied: status === 401 || status === 403, request });
     }
@@ -218,9 +210,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     };
     restore();
     const clear = () => {
-      cancelSearch();
-      clearSelection();
-      dispatch({ type: 'page-hidden', request: sequence.current });
+      dispatch({ type: 'page-hidden', request: cancelSearch() });
     };
     const show = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
@@ -544,7 +534,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             value={search}
             maxLength={100}
             onInput={changeSearch}
-            onSubmit={submitSearch}
+            onSubmit={(value) => void load(value.trim(), [null])}
             loading={loading}
             resultStatus={
               page
