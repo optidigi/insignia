@@ -126,12 +126,14 @@
     "steps": {
       "product": "Product configureren",
       "storefront": "Je thema koppelen",
-      "test": "Personalisatie testen"
+      "test": "Personalisatie testen",
+      "order-card": "Ontwerpen bekijken in je Shopify-bestellingen"
     },
     "stepLabels": {
       "product": "productconfiguratie",
       "storefront": "themakoppeling",
-      "test": "klanttest"
+      "test": "klanttest",
+      "order-card": "bestelkaart"
     },
     "product": {
       "addTitle": "Een product toevoegen",
@@ -150,6 +152,13 @@
       "action": "Product testen",
       "blocked": "Publiceer een product met personalisatie en rond de thema-instellingen af voordat je gaat testen.",
       "markDone": "Markeren als voltooid"
+    },
+    "order-card": {
+      "description": "Voeg de Insignia-kaart toe aan je bestelpagina. Dit doe je maar één keer.",
+      "openOrder": "Open een bestelling op een computer.",
+      "addBlock": "Klik onder Blokken op + Blok en kies Insignia.",
+      "pin": "Klik op de punaise, zodat de kaart bij elke bestelling staat.",
+      "action": "Bestellingen openen"
     },
     "hideAction": "Verbergen",
     "showAction": "Weergeven",
