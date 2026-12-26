@@ -203,6 +203,26 @@ for (const engine of [chromium, firefox]) {
     await opened;
   });
 
+  test(`${engine.name()}: the cold frame requests its Latin font while the main stylesheet is pending`, {
+    timeout: BROWSER_TEST_TIMEOUT_MS,
+  }, async (t) => {
+    const { page } = await fixture(t, engine);
+    const stylesheet = Promise.withResolvers<void>();
+    await page.route('**/insignia-designer.css', async (route) => {
+      await stylesheet.promise;
+      await route.continue();
+    });
+    try {
+      const font = page.waitForRequest('**/insignia-designer-font-latin.css', { timeout: 5000 });
+      await page.locator('insignia-buyer button').evaluate((button: HTMLButtonElement) => button.click());
+      await font;
+      assert.equal(await page.locator('dialog:modal > iframe').isVisible(), false);
+    } finally {
+      stylesheet.resolve();
+    }
+    await waitForOpenedDesigner(page);
+  });
+
   test(`${engine.name()}: a stalled Latin font stylesheet holds the Designer back about 3 s, not until it fails`, {
     timeout: BROWSER_TEST_TIMEOUT_MS,
   }, async (t) => {

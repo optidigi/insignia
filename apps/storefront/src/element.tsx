@@ -1,5 +1,6 @@
 import type { BuyerConfig } from './buyer';
-import { adoptTabSession, proxyBasePattern, readBuyerSession, sharedBuyerStorage } from './buyer-session';
+import { fetchBuyerConfig } from './buyer-request';
+import { adoptTabSession, readBuyerSession, sharedBuyerStorage } from './buyer-session';
 import type { trackCartFocus } from './cart-focus';
 import { isCustomized, LINE, shownLabel } from './cart-line';
 import {
@@ -55,10 +56,8 @@ const openPathChunks: string = '__INSIGNIA_OPEN_PATH_CHUNKS__';
 const localeChunks: string = '__INSIGNIA_LOCALE_CHUNKS__';
 function preloadModule(file: string) {
   const href = new URL(file, import.meta.url).href;
-  if (
-    [...document.head.querySelectorAll<HTMLLinkElement>('link[rel=modulepreload]')].some((link) => link.href === href)
-  )
-    return;
+  for (const link of document.head.querySelectorAll<HTMLLinkElement>('link[rel=modulepreload]'))
+    if (link.href === href) return;
   const link = document.createElement('link');
   link.rel = 'modulepreload';
   link.href = href;
@@ -75,7 +74,8 @@ function preloadOpenPath(locale: string) {
     language = localStorage.getItem('insignia.customer.language.v1') || locale || navigator.language;
   } catch {}
   const file = (JSON.parse(localeChunks) as Record<string, string>)[language.slice(0, 2).toLowerCase()];
-  for (const chunk of [...JSON.parse(openPathChunks), ...(file ? [file] : [])] as string[]) preloadModule(chunk);
+  if (file) preloadModule(file);
+  for (const chunk of JSON.parse(openPathChunks) as string[]) preloadModule(chunk);
 }
 
 /**
@@ -122,6 +122,15 @@ export class InsigniaBuyer extends HTMLElement {
   static get observedAttributes() {
     return [...contextAttributes, 'sold-out'];
   }
+  private buyerContext() {
+    return {
+      proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
+      productId: this.getAttribute('product-id') ?? '',
+      country: this.getAttribute('country') ?? '',
+      marketId: this.getAttribute('market-id') ?? undefined,
+      companyLocationId: this.getAttribute('company-location') ?? undefined,
+    };
+  }
   private context() {
     return JSON.stringify([...contextAttributes.map((name) => this.getAttribute(name)), document.documentElement.lang]);
   }
@@ -159,41 +168,18 @@ export class InsigniaBuyer extends HTMLElement {
     )
       return;
     this.clearPreparation();
-    const productId = this.getAttribute('product-id') ?? '';
-    if (!/^[1-9][0-9]{0,19}$/.test(productId)) return;
+    const inputs = this.buyerContext();
+    if (!/^[1-9][0-9]{0,19}$/.test(inputs.productId)) return;
     const controller = new AbortController();
     InsigniaBuyer.preparationOwner = this;
     const preparation = {
       context,
       controller,
       expiresAt: Date.now() + 60000,
-      source: import('./buyer').then(async ({ createBuyerApi, noteAnswer }) => {
-        const api = createBuyerApi({
-          proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
-          productId,
-          country: this.getAttribute('country') ?? '',
-          marketId: this.getAttribute('market-id') ?? undefined,
-          companyLocationId: this.getAttribute('company-location') ?? undefined,
-        });
+      source: import('./buyer').then(async ({ buyerPresentationExpiry, createBuyerApi, noteAnswer }) => {
+        const api = createBuyerApi(inputs);
         const source = await noteAnswer(this, api.config(controller.signal));
-        // Presentation must not outlive a signed preview capability, even inside
-        // the short advisory cache. Quotes/acceptance never use this as authority.
-        for (const raw of Object.values(source.imageUrls)) {
-          const url = new URL(raw);
-          const date = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(url.searchParams.get('X-Amz-Date') ?? '');
-          const seconds = Number(url.searchParams.get('X-Amz-Expires'));
-          if (date && Number.isFinite(seconds) && seconds > 0) {
-            const instant = Date.UTC(
-              Number(date[1]),
-              Number(date[2]) - 1,
-              Number(date[3]),
-              Number(date[4]),
-              Number(date[5]),
-              Number(date[6]),
-            );
-            preparation.expiresAt = Math.min(preparation.expiresAt, instant + seconds * 1000);
-          }
-        }
+        preparation.expiresAt = buyerPresentationExpiry(source, preparation.expiresAt);
         if (
           controller.signal.aborted ||
           this.preparation !== preparation ||
@@ -254,15 +240,10 @@ export class InsigniaBuyer extends HTMLElement {
     this.marketRefused = false;
     // Attributes arrive one by one: ask once they have settled, for the final context.
     queueMicrotask(() => {
-      const productId = this.getAttribute('product-id') ?? '';
+      const { proxyBase, productId, country, marketId } = this.buyerContext();
       if (check !== this.marketCheck || !this.isConnected || !this.soldOut() || !/^[1-9][0-9]{0,19}$/.test(productId))
         return;
-      const context = {
-        proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
-        productId,
-        country: this.getAttribute('country') ?? '',
-        marketId: this.getAttribute('market-id') ?? undefined,
-      };
+      const context = { proxyBase, productId, country, marketId };
       const key = contextKey(context);
       if (failedSoldOutChecks.has(key)) return;
       const apply = (refused: boolean | undefined) => {
@@ -366,11 +347,9 @@ export class InsigniaBuyer extends HTMLElement {
       initiallyHidden,
       modal,
       source,
-      proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
+      ...this.buyerContext(),
       cartRoot: this.getAttribute('cart-root') ?? '/',
-      country: this.getAttribute('country') ?? '',
       marketId: this.getAttribute('market-id') ?? '',
-      companyLocationId: this.getAttribute('company-location') ?? undefined,
       locale: this.getAttribute('language') || document.documentElement.lang || 'en',
       storeName:
         this.getAttribute('store-name') ?? source.title ?? source.selectedSetup?.product.title ?? 'Customization',
@@ -493,12 +472,10 @@ export class InsigniaBuyer extends HTMLElement {
   private async mount() {
     if (this.mounting) return;
     const locale = this.getAttribute('language') || document.documentElement.lang;
-    preloadOpenPath(locale);
     const generation = this.generation;
     if (this.liveFrame && (await this.reopen(this.liveFrame, generation))) return;
-    const productId = this.getAttribute('product-id') ?? '';
-    const proxyBase = this.getAttribute('proxy-base') ?? '/apps/insignia';
-    if (!/^[1-9][0-9]{0,19}$/.test(productId)) {
+    const context = this.buyerContext();
+    if (!/^[1-9][0-9]{0,19}$/.test(context.productId)) {
       this.root.textContent = 'Customization unavailable';
       return;
     }
@@ -522,22 +499,18 @@ export class InsigniaBuyer extends HTMLElement {
       opening.abort();
       stopBusy();
     };
+    // Start the public read while the lazy code and language load. Apply its
+    // answer only once the opening still owns the localized dialog.
+    const coldResponse = prepared ? undefined : fetchBuyerConfig(context, opening.signal);
+    void coldResponse?.catch(() => {});
+    preloadOpenPath(locale);
     const buyer = import('./buyer');
-    const readConfig = async () => {
-      const { createBuyerApi } = await buyer;
-      opening.signal.throwIfAborted();
-      return createBuyerApi({
-        proxyBase,
-        productId,
-        country: this.getAttribute('country') ?? '',
-        // Cart repair sends the Market too: an unsupported context is then known before anything opens (below).
-        marketId: this.getAttribute('market-id') ?? undefined,
-        companyLocationId: this.getAttribute('company-location') ?? undefined,
-      }).config(opening.signal);
-    };
-    // A cold click can fetch configuration while the dialog's language loads. Apply its
-    // answer to the storefront only after the dialog is ready and this opening is still current.
-    const coldConfig = prepared ? undefined : readConfig();
+    const coldConfig =
+      coldResponse &&
+      buyer.then(({ readBuyerConfig }) => {
+        opening.signal.throwIfAborted();
+        return readBuyerConfig(context, coldResponse, opening.signal);
+      });
     void (coldConfig ?? buyer).catch(() => {});
     let modal: Awaited<ReturnType<typeof loadDesignerModal>>;
     try {
@@ -588,33 +561,29 @@ export class InsigniaBuyer extends HTMLElement {
       pending.destroy();
     };
     try {
-      const { noteAnswer } = await buyer;
+      const { noteAnswer, readBuyerConfig } = await buyer;
       const candidate = prepared ? await prepared.source : undefined;
       opening.signal.throwIfAborted();
       const source =
         candidate && prepared && prepared.expiresAt > Date.now()
           ? candidate
-          : await noteAnswer(this, coldConfig ?? readConfig());
+          : await noteAnswer(
+              this,
+              coldConfig ?? readBuyerConfig(context, fetchBuyerConfig(context, opening.signal), opening.signal),
+            );
       if (generation !== this.generation) return;
-      {
-        let controller = prepared?.warm;
-        if (prepared) prepared.warm = undefined;
-        if (controller) {
-          controller.destroy();
-          controller = undefined;
-        }
-        if (!controller) {
-          controller = await this.createController(source, false, pending);
-          adopted = true;
-        }
-        if (generation !== this.generation) {
-          controller.destroy();
-          return;
-        }
-        this.liveFrame = controller;
-        this.shown = true;
+      if (prepared) {
+        prepared.warm?.destroy();
+        prepared.warm = undefined;
+      }
+      const controller = await this.createController(source, false, pending);
+      adopted = true;
+      if (generation !== this.generation) {
+        controller.destroy();
         return;
       }
+      this.liveFrame = controller;
+      this.shown = true;
     } catch (error) {
       if (opening.signal.aborted || generation !== this.generation) return;
       pending.failed(error);
@@ -696,39 +665,25 @@ function contextSupport(input: StorefrontContext): boolean | Promise<boolean | u
   const key = contextKey(input);
   const known = contextAnswers.get(key);
   if (known !== undefined) return known;
-  // The same URL as the buyer API's config read.
-  const params = new URLSearchParams({ productId: input.productId });
-  if (/^[A-Z]{2}$/.test(input.country)) params.set('country', input.country);
-  if (input.marketId !== undefined) params.set('marketId', input.marketId);
-  // The buyer API accepts only these, so a page-load answer always matches what a click would get.
-  const asked = (
-    proxyBasePattern.test(input.proxyBase) && /^[1-9][0-9]{0,19}$/.test(input.productId)
-      ? fetch(`${input.proxyBase}/v1/config?${params}`, {
-          // Shopify's storefront access gate needs its same-origin cookie.
-          credentials: 'same-origin',
-          cache: 'no-store',
-          redirect: 'error',
-          signal: AbortSignal.timeout(10000),
-          headers: { Accept: 'application/json' },
-        }).then(
-          async (response) => {
-            if (response.ok) {
-              // Only the status matters: the presentation is not needed here.
-              void response.body?.cancel().catch(() => {});
-              return false;
-            }
-            if (response.status !== 422) return undefined;
-            const body: unknown = await response.json().catch(() => null);
-            return (body as { code?: unknown } | null)?.code === 'UNSUPPORTED_MARKET' ? true : undefined;
-          },
-          () => undefined,
-        )
-      : Promise.resolve(undefined)
-  ).then((answer) => {
-    if (answer === undefined) contextAnswers.delete(key);
-    else contextAnswers.set(key, answer);
-    return answer;
-  });
+  const asked = fetchBuyerConfig(input)
+    .then(
+      async (response) => {
+        if (response.ok) {
+          // Only the status matters: the presentation is not needed here.
+          void response.body?.cancel().catch(() => {});
+          return false;
+        }
+        if (response.status !== 422) return undefined;
+        const body: unknown = await response.json().catch(() => null);
+        return (body as { code?: unknown } | null)?.code === 'UNSUPPORTED_MARKET' ? true : undefined;
+      },
+      () => undefined,
+    )
+    .then((answer) => {
+      if (answer === undefined) contextAnswers.delete(key);
+      else contextAnswers.set(key, answer);
+      return answer;
+    });
   contextAnswers.set(key, asked);
   return asked;
 }

@@ -5,6 +5,7 @@ import {
   type SelectedProductSetup,
 } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
+import { type BuyerConfigContext, buyerRequestOptions, fetchBuyerConfig } from './buyer-request.ts';
 import {
   adoptTabSession,
   type BuyerSessionGrant,
@@ -113,6 +114,114 @@ const usable = (value: Session) =>
   Number.isFinite(Date.parse(value.expiresAt)) &&
   Date.parse(value.expiresAt) > Date.now();
 
+async function decodeBuyerResponse<T>(response: Response, route?: string): Promise<T> {
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw Object.assign(
+      new Error(typeof error?.message === 'string' ? error.message : 'Customization request unavailable'),
+      {
+        status: response.status,
+        code: error?.code,
+        retryAfter: Number(response.headers.get('Retry-After')) || 0,
+        ...(response.status === 409 && error?.code === 'REVIEW_REQUIRED' && error?.acceptanceOutcome === 'declined'
+          ? { acceptanceOutcome: 'declined' as const }
+          : {}),
+        ...(response.status === 422 && error?.code === 'CAPACITY_EXCEEDED' && error?.details?.reason === 'CART_LINES'
+          ? { cartLines: true }
+          : {}),
+        ...(response.status === 429 && error?.code === 'RATE_LIMITED' && error?.details?.reason === 'SESSION_QUOTA'
+          ? { reason: 'SESSION_QUOTA' as const }
+          : {}),
+        ...(error?.code === 'ENTITLEMENT_DENIED' && error?.details?.reason === 'NOT_IN_PLAN'
+          ? { reason: 'NOT_IN_PLAN' as const }
+          : {}),
+      },
+    );
+  }
+  const text = await response.text();
+  if (text.length > 1048576) throw new Error('Response too large');
+  const parsed: unknown = JSON.parse(text);
+  if (!route) return parsed as T;
+  let validated: unknown;
+  try {
+    validated = parseBuyerResponse(route, parsed);
+  } catch {
+    throw new Error('Customization response unavailable. Reopen the customizer.');
+  }
+  if (route === 'config') {
+    const config = validated as BuyerConfig;
+    config.geometry = normalizeBuyerGeometry(config.geometry);
+    validateGeometry(config.geometry);
+  }
+  return validated as T;
+}
+
+/** Validate the public answer and resolve any company prices before handing it to the Designer. */
+export async function readBuyerConfig(
+  { proxyBase, productId, companyLocationId }: BuyerConfigContext,
+  response: Promise<Response>,
+  signal?: AbortSignal,
+  fetchImpl = fetch,
+): Promise<BuyerConfig> {
+  const config = await decodeBuyerResponse<BuyerConfig>(await response, 'config');
+  if (!companyLocationId) return config;
+  // A different product comes from the cart, so its name says what to remove.
+  const item = config.productId === productId ? undefined : config.title;
+  const refused = () => Object.assign(new Error('No company price'), { code: 'COMPANY_BUYER', item });
+  if (!config.handle) throw refused();
+  const root = proxyBase.slice(0, proxyBase.lastIndexOf('/apps/') + 1);
+  const product = await fetchImpl(
+    `${root}products/${encodeURIComponent(config.handle)}.js`,
+    buyerRequestOptions(signal),
+  )
+    .then((response) => decodeBuyerResponse<ProductJs>(response))
+    .catch((error: { status?: unknown }) => {
+      // Shopify answers 404 for a product outside this company's catalog.
+      throw error.status === 404 ? refused() : error;
+    });
+  const exponent = currencyExponent(config.shopCurrency ?? '');
+  if (exponent === undefined) throw new Error('Shop currency unavailable');
+  return {
+    ...config,
+    variants: config.variants.map((variant) => {
+      const shown = product.variants.find(({ id }) => String(id) === variant.id);
+      // Volume prices and quantity rules depend on the cart quantity, which no signed price
+      // covers.
+      const rule = shown?.quantity_rule;
+      if (
+        !shown ||
+        shown.quantity_price_breaks?.length ||
+        (rule && (rule.min > 1 || rule.max !== null || rule.increment > 1))
+      )
+        throw refused();
+      // Shopify gives every amount in hundredths, whatever the currency's decimals.
+      return { ...variant, baseUnitMinor: String(Math.round((shown.price * 10 ** exponent) / 100)) };
+    }),
+  };
+}
+
+export function buyerPresentationExpiry(source: BuyerConfig, expiresAt: number): number {
+  // Presentation must not outlive a signed preview capability, even inside
+  // the short advisory cache. Quotes/acceptance never use this as authority.
+  for (const raw of Object.values(source.imageUrls)) {
+    const url = new URL(raw);
+    const date = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(url.searchParams.get('X-Amz-Date') ?? '');
+    const seconds = Number(url.searchParams.get('X-Amz-Expires'));
+    if (date && Number.isFinite(seconds) && seconds > 0) {
+      const instant = Date.UTC(
+        Number(date[1]),
+        Number(date[2]) - 1,
+        Number(date[3]),
+        Number(date[4]),
+        Number(date[5]),
+        Number(date[6]),
+      );
+      expiresAt = Math.min(expiresAt, instant + seconds * 1000);
+    }
+  }
+  return expiresAt;
+}
+
 export function createBuyerApi({
   proxyBase,
   productId,
@@ -142,94 +251,16 @@ export function createBuyerApi({
   ): Promise<T> {
     const encoded = body === undefined ? undefined : JSON.stringify(body);
     const response = await fetchImpl(url, {
+      ...buyerRequestOptions(signal),
       method: body === undefined ? 'GET' : method,
-      // Shopify's storefront access gate needs its same-origin cookie.
-      credentials: 'same-origin',
-      cache: 'no-store',
-      redirect: 'error',
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
       headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       ...(encoded === undefined ? {} : { body: encoded }),
-      // Keepalive lets a design save survive leaving the page; browsers refuse larger keepalive
-      // bodies.
+      // Keepalive lets a design save survive leaving the page; browsers refuse larger keepalive bodies.
       ...(method === 'PUT' && encoded && new TextEncoder().encode(encoded).byteLength <= 48 * 1024
         ? { keepalive: true }
         : {}),
     });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw Object.assign(
-        new Error(typeof error?.message === 'string' ? error.message : 'Customization request unavailable'),
-        {
-          status: response.status,
-          code: error?.code,
-          retryAfter: Number(response.headers.get('Retry-After')) || 0,
-          ...(response.status === 409 && error?.code === 'REVIEW_REQUIRED' && error?.acceptanceOutcome === 'declined'
-            ? { acceptanceOutcome: 'declined' as const }
-            : {}),
-          ...(response.status === 422 && error?.code === 'CAPACITY_EXCEEDED' && error?.details?.reason === 'CART_LINES'
-            ? { cartLines: true }
-            : {}),
-          ...(response.status === 429 && error?.code === 'RATE_LIMITED' && error?.details?.reason === 'SESSION_QUOTA'
-            ? { reason: 'SESSION_QUOTA' as const }
-            : {}),
-          ...(error?.code === 'ENTITLEMENT_DENIED' && error?.details?.reason === 'NOT_IN_PLAN'
-            ? { reason: 'NOT_IN_PLAN' as const }
-            : {}),
-        },
-      );
-    }
-    const text = await response.text();
-    if (text.length > 1048576) throw new Error('Response too large');
-    const parsed: unknown = JSON.parse(text);
-    const route = new URL(url, 'https://storefront.invalid').pathname.split('/v1/')[1];
-    if (!route) return parsed as T;
-    let validated: unknown;
-    try {
-      validated = parseBuyerResponse(route, parsed);
-    } catch {
-      throw new Error('Customization response unavailable. Reopen the customizer.');
-    }
-    if (route === 'config') {
-      const config = validated as BuyerConfig;
-      config.geometry = normalizeBuyerGeometry(config.geometry);
-      validateGeometry(config.geometry);
-    }
-    return validated as T;
-  }
-  async function withCompanyPrices(config: BuyerConfig, signal?: AbortSignal): Promise<BuyerConfig> {
-    // A different product comes from the cart, so its name says what to remove.
-    const item = config.productId === productId ? undefined : config.title;
-    const refused = () => Object.assign(new Error('No company price'), { code: 'COMPANY_BUYER', item });
-    if (!config.handle) throw refused();
-    const root = proxyBase.slice(0, proxyBase.lastIndexOf('/apps/') + 1);
-    const product = await request<ProductJs>(
-      `${root}products/${encodeURIComponent(config.handle)}.js`,
-      undefined,
-      signal,
-    ).catch((error: { status?: unknown }) => {
-      // Shopify answers 404 for a product outside this company's catalog.
-      throw error.status === 404 ? refused() : error;
-    });
-    const exponent = currencyExponent(config.shopCurrency ?? '');
-    if (exponent === undefined) throw new Error('Shop currency unavailable');
-    return {
-      ...config,
-      variants: config.variants.map((variant) => {
-        const shown = product.variants.find(({ id }) => String(id) === variant.id);
-        // Volume prices and quantity rules depend on the cart quantity, which no signed price
-        // covers.
-        const rule = shown?.quantity_rule;
-        if (
-          !shown ||
-          shown.quantity_price_breaks?.length ||
-          (rule && (rule.min > 1 || rule.max !== null || rule.increment > 1))
-        )
-          throw refused();
-        // Shopify gives every amount in hundredths, whatever the currency's decimals.
-        return { ...variant, baseUnitMinor: String(Math.round((shown.price * 10 ** exponent) / 100)) };
-      }),
-    };
+    return decodeBuyerResponse<T>(response, new URL(url, 'https://storefront.invalid').pathname.split('/v1/')[1]);
   }
   async function grant() {
     const sessionMount = proxyBase.slice(proxyBase.lastIndexOf('/apps/'));
@@ -288,13 +319,10 @@ export function createBuyerApi({
         () => {},
       ),
     config: async (signal?: AbortSignal, targetProduct = productId) => {
+      const context = { proxyBase, productId, country, marketId, companyLocationId };
       if (!/^[1-9][0-9]{0,19}$/.test(targetProduct)) throw new Error('Invalid product');
-      const params = new URLSearchParams({ productId: targetProduct });
-      if (country && /^[A-Z]{2}$/.test(country)) params.set('country', country);
-      if (marketId !== undefined) params.set('marketId', marketId);
-      if (companyLocationId) params.set('company', '1');
-      const config = await request<BuyerConfig>(`${proxyBase}/v1/config?${params}`, undefined, signal);
-      return companyLocationId ? withCompanyPrices(config, signal) : config;
+      const response = fetchBuyerConfig({ ...context, productId: targetProduct }, signal, fetchImpl);
+      return readBuyerConfig(context, response, signal, fetchImpl);
     },
     async private<T>(
       path: string,

@@ -85,7 +85,11 @@ test('a cold click fetches the whole Designer open path in parallel instead of a
     [],
     'nothing on the open path loads before the click',
   );
+  const configRequested = page.waitForRequest('**/v1/config?*');
   await page.locator('insignia-buyer button').evaluate((button: HTMLButtonElement) => button.click());
+  const request = await configRequested;
+  const configurationStart = started.get(name(request.url()));
+  assert.ok(configurationStart !== undefined);
   await page.waitForFunction(
     (files) => files.every((file) => document.querySelector(`link[rel=modulepreload][href$="/${file}"]`)),
     listed,
@@ -99,6 +103,10 @@ test('a cold click fetches the whole Designer open path in parallel instead of a
   const firstFinish = Math.min(...listed.map((file) => finished.get(file) ?? 0));
   t.diagnostic(
     `open path: ${listed.length} chunks; last request started ${lastStart - firstFinish}ms relative to the first chunk finishing`,
+  );
+  assert.ok(
+    configurationStart < firstFinish,
+    'the public configuration read does not wait for the lazy JavaScript to arrive',
   );
   assert.ok(
     lastStart < firstFinish,
