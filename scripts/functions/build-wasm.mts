@@ -37,21 +37,14 @@ export function assertPinnedWasm(
     [
       'Function Wasm no longer matches the pinned hashes:',
       ...drift,
-      `Pins: ${pinSource}. The bytes depend on rust-toolchain.toml, Cargo.lock and crates/.`,
+      `Pins: ${pinSource}. The bytes depend on rust-toolchain.toml, Cargo.lock, crates/ and the GraphQL files in extensions/.`,
       'Revert the change that moved them, or record a reviewed new build and its toolchain in the same change.',
     ].join('\n'),
   );
 }
 export async function buildWasm(target: Target): Promise<void> {
   const crate = join(ROOT, `crates/cart-${target}`),
-    extension = join(ROOT, `extensions/insignia-cart-${target}`),
-    query = target === 'transform' ? 'cart_transform_run.graphql' : 'cart_validations_generate_run.graphql';
-  for (const file of [`src/${query}`, 'schema.graphql'])
-    assert.deepEqual(
-      readFileSync(join(crate, file)),
-      readFileSync(join(extension, file)),
-      `Function source input drift: ${file}`,
-    );
+    extension = join(ROOT, `extensions/insignia-cart-${target}`);
   const trampoline = await ensurePinnedTool(
     process.env.M1_FUNCTION_TRAMPOLINE ?? join(crate, 'target/m1-tools/shopify-function-trampoline-2.0.1'),
     'trampoline',
