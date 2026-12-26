@@ -194,8 +194,10 @@ for (const engine of [chromium, firefox])
     });
     await page.waitForLoadState('networkidle');
     assert.deepEqual(paths, [], 'an ordinary cart view reads no Insignia configuration');
-    await page.locator('insignia-buyer button').hover();
-    await page.waitForResponse((response) => new URL(response.url()).pathname === '/apps/insignia/v1/config');
+    await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === '/apps/insignia/v1/config'),
+      page.locator('insignia-buyer button').hover(),
+    ]);
     assert.deepEqual(paths, ['/apps/insignia/v1/config'], 'pointer intent still prepares before the click');
   });
 
