@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import type { Route } from 'playwright';
 import { required } from './support/fixtures.mts';
-import { draft, fixture, hostSave, imageUrl } from './support/selected-browser.mts';
+import { draft, editName, fixture, hostSave, imageUrl } from './support/selected-browser.mts';
 
 // Scope: real built merchant UI with the pinned real Polaris select, driven through its inner native
 // control as a merchant does. Setting `value` on the host element instead would hide #1107.
@@ -27,10 +27,12 @@ const showRedImage = (route: Route) =>
 
 async function openGroupedByColour(
   t: Parameters<typeof fixture>[0],
-  red: { image?: typeof showRedImage; needsAlignmentReview?: boolean } = {},
+  options: { image?: typeof showRedImage; needsAlignmentReview?: boolean; secondView?: boolean } = {},
 ) {
   const initialDraft = structuredClone(draft);
   const setup = required(initialDraft.selectedSetup);
+  if (options.secondView)
+    setup.product.views.push({ ...required(setup.product.views[0]), id: 'back', name: 'Back', placements: [] });
   setup.product.images = [...setup.product.images, redImage];
   setup.product.variantPhotos = {
     options: [
@@ -45,11 +47,11 @@ async function openGroupedByColour(
     groupingOptionIds: ['colour'],
     assignments: [
       { groupKey: JSON.stringify([['colour', 'Navy']]), viewId: 'front', useShared: true },
-      red.needsAlignmentReview ? { ...redAssignment, needsAlignmentReview: true } : redAssignment,
+      options.needsAlignmentReview ? { ...redAssignment, needsAlignmentReview: true } : redAssignment,
     ],
   };
   const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(initialDraft) });
-  await f.page.route(`${redImage.url}*`, red.image ?? showRedImage);
+  await f.page.route(`${redImage.url}*`, options.image ?? showRedImage);
   await f.page.route('**/api/admin/products/111/config', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const view = f.view();
@@ -140,6 +142,38 @@ test('#1107: grouped images return to the same image for all variants and stay s
     photos().assignments.find((item) => item.groupKey === redAssignment.groupKey),
     redAssignment,
   );
+});
+
+test('Undo, Redo and reload restore the selected view, placement and appearance', { timeout: 45000 }, async (t) => {
+  const { f, panel } = await openGroupedByColour(t, { secondView: true });
+  const { page } = f;
+  const chest = page.locator('[data-outline-select-placement-id="chest"]');
+  const back = page.locator('[data-outline-select-view-id="back"]');
+  const appearance = page.locator('.variant-photo-selector').getByRole('combobox');
+  const shownAppearance = () => appearance.locator('option:checked').textContent();
+  const history = (name: 'Undo' | 'Redo') => page.locator('[data-placement-editor]').getByRole('button', { name });
+
+  await panel.getByRole('button', { name: 'Preview Red', exact: true }).click();
+  await chest.click();
+  await editName(page, 'Edited chest');
+  await back.click();
+  await appearance.selectOption({ label: 'Shared image' });
+
+  await history('Undo').click();
+  await chest.and(page.locator('[aria-pressed="true"]')).waitFor();
+  assert.equal(await shownAppearance(), 'Red');
+
+  await history('Redo').click();
+  await back.and(page.locator('[aria-current="true"]')).waitFor();
+  assert.equal(await shownAppearance(), 'Shared image');
+
+  await page.goto(`${f.base}/admin/products/111/config?locale=en`);
+  await back.and(page.locator('[aria-current="true"]')).waitFor();
+  assert.equal(await shownAppearance(), 'Shared image');
+
+  await f.open();
+  await chest.and(page.locator('[aria-pressed="true"]')).waitFor();
+  assert.equal(await shownAppearance(), 'Shared image');
 });
 
 test('#1107: an additional grouping option can return to "Choose an option"', { timeout: 45000 }, async (t) => {

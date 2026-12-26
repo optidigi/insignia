@@ -6,7 +6,7 @@ import {
 } from '@insignia/contracts';
 import { centimetres } from '@insignia/visualizer/fit';
 import { printAreaMm } from '@insignia/visualizer/geometry';
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminMenuButton from '../components/AdminMenuButton.tsx';
 import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminSaveBar, { productSaveBarId } from '../components/AdminSaveBar.tsx';
@@ -291,7 +291,32 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [publication, setPublication] = useState(adapter.publication);
   const [historyNotice, setHistoryNotice] = useState<'change-undone' | 'change-redone' | null>(null);
   const interactionTargetRevision = useRef(0);
-  const selectedViewId = useRef(initial.views[0]?.id ?? '');
+  const selectionStorageKey = placementVariantEditorSelectionKey(adapter.selectionScope, initial.id);
+  const [selection, setSelection] = useState(() => {
+    const requested = new URLSearchParams(location.search);
+    const appearanceKeys = getVariantPhotoGroups(initial).map((group) => group.key);
+    let saved = null;
+    if (appearanceKeys.length) {
+      try {
+        saved = parsePlacementVariantEditorSelection(window.sessionStorage.getItem(selectionStorageKey));
+      } catch {}
+    }
+    return resolvePlacementVariantEditorSelection({
+      views: initial.views.map(({ id, placements }) => ({
+        id,
+        placementIds: placements.map((placement) => placement.id),
+        mainAppearanceKey: mainPhotoGroupKey(initial, id),
+      })),
+      appearanceKeys,
+      saved,
+      requestedViewId: requested.get('view'),
+      requestedPlacementId: requested.get('placement'),
+      hasExplicitViewOrPlacement: requested.has('view') || requested.has('placement'),
+    });
+  });
+  const { viewId, placementId: selectedId, appearanceKey: activePhotoGroup } = selection;
+  const latestSelection = useRef(selection);
+  const [historySelections] = useState(() => new WeakMap<PlacementProduct, PlacementVariantEditorSelection>());
   const photoSessionGuard = useRef({ sessionId: '', pickerRevision: -1 });
   const claimedPhotoSubmissions = useRef(new Set<string>());
   const claimedMethodCommits = useRef(new Set<string>());
@@ -303,7 +328,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     dispatchPhotoPicker({
       type: 'context-invalidated',
       productId: latestDraft().current.product.id,
-      viewId: selectedViewId.current,
+      viewId: latestSelection.current.viewId,
       targetRevision: interactionTargetRevision.current,
     });
     if (staleSessionId) dispatchPhotoPicker({ type: 'closed', sessionId: staleSessionId });
@@ -329,42 +354,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     setProduct(written);
     changeDraft({ type: 'saved', saved: { product: written, bindings: latestDraft().current.bindings } });
   }
-  const requestedSelection = new URLSearchParams(location.search);
-  const initialPhotoGroups = getVariantPhotoGroups(initial);
-  const selectionExample = adapter.selectionScope;
-  const selectionStorageKey = placementVariantEditorSelectionKey(selectionExample, initial.id);
-  let savedEditorSelection = null;
-  if (initialPhotoGroups.length > 0) {
-    try {
-      savedEditorSelection = parsePlacementVariantEditorSelection(window.sessionStorage.getItem(selectionStorageKey));
-    } catch {
-      savedEditorSelection = null;
-    }
-  }
-  const mainPhotoGroups = useMemo(
-    () => new Map(initial.views.map(({ id }) => [id, mainPhotoGroupKey(initial, id)])),
-    [],
-  );
-  const initialEditorSelection = resolvePlacementVariantEditorSelection({
-    views: initial.views.map((item) => ({
-      id: item.id,
-      placementIds: item.placements.map((placement) => placement.id),
-      mainAppearanceKey: mainPhotoGroups.get(item.id),
-    })),
-    appearanceKeys: initialPhotoGroups.map((group) => group.key),
-    saved: savedEditorSelection,
-    requestedViewId: requestedSelection.get('view'),
-    requestedPlacementId: requestedSelection.get('placement'),
-    hasExplicitViewOrPlacement: requestedSelection.has('view') || requestedSelection.has('placement'),
-  });
-  const initialView = initial.views.find((item) => item.id === initialEditorSelection.viewId);
-  const [viewId, setViewIdState] = useState(initialEditorSelection.viewId);
-  const [selectedId, setSelectedIdState] = useState<string | null>(initialEditorSelection.placementId);
-  selectedViewId.current = viewId;
-  const editorSelectionRef = useRef<PlacementVariantEditorSelection>(initialEditorSelection);
-  const selections = useRef(
-    new WeakMap<PlacementProduct, { viewId: string; selectedId: string | null; appearanceKey: string | null }>(),
-  );
   const [dialog, dispatchDialog] = useReducer(placementDialogReducer, initialPlacementDialogState);
   const methodDialog = dialog.kind === 'method-manager' ? dialog : null;
   const publishReview = dialog.kind === 'publish' ? dialog : null;
@@ -428,7 +417,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   } | null>(null);
   const shownPositions = useRef<ShownPercents>(new Map());
   const [panel, setPanel] = useState<'placements' | 'settings'>('placements');
-  const [expandedViews, setExpandedViews] = useState<string[]>(initialView ? [initialView.id] : []);
+  const [expandedViews, setExpandedViews] = useState(() =>
+    initial.views.some((item) => item.id === viewId) ? [viewId] : [],
+  );
   const [outlineQuery, setOutlineQuery] = useState('');
   const [expandedMethodIds, setExpandedMethodIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<PlacementNotice>(null);
@@ -454,8 +445,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const variantImageTargets =
     addingView && photoPicker.intent === 'assign-variant-groups' ? photoPicker.groupKeys : null;
   const imageProcessing = addingView && photoPicker.processing;
-  const [activePhotoGroup, setActivePhotoGroupState] = useState<string | null>(initialEditorSelection.appearanceKey);
-  selections.current.set(product, { viewId, selectedId, appearanceKey: activePhotoGroup });
+  historySelections.set(product, selection);
   const [alignmentFocusRequested, setAlignmentFocusRequested] = useState(false);
   const [photoLoads, dispatchPhotoLoad] = useReducer(photoLoadReducer, {});
   const endedThumbnails = useRef<Parameters<typeof dispatchPhotoLoad>[0][]>([]);
@@ -531,40 +521,28 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const displayedRect =
     (groupAreaScope ? canvasView?.placements.find((item) => item.id === selectedId)?.rect : placement?.rect) ??
     placement?.rect;
-  function writeEditorSelection(selection = editorSelectionRef.current) {
-    if (photoGroups.length === 0 || !selection.viewId) return;
+  function writeEditorSelection() {
+    const current = latestSelection.current;
+    if (photoGroups.length === 0 || !current.viewId) return;
     try {
-      window.sessionStorage.setItem(selectionStorageKey, serializePlacementVariantEditorSelection(selection));
+      window.sessionStorage.setItem(selectionStorageKey, serializePlacementVariantEditorSelection(current));
     } catch {}
   }
-  function updateEditorSelection(change: Partial<PlacementVariantEditorSelection>) {
-    const next = { ...editorSelectionRef.current, ...change };
-    editorSelectionRef.current = next;
-    writeEditorSelection(next);
-    return next;
-  }
-  function setViewId(nextViewId: string) {
-    if (selectedViewId.current !== nextViewId) {
-      selectedViewId.current = nextViewId;
-      invalidatePhotoPickerContext();
-    }
-    updateEditorSelection({ viewId: nextViewId });
-    setViewIdState(nextViewId);
-    dispatchWorkspace({
-      type: 'selection-changed',
-      viewId: nextViewId,
-      placementId: editorSelectionRef.current.placementId,
-    });
-  }
-  function setSelectedId(nextPlacementId: string | null) {
-    updateEditorSelection({ placementId: nextPlacementId });
-    setSelectedIdState(nextPlacementId);
-    dispatchWorkspace({ type: 'selection-changed', viewId: selectedViewId.current, placementId: nextPlacementId });
-  }
-  function setActivePhotoGroup(nextAppearanceKey: string | null) {
-    updateEditorSelection({ appearanceKey: nextAppearanceKey });
-    setActivePhotoGroupState(nextAppearanceKey);
-    dispatchWorkspace({ type: 'mode-canceled' });
+  function changeSelection<K extends keyof PlacementVariantEditorSelection>(
+    field: K,
+    value: PlacementVariantEditorSelection[K],
+  ) {
+    const previous = latestSelection.current;
+    const next = previous[field] === value ? previous : { ...previous, [field]: value };
+    latestSelection.current = next;
+    if (next.viewId !== previous.viewId) invalidatePhotoPickerContext();
+    writeEditorSelection();
+    setSelection(next);
+    dispatchWorkspace(
+      field === 'appearanceKey'
+        ? { type: 'mode-canceled' }
+        : { type: 'selection-changed', viewId: next.viewId, placementId: next.placementId },
+    );
   }
   function cancelDrawingTask() {
     if (workspaceMode.kind === 'movement-edit') dispatchWorkspace({ type: 'movement-drawing-canceled' });
@@ -612,7 +590,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     return true;
   }
   useEffect(() => {
-    if (activePhotoGroup && !photoGroups.some((group) => group.key === activePhotoGroup)) setActivePhotoGroup(null);
+    if (activePhotoGroup && !photoGroups.some((group) => group.key === activePhotoGroup))
+      changeSelection('appearanceKey', null);
   }, [photoGroupSignature]);
   useEffect(() => {
     writeEditorSelection();
@@ -627,7 +606,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   function choosePhotoGroup(key: string | null): boolean {
     if (!prepareSelectionChange()) return false;
     setAlignmentFocusRequested(false);
-    setActivePhotoGroup(key);
+    changeSelection('appearanceKey', key);
     cancelCalibration();
     cancelDrawingTask();
     exitSizePreview();
@@ -686,7 +665,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       dispatchPhotoPicker({ type: 'assignment-refused', sessionId, pickerRevision });
       return;
     }
-    setActivePhotoGroup(assignedKey);
+    changeSelection('appearanceKey', assignedKey);
     exitSizePreview();
     cancelDrawingTask();
     if (continueAdding && nextPhotoTarget) {
@@ -771,12 +750,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         endUndoStep();
         setProduct((current) => withLinkedPhotos(current, first.id, linked), 'photo-picker');
       }
-      if (first) setViewId(first.id);
+      if (first) changeSelection('viewId', first.id);
       setExpandedViews((current) => [...current, ...additions.map((item) => item.id)]);
       setNotice(null);
       focusName();
     }
-    setSelectedId(null);
+    changeSelection('placementId', null);
     setPanel('settings');
     closePhotoPicker();
     exitSizePreview();
@@ -1089,8 +1068,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       const neighbor = views[Math.min(index, views.length - 1)];
       emptyAfterRemoval = views.length === 0;
       setProduct({ ...base, views });
-      setViewId(neighbor?.id ?? '');
-      setSelectedId(null);
+      changeSelection('viewId', neighbor?.id ?? '');
+      changeSelection('placementId', null);
       setExpandedViews(neighbor ? [neighbor.id] : []);
       if (neighbor) focusTarget = { kind: 'view', id: neighbor.id };
     } else {
@@ -1103,8 +1082,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           candidate.id === source.view.id ? { ...candidate, placements } : candidate,
         ),
       });
-      setViewId(source.view.id);
-      setSelectedId(neighbor?.id ?? null);
+      changeSelection('viewId', source.view.id);
+      changeSelection('placementId', neighbor?.id ?? null);
       setExpandedViews((current) => (current.includes(source.view.id) ? current : [...current, source.view.id]));
       focusTarget = neighbor
         ? { kind: 'placement', id: neighbor.id, viewId: source.view.id }
@@ -1520,8 +1499,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           'geometry-input-required',
       });
       setNotice({ kind: 'message', reason: 'geometry-input-before-selection' });
-      setViewId(geometryInput.viewId);
-      setSelectedId(geometryInput.placementId);
+      changeSelection('viewId', geometryInput.viewId);
+      changeSelection('placementId', geometryInput.placementId);
       setPanel('settings');
       requestAnimationFrame(() =>
         main.current?.querySelector<HTMLElement>(`s-text-field[name="area-${geometryInput.key}"]`)?.focus(),
@@ -1546,8 +1525,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       openSettings && !wideEditor && origin instanceof HTMLElement && !!origin.closest('#placement-outline');
     const keyboardSelection = origin?.matches(':focus-visible') ?? false;
     setExpandedViews((current) => (current.includes(nextView.id) ? current : [...current, nextView.id]));
-    setViewId(nextView.id);
-    setSelectedId(id);
+    changeSelection('viewId', nextView.id);
+    changeSelection('placementId', id);
     if (id === null) exitSizePreview();
     cancelDrawingTask();
     if (openSettings) {
@@ -1577,10 +1556,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     );
     setProduct(withView(base, updated));
     setExpandedViews((current) => (current.includes(currentView.id) ? current : [...current, currentView.id]));
-    setViewId(currentView.id);
+    changeSelection('viewId', currentView.id);
     setErrors({});
     setNotice(null);
-    setSelectedId(id);
+    changeSelection('placementId', id);
     setPanel('settings');
     exitSizePreview();
     cancelDrawingTask();
@@ -1783,7 +1762,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   function measureViewImage() {
     // Showing the view's own image ends a movement area edit, so first check that none is open.
     if (!prepareSelectionChange()) return;
-    setActivePhotoGroup(null);
+    changeSelection('appearanceKey', null);
     startMeasurement();
   }
   function measurement(target: EditorView, area?: EditorPlacement) {
@@ -1816,7 +1795,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     if (dialog.kind === 'publish') dispatchDialog({ type: 'dialog-closed', id: dialog.id });
     const step = publishIssueStep(issue);
     // An appearance's photo is shown for its own problems only: the other steps are about the view's own image.
-    if (issue.groupKey || step !== 'field') setActivePhotoGroup(issue.groupKey ?? null);
+    if (issue.groupKey || step !== 'field') changeSelection('appearanceKey', issue.groupKey ?? null);
     const target = product.views.find((item) => item.id === issue.viewId) ?? product.views[0];
     if (target) select(target, issue.placementId ?? null, true, false);
     if (step === 'review-methods') {
@@ -1880,8 +1859,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     setErrors({});
     if (dialog.kind === 'discard') dispatchDialog({ type: 'dialog-closed', id: dialog.id });
     const restoredView = restored.product.views.find((item) => item.id === viewId) ?? restored.product.views[0];
-    setViewId(restoredView?.id ?? '');
-    setSelectedId(
+    changeSelection('viewId', restoredView?.id ?? '');
+    changeSelection(
+      'placementId',
       restoredView?.placements.some((area) => area.id === selectedId)
         ? selectedId
         : (restoredView?.placements[0]?.id ?? null),
@@ -1899,8 +1879,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const previewSize = placement?.sizes.find((size) => size.id === previewSizeId) ?? placement?.sizes[0];
   function selectIn(next: PlacementProduct, wantedView: string, wantedPlacement: string | null) {
     const nextView = next.views.find((item) => item.id === wantedView) ?? next.views[0];
-    setViewId(nextView?.id ?? '');
-    setSelectedId(
+    changeSelection('viewId', nextView?.id ?? '');
+    changeSelection(
+      'placementId',
       wantedPlacement === null || nextView?.placements.some((item) => item.id === wantedPlacement)
         ? wantedPlacement
         : (nextView?.placements[0]?.id ?? null),
@@ -1951,20 +1932,17 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     const restored = latestDraft().current;
     adapter.restoreBindings?.(restored.bindings);
     invalidatePhotoPickerContext();
-    const selection = selections.current.get(restored.product) ?? {
-      viewId,
-      selectedId,
-      appearanceKey: activePhotoGroup,
-    };
+    const restoredSelection = historySelections.get(restored.product) ?? selection;
     const restoredGroups = getVariantPhotoGroups(restored.product);
-    setActivePhotoGroup(
-      selection.appearanceKey === null
+    changeSelection(
+      'appearanceKey',
+      restoredSelection.appearanceKey === null
         ? null
-        : restoredGroups.some((group) => group.key === selection.appearanceKey)
-          ? selection.appearanceKey
+        : restoredGroups.some((group) => group.key === restoredSelection.appearanceKey)
+          ? restoredSelection.appearanceKey
           : (restoredGroups[0]?.key ?? null),
     );
-    selectIn(restored.product, selection.viewId, selection.selectedId);
+    selectIn(restored.product, restoredSelection.viewId, restoredSelection.placementId);
     dispatchWorkspace({ type: 'mode-canceled' });
     setErrors({});
     setInteractionRevision((current) => current + 1);
@@ -3649,7 +3627,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               !placementDialogTargetMatches(
                 dialog,
                 latestDraft().current.product,
-                { viewId: selectedViewId.current, placementId: editorSelectionRef.current.placementId },
+                latestSelection.current,
                 interactionTargetRevision.current,
               ) ||
               claimedMethodCommits.current.has(methodDialog.id)
