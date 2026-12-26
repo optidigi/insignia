@@ -507,6 +507,45 @@ test('exact cells reject unavailable and absent quantities, including stale save
   );
 });
 
+test('review refuses ambiguous cells and invalid variant identities even with a valid quantity', () => {
+  const state = { ...matrixReady(), step: 2 as const };
+  const matrix = state.rules.variantMatrix;
+  assert.equal(canCommitDesign(state), true);
+
+  for (const extra of [
+    { ...matrix[0]!, variantId: '1003' },
+    { rowId: 'white', columnId: 'l', variantId: matrix[0]!.variantId, available: false },
+    { rowId: 'white', columnId: 'l', variantId: '', available: false },
+  ]) {
+    assert.equal(canCommitDesign({ ...state, rules: { ...state.rules, variantMatrix: [...matrix, extra] } }), false);
+  }
+});
+
+test('review refuses saved quantities outside the selected rows or configured sizes', () => {
+  const state = { ...matrixReady(), step: 2 as const };
+  const rules = {
+    ...state.rules,
+    colorIds: ['white', 'black'],
+    variantMatrix: [
+      ...state.rules.variantMatrix,
+      { rowId: 'black', columnId: 's', variantId: '1003', available: true },
+      { rowId: 'white', columnId: 'xl', variantId: '1004', available: true },
+    ],
+  };
+  for (const key of ['black:s', 'white:xl']) {
+    assert.equal(canCommitDesign({ ...state, rules, quantities: { ...state.quantities, [key]: 1 } }), false);
+  }
+  assert.equal(
+    canCommitDesign({
+      ...state,
+      rules: { ...rules, colorIds: ['white'] },
+      colorRows: ['white', 'black'],
+      quantities: { ...state.quantities, 'black:s': 1 },
+    }),
+    false,
+  );
+});
+
 test('runtime derives raw Shopify identities from current configured cells on every commit', async () => {
   const requests: CartRequest[] = [];
   const local = createLocalRuntime();
