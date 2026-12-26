@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright';
+import { IDLE_POLL_MS } from '../../../../frontend/admin/src/islands/selected-product-polling.ts';
 import { draft, editName, fixture, hostSave } from './support/selected-browser.mts';
 
 // Built selected UI + real Polaris: a new store's Function wait (spec §6.2) is said before any publish.
@@ -146,12 +147,6 @@ test('after the first draft save starts a new store’s setup, the notice appear
   const f = await fixture(t);
   await f.page.clock.install();
   await f.open();
-  // Counted from before the save, so a status read at any point after the wait is named is seen.
-  let counting = false;
-  let rereads = 0;
-  f.page.on('request', (request) => {
-    if (counting && request.method() === 'GET' && request.url().endsWith('/api/admin/products/111/config')) rereads++;
-  });
   await editName(f.page, 'First save');
   const saved = f.page.waitForResponse((entry) => entry.request().method() === 'PUT');
   await hostSave(f.page);
@@ -161,14 +156,14 @@ test('after the first draft save starts a new store’s setup, the notice appear
   // The draft save started Function creation in the background; the editor's next status read names the wait.
   const readyAt = new Date(Date.now() + 35 * 60_000);
   f.setStorePreparingUntil(readyAt.toISOString());
-  counting = true;
+  await f.page.waitForFunction(() => !document.querySelector('.placement-workflow-content[inert]'));
   await f.page.evaluate(() => Object.assign(window, { samePageForTest: true }));
-  // The idle status read runs every 30 s; a tick that finds the save still settling skips, so allow a few.
-  for (let tick = 0; tick < 3 && (await notice.count()) === 0; tick++) {
-    await f.page.clock.runFor(31_000);
-    await notice.waitFor({ timeout: 3000 }).catch(() => undefined);
-  }
-  assert.ok(rereads > 0, 'The notice came from the background status read, not a reload');
+  const status = f.page.waitForResponse(
+    (entry) => entry.request().method() === 'GET' && entry.url().endsWith('/api/admin/products/111/config'),
+  );
+  // Jump to the idle tick without running the new request's timeout while its response is in flight.
+  await f.page.clock.fastForward(IDLE_POLL_MS);
+  assert.equal((await status).status(), 200);
   await notice.waitFor();
   assert.equal(
     (await notice.innerText()).trim(),
