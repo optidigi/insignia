@@ -108,15 +108,16 @@ async function renderTheme(
         'insignia.cart_review.context_message': 'Country or currency changed.',
         'insignia.cart_review.unsupported_message': 'Not available for this country & currency; switch back.',
         'insignia.cart_review.renew_failed_message': 'Prices could not be renewed.',
-        'insignia.cart_review.gone_message': 'One item can’t be ordered & must go.',
+        'insignia.cart_review.gone_message': '[product] can’t be ordered & must go.',
         'insignia.cart_review.gone_message_many': '[count] items can’t be ordered & must go.',
-        'insignia.cart_review.remove_label': 'Remove it',
-        'insignia.cart_review.remove_label_many': 'Remove them',
+        'insignia.cart_review.remove_label': 'Remove item',
+        'insignia.cart_review.remove_label_many': 'Remove [count] items',
         'insignia.cart_review.remove_failed_message': 'Cart not updated.',
         'insignia.cart_review.removed_message': '1 item left & can’t be ordered.',
         'insignia.cart_review.removed_message_many': '[count] items left & can’t be ordered.',
         'insignia.cart_review.removed_message_named': '[product] left & can’t be ordered.',
         'insignia.cart_review.line_label': 'Customized',
+        'insignia.cart_review.line_more': 'and [count] more',
         'insignia.cart_review.line_review_label': 'Customized · needs review',
         'insignia.cart_review.line_gone_label': 'Can’t be ordered anymore',
         'insignia.cart_review.line_edit_label': 'Edit customization',
@@ -199,6 +200,7 @@ test('rendered theme Liquid retains valid attributes and native Customise placem
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('variant-ids'), '101,102,103');
   assert.equal(await integration.getAttribute('trigger-label'), 'Customise & draw');
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('line-label'), 'Customized');
+  assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('line-more'), 'and [count] more');
   assert.equal(
     await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('unavailable-label'),
     "Isn't available",
@@ -477,7 +479,6 @@ function v3Line(context: {
   marketId?: string;
   validThroughDay: number;
   set?: number;
-  signsBase?: boolean;
   companyLocationId?: string;
 }) {
   return (
@@ -487,7 +488,6 @@ function v3Line(context: {
       marketId: context.marketId ?? '42',
       validThroughDay: context.validThroughDay,
       set: context.set ?? 1,
-      signsBase: context.signsBase,
       companyLocationId: context.companyLocationId,
     }).carriers[0] ?? ''
   );
@@ -726,20 +726,16 @@ test('a cart emptied behind an open review Designer keeps it open and removes th
 
 test('the embed marks a cart with no designed line clean, so cart repair skips its first read and reads after any cart change', async (t) => {
   const designedProperties = { _insignia_line_v3: 'carrier' };
-  const carts: Record<'empty' | 'ordinary' | 'designed' | 'legacyMember' | 'leftoverQuote', ThemeCart> = {
+  const carts: Record<'empty' | 'ordinary' | 'designed', ThemeCart> = {
     empty: { item_count: 0, items: [], attributes: {} },
     ordinary: { item_count: 2, items: [{ properties: { gift: 'yes' } }, { properties: {} }], attributes: {} },
     designed: { item_count: 2, items: [{ properties: {} }, { properties: designedProperties }], attributes: {} },
-    legacyMember: { item_count: 1, items: [{ properties: { _insignia_member_v2: 'm' } }], attributes: {} },
-    leftoverQuote: { item_count: 0, items: [], attributes: { _insignia_quote_v2: 'stale' } },
   };
   const clean = async (cart: ThemeCart) =>
     /<insignia-cart-repair cart-clean /.test(await renderTheme(t, null, false, { cart }));
   assert.equal(await clean(carts.empty), true);
   assert.equal(await clean(carts.ordinary), true, 'ordinary lines need no repair');
   assert.equal(await clean(carts.designed), false);
-  assert.equal(await clean(carts.legacyMember), false);
-  assert.equal(await clean(carts.leftoverQuote), false, 'a leftover quote attribute is still cleared');
 
   const page = await browserFixture(t);
   let reads = 0;
@@ -1412,40 +1408,6 @@ test('removing a customized line in a cart drawer outside any section never move
   }
 });
 
-test('a leftover cart quote without designed lines is cleared unless this tab has an unresolved Insignia write', async (t) => {
-  const html = await renderTheme(t, null);
-  for (const unresolved of [false, true]) {
-    const page = await browserFixture(t);
-    const updates: unknown[] = [];
-    let attributes: Record<string, string> = { _insignia_quote_v2: 'stale', gift: 'keep' };
-    await page.route('**/cart.js', (route) =>
-      route.fulfill({ json: { items: [{ product_id: 9, quantity: 1, properties: {} }], attributes } }),
-    );
-    await page.route('**/cart/update.js', (route) => {
-      const body = route.request().postDataJSON() as { attributes: Record<string, string> };
-      updates.push(body);
-      attributes = { ...attributes, ...body.attributes };
-      return route.fulfill({ json: { items: [], attributes } });
-    });
-    if (unresolved) await page.evaluate(() => sessionStorage.setItem('insignia-cart-unresolved-v2', '1'));
-    const loaded = page.waitForResponse((response) => response.url().endsWith('/cart.js'));
-    const cleared = unresolved
-      ? undefined
-      : page.waitForRequest((request) => request.url().endsWith('/cart/update.js'));
-    await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
-    await loaded;
-    if (cleared) {
-      await cleared;
-      await expectEventually(() => updates.length === 1);
-      assert.deepEqual(updates, [{ attributes: { _insignia_quote_v2: '' } }], 'only the stale quote is cleared');
-    } else {
-      await page.waitForTimeout(300);
-      assert.deepEqual(updates, [], 'an unresolved Insignia operation keeps the cart for its own recovery');
-    }
-    assert.equal(await page.locator('insignia-cart-repair insignia-buyer').count(), 0);
-  }
-});
-
 test('cart repair names a currency or Market change and repairs in the current storefront context', async (t) => {
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);
@@ -1636,17 +1598,17 @@ test('cart repair keeps the context wording when the new country or Market is su
   await repair.getByText('Country or currency changed.').waitFor({ state: 'hidden' });
   assert.equal(configReads, 1);
 
-  // A set signed for one country is refused elsewhere at any price; one with signed base prices is not.
+  // A set signed for another country that keeps its prices here needs nothing either.
   const [line] = cart.items;
   assert.ok(line);
-  const elsewhere = (signsBase: boolean) => ({
+  const elsewhere = {
     ...line,
-    properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() + 2, signsBase }) },
-  });
-  cart = { ...cart, items: [elsewhere(false)] };
+    properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() + 2 }) },
+  };
+  cart = { ...cart, items: [{ ...elsewhere, original_price: 995 }] };
   await refresh();
   await repair.getByText('Country or currency changed.').waitFor();
-  cart = { ...cart, items: [elsewhere(true)] };
+  cart = { ...cart, items: [elsewhere] };
   await refresh();
   await repair.getByText('Country or currency changed.').waitFor({ state: 'hidden' });
   assert.equal(await repair.getByRole('button').count(), 0);
@@ -1667,7 +1629,7 @@ test('an expired offer renews in one click at the edited cart quantity and other
         quantity: 3,
         original_price: 995,
         // By now the buyer shops from another country: the renewal is for that one.
-        properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() - 3, signsBase: true }) },
+        properties: { _insignia_line_v3: v3Line({ country: 'CA', validThroughDay: utcDay() - 3 }) },
       },
     ];
     const attributes: Record<string, string> = {};
@@ -2059,6 +2021,26 @@ test('prices renew without a click only on the cart page and only for the browse
   assert.deepEqual(stranger.keys(), untouched);
 });
 
+test('checkout during the final cart read cancels automatic renewal before any write', async (t) => {
+  const { page, origin, shop, keys } = await expiredCart(t);
+  let release: (() => void) | undefined;
+  await page.route('**/cart.js', async (route) => {
+    if (shop.renewals && !release) await new Promise<void>((resolve) => (release = resolve));
+    await route.fallback();
+  });
+  await page.goto(`${origin}/cart`);
+  await until(() => !!release);
+  await page.evaluate(() =>
+    document.querySelector('[name=checkout]')?.addEventListener('click', () => sessionStorage.setItem('checkout', '1')),
+  );
+  await page.getByRole('button', { name: 'Check out' }).click();
+  release?.();
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('checkout')), '1');
+  await page.locator('.insignia-cart-review button:enabled', { hasText: 'Renew prices' }).waitFor();
+  assert.equal(shop.writes, 0);
+  assert.deepEqual(keys(), untouched);
+});
+
 test('a slow renewal says so, a click before it writes stops it and a click while it writes waits', async (t) => {
   const { page, origin, shop, keys, renew } = await expiredCart(t);
   let answer = () => {};
@@ -2098,7 +2080,7 @@ test('without a renewal, the notice on the last day and after it says what is tr
     variant_id: 222,
     quantity: 1,
     original_price,
-    properties: { _insignia_line_v3: v3Line({ signsBase: true, ...carrier }) },
+    properties: { _insignia_line_v3: v3Line(carrier) },
   });
   let items = [line(995, { country: 'CA', validThroughDay: utcDay() })];
   await page.route('**/cart.js', (route) => route.fulfill({ json: { currency: 'USD', items, attributes: {} } }));

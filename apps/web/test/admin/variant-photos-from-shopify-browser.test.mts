@@ -5,15 +5,19 @@ import type { ConfigView } from '../../src/shared/admin-view.ts';
 import { required } from './support/fixtures.mts';
 import { fixture, hostSave, imageUrl } from './support/selected-browser.mts';
 
-// #1328: the photos Shopify links to variants are filled in, and confirmed together.
 type Photo = { name: string; width?: number; height?: number; unlinked?: boolean };
 const sizes = ['M', 'L'];
 const urlOf = (index: number) => (index ? `https://cdn.shopify.com/synthetic-selected/mug-${index}.svg` : imageUrl);
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, ...(typeof name === 'string' ? { exact: true } : {}) });
 
-/** A product nobody set up, with a photo per colour; the first colour's is the main photo. */
-async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = new Set<string>(), main = 0) {
+async function shop(
+  t: Parameters<typeof fixture>[0],
+  photos: Photo[],
+  broken = new Set<string>(),
+  main = 0,
+  variants?: Pick<ConfigView['product'], 'options' | 'variants'>,
+) {
   const shape = photos.map(({ width = 1000, height = 1000 }) => ({ width, height }));
   const f = await fixture(t, { absent: true });
   await f.page.route('https://cdn.shopify.com/synthetic-selected/**', (route) => {
@@ -28,7 +32,6 @@ async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = 
     });
   });
   const facts: Partial<ConfigView['product']> = {
-    // The first image is the product's main photo.
     images: photos
       .map(({ name }, index) => ({ id: `image_${index + 1}`, url: urlOf(index), ...shape[index]!, alt: name }))
       .sort((a, b) => Number(b.url === urlOf(main)) - Number(a.url === urlOf(main))),
@@ -51,13 +54,12 @@ async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = 
   await f.page.route('**/api/admin/products/111/config', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const view = f.view();
-    return route.fulfill({ json: { ...view, product: { ...view.product, ...facts } } });
+    return route.fulfill({ json: { ...view, product: { ...view.product, ...facts, ...variants } } });
   });
   await f.open();
   await f.page.locator('.placement-canvas-status.is-ready').waitFor({ state: 'attached' });
   const panel = f.page.locator('[data-variant-photo-panel]');
   const card = (name: string) => panel.locator('[data-photo-group-key]').filter({ hasText: name });
-  /** The photos belong to the view, so go back to it after adding a placement. */
   const showView = () => f.page.locator('[data-outline-select-view-id]').first().click();
   return {
     f,
@@ -73,16 +75,17 @@ async function shop(t: Parameters<typeof fixture>[0], photos: Photo[], broken = 
     },
     toCheck: (count: number) =>
       panel
-        .getByText('Check alignment', { exact: true })
+        .getByText('Check', { exact: true })
         .nth(count - 1)
         .waitFor(),
     undo: () => button(f.page, 'Undo').first(),
   };
 }
-/** The first save creates the setup and then stores the draft. */
 async function saved(f: Awaited<ReturnType<typeof shop>>['f']) {
   while (f.mutations.length < 2) await f.page.waitForTimeout(50);
 }
+const question = (page: Page, count: number) =>
+  page.getByText(`Is the artwork area right on these ${count} photos?`, { exact: true });
 const mugs = ['White', 'Green', 'Red', 'Blue', 'Black', 'Sand'].map((name) => ({ name }));
 
 test('six colours open filled in; one button confirms five photos and one undo takes that back', {
@@ -91,25 +94,24 @@ test('six colours open filled in; one button confirms five photos and one undo t
   const { f, page, panel, place, toCheck, undo } = await shop(t, mugs);
   await button(page, 'Group by Colour').waitFor();
   assert.equal(await panel.locator('[data-photo-group-key]').count(), 6);
-  await panel.getByText('Photos from your Shopify variants.', { exact: true }).waitFor();
+  await panel.getByText('Select all 6 photos', { exact: true }).waitFor();
   assert.equal(await undo().isDisabled(), true, 'the photos are part of the start');
   assert.equal(await page.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true }))), true);
-  assert.equal(await button(page, /^Confirm/).count(), 0, 'nothing to check without an artwork area');
+  assert.equal(await button(page, /^Yes, confirm/).count(), 0, 'nothing to check without an artwork area');
 
   await place();
-  await panel.getByText('Check the artwork area on each photo.', { exact: true }).waitFor();
+  await panel.getByText('Is the artwork area right on these 5 photos?', { exact: true }).waitFor();
   assert.equal(await panel.locator('.variant-photo-panel__area').count(), 6);
   const viewMark = page.locator('.placement-outline-mark').filter({ hasText: 'Check 5 photos' });
   await viewMark.waitFor();
-  const confirm = button(page, 'Confirm 5 photos');
+  const confirm = button(page, 'Yes, confirm all');
   await confirm.click();
   await confirm.waitFor({ state: 'detached' });
   await viewMark.waitFor({ state: 'detached' });
-  assert.equal(await panel.getByText('Check alignment', { exact: true }).count(), 0);
+  assert.equal(await panel.getByText('Check', { exact: true }).count(), 0);
   await page.locator('[data-variant-photo-panel]:focus').waitFor();
   await undo().click();
   await toCheck(5);
-  // The same with the keyboard: Tab goes from the panel to the button, and Enter confirms and keeps focus in the panel.
   await panel.focus();
   const focused = () =>
     page.evaluate(() => {
@@ -117,10 +119,10 @@ test('six colours open filled in; one button confirms five photos and one undo t
       while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
       return (element?.getRootNode() as ShadowRoot | undefined)?.host?.textContent ?? '';
     });
-  for (let press = 0; press < 5 && (await focused()) !== 'Confirm 5 photos'; press++) await page.keyboard.press('Tab');
-  assert.equal(await focused(), 'Confirm 5 photos');
+  for (let press = 0; press < 5 && (await focused()) !== 'Yes, confirm all'; press++) await page.keyboard.press('Tab');
+  assert.equal(await focused(), 'Yes, confirm all');
   await page.keyboard.press('Enter');
-  await button(page, /^Confirm/).waitFor({ state: 'detached' });
+  await button(page, /^Yes, confirm/).waitFor({ state: 'detached' });
   await page.locator('[data-variant-photo-panel]:focus').waitFor();
   await button(page, /Green$/)
     .first()
@@ -131,16 +133,14 @@ test('six colours open filled in; one button confirms five photos and one undo t
     .press('Enter');
   await panel.locator('.is-previewing[data-photo-group-key*="White"]').waitFor();
 
-  // A second area asks again for all five.
   await place();
-  await button(page, 'Confirm 5 photos').waitFor();
+  await question(page, 5).waitFor();
   await hostSave(page);
   await saved(f);
   const photos = required(required(f.read().selectedSetup).product.variantPhotos);
   assert.deepEqual(photos.groupingOptionIds, ['colour']);
   assert.equal(photos.assignments.filter(({ imageId }) => imageId).length, 6);
 
-  // White shows the main photo, so that can be measured from here; Green shows another photo.
   const ruler = page.locator('.placement-canvas-ruler').getByRole('button');
   await button(page, /Green$/)
     .first()
@@ -162,11 +162,12 @@ test('Confirm leaves out a photo of another shape and one that did not load; a s
   await card('Red').getByText('Image unavailable', { exact: true }).waitFor();
   await card('Blue').getByText('Different shape', { exact: true }).waitFor();
   assert.match(await panel.locator('[data-photo-group-key]').first().innerText(), /Blue/, 'another shape comes first');
-  await button(page, 'Confirm 3 photos').click();
-  await button(page, /^Confirm/).waitFor({ state: 'detached' });
+  await question(page, 3).waitFor();
+  await button(page, 'Yes, confirm all').click();
+  await button(page, /^Yes, confirm/).waitFor({ state: 'detached' });
   await card('Blue').getByText('Different shape', { exact: true }).waitFor();
   await panel.getByRole('checkbox', { name: 'Select Blue', exact: true }).click();
-  await button(page, 'Confirm 1 photo').click();
+  await button(page, 'Yes, confirm').click();
   await card('Blue').getByText('Different shape', { exact: true }).waitFor({ state: 'detached' });
   await card('Red').getByText('Image unavailable', { exact: true }).waitFor();
 });
@@ -177,8 +178,9 @@ test('60 colours: all photos load without scrolling, and a broken one far down i
   const photos = Array.from({ length: 60 }, (_, index) => ({ name: `Colour ${index + 1}.` }));
   const { f, page, card, place } = await shop(t, photos, new Set(['Colour 50.']));
   await place();
-  await button(page, 'Confirm 58 photos').click();
-  await button(page, /^Confirm/).waitFor({ state: 'detached' });
+  await question(page, 58).waitFor();
+  await button(page, 'Yes, confirm all').click();
+  await button(page, /^Yes, confirm/).waitFor({ state: 'detached' });
   await card('Colour 50.').getByText('Image unavailable', { exact: true }).waitFor();
   await hostSave(page);
   await saved(f);
@@ -205,8 +207,8 @@ test('a colour without a linked photo shows the main one and asks for nothing; t
   );
   page.on('request', (request) => asked.push(request.url()));
   await place();
-  await button(page, 'Confirm 2 photos').waitFor();
-  await card('Sand').getByText('2 variants · Shared image', { exact: true }).waitFor();
+  await question(page, 2).waitFor();
+  await card('Sand').getByText('Shared image', { exact: true }).waitFor();
   assert.equal(await panel.getByText('Image needed').count(), 0);
   await page.reload();
   await panel.waitFor();
@@ -229,9 +231,9 @@ test('removing the view and adding a photo again fills in the others as a step o
     .locator('s-modal:has(.placement-image-picker)')
     .getByRole('button', { name: 'Add view', exact: true })
     .click();
-  await card('Green').getByText('2 variants', { exact: true }).waitFor();
+  await card('Green').getByText('Shared image', { exact: true }).waitFor({ state: 'detached' });
   await undo().click();
-  await card('Green').getByText('2 variants · Shared image', { exact: true }).waitFor();
+  await card('Green').getByText('Shared image', { exact: true }).waitFor();
   await page.locator('.placement-canvas-status.is-ready').waitFor({ state: 'attached' });
 });
 
@@ -264,4 +266,68 @@ test('on a phone the button stays under the pinned photo, and nothing is wider t
     assert.equal(width, 320, locale);
     assert.equal(cut, false, locale);
   }
+});
+
+for (const withFinish of [false, true]) {
+  test(`size photos survive saving and reopening${withFinish ? ' with a missing finish photo' : ''}`, {
+    timeout: 60_000,
+  }, async (t) => {
+    const sizes = ['Small', 'Large'];
+    const finishes = withFinish ? ['Matte', 'Gloss'] : [''];
+    const { f, panel, place, page } = await shop(
+      t,
+      sizes.map((name) => ({ name })),
+      new Set(),
+      0,
+      {
+        options: [
+          { id: 'size', name: 'Size', values: sizes },
+          ...(withFinish ? [{ id: 'finish', name: 'Finish', values: finishes }] : []),
+        ],
+        variants: sizes.flatMap((size, index) =>
+          finishes.map((finish, item) => ({
+            id: `gid://shopify/ProductVariant/${index * finishes.length + item + 1}`,
+            title: [size, finish].filter(Boolean).join(' / '),
+            imageUrl: size === 'Large' && finish === 'Matte' ? null : urlOf(index),
+            selectedOptions: [{ name: 'Size', value: size }, ...(finish ? [{ name: 'Finish', value: finish }] : [])],
+          })),
+        ),
+      },
+    );
+    const cards = panel.locator('[data-photo-group-key]');
+    await cards.first().waitFor();
+    assert.equal(await cards.count(), sizes.length * finishes.length);
+    await place();
+    await button(page, /^Yes, confirm/).click();
+    await hostSave(page);
+    await saved(f);
+    const photos = required(required(f.read().selectedSetup).product.variantPhotos);
+    assert.deepEqual(photos.groupingOptionIds, withFinish ? ['size', 'finish'] : ['size']);
+    const large = photos.assignments.filter(({ imageId }) => imageId === 'image_2');
+    assert.equal(large.length, 1);
+    assert.equal(large[0]?.groupKey, withFinish ? '[["size","Large"],["finish","Gloss"]]' : '[["size","Large"]]');
+    await f.open();
+    await page.locator('.placement-canvas-status.is-ready').waitFor({ state: 'attached' });
+    if (!(await panel.isVisible())) await page.locator('[data-outline-select-view-id]').first().click();
+    await cards.first().waitFor();
+    assert.equal(await cards.count(), sizes.length * finishes.length);
+    if (withFinish) await cards.filter({ hasText: 'Large / Matte' }).getByText('Shared image').waitFor();
+    assert.equal(await panel.getByText('Check', { exact: true }).count(), 0);
+  });
+}
+
+test('Select all names the filtered photos and selects only those without changing the product', async (t) => {
+  const { f, panel, card } = await shop(t, [...mugs, { name: 'Light blue' }, { name: 'Navy' }, { name: 'Pink' }]);
+  const selection = panel.locator('.variant-photo-panel__selection');
+  await selection.getByText('Select all 9 photos', { exact: true }).waitFor();
+  await panel.getByRole('searchbox', { name: 'Search photos' }).fill('blue');
+  await selection.getByText('Select all 2 photos', { exact: true }).waitFor();
+  await selection.getByRole('checkbox').click();
+  await selection.getByText('2 selected', { exact: true }).waitFor();
+  await panel.getByRole('searchbox', { name: 'Search photos' }).fill('');
+  await card('Pink').waitFor();
+  assert.equal(await panel.locator('.is-selected[data-photo-group-key]').count(), 2);
+  assert.equal(await card('Pink').getByRole('checkbox').isChecked(), false);
+  await button(f.page, 'Use one image').waitFor();
+  assert.equal(f.mutations.length, 0);
 });

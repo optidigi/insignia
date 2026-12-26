@@ -1,5 +1,3 @@
-/** Explicit interaction and dialog transitions for the local placement editor. */
-
 import type { PlacementPublicationIssue } from '../islands/selected-product-publication.ts';
 import type { MethodLinks } from './placement-setup-copy.mts';
 import type { EditorPlacement, PlacementProduct, PlacementRect } from './placement-workflow-model.mts';
@@ -77,9 +75,7 @@ function sameTarget(mode: PlacementWorkspaceMode, viewId: string, placementId: s
   return mode.viewId === viewId && mode.placementId === placementId;
 }
 
-/** Selection changes end only the interaction attached to a different target. */
-/** Why a measurement cannot be applied: the length, or the two points (the same, outside the image, or drawn on
- * another image). The length is checked first, since it is the field the merchant types into. */
+/** The length is checked first, since it is the field the merchant types into. */
 export type MeasurementError = 'distance-invalid' | 'points-invalid';
 export const measurementErrorReason = (distanceCm: number): MeasurementError =>
   Number.isFinite(distanceCm) && distanceCm > 0 ? 'points-invalid' : 'distance-invalid';
@@ -259,6 +255,8 @@ export type PlacementDialogState =
       revision: number;
       issues: PlacementPublicationIssue[];
       error: 'conflict' | 'storage-error' | 'busy' | 'pending' | null;
+      /** Publishing started without a question; the window only opens when something needs an answer. */
+      direct: boolean;
     };
 
 export const initialPlacementDialogState: PlacementDialogState = { kind: 'closed' };
@@ -295,12 +293,13 @@ export type PlacementDialogEvent =
       product: PlacementProduct;
       revision: number;
       issues: PlacementPublicationIssue[];
+      direct: boolean;
     }
+  | { type: 'publish-questioned'; id: string }
   | { type: 'publish-issues-updated'; id: string; issues: PlacementPublicationIssue[] }
   | { type: 'publish-failed'; id: string; reason: 'conflict' | 'storage-error' | 'busy' | 'pending' }
   | { type: 'dialog-closed'; id: string };
 
-/** A single overlay owner prevents unrelated confirmation and staging sessions from overlapping. */
 export function placementDialogReducer(state: PlacementDialogState, event: PlacementDialogEvent): PlacementDialogState {
   if (event.type === 'dialog-closed')
     return state.kind !== 'closed' && state.id === event.id ? initialPlacementDialogState : state;
@@ -308,6 +307,8 @@ export function placementDialogReducer(state: PlacementDialogState, event: Place
     return state.kind === 'copy-placement' && state.id === event.id
       ? { ...state, targetViewId: event.targetViewId }
       : state;
+  if (event.type === 'publish-questioned')
+    return state.kind === 'publish' && state.id === event.id ? { ...state, direct: false } : state;
   if (event.type === 'publish-issues-updated')
     return state.kind === 'publish' && state.id === event.id ? { ...state, issues: event.issues, error: null } : state;
   if (event.type === 'publish-failed')
@@ -348,11 +349,11 @@ export function placementDialogReducer(state: PlacementDialogState, event: Place
         revision: event.revision,
         issues: [...event.issues],
         error: null,
+        direct: event.direct,
       };
   }
 }
 
-/** Prevent a staged child commit after its target document or selection has moved. */
 export function placementDialogTargetMatches(
   dialog: Extract<PlacementDialogState, { kind: 'method-manager' }>,
   product: PlacementProduct,

@@ -63,7 +63,6 @@ test('without usable session storage there is no automatic prompt, so a returnin
     })),
     false,
   );
-  // A storage that silently drops writes cannot remember the prompt either.
   assert.equal(
     claimPlanSelectionPrompt(() => ({ getItem: () => null, setItem: () => {} })),
     false,

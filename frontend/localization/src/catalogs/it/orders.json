@@ -165,7 +165,6 @@
     "variant": "Variante",
     "quantity": "Quantità",
     "refundedCount": "Rimborsati o rimossi: {{formattedCount}}",
-    "leftToMake": "Ancora da produrre: {{formattedCount}}",
     "nothingToMake": "Rimborsato o rimosso: non produrre",
     "conversion": "Personalizzazione: {{storeAmount}} al tasso di cambio {{rate}} = {{paidAmount}}",
     "empty": "Gli articoli acquistati devono essere verificati."
@@ -232,7 +231,6 @@
       "changed": "La grafica è cambiata. Ricarica la pagina dell'ordine prima di continuare.",
       "attachFailed": "Non è stato possibile allegare la grafica. Ricarica la pagina dell'ordine e riprova.",
       "retentionEnded": "La grafica non è più disponibile.",
-      "deleteSoon": "Scarica il file prima della cancellazione del {{date}}.",
       "originalArtwork": "Grafica originale",
       "previewHeading": "Anteprima della grafica: {{placementName}}",
       "previewAlt": "Anteprima PNG verificata {{placementName}}",
@@ -293,10 +291,16 @@
       "customization": "Personalizzazione di {{productName}}",
       "ariaLabel": "{{productName}}, personalizzazione {{formattedNumber}}",
       "heading": "{{productName}} · Personalizzazione {{formattedNumber}}",
+      "filesUntil": "File disponibili fino al {{date}}",
+      "filesDeleted": "I file verranno eliminati il {{date}}. Scarica quelli che ti servono ancora.",
       "noPlacementsHeading": "La personalizzazione deve essere verificata"
     },
     "payment": {
       "heading": "Informazioni sul pagamento",
+      "subtotal": "Subtotale",
+      "discount": "Sconto",
+      "shipping": "Spedizione",
+      "taxes": "Imposte",
       "originalTotal": "Totale originale dell'ordine",
       "firstFullyPaid": "Data del primo pagamento completo",
       "notRecorded": "Non registrato",

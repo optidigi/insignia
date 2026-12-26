@@ -13,7 +13,6 @@ import { PurchaseListViewSchema } from '../../src/shared/purchase-presentation.t
 const now = '2026-12-22T13:00:00.000Z';
 const later = new Date(Date.now() + 7 * 86400000).toISOString();
 
-/** Two units of one design were paid; `refunded` units came off with a refund that names them. */
 function order(refunded: number, change: Partial<PurchaseView> = {}): PurchaseView {
   const counted = refunded ? { refundedQuantity: refunded } : {};
   return {
@@ -124,15 +123,12 @@ test('a refund of only an amount is named with its sum, and changes nothing abou
   assert.deepEqual(said(partly([{ ...amount('500'), currency: 'JPY' }], { exponent: 0 })), [
     ['amountRefunded', { amount: '¥500' }],
   ]);
-  // Beside a unit that was refunded on its own: the lower number and the amount. One refund with both prints no line.
   assert.deepEqual(said(order(1, { refunds: [refund(1), amount('500')] })), [['amountRefunded', { amount: '$5.00' }]]);
   assert.deepEqual(said(order(1, { refunds: [{ ...refund(1), amountMinor: '61750' }] })), []);
-  // A ZIP file has no line, and no hold either.
   assert.deepEqual(
     productionOrderWarnings(partly([amount('500')]), true).filter(({ archiveMessage }) => archiveMessage),
     [],
   );
-  // Never beside a hold.
   const holds: [Partial<PurchaseView>, string][] = [
     [{ cancelledAt: now }, 'orderCancelled'],
     [{ financialStatus: 'REFUNDED' }, 'paymentReview'],
@@ -197,8 +193,8 @@ test('Home counts what is left and asks no artwork for a refunded design', () =>
       })),
     })),
   });
-  assert.deepEqual([home(order(0))?.itemCount, home(order(0))?.refunded], [2n, undefined]);
-  assert.deepEqual([home(order(1))?.itemCount, home(order(1))?.refunded], [1n, true]);
+  assert.equal(home(order(0))?.itemCount, 2n);
+  assert.equal(home(order(1))?.itemCount, 1n);
   assert.equal(home(missing(order(1)))?.status, 'artwork-needed');
   assert.equal(home(missing(order(2)))?.itemCount, 0n);
   assert.equal(home(missing(order(2)))?.status, undefined);

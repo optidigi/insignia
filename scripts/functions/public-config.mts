@@ -1,4 +1,3 @@
-/** Exercise production public-key configuration against complete local Wasm Functions. */
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -52,7 +51,6 @@ export function publicConfigReplay(runner: string) {
       line.id = 'gid://shopify/CartLine/1';
       line.quantity = 1;
       line.line = { value: required(one.carriers[0]) };
-      line.legacy = null;
       line.merchandise.id = `gid://shopify/ProductVariant/${record.variantId}`;
       line.merchandise.product.policy = { value: `${header.generationHex}:1:required` };
       line.merchandise.product.registration = { value: `${header.generationHex}:1:ready` };
@@ -62,7 +60,6 @@ export function publicConfigReplay(runner: string) {
       input.shop.publicConfig.value = config.value;
       input.shop.localTime.date = '2026-12-13';
       input.localization.country.isoCode = header.country;
-      input.localization.market.id = `gid://shopify/Market/${header.marketId}`;
       const result = invoke(target, input, runner, join(targetPaths(target).extension, 'target')),
         operations = result.output.operations.length,
         expected = name === 'revoked' ? (target === 'validation' ? 1 : 0) : target === 'transform' ? 1 : 0;

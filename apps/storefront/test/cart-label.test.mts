@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { type CustomizationGroup, type PublishedConfig, priceProposal } from '../../../packages/domain/dist/index.js';
 import type { DesiredGroup, QuoteProposal } from '../src/buyer.ts';
@@ -22,14 +23,24 @@ test('a label never exceeds what Transform copies: later names are counted, one 
     'Customized',
     Array.from({ length: 30 }, (_, index) => `Placement ${index + 1}`),
   );
-  assert.match(many ?? '', /^Customized: Placement 1, .*Placement 8 \+22$/);
+  assert.match(many ?? '', /^Customized: Placement 1, .*Placement 7 and 23 more$/);
   for (const name of ['x'.repeat(256), '"'.repeat(256), '左胸'.repeat(100), '👕'.repeat(100)]) {
     const cut = cartLabel('Customized', [name, 'Back']);
-    assert.match(cut ?? '', /^Customized: .+… \+1$/u);
+    assert.match(cut ?? '', /^Customized: .+… and 1 more$/u);
     assert.ok(bytes(cut) <= 120 && bytes(cut) > 110, `${bytes(cut)}`);
     assert.doesNotMatch(cut ?? '', /\p{Cs}/u, 'no half character');
   }
   assert.match(cartLabel('Customized', ['👩‍🚀'.repeat(100)]) ?? '', /^Customized: (👩‍🚀)+…$/u, 'no half emoji');
+});
+
+test('in each language the count is in words, fits, and is shown by checkout', () => {
+  for (const locale of ['en.default', 'nl', 'de', 'fr', 'es', 'it']) {
+    const file = new URL(`../../../extensions/insignia-theme/locales/${locale}.json`, import.meta.url);
+    const { line_label, line_more } = JSON.parse(readFileSync(file, 'utf8')).insignia.cart_review;
+    const label = cartLabel(line_label, ['a'.repeat(50), 'b'.repeat(50), 'c'.repeat(50)], line_more);
+    assert.equal(label, `${line_label}: ${'a'.repeat(50)} ${line_more.replace('[count]', '2')}`);
+    assert.equal(shownLabel({ properties: { [LABEL]: label } }), label);
+  }
 });
 
 test('a label found in the cart is written again only when it is a short text', () => {
@@ -40,7 +51,7 @@ test('a label found in the cart is written again only when it is a short text', 
 test('the cart shows a label only when checkout would show it too', () => {
   const shown = (label: unknown) => shownLabel({ properties: { [LABEL]: label } });
   for (const label of [
-    'Customized: Front, Left chest +2',
+    'Customized: Front, Left chest and 2 more',
     'Personnalisé: Manche gauche',
     'Customized: <b>Front</b>',
     'Customized: Front: large',
@@ -114,7 +125,6 @@ test('each signed line gets its own design placements, in the order the shopper 
   const result = labelledBuckets(signed, quoted, names, 'Customized');
   assert.deepEqual(labels(result), ['Customized: Front, Back', 'Customized: Front, Back', 'Customized: Lid']);
   assert.deepEqual(labels(signed), [undefined, undefined, undefined], 'the accepted answer itself is unchanged');
-  // Two designs on one variant: the order decides.
   const same = proposal([group('11', ['front'], ['1']), group('11', ['back'], ['1'])]);
   assert.deepEqual(labels(labelledBuckets(buckets('1', '1'), same, names, 'Customized')), [
     'Customized: Front',
@@ -122,7 +132,6 @@ test('each signed line gets its own design placements, in the order the shopper 
   ]);
 });
 
-/** What the server answers: the real pricing's groups as the proposal and its lines as the signed buckets. */
 function priced(designs: { product: string; placement: string; variants: [string, number][] }[]) {
   const setup = { id: 'setup', role: 'setup', scope: { kind: 'general' } } as const;
   const configs = [...new Set(designs.map(({ product }) => product))].map(
@@ -184,7 +193,6 @@ function priced(designs: { product: string; placement: string; variants: [string
       quantity,
       properties: { _insignia_line_v3: v3Carrier(variantId, index + 1) },
     })),
-    /** The placement that pricing itself put on each line. */
     expected: economics.lines.map(({ canonicalIdentity, productId }) =>
       productId === '12' ? 'Customized: Lid' : `Customized: ${canonicalIdentity.includes('back') ? 'Back' : 'Front'}`,
     ),
@@ -206,7 +214,6 @@ test('a variant that pricing splits over two lines is labelled on both', () => {
   assert.deepEqual(labels(labelledBuckets(two.signed, two.proposal, names, 'Customized')), two.expected);
   assert.equal(new Set(two.expected).size, 2);
 
-  // Quantities that don't add up name nothing, also not on the lines that did match.
   for (const quantity of [1, 2]) {
     const changed = one.signed.map((bucket) => ({ ...bucket, quantity }));
     assert.deepEqual(labelledBuckets(changed, one.proposal, names, 'Customized'), changed);

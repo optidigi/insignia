@@ -10,10 +10,6 @@ import { PUBLICATION_DRAIN_MS, RESTART_WAIT_MS } from '../src/server/publication
 import { type BuiltProcess, startBuilt } from './support/built-process.mts';
 import { uninstallSubscriptionFixture } from './support/uninstall-subscription.mts';
 
-/**
- * #1161: what the built web server does with SIGTERM. A publish is held in its own fresh staff exchange, the first
- * thing it does, at a synthetic Shopify; released, it goes on to the database and answers.
- */
 const APP = 'https://app.insigniacustomizer.com';
 const secret = 'synthetic-drain-secret';
 const scopes = ['read_products', 'write_products'];
@@ -36,8 +32,6 @@ async function within<T>(work: Promise<T>, ms: number, what: string): Promise<T>
   }
 }
 
-/** One store's Admin API. The first online exchange is the request's own; every later one belongs to a publish and
- * waits for `release`. */
 async function shopify(t: TestContext) {
   const value = randomUUID().replaceAll('-', '');
   const shop = `m${value}.myshopify.com`;
@@ -111,7 +105,6 @@ async function shopify(t: TestContext) {
   return {
     url: `http://127.0.0.1:${address.port}`,
     shop,
-    /** Resolves once a publish has started. */
     publishing,
     release,
     exchanges: () => exchanges,
@@ -143,7 +136,6 @@ const drains = (server: BuiltProcess) =>
     .filter((line) => line.event === 'web_publications_drained')
     .map(({ time: _time, ...line }) => line);
 
-/** Sends the signal and resolves with how the process ended and how long that took. */
 async function stopped(server: BuiltProcess, ms: number) {
   const started = performance.now();
   server.child.kill('SIGTERM');
@@ -229,17 +221,15 @@ test(
       'the publish',
     );
     const end = stopped(server, 15_000);
-    await delay(300); // Well past an idle stop.
+    await delay(300);
     assert.equal(server.child.signalCode, null, 'web keeps running');
     const live = await fetch(`${server.url}/live`);
     assert.equal(live.status, 200, 'web keeps serving, so Traefik keeps it routed');
     await live.arrayBuffer();
 
     const refused = publish('synthetic-refused');
-    // Its answer waits for the running publish, so the editor counts its wait from the restart.
     assert.equal(await Promise.race([refused.then(() => 'answered'), delay(500, 'waiting')]), 'waiting');
     store.release();
-    // It went on to Shopify and the database after the signal: this draft does not exist.
     assert.deepEqual((await running).body, { kind: 'conflict', message: 'Draft changed. Reload before publication.' });
     const { status, body: resend } = await refused;
     assert.equal(status, 202);

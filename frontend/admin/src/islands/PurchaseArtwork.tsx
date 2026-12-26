@@ -29,7 +29,7 @@ import { artworkStatus, missingDesigns, needsReview } from '../shared/artwork-st
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
 import { lowResolutionPixels, productionSheetIdentity } from '../shared/production-sheet';
-import { artworkDeletionWarning, formatOrderEditedDate, formatShopDateTime } from '../shared/purchase-presentation.ts';
+import { deletedSoon, formatShopDateTime, formatShopDay } from '../shared/purchase-presentation.ts';
 import { nothingToMake, quantitiesOutdated } from '../shared/purchase-remaining.ts';
 import { artworkRemoved, keepKnownNames } from '../shared/purchase-update.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view';
@@ -55,10 +55,8 @@ function Placement({
   latestVersion,
   onConflict,
   onJumpTarget,
-  timeZone,
 }: {
   purchase: PurchaseView;
-  timeZone?: string;
   group: PurchaseGroup;
   placement: PurchaseGroup['placements'][number];
   changed: (view: PurchaseView) => void;
@@ -92,7 +90,6 @@ function Placement({
     placement.currentExpiresAt && Date.parse(placement.currentExpiresAt) < Date.parse(group.payloadExpiresAt)
       ? placement.currentExpiresAt
       : group.payloadExpiresAt;
-  const deletionWarning = artworkDeletionWarning(accessExpiresAt, Date.now());
   const [preview, setPreview] = useState<{
     url: string;
     expiresAt: string;
@@ -351,15 +348,6 @@ function Placement({
           </s-grid>
         </s-query-container>
         {retentionExpired && <s-text color="subdued">{t('orders:purchaseArtwork.placement.retentionEnded')}</s-text>}
-        {assetUsable && !retentionExpired && deletionWarning && (
-          <s-banner tone={deletionWarning}>
-            {t('orders:purchaseArtwork.placement.deleteSoon', {
-              date: formatShopDateTime(formatLocale, accessExpiresAt, timeZone, (date) =>
-                t('orders:artworkHistory.dateUtc', { date }),
-              ),
-            })}
-          </s-banner>
-        )}
         {canAttach && replacing && (
           <s-box background="subdued" padding="base" borderRadius="base">
             <s-stack gap="small">
@@ -442,6 +430,18 @@ function Placement({
   );
 }
 
+/** What stands between the items and the order total; nothing when that total is only the items. */
+function chargedRows(charged: PurchaseView['charged']) {
+  if (!charged) return [];
+  const rows = [
+    ['discount', charged.discountMinor, true],
+    ['shipping', charged.shippingMinor, false],
+    ['taxes', charged.taxMinor ?? '0', false],
+  ] as const;
+  const between = rows.filter(([, amount]) => amount !== '0');
+  return between.length ? [['subtotal', charged.itemsMinor, false] as const, ...between] : [];
+}
+
 function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnTo?: string }) {
   const { t, formatLocale } = useAdminLocale();
   const missingTargets = useRef(new Map<string, () => void>());
@@ -475,6 +475,19 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
         placement.currentAssetId && placement.currentExpiresAt ? [Date.parse(placement.currentExpiresAt)] : [],
       ),
     ]) ?? [];
+  /** The first day a file of this order is deleted. */
+  const deletion = Math.min(
+    ...(purchase?.groups.flatMap((group) =>
+      group.placements.flatMap((placement) =>
+        placement.currentAssetId && !placement.expired && placement.currentExpiresAt
+          ? [Math.min(Date.parse(placement.currentExpiresAt), Date.parse(group.payloadExpiresAt))].filter(
+              (time) => time > now,
+            )
+          : [],
+      ),
+    ) ?? []),
+  );
+  const lastDays = deletedSoon(deletion, now);
   const nextExpiry = Math.min(...retentionDeadlines.filter((deadline) => deadline > now));
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
@@ -800,6 +813,16 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                   <s-text color="subdued" data-date-time={purchase.orderCreatedAt}>
                     {recordDate(purchase.orderCreatedAt)}
                   </s-text>
+                  {Number.isFinite(deletion) && (
+                    <s-text data-files-until {...(lastDays ? { tone: 'caution' } : { color: 'subdued' })}>
+                      {t(
+                        lastDays
+                          ? 'orders:purchaseArtwork.design.filesDeleted'
+                          : 'orders:purchaseArtwork.design.filesUntil',
+                        { date: formatShopDay(formatLocale, new Date(deletion).toISOString(), purchase.timeZone) },
+                      )}
+                    </s-text>
+                  )}
                 </s-stack>
               </div>
               {purchase.cancelledAt && (
@@ -816,7 +839,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                 <s-banner
                   tone="info"
                   heading={t('orders:purchaseArtwork.warnings.orderEditedHeading', {
-                    date: formatOrderEditedDate(formatLocale, purchase.orderEditedAt, purchase.timeZone),
+                    date: formatShopDay(formatLocale, purchase.orderEditedAt, purchase.timeZone),
                   })}
                 >
                   <s-paragraph>{t('orders:purchaseArtwork.warnings.orderEditedBody')}</s-paragraph>
@@ -937,7 +960,6 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                                 <Placement
                                   key={placement.id}
                                   purchase={purchase}
-                                  timeZone={purchase.timeZone}
                                   group={group}
                                   placement={placement}
                                   changed={acceptArtworkChange}
@@ -975,6 +997,17 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
               <s-box padding="base">
                 <div class="admin-record-id">
                   <s-stack gap="base">
+                    {chargedRows(purchase.charged).map(([name, amount, less]) => (
+                      <s-grid key={name} gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr)" gap="base">
+                        <s-text>{t(`orders:purchaseArtwork.payment.${name}`)}</s-text>
+                        <s-stack alignItems="end">
+                          <s-text>
+                            {less && '−'}
+                            {localizedPurchaseMoney(amount, purchase.exponent, purchase.currency, formatLocale)}
+                          </s-text>
+                        </s-stack>
+                      </s-grid>
+                    ))}
                     <s-grid gridTemplateColumns="minmax(0, 1fr) minmax(0, 1fr)" gap="base">
                       <s-text type="strong">{t('orders:purchaseArtwork.payment.originalTotal')}</s-text>
                       <s-stack alignItems="end">

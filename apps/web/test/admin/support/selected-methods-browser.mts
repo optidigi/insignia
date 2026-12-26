@@ -7,14 +7,12 @@ export async function methodsFixture(
   t: TestContext,
   options: {
     empty?: boolean;
-    /** The first write arrives, but neither its answer nor that of its automatic repeat does. */
     loseFirstReply?: boolean;
     readOnly?: boolean;
     holdWrite?: boolean;
     currency?: string;
     shopifyModal?: boolean;
     deferShopifyModalDismiss?: boolean;
-    /** What a new price changes in the shop. */
     livePrices?: { changed: number; own: number };
   } = {},
 ) {
@@ -26,7 +24,6 @@ export async function methodsFixture(
   const writes: { method: string; key: string; body: string }[] = [];
   const receipts = new Map<string, unknown>();
   let denied = false;
-  /** The writes get no answer, `after` this many that do: they arrived or not. */
   let down: { arrives: boolean; after: number } | null = null;
   let releaseWrite: (() => void) | undefined;
   let startedWrite: (() => void) | undefined;

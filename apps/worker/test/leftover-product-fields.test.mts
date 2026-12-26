@@ -10,8 +10,6 @@ import { durableCoreFixture } from './support/durable-core-fixture.mts';
 
 const connectionString = process.env.DATABASE_URL;
 const postgres = { skip: !connectionString && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1', timeout: 60_000 };
-/** `writtenAt`: when the fields were last written, in seconds after Shopify created the product; an hour by default, as
- * after a publication. */
 type Fields = { registration: string | null; policy: string | null; writtenAt?: number };
 const NONE: Fields = { registration: null, policy: null };
 const START_DELAY_MS = 10 * 60_000;
@@ -30,7 +28,6 @@ test('the removal is on by default, off with its switch, and refuses an unknown 
   assert.throws(() => create('yes'), /INSIGNIA_LEFTOVER_PRODUCT_FIELDS/);
 });
 
-/** One reinstalled shop in PostgreSQL and its products in a fake Shopify that answers in pages of `pageSize`. */
 async function reinstalledShop(t: TestContext, pageSize = 50) {
   const pool = new Pool({ connectionString });
   const core = createDurableCore(new Pool({ connectionString }));
@@ -68,12 +65,10 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
   const failures: string[] = [];
   const warnings: unknown[] = [];
   const shopify = {
-    /** Answers instead of the normal one; `land` applies the removal. Null: the normal answer. */
     intercept: null as
       | null
       | ((kind: 'read' | 'remove', land: () => void, after?: string) => Response | Promise<Response> | null),
   };
-  /** What Shopify says is left of the shop's 2,000 budget points. */
   const budget = { left: 2_000 };
   let now = Date.now();
   let started = true;
@@ -145,14 +140,12 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
         });
       },
     })!;
-  /** A worker that has been up long enough to begin. */
   const create = () => {
     started = false;
     const worker = createStarting();
     started = true;
     return worker;
   };
-  /** Passes until every page is done or one fails. */
   const finish = async (worker = create()) => {
     const total = { pages: 0, cleaned: 0, failed: 0 };
     for (;;) {
@@ -161,7 +154,6 @@ async function reinstalledShop(t: TestContext, pageSize = 50) {
       if (!pass.pages || pass.failed) return total;
     }
   };
-  /** What a publication of the product leaves in our records. */
   const recorded = async (number: number, status: string, generation = 2) => {
     const id = randomUUID();
     const client = await pool.connect();
@@ -230,7 +222,6 @@ test(
     shop.products.set(1, await old());
     shop.products.set(2, { ...NONE });
     shop.products.set(3, await shop.fieldsOf(2));
-    // Halfway a publish of the current installation: only its registration is written over the old policy.
     shop.products.set(4, { ...(await old()), registration: (await shop.fieldsOf(2, 'pending')).registration });
     shop.products.set(5, { registration: 'something:else', policy: null });
     shop.products.set(6, { registration: null, policy: (await shop.fieldsOf(1, 'ready', 'optional')).policy });
@@ -244,7 +235,6 @@ test(
       assert.deepEqual(shop.products.get(number), before.get(number), String(number));
     assert.equal(await shop.fenced(1), null, 'A confirmed removal lifts its fence');
 
-    // Nothing more is read for a while; a shop that reinstalls once more starts over at once.
     shop.requests.length = 0;
     assert.deepEqual(await worker.runOnce(), { pages: 0, cleaned: 0, failed: 0 });
     assert.deepEqual(shop.requests, []);
@@ -303,7 +293,6 @@ test(
     await shop.passTime(60_000);
     await worker.runOnce();
     assert.deepEqual(shop.requests, [], 'Left alone for five minutes');
-    // A new worker process goes on at the third product.
     assert.deepEqual(await shop.finish(), { pages: 2, cleaned: 2, failed: 0 });
     assert.ok([...shop.products.values()].every((fields) => !fields.registration && !fields.policy));
   },
@@ -396,8 +385,7 @@ test('a duplicate becomes an ordinary product, and its original stays as it is',
   await shop.recorded(1, 'activated');
   const worker = shop.create();
   assert.deepEqual(await shop.finish(worker), { pages: 1, cleaned: 0, failed: 0 });
-  // Duplicated twice, and one of the copies once more. Shopify dates a copy's fields when it makes the copy; should it
-  // keep the original's date instead, they are older than the copy.
+  // Shopify may date a copy's fields when it makes the copy, or keep the original's older date.
   shop.products.set(2, { ...fields, writtenAt: 1 });
   shop.products.set(3, { ...fields, writtenAt: 10 });
   shop.products.set(4, { ...(await shop.fieldsOf(2, 'ready', 'optional')), writtenAt: -86_400 });
@@ -409,7 +397,6 @@ test('a duplicate becomes an ordinary product, and its original stays as it is',
     assert.deepEqual({ registration, policy }, NONE, String(number));
   }
   assert.deepEqual(shop.products.get(1), fields);
-  // The next check reads only the last page again.
   shop.requests.length = 0;
   await shop.passTime(5 * 60_000);
   assert.deepEqual(await shop.finish(worker), { pages: 1, cleaned: 0, failed: 0 });
@@ -419,11 +406,8 @@ test('a duplicate becomes an ordinary product, and its original stays as it is',
 test('fields that may be the product’s own are never removed', postgres, async (t) => {
   const shop = await reinstalledShop(t);
   const fields = await shop.fieldsOf(2);
-  // Without a record, as after restoring an older database: written after the product was made, so by a publication.
   shop.products.set(1, { ...fields, writtenAt: 11 });
   shop.products.set(2, { ...fields });
-  // With a record, whatever the dates say: live or taken off, running, stopped, superseded or resolved by hand, and
-  // published by the earlier installation only.
   for (const [number, status, generation] of [
     [3, 'activated', 2],
     [4, 'requested', 2],
@@ -435,7 +419,6 @@ test('fields that may be the product’s own are never removed', postgres, async
     shop.products.set(number, { ...fields, writtenAt: 1 });
     await shop.recorded(number, status, generation);
   }
-  // Duplicated during a publication, or changed by something else.
   const hex = fields.registration!.split(':')[0];
   const values: [string | null, string | null][] = [
     [`${hex}:1:pending`, null],
@@ -460,7 +443,6 @@ test('a duplicate that is published between the first read and the fence keeps i
   shop.products.set(1, { ...(await shop.fieldsOf(2)), writtenAt: 1 });
   let reads = 0;
   shop.shopify.intercept = () => {
-    // The policy can keep the copied value; the registration is always written again.
     if (++reads === 2) shop.products.get(1)!.writtenAt = 60;
     return null;
   };
@@ -479,12 +461,10 @@ test(
     assert.equal((await shop.row()).after_cursor, '1');
     shop.products.set(3, { ...(await shop.fieldsOf(2)), writtenAt: 1 });
     const refusal = () => Response.json({ errors: [{ message: 'synthetic refusal' }] });
-    // Shopify answers nothing at all.
     shop.shopify.intercept = refusal;
     await shop.passTime(5 * 60_000);
     assert.equal((await worker.runOnce()).failed, 1);
     assert.equal((await shop.row()).after_cursor, '1');
-    // Shopify itself fails, on this page only.
     shop.shopify.intercept = (_kind, _land, after) =>
       after === '1'
         ? Response.json({ errors: [{ message: 'synthetic', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] })
@@ -492,7 +472,6 @@ test(
     await shop.passTime(5 * 60_000);
     assert.equal((await worker.runOnce()).failed, 1);
     assert.equal((await shop.row()).after_cursor, '1');
-    // It refuses only the cursor.
     shop.shopify.intercept = (_kind, _land, after) => (after === '1' ? refusal() : null);
     await shop.passTime(5 * 60_000);
     assert.equal((await worker.runOnce()).failed, 1);

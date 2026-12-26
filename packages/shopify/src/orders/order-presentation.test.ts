@@ -54,6 +54,46 @@ test('retained order labels bind to exact order and purchased line identities', 
   expect((await readOrderPresentation({ read: async () => ({ order: foreign }) }, target))?.lines).toEqual([]);
 });
 
+test('an order that was not edited gives what Shopify charged, or nothing when an amount is missing', async () => {
+  const money = (amount: string, currencyCode = 'EUR') => ({ presentmentMoney: { amount, currencyCode } });
+  const placed = {
+    ...order,
+    taxesIncluded: false,
+    totalDiscountsSet: money('10.0'),
+    totalShippingPriceSet: money('5.95'),
+    totalTaxSet: money('18.06'),
+    lineItems: {
+      ...order.lineItems,
+      nodes: [
+        { ...required(order.lineItems.nodes[0]), currentQuantity: 4, originalUnitPriceSet: money('9.0') },
+        { id: 'gid://shopify/LineItem/3', quantity: 1, currentQuantity: 1, originalUnitPriceSet: money('2.5') },
+      ],
+    },
+  };
+  const read = async (changed: object) =>
+    (await readOrderPresentation({ read: async () => ({ order: { ...placed, ...changed } }) }, target))?.charged;
+  const charged = {
+    currency: 'EUR',
+    lines: [
+      { unitPrice: '9.0', quantity: 10 },
+      { unitPrice: '2.5', quantity: 1 },
+    ],
+    discount: '10.0',
+    shipping: '5.95',
+    tax: '18.06',
+  };
+  expect(await read({})).toEqual(charged);
+  expect(await read({ taxesIncluded: true })).toEqual({ ...charged, tax: null });
+  for (const changed of [
+    { edited: true },
+    { totalDiscountsSet: null },
+    { totalTaxSet: money('18.06', 'USD') },
+    { lineItems: { ...placed.lineItems, pageInfo: { hasNextPage: true } } },
+    { lineItems: order.lineItems },
+  ])
+    expect(await read(changed)).toBeUndefined();
+});
+
 test('a single-variant (Default Title) line keeps its product title without a variant title', async () => {
   // Shopify reports no variantTitle for a product's only "Default Title" variant.
   const single = {
@@ -85,11 +125,9 @@ test('an edited order gives its current counts and the date of its newest edit, 
   const at = '2026-10-22T10:00:00.000Z';
   expect(await read(agreements(edits), { currentQuantity: 6 })).toEqual([true, at, 6]);
   expect(await read(agreements(edits), { currentQuantity: 0 })).toEqual([true, at, 0]);
-  // No certain date: a longer list, no edit in it, or an unreadable time.
   expect((await read(agreements(edits, true)))[1]).toBeNull();
   expect((await read(agreements(edits.slice(0, 1))))[1]).toBeNull();
   expect((await read(agreements([agreement('OrderEditAgreement', 'soon')])))[1]).toBeNull();
-  // Never a count above what Shopify says was ordered, and none made up.
   expect((await read(agreements(edits), { currentQuantity: 11 }))[2]).toBeNull();
   expect((await read(agreements(edits), { currentQuantity: undefined }))[2]).toBeNull();
   expect((await read({ ...agreements(edits), edited: undefined }))[0]).toBe(true);
@@ -118,7 +156,6 @@ test('presentation transport uses pinned read-only query and rejects revoked aut
     fetchImpl: async () => new Response('', { status: 403 }),
   });
   await expect(readOrderPresentation(denied, target)).rejects.toThrow();
-  // A revoked online grant is a typed 401, so the admin route can recover the read.
   const revoked = createOrderPresentationTransport({
     shop: 'fixture.myshopify.com',
     accessToken: 'synthetic',
@@ -153,7 +190,6 @@ test('the order note is read only when asked for, keeps its line breaks and neve
   expect((await read(answer(null)))?.note).toBe('');
   expect((await read(answer('')))?.note).toBe('');
   expect((await read(answer('a'.repeat(6000))))?.note).toHaveLength(5000);
-  // Not read: another kind of value, no value, or a refusal of this one field.
   expect((await read(answer(7)))?.note).toBeNull();
   expect((await read({ data: { order } }))?.note).toBeNull();
   const refused = (path: string[]) => ({ ...answer(null), errors: [{ message: 'Access denied', path }] });
@@ -189,7 +225,6 @@ test('knows an order with a customized line, also inside a bundle, from one with
   expect(await read([line([], ['_insignia_ref_v3'])])).toBe(true);
   expect(await read([line(['Engraving']), line([], ['Gift'])])).toBe(false);
   expect(await read([line(['_insignia_ref_v3'])], true)).toBe(true);
-  // More lines than one read gives: "none" would be a guess.
   await expect(read([line(['Engraving'])], true)).rejects.toThrow('Order lines incomplete');
   expect(queries[0]).not.toMatch(/mutation|customer|email|shippingAddress|note|product/);
   expect(await readOrderCustomized({ read: async () => ({ order: null }) }, id)).toBeNull();

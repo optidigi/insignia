@@ -1,6 +1,5 @@
 export type ProductPolicyMode = 'required' | 'optional';
 
-/** The two Function-visible Product anchors share the same immutable revision identity. */
 export function buildProductPolicyProjection(input: {
   authorizationGeneration: string;
   publicationSequence: string;

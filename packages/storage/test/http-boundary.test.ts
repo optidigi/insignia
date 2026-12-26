@@ -17,7 +17,7 @@ const encode = (value: string) =>
     /[!'()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-// Independent test-side verifier, not another production signer. Validates actual requests at HTTP ingress.
+// An independent test-side verifier of the actual requests, not another production signer.
 function verified(method: string, url: URL, headers: Headers, body: Uint8Array, currentTime: Date): boolean {
   const querySigned = url.searchParams.has('X-Amz-Signature');
   const authorization = headers.get('authorization') ?? '';
@@ -219,7 +219,6 @@ it('rejects bodies shorter or larger than the signed declaration at HTTP ingress
     byteLength: 3,
     expiresAt: new Date(clock().getTime() + 60_000),
   });
-  // The transport supplies Content-Length, as it does for known-length File/Blob uploads.
   for (const bytes of [new Uint8Array([1]), new Uint8Array([1, 2, 3, 4])])
     expect((await fetch(grant.url, { method: 'PUT', headers: grant.headers, body: bytes })).status).toBe(403);
   expect(denied()).toBe(2);

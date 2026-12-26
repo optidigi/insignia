@@ -10,7 +10,6 @@ test('admin paths without a page redirect to their owner or render not-found ins
   timeout: 30000,
 }, async (t) => {
   const { source, server, browser } = await browserFixture(t);
-  // Bearer, signature and return-target parameters stay behind; only the bounded host hints move on.
   const secrets =
     'id_token=synthetic-must-not-forward&hmac=h&session=s&timestamp=1&charge_id=1&returnTo=%2F%2Fevil.com&returnUrl=https%3A%2F%2Fevil.com';
   for (const [path, destination] of [
@@ -33,7 +32,6 @@ test('admin paths without a page redirect to their owner or render not-found ins
       assert.equal(response.headers.get('referrer-policy'), 'no-referrer', path);
     }
   }
-  // Hostile or invalid paths never become redirects, so no Location can point off the app.
   for (const path of [
     '/admin//evil.com',
     '/admin/%2F%2Fevil.com',
@@ -65,7 +63,6 @@ test('admin paths without a page redirect to their owner or render not-found ins
     await page.getByText('There’s no page at this address. Check the link and try again.').waitFor();
   }
 
-  // Keyboard users reach the single recovery action, which keeps the embedded host hints.
   const home = page.locator('[data-admin-not-found-home]');
   for (let presses = 0; presses < 10; presses++) {
     await page.keyboard.press('Tab');
@@ -102,7 +99,6 @@ test('a numeric product id the shop does not have shows not-found; other load fa
   const notFound = page.locator('[data-admin-not-found-page]');
   const retry = page.getByRole('button', { name: 'Retry', exact: true });
 
-  // A failure that may pass keeps Retry; the same Retry then reports Shopify's answer that there is no product.
   await page.goto(`${server.base}/admin/products/123456/config?${context}`);
   await unavailable.waitFor();
   assert.equal(await notFound.count(), 0);
@@ -123,7 +119,6 @@ test('a numeric product id the shop does not have shows not-found; other load fa
   await page.waitForURL((url) => url.pathname === '/admin/home');
   assert.equal(new URL(page.url()).searchParams.get('host'), host);
 
-  // Only the product read says the product is missing; a later 404 is an ordinary load failure.
   await page.route('**/api/admin/products/111/config', (route) =>
     route.fulfill({ json: selectedConfigView(draft, '1', true, 'DRAFT', null) }),
   );

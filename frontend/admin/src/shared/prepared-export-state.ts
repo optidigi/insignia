@@ -1,4 +1,3 @@
-/** Lifecycle only: prepared bytes, object URLs and disposal stay with each export adapter. */
 export type PreparedExportState<Message> = {
   phase: 'idle' | 'preparing' | 'ready' | 'downloading' | 'failed';
   attempt: number;

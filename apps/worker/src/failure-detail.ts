@@ -9,9 +9,12 @@ import {
 } from '@insignia/observability';
 
 type Target = { shopId: string; installationGeneration: string };
-/** A refresh claim holds 30 s (at most 300 s): contention still met this long later is stuck, not in progress. */
+/** A refresh claim holds at most 300 s: contention met this long later is stuck. */
 const CONTENTION_PERSISTS_MS = 300_000;
-/** Contention this long after the last is new: tokens refresh hourly, and retries come at most 15 minutes apart. */
+/**
+ * Tokens refresh hourly and retries come at most 15 minutes apart, so contention after this long
+ * is new.
+ */
 const CONTENTION_FORGOTTEN_MS = 1_800_000;
 type CredentialSource = {
   acquire(
@@ -21,14 +24,10 @@ type CredentialSource = {
     | { kind: 'inactive' | 'missing' | 'reauth_required' }
     | { kind: 'temporarily_unavailable'; cause?: CredentialUnavailableCause }
   >;
-  /** Shopify answered 401 to this version's unexpired access token: force one refresh (#790). */
   rejected?(input: Target & { credentialVersion: string }): Promise<unknown>;
 };
 
-/**
- * Shopify refused the access token itself (HTTP 401 from the Admin API), not a permission: an order read's
- * `access_denied` with status 401, or an uninstall-subscription request's `HTTP_401`.
- */
+/** A refused token (HTTP 401), not a missing permission. */
 function adminTokenRejected(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if (error.name === 'ShopifyOrderReadError') return (error as { status?: unknown }).status === 401;
@@ -37,11 +36,7 @@ function adminTokenRejected(error: unknown): boolean {
   return false;
 }
 
-/**
- * After an Admin 401 on an unexpired token, asks the source for its one forced refresh of that credential
- * version. The failed job is not retried now: the next normal attempt uses whatever the refresh stored.
- * Never throws, so the job keeps its own failure.
- */
+/** The failed job is not retried now; never throws, so the job keeps its own failure. */
 export async function reportRejectedCredential(
   source: Pick<CredentialSource, 'rejected'>,
   scope: Target,
@@ -56,13 +51,12 @@ export async function reportRejectedCredential(
       credentialVersion,
     });
   } catch {
-    // The forced refresh is best effort; the next acquire still refreshes a stale token.
+    // Best effort: the next acquire still refreshes a stale token.
   }
 }
 type CredentialFailure =
   Extract<WorkerFailureKind, `credential.${string}`> extends `credential.${infer Kind}` ? Kind : never;
 
-/** The shop's offline credential could not be used; `kind` is a fixed code. */
 export class WorkerCredentialError extends Error {
   readonly kind: CredentialFailure;
   constructor(kind: CredentialFailure, options?: { cause?: unknown }) {
@@ -72,10 +66,8 @@ export class WorkerCredentialError extends Error {
   }
 }
 
-/** A background job failed for one installation; the cause keeps its own fixed codes. */
 export class WorkerTargetFailure extends Error {
   readonly target: Target;
-  /** Nothing retries this job again. */
   readonly final: boolean;
   constructor(target: Target, cause: unknown, message = 'Background job failed for one installation', final = false) {
     super(message, { cause });
@@ -86,9 +78,8 @@ export class WorkerTargetFailure extends Error {
 }
 
 /**
- * A purchase receipt's failed attempt (#794). Unless `final`, the receipt has attempts left and the
- * purchase recovery pass makes them, so the last queue attempt hands the receipt over instead of failing
- * its job. A job that fails for another reason does not exhaust the receipt either (#903).
+ * Unless `final`, purchase recovery makes the remaining attempts, so the last queue attempt hands
+ * the receipt over instead of failing.
  */
 export class PurchaseReceiptFailure extends WorkerTargetFailure {}
 
@@ -100,10 +91,7 @@ export function credentialFailure(
   );
 }
 
-/**
- * Runs a Shopify read with a credential source that remembers why it refused. Readers reduce a
- * refused credential to their own `credential_unavailable`; the refusal's cause replaces it here.
- */
+/** Readers reduce a refusal to `credential_unavailable`; this restores its cause. */
 export async function withCredentialCause<T>(
   source: CredentialSource,
   run: (credentials: CredentialSource) => Promise<T>,
@@ -147,10 +135,7 @@ function failureCodes(
   return { failureKind: 'unexpected.error', ...(errorSite ? { errorSite } : {}) };
 }
 
-/**
- * The fixed codes of a failed job: for one installation also its internal shop id (never its domain).
- * Never the error's message.
- */
+/** Never the error's message or the shop domain. */
 export function describeWorkerFailure(
   error: unknown,
 ): Pick<
@@ -162,14 +147,6 @@ export function describeWorkerFailure(
   return { shopId, installationGeneration, ...failureCodes(error.cause) };
 }
 
-/**
- * One `queue_job_rejected` line per failed job. A failure for one installation names the internal
- * shop id (never its domain), the failure's fixed codes and the stored credential's version and state.
- * The line is an error, except a warning while a later attempt is expected to resolve it: a purchase
- * receipt has attempts left (#903; its last attempt is an error), or the job met another holder of the
- * shop's credential refresh (`busy`, `stale`), it will run again, and the installation's contention has
- * not persisted. Reporting never throws.
- */
 export function createWorkerFailureReporter(input: {
   core: { credentials: Pick<DurableCore['credentials'], 'metadata'> };
   logger: Pick<Observability['logger'], 'error' | 'warn'>;

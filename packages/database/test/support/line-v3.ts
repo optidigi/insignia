@@ -9,7 +9,6 @@ import {
   merkleRootV3,
 } from '@insignia/cart-authorization';
 
-/** Synchronous synthetic cart-line v3 authorization for repository fixtures. */
 export function signLinesV3(
   claims: HeaderV3Claims,
   records: readonly LineRecordV3[],
@@ -17,7 +16,7 @@ export function signLinesV3(
 ): { envelopeCarrier: string; members: { lineIndex: number; carrier: string }[] } {
   const header = {
     ...claims,
-    flags: records[0]?.baseMinor === undefined ? 0 : 1,
+    flags: 1,
     count: records.length,
     rootHex: merkleRootV3(records).toString('hex'),
   };

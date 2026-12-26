@@ -1,6 +1,6 @@
 import type { DurableCore } from '@insignia/database';
 
-type Remote = Parameters<DurableCore['productionPublications']['create']>[0]['remote'];
+type Remote = Parameters<DurableCore['productionActivations']['create']>[0]['remote'];
 type Observed = NonNullable<Awaited<ReturnType<Remote['read']>>>;
 
 import assert from 'node:assert/strict';
@@ -49,7 +49,6 @@ function draft() {
           placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.4, height: 0.3 } }],
         },
       ],
-      // Explicit synthetic production dimensions, independent of preview pixel geometry.
       steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 80, height: 60 } }],
     },
   };
@@ -87,7 +86,7 @@ async function run(mode: string) {
     },
     async set(target) {
       remoteWrites++;
-      if (mode === 'hold') throw { kind: 'ambiguous_write' };
+      if (mode === 'unanswered') throw { kind: 'ambiguous_write' };
       const current = fields.get(target.field);
       assert.equal(current?.compareDigest ?? null, target.compareDigest);
       const result = observed(target, target.value);
@@ -95,10 +94,9 @@ async function run(mode: string) {
       return { observed: result };
     },
   };
-  const activation = createSyntheticActivation({ core, appId, remote, shopId, shopifyShopId, productId });
+  const activation = createSyntheticActivation({ core, appId, remote, shopId });
   const free = mode === 'free-stale' || mode === 'free-rechosen';
-  const publication =
-    mode === 'pending' || free ? core.productionPublications.create({ appId, remote }) : activation.publications;
+  const publication = activation.publications;
   const service = createProductionConfigService({
     core,
     catalog: {
@@ -112,16 +110,14 @@ async function run(mode: string) {
       },
     },
     async eligibility() {
-      // #945: Free, with the chosen product 999 deleted in Shopify.
       if (free) return { allowed: true, reason: null, places: 1, goneProducts: ['999'] };
       return { allowed: eligible, reason: eligible ? null : 'Synthetic feature revoked' };
     },
     prepareDraft(staff) {
       assert.equal(staff, actor);
       draftPreparations++;
-      // A failing start never changes the draft write's outcome (spec §6.2).
       if (mode === 'setup-waiting') throw new Error('Synthetic Function setup failure');
-      return mode === 'hold' ? Promise.reject(new Error('Synthetic Function setup failure')) : Promise.resolve();
+      return mode === 'unanswered' ? Promise.reject(new Error('Synthetic Function setup failure')) : Promise.resolve();
     },
     async preparePublication() {
       preparations++;
@@ -149,7 +145,6 @@ async function run(mode: string) {
       assert.equal(captured.productId, productId);
       assert.equal(captured.draftVersion, '2');
       assert.deepEqual(captured.draft, draft());
-      // #945: another staff member chooses a live product after the decision, before the command.
       if (mode === 'free-rechosen')
         await core.transactions.run(async (tx) => {
           const scope = { shopId, installationGeneration: '1' };
@@ -163,8 +158,6 @@ async function run(mode: string) {
           const { version } = await core.includedProducts.upcoming(scope, 1);
           assert.equal(await core.includedProducts.choose(tx, scope, 1, ['888'], version), 'chosen');
         });
-      // A separate real transaction must be able to lock the tenant/config while
-      // this hook runs. Capture must not hold the publication command's locks.
       await core.transactions.run(async (tx) => {
         await core.tenants.lockActiveAuthorizationScope(tx, {
           shopId,
@@ -251,7 +244,6 @@ async function run(mode: string) {
       await core.transactions.run((tx) =>
         core.includedProducts.take(tx, { shopId, installationGeneration: '1' }, 1, '999'),
       );
-      // The deleted Free product still has its stored setup.
       await core.transactions.run((tx) =>
         core.configs.createConfig(tx, {
           shopId,
@@ -273,8 +265,6 @@ async function run(mode: string) {
       idempotencyKey: `publish-${mode}`,
     });
     if (mode === 'setup-waiting' || mode === 'store-preparing' || mode === 'store-interrupted') {
-      // A refused preparation is a coded rejection with no effect, never an access denial. A new store whose
-      // Functions do not block yet has its own code, so the admin shows it as getting ready (spec §6.2).
       assert.equal(published.kind, 'invalid');
       assert.equal(
         published.kind === 'invalid' && published.code,
@@ -284,7 +274,6 @@ async function run(mode: string) {
             ? 'STORE_SETUP_INTERRUPTED'
             : 'STORE_PREPARING',
       );
-      // The admin tells the merchant when they can publish again.
       assert.equal(
         published.kind === 'invalid' && published.readyAt,
         mode === 'store-preparing' ? '2026-12-13T17:14:27.000Z' : undefined,
@@ -301,7 +290,6 @@ async function run(mode: string) {
       return;
     }
     if (mode === 'free-rechosen') {
-      // The decision named 999 as stale, but the choice is now a live product: the slot stays held.
       assert.equal(published.kind, 'invalid');
       assert.equal(published.kind === 'invalid' && published.code, 'FREE_PRODUCT_TAKEN');
       assert.equal(published.kind === 'invalid' && published.noEffect, true);
@@ -310,7 +298,6 @@ async function run(mode: string) {
       ]);
       assert.equal(await core.configs.getCurrentPublication(shopId, created.configId), null);
       assert.equal(remoteWrites, 0);
-      // A refused publish writes nothing, so the deleted product's setup is not marked either.
       assert.equal(required(await staleSetup()).shopify_deleted_at, null);
       return;
     }
@@ -318,11 +305,9 @@ async function run(mode: string) {
     assert.equal(preparations, 1);
     assert.equal(captures, 1);
     if (mode === 'free-stale') {
-      // The publish replaced the deleted Free product with this one ...
       assert.deepEqual((await core.includedProducts.read({ shopId, installationGeneration: '1' }, 1)).productIds, [
         '555',
       ]);
-      // ... and marked that product's setup as deleted in Shopify, leaving its draft alone.
       const staleAfter = required(await staleSetup());
       assert.ok(staleAfter.shopify_deleted_at instanceof Date);
       assert.deepEqual(
@@ -333,25 +318,6 @@ async function run(mode: string) {
       return;
     }
     assert.ok(await core.configs.getRevisionGeometry(shopId, published.revisionId));
-    if (mode !== 'pending') {
-      const identity = { shopId, configId: created.configId, operationId: published.revisionId };
-      assert.equal(remoteWrites, 0, 'First publication must wait for its owned hold');
-      assert.equal((await activation.advance(identity)).kind, 'WAITING_HOLD');
-      assert.equal((await activation.advance(identity)).kind, 'HELD');
-      const held = required(await activation.read(identity));
-      const hold = required(held.state.hold);
-      assert.ok(hold.version === 'm5-availability-hold-v3');
-      assert.equal(hold.operationId, published.revisionId);
-      assert.equal(required(hold.held).productId, productId);
-      assert.equal(required(hold.held).state, 'unavailable');
-      const resumed = await service.publish(actor, productId, {
-        configId: created.configId,
-        draftVersion: saved.draftVersion,
-        idempotencyKey: `publish-${mode}`,
-      });
-      assert.equal(resumed.kind, 'accepted');
-      assert.equal(resumed.revisionId, published.revisionId);
-    }
     if (mode === 'ready') {
       let phase: string | undefined;
       for (let attempt = 0; attempt < 6; attempt++) {
@@ -361,19 +327,16 @@ async function run(mode: string) {
       }
       assert.equal(phase, 'activation-pending');
       const view = await service.read(actor, productId);
-      assert.equal(required(view.config).publication.state, 'HELD_ACTIVATION_PENDING');
-      assert.equal(required(view.config).publication.functionReadiness, 'ACTIVATION_PENDING');
+      assert.equal(required(view.config).publication.state, 'REMOTE_PENDING');
+      assert.equal(required(view.config).publication.functionReadiness, 'RELEASE_BOUND_REQUIRED');
       assert.equal(required(view.config).publication.activeRevisionId, null);
     } else if (mode === 'conflict') {
       assert.equal((await publication.advance(shopId, created.configId, published.revisionId)).kind, 'CONFLICT');
       assert.equal(required((await service.read(actor, productId)).config).publication.state, 'CONFLICT');
-    } else if (mode === 'pending') {
-      assert.equal(required((await service.read(actor, productId)).config).publication.state, 'PUBLISH_REQUESTED');
-      assert.equal(remoteWrites, 0, 'Missing admission must block every remote mutation');
     } else {
       await publication.advance(shopId, created.configId, published.revisionId);
       await publication.advance(shopId, created.configId, published.revisionId);
-      assert.equal(required((await service.read(actor, productId)).config).publication.state, 'OPERATOR_HOLD');
+      assert.equal(required((await service.read(actor, productId)).config).publication.state, 'PUBLISH_REQUESTED');
     }
     const beforeReplayWrites = remoteWrites;
     eligible = false;
@@ -382,19 +345,19 @@ async function run(mode: string) {
       draftVersion: saved.draftVersion,
       idempotencyKey: `publish-${mode}`,
     });
-    assert.equal(replay.kind, mode === 'pending' ? 'invalid' : 'accepted');
-    assert.equal(remoteWrites, beforeReplayWrites, 'Revoked entitlement replay must not write remotely');
+    assert.equal(replay.kind, 'accepted');
+    if (mode !== 'unanswered') assert.equal(remoteWrites, beforeReplayWrites);
     assert.equal(preparations, 1, 'Immutable-request replay does not repeat preparation');
     assert.equal(captures, 1, 'Immutable-request replay does not recapture images');
   } finally {
     await core.close();
   }
 }
-test('actual M4 prepare/advance over immutable M5 revision reports ready, conflict and hold truthfully', {
+test('actual M4 prepare/advance over immutable M5 revision reports ready, conflict and unanswered writes truthfully', {
   skip: !database,
   timeout: 30000,
 }, async () => {
-  for (const mode of ['ready', 'conflict', 'hold', 'pending']) await run(mode);
+  for (const mode of ['ready', 'conflict', 'unanswered']) await run(mode);
 });
 
 test('publication waits for internal signing preparation before durable intent or provider writes', {

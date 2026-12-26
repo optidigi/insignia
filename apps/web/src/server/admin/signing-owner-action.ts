@@ -1,11 +1,9 @@
 import type { AdminActor } from './contracts.js';
 import type { SigningEmergencyPlan } from './signing-emergency.ts';
 
-/** Emergency plan file (#375): revocations, optional epoch bump; the epoch comes from the binding. */
 type SigningEmergencyPlanFile = Omit<SigningEmergencyPlan, 'authorizationEpoch'>;
 export interface SigningOwnerConfiguration {
   directory: string;
-  /** A rotation plan, or an emergency plan (revoke / epoch bump / publish-only). */
   plan: { keyId: number; firstDay: number; lastDay: number } | SigningEmergencyPlanFile;
   binding: {
     shop: string;
@@ -19,7 +17,7 @@ export interface SigningOwnerConfiguration {
 }
 export interface SigningOwnerStatus {
   version: 'm5-signing-owner-action-v1';
-  state: 'READY' | 'WAITING_FOR_VERIFICATION' | 'PENDING' | 'PROVISIONED' | 'STOPPED' | 'UNCERTAIN';
+  state: 'READY' | 'PENDING' | 'PROVISIONED' | 'STOPPED' | 'UNCERTAIN';
   actionAvailable: boolean;
   retryAuthorized: false;
   quoteIssuanceAuthorized: false;
@@ -153,15 +151,16 @@ async function persist(directory: string, name: string, value: unknown) {
   }
 }
 
-/** Config and ports are private startup capabilities, never HTTP/environment JSON.
- * Durable exclusive reservation precedes original identity and signing operations.
- * Tokens remain only in the original request/SDK invocation's memory. */
+/**
+ * Config and ports are private startup capabilities, never HTTP or environment JSON. Tokens stay
+ * in the original request's memory.
+ */
 export function createSigningOwnerAction(
   config: SigningOwnerConfiguration,
   ports: Omit<SigningProvisionPorts, 'journal'>,
 ): SigningOwnerAction {
   const releaseProfile = resolveRuntimeReleaseProfile(ports.releaseProfile);
-  const runtimeIdentity = qualifySigningRuntimeIdentity(ports.runtimeIdentity, ports.releaseProfile);
+  qualifySigningRuntimeIdentity(ports.runtimeIdentity, ports.releaseProfile);
   assert.deepEqual(Object.keys(config).sort(), ['binding', 'directory', 'plan']);
   assert.deepEqual(Object.keys(config.binding).sort(), [...bindingFields].sort());
   const binding = Object.freeze({ ...config.binding });
@@ -211,8 +210,8 @@ export function createSigningOwnerAction(
       installationGeneration: binding.installationGeneration,
     });
     assert.ok(scope);
-    // After an emergency plan's own bump the stored epoch is the binding's + 1; the run checks that
-    // the bump is this plan's (its idempotent epoch command), so another bump still stops it.
+    // After an emergency plan's own bump the stored epoch is the binding's + 1; another bump still
+    // stops the run.
     const epoch =
       emergency?.bumpEpoch && scope.authorizationEpoch === binding.authorizationEpoch + 1
         ? binding.authorizationEpoch + 1
@@ -241,29 +240,6 @@ export function createSigningOwnerAction(
       );
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-        // An emergency only tightens the published config: it needs no Function release observation.
-        if (emergency) return reply('READY');
-        const time = now();
-        const trusted = await ports.core.trustedReleaseRecords.read({
-          scope: {
-            shopId: binding.tenantShopId,
-            installationGeneration: binding.installationGeneration,
-            appClientId: runtimeIdentity.appClientId,
-          },
-          expectedActiveAppVersionRef: releaseProfile.activeVersionRef,
-          now: time,
-        });
-        const attestation = trusted?.record?.attestation;
-        if (
-          trusted?.expectedBuild?.appVersionRef !== releaseProfile.activeVersionRef ||
-          trusted.expectedBuild?.sourceCommit !== releaseProfile.functionsSourceCommit ||
-          !(
-            Date.parse(attestation?.observedAt ?? '') <= time.getTime() &&
-            Date.parse(attestation?.expiresAt ?? '') > time.getTime()
-          )
-        )
-          return reply('WAITING_FOR_VERIFICATION');
-        await current();
         return reply('READY');
       }
       return reply('UNCERTAIN');
@@ -334,8 +310,8 @@ export function createSigningOwnerAction(
         },
       },
     };
-    // The durable run remains occupied after disconnect, restart, failure or expiry.
-    // No recovered status can dispatch another attempt.
+    // The durable run stays occupied after disconnect, restart, failure or expiry: no second
+    // attempt.
     execution = (
       emergency
         ? applySigningEmergency(emergency, idToken, {

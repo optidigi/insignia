@@ -21,7 +21,7 @@ export type PermissionState = {
   access: { canRead: boolean; canEdit: boolean } | null;
   setupAccess: boolean | null;
   orderAccess: boolean | null;
-  productAccess: { canWriteProducts: boolean; canReadPublications: boolean } | null;
+  productWriteAccess: boolean | null;
   /** A permission the product access read depends on was not there, so it was not run. */
   blocked: boolean;
 };
@@ -30,14 +30,28 @@ export type PermissionEvent =
   | { type: 'scopes-observed'; attempt: number; needs: PermissionNeeds; granted: string[] }
   | { type: 'access-observed'; attempt: number; access: { canRead: boolean; canEdit: boolean } }
   | { type: 'verification-finished'; attempt: number; needs: PermissionNeeds }
-  | { type: 'consent-declined'; attempt: number; requested: PermissionNeeds }
+  | { type: 'consent-declined'; attempt: number }
   | { type: 'verification-failed'; attempt: number; refused: boolean };
 export function accessReadBlocked(needs: PermissionNeeds): boolean {
-  return needs.product.includes('write_products') || needs.checkout.length > 0;
+  return needs.product.length > 0 || needs.checkout.length > 0;
 }
 /** In Shopify a write scope includes its read scope, and a scope list may name only the write one. */
 export function withImpliedReadScopes(scopes: string[]): string[] {
   return scopes.flatMap((scope) => (scope.startsWith('write_') ? [scope, `read_${scope.slice(6)}`] : [scope]));
+}
+export type ScopeDetail = { granted: string[]; optional: string[] };
+const isScopes = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((scope) => typeof scope === 'string');
+/** What Insignia misses. Throws when Shopify's answer is not valid or a missing permission can't be asked for. */
+export function permissionNeeds(detail: ScopeDetail): PermissionNeeds & { granted: string[] } {
+  if (!isScopes(detail.granted) || !isScopes(detail.optional)) throw new Error('Invalid scope response');
+  const granted = withImpliedReadScopes(detail.granted);
+  const missing = (scopes: string[]) => scopes.filter((scope) => !granted.includes(scope));
+  const checkout = missing(['read_cart_transforms', 'read_validations']);
+  const product = missing(['write_products']);
+  if ([...checkout, ...product].some((scope) => !detail.optional.includes(scope)))
+    throw new Error('Permissions unavailable');
+  return { checkout, product, granted };
 }
 export function initialPermissionState(): PermissionState {
   return {
@@ -50,7 +64,7 @@ export function initialPermissionState(): PermissionState {
     access: null,
     setupAccess: null,
     orderAccess: null,
-    productAccess: null,
+    productWriteAccess: null,
     blocked: false,
   };
 }
@@ -74,15 +88,12 @@ export function permissionReducer(state: PermissionState, event: PermissionEvent
         blocked: accessReadBlocked(event.needs),
         setupAccess: event.needs.checkout.length === 0,
         orderAccess: event.granted.includes('read_orders'),
-        productAccess: {
-          canWriteProducts: event.granted.includes('write_products'),
-          canReadPublications: event.granted.includes('read_publications'),
-        },
+        productWriteAccess: event.granted.includes('write_products'),
       };
     case 'access-observed':
       return { ...state, access: event.access };
     case 'verification-finished': {
-      const status = event.needs.product.includes('write_products')
+      const status = event.needs.product.length
         ? state.operation === 'check'
           ? 'allow-product-setup'
           : 'product-setup-needed'
@@ -97,7 +108,7 @@ export function permissionReducer(state: PermissionState, event: PermissionEvent
       return {
         ...state,
         phase: 'ready',
-        blocked: accessReadBlocked(event.requested),
+        blocked: true,
         setupAccess: state.operation === 'checkout-consent' ? false : null,
         status: state.operation === 'checkout-consent' ? 'checkout-declined' : 'product-declined',
       };

@@ -43,7 +43,6 @@ export type CustomerLocaleController = Omit<LocaleController<CustomerTranslator,
   setWordingOverlay(overlay: CustomerWordingOverlay | null, requestedLocale?: LocaleInput): Promise<LocaleUpdateResult>;
 };
 export type CustomerTranslatorOptions = TranslatorOptions & {
-  /** Sparse merchant-authored customer copy for one exact canonical locale. */
   readonly wordingOverlay?: CustomerWordingOverlay | null;
 };
 export type CustomerControllerOptions = LocaleControllerOptions & CustomerTranslatorOptions;
@@ -54,16 +53,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * The customer translators over one set of catalogs. The bundled entry passes every language; the storefront's
- * entry passes English and loads another language when `prepareCustomerLocale` (or a controller) asks for it.
- * A translator for a language that is not loaded answers in English.
- */
+/** A translator for a language that is not loaded answers in English. */
 export function createCustomerLocalization(
   catalogs: Readonly<Partial<Record<SupportedLanguage, TranslationCatalog>> & { en: TranslationCatalog }>,
   prepareCatalog?: (language: ResolvedLocale['activeLanguage']) => Promise<void>,
 ) {
-  /** Returns a fresh, synchronous i18next instance for one modal or request. */
   function createCustomerTranslator(
     requestedLocale: LocaleInput = null,
     options: CustomerTranslatorOptions = {},
@@ -136,7 +130,6 @@ export function createCustomerLocalization(
     });
   }
 
-  /** Creates an isolated controller for one mounted customer session; a language change loads it first. */
   function createCustomerLocaleController(
     initialLocale: LocaleInput = null,
     options: CustomerControllerOptions = {},
@@ -169,12 +162,10 @@ export function createCustomerLocalization(
     };
   }
 
-  /** Loads the catalog a translator for `locale` needs; resolves at once when it is already there. */
   async function prepareCustomerLocale(locale: LocaleInput, options: LocaleResolutionOptions = {}): Promise<void> {
     await prepareCatalog?.(resolveLocale(locale, options).activeLanguage);
   }
 
-  /** Uninterpolated built-in wording for one form; unsupported authoring locales use English. */
   function customerWordingDefaultText(
     entry: CustomerWordingManifestEntry,
     form: CustomerWordingForm,

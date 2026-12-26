@@ -17,7 +17,6 @@ interface ReviewPanelProps {
   quoteStatus?: 'loading' | 'unavailable';
   productionChoices?: Record<string, string>;
   quoteReview?: DesignerQuoteReview;
-  /** The items to price each print for; absent when those prices don't add up to the quote. */
   printQuantity?: number;
   onSelectQuoteGroup?: (id: string) => void;
   config: ProductConfig;
@@ -25,7 +24,6 @@ interface ReviewPanelProps {
   artworks: Artwork[];
   quantities: Quantities;
   colorRows: string[];
-  /** The colour in the picture. */
   color: string;
   onSelectColor: (color: string) => void;
   onEditArtwork: (id: string) => void;
@@ -50,7 +48,7 @@ export function ReviewPanel({
 }: ReviewPanelProps) {
   const { t, formatLocale, moneyLocale } = useLocale();
   const optionPresentation = resolveOptionPresentation(config.optionPresentation);
-  const { rowOption } = optionPresentation;
+  const { rowOption, columnOption } = optionPresentation;
   const { positionFor, methodFor, printPrice, unitPrice, money, basePriceRange, moneyRange } = createProductModel(
     config,
     moneyLocale,
@@ -202,7 +200,7 @@ export function ReviewPanel({
                     {countLabel}
                   </div>
                 )}
-                {row.color.nameSource !== 'default-variant' && (
+                {row.color.nameSource !== 'default-variant' && columnOption.labelSource !== 'generic-selection' && (
                   <dl className={`review-size-list${rowOption.display === 'named-choice' ? ' named-choice-list' : ''}`}>
                     {row.sizes.map((size) => (
                       <div key={size.id}>
@@ -321,7 +319,6 @@ interface ReviewArtworkProps {
   methodLabel: string;
   sizeLabel: string;
   price?: string;
-  /** How the price is made up, such as "25 × €5.00". */
   calculation?: string;
   artwork: Artwork | undefined;
   customPosition: boolean;

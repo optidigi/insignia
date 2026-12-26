@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { reconcilePurchase } from '@insignia/application';
-import { currencyExponent } from '@insignia/cart-authorization';
+import { reconcilePurchase, type VerifiedOrder } from '@insignia/application';
+import { currencyExponent, LINE_ATTRIBUTE } from '@insignia/cart-authorization';
 import type { PurchaseDiscoverySkip } from '@insignia/database';
 import { createDurableCore } from '@insignia/database';
 import { readShopifyOrder, ShopifyOrderReadError } from '@insignia/shopify';
@@ -157,7 +157,6 @@ type Page = { orderId: string; updatedAt: string }[];
 const SINCE = '2026-10-12T00:00:00.000Z';
 const order = (id: string, updatedAt = SINCE) => ({ orderId: `gid://shopify/Order/${id}`, updatedAt });
 
-/** One shop's discovery with a page the test controls and a reader that fails as `failures` says. */
 function stallFixture(failures: Map<string, () => Error>, page: Page = [order('1001'), order('1002')]) {
   const claim = {
     shopId: 'shop',
@@ -216,7 +215,6 @@ for (const kind of ['invalid_provider_shape', 'incomplete_order', 'order_unavail
       fails('1001', () => new ShopifyOrderReadError(kind)),
     );
     for (let pass = 0; pass < 5 && !outcomes.includes('complete'); pass++) await runner.discoverChanges();
-    // A single failure may be transient, so the window is retried before the order is given up.
     assert.deepEqual(outcomes, ['failed', 'failed', 'complete']);
     assert.deepEqual(skips, [[{ orderId: 'gid://shopify/Order/1001', updatedAt: SINCE, failureKind: kind }]]);
     assert.deepEqual(reconciled, ['gid://shopify/Order/1002']);
@@ -231,7 +229,6 @@ for (const kind of ['invalid_provider_shape', 'incomplete_order', 'order_unavail
   });
 
 test('a customized order in a currency without a known exponent is skipped as a stored exception', async () => {
-  // The real reader rejects the currency before it reads the order's Insignia line markers.
   const reader = (orderId: string) =>
     readShopifyOrder(
       { shopId: 'shop', installationGeneration: '1', orderId },
@@ -338,14 +335,12 @@ test('only consecutive deterministic failures of one order version count toward 
   );
   await runner.discoverChanges();
   await runner.discoverChanges();
-  // A transient failure in between starts the count again.
   next = 'throttled';
   await runner.discoverChanges();
   next = 'shape';
   await runner.discoverChanges();
   await runner.discoverChanges();
   assert.deepEqual(outcomes, Array(5).fill('failed'));
-  // A new version of the order (Shopify updated it) is counted on its own.
   state.page = [order('1001', '2026-10-12T06:00:00.000Z'), order('1002')];
   await runner.discoverChanges();
   await runner.discoverChanges();
@@ -378,7 +373,6 @@ test('a skip is stored only with a completed window; a later failing order on th
   assert.deepEqual(skips, []);
   assert.equal(errors.filter((x) => x.errorClass === 'PURCHASE_DISCOVERY_ORDER_SKIPPED').length, 0);
   failures.delete('gid://shopify/Order/1003');
-  // The skip already earned is not counted again from the start.
   await runner.discoverChanges();
   assert.deepEqual(outcomes, [...Array(4).fill('failed'), 'complete']);
   assert.deepEqual(skips, [
@@ -429,7 +423,6 @@ test('a skipped order is read again and resolved once its read succeeds', async 
   assert.equal(await runner.retryDiscoverySkips(), 1);
   assert.equal(claimed, 5);
   assert.deepEqual(reconciled, ['gid://shopify/Order/1001']);
-  // The order that still fails stays an unresolved exception, reported once with its failure kind.
   assert.deepEqual(resolved, [due[0]]);
   assert.equal(errors.length, 1);
   const [reported] = errors;
@@ -451,22 +444,14 @@ test('a reinstalled generation without checkout Functions reconciles earlier-gen
     await core.transactions.run((tx) =>
       core.tenants.createShop(tx, { shopId, shopDomain: `${shopId}.myshopify.com`, shopifyShopId: '9182736451' }),
     );
-    // Generation 1 took orders, was uninstalled (Shopify removed its Functions) and the store reinstalled.
     assert.equal(await core.transactions.run((tx) => core.tenants.startInstallation(tx, shopId)), '2');
     await pool.query(
       `INSERT INTO shop_credentials(shop_id,installation_generation,state,access_expires_at,refresh_expires_at,scopes,wrapping_key_id,access_envelope,refresh_envelope)
        VALUES($1,2,'active',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day','read_orders','synthetic','{}','{}')`,
       [shopId],
     );
-    let collections = 0;
     const runner = createPurchaseRunner({
       core,
-      checkout: { admit: async () => null },
-      // No Functions on the store until its first publish: every release collection fails.
-      prepareRelease: async () => {
-        collections++;
-        throw new Error('PURCHASE_RELEASE_UNAVAILABLE');
-      },
       orders: {
         async changes(target) {
           return {
@@ -502,7 +487,6 @@ test('a reinstalled generation without checkout Functions reconciles earlier-gen
         },
       },
     });
-    // Other shops in a shared database may be claimed first; this shop's window completes within a few passes.
     const cursor = async () =>
       (
         await pool.query<{ window_until: Date | null; last_error_class: string | null; completed: boolean }>(
@@ -512,31 +496,27 @@ test('a reinstalled generation without checkout Functions reconciles earlier-gen
         )
       ).rows[0];
     for (let attempt = 0; attempt < 20 && !(await cursor())?.completed; attempt++) await runner.discoverChanges(20);
-    assert.equal(collections, 0, 'Ordinary orders need no release evidence');
     assert.deepEqual(await cursor(), { window_until: null, last_error_class: null, completed: true });
   } finally {
     await core.close();
   }
 });
 
-test("a reinstalled generation records an earlier generation's customized order unbound, without admission or a blocked window", {
+test("a reinstalled generation records an earlier generation's customized order unbound, without a blocked window", {
   skip: !process.env.DATABASE_URL,
 }, async () => {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   const db = createDatabase(new Pool({ connectionString: process.env.DATABASE_URL }));
   const core = createDurableCore(pool);
   try {
-    // Generation 1 signed an offer and sold it; the customized order has no provider context.
     const fixture = await purchaseFixture(db);
     await pool.query("UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z' WHERE shop_id=$1", [
       fixture.shopId,
     ]);
-    // Its retention metadata, with the production detail long erased.
     await pool.query(
       "INSERT INTO purchase_offer_payloads(shop_id,installation_generation,quote_id,collected_at,expires_at,payload,erased_at) VALUES($1,1,$2,'2026-09-29T11:00:00Z','2026-10-06T11:00:00Z',NULL,'2026-10-06T11:00:00Z')",
       [fixture.shopId, fixture.quote.quoteId],
     );
-    // #818: generation 1's checkout enforcement admitted and bound this order before the reinstall.
     const bound = 'gid://shopify/Order/730001';
     const customizedOrder = (target: { shopId: string; installationGeneration: string; orderId: string }) =>
       orderFixture({
@@ -547,7 +527,7 @@ test("a reinstalled generation records an earlier generation's customized order 
         currency: 'USD',
         totalPriceMinor: '2001',
         checkoutOrigin: {
-          creatorAppId: 'gid://shopify/App/77',
+          creatorAppId: 'gid://shopify/App/580111',
           sourceName: 'web',
           checkoutTokenDigest: 'a'.repeat(64),
         },
@@ -559,22 +539,13 @@ test("a reinstalled generation records an earlier generation's customized order 
           currentQuantity: 1,
           originalUnitPriceMinor: line.unitPriceMinor,
           sellingPlanId: null,
-          attributes: [
-            { key: '_insignia_quote_v2', value: fixture.authorization.envelopeCarrier },
-            { key: '_insignia_member_v2', value: fixture.authorization.members[line.lineIndex]?.carrier ?? '' },
-          ],
+          attributes: [{ key: LINE_ATTRIBUTE, value: fixture.authorization.members[line.lineIndex]?.carrier ?? '' }],
         })),
       });
     const scope1 = { shopId: fixture.shopId, installationGeneration: '1' };
     const verified = (await reconcilePurchase(
       { ...scope1, orderId: bound },
       {
-        checkout: {
-          admit: async ({ order }) => ({
-            creatorAppId: 'gid://shopify/App/77',
-            enforcementObservedAt: order.observedAt,
-          }),
-        },
         orders: { read: async (target) => customizedOrder(target) },
         offers: { get: (target) => core.purchases.getOffer(target) },
         store: core.purchases,
@@ -601,21 +572,8 @@ test("a reinstalled generation records an earlier generation's customized order 
         return core.purchases.reconcile(observation);
       },
     });
-    let collections = 0;
-    let admissions = 0;
     const runner = createPurchaseRunner({
       core: Object.assign(Object.create(core), { purchases }),
-      checkout: {
-        async admit({ order }) {
-          admissions++;
-          return { creatorAppId: 'gid://shopify/App/77', enforcementObservedAt: order.observedAt };
-        },
-      },
-      // No Functions on the store until its first publish: every release collection fails.
-      prepareRelease: async () => {
-        collections++;
-        throw new Error('PURCHASE_RELEASE_UNAVAILABLE');
-      },
       orders: {
         async changes(target) {
           return {
@@ -632,7 +590,6 @@ test("a reinstalled generation records an earlier generation's customized order 
           };
         },
         async read(target) {
-          // Shopify updated the bound order after the reinstall, so generation 2 records a new observation.
           if (target.orderId === bound) return { ...customizedOrder(target), updatedAt: '2026-10-02T00:00:00.000Z' };
           const plain = target.orderId !== customized;
           return orderFixture({
@@ -643,7 +600,7 @@ test("a reinstalled generation records an earlier generation's customized order 
             currency: 'USD',
             totalPriceMinor: '2001',
             checkoutOrigin: {
-              creatorAppId: 'gid://shopify/App/77',
+              creatorAppId: 'gid://shopify/App/580111',
               sourceName: 'web',
               checkoutTokenDigest: 'a'.repeat(64),
             },
@@ -657,10 +614,7 @@ test("a reinstalled generation records an earlier generation's customized order 
               sellingPlanId: null,
               attributes: plain
                 ? []
-                : [
-                    { key: '_insignia_quote_v2', value: fixture.authorization.envelopeCarrier },
-                    { key: '_insignia_member_v2', value: fixture.authorization.members[line.lineIndex]?.carrier ?? '' },
-                  ],
+                : [{ key: LINE_ATTRIBUTE, value: fixture.authorization.members[line.lineIndex]?.carrier ?? '' }],
             })),
           });
         },
@@ -676,8 +630,6 @@ test("a reinstalled generation records an earlier generation's customized order 
       ).rows[0];
     for (let attempt = 0; attempt < 20 && !(await cursor())?.completed; attempt++) await runner.discoverChanges(20);
     assert.deepEqual(await cursor(), { window_until: null, last_error_class: null, completed: true });
-    assert.equal(collections, 0, 'No admission is attempted, so no release evidence is needed');
-    assert.equal(admissions, 0, "Generation 2's checkout enforcement never admits generation 1's order");
     assert.deepEqual(
       recorded.filter((entry) => entry.orderId.startsWith('gid://shopify/Order/72000')),
       [
@@ -685,7 +637,6 @@ test("a reinstalled generation records an earlier generation's customized order 
         { orderId: 'gid://shopify/Order/720002', exception: null, bindings: 0 },
       ],
     );
-    // Generation 2 does not admit it again, and keeps generation 1's binding without flagging it for review.
     const kept = await core.purchases.get({ ...scope1, installationGeneration: '2' }, purchaseId);
     assert.ok(kept && 'bindings' in kept);
     assert.equal(kept.bindings.length, 1);
@@ -705,7 +656,6 @@ test("first discovery does not record a customized order created before the shop
   const core = createDurableCore(pool);
   const shopId = randomUUID();
   try {
-    // Another environment's quote marked the development store's test orders; this database never held it.
     const elsewhere = await purchaseFixture(db);
     await core.transactions.run((tx) =>
       core.tenants.createShop(tx, { shopId, shopDomain: `${shopId}.myshopify.com`, shopifyShopId: '9182736452' }),
@@ -732,10 +682,6 @@ test("first discovery does not record a customized order created before the shop
     });
     const runner = createPurchaseRunner({
       core: Object.assign(Object.create(core), { purchases }),
-      checkout: { admit: async () => null },
-      prepareRelease: async () => {
-        throw new Error('PURCHASE_RELEASE_UNAVAILABLE');
-      },
       orders: {
         async changes(target) {
           return {
@@ -770,8 +716,7 @@ test("first discovery does not record a customized order created before the shop
               originalUnitPriceMinor: line.unitPriceMinor,
               sellingPlanId: null,
               attributes: [
-                { key: '_insignia_quote_v2', value: elsewhere.authorization.envelopeCarrier },
-                { key: '_insignia_member_v2', value: elsewhere.authorization.members[line.lineIndex]?.carrier ?? '' },
+                { key: LINE_ATTRIBUTE, value: elsewhere.authorization.members[line.lineIndex]?.carrier ?? '' },
               ],
             })),
           });
@@ -788,7 +733,6 @@ test("first discovery does not record a customized order created before the shop
       ).rows[0];
     for (let attempt = 0; attempt < 20 && !(await cursor())?.completed; attempt++) await runner.discoverChanges(20);
     assert.deepEqual(await cursor(), { window_until: null, last_error_class: null, completed: true });
-    // Both orders reach the store with the unknown-quote exception; only the later one is recorded.
     assert.deepEqual(recorded, [
       { orderId: preInstall, exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE' },
       { orderId: afterInstall, exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE' },
@@ -799,6 +743,150 @@ test("first discovery does not record a customized order created before the shop
       [shopId],
     );
     assert.deepEqual(stored.rows, [{ order_id: afterInstall, exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE' }]);
+  } finally {
+    await db.destroy();
+    await core.close();
+  }
+});
+
+test('a paid order is matched at its first discovery, and its cancellation, refund and edit still arrive', {
+  skip: !process.env.DATABASE_URL,
+}, async () => {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const db = createDatabase(new Pool({ connectionString: process.env.DATABASE_URL }));
+  const core = createDurableCore(pool);
+  try {
+    const fixture = await purchaseFixture(db);
+    const scope = { shopId: fixture.shopId, installationGeneration: '1', kind: 'merchant' as const };
+    await pool.query("UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z' WHERE shop_id=$1", [
+      fixture.shopId,
+    ]);
+    await pool.query(
+      "INSERT INTO purchase_offer_payloads(shop_id,installation_generation,quote_id,collected_at,expires_at,payload,erased_at) VALUES($1,1,$2,'2026-09-29T11:00:00Z','2026-10-06T11:00:00Z',NULL,'2026-10-06T11:00:00Z')",
+      [fixture.shopId, fixture.quote.quoteId],
+    );
+    await pool.query(
+      `INSERT INTO shop_credentials(shop_id,installation_generation,state,access_expires_at,refresh_expires_at,scopes,wrapping_key_id,access_envelope,refresh_envelope)
+       VALUES($1,1,'active',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day','read_orders','synthetic','{}','{}')`,
+      [fixture.shopId],
+    );
+    const paidOrder = 'gid://shopify/Order/750001';
+    const laterOrder = 'gid://shopify/Order/750002';
+    const line = (index: number, lineId = `gid://shopify/LineItem/75000${index}`): VerifiedOrder['lines'][number] => {
+      const economic = fixture.quote.economics.lines[index];
+      assert.ok(economic);
+      return {
+        lineId,
+        productId: '101',
+        variantId: economic.variantId,
+        quantity: 1,
+        currentQuantity: 1,
+        originalUnitPriceMinor: economic.unitPriceMinor,
+        sellingPlanId: null,
+        attributes: [{ key: LINE_ATTRIBUTE, value: fixture.authorization.members[index]?.carrier ?? '' }],
+      };
+    };
+    let change: Partial<VerifiedOrder> = {};
+    const runner = createPurchaseRunner({
+      core,
+      orders: {
+        async changes(target) {
+          return {
+            ...target,
+            orders:
+              target.shopId === fixture.shopId
+                ? [paidOrder, laterOrder].map((orderId) => ({ orderId, updatedAt: SINCE }))
+                : [],
+            observedAt: target.until,
+            nextCursor: null,
+          };
+        },
+        async read(target) {
+          return orderFixture({
+            ...target,
+            createdAt: '2026-09-29T13:00:00.000Z',
+            updatedAt: '2026-09-29T13:00:00.000Z',
+            observedAt: new Date().toISOString(),
+            currency: 'USD',
+            totalPriceMinor: '2001',
+            financialStatus: 'PAID',
+            checkoutOrigin: {
+              creatorAppId: 'gid://shopify/App/580111',
+              sourceName: 'web',
+              checkoutTokenDigest: 'a'.repeat(64),
+            },
+            lines:
+              target.orderId === paidOrder
+                ? [line(0), line(1)]
+                : // A carrier that names no offer: recorded for review.
+                  [{ ...line(0, 'gid://shopify/LineItem/750009'), attributes: [{ key: LINE_ATTRIBUTE, value: 'x' }] }],
+            ...(target.orderId === paidOrder ? change : {}),
+          });
+        },
+      },
+    });
+    const discover = async () => {
+      await pool.query(
+        'UPDATE purchase_reconciliation_cursors SET next_attempt_at=clock_timestamp() WHERE shop_id=$1',
+        [fixture.shopId],
+      );
+      const { rows } = await pool.query('SELECT clock_timestamp() AS at');
+      const done = async () =>
+        (
+          await pool.query(
+            'SELECT 1 FROM purchase_reconciliation_cursors WHERE shop_id=$1 AND watermark>=$2 AND window_until IS NULL',
+            [fixture.shopId, rows[0].at],
+          )
+        ).rowCount === 1;
+      for (let attempt = 0; attempt < 20 && !(await done()); attempt++) await runner.discoverChanges(20);
+      assert.equal(await done(), true, 'the window completes');
+    };
+    const stored = async () => {
+      const purchase = await core.purchases.getByOrder(scope, paidOrder);
+      assert.ok(purchase);
+      return purchase;
+    };
+
+    await discover();
+    const matched = await stored();
+    assert.deepEqual(
+      [matched.bindings[0]?.lines.length, matched.observations[0]?.exception, matched.firstPaidAt],
+      [2, null, '2026-09-29T13:00:00.000Z'],
+    );
+
+    assert.equal(matched.beingMatched, false);
+    assert.ok(await core.purchases.getByOrder(scope, laterOrder), 'an order for review is found too');
+
+    const refund = {
+      refundId: 'gid://shopify/Refund/750001',
+      occurredAt: '2026-09-30T09:00:00.000Z',
+      currency: 'USD',
+      amountMinor: '2001',
+      lines: [],
+    };
+    change = {
+      updatedAt: '2026-09-30T10:00:00.000Z',
+      cancelledAt: '2026-09-30T09:00:00.000Z',
+      financialStatus: 'REFUNDED',
+      refunds: [refund],
+    };
+    await discover();
+    const cancelled = await stored();
+    assert.deepEqual(cancelled.refunds, [refund]);
+    assert.equal(cancelled.observations[0]?.cancelledAt, '2026-09-30T09:00:00.000Z');
+    assert.equal(cancelled.observations[0]?.exception, null);
+
+    change = {
+      updatedAt: '2026-10-01T10:00:00.000Z',
+      edited: true,
+      lines: [line(0), line(1), line(1, 'gid://shopify/LineItem/750003')],
+    };
+    await discover();
+    const edited = await stored();
+    assert.equal(edited.observations[0]?.exception, 'UNSUPPORTED_ORDER_EDIT');
+    assert.deepEqual(edited.bindings, matched.bindings, 'an added line gets no design');
+    const skips = await pool.query('SELECT 1 FROM purchase_discovery_skips WHERE shop_id=$1', [fixture.shopId]);
+    assert.equal(skips.rowCount, 0);
   } finally {
     await db.destroy();
     await core.close();

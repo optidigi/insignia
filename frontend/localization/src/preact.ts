@@ -14,11 +14,6 @@ export interface PreactLocaleBindings<TTranslator, TMessage = never> {
   readonly useLocale: () => LocaleSnapshot<TTranslator, TMessage>;
 }
 
-/**
- * Creates one stable context and hook pair for an audience module. Providers
- * receive their own controller, so concurrent roots and modal instances do not
- * share mutable language state.
- */
 export function createPreactLocaleBindings<TTranslator, TMessage = never>(
   createDefaultSnapshot: () => LocaleSnapshot<TTranslator, TMessage>,
 ): PreactLocaleBindings<TTranslator, TMessage> {

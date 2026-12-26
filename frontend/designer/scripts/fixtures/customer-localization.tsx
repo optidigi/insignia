@@ -51,7 +51,6 @@ interface LocalizationTestApi {
 
 const parameters = new URLSearchParams(location.search);
 const movable = parameters.has('movable');
-/** Further prints for Review, each with its price in minor units. */
 const extraPrints = parameters.getAll('print').map((value) => {
   const [name = '', price = ''] = value.split('|');
   return { name, price: Number(price) };
@@ -82,9 +81,8 @@ const config = configSchema.parse({
       y: 45,
       width: 20,
       ...(movable ? { movementArea: { x: 50, y: 45, width: 40, height: 40 } } : {}),
-      price: 100,
       dimensions: [10],
-      sizePrices: [100],
+      methodSizePrices: { screen: [200] },
       methodIds: ['screen'],
     },
     ...extraPrints.map(({ name, price }, index) => ({
@@ -94,13 +92,12 @@ const config = configSchema.parse({
       x: 50,
       y: 45,
       width: 20,
-      price,
       dimensions: [10],
-      sizePrices: [0],
+      methodSizePrices: { screen: [price] },
       methodIds: ['screen'],
     })),
   ],
-  methods: [{ id: 'screen', label: 'Screen printing', description: 'Vivid colors and fine detail', surcharge: 0 }],
+  methods: [{ id: 'screen', label: 'Screen printing', description: 'Vivid colors and fine detail' }],
 });
 const artwork: Artwork = {
   id: 'fixture-artwork',

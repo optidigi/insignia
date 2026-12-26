@@ -1,8 +1,6 @@
 import { z } from 'zod';
 
-/** Status of the one storefront app embed, which owns both automatic Customize button placement and cart review. */
 export type ThemeSetupStatus = 'active' | 'available' | 'unavailable' | 'unknown';
-/** The single definition of "the theme is connected" for Home's setup card and getting-started steps. */
 export const themeConnected = (status: ThemeSetupStatus) => status === 'active';
 
 const extensionList = z.array(z.object({ type: z.string(), activations: z.array(z.unknown()) }));
@@ -18,13 +16,11 @@ const themeBlock = z.object({
   ),
 });
 
-/** App Bridge reports published-theme placements, never draft-theme or journey completion.
- * The body embed owns both automatic placement and cart repair. A manual section block is an optional placement
- * override, not a setup prerequisite. */
+/** App Bridge reports published-theme placements only. The body embed owns automatic placement; a manual section
+ * block is an optional override. */
 export const themeSetupStatus = (input: unknown) => blockStatus(input, 'cart-repair', 'body');
 
-/** Whether customers have no Customize button in the published theme: the embed is off and so is the manual block
- * (blocks/customize.liquid). An unclear answer about either is never "off". */
+/** An unclear answer about the embed or the manual block is never "off". */
 export const insigniaOff = (input: unknown) =>
   themeSetupStatus(input) === 'available' && blockStatus(input, 'customize', 'section') === 'available';
 
@@ -60,15 +56,10 @@ export function storefrontLinks(shop: unknown, apiKey: unknown) {
     return null;
   const editor = `https://${shop}/admin/themes/current/editor`;
   return {
-    // Shopify's app block deep link: proposes the optional customization block (blocks/customize.liquid) in the
-    // product page's main section; the merchant positions and saves it in the theme editor.
     productBlock: `${editor}?${new URLSearchParams({ template: 'product', addAppBlockId: `${apiKey}/customize`, target: 'mainSection' })}`,
-    // The embed links leave out `template`, so the editor previews the home page (Shopify's documented default).
-    // `template=product` let Shopify preview an arbitrary product; on fresh stores that was the gift card, whose
-    // preview fails to load and leaves Save disabled, so the activation was never saved.
-    // https://shopify.dev/docs/apps/build/online-store/theme-app-extensions/configuration#app-embed-block-deep-linking
+    // No `template`, so the editor previews the home page: `template=product` could preview the gift card, whose
+    // preview fails and leaves Save disabled.
     embeds: `${editor}?context=apps`,
-    // The one "Insignia storefront" app embed (handle cart-repair) owns the Customize button and cart review.
     activate: `${editor}?${new URLSearchParams({ context: 'apps', activateAppId: `${apiKey}/cart-repair` })}`,
   };
 }

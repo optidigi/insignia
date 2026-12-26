@@ -50,7 +50,6 @@ describe('admin config view: why a product cannot be published', () => {
         sourceDraftVersion: null,
         requestKey: null,
         reason: null,
-        requiresAllChannelHold: null,
         functionReadiness: null,
       },
       publishEligibility,

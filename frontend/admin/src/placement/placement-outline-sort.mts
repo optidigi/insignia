@@ -1,4 +1,3 @@
-/** Pointer sorting of views and placements in the product editor outline. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { OutlineItem } from './placement-workflow-model.mts';
 
@@ -24,7 +23,6 @@ function sameOutlineItem(first: OutlineItem, second: OutlineItem) {
   return first.kind === second.kind && first.id === second.id;
 }
 
-/** A copy of the dragged row that follows the pointer, without the identities of the original. */
 function createSortGhost(session: PointerSortSession) {
   const clone = session.row.cloneNode(true) as HTMLElement;
   clone.classList.remove('is-dragging', 'is-drop-before', 'is-drop-after');
@@ -71,10 +69,6 @@ function createSortGhost(session: PointerSortSession) {
   return wrapper;
 }
 
-/**
- * Owns one drag at a time: the handle's pointer capture, the floating copy, the drop target and edge scrolling.
- * The order changes only through `onReorder`, when the pointer is released over a row of the same list.
- */
 export function useOutlineSort({
   disabled,
   onReorder,

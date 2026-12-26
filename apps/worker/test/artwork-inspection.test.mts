@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { type TestFn, test } from 'node:test';
 import { inspectArtwork } from '../dist/artwork/inspection.js';
+import { MAX_BYTES } from '../dist/artwork/limits.js';
 import { runArtworkSandbox } from '../dist/artwork/sandbox.js';
 
 let isolationUnavailable: string | undefined;
@@ -39,7 +40,7 @@ isolatedTest('PNG and JPEG decode completely and preserve the source digest', as
 isolatedTest('unsupported magic, resource limits and hostile XML never become artwork', async () => {
   const cases = [
     Buffer.from('not an image'),
-    Buffer.alloc(5 * 1024 * 1024 + 1),
+    Buffer.alloc(MAX_BYTES + 1),
     Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="12001" height="2"/>'),
     Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10000" height="10000"/>'),
   ];
@@ -118,7 +119,7 @@ isolatedTest('OS isolation really denies host files, network and code writes', a
     assert.equal(result.network, false);
     assert.equal(result.writable, false);
     assert.match(result.status, /CapEff:\s+0000000000000000/);
-    assert.match(result.limits, /Max cpu time\s+8\s+9/);
+    assert.match(result.limits, /Max cpu time\s+15\s+16/);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });
@@ -132,45 +133,61 @@ isolatedTest('cgroup memory and whole-unit wall/CPU limits kill misbehaving nati
       runArtworkSandbox('isolation-probe.js', Buffer.from(JSON.stringify({ mode }))),
       (error: Record<string, unknown>) => {
         assert.equal(error.code, 'REJECTED');
-        // Only the memory kill is a "too large to process" outcome; CPU and wall-clock kills stay generic.
         assert.equal(error.reason, mode === 'memory' ? 'TOO_LARGE_TO_PROCESS' : undefined, mode);
         return true;
       },
     );
-    assert.ok(Date.now() - start < 12500, `${mode} did not terminate promptly`);
+    assert.ok(Date.now() - start < 22500, `${mode} did not terminate promptly`);
   }
 });
-/**
- * Valid images at the 40 MP limit, generated rather than committed. Each stays under 5 MiB. The comments give
- * the peak per-job cgroup memory measured on 14 Dec 2026 (spec §12.2).
- */
+isolatedTest('a crafted SVG is refused as its own fault and a large ordinary one passes', async () => {
+  const file = (body: string) =>
+    Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">${body}</svg>`);
+  const mebibyte = 1024 * 1024;
+  const classes = file(`<g class="${'ab '.repeat(mebibyte / 3 - 1)}"/>`.repeat(18));
+  await assert.rejects(inspectArtwork(classes), { code: 'REJECTED', reason: undefined });
+  // The parser itself runs out of JavaScript heap here, before the policy sees any text.
+  const parserCrash = file(`<title><![CDATA[${'] '.repeat(9 * mebibyte)}]]></title>`);
+  await assert.rejects(inspectArtwork(parserCrash), { code: 'REJECTED', reason: 'TOO_LARGE_TO_PROCESS' });
+  const path = (i: number) => `<path id="p${i}" class="st${i % 40} cls" d="M${i % 40} 0${'l1.25 2.5'.repeat(120)}z"/>`;
+  const ordinary = file(Array.from({ length: 15_000 }, (_, i) => path(i)).join('\r\n'));
+  assert.ok(ordinary.length > 15 * mebibyte && ordinary.length < MAX_BYTES);
+  assert.equal((await inspectArtwork(ordinary)).mimeType, 'image/svg+xml');
+});
+isolatedTest('a crash after the start is the fault of the file; a stop from outside is not', async () => {
+  const end = (signal: string) =>
+    runArtworkSandbox('isolation-probe.js', Buffer.from(JSON.stringify({ mode: 'signal', signal })));
+  for (const signal of ['SIGILL', 'SIGTRAP', 'SIGABRT', 'SIGFPE', 'SIGSEGV'])
+    await assert.rejects(end(signal), { code: 'REJECTED', reason: undefined }, signal);
+  for (const signal of ['SIGTERM', 'SIGKILL', 'SIGBUS'])
+    await assert.rejects(end(signal), { code: 'UNAVAILABLE' }, signal);
+});
 let fixtures: Promise<{ heavy: Record<string, Buffer>; baseline: Record<string, Buffer> }> | undefined;
 function nearLimitFixtures() {
   fixtures ??= (async () => {
     const { default: sharp } = await import('sharp');
-    const side = 6324; // 39.99 MP
-    // A coarse noise tile scaled up: real decoder work, yet each file stays well under 5 MiB.
+    const side = 7071;
     const noise = Buffer.alloc(64 * 64 * 4);
     for (let i = 0; i < noise.length; i++) noise[i] = (i * 2654435761) >>> 24;
     const tile = (channels: 3 | 4) =>
       sharp(noise.subarray(0, 64 * 64 * channels), { raw: { width: 64, height: 64, channels } }).resize(side, side, {
         kernel: 'nearest',
       });
-    // Convert the small tile, then scale in CMYK: converting 40 MP through the colour profile takes ~20 s.
+    // Scale in CMYK after converting the small tile: converting 50 MP through the colour profile
+    // takes ~20 s.
     const cmykTile = await tile(3).resize(64, 64).toColourspace('cmyk').jpeg().toBuffer();
     const cmyk = () =>
       sharp(cmykTile).pipelineColourspace('cmyk').resize(side, side, { kernel: 'nearest' }).toColourspace('cmyk');
     return {
-      // Decoders that hold the whole image besides the raw output: all killed under the former 256 MiB.
       heavy: {
-        'progressive JPEG 4:4:4': await tile(3).jpeg({ progressive: true, chromaSubsampling: '4:4:4' }).toBuffer(), // ~380 MiB
-        'progressive CMYK JPEG': await cmyk().jpeg({ progressive: true }).toBuffer(), // ~465 MiB
-        'interlaced RGBA PNG': await tile(4).png({ progressive: true }).toBuffer(), // ~328 MiB
-        'interlaced 16-bit RGBA PNG': await tile(4).toColourspace('rgb16').png({ progressive: true }).toBuffer(), // ~488 MiB, the heaviest
+        'progressive JPEG 4:4:4': await tile(3).jpeg({ progressive: true, chromaSubsampling: '4:4:4' }).toBuffer(),
+        'progressive CMYK JPEG': await cmyk().jpeg({ progressive: true }).toBuffer(),
+        'interlaced RGBA PNG': await tile(4).png({ progressive: true }).toBuffer(),
+        'interlaced 16-bit RGBA PNG': await tile(4).toColourspace('rgb16').png({ progressive: true }).toBuffer(),
       },
       baseline: {
-        'CMYK JPEG': await cmyk().jpeg().toBuffer(), // ~160 MiB
-        '16-bit RGBA PNG': await tile(4).toColourspace('rgb16').png().toBuffer(), // ~210 MiB
+        'CMYK JPEG': await cmyk().jpeg().toBuffer(),
+        '16-bit RGBA PNG': await tile(4).toColourspace('rgb16').png().toBuffer(),
       },
     };
   })();
@@ -181,19 +198,18 @@ isolatedTest('valid images at the pixel limit pass inspection within the per-job
   const { heavy, baseline } = await nearLimitFixtures();
   for (const [name, source] of Object.entries({ ...heavy, ...baseline })) {
     const metadata = await sharp(source).metadata();
-    assert.ok(source.length <= 5 * 1024 * 1024, `${name} must be a valid upload size`);
+    assert.ok(source.length <= MAX_BYTES, `${name} must be a valid upload size`);
     assert.equal(metadata.isProgressive ?? false, !!/progressive|interlaced/.exec(name), name);
     if (/CMYK/.test(name)) assert.equal(metadata.space, 'cmyk', name);
     if (/16-bit/.test(name)) assert.equal(metadata.depth, 'ushort', name);
     const result = await inspectArtwork(source);
-    assert.deepEqual([result.width, result.height], [6324, 6324], name);
+    assert.deepEqual([result.width, result.height], [7071, 7071], name);
     assert.equal(result.originalSha256, createHash('sha256').update(source).digest('hex'), name);
     assert.equal((await sharp(result.preview).metadata()).width, 512, name);
   }
 });
 isolatedTest('valid images killed by a too-small memory budget are rejected as too large to process', async () => {
-  // They peak at 328-488 MiB and were all killed under the former 256 MiB (spec §12.2); 128 MiB stays far below
-  // that, so a decoder upgrade that shifts peaks a little cannot make this flaky.
+  // They peak at several times 128 MiB (spec §12.2), so a decoder upgrade cannot make this flaky.
   for (const [name, source] of Object.entries((await nearLimitFixtures()).heavy))
     await assert.rejects(
       runArtworkSandbox('child.js', source, undefined, { memoryMaxMiB: 128 }),
@@ -288,7 +304,7 @@ isolatedTest(
 );
 isolatedTest('malformed artwork is terminal REJECTED while missing host capability is UNAVAILABLE', async () => {
   await assert.rejects(inspectArtwork(Buffer.from('invalid artwork')), { code: 'REJECTED' });
-  await assert.rejects(inspectArtwork(Buffer.alloc(5 * 1024 * 1024 + 1)), { code: 'REJECTED' });
+  await assert.rejects(inspectArtwork(Buffer.alloc(MAX_BYTES + 1)), { code: 'REJECTED' });
 });
 isolatedTest('representative editor exports, including text, render inside the isolated inspector', async () => {
   const { readFile } = await import('node:fs/promises');
@@ -301,7 +317,6 @@ isolatedTest('representative editor exports, including text, render inside the i
     assert.equal(Math.max(preview.width ?? 0, preview.height ?? 0), 512, name);
   }
 });
-/** First and last preview columns holding a dark pixel, or undefined when the preview is blank. */
 async function inkSpan(preview: Uint8Array): Promise<[number, number] | undefined> {
   const { default: sharp } = await import('sharp');
   const { data, info } = await sharp(preview)
@@ -329,7 +344,7 @@ isolatedTest('SVG text renders real glyphs from the bundled fonts, not missing-g
     const narrow = await inkSpan((await inspectArtwork(text(family, 'llll'))).preview);
     const wide = await inkSpan((await inspectArtwork(text(family, 'WWWW'))).preview);
     assert.ok(narrow && wide, `${family}: text produced no dark pixels`);
-    // Missing-glyph boxes share one width; real proportional glyphs differ several-fold, monospace ones do not.
+    // Missing-glyph boxes share one width; real proportional glyphs differ several-fold.
     const ratio = (wide[1] - wide[0]) / (narrow[1] - narrow[0]);
     if (family.includes('Courier')) assert.ok(ratio < 1.3, `${family}: monospace ratio ${ratio}`);
     else assert.ok(ratio > 2.5, `${family}: glyph width ratio ${ratio} looks like missing-glyph boxes`);

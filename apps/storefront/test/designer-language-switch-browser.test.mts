@@ -16,7 +16,6 @@ const source = {
 test('after the buyer changes language, a Designer the controller shows again reads that language', {
   timeout: 120_000,
 }, async (t) => {
-  // As the storefront build resolves it: English bundled, every other language loaded on demand.
   const compiled = await build({
     entryPoints: [new URL('../src/designer/controller.ts', import.meta.url).pathname],
     bundle: true,
@@ -43,7 +42,6 @@ test('after the buyer changes language, a Designer the controller shows again re
         response.end(script.text);
         return;
       }
-      // The first Designer cannot load its stylesheet, so it fails to initialize and offers Retry.
       if (path === '/insignia-designer.css' && ++stylesheetReads === 1) {
         response.statusCode = 503;
         response.end();
@@ -92,7 +90,6 @@ test('after the buyer changes language, a Designer the controller shows again re
     english('customer:chrome.designerTitle', { productName: 'Shirt' }),
   );
 
-  // The buyer chose German in a Designer (the choice is stored); the host has not loaded German itself.
   await page.evaluate(() => localStorage.setItem('insignia.customer.language.v1', 'de'));
   await page
     .locator('dialog')

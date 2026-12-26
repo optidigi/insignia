@@ -420,9 +420,8 @@
       "x": 50,
       "y": 40,
       "width": 15,
-      "price": 1150,
       "dimensions": [10, 15, 21, 28],
-      "sizePrices": [0, 250, 500, 750],
+      "methodSizePrices": { "print": [1150, 1400, 1650, 1900] },
       "methodIds": ["print"]
     },
     {
@@ -432,17 +431,15 @@
       "x": 50,
       "y": 36,
       "width": 15,
-      "price": 1350,
       "dimensions": [15, 21, 28],
-      "sizePrices": [0, 250, 500],
+      "methodSizePrices": { "print": [1350, 1600, 1850] },
       "methodIds": ["print"]
     }
   ],
   "methods": [
     {
       "id": "print",
-      "label": "Print",
-      "surcharge": 0
+      "label": "Print"
     }
   ],
   "optionPresentation": {

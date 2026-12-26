@@ -15,7 +15,6 @@ const root = resolve(import.meta.dirname, '../../..');
 const runner = process.env.INSIGNIA_FUNCTION_RUNNER;
 const artifacts = process.env.INSIGNIA_FUNCTION_ARTIFACT_ROOT ?? root;
 const LINE = '_insignia_line_v3';
-// Actual pinned Wasm/query runner, synthetic provider projection and signed golden v3 carriers.
 // No native checkout, provider execution receipt or observed order is asserted.
 test('Ajax v3 line carriers satisfy actual production Functions at any quantity; missing and altered carriers reject', {
   skip: !runner,
@@ -38,7 +37,6 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
     return Response.json({ items, attributes: {}, currency: 'EUR' });
   };
   const ajax = createAjaxCartAdapter({ root: '/', fetchImpl });
-  // The longest label the storefront writes is still one that Transform copies.
   const placements = ['Front', '"'.repeat(256)] as const;
   const initial = await ajax.read();
   const result = await ajax.apply(
@@ -59,7 +57,7 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
   const directory = await mkdtemp(join(tmpdir(), 'insignia-cart-functions-'));
   try {
     for (const target of ['transform', 'validation'] as const) {
-      // The Function fixtures are owned by the Function crates; only their stable outer shape is used here.
+      // The Function fixtures are owned by the Function crates.
       const input = jsonRecord(readFileSync(join(root, `crates/cart-${target}/fixtures/valid.json`), 'utf8'));
       const shop = record(input.shop),
         cart = record(input.cart),
@@ -76,12 +74,9 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
       publicConfig.value = JSON.stringify(config);
       record(shop.localTime).date = '2026-12-13';
       record(localization.country).isoCode = c.header.country;
-      record(localization.market).id = `gid://shopify/Market/${c.header.marketId}`;
-      delete cart.quote;
       const lines = cart.lines;
       assert(Array.isArray(lines));
       const model = record(lines[0]);
-      delete model.member;
       cart.lines = required(result.cart).customized.map((line, index) => ({
         ...structuredClone(model),
         id: `gid://shopify/CartLine/${index + 1}`,
@@ -160,7 +155,6 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
             ]
           : [],
       );
-      // A native quantity change or a removed size keeps the remaining lines priced and checkout open.
       const requantified = edit((lines) => {
         const first = required(lines[0]);
         first.quantity = 4;
@@ -173,7 +167,6 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
       assert(Array.isArray(removedLines));
       removedLines.pop();
       assert.equal((await invoke(removed)).length, target === 'transform' ? 1 : 0);
-      // A line that lost its design is a plain product: the other line keeps its price, and checkout is refused.
       const plain = edit((lines) => {
         required(lines[0]).line = null;
       });

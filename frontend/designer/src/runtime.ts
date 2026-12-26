@@ -102,7 +102,11 @@ export interface DesignerPorts {
     alwaysApply?: boolean;
   };
   /** Resolve only after the requested cart application has been verified by the adapter. */
-  cart: { commit(request: CartRequest): Promise<CartReceipt> };
+  cart: {
+    commit(request: CartRequest): Promise<CartReceipt>;
+    /** How many customized lines the cart has now, without those of design `requestId`. */
+    otherLines?(request: { requestId: string; signal: AbortSignal }): Promise<number>;
+  };
   /**
    * The unfinished design changed (#366). The host decides when to save its draft; the design ID is the one the
    * review and cart requests of this design use.

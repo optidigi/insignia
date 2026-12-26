@@ -82,17 +82,15 @@
       "x": 63,
       "y": 28,
       "width": 10,
-      "price": 950,
       "dimensions": [8, 10, 12],
-      "sizePrices": [0, 150, 300],
+      "methodSizePrices": { "embroidery": [1450, 1600, 1750] },
       "methodIds": ["embroidery"]
     }
   ],
   "methods": [
     {
       "id": "embroidery",
-      "label": "Embroidery",
-      "surcharge": 500
+      "label": "Embroidery"
     }
   ],
   "optionPresentation": {

@@ -22,7 +22,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
     const { shopId } = await createTestShop(db);
     const repo = createBuyerRepository(db);
     const now = new Date('2026-11-10T12:00:00Z');
-    // The previous shop-wide budget was 60 per minute: a single scripted client locked every buyer out.
     for (let i = 1; i <= 120; i++)
       await repo.issueSession({
         scope: { shopId, installationGeneration: '1', ownerHash: owner(i) },
@@ -57,13 +56,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
     expect(BUYER_SESSION_POLICY.visitorSessionsPerHour).toBe(60);
     for (let i = 1; i <= 60; i++) await issue(i, flood);
     await expect(issue(61, flood)).rejects.toMatchObject({ code: 'SESSION_RATE_LIMITED', retryAfterSeconds: 3600 });
-    // A rejected attempt neither creates a session nor consumes the window.
     expect(
       (await sql<{ n: string }>`SELECT count(*)::text n FROM buyer_sessions WHERE shop_id=${shopId}`.execute(db))
         .rows[0]?.n,
     ).toBe('60');
     await expect(issue(62, other)).resolves.toHaveProperty('sessionId');
-    // No trusted address: only the shop ceilings apply (fail open).
     await expect(issue(63, null)).resolves.toHaveProperty('sessionId');
     await expect(issue(64, flood, new Date(+now + 3_599_000))).rejects.toMatchObject({
       code: 'SESSION_RATE_LIMITED',
@@ -90,10 +87,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
       });
     for (let i = 0; i < 30; i++) await issue(start);
     for (let i = 0; i < 30; i++) await issue(half);
-    // Retry-After points at the moment the oldest counted session leaves the window.
     await expect(issue(half)).rejects.toMatchObject({ code: 'SESSION_RATE_LIMITED', retryAfterSeconds: 1800 });
     await expect(issue(new Date(+start + 3_599_500))).rejects.toMatchObject({ retryAfterSeconds: 1 });
-    // A fixed window would reopen fully at start+1h; the sliding window frees only the 30 from start.
     const hour = new Date(+start + 3_600_000);
     for (let i = 0; i < 30; i++) await issue(hour);
     await expect(issue(hour)).rejects.toMatchObject({ code: 'SESSION_RATE_LIMITED', retryAfterSeconds: 1800 });
@@ -186,7 +181,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
         expiresAt: new Date(+now + week),
         visitorKey,
       });
-    // The upsert of web image bf512171 (#362), which still writes the legacy count beside issued_at.
+    // The upsert of the previous web image, which also writes the legacy count.
     const previousImage = async () => {
       const recent =
         (
@@ -212,11 +207,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
     try {
       await migration(drop, 'down');
       await migration(optional, 'down');
-      // Schema 59 still requires the count, so the new image needs migration 60 before it starts.
       await expect(issue()).rejects.toMatchObject({ code: '23502' });
       await previousImage();
       await migration(optional, 'up');
-      // Schema 60: the previous and the new image share one sliding window.
       await previousImage();
       await issue();
       await expect(issue(Buffer.alloc(32, 12))).resolves.toHaveProperty('sessionId');
@@ -234,7 +227,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
     const { shopId } = await createTestShop(db);
     const repo = createBuyerRepository(db);
     const latest = new Date('2026-11-12T12:00:00Z');
-    // A second web instance whose clock runs five minutes behind issues the next session.
     const lagging = new Date(+latest - 300_000);
     for (const [n, at] of [
       [1, latest],
@@ -271,13 +263,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
     const nextMinute = new Date(+now + 60_000);
     await expect(issue('e'.repeat(64), nextMinute)).resolves.toHaveProperty('sessionId');
 
-    // 99,999 more unused sessions created now fill the 100,000 active-session ceiling.
     await sql`INSERT INTO buyer_sessions(session_id,shop_id,installation_generation,owner_hash,created_at,expires_at,grant_expires_at,write_window)
       SELECT gen_random_uuid(),${shopId},1,lpad(to_hex(n),64,'0'),${nextMinute},${new Date(+nextMinute + day)},${new Date(+nextMinute + week)},${nextMinute}
       FROM generate_series(1,99999) n`.execute(db);
     const later = new Date(+nextMinute + 120_000);
     await expect(issue('d'.repeat(64), later)).rejects.toMatchObject({ code: 'RATE_LIMITED' });
-    // Unused sessions stop counting after 24 hours, so a flood cannot hold the ceiling for the 7-day grant.
     await expect(issue('d'.repeat(64), new Date(+nextMinute + day))).resolves.toHaveProperty('sessionId');
     await sql`DELETE FROM buyer_sessions WHERE shop_id=${shopId}`.execute(db);
   }, 60_000);
@@ -293,7 +283,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
       expect(await repo.issueSession({ scope, sessionId: randomUUID(), now, expiresAt: grant })).toMatchObject({
         expiresAt: grant,
       });
-    // Private state may use the full grant; the first stored design extends the session to it.
     expect(await repo.getSession(unused, now)).toMatchObject({ expiresAt: grant });
     const design = randomUUID();
     await repo.saveDesign(used, { id: design, expectedVersion: 0, value: {}, now: new Date(+now + 60_000) });
@@ -308,7 +297,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
     await expect(
       repo.saveDesign(unused, { id: randomUUID(), expectedVersion: 0, value: {}, now: afterDay }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    // The same expired owner token never revives with a new session.
     await expect(
       repo.issueSession({ scope: unused, sessionId: randomUUID(), now: afterDay, expiresAt: grant }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -318,7 +306,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
     expect(await repo.getDesign(used, design, sixDays)).not.toBeNull();
     expect(await repo.getSession(used, grant)).toBeNull();
 
-    // Cleanup removes the unused session at 24 hours and the used one only at its grant.
     const remaining = async () =>
       (
         await sql<{
@@ -371,7 +358,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
     const acquired = new Promise<void>((resolve) => {
       locked = resolve;
     });
-    // Acceptance holds this lock across provider work for seconds.
     const acceptance = db.transaction().execute(async (tx) => {
       await sql`SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
         WHERE s.shop_id=${shopId} FOR UPDATE OF s,i`.execute(tx);

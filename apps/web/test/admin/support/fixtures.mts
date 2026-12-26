@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import {
+  type AdminAuthenticationOptions,
+  createAdminGrantAuthenticator,
+  type OnlineAdminGrant,
+} from '../../../src/server/admin/auth.ts';
 import type { AdminServices } from '../../../src/server/admin/contracts.js';
 import { createMerchantConfigService } from '../../../src/server/merchant-config.ts';
 export function required<T>(value: T | null | undefined): T {
@@ -18,6 +23,13 @@ export function jsonRecord(text: string): Record<string, unknown> {
 export const unexpected = (): never => {
   throw new Error('Unexpected fixture boundary');
 };
+export function createAdminAuthenticator<G extends OnlineAdminGrant>(
+  ...args: Parameters<typeof createAdminGrantAuthenticator<G>>
+) {
+  const authenticate = createAdminGrantAuthenticator<G>(...args);
+  return async (request: Request, options: AdminAuthenticationOptions = {}) =>
+    (await authenticate(request, options))?.actor ?? null;
+}
 type AdminOverrides = Omit<Partial<AdminServices>, 'catalog' | 'configs' | 'methods'> & {
   catalog?: Partial<AdminServices['catalog']>;
   configs?: Partial<AdminServices['configs']>;
@@ -28,13 +40,10 @@ export function adminServices(overrides: AdminOverrides = {}): AdminServices {
     appOrigin: 'https://app.example',
     authenticate: unexpected,
     ...overrides,
-    methods: overrides.methods
-      ? { list: unexpected, create: unexpected, rename: unexpected, delete: unexpected, ...overrides.methods }
-      : undefined,
+    methods: overrides.methods ? { delete: unexpected, ...overrides.methods } : undefined,
     catalog: {
       list: unexpected,
       get: unexpected,
-      // Save and create read the product's identity with the shop currency (#713); by default it follows `get`.
       identity: async (actor, productId) => {
         const found = await services.catalog.get(actor, productId);
         return { product: found ? { id: found.id } : null, shopCurrency: 'USD' };
@@ -66,37 +75,6 @@ export function adminActor(
     canRead: true,
     canEdit: true,
     ...overrides,
-  };
-}
-export function calendarCandidate(
-  scope: import('@insignia/application').FunctionArtifactScope,
-): import('@insignia/application').ActivationCandidate {
-  const keyScope = {
-    shopId: scope.shopId,
-    installationGeneration: scope.installationGeneration,
-    authorizationGeneration: '11111111-1111-4111-8111-111111111111',
-    authorizationEpoch: 0,
-  };
-  return {
-    shopId: scope.shopId,
-    configId: 'synthetic-config',
-    operationId: 'synthetic-operation',
-    revisionId: 'synthetic-revision',
-    revisionHash: 'a'.repeat(64),
-    operationSequence: '1',
-    scope: keyScope,
-    availabilityScope: { ...scope, shopifyShopId: 'gid://shopify/Shop/1' },
-    productId: 'gid://shopify/Product/1',
-    mode: 'optional',
-    prior: null,
-    phase: 'prepared',
-    status: 'prepared',
-    desiredProjection: {},
-    desiredProjectionDigest: 'b'.repeat(64),
-    observedProjectionDigest: null,
-    publicConfig: { value: '{}', digest: 'c'.repeat(64), scope: keyScope, keys: [], closedDestroyed: [] },
-    selectedKeyId: 7,
-    state: { kind: 'WAITING_RELEASE', hold: null, evidenceDigest: null },
   };
 }
 export function array(value: unknown): unknown[] {
@@ -141,14 +119,9 @@ export function revisionRecord(
     ...overrides,
   };
 }
-// Deliberately invalid opaque handle, confined to mocked repositories for service ordering tests.
-// Actual PostgreSQL cases use core.transactions.run; this token must never enter a real adapter.
+// Opaque handle for mocked repositories only; it must never reach a real adapter.
 export const fixtureTransaction = Object.freeze({}) as import('@insignia/database').DurableTransaction;
 type MerchantConfigInput = Parameters<typeof createMerchantConfigService>[0];
-/** Production always provides `catalog.identity` and `readEligibility`. A fixture that models only a full
- * product read and one eligibility decision gets both derived from those, so the service runs its
- * production path: identity is the product read then the currency read, and the split eligibility read
- * decides with the fixture's `eligibility` when the read asks for it. */
 function productionReads(
   input: Omit<MerchantConfigInput, 'catalog' | 'readEligibility'> & {
     catalog: Omit<MerchantConfigInput['catalog'], 'identity'> &
@@ -173,7 +146,6 @@ function productionReads(
       input.readEligibility ?? (async (actor) => (draft, productId) => input.eligibility(actor, draft, productId)),
   };
 }
-/** `createMerchantConfigService` for a fixture without `catalog.identity` or `readEligibility`: see `productionReads`. */
 export function createProductionConfigService(input: Parameters<typeof productionReads>[0]) {
   return createMerchantConfigService(productionReads(input));
 }

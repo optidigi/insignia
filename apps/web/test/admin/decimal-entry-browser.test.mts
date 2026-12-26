@@ -5,10 +5,11 @@ import { required } from './support/fixtures.mts';
 import { draft, fixture, hostSave, methodId } from './support/selected-browser.mts';
 import { methodsFixture, saveMethod } from './support/selected-methods-browser.mts';
 
-/** Chromium discards a comma typed into an input[type=number]; only real key presses reproduce that. */
+/**
+ * Chromium discards a comma typed into input[type=number]; only real key presses reproduce that.
+ */
 const ambiguous = ['1.234,5', '7,5,0', '7a', 'abc', '1e3'];
 
-/** Saves through the host save bar and waits until the write is acknowledged and its pending intent is cleared. */
 async function acknowledgedSave(page: Page) {
   const response = page.waitForResponse(
     (response) => response.request().method() === 'PUT' && response.url().endsWith('/api/admin/products/111/config'),
@@ -152,7 +153,7 @@ test('a typed comma fixed price in the placement Method dialog is saved as 7.50'
   await f.open();
   await f.page.getByRole('button', { name: 'Edit Printing price', exact: true }).click();
   const modal = f.page.locator('s-modal').filter({ has: f.page.locator('[data-method-price-field]') });
-  const price = modal.getByRole('textbox', { name: 'Price per placement per item', exact: true });
+  const price = modal.getByRole('textbox', { name: 'Price per placement', exact: true });
   await typeInto(price, '7,5');
   assert.equal(await price.inputValue(), '7,5');
   await price.blur();
@@ -171,7 +172,7 @@ for (const text of ambiguous)
     await f.open();
     await f.page.getByRole('button', { name: 'Edit Printing price', exact: true }).click();
     const modal = f.page.locator('s-modal').filter({ has: f.page.locator('[data-method-price-field]') });
-    const price = modal.getByRole('textbox', { name: 'Price per placement per item', exact: true });
+    const price = modal.getByRole('textbox', { name: 'Price per placement', exact: true });
     await typeInto(price, text);
     await price.blur();
     assert.equal(await price.inputValue(), text);

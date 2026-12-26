@@ -10,8 +10,6 @@ import { adminActor, adminServices } from './admin/support/fixtures.mts';
 
 const LIMITS = { connectionTimeoutMillis: 5000, query_timeout: 50000, statement_timeout: 45000 };
 
-/** Bundles a server module with `pg.Pool` recording each configuration it is built with (the pool stays real
- * and connects lazily) and, for the runtime, a queue that never connects. */
 async function bundleRecordingPools(entry: string, name: string): Promise<string> {
   const recording: Plugin = {
     name: 'recording-pool',
@@ -54,7 +52,6 @@ const recordedPools = () => (globalThis as { __recordedPools?: PoolConfig[] })._
 
 test('the runtime and admin limits clear a publication lock hold; the server cancels before the client gives up', () => {
   assert.deepEqual({ ...WEB_LOCKING_POOL_TIMEOUTS }, LIMITS);
-  // Publication advance() holds the shop lock across three ~8 s Shopify calls (production-publication.ts).
   assert.ok(WEB_LOCKING_POOL_TIMEOUTS.statement_timeout > 3 * 8000);
   assert.ok(WEB_LOCKING_POOL_TIMEOUTS.query_timeout > WEB_LOCKING_POOL_TIMEOUTS.statement_timeout);
 });
@@ -74,7 +71,6 @@ test('the runtime pool (webhook ingress, artwork, metrics) is built with the lim
   const pools = recordedPools().slice(before);
   assert.equal(pools.length, 1);
   assert.deepEqual(pools[0], { connectionString: 'postgresql://synthetic-unused/runtime', ...LIMITS });
-  // A webhook handoff holds a runtime connection while it waits on the queue's own pool (#1076).
   assert.deepEqual((globalThis as { __recordedQueue?: { timeouts?: unknown } }).__recordedQueue?.timeouts, {
     connectionTimeoutMillis: 5000,
     query_timeout: 12000,
@@ -105,8 +101,7 @@ const postgres = {
   timeout: 60_000,
 };
 
-/** A real server-side statement cancellation on a pool built with the production limits. The configured 45 s is
- * lowered for this one transaction only, so the test does not sleep for 45 s. */
+/** The limit is lowered for this one transaction only, so the test does not sleep 45 s. */
 async function cancelledStatement(pool: Pool): Promise<{ error: unknown; elapsed: number }> {
   const client = await pool.connect();
   try {
@@ -138,7 +133,6 @@ test(
       const { error, elapsed } = await cancelledStatement(pool);
       assert.equal((error as { code?: unknown }).code, '57014', String(error));
       assert.ok(elapsed >= 900 && elapsed < 3_000, `cancelled after ${Math.round(elapsed)} ms`);
-      // The override ended with its transaction, and the pool is usable afterwards.
       assert.equal(await setting(), '45s');
       assert.equal((await pool.query<{ one: number }>('SELECT 1 AS one')).rows[0]?.one, 1);
     } finally {
@@ -159,7 +153,6 @@ test(
     } finally {
       await pool.end();
     }
-    // Only the error comes from PostgreSQL; the catalog that throws it is a stub, not the admin pool.
     const recorded: Record<string, unknown>[] = [];
     const response = await handleAdminRequest(
       new Request('https://app.example/api/admin/products', { headers: { Authorization: 'Bearer synthetic' } }),

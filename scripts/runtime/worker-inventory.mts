@@ -1,4 +1,4 @@
-/** Read/hash only. Never import worker/provider modules or open a transport. */
+/** Read and hash only: never import worker or provider modules or open a transport. */
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -34,8 +34,7 @@ function packageRoot(requireFrom: NodeJS.Require, name: string): string | null {
   }
   for (const directory of requireFrom.resolve.paths(name) ?? []) {
     const candidate = join(directory, name);
-    // CJS also tests legacy files before package directories. Existing nearer
-    // candidates never fall through to an unrelated outer reviewed package.
+    // CJS tries files before package directories; an existing nearer one never falls through.
     if (['.js', '.json', '.node'].some((extension) => present(candidate + extension)))
       throw new Error('Unqualified dependency candidate');
     if (!present(candidate)) continue;
@@ -70,8 +69,7 @@ function files(root: string, owned: boolean) {
     directories.add(identity);
     for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       if (entry.name === '.git') continue;
-      // Root dependencies are resolved through their complete package graph.
-      // Nearer nested lookup trees must also be byte/path-bound, never skipped.
+      // Nearer nested lookup trees must be byte- and path-bound too, never skipped.
       if (entry.name === 'node_modules' && directory === root) continue;
       const path = join(directory, entry.name);
       const resolved = realpathSync(path);

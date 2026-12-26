@@ -1,5 +1,3 @@
-/** Selected editor geometry helpers; data validation is shared with the server. */
-
 import {
   type EditorMethod,
   type EditorPlacement,
@@ -46,7 +44,6 @@ export function clampPlacementRect(rect: PlacementRect): PlacementRect {
   };
 }
 
-/** Where a new placement starts: a step further each time an earlier one still lies exactly there. */
 function freePlacementRect(placements: readonly EditorPlacement[]): PlacementRect {
   const start = { centerX: 0.5, centerY: 0.4, width: 0.24, height: 0.28 };
   let rect = start;
@@ -78,8 +75,7 @@ export function addPlacement(view: EditorView, name: string, id: string, sizeNam
   };
 }
 
-/** Puts a changed view back. Its first placement is the first thing to compare on its variant photos, so an alignment
- * confirmed before it says nothing. */
+/** Its first placement is compared first on variant photos, so an earlier confirmation is void. */
 export function withView(product: PlacementProduct, next: EditorView): PlacementProduct {
   const first = next.placements.length > 0 && !product.views.find((view) => view.id === next.id)?.placements.length;
   const { variantPhotos } = product;
@@ -99,7 +95,6 @@ export function withView(product: PlacementProduct, next: EditorView): Placement
   };
 }
 
-/** Names remain editable; generated defaults never collide after removal. */
 export function nextItemName(base: string, names: readonly string[]): string {
   const existing = new Set(names.map((name) => name.trim().toLowerCase()));
   let number = 1;
@@ -107,11 +102,8 @@ export function nextItemName(base: string, names: readonly string[]): string {
   return `${base} ${number}`;
 }
 
-/**
- * View and placement names that are still a generated default ("View 2", "Decoratieplek 1"): shoppers see them as
- * written. `bases` are the default words in the current language; English is always included, since views were
- * named in English before their defaults were translated.
- */
+/** Shoppers see default names as written. English is always included: views were named in English before the default
+ * words were translated. */
 export function defaultNamesIn(product: PlacementProduct, bases: readonly string[]): string[] {
   const words = new Set([...bases, 'View', 'Placement'].map((base) => base.trim().toLowerCase()));
   const isDefault = (name: string) => {
@@ -129,10 +121,7 @@ export function defaultNamesIn(product: PlacementProduct, bases: readonly string
   return [...new Set([...views, ...placements])];
 }
 
-/**
- * A new decoration size starts at half the smallest existing scale, so a merchant who forgets to edit it
- * does not end up with two identical sizes. It is a whole percent of at least 1 and never one already in use.
- */
+/** Half the smallest scale, so an unedited new size isn't identical to another. */
 export function defaultNewSizeScale(sizes: readonly Pick<PlacementSize, 'widthPercent'>[]): string {
   const scales = sizes.flatMap((size) => parseDecimalNumber(size.widthPercent) ?? []);
   if (!scales.length) return '50';
@@ -162,7 +151,6 @@ function duplicatePlacement(view: EditorView, sourceId: string, id: string): Edi
   return { ...view, placements };
 }
 
-/** Duplicate within the same photo view, including its existing group alignment exceptions. */
 export function duplicateProductPlacement(
   product: PlacementProduct,
   viewId: string,
@@ -234,7 +222,6 @@ function copyPlacementRecord(
   };
 }
 
-/** Snapshot a view after its source with independent placement and size records. */
 export function cloneProductView(product: PlacementProduct, sourceViewId: string, newViewId: string): PlacementProduct {
   const sourceIndex = product.views.findIndex((view) => view.id === sourceViewId);
   const source = product.views[sourceIndex];
@@ -290,7 +277,6 @@ export function cloneProductView(product: PlacementProduct, sourceViewId: string
   return { ...product, views, ...(variantPhotos ? { variantPhotos } : {}) };
 }
 
-/** Copy a placement into a view with independent settings and collision-free IDs. */
 export function copyPlacementToView(
   product: PlacementProduct,
   sourceViewId: string,
@@ -336,7 +322,6 @@ export function moveEditorItem<T extends { id: string }>(items: T[], id: string,
   return result;
 }
 
-/** Move an item before or after a stable target ID in the same ordered list. */
 export function moveEditorItemTo<T extends { id: string }>(
   items: T[],
   id: string,
@@ -365,7 +350,6 @@ type PlacementSetupIssue =
   | 'movement-area-required'
   | 'movement-area-invalid';
 
-/** At least one of the placement's methods can be ordered in one of its sizes. */
 export function placementHasPrice(product: PlacementProduct, area: EditorPlacement, isPrice: PriceCheck): boolean {
   return product.methods.some(
     (method) =>
@@ -376,7 +360,6 @@ export function placementHasPrice(product: PlacementProduct, area: EditorPlaceme
   );
 }
 
-/** What keeps a placement from being ordered. A blank price excludes only that size. */
 export function placementSetupIssue(
   product: PlacementProduct,
   area: EditorPlacement,
@@ -416,7 +399,7 @@ function addProductView(product: PlacementProduct, imageId: string, name: string
   };
 }
 
-/** `base` is the translated word for a view; once saved, the name is the merchant's own and never re-translated. */
+/** `base` is translated; once saved, the name is the merchant's and never re-translated. */
 function defaultViewName(product: PlacementProduct, base: string): string {
   const existingNames = new Set(product.views.map((view) => view.name.trim().toLowerCase()));
   let number = product.views.length + 1;
@@ -480,7 +463,6 @@ function validSizeFactor(value: string): boolean {
   return number !== null && number > 0 && number <= 100;
 }
 
-/** Typed decimals ("7,5", "62,5") become the dot-separated text the server contract and exact-money paths read. */
 export function canonicalPlacementDecimals(product: PlacementProduct, currency: string): PlacementProduct {
   return {
     ...product,
@@ -577,10 +559,8 @@ export function validatePlacementProduct(
   return errors;
 }
 
-/** A view or placement as the outline names it. */
 export type OutlineItem = { kind: 'view'; id: string } | { kind: 'placement'; id: string; viewId: string };
 
-/** The item in this product, or null once it is gone. */
 export function locateOutlineItem(base: PlacementProduct, item: OutlineItem) {
   const targetViewId = item.kind === 'view' ? item.id : item.viewId;
   const targetView = base.views.find((candidate) => candidate.id === targetViewId);

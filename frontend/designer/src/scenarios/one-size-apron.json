@@ -53,9 +53,8 @@
       "x": 50,
       "y": 29,
       "width": 12,
-      "price": 850,
       "dimensions": [10, 12],
-      "sizePrices": [0, 200],
+      "methodSizePrices": { "print": [850, 1050], "embroidery": [1500, 1700] },
       "methodIds": ["print", "embroidery"]
     },
     {
@@ -65,22 +64,19 @@
       "x": 50,
       "y": 57,
       "width": 18,
-      "price": 1100,
       "dimensions": [15, 18, 22],
-      "sizePrices": [0, 250, 500],
+      "methodSizePrices": { "print": [1100, 1350, 1600], "embroidery": [1750, 2000, 2250] },
       "methodIds": ["print", "embroidery"]
     }
   ],
   "methods": [
     {
       "id": "print",
-      "label": "Print",
-      "surcharge": 0
+      "label": "Print"
     },
     {
       "id": "embroidery",
-      "label": "Embroidery",
-      "surcharge": 650
+      "label": "Embroidery"
     }
   ],
   "optionPresentation": {

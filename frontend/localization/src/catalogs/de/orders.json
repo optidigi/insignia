@@ -159,7 +159,6 @@
     "variant": "Variante",
     "quantity": "Menge",
     "refundedCount": "{{formattedCount}} erstattet oder entfernt",
-    "leftToMake": "Noch {{formattedCount}} herzustellen",
     "nothingToMake": "Erstattet oder entfernt: nicht herstellen",
     "conversion": "Produktanpassung: {{storeAmount}} zum Kurs {{rate}} = {{paidAmount}}",
     "empty": "Gekaufte Artikel müssen geprüft werden."
@@ -226,7 +225,6 @@
       "changed": "Das Motiv wurde geändert. Laden Sie die Bestellseite neu, bevor Sie fortfahren.",
       "attachFailed": "Das Motiv konnte nicht angehängt werden. Laden Sie die Bestellseite neu und versuchen Sie es erneut.",
       "retentionEnded": "Das Motiv ist nicht mehr verfügbar.",
-      "deleteSoon": "Laden Sie die Datei vor dem Löschen am {{date}} herunter.",
       "originalArtwork": "Originalmotiv",
       "previewHeading": "Motivvorschau: {{placementName}}",
       "previewAlt": "Geprüftes PNG {{placementName}}",
@@ -286,10 +284,16 @@
       "customization": "Produktanpassung für {{productName}}",
       "ariaLabel": "{{productName}}, Gestaltung {{formattedNumber}}",
       "heading": "{{productName}} · Gestaltung {{formattedNumber}}",
+      "filesUntil": "Dateien verfügbar bis {{date}}",
+      "filesDeleted": "Die Dateien werden am {{date}} gelöscht. Laden Sie herunter, was Sie noch brauchen.",
       "noPlacementsHeading": "Produktanpassung muss geprüft werden"
     },
     "payment": {
       "heading": "Zahlungsinformationen",
+      "subtotal": "Zwischensumme",
+      "discount": "Rabatt",
+      "shipping": "Versand",
+      "taxes": "Steuern",
       "originalTotal": "Ursprünglicher Bestellbetrag",
       "firstFullyPaid": "Erstmals vollständig bezahlt",
       "notRecorded": "Nicht erfasst",

@@ -1,4 +1,4 @@
-import { MERCHANT_PHOTO_LATE, MERCHANT_PHOTO_TOKEN_MARGIN_MS } from '@insignia/contracts';
+import { MERCHANT_PHOTO_LATE, MERCHANT_PHOTO_MAX_BYTES, MERCHANT_PHOTO_TOKEN_MARGIN_MS } from '@insignia/contracts';
 import { AdminOnlineIdentityError } from '@insignia/shopify';
 import type { AdminServices } from './contracts.js';
 import {
@@ -13,12 +13,11 @@ import {
 } from './http.ts';
 import { MerchantMediaError } from './merchant-media.ts';
 
-const limit = 5 * 1024 * 1024;
 async function pngBody(request: Request): Promise<Uint8Array | null> {
   if (request.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() !== 'image/png' || !request.body)
     return null;
   const declared = request.headers.get('Content-Length');
-  if (declared && (!/^[0-9]+$/.test(declared) || Number(declared) > limit)) return null;
+  if (declared && (!/^[0-9]+$/.test(declared) || Number(declared) > MERCHANT_PHOTO_MAX_BYTES)) return null;
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -26,7 +25,7 @@ async function pngBody(request: Request): Promise<Uint8Array | null> {
     const part = await reader.read();
     if (part.done) break;
     size += part.value.byteLength;
-    if (size > limit) {
+    if (size > MERCHANT_PHOTO_MAX_BYTES) {
       await reader.cancel();
       return null;
     }
@@ -35,7 +34,6 @@ async function pngBody(request: Request): Promise<Uint8Array | null> {
   return size >= 8 ? Buffer.concat(chunks, size) : null;
 }
 
-/** Product identity is route-owned; tenant and generation come only from verified staff auth. */
 export async function handleMerchantMediaRequest(
   request: Request,
   services: AdminServices | undefined,
@@ -74,8 +72,8 @@ export async function handleMerchantMediaRequest(
       return adminJson(422, { error: 'Upload identity required' });
     const bytes = await pngBody(request);
     if (!bytes) return adminJson(422, { error: 'A PNG image of at most 5 MB is required' });
-    // A slow connection can use up the session token while the photo arrives; nothing was stored, so the client
-    // sends it again with a new one. Inspecting and storing the photo still need the token for a moment.
+    // A slow upload can use up the session token; nothing is stored yet, so the client resends with
+    // a new one.
     if (!validActor(actor, Date.now() + MERCHANT_PHOTO_TOKEN_MARGIN_MS)) {
       const response = adminJson(401, { code: MERCHANT_PHOTO_LATE, error: 'The photo took too long to arrive' });
       response.headers.set('X-Shopify-Retry-Invalid-Session-Request', '1');
@@ -84,7 +82,6 @@ export async function handleMerchantMediaRequest(
     return adminJson(200, await services.media.upload(actor, productId, assetId, bytes, expectedAuthority));
   } catch (error) {
     if (busyWithoutEffect(request, error)) return adminBusy();
-    // An exchange that needs a newer session token is the same 401 + retry signal as every admin route.
     if (sessionRefreshRequired(error)) return sessionRefreshResponse();
     if (error instanceof AdminOnlineIdentityError) return adminJson(503, { error: 'Authentication unavailable' });
     if (error instanceof MerchantMediaError)

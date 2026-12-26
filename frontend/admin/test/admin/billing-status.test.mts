@@ -36,7 +36,6 @@ test('the cancellation notice follows the derived status, not the raw flag', () 
   const ending = billingStatus({ ...base, status: 'active', currentCycle: cycle, scheduledCancellation: true });
   assert.deepEqual(cancellationNotice(ending, false), { kind: 'wont-renew', endsAt: cycle.endTime });
   assert.deepEqual(cancellationNotice({ kind: 'ending', endsAt: null }, false), { kind: 'general' });
-  // An unrecognised plan is unverified even when Shopify reports cancelAtEndOfCycle: no access-end claim.
   const unverified = billingStatus({ ...base, status: 'unavailable', scheduledCancellation: true });
   assert.equal(cancellationNotice(unverified, false), null);
   assert.equal(cancellationNotice({ kind: 'active' }, false), null);

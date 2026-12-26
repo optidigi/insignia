@@ -25,7 +25,6 @@ const locale = z
   .string()
   .max(35)
   .regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/);
-/** Plain decimal text; how many decimals fit depends on the currency saved with it (`parsePriceMinor`). */
 const amount = z
   .string()
   .trim()
@@ -49,8 +48,7 @@ export const MethodConfigurationSchema = z
     explanation: description,
     pricing: z.enum(['fixed', 'product']),
     amount,
-    // Legacy assignment fields: accepted and stored, but ignored. Every live library Method is available on every
-    // product (owner decision, 18 Nov 2026).
+    // Legacy: accepted and stored, but ignored. Every live library Method is available on every product.
     assignment: z.enum(['manual', 'tags']),
     productIds: z.array(productId).max(10000),
     tags: z.array(z.string().trim().min(1).max(255)).max(100),
@@ -101,7 +99,7 @@ export const MethodDraftBindingSchema = z.strictObject({
   prices: z.record(z.string().min(1).max(256), MethodDraftFieldSchema),
   review: z
     .strictObject({
-      // `unassigned` is a legacy stored reason; it is treated as resolved and never blocks publication.
+      // `unassigned` is a legacy stored reason: treated as resolved, never blocks publication.
       reason: z.enum(['unassigned', 'deleted']),
       catalogVersion: version,
       decision: z.enum(['pending', 'keep']),

@@ -16,7 +16,7 @@ test('publish timing nests spans in call order and reports integer milliseconds 
       time.advance(5);
       await publicationStage('preparation', async () => {
         time.advance(2);
-        await publicationStage('release-collect', async () => time.advance(4.7));
+        await publicationStage('release-check', async () => time.advance(4.7));
       });
       await publicationStage('command', async () => time.advance(1));
       return 'done';
@@ -39,7 +39,7 @@ test('publish timing nests spans in call order and reports integer milliseconds 
       truncated: false,
       spans: [
         { id: 1, parentId: null, stage: 'preparation', offsetMs: 5, durationMs: 6, outcome: 'success' },
-        { id: 2, parentId: 1, stage: 'release-collect', offsetMs: 7, durationMs: 4, outcome: 'success' },
+        { id: 2, parentId: 1, stage: 'release-check', offsetMs: 7, durationMs: 4, outcome: 'success' },
         { id: 3, parentId: null, stage: 'command', offsetMs: 11, durationMs: 1, outcome: 'success' },
       ],
     },
@@ -54,7 +54,6 @@ test('a failing publish rethrows its own error; a throwing report never changes 
   await assert.rejects(
     timePublication(
       async () => {
-        // A started sibling still running when the request fails is reported as unfinished.
         pending = publicationStage('eligibility', () => new Promise((resolve) => setTimeout(resolve, 5)));
         time.advance(3);
         await publicationStage('command', async () => {
@@ -113,19 +112,15 @@ test('more than 64 spans are dropped and flagged as truncated', async () => {
   assert.equal(reports[0]?.truncated, true);
 });
 
-test('#656 O4: Shopify calls are summed by kind in a fixed-size summary; a status write is also a span', async () => {
+test('#656 O4: Shopify calls are summed by kind in a fixed-size summary', async () => {
   const time = clock();
   const reports: PublicationTimingDiagnostic[] = [];
   await timePublication(
     async () => {
       await publicationStage('activation-advance', async () => {
-        await publicationCall('availability-read', async () => time.advance(120));
-        await publicationCall('status-write', async () => time.advance(700));
-        await publicationCall('availability-readback', async () => time.advance(200));
+        await publicationCall('field-read', async () => time.advance(120));
       });
       await publicationStage('publication-advance', async () => {
-        // Overlapping calls each count their own time (started 50 ms apart on this clock, all ending together):
-        // the summary can exceed wall time.
         await Promise.all([1, 2, 3].map(() => publicationCall('field-read', async () => time.advance(50))));
         await publicationCall('field-write', async () => {
           time.advance(90);
@@ -142,19 +137,14 @@ test('#656 O4: Shopify calls are summed by kind in a fixed-size summary; a statu
   assert.deepEqual(
     timing?.spans.map((span) => [span.id, span.parentId, span.stage, span.durationMs]),
     [
-      [1, null, 'activation-advance', 1020],
-      [2, 1, 'status-write', 700],
-      [3, null, 'publication-advance', 240],
+      [1, null, 'activation-advance', 120],
+      [2, null, 'publication-advance', 240],
     ],
   );
   assert.deepEqual(timing?.calls, [
-    { kind: 'availability-read', count: 1, totalMs: 120, maxMs: 120, failures: 0 },
-    { kind: 'availability-readback', count: 1, totalMs: 200, maxMs: 200, failures: 0 },
-    { kind: 'status-write', count: 1, totalMs: 700, maxMs: 700, failures: 0 },
-    { kind: 'field-read', count: 103, totalMs: 300, maxMs: 150, failures: 0 },
+    { kind: 'field-read', count: 104, totalMs: 420, maxMs: 150, failures: 0 },
     { kind: 'field-write', count: 1, totalMs: 90, maxMs: 90, failures: 1 },
   ]);
-  // A request with no counted call has no summary; outside a request a call only runs.
   const plain: PublicationTimingDiagnostic[] = [];
   await timePublication(
     async () => undefined,

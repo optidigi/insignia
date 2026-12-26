@@ -1,4 +1,3 @@
-/* Loopback preview only. Polaris owns controls, type, color, focus and elevation. */
 .method-workflow {
   min-width: 0;
   outline: none;
@@ -92,7 +91,6 @@
   width: 36px;
 }
 
-/* Keep the offscreen action-heading label inside the horizontally scrolling table. */
 .method-workflow .admin-resource-table {
   position: relative;
 }

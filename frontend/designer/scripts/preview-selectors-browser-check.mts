@@ -92,10 +92,8 @@ test('a one-option product names its option instead of "Selection Selection" on 
   try {
     await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?views=2&sizes=1&palette=one-option`);
     await page.locator('.app[data-step="0"]').waitFor();
-    // No row choice exists: the generic row caption is not shown under the preview.
     assert.equal(await page.locator('.color-section').count(), 0);
     assert.doesNotMatch(await page.locator('.app').innerText(), /Selection/);
-    // The preview image's accessible name follows the same caption, not the generic "Selection".
     const preview = page.locator('.garment-stage [role="img"]').first();
     const previewName = (await preview.getAttribute('aria-label')) ?? '';
     assert.match(previewName, /^Color /);
@@ -158,7 +156,6 @@ test('every side has its own button, in one row that slides sideways when the na
             box(button).left >= box(row).left - 1 && box(button).right <= box(row).right + 1;
           const problems: string[] = [];
           for (const button of buttons) {
-            // A mouse without a wheel can only press what it sees: each side must bring the next one into sight.
             const seen = Math.min(box(button).right, box(row).right) - Math.max(box(button).left, box(row).left);
             if (button !== buttons[0] && seen < 8) problems.push(`${button.title} is out of sight`);
             button.click();
@@ -212,11 +209,10 @@ test('the row of sides follows the keyboard, stays still under a mouse and keeps
     }
     await page.keyboard.press('Enter');
     await page.getByRole('img', { name: /Side 8/ }).waitFor();
-    // A wider window and back: the row gets narrower without a new choice.
     await page.setViewportSize({ width: 1280, height: 667 });
     await page.waitForFunction(() => innerWidth === 1280);
     await row.evaluate(async (element) => {
-      // Only a drawn frame reports the wide row. Without one, the row never got narrower.
+      // Only a drawn frame reports the wide row.
       for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
       element.scrollLeft = 0;
     });
@@ -252,7 +248,6 @@ test('long picker results retain keyboard scrolling and dismissal restores focus
         timeout: 3000,
       });
     }
-    // The merchant preview's prices are placeholders: its picker names none.
     const prices = page.locator('.position-price:not(:has(svg))');
     await page.locator('.add-print').click();
     assert.match(await prices.first().innerText(), /^From €/);
@@ -300,3 +295,36 @@ test('quantity options distinguish missing variants from unavailable legacy choi
     await page.close();
   }
 });
+
+for (const grouped of [false, true])
+  test(`size-only quantities and review with ${grouped ? 'size-specific' : 'shared'} photos`, async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 844 } });
+    try {
+      await page.goto(
+        `${origin}/scripts/fixtures/preview-selectors.html?sizeOnly&otherLines=31${grouped ? '&groupPhotos' : ''}`,
+      );
+      await page.locator('.steps button').nth(1).click();
+      const entry = page.locator('.quantity-entry');
+      await entry.waitFor();
+      assert.doesNotMatch(await entry.innerText(), /Selection|Colou?r/i);
+      const small = entry.getByRole('textbox', { name: /Small/ });
+      const large = entry.getByRole('textbox', { name: /Large/ });
+      await large.fill('42');
+      await small.fill('1');
+      const limit = page.locator('.quantity-cart-limit');
+      await limit.waitFor();
+      assert.match(await limit.innerText(), /32 different options.*Remove 1/);
+      await small.fill('0');
+      await limit.waitFor({ state: 'hidden' });
+      await page.locator('.panel-footer .primary-button').click();
+      const review = page.locator('.review-items');
+      await review.waitFor();
+      const preview = page.locator('.garment-stage [role="img"]').first();
+      assert.match((await preview.getAttribute('aria-label')) ?? '', grouped ? /^Large / : /^Size /);
+      assert.match(await review.innerText(), /Large/);
+      assert.match(await review.innerText(), /42/);
+      assert.doesNotMatch(await review.innerText(), /Small|Selection|Colou?r/i);
+    } finally {
+      await page.close();
+    }
+  });

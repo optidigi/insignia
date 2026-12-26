@@ -5,7 +5,6 @@ import type { CartBucket, CartMutationIntent } from '../src/cart.ts';
 import { createAjaxCartAdapter } from '../src/cart.ts';
 import { type AjaxItem, ajaxBody, fetchBody, lineCarriers, requestUrl, required, serverPort } from './support.mts';
 
-/** Replaces the final character with a different one, so the tamper can never be a no-op. */
 function alterLastChar(value: string): string {
   const altered = `${value.slice(0, -1)}${value.endsWith('A') ? 'B' : 'A'}`;
   assert.notEqual(altered, value);
@@ -20,12 +19,11 @@ const signed = lineCarriers([
 const fresh = lineCarriers([{ variantId: '42', unitMinor: '3033' }], { set: 2 });
 const carrier = required(signed.carriers[0]);
 const ordinary = { key: '42:ordinary', variant_id: 42, quantity: 3, properties: { Gift: 'Yes' } };
-/** A leftover historical v2 line: still owned, so an apply replaces it. */
 const old = {
-  key: '42:old-member',
+  key: '42:earlier',
   variant_id: 42,
   quantity: 1,
-  properties: { _insignia_quote_v2: 'old', _insignia_member_v2: 'old-member' },
+  properties: { [LINE]: required(lineCarriers([{ variantId: '42', unitMinor: '3033' }], { set: 3 }).carriers[0]) },
 };
 const desired: [CartBucket] = [
   {
@@ -53,7 +51,7 @@ function provider(
   let items = structuredClone(initial);
   const attributes = structuredClone(initialAttributes);
   const requests: ProviderCall[] = [];
-  let added = 0; // Shopify line keys stay unique across adds
+  let added = 0;
   const fetchImpl: typeof fetch = async (input, init = {}) => {
     const url = requestUrl(input);
     const body = fetchBody(init);
@@ -63,7 +61,6 @@ function provider(
       if (result) return result;
     }
     if (url.endsWith('cart/update.js')) {
-      // Like Shopify: a positive quantity resizes the line by key, zero removes it.
       if (body.updates)
         items = items
           .map((item) => {
@@ -74,7 +71,6 @@ function provider(
       if (body.attributes) Object.assign(attributes, body.attributes);
     }
     if (url.endsWith('cart/change.js')) {
-      // Like Shopify: properties are replaced in place, the line keeps its position and gets a new key.
       items = items
         .map((item) =>
           item.key === body.id
@@ -128,33 +124,14 @@ test('replaces owned lines by current key and applies the exact v3 vector with n
       {
         url: '/nl/cart/update.js',
         method: 'POST',
-        body: { updates: { '42:old-member': 0 } },
+        body: { updates: { '42:earlier': 0 } },
       },
     ],
   );
-  // One read before writing and one verifying the added lines before anything is removed; the removal write
-  // returns the complete cart and serves as its own witness. Each line carries its own authorization: no
-  // attribute write.
   assert.deepEqual(
     remote.requests.slice(1).map((r) => r.url),
     ['/nl/cart.js', '/nl/cart/add.js', '/nl/cart.js', '/nl/cart/update.js'],
   );
-});
-
-test('a leftover v2 quote attribute is cleared inside the removal write, never by an extra request', async () => {
-  const remote = provider([ordinary], undefined, { _insignia_quote_v2: 'stale', Gift: 'keep' });
-  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl });
-  const initial = await cart.read();
-  const result = await cart.apply(desired, { expectedFingerprint: initial.fingerprint });
-  assert.equal(result.status, 'applied');
-  assert.deepEqual(
-    remote.requests.filter((r) => r.method === 'POST').map((r) => [r.url, r.body]),
-    [
-      ['/cart/add.js', { items: [{ id: '42', quantity: 2, properties: { [LINE]: carrier } }] }],
-      ['/cart/update.js', { updates: {}, attributes: { _insignia_quote_v2: '' } }],
-    ],
-  );
-  assert.deepEqual(required(result.cart).attributes, { Gift: 'keep' });
 });
 
 test('lost acknowledgement refetches observed effects but never automatically redispatches', async () => {
@@ -163,7 +140,6 @@ test('lost acknowledgement refetches observed effects but never automatically re
       items.push({
         key: '42:effect',
         variant_id: 42,
-        // A partial effect: a complete one is the goal and reconciles as applied (see lost add acknowledgement).
         quantity: required(required(body.items)[0]).quantity - 1,
         properties: required(required(body.items)[0]).properties,
       });
@@ -216,9 +192,8 @@ test('inventory clipping never reports exact application success and takes the c
   assert.deepEqual(required(result.cart).customized, [], 'the cart is back at its starting lines');
 });
 
-test('ordinary changes during the removal keep the applied lines; malformed v2 markers are repairable', async () => {
-  const malformed = { ...old, properties: { _insignia_member_v2: '' } };
-  // The removal write's own complete-cart response is the witness.
+test('ordinary changes during the removal keep the applied lines; malformed carriers are repairable', async () => {
+  const malformed = { ...old, properties: { [LINE]: '' } };
   const remote = provider([ordinary, malformed], ({ url, items }) => {
     if (url.endsWith('cart/update.js')) required(items[0]).quantity = 8;
     return undefined;
@@ -256,14 +231,8 @@ test('remote roots, unsafe variants, duplicate carriers, mixed sets and extra pr
     ),
     /vector/,
   );
-  // Two lines of one set differ only after the shared 236-character prefix.
   assert.equal(required(signed.carriers[1]).slice(0, 236), carrier.slice(0, 236));
-  const invalid: Record<string, string>[] = [
-    { [LINE]: carrier, _insignia_member_v2: 'member-0' },
-    { [LINE]: carrier, Summary: 'x' },
-    { [LINE]: signed.prefix },
-    { _insignia_quote_v2: 'new', _insignia_member_v2: 'member-0' },
-  ];
+  const invalid: Record<string, string>[] = [{ [LINE]: carrier, Summary: 'x' }, { [LINE]: signed.prefix }];
   for (const properties of invalid)
     await assert.rejects(cart.apply([{ ...required(desired[0]), properties }], { expectedFingerprint: '' }), /vector/);
   assert.equal(remote.requests.length, 0);
@@ -379,7 +348,6 @@ test('real HTTP lost-response reconciliation observes effect and persists the no
       items.push({
         key: '42:http-effect',
         variant_id: added.id,
-        // Partial effect (inventory-clipped) with a lost response: observable, never the goal.
         quantity: added.quantity - 1,
         properties: added.properties,
       });
@@ -671,13 +639,11 @@ for (const drift of ['currency', 'ordinary', 'foreign attribute', 'line'] as con
     const result = await adapter.apply(desired, { expectedFingerprint: before.fingerprint });
     assert.equal(pending, false, 'every write was acknowledged: nothing is left in flight');
     if (drift === 'ordinary' || drift === 'foreign attribute') {
-      // Foreign edits do not undo exactly landed customized lines.
       assert.equal(result.status, 'applied');
       return;
     }
     assert.equal(result.reason, 'vector_mismatch');
     if (drift === 'line') {
-      // A wrong added line is taken out again before anything else happens.
       assert.deepEqual(required(result.cart).customized, []);
       return;
     }
@@ -794,10 +760,8 @@ test('partial unknown delivery permits explicit observed removal, retains tombst
     'mutation_unresolved',
   );
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, count);
-  // A late unknown add is visible and cannot be silently retried or hidden by a journal reset.
   required(late)();
   const after = await reloaded.read();
-  assert.equal((await reloaded.reconcile()).status, 'review_required');
   assert.equal(
     (
       await reloaded.apply(freshDesired(), {
@@ -809,7 +773,7 @@ test('partial unknown delivery permits explicit observed removal, retains tombst
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, count);
 });
 
-test('restart can read-reconcile a witnessed complete goal after both acknowledgement and first observation were lost', async () => {
+test('restart settles a witnessed complete goal after both acknowledgement and first observation were lost', async () => {
   let state: CartMutationIntent | null = null,
     flag = false,
     failRead = false;
@@ -841,7 +805,7 @@ test('restart can read-reconcile a witnessed complete goal after both acknowledg
   assert.equal((await first.apply(desired, { expectedFingerprint: before.fingerprint })).reason, 'mutation_unresolved');
   const writes = remote.requests.filter((r) => r.method === 'POST').length;
   const reload = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
-  assert.equal((await reload.reconcile()).status, 'applied');
+  assert.equal((await reload.apply(desired, { expectedFingerprint: before.fingerprint })).status, 'applied');
   assert.equal(flag, false);
   assert.equal(state, null);
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, writes);
@@ -868,7 +832,7 @@ test('unchanged before-state is not delivery proof; explicit removal permits fre
   const first = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   const before = await first.read();
   assert.equal((await first.apply(desired, { expectedFingerprint: before.fingerprint })).reason, 'mutation_unresolved');
-  assert.equal((await first.reconcile()).reason, 'mutation_unresolved');
+  assert.equal((await first.apply(desired, { expectedFingerprint: before.fingerprint })).reason, 'mutation_unresolved');
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, 1);
   const remove = await first.apply([], { expectedFingerprint: before.fingerprint, repair: true });
   assert.equal(remove.status, 'applied');
@@ -881,14 +845,13 @@ test('unchanged before-state is not delivery proof; explicit removal permits fre
   assert.equal(required<CartMutationIntent>(state).abandoned.length, 1);
 });
 
-test('a foreign quote attribute or currency changing during application prevents success; other attributes do not', async () => {
-  for (const changed of ['attributes', 'currency', 'carrier']) {
+test('a currency changing during application prevents success; a cart attribute does not', async () => {
+  for (const changed of ['attributes', 'currency']) {
     const remote = provider(
       [ordinary],
       ({ url, attributes, items, requests }) => {
         if (url.endsWith('cart.js') && requests.some((r) => r.url.endsWith('cart/add.js'))) {
           if (changed === 'attributes') attributes.GiftMessage = 'foreign edit';
-          else if (changed === 'carrier') attributes._insignia_quote_v2 = 'foreign-carrier';
           else return Response.json({ items, attributes, currency: 'USD' });
         }
         return undefined;
@@ -943,7 +906,6 @@ test('legacy boolean-only uncertainty survives observed removal and restart with
   }
 });
 
-/** An in-memory journal shaped like the sessionStorage one (buyer.ts cartJournal). */
 function memoryJournal() {
   const journal = {
     state: null as CartMutationIntent | null,
@@ -959,7 +921,6 @@ function memoryJournal() {
   };
   return journal;
 }
-/** A customized line of the first signed set, already in the buyer's cart. */
 const existing = { key: '42:existing', variant_id: 42, quantity: 2, properties: { [LINE]: carrier } };
 const posts = (requests: ProviderCall[]) =>
   requests.filter((r) => r.method === 'POST').map((r) => [r.url, r.body] as const);
@@ -968,7 +929,6 @@ test('a refused add keeps the existing customized lines and does not block a lat
   let refuse = true;
   const journal = memoryJournal();
   const remote = provider([ordinary, existing], ({ url }) => {
-    // Sold out: the add and the in-place fallback are both refused.
     if (refuse && (url.endsWith('cart/add.js') || url.endsWith('cart/change.js')))
       return Response.json({ status: 422, message: 'Cart Error', description: 'Not enough stock' }, { status: 422 });
     return undefined;
@@ -1023,8 +983,6 @@ test('replacement adds the new set before removing the old one; an unchanged car
   ]);
   const line = required(required(replaced.cart).customized[0]);
   remote.requests.length = 0;
-  // The same signed line at another quantity: Shopify would merge a second add into the line, so only the
-  // quantity changes and the line keeps its key.
   const resized = await cart.apply([{ ...required(freshDesired()[0]), quantity: 5 }], {
     expectedFingerprint: required(replaced.cart).fingerprint,
   });
@@ -1039,7 +997,7 @@ test('an ordinary edit racing the removal does not undo exactly landed customize
   const remote = provider([ordinary, existing], ({ url, items }) => {
     if (url.endsWith('cart/update.js') && !raced) {
       raced = true;
-      required(items[0]).quantity = 8; // another tab or the theme drawer edits an ordinary line
+      required(items[0]).quantity = 8;
     }
     return undefined;
   });
@@ -1058,7 +1016,6 @@ test('an ordinary edit racing the removal does not undo exactly landed customize
   assert.equal(later.status, 'applied');
 });
 
-/** Two-line signed sets over variants 42 and 43; each `set` is a separate acceptance. */
 const pairSet = (set: number) =>
   lineCarriers(
     [
@@ -1075,10 +1032,6 @@ const setB = (q42: number, q43: number): CartBucket[] => [
   { variantId: '42', quantity: q42, properties: { [LINE]: required(b42) } },
   { variantId: '43', quantity: q43, properties: { [LINE]: required(b43) } },
 ];
-/**
- * Shopify's inventory check: add.js and change.js may not raise a variant's cart quantity above its stock.
- * `partial` models an add that keeps the items before the refused one.
- */
 function stocked(initial: AjaxItem[], stock: Record<string, number>, { partial = false } = {}) {
   let n = 0;
   const inCart = (items: AjaxItem[], variant: string) =>
@@ -1121,7 +1074,6 @@ const customizedOf = (items: AjaxItem[]) =>
 
 test('a partially refused add removes the lines it did add and settles only back at the starting lines (B1)', async () => {
   const journal = memoryJournal();
-  // Variant 43 is sold out; Shopify adds the 42 line of the new set before refusing 43.
   const remote = stocked([ordinary, line42], { '42': 99, '43': 0 }, { partial: true });
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   const before = await cart.read();
@@ -1165,8 +1117,6 @@ test('a compensation that Shopify refuses is reported, and the cart as it is cou
 
 test('a stock refusal falls back once to replacing the old lines in place (B2)', async () => {
   const journal = memoryJournal();
-  // Re-signing at the same quantities (the ordinary line is variant 42 too): add-first needs 9 of 42 and
-  // 6 of 43, an in-place swap needs only the 6 and 3 already in the cart.
   const remote = stocked([ordinary, line42, line43], { '42': 8, '43': 5 });
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   const before = await cart.read();
@@ -1185,10 +1135,8 @@ test('a stock refusal falls back once to replacing the old lines in place (B2)',
 });
 
 /**
- * An automatic discount, as on the staging store on 20 December 2026: Shopify's line key includes the line's
- * discount allocation, so a write that changes which lines are discounted gives other lines new keys. Every write
- * here re-keys every customized line. Like Shopify, a write naming a key that is no longer in the cart is applied to
- * a line of the key's variant (the newest one, which Shopify lists first) instead of being refused.
+ * Shopify's line key includes the discount allocation, so discounts re-key lines, and a write
+ * naming a gone key lands on the newest line of the variant.
  */
 function discounted(initial: AjaxItem[], stock: Record<string, number> = {}) {
   const remote = stocked(initial, stock);
@@ -1239,7 +1187,6 @@ test('removes the old lines by the keys the witness read shows, not by the keys 
 
 test('the stock fallback replaces each old line by its current key', async () => {
   const journal = memoryJournal();
-  // Two designs on variant 43, as in the staging cart; add-first needs twice the stock, the in-place swap none.
   const triple = (set: number) =>
     lineCarriers(
       [
@@ -1279,10 +1226,7 @@ test('the stock fallback replaces each old line by its current key', async () =>
   assert.equal(journal.state, null);
 });
 
-/**
- * One signed line that a discount split into two cart lines with the same variant, plan and properties (Buy X get
- * Y: two paid, one free). Each write must name a different one of them.
- */
+/** A discount split one signed line into two cart lines; each write must name a different one. */
 const split42 = (properties: Record<string, string>, [first, second] = [2, 1]) => [
   { key: '42:paid', variant_id: 42, quantity: first, properties },
   { key: '42:free', variant_id: 42, quantity: second, properties },
@@ -1319,7 +1263,6 @@ test('re-signing removes both halves of a split old line', async () => {
 
 test('the stock fallback replaces the half of a split line it paired, and removes the other', async () => {
   const journal = memoryJournal();
-  // The free half is listed first. Raising it from 1 to 3 would need 8 of 42; raising the paid half from 2 needs 7.
   const [paid, free] = split42({ [LINE]: required(a42) });
   const remote = discounted([ordinary, required(free), required(paid)], { '42': 7 });
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
@@ -1332,12 +1275,6 @@ test('the stock fallback replaces the half of a split line it paired, and remove
   assert.equal(journal.state, null);
 });
 
-/**
- * An automatic "Buy 2 get 1 free" on variant 42, as on the staging store on 20 December 2026: after every write
- * Shopify splits each signed line of 42 (one variant and properties) into a paid line and a free line, here a third
- * of the units, with new keys; a write that changes the quantity merges and splits it again. Every part keeps the
- * signed line's properties, so the cart holds more lines than the adapter added.
- */
 function buyTwoGetOne(initial: AjaxItem[], remote = provider(initial)) {
   let generation = 0;
   const split = () => {
@@ -1422,7 +1359,6 @@ test('a split line already at its quantity is left alone, and a resize sets the 
   ]);
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   let before = await cart.read();
-  // Reopening the cart's own set: 43 is one line of 3, and 42 is split into 2 + 1, the requested 3 in total.
   const same = await cart.apply(setB(3, 3), { expectedFingerprint: before.fingerprint });
   assert.equal(same.status, 'applied', same.reason);
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, 0, 'nothing to write');
@@ -1451,7 +1387,6 @@ test('a resize of a split line whose update is cut off halfway fails closed', as
     { ...line42, properties: { [LINE]: required(b42) } },
     { ...line43, properties: { [LINE]: required(b43) } },
   ]);
-  // The connection drops after Shopify set the paid part to 7 but before it removed the free part.
   const fetchImpl: typeof fetch = async (input, init = {}) => {
     if (init.method === 'POST' && requestUrl(input).endsWith('cart/update.js')) {
       const updates = Object.entries(fetchBody(init).updates ?? {});
@@ -1467,7 +1402,6 @@ test('a resize of a split line whose update is cut off halfway fails closed', as
   const result = await cart.apply(setB(7, 3), { expectedFingerprint: before.fingerprint });
   assert.equal(result.status, 'review_required');
   assert.equal(result.reason, 'mutation_unresolved');
-  // 7 + 1 of variant 42 is not the requested 7: never reported as applied.
   assert.deepEqual(
     customizedOf(remote.items)
       .filter(([variant]) => variant === 42)
@@ -1479,7 +1413,6 @@ test('a resize of a split line whose update is cut off halfway fails closed', as
 
 test('when the in-place replacement is refused too, every swapped line gets its old carrier back (B2)', async () => {
   const journal = memoryJournal();
-  // 43 has exactly the 3 in the cart, so raising it to 4 is refused after 42 was already swapped.
   const remote = stocked([ordinary, line42, line43], { '42': 8, '43': 3 });
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   const before = await cart.read();
@@ -1492,20 +1425,11 @@ test('when the in-place replacement is refused too, every swapped line gets its 
 });
 
 /**
- * Shopify's stock answers as measured on the staging test store on 24 December 2026 (stock 49, plain product). A new
- * line is listed first there and last here, so "newer" is later in `items`.
- * - `cart/change.js` gives the line what the newer lines of its variant leave of the stock, and older lines what is left
- *   after that: often nothing, so they leave the cart, plain ones too. It answers 422 when the line itself gets less
- *   than asked, otherwise 200. With nothing left for the line it answers 422 and writes nothing.
- * - A line that left this way stays in the answers with quantity 0, and `cart/update.js` brings it back by its key.
- * - Any other key that is not in the cart (its line got other properties, or was removed) lands on the newest line.
- * - `cart/update.js` does not look at the stock.
- * - `cart/add.js` above the stock answers 422 and keeps what is left. It leaves other lines alone.
- * - A line changed to the properties of another line joins it, and their quantities add up.
+ * Measured on staging: `change.js` takes older lines (200 or 422); `update.js` ignores stock,
+ * restores by key; other unknown keys hit the newest line; `add.js` leaves other lines alone.
  */
 function clamping(initial: AjaxItem[], stock: Record<string, number>) {
   let gone: { item: AjaxItem; before: AjaxItem[] }[] = [];
-  /** Shopify's key follows from the variant and the properties: a line that gets its old ones back has its old key. */
   const keyOf = (item: Pick<AjaxItem, 'variant_id' | 'properties'>) =>
     `${item.variant_id}:${createHash('sha256').update(JSON.stringify(item.properties)).digest('hex')}`;
   const start = initial.map((item) => ({ ...item, key: keyOf(item) }));
@@ -1528,7 +1452,6 @@ function clamping(initial: AjaxItem[], stock: Record<string, number>) {
           : 'The maximum quantity of this item is already in your cart.';
       return Response.json({ status: 422, message: description, description }, { status: 422 });
     };
-    /** Puts a line that left back in its old place. */
     const back = (key: string) => {
       const left = gone.find(({ item }) => item.key === key);
       if (!left) return undefined;
@@ -1536,7 +1459,6 @@ function clamping(initial: AjaxItem[], stock: Record<string, number>) {
       items.splice(Math.max(-1, ...left.before.map((item) => items.indexOf(item))) + 1, 0, left.item);
       return left.item;
     };
-    /** The line a write names by `key`. */
     const named = (key: string) => {
       const found = items.find((item) => item.key === key);
       if (found) return found;
@@ -1629,7 +1551,6 @@ test('a 422 on an in-place replacement that Shopify still wrote is undone: the o
 
 test('a cart above the stock gets its old quantity back, although Shopify clamps the undo as well', async () => {
   const journal = memoryJournal();
-  // The stock dropped to 2 after the buyer added 3: every change.js on the line answers 422 and leaves 2.
   const remote = clamping([line42, line43], { '42': 2, '43': 49 });
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   const before = await cart.read();
@@ -1673,7 +1594,6 @@ const withLabel = <T extends { properties: Record<string, unknown> }>(line: T, l
 });
 const labelsOf = (items: AjaxItem[]) => items.map((item) => item.properties[LABEL]);
 
-/** What a buyer sees of a cart: per variant and properties (with the label) the whole quantity, however it is split. */
 function contents(items: readonly AjaxItem[]) {
   const seen = new Map<string, number>();
   for (const item of items) {
@@ -1683,14 +1603,12 @@ function contents(items: readonly AjaxItem[]) {
   return Object.fromEntries([...seen].sort());
 }
 const PLAIN = ['none', 'older', 'newer'] as const;
-/** The stock beside what the cart holds of each variant. */
 const STOCK = ['plenty', 'exactly what is in the cart', 'one more', 'less than in the cart'] as const;
 const CHANGE = ['far above the stock', 'exactly the stock', 'one more', 'a new design far above the stock'] as const;
 
 test('whatever Shopify does with a refused write, the cart is as it was and the next Add works', async (t) => {
   const outcomes = new Map<string, number>();
   for (const variants of [1, 2, 3]) {
-    // Each design is on one of up to three variants, in turn.
     const variantOf = (index: number) => 42 + (index % variants);
     const [oldSet, newSet, nextSet] = [20, 21, 22].map(
       (set) =>
@@ -1768,7 +1686,6 @@ test('whatever Shopify does with a refused write, the cart is as it was and the 
                 assert.deepEqual(now, start, name);
                 assert.ok(result.undone === 'stock' || result.detail, `${name}: says that it is the stock`);
                 outcomes.set('refused', (outcomes.get('refused') ?? 0) + 1);
-                // The next Add, with a number that fits. Replacing a line that a discount split needs some spare stock.
                 for (const variant of [42, 43, 44])
                   stock[String(variant)] = held(variant) * (discount ? 2 : 1) + (isNew ? 1 : 0);
                 const next = wanted(nextSet, isNew ? 1 : quantityOf(edited));
@@ -1781,7 +1698,6 @@ test('whatever Shopify does with a refused write, the cart is as it was and the 
   assert.ok((outcomes.get('refused') ?? 0) > 1000 && (outcomes.get('applied') ?? 0) > 100);
 });
 
-/** What Shopify can answer while it does not answer: its connection check, in three forms, and a lost connection. */
 const checkPage = (status: number) =>
   new Response('<!doctype html><title>Just a moment…</title>', { status, headers: { 'Content-Type': 'text/html' } });
 const BLOCKED = {
@@ -1796,7 +1712,6 @@ const BLOCKED = {
 test('wherever Shopify stops answering, the buyer goes on with the cart as it is once every write was answered', async (t) => {
   const outcomes = new Map<string, number>();
   const count = (outcome: string) => outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
-  // Every cut: Shopify answers this many requests of the application, and then none.
   for (const [kind, blocked] of Object.entries(BLOCKED))
     for (const landed of kind === 'no connection' ? [false, true] : [false])
       for (const designs of [1, 2])
@@ -1832,14 +1747,13 @@ test('wherever Shopify stops answering, the buyer goes on with the cart as it is
                 { '42': 49 },
               );
               const journal = memoryJournal();
-              let requests = -1; // the read before the application
+              let requests = -1;
               let open = true;
               let lostWrite = false;
               const fetchImpl: typeof fetch = async (input, init) => {
                 requests++;
                 if (open || requests <= answered) return remote.fetchImpl(input, init);
                 lostWrite ||= init?.method === 'POST';
-                // The write that lost its connection may have reached Shopify all the same.
                 if (landed && requests === answered + 1) await remote.fetchImpl(input, init);
                 return blocked();
               };
@@ -1850,10 +1764,8 @@ test('wherever Shopify stops answering, the buyer goes on with the cart as it is
               const cut = requests > answered;
               open = true;
               if (!cut) break;
-              // A refusal, also with a page, is an answer. Without an answer the write may still land.
               if (kind === '429 page' || kind === '403 page') assert.equal(journal.state, null, name);
               else if (lostWrite && result.status !== 'applied') assert.equal(journal.state?.phase, 'pending', name);
-              // Every line is as it was signed, beside its own label: nothing has another design's price.
               const signed = new Set(
                 [...wanted(oldSet, 1), ...wanted(newSet, 1)].map((b) => JSON.stringify(b.properties)),
               );
@@ -1872,7 +1784,6 @@ test('wherever Shopify stops answering, the buyer goes on with the cart as it is
               const plainNow = now.ordinary.reduce((sum, line) => sum + line.quantity, 0);
               const next = await cart.apply(wanted(nextSet, 2), { expectedFingerprint: now.fingerprint });
               assert.equal(next.status, 'applied', `${name}: the next Add (${next.reason})`);
-              // One signed set, whatever was left of the two before it.
               assert.deepEqual(
                 contents(remote.items),
                 contents([
@@ -1910,7 +1821,6 @@ test('an intent that an older theme file left open for a refused write is retire
 
 test('a readable label is written beside the carrier and never compared, reported or part of the cart fingerprint', async () => {
   const remote = provider([ordinary]);
-  // Another app, or Shopify itself, changes the text while the line lands.
   const fetchImpl: typeof fetch = async (input, init = {}) => {
     const answer = await remote.fetchImpl(input, init);
     for (const item of remote.items)
@@ -1972,7 +1882,6 @@ test('compensation never removes a swapped line it could not give its old carrie
       return Response.json({ status: 422, description: 'Not enough stock' }, { status: 422 });
     if (url.endsWith('cart/change.js')) changes++;
     if (url.endsWith('/cart.js') && changes === 2 && !removedByBuyer) {
-      // Both lines were swapped; the buyer removes the 43 line in another tab before the witness read.
       removedByBuyer = true;
       items.splice(
         items.findIndex((item) => item.variant_id === 43),
@@ -1997,7 +1906,7 @@ test('a plain line that cannot be brought back is never reported as an unchanged
   const journal = memoryJournal();
   const plain = { key: 'plain', variant_id: 42, quantity: 3, properties: {} };
   const model = clamping([plain, line42], { '42': 49 });
-  // Once the plain line has left, Shopify ignores its key and refuses every add.
+  // Shopify ignores a key that has left and refuses every add.
   let left = false;
   const fetchImpl: typeof fetch = async (input, init = {}) => {
     const url = requestUrl(input);
@@ -2016,7 +1925,6 @@ test('a plain line that cannot be brought back is never reported as an unchanged
 test('the stock fallback pairs the largest old line first (NB2)', async () => {
   const small = { key: '42:small', variant_id: 42, quantity: 1, properties: { [LINE]: required(signed.carriers[0]) } };
   const large = { key: '42:large', variant_id: 42, quantity: 5, properties: { [LINE]: required(signed.carriers[1]) } };
-  // Net 6 → 6 at stock 7: swapping the 1-line up to 6 would need 11; swapping the 5-line needs 7.
   const remote = stocked([small, large], { '42': 7 });
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl });
   const before = await cart.read();
@@ -2031,7 +1939,6 @@ test('an old line that survives an acknowledged removal is reported, and the nex
   const journal = memoryJournal();
   let keeps = true;
   const remote = provider([ordinary, existing], ({ url, body }) => {
-    // Shopify answers 200 but keeps the old line.
     if (keeps && url.endsWith('cart/update.js') && body.updates) delete body.updates['42:existing'];
     return undefined;
   });
@@ -2074,14 +1981,10 @@ test('an oversized refusal body is not read beyond the response cap (NB4)', asyn
   assert.equal(result.detail, undefined);
 });
 
-/** Owner decision 12 Nov 2026 (#371 item 1): when an abandoned-set tombstone may be cleared or expires. */
 const DAY = 86_400_000;
 const setDigest = (value: string) => createHash('sha256').update(value).digest('hex');
-/** The tombstone a tab keeps for a signed set: the digest of its shared v3 prefix. */
 const tombstoneOf = (lineCarrier: string) => setDigest(lineCarrier.slice(0, 236));
-/** The identity-free tombstone an earlier tab wrote for a legacy boolean-only uncertainty. */
 const LEGACY_TOMBSTONE = setDigest('');
-/** A journal entry as tabs wrote it before tombstones carried a date (format version 1). */
 function undatedJournal(tombstones: string[]) {
   const journal = memoryJournal();
   journal.flag = true;
@@ -2184,7 +2087,6 @@ test('a tombstone is kept while its set has a line in the cart, even past its li
     journal.state?.abandoned.map((entry) => entry.set),
     [tombstoneOf(required(otherSets[0]))],
   );
-  // A repair that sees the late set land again is not a success, so the tombstone stays.
   const relanding = provider([ordinary, late], ({ url, items }) => {
     if (url.endsWith('cart/update.js')) {
       items.length = 0;
@@ -2200,7 +2102,6 @@ test('a tombstone is kept while its set has a line in the cart, even past its li
 });
 
 test('a tombstone expires three days after it was written; an undated one counts from its first read (#371)', async () => {
-  // A full journal and the legacy tombstone each refuse every new set while they live.
   for (const tombstones of [otherSets.map(tombstoneOf), [LEGACY_TOMBSTONE]]) {
     let now = Date.UTC(2026, 10, 12, 9);
     const journal = undatedJournal(tombstones);
@@ -2279,7 +2180,6 @@ test('an explicit removal clears earlier tombstones; an ordinary Add does not (#
   }
 });
 
-/** Shopify's bot check answers a storefront request with an HTML page, not JSON. */
 const botCheck = () =>
   new Response('<!doctype html><title>Verifying your connection…</title>', {
     status: 429,
@@ -2291,7 +2191,6 @@ const soldOut = () =>
     { status: 422 },
   );
 
-/** No real waiting: records each retry pause and advances a fake clock by it. */
 function fakeWaits() {
   const clock = { now: 1_000_000, waits: [] as number[] };
   return {
@@ -2313,7 +2212,6 @@ test('a sold-out add whose witness read meets a transient bot check is still a d
   let checks = 0;
   const remote = provider([ordinary], ({ url, requests }) => {
     if (url.endsWith('cart/add.js') && refuse) return soldOut();
-    // Right after the refused add, Shopify answers the next two cart reads with its HTML bot check.
     const afterAdd = requests.some((r) => r.url.endsWith('cart/add.js'));
     if (url.endsWith('cart.js') && afterAdd && refuse && checks < 2) {
       checks++;
@@ -2342,7 +2240,6 @@ test('a refused add whose cart stays unreadable is reported as unknown and leave
   for (const lines of [freshDesired, twoLines]) {
     const journal = memoryJournal();
     let soldOutNow = true;
-    /** Shopify's bot check answers every cart read after a refused add, until the next page view. */
     let blocked = false;
     const remote = provider([ordinary], ({ url }) => {
       if (url.endsWith('cart/add.js') && soldOutNow) {
@@ -2353,7 +2250,6 @@ test('a refused add whose cart stays unreadable is reported as unknown and leave
       return undefined;
     });
     const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal, ...fakeWaits() });
-    // More refusals than the tab's four tombstones: none of them may block a later Add.
     for (let attempt = 0; attempt < 6; attempt++) {
       blocked = false;
       const before = await cart.read();
@@ -2401,7 +2297,7 @@ test('after a refused add that landed in part and met an unreadable cart, the ne
   let sold = false;
   const remote = provider([ordinary], ({ url, body, items }) => {
     if (url.endsWith('cart/add.js') && !sold) {
-      // Observed natively (24 Nov 2026): a 422 for 100,000 units, of which 50 were added.
+      // Observed natively: a 422 for 100,000 units, of which 50 were added.
       const [line] = required(body.items);
       items.push({ key: '42:landed', variant_id: 42, quantity: 50, properties: required(line).properties });
       blocked = true;
@@ -2426,7 +2322,6 @@ test('after a refused add that landed in part and met an unreadable cart, the ne
   blocked = false;
   const seen = await cart.read();
   assert.equal(required(seen.customized[0]).quantity, 50, 'the buyer sees the landed line');
-  // The Designer has the whole cart signed anew for the next Add.
   sold = true;
   const again = await cart.apply(only42(3), { expectedFingerprint: seen.fingerprint });
   assert.equal(again.status, 'applied');
@@ -2437,7 +2332,6 @@ test('a refused partial add whose compensating removal goes unanswered stays unr
   const journal = memoryJournal();
   const remote = provider([ordinary], ({ url, body, items }) => {
     if (url.endsWith('cart/add.js')) {
-      // Shopify added the first line, then refused the second.
       const [first] = required(body.items);
       items.push({ key: '42:partial', variant_id: 42, quantity: 1, properties: required(first).properties });
       return soldOut();
@@ -2451,7 +2345,6 @@ test('a refused partial add whose compensating removal goes unanswered stays unr
   assert.equal(result.reason, 'mutation_unresolved', 'the signed line may still be in the cart');
   assert.equal(journal.state?.phase, 'pending');
   assert.equal(remote.items.length, 2, 'the landed line is still there');
-  // The same holds for a single line whose refusal is followed by a readable cart and a lost compensation.
   const single = memoryJournal();
   const lone = provider([ordinary], ({ url, body, items }) => {
     if (url.endsWith('cart/add.js')) {
@@ -2487,7 +2380,6 @@ test('a cart read retries a transient bot check or non-JSON answer at most twice
 test('cart read retries in one application share a 12 s budget and stop when the caller aborts', async () => {
   const slow = () =>
     new Response('<!doctype html>', { status: 429, headers: { 'Content-Type': 'text/html', 'Retry-After': '10' } });
-  // Retry-After 10 s: one retry fits the budget, a second would not.
   const throttled = provider([ordinary], ({ url, requests }) =>
     url.endsWith('cart.js') && requests.some((r) => r.url.endsWith('cart/add.js')) ? slow() : undefined,
   );
@@ -2504,7 +2396,6 @@ test('cart read retries in one application share a 12 s budget and stop when the
   assert.equal(timers.clock.waits.length, 1, 'witness and recovery reads share one budget');
   assert.ok((timers.clock.waits[0] ?? 0) >= 10_000 && (timers.clock.waits[0] ?? 0) <= 12_000);
 
-  // Cancelling (or unmounting the Designer) aborts the waits, never a write in flight: no read is retried after it.
   const closing = new AbortController();
   const aborting = provider([ordinary], ({ url, requests }) => {
     if (url.endsWith('cart.js') && requests.some((r) => r.url.endsWith('cart/add.js'))) {
@@ -2534,7 +2425,7 @@ test("a refused add that landed in part and was undone never shows Shopify's wor
   const journal = memoryJournal();
   const remote = provider([ordinary], ({ url, body, items }) => {
     if (!url.endsWith('cart/add.js')) return undefined;
-    // Observed natively (24 Nov 2026): a 422 for 100,000 units, of which 50 were added.
+    // Observed natively: a 422 for 100,000 units, of which 50 were added.
     const [line] = required(body.items);
     items.push({ key: '42:landed', variant_id: 42, quantity: 50, properties: required(line).properties });
     return Response.json(
@@ -2562,7 +2453,6 @@ test('an accepted add whose witness read stays rate-limited is undone and report
       added = true;
       return undefined;
     }
-    // Shopify's bot check answers the witness read and both of its retries; the compensation read gets through.
     if (url.endsWith('cart.js') && added && checks < 3) {
       checks++;
       return botCheck();
@@ -2585,14 +2475,12 @@ test('an accepted in-place fallback whose witness read stays rate-limited is und
   let swaps = 0;
   let checks = 0;
   const remote = provider([ordinary, line42, line43], ({ url }) => {
-    // Add-first needs more of variant 42 than is in stock; the in-place swaps need none.
     if (url.endsWith('cart/add.js'))
       return Response.json(
         { status: 422, message: 'Cart Error', description: 'Only 8 of variant 42 in stock.' },
         { status: 422 },
       );
     if (url.endsWith('cart/change.js')) swaps++;
-    // After both swaps, Shopify's bot check answers the witness read and both of its retries.
     if (url.endsWith('cart.js') && swaps === 2 && checks < 3) {
       checks++;
       return botCheck();

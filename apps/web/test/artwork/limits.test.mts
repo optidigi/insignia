@@ -7,9 +7,8 @@ import { decodeInspectionResult, INSPECTION_INPUT_LIMIT } from '../../../worker/
 import { MAX_BYTES, MAX_EDGE, MAX_PIXELS } from '../../../worker/dist/artwork/limits.js';
 
 test('the limits browsers show are the ones the server and the inspector enforce', () => {
-  assert.equal(ARTWORK_POLICY.maxBytes, ARTWORK_MAX_BYTES);
-  assert.equal(INSPECTION_INPUT_LIMIT, ARTWORK_MAX_BYTES);
-  // The sandboxed decoder, the SVG policy and both result checks share these.
+  assert.equal(ARTWORK_POLICY.maxBytes, MAX_BYTES);
+  assert.equal(INSPECTION_INPUT_LIMIT, MAX_BYTES);
   assert.deepEqual([MAX_BYTES, MAX_EDGE, MAX_PIXELS], [ARTWORK_MAX_BYTES, ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_PIXELS]);
   const original = new Uint8Array([1]);
   const inspected = (width: number, height: number) =>
@@ -25,12 +24,12 @@ test('the limits browsers show are the ones the server and the inspector enforce
       },
       original,
     );
-  const shortEdge = ARTWORK_MAX_PIXELS / 10_000;
-  assert.equal(inspected(ARTWORK_MAX_EDGE_PX, 1).width, ARTWORK_MAX_EDGE_PX);
+  const shortEdge = MAX_PIXELS / 10_000;
+  assert.equal(inspected(MAX_EDGE, 1).width, MAX_EDGE);
   assert.equal(inspected(10_000, shortEdge).height, shortEdge);
   for (const [width, height] of [
-    [ARTWORK_MAX_EDGE_PX + 1, 1],
-    [1, ARTWORK_MAX_EDGE_PX + 1],
+    [MAX_EDGE + 1, 1],
+    [1, MAX_EDGE + 1],
     [10_000, shortEdge + 1],
   ] as const)
     assert.throws(() => inspected(width, height), `${width}x${height}`);

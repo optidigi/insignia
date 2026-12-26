@@ -93,7 +93,10 @@ test('anonymous, read-only, expired and cross-site clients never allocate; inspe
     (await handleArtworkRequest(request(body), { ...services, ensureInspectionReady: undefined }, route)).status,
     503,
   );
-  assert.equal((await handleArtworkRequest(request({ ...body, byteLength: 5242881 }), services, route)).status, 422);
+  assert.equal(
+    (await handleArtworkRequest(request({ ...body, byteLength: 20 * 1024 * 1024 + 1 }), services, route)).status,
+    422,
+  );
 });
 test('guest reads require verified proxy and owner capability; guest original download is denied', async () => {
   const assetId = 'ae771020-1f54-47ab-a8af-48b1eb7de3d2';
@@ -477,7 +480,6 @@ test('an unexpected guest artwork failure is recorded as a buyer failure and kee
   }
   assert.equal((buyer[0] as Record<string, unknown>).errorClass, 'UnexpectedFailure');
   assert.equal((buyer[1] as Record<string, unknown>).errorClass, 'TypeError');
-  // The failure line correlates with the guest timing line of the same request.
   assert.equal(lines.length, 1);
   assert.equal((buyer[1] as Record<string, unknown>).correlationId, lines[0]?.correlationId);
   assert.deepEqual(admin, []);

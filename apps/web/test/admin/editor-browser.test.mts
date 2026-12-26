@@ -160,7 +160,7 @@ test('readiness permissions require an explicit gesture and refresh server ident
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   await page.addInitScript(() => {
-    let granted = ['write_products', 'read_publications'];
+    let granted = ['write_products'];
     window.scopeQueries = 0;
     window.scopeRequests = [];
     window.syntheticTokenCount = 0;
@@ -211,6 +211,7 @@ test('readiness permissions require an explicit gesture and refresh server ident
   );
   assert.deepEqual(tokens, [`Bearer synthetic-ready-${previous + 1}`]);
   await page.getByText('You can edit product configurations.', { exact: true }).waitFor();
+  await page.getByText('Insignia’s Shopify permissions: product editing granted.', { exact: true }).waitFor();
   const held = Promise.withResolvers<void>();
   await page.route('**/api/admin/readiness', async (route) => {
     await held.promise;
@@ -277,31 +278,6 @@ test('readiness permission decline, failure and existing grants never broaden or
       badges: ['Can edit', 'Allowed', 'App access allowed'],
       reason: 'You can edit product configurations.',
     },
-    // A missing permission the access read does not depend on: the read ran and failed.
-    {
-      appScopes: ['write_products'],
-      granted: ['read_cart_transforms', 'read_validations', 'read_orders'],
-      optional: ['read_publications'],
-      serverStatus: 503,
-      requests: [],
-      status: 'Access could not be checked. Try again.',
-      reads: 1,
-      badges: ['Not confirmed', 'Allowed', 'App access allowed'],
-      reason: unfinished,
-    },
-    // Declining that permission does not make it what product access is waiting for.
-    {
-      appScopes: ['write_products'],
-      granted: ['read_cart_transforms', 'read_validations'],
-      optional: ['read_publications'],
-      consent: 'Allow product setup',
-      result: 'declined-all',
-      requests: [['read_publications']],
-      status: 'Product setup access was declined. Check access again to verify current permissions.',
-      reads: 1,
-      badges: ['Not confirmed', 'Not confirmed', 'Not confirmed'],
-      reason: unfinished,
-    },
     {
       granted: [],
       result: 'granted-all',
@@ -345,7 +321,7 @@ test('readiness permission decline, failure and existing grants never broaden or
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
     await page.addInitScript((scenario) => {
-      let granted = [...(scenario.appScopes ?? ['write_products', 'read_publications']), ...scenario.granted];
+      let granted = ['write_products', ...scenario.granted];
       window.scopeRequests = [];
       window.syntheticTokenCount = 0;
       window.shopify = {
@@ -387,8 +363,7 @@ test('readiness permission decline, failure and existing grants never broaden or
     await page.getByRole('button', { name: 'Check access', exact: true }).waitFor();
     assert.deepEqual(tokens, [], 'No readiness request on page boot');
     await page.getByRole('button', { name: 'Check access', exact: true }).click();
-    if (scenario.requests.length)
-      await page.getByRole('button', { name: scenario.consent ?? 'Allow setup checks', exact: true }).click();
+    if (scenario.requests.length) await page.getByRole('button', { name: 'Allow setup checks', exact: true }).click();
     if (scenario.denied) await page.locator(`s-banner[heading="${scenario.status}"]`).waitFor();
     else await page.getByText(scenario.status, { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.scopeRequests), scenario.requests);
@@ -419,7 +394,7 @@ test('readiness permission decline, failure and existing grants never broaden or
         scenario.serverStatus === 401 ? 0 : 1,
         'An expired session stops checks; denied product access retains only explicit access recheck',
       );
-    } else if (scenario.requests.length && !scenario.consent) {
+    } else if (scenario.requests.length) {
       await page.getByRole('button', { name: 'Check access', exact: true }).click();
       await page
         .getByText(
@@ -891,6 +866,45 @@ test('internal merchant navigation shows silent placeholders until destination d
     await shell.waitFor({ state: 'hidden' });
   } finally {
     required(release)();
+  }
+});
+
+test('Settings lists App permissions only while one is missing that the merchant can allow', {
+  timeout: 30000,
+}, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  for (const missing of [false, true]) {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    await page.addInitScript((missing) => {
+      const granted = ['write_products', 'read_publications', 'write_cart_transforms'];
+      window.shopify = {
+        idToken: async () => 'synthetic-settings',
+        scopes: {
+          query: async () => {
+            window.scopeQueries = 1;
+            return missing
+              ? { granted, required: [], optional: ['read_validations'] }
+              : { granted: [...granted, 'write_validations'], required: [], optional: [] };
+          },
+          request: async () => {
+            throw new Error('Settings never asks');
+          },
+        },
+      };
+    }, missing);
+    await routePolaris(page, source);
+    await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (r) => r.fulfill({ body: '' }));
+    await page.goto(`${server.base}/admin/settings`);
+    const row = page.getByRole('link', { name: 'App permissions', exact: true });
+    await page.getByRole('link', { name: 'Billing', exact: true }).waitFor();
+    if (missing) await row.waitFor();
+    else {
+      await page.waitForFunction(() => window.scopeQueries === 1);
+      await page.waitForTimeout(100);
+      assert.equal(await row.count(), 0);
+    }
+    await page.close();
   }
 });
 

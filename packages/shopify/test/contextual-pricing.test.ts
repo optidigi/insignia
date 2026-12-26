@@ -104,7 +104,6 @@ describe('resolveVariantContext', () => {
       );
       observed.push([snapshots[0]?.context.country, snapshots[0]?.currencyCode, snapshots[0]?.amount]);
     }
-    // GB is a fixed local price; no garment-price ratio may be reused as customization FX.
     expect(observed).toEqual(prices);
   });
 
@@ -138,7 +137,6 @@ describe('resolveVariantContext', () => {
     await expect(read({}).result).rejects.toMatchObject({ kind: 'invalid_provider_shape' });
     await expect(read(fixed, 'x').result).rejects.toMatchObject({ kind: 'invalid_request' });
 
-    // The transport accepts the query with a location only, and a location with that query only.
     const fetchImpl = vi.fn(async () => Response.json({ data: { nodes: [] } }));
     const transport = createShopifyAdminGraphqlReadTransport({
       credentials: {

@@ -1,5 +1,4 @@
 import { type AdminTranslator, createAdminTranslator } from '@insignia/ui-localization/admin';
-/** Presentation only; route security and authenticated reads remain with each page. */
 export type AdminSkeletonVariant = 'table' | 'form' | 'detail' | 'settings' | 'translations' | 'preview' | 'inline';
 export function adminSkeletonDimensions(variant: AdminSkeletonVariant) {
   return {

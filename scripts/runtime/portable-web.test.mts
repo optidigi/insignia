@@ -124,8 +124,7 @@ test('current compiled web package survives relocation and serves HTTP on the co
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { status: 'live' });
     assert.equal(response.headers.get('cache-control'), 'no-store');
-    // Load the actual lazy API graph from the relocated production package. The
-    // shell can be healthy even when an externalized server dependency is absent.
+    // The shell can be healthy while an externalized server dependency is absent.
     const unavailable = await fetch(`http://127.0.0.2:${port}/api/admin/products`);
     assert.equal(unavailable.status, 503, 'Cold admin API must reach its configured-unavailable guard');
     assert.equal(object(await unavailable.json()).error, 'Admin service unavailable');

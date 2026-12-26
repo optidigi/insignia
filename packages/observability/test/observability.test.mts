@@ -66,10 +66,6 @@ test('metric labels are fixed outcomes and never contain tenant or delivery IDs'
   metrics.webhook('duplicate');
   metrics.webhook('rejected');
   metrics.webhook('enqueue_failure');
-  metrics.usageQualification('success');
-  metrics.usageQualification('failure');
-  // @ts-expect-error Invalid metric label must also reject at runtime.
-  assert.throws(() => metrics.usageQualification('private-shop-id'), /metric outcome/);
   metrics.inbox('success');
   metrics.inbox('failure');
   metrics.queue('retry');
@@ -87,16 +83,14 @@ test('metric labels are fixed outcomes and never contain tenant or delivery IDs'
   assert.throws(() => metrics.webhook('shop_105501393179'), /metric outcome/);
   assert.throws(() => metrics.unresolvedBacklog(-1), /backlog/);
   const text = await registry.metrics();
-  assert.match(text, /insignia_usage_qualification_pass_total\{outcome="success"\} 1/);
-  assert.match(text, /insignia_usage_qualification_pass_total\{outcome="failure"\} 1/);
   assert.match(text, /insignia_webhook_total\{outcome="enqueue_failure"\} 1/);
   assert.match(text, /insignia_unresolved_inbox_backlog 3/);
   assert.match(text, /insignia_artwork_cleanup_review_rows 2/);
   assert.doesNotMatch(text, /105501393179|shop_id|domain|delivery_id/);
 });
 
-// deployment/alerts and the Prometheus scrape depend on these exact names, labels, types and text format.
-// The fixtures were captured from prom-client 15.1.3 before the move to @prometheus-io/client.
+// Alerts and the Prometheus scrape depend on these exact names, labels, types and text format. The fixtures were
+// captured from prom-client 15.1.3.
 test('metrics exposition stays byte-compatible with the recorded snapshot', async () => {
   const fixture = (name: string) => readFile(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
   const fresh = createObservability();
@@ -111,9 +105,6 @@ test('metrics exposition stays byte-compatible with the recorded snapshot', asyn
   metrics.refresh('reauth_required');
   metrics.refreshContention();
   metrics.resolution('failed');
-  metrics.usageQualification('success');
-  metrics.publicationAbandonment('flagged');
-  metrics.publicationHoldsFlagged(4);
   metrics.artworkCleanupReview(2);
   metrics.unresolvedBacklog(3);
   assert.equal(await registry.metrics(), await fixture('exposition-recorded.prom'));
@@ -164,7 +155,6 @@ test('running cleanup failures retain actionable categories without arbitrary er
     logger.error('queue_job_rejected', { errorClass, error: new Error('SECRET'), rawBody: 'SECRET' });
     assert.equal(parseRecord(lastLine(output)).errorClass, errorClass);
   }
-  // One asset's failure is a warning with its consecutive attempt count; review is its own class (#474).
   logger.warn('queue_job_rejected', { errorClass: 'ARTWORK_CLEANUP_NEEDS_REVIEW', attempt: 12 });
   const { event, errorClass, attempt, level } = parseRecord(lastLine(output));
   assert.deepEqual(
@@ -336,7 +326,6 @@ test('admin auth diagnostics emit only a bounded stage and independent correlati
     }),
   );
   assert.doesNotMatch(output, /SECRET/);
-  // #913: a background installation refresh reports its duration in whole milliseconds; nothing else does.
   output = '';
   logger.warn('admin_authentication', {
     authStage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
@@ -378,7 +367,6 @@ test('admin auth diagnostics emit only a bounded stage and independent correlati
     correlationId: String(record.correlationId),
   });
   const superseded = parseRecord(output.trim());
-  // Two waits of publishing that ended at their limit are told apart, with no detail but the stage.
   for (const authStage of ['ONLINE_EXCHANGE_WAIT_LIMIT_REACHED', 'PUBLISH_CALL_WAIT_LIMIT_REACHED'] as const) {
     output = '';
     logger.info('admin_authentication', { authStage, correlationId: String(record.correlationId) });
@@ -516,7 +504,6 @@ test('an unexpected guest artwork failure logs as a buyer failure at the artwork
   const entry = parseRecord(output.trim());
   assert.equal(entry.buyerStage, 'artwork');
   assert.equal(entry.errorClass, 'UnexpectedFailure');
-  // Guest session issue and the emailed customer-artwork link are buyer-side too.
   for (const buyerStage of ['artwork-session', 'customer-artwork'] as const) {
     logger.error('buyer_request_failed', {
       correlationId: '01234567-89ab-4cde-8123-456789abcdef',
@@ -568,7 +555,6 @@ test('expected buyer outcomes log as rejections with the same finite fields; BUS
   assert.equal(entry.errorClass, 'DatabaseLockTimeout');
   assert.doesNotMatch(output, /SECRET|message/);
   output = '';
-  // Sustained lock timeouts and Shopify throttling stay visible above info.
   logger.warn('buyer_request_rejected', {
     correlationId: '01234567-89ab-4cde-8123-456789abcdef',
     buyerStage: 'quote-proposals',
@@ -679,7 +665,6 @@ test('buyer timing summaries whitelist every nested span and reject unbounded pa
       }),
     /timing/,
   );
-  // #962: why the Market availability branch answered or fell back, and where its token came from.
   output = '';
   logger.info('buyer_request_timing', {
     timing: { ...timing, market: { market: 'not_visible', token: 'created', secret: 'SECRET' } as never },
@@ -1130,7 +1115,7 @@ test('publication timing lines whitelist a bounded stage vocabulary and integer 
     state: 'ACTIVE',
     totalMs: 31000,
     truncated: false,
-    spans: [span, { ...span, id: 2, parentId: 1, stage: 'release-collect' as const, offsetMs: 300 }],
+    spans: [span, { ...span, id: 2, parentId: 1, stage: 'activation-advance' as const, offsetMs: 300 }],
     shop: 'SECRET.myshopify.com',
   };
   logger.info('publication_request_timing', { publicationTiming });
@@ -1143,30 +1128,26 @@ test('publication timing lines whitelist a bounded stage vocabulary and integer 
     (line.spans as Record<string, unknown>[]).map((item) => [item.id, item.parentId, item.stage]),
     [
       [1, null, 'preparation'],
-      [2, 1, 'release-collect'],
+      [2, 1, 'activation-advance'],
     ],
   );
   assert.doesNotMatch(output, /SECRET|secret/);
   assert.equal(line.calls, undefined);
-  // #656 O4: the per-kind Shopify call summary, with nothing but its counts and milliseconds.
   output = '';
-  const call = { kind: 'status-write' as const, count: 2, totalMs: 1400, maxMs: 750, failures: 0 };
+  const call = { kind: 'field-write' as const, count: 2, totalMs: 1400, maxMs: 750, failures: 0 };
   logger.info('publication_request_timing', {
     publicationTiming: {
       ...publicationTiming,
-      spans: [...publicationTiming.spans, { ...span, id: 3, parentId: null, stage: 'status-write' as const }],
+      spans: [...publicationTiming.spans, { ...span, id: 3, parentId: null, stage: 'signing' as const }],
       calls: [
-        { kind: 'availability-read' as const, count: 12, totalMs: 2400, maxMs: 260, failures: 1 },
+        { kind: 'field-read' as const, count: 12, totalMs: 2400, maxMs: 260, failures: 1 },
         { ...call, productId: 'SECRET', secret: 'SECRET' } as typeof call,
       ],
     },
   });
   const withCalls = parseRecord(lastLine(output));
-  assert.deepEqual(withCalls.calls, [
-    { kind: 'availability-read', count: 12, totalMs: 2400, maxMs: 260, failures: 1 },
-    call,
-  ]);
-  assert.equal((withCalls.spans as Record<string, unknown>[])[2]?.stage, 'status-write');
+  assert.deepEqual(withCalls.calls, [{ kind: 'field-read', count: 12, totalMs: 2400, maxMs: 260, failures: 1 }, call]);
+  assert.equal((withCalls.spans as Record<string, unknown>[])[2]?.stage, 'signing');
   assert.doesNotMatch(output, /SECRET|secret/);
   output = '';
   logger.info('publication_request_timing', {
@@ -1225,7 +1206,6 @@ test('config request timing logs operation, outcome and finite stage spans only 
     spans: [
       span,
       { ...span, id: 2, parentId: null, stage: 'product-read' as const },
-      // #945: the Free product check's own span.
       { ...span, id: 3, parentId: null, stage: 'free-product-read' as const },
     ],
     shop: 'SECRET.myshopify.com',
@@ -1246,7 +1226,7 @@ test('config request timing logs operation, outcome and finite stage spans only 
     { ...configTiming, outcome: 'SECRET' },
     { ...configTiming, totalMs: -1 },
     { ...configTiming, correlationId: 'SECRET' },
-    { ...configTiming, spans: [{ ...span, stage: 'release-collect' }] },
+    { ...configTiming, spans: [{ ...span, stage: 'activation-advance' }] },
   ])
     assert.throws(() => logger.info('config_request_timing', { configTiming: invalid as never }), /timing/);
 });
@@ -1275,7 +1255,6 @@ test('market refusal reason and numeric Market ID pass the buyer filter; anythin
   assert.equal(entry.refusalReason, 'CURRENCY_UNSUPPORTED');
   assert.equal(entry.storefrontMarketId, '99');
   output = '';
-  // A malformed ID is omitted, never logged as free text.
   logger.info('buyer_request_rejected', {
     ...base,
     refusalReason: 'CURRENCY_RATE_UNAVAILABLE',
@@ -1318,7 +1297,6 @@ test('a buyer failure names its provider failure kind from a finite vocabulary, 
   assert.equal(parseRecord(lastLine(output)).providerKind, 'shopify_admin.internal_server_error');
   logger.warn('buyer_request_rejected', { ...base, providerKind: 'shopify_admin.network' });
   assert.equal(parseRecord(lastLine(output)).providerKind, 'shopify_admin.network');
-  // An unlisted kind is omitted; the failure itself is still logged.
   output = '';
   // @ts-expect-error Deliberately inject an unlisted kind to prove runtime omission.
   logger.error('buyer_request_failed', { ...base, providerKind: 'SECRET https://synthetic.myshopify.com' });
@@ -1490,7 +1468,6 @@ test('a lost pooled connection logs only its pool, error class and code, and nev
       () => logger.warn('database_pool_client_error', { databasePoolError: invalid as never }),
       /Invalid database pool diagnostic/,
     );
-  // It runs inside pg's socket handler: an unlisted pool name drops the line instead of throwing.
   assert.doesNotThrow(() => databasePoolErrorReporter(logger, 'unlisted' as never)(new Error('x')));
   assert.doesNotMatch(output, /SECRET/);
 });

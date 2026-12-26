@@ -43,7 +43,7 @@ test('slow failed finalization still launches every owned removal in its own rea
           ],
           options,
         );
-        // Scale the actual runner's separately bounded raw-log-write allowance.
+        // Scale the runner's separately bounded raw-log-write allowance.
         await delay(5000 * timeoutScale);
         required(required(options).signal).throwIfAborted();
         assert.equal(child.timedOut, false);
@@ -63,7 +63,6 @@ test('slow failed finalization still launches every owned removal in its own rea
 });
 
 test('failed fixture logs make qualification fail while both owned cleanups still execute', async () => {
-  // External Docker CLI boundary fixture only; this never qualifies a real image.
   const result = await finalizeImageFixture({
     containerNames: ['worker', 'database'],
     cleanupCommands: [
@@ -152,7 +151,6 @@ test('the container probes parse and the database fixture resolves its imports b
 const imageId = `sha256:${'a'.repeat(64)}`;
 
 function databaseObservation() {
-  // Minimal actual attempt1 no-binding/address shape; IDs/names are synthetic here.
   const containerId = 'c'.repeat(64);
   const networkId = 'd'.repeat(64);
   return {
@@ -194,7 +192,7 @@ test('fixture provisioning rejects requested/actual publication, foreign identit
   const mutations: ((v: ReturnType<typeof databaseObservation>) => void)[] = [
     (v) => {
       v.container.HostConfig.PortBindings = { '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: '' }] };
-    }, // actual attempt1 request
+    },
     (v) => {
       v.container.NetworkSettings.Ports = { '5432/tcp': [{ HostIp: '0.0.0.0', HostPort: '5432' }] };
     },

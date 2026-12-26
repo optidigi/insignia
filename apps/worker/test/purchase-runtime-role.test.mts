@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID, sign } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import type { VerifiedOrder } from '@insignia/application';
 import { createAdminReadCredentialSource } from '@insignia/application';
-import { decodeEnvelope, decodeMember, encodeHeader, wholeQuoteSignBytes } from '@insignia/cart-authorization';
+import { LINE_ATTRIBUTE } from '@insignia/cart-authorization';
 import { createDurableCore, type DurableCore } from '@insignia/database';
 import { Pool } from 'pg';
 import { createDatabase } from '../../../packages/database/dist/client/database.js';
+import { signQuote } from '../../../packages/database/test/support/purchase-setup.ts';
 import { installQueue } from '../../../scripts/database/install-queue.mts';
 import { qualifyArtworkRuntimeRole } from '../dist/artwork-role.js';
 import { credentialLifecycle } from '../dist/handlers.js';
@@ -57,11 +58,8 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     await installQueue(ownerUrl);
     const queueGrants = await readFile(new URL('../../../scripts/worker/queue-roles.sql', import.meta.url), 'utf8');
     await owner.query(queueGrants);
-    // Fresh installs create the role after migrations; reapplication must supply the
-    // same read-only issuance fence instead of relying on preexisting cluster roles.
     await owner.query('REVOKE SELECT ON public.shop_credential_acquisitions FROM insignia_queue_consume');
     await owner.query(queueGrants);
-    // Qualification uses a new real session login, inheriting the actual intended capability role.
     await owner.query(
       // CREATE ROLE cannot bind parameters; generated hex contains no SQL quote characters.
       `CREATE ROLE ${login} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT PASSWORD '${loginPassword}'`,
@@ -141,7 +139,7 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     );
 
     const collectedAt = new Date(Date.now() - 86400000),
-      expiresAt = new Date(Date.now() + 604800000);
+      expiresAt = new Date(Date.now() + 120 * 86_400_000);
     const request = {
       shopId: other.shopId,
       installationGeneration: '1',
@@ -223,10 +221,7 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
         currentQuantity: 1,
         originalUnitPriceMinor: line.unitPriceMinor,
         sellingPlanId: null,
-        attributes: [
-          { key: '_insignia_quote_v2', value: fixture.authorization.envelopeCarrier },
-          { key: '_insignia_member_v2', value: required(fixture.authorization.members[line.lineIndex]).carrier },
-        ],
+        attributes: [{ key: LINE_ATTRIBUTE, value: required(fixture.authorization.members[line.lineIndex]).carrier }],
       })),
       transactions: [
         {
@@ -240,17 +235,9 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
       ],
       refunds: [],
     };
-    let checkoutReady = true;
     let readUnavailable = false;
     const runner = createPurchaseRunner({
       core: runtime,
-      // Explicit local admission double: real broker/provider qualification is not asserted.
-      checkout: {
-        admit: async ({ order: observed }) =>
-          checkoutReady && observed.checkoutOrigin?.creatorAppId === 'gid://shopify/App/77'
-            ? { creatorAppId: 'gid://shopify/App/77', enforcementObservedAt: observed.observedAt }
-            : null,
-      },
       orders: {
         async read(target) {
           if (readUnavailable) throw new Error('provider unavailable');
@@ -269,8 +256,9 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
                   marketId: null,
                   contextVerified: false,
                   checkoutOrigin: {
-                    creatorAppId: 'gid://shopify/App/77',
-                    sourceName: 'web',
+                    creatorAppId: 'gid://shopify/App/580111',
+                    // Order 905 was made at the point of sale.
+                    sourceName: target.orderId.endsWith('/905') ? 'pos' : 'web',
                     checkoutTokenDigest: 'a'.repeat(64),
                   },
                 }
@@ -296,35 +284,18 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
       return receipt.id;
     }
     const receipt = await deliver();
-    await assert.rejects(
-      restricted.query('SELECT trusted_record FROM public.trusted_release_records LIMIT 1'),
-      /permission denied/,
-    );
-    // Missing M8 grants must fail at the real runtime seam (the baseline RED).
+    await assert.rejects(restricted.query('SELECT 1 FROM public.purchase_orders LIMIT 1'), /permission denied/);
     if (!process.env.M8_RUNTIME_EXPECT_RED) {
       const grants = await Promise.all(
         ['artwork-runtime-grants.sql', 'buyer-cleanup-grants.sql', 'purchase-runtime-grants.sql'].map((name) =>
           readFile(new URL(`../../../scripts/database/${name}`, import.meta.url), 'utf8'),
         ),
       );
-      // Actual sequential application must preserve both independently scoped capabilities.
-      // Reconcile legacy M6 table and column privileges explicitly, never hide them.
       await owner.query('GRANT SELECT ON artwork_assets TO insignia_queue_consume');
       await owner.query('GRANT SELECT(original_key), UPDATE(expires_at) ON artwork_assets TO insignia_queue_consume');
       for (const script of grants) await owner.query(script);
       for (const script of [required(grants[2]), required(grants[0]), required(grants[1]), required(grants[2])])
         await owner.query(script);
-      assert.deepEqual(
-        required(await restricted.query('SELECT trusted_record FROM public.trusted_release_records LIMIT 1')).rows,
-        [],
-      );
-      for (const query of [
-        'INSERT INTO trusted_release_records DEFAULT VALUES',
-        'UPDATE trusted_release_records SET trusted_record=trusted_record',
-        'DELETE FROM trusted_release_records',
-        'TRUNCATE trusted_release_records',
-      ])
-        await assert.rejects(restricted.query(query), /permission denied/);
       for (const table of ['signing_keys', 'buyer_sessions']) {
         const grant = table === 'signing_keys' ? 'SELECT(private_envelope)' : 'SELECT';
         await owner.query(`GRANT ${grant} ON ${table} TO insignia_artwork_inspect`);
@@ -474,7 +445,6 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     assert.equal(required(first.bindings[0]).designPayload, null);
     assert.equal(required(await required(runtime).webhooks.getById(receipt)).state, 'processed');
     assert.equal(await runner.processInbox(receipt), 'deferred');
-    // #491: the queue LOGIN records a failed receipt's backoff; a retry before it is due defers.
     readUnavailable = true;
     const delayed = await deliver('906');
     await assert.rejects(runner.processInbox(delayed), /PURCHASE_RECONCILIATION_UNAVAILABLE/);
@@ -484,7 +454,6 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     assert.equal(waiting.attempts, 1);
     assert.ok(Date.parse(required(waiting.nextAttemptAt)) > Date.now());
     assert.equal(await runner.processInbox(delayed), 'deferred');
-    // #496: the queue LOGIN's recovery pass closes a lease that expired on the last attempt as failed.
     await owner.query(
       "UPDATE inbox_messages SET state='leased',attempts=12,lease_owner='crashed',lease_until=clock_timestamp()-interval '1 second' WHERE id=$1",
       [delayed],
@@ -539,39 +508,23 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     assert.equal(matched.firstPaidAt, first.firstPaidAt);
     assert.deepEqual(record(required(required(matched.bindings[0])).economics).purchaseEvidence, {
       kind: 'signed_offer_order_match',
-      creatorAppId: 'gid://shopify/App/77',
+      creatorAppId: 'gid://shopify/App/580111',
       checkoutTokenDigest: 'a'.repeat(64),
-      enforcementObservedAt: order.observedAt,
       checkoutContext: null,
     });
     assert.equal(record(required(required(matched.bindings[0])).economics).version, 'm8-purchase-economics-v2');
     assert.equal(record(required(required(matched.bindings[0])).economics).contextSource, 'authorized_quote');
-    // Later enforcement refusal records an exception, never rewrites already bound evidence.
-    checkoutReady = false;
     await runner.processInbox(await deliver('904'));
     const retainedProof = required(await required(runtime).purchases.get(scope, matched.purchaseId));
     assert.deepEqual(required(retainedProof.bindings[0]).economics, required(matched.bindings[0]).economics);
     await runner.processInbox(await deliver('905'));
     const denied = required((await required(runtime).purchases.list(scope)).find((p) => p?.orderId.endsWith('/905')));
     assert.equal(denied.bindings.length, 0);
-    assert.equal(required(denied.observations.at(-1)).exception, 'CHECKOUT_ENFORCEMENT_UNVERIFIED');
-    checkoutReady = true;
+    assert.equal(required(denied.observations.at(-1)).exception, 'CHECKOUT_ORIGIN_UNVERIFIED');
 
-    // A renewed signature is verified against its own issuance day, preserving original quote/retention.
     const renewedSet = randomUUID(),
       issuedDay = fixture.quote.acceptedDay + 1;
-    const header = {
-      ...decodeEnvelope(fixture.authorization.envelopeCarrier).header,
-      setHex: renewedSet.replaceAll('-', ''),
-      validThroughDay: issuedDay + 2,
-    };
-    const members = fixture.authorization.members.map((member) =>
-      decodeMember(Buffer.from(member.carrier, 'base64url')),
-    );
-    const renewedEnvelope = Buffer.concat([
-      encodeHeader(header),
-      sign(null, wholeQuoteSignBytes(header, members), fixture.keys.privateKey),
-    ]).toString('base64url');
+    const renewal = signQuote(fixture, fixture.quote, renewedSet, issuedDay + 2);
     await owner.query("INSERT INTO buyer_quote_ownership VALUES($1,1,$2,$3,$4,$4,'2026-09-29T12:00:00Z')", [
       fixture.shopId,
       fixture.quote.quoteId,
@@ -586,8 +539,14 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
         [renewedSet, fixture.quote.quoteId, fixture.shopId, 'a'.repeat(64), issuedDay, issuedDay + 2],
       );
       await renewalClient.query(
-        'INSERT INTO quote_authorization_sets(set_id,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers) SELECT $1,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,$2,$3,member_carriers FROM quote_authorization_sets WHERE set_id=$4',
-        [renewedSet, issuedDay + 2, renewedEnvelope, fixture.authorization.setId],
+        'INSERT INTO quote_authorization_sets(set_id,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers) SELECT $1,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,$2,$3,$4::jsonb FROM quote_authorization_sets WHERE set_id=$5',
+        [
+          renewedSet,
+          issuedDay + 2,
+          renewal.envelopeCarrier,
+          JSON.stringify(renewal.members),
+          fixture.authorization.setId,
+        ],
       );
       await renewalClient.query('COMMIT');
     } finally {
@@ -598,16 +557,17 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     order.createdAt = '2026-09-30T13:00:00.000Z';
     order.updatedAt = order.createdAt;
     required(order.transactions[0]).occurredAt = '2026-09-30T13:01:00.000Z';
-    order.lines.forEach((line) => {
-      required(line.attributes[0]).value = renewedEnvelope;
-    });
+    for (const line of order.lines) {
+      const attribute = required(line.attributes[0]);
+      const signed = fixture.authorization.members.findIndex(({ carrier }) => carrier === attribute.value);
+      attribute.value = required(renewal.members[signed]).carrier;
+    }
     await runner.processInbox(await deliver('903'));
     const renewed = required((await required(runtime).purchases.list(scope)).find((p) => p?.orderId.endsWith('/903')));
     assert.equal(renewed.isTest, false);
     assert.equal(required(renewed.bindings[0]).authorizationSetId, renewedSet);
     assert.equal(renewed.firstPaidAt, '2026-09-30T13:01:00.000Z');
     assert.equal(required(renewed.bindings[0]).payloadExpiresAt, '2026-10-06T11:00:00.000Z');
-    // Existing M3 refresh permissions remain real runtime capability, with synthetic encrypted credentials.
     await owner.query(
       "UPDATE shop_credentials SET access_expires_at=clock_timestamp()-interval '1 second' WHERE shop_id=$1",
       [fixture.shopId],

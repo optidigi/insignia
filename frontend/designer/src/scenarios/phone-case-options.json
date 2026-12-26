@@ -70,17 +70,15 @@
         "height": 36
       },
       "sizeLabels": ["Small", "Medium", "Large"],
-      "price": 500,
       "dimensions": [8, 10, 12],
-      "sizePrices": [0, 200, 400],
+      "methodSizePrices": { "print": [500, 700, 900] },
       "methodIds": ["print"]
     }
   ],
   "methods": [
     {
       "id": "print",
-      "label": "Print",
-      "surcharge": 0
+      "label": "Print"
     }
   ],
   "variantMatrix": [

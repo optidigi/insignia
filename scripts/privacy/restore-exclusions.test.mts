@@ -79,12 +79,12 @@ test('checksum, missing collections and malformed SQL scalar identities stay on 
   const path = join(directory, 'invalid.json');
   await assert.rejects(writeExclusions(path, { ...bundle(), sha256: '0'.repeat(64) }), /HOLD/);
   const missing = bundle();
-  Reflect.deleteProperty(missing.data, 'inboxes'); // Deliberately model an incomplete external file.
+  Reflect.deleteProperty(missing.data, 'inboxes');
   await assert.rejects(writeExclusions(path, bundle(missing.data)), /HOLD/);
   const invalid = bundle();
   const shop = { shop_id: 'shop', shopify_shop_id: '123', current_generation: '1' };
   invalid.data.shops.push(shop);
-  Reflect.set(shop, 'current_generation', 1); // Malformed external JSON, not a valid SQL text identity.
+  Reflect.set(shop, 'current_generation', 1);
   await assert.rejects(writeExclusions(path, bundle(invalid.data)), /invalid record scalar/);
   await assert.rejects(stat(path), { code: 'ENOENT' });
 });
@@ -116,7 +116,7 @@ test('retained payload bytes and incomplete erasure authority cannot become rest
   });
   const inbox = input.data.inboxes[0];
   assert(inbox);
-  Reflect.set(inbox, 'payload', '\\x1234'); // Deliberately corrupt the copied external tombstone.
+  Reflect.set(inbox, 'payload', '\\x1234');
   await assert.rejects(writeExclusions(path, bundle(input.data)), /actual erased inbox tombstone/);
   Reflect.set(inbox, 'payload', '\\x');
   input.data.receipts.push({

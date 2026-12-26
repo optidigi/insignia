@@ -3,6 +3,12 @@ import { AwsClient } from 'aws4fetch';
 
 export { loadArtworkStorageProfile } from './profile.js';
 
+/** The largest stored file: an artwork original. */
+const MAX_OBJECT_BYTES = 20 * 1024 * 1024;
+/** In seconds: a slow phone needs minutes to send a large file. */
+const UPLOAD_LINK_SECONDS = 600;
+const READ_LINK_SECONDS = 300;
+
 export class ArtworkStorageError extends Error {
   constructor(public readonly code: 'INVALID_INPUT' | 'NOT_FOUND' | 'TOO_LARGE' | 'CONFLICT' | 'UNAVAILABLE') {
     super(`Artwork storage: ${code}`);
@@ -27,7 +33,7 @@ function mime(value: string): string {
     invalid();
   return value;
 }
-/** A download under this name. A name outside plain ASCII is also sent encoded (RFC 6266), which browsers prefer. */
+/** A name outside plain ASCII is also sent encoded (RFC 6266), which browsers prefer. */
 function attachment(filename: string): string {
   const plain = filename.replace(/[^a-zA-Z0-9_. -]/g, '-');
   if (plain === filename) return `attachment; filename="${filename}"`;
@@ -113,7 +119,12 @@ export function createR2ArtworkStorage(config: {
     query: Record<string, string> = {},
   ): Promise<string> {
     const seconds = Math.floor((expiresAt.getTime() - clock().getTime()) / 1000);
-    if (!Number.isFinite(seconds) || seconds < 1 || seconds > 300) invalid();
+    if (
+      !Number.isFinite(seconds) ||
+      seconds < 1 ||
+      seconds > (method === 'PUT' ? UPLOAD_LINK_SECONDS : READ_LINK_SECONDS)
+    )
+      invalid();
     const url = objectUrl(key);
     url.searchParams.set('X-Amz-Expires', String(seconds));
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
@@ -133,7 +144,7 @@ export function createR2ArtworkStorage(config: {
     maxBytes: number;
     signal?: AbortSignal;
   }): Promise<Uint8Array> {
-    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 5 * 1024 * 1024) invalid();
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_OBJECT_BYTES) invalid();
     const response = await request(key, 'GET', {}, undefined, signal);
     if (!response.ok) {
       await response.body?.cancel();
@@ -188,14 +199,12 @@ export function createR2ArtworkStorage(config: {
         !key.startsWith('quarantine/') ||
         !Number.isSafeInteger(byteLength) ||
         byteLength < 1 ||
-        byteLength > 5 * 1024 * 1024
+        byteLength > MAX_OBJECT_BYTES
       )
         invalid();
       const headers = { 'content-type': mime(contentType) };
-      // Sign the exact declaration, so a different ingress length invalidates SigV4.
-      // Browsers forbid setting Content-Length manually; File/Blob bodies supply it.
-      // Return only headers the browser is allowed to set. Native R2/browser
-      // enforcement remains a required qualification, independent of local signing.
+      // Signing the exact length makes any other invalid. Browsers forbid setting Content-Length (the body supplies
+      // it), so only settable headers are returned.
       const signedHeaders = { ...headers, 'content-length': String(byteLength) };
       return { url: await presign(key, expiresAt, 'PUT', signedHeaders), headers };
     },
@@ -203,7 +212,7 @@ export function createR2ArtworkStorage(config: {
       if (
         !(key.startsWith('originals/') || key.startsWith('previews/')) ||
         bytes.length < 1 ||
-        bytes.length > 5 * 1024 * 1024
+        bytes.length > MAX_OBJECT_BYTES
       )
         invalid();
       const type = mime(contentType);

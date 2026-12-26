@@ -3,7 +3,7 @@ import { type AcceptedCart, advisoryFingerprint, cartJournal, createBuyerApi } f
 import type { BuyerSessionStorage } from './buyer-session.ts';
 import { createAjaxCartAdapter } from './cart.ts';
 import { withLabel } from './cart-label.ts';
-import { LEGACY_QUOTE, LINE, PREFIX_CHARS } from './cart-line.ts';
+import { LINE, PREFIX_CHARS } from './cart-line.ts';
 import type { CartJsLine, signedLine } from './cart-review.ts';
 
 /** Signed record index of a v3 line carrier: the first tail byte after the shared prefix
@@ -115,6 +115,28 @@ export async function cartStanding(input: StandingInput) {
     renewable,
   };
 }
+/**
+ * What the notice and its button say about them: the text names the variant when there is only one, and counts the items
+ * otherwise.
+ */
+export function goneTexts(
+  host: Element,
+  lines: CartJsLine[],
+  { gone, goneKeys }: { gone: number; goneKeys: string[] },
+) {
+  const item = gone === 1 ? lines.find(({ key }) => key === goneKeys[0]) : undefined;
+  const title = item?.title || item?.product_title;
+  const count = gone.toLocaleString(document.documentElement.lang || undefined);
+  return {
+    message: title
+      ? (host.getAttribute('gone-message') ?? '[product] can’t be ordered anymore.').replace('[product]', () => title)
+      : (host.getAttribute('gone-message-many') ?? '[count] items can’t be ordered anymore.').replace('[count]', count),
+    remove:
+      gone > 1
+        ? (host.getAttribute('remove-label-many') ?? 'Remove [count] items').replace('[count]', count)
+        : (host.getAttribute('remove-label') ?? 'Remove item'),
+  };
+}
 let last: { cart: string; answer: ReturnType<typeof cartStanding> } | undefined;
 /**
  * `cartStanding`, asked once while the cart stays as it is: a page reads its cart after every change a theme makes. A
@@ -190,8 +212,7 @@ export async function renewCartPrices(
     ...bucket,
     properties: withLabel(bucket.properties, baseline.shown.get(line.key)?.label),
   }));
-  if (own && !own.mayWrite()) return false;
-  const applied = await cart.apply(labelled, { expectedFingerprint: baseline.fingerprint });
+  const applied = await cart.apply(labelled, { expectedFingerprint: baseline.fingerprint, mayWrite: own?.mayWrite });
   // late_effects_possible only repeats that an earlier unknown write was retired by explicit repair.
   if (applied.status !== 'applied' || !applied.cart) {
     // Unless the cart was busy or just changed, the button would end the same way.
@@ -296,25 +317,4 @@ export async function renewOnOpen(input: StandingInput, lines: CartJsLine[], slo
   // Checkout may be loading, or the theme changing the cart: no message flashes up meanwhile.
   if (stop.signal.aborted) await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
   return refused;
-}
-/**
- * Harmless cleanup of a leftover historical v2 cart-level quote attribute once no designed line remains.
- * v3 writes no cart attribute (each line carries its own authorization) and checkout ignores this one;
- * it is cleared only so stale protocol data does not linger. An unresolved Insignia operation in this tab
- * keeps the cart untouched for its own recovery.
- */
-export function clearStaleQuote(cartRoot: string, signal: AbortSignal) {
-  try {
-    // Same key as buyer.ts cartJournal.
-    if (sessionStorage.getItem('insignia-cart-unresolved-v2') === '1') return;
-  } catch {
-    return;
-  }
-  void fetch(`${cartRoot}cart/update.js`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ attributes: { [LEGACY_QUOTE]: '' } }),
-    signal,
-  }).catch(() => {});
 }

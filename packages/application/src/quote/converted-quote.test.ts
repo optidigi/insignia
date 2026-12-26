@@ -7,7 +7,6 @@ import { type QuoteRenewalStore, renewQuote } from './renew-quote.js';
 const GBP = { fromCurrency: 'USD', toCurrency: 'GBP', rateDecimal: '0.837687', feeDecimal: '1.02' };
 const british = { ...request, country: 'GB' };
 
-/** A store in USD with a $5.00 surcharge, read by a shopper whose price is £20.00. */
 async function convertedFixture() {
   const fixture = quoteFixture();
   const { ports } = fixture;
@@ -85,7 +84,6 @@ describe('a shopper who pays in another currency than the store’s', () => {
     const { conversion: _hidden, ...fixed } = shown;
     prices.mockResolvedValue([fixed]);
     await expect(acceptQuote(british, ports)).rejects.toMatchObject(refusal('CURRENCY_RATE_UNAVAILABLE'));
-    // A price list in a third currency shows that currency's rate, which is not the store's.
     const other = { ...GBP, fromCurrency: 'EUR' };
     prices.mockResolvedValue([{ ...shown, conversion: other }]);
     store.mockResolvedValue([other]);

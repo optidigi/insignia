@@ -2,8 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { methodsFixture, saveMethod } from './support/selected-methods-browser.mts';
 
-// Scope: real built Methods UI/Polaris in an isolated browser with synthetic provider HTTP (#442 item 6).
-// These are not native Shopify save-bar observations.
 const barId = 'method-draft-save-bar';
 const lastBarEvent = (page: import('playwright').Page) =>
   page.evaluate((id) => window.saveBarEvents.filter(([, target]) => target === id).at(-1)?.[0] ?? null, barId);

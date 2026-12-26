@@ -2,8 +2,11 @@
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
+  type AuthorizationSigner,
   DOMAIN_V3,
   EMPTY_SLOT_V3,
+  encodeHeaderV3,
+  encodeLineCarrierV3,
   encodeRecordV3,
   HEADER_V3_BYTES,
   type HeaderV3Claims,
@@ -12,11 +15,11 @@ import {
   type LineRecordV3,
   leafHashV3,
   lineRefV3,
+  lineV3SignBytes,
   merkleProofV3,
   merkleRootV3,
   PREFIX_V3_CHARS,
 } from '../src/line-v3.ts';
-import { type AuthorizationSigner, DOMAIN as DOMAIN_V2 } from '../src/whole-quote.ts';
 
 function must<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('missing fixture value');
@@ -33,7 +36,7 @@ const privateKey = createPrivateKey({
 });
 const publicHex = createPublicKey(privateKey).export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
 const signer: AuthorizationSigner = {
-  signWholeQuote: async (input) => ({
+  signLineSet: async (input) => ({
     keyId: 7,
     publicKeyFingerprint: createHash('sha256').update(Buffer.from(publicHex, 'hex')).digest('hex'),
     firstValidDay: 20800,
@@ -56,48 +59,40 @@ const specs: {
   ordinaryLines: number;
   variants: string[];
   units: string[];
-  bases?: string[];
+  bases: string[];
   companyLocationId?: string;
 }[] = [
-  { name: 'one_line', ordinaryLines: 0, variants: ['101'], units: ['1999'] },
-  { name: 'two_lines', ordinaryLines: 0, variants: ['9007199254740993', '9007199254740994'], units: ['3033', '3034'] },
-  // Two designs on one variant are two records with different indices.
+  { name: 'one_line', ordinaryLines: 0, variants: ['101'], units: ['1999'], bases: ['1500'] },
+  {
+    name: 'two_lines',
+    ordinaryLines: 0,
+    variants: ['9007199254740993', '9007199254740994'],
+    units: ['3033', '3034'],
+    bases: ['2500', '2501'],
+  },
   {
     name: 'three_lines_shared_variant',
     ordinaryLines: 3,
     variants: ['401', '401', '402'],
     units: ['2500', '2700', '0'],
+    bases: ['2000', '2000', '0'],
   },
   {
     name: 'five_lines',
     ordinaryLines: 0,
     variants: ['501', '502', '503', '504', '505'],
     units: ['100', '200', '300', '400', '9223372036854775807'],
+    bases: ['100', '0', '250', '450', '18446744073709551615'],
   },
   {
     name: 'seventeen_lines',
     ordinaryLines: 0,
     variants: Array.from({ length: 17 }, (_, i) => String(600 + i)),
     units: Array.from({ length: 17 }, (_, i) => String(1000 + i)),
+    bases: Array.from({ length: 17 }, (_, i) => String(800 + i)),
   },
   {
     name: 'thirty_two_plus_168',
-    ordinaryLines: 168,
-    variants: Array.from({ length: 32 }, (_, i) => String(200 + i)),
-    units: Array.from({ length: 32 }, (_, i) => String(2000 + i)),
-  },
-  // flags = 1: each record also signs the garment's own unit price.
-  { name: 'base_one_line', ordinaryLines: 0, variants: ['101'], units: ['1999'], bases: ['1500'] },
-  {
-    // A free customization (unit = base), a free garment and a discount below the garment price.
-    name: 'base_five_lines',
-    ordinaryLines: 0,
-    variants: ['501', '502', '503', '504', '505'],
-    units: ['100', '200', '300', '400', '9223372036854775807'],
-    bases: ['100', '0', '250', '450', '18446744073709551615'],
-  },
-  {
-    name: 'base_thirty_two_plus_168',
     ordinaryLines: 168,
     variants: Array.from({ length: 32 }, (_, i) => String(200 + i)),
     units: Array.from({ length: 32 }, (_, i) => String(2000 + i)),
@@ -133,7 +128,7 @@ for (const [i, spec] of specs.entries()) {
     index,
     variantId,
     unitMinor: must(spec.units[index]),
-    ...(spec.bases && { baseMinor: must(spec.bases[index]) }),
+    baseMinor: must(spec.bases[index]),
   }));
   const claims: HeaderV3Claims = {
     ...context,
@@ -159,13 +154,33 @@ for (const [i, spec] of specs.entries()) {
   });
 }
 
-// Negative vectors. `lines` are cart lines (carrier, real variant, quantity, observed unit) that both
-// the Rust Function core and the TypeScript set verifier must reject under the case context.
+// flags = 0, which the issuer no longer makes: reconciliation reads it, the Functions refuse it.
+const plainRecords: LineRecordV3[] = [
+  { index: 0, variantId: '501', unitMinor: '100' },
+  { index: 1, variantId: '502', unitMinor: '200' },
+];
+const plainHeader = {
+  ...context,
+  flags: 0,
+  quoteHex: '000000ff000040008000000000000001',
+  setHex: '000000ff000040008000000000000002',
+  count: plainRecords.length,
+  rootHex: merkleRootV3(plainRecords).toString('hex'),
+};
+const plainPrefix = Buffer.concat([encodeHeaderV3(plainHeader), sign(null, lineV3SignBytes(plainHeader), privateKey)]);
+const withoutBasePrices = {
+  header: plainHeader,
+  records: plainRecords,
+  carriers: plainRecords.map((r) => encodeLineCarrierV3(plainPrefix, r, merkleProofV3(plainRecords, r.index))),
+};
+
+// Carts that both the Rust Function core and the TypeScript set verifier must reject.
 const five = must(cases.find((c) => c.name === 'five_lines'));
 const two = must(cases.find((c) => c.name === 'two_lines'));
 const seventeen = must(cases.find((c) => c.name === 'seventeen_lines'));
 const thirtyTwo = must(cases.find((c) => c.name === 'thirty_two_plus_168'));
-const line = (c: VectorCase, index: number, carrier = must(c.carriers[index])) => ({
+type SignedSet = Pick<VectorCase, 'records' | 'carriers'>;
+const line = (c: SignedSet, index: number, carrier = must(c.carriers[index])) => ({
   carrier,
   variantId: must(c.records[index]).variantId,
   quantity: 1,
@@ -178,8 +193,8 @@ function mutate(carrier: string, offset: number, xor = 1): string {
   b[offset] = must(b[offset]) ^ xor;
   return enc(b);
 }
-/** Re-sign a structurally altered header with the real key, so only structural rules can reject it. */
-function resigned(c: VectorCase, index: number, edit: (header: Buffer) => void, domain = DOMAIN_V3) {
+/** Re-signed with the real key, so only structural rules can reject it. */
+function resigned(c: SignedSet, index: number, edit: (header: Buffer) => void, domain = DOMAIN_V3) {
   const b = raw(must(c.carriers[index]));
   const header = b.subarray(0, HEADER_V3_BYTES);
   edit(header);
@@ -192,13 +207,11 @@ encodeRecordV3(must(five.records[2])).copy(swappedRecord, tailStart);
 const paddingClaim = raw(must(five.carriers[4]));
 paddingClaim[tailStart] = 5; // n=5 has padding slots 5..7.
 const otherSet = must(cases.find((c) => c.name === 'three_lines_shared_variant'));
-const withBase = must(cases.find((c) => c.name === 'base_five_lines'));
-const oneWithBase = must(cases.find((c) => c.name === 'base_one_line'));
+const one = must(cases.find((c) => c.name === 'one_line'));
 const company = must(cases.find((c) => c.name === 'company_two_lines'));
-/** The flag flipped and re-signed with the real key, with a record rebuilt to the length the new flag asks for. */
-function reflagged(c: VectorCase, index: number, flags: number): string {
+function reflagged(c: SignedSet, index: number, flags: number): string {
   const b = raw(resigned(c, index, (h) => (h[5] = flags)));
-  const recordEnd = tailStart + must(c.recordHex[index]).length / 2;
+  const recordEnd = tailStart + encodeRecordV3(must(c.records[index])).length;
   const record = Buffer.concat([b.subarray(tailStart, recordEnd), Buffer.alloc(8)]).subarray(0, flags ? 25 : 17);
   return enc(Buffer.concat([b.subarray(0, tailStart), record, b.subarray(recordEnd)]));
 }
@@ -206,12 +219,12 @@ const negatives = [
   {
     name: 'forged_proof_sibling',
     rust: 'Proof',
-    lines: [line(five, 3, mutate(must(five.carriers[3]), tailStart + 17))],
+    lines: [line(five, 3, mutate(must(five.carriers[3]), tailStart + 25))],
   },
   {
     name: 'forged_last_proof_byte',
     rust: 'Proof',
-    lines: [line(five, 3, mutate(must(five.carriers[3]), tailStart + 17 + 95))],
+    lines: [line(five, 3, mutate(must(five.carriers[3]), tailStart + 25 + 95))],
   },
   {
     name: 'swapped_record_keeps_other_proof',
@@ -258,7 +271,7 @@ const negatives = [
       ),
     ],
   },
-  { name: 'tampered_header_market', rust: 'Context', lines: [line(five, 0, mutate(must(five.carriers[0]), 75))] },
+  { name: 'tampered_header_market', rust: 'Signature', lines: [line(five, 0, mutate(must(five.carriers[0]), 75))] },
   { name: 'tampered_header_set', rust: 'Signature', lines: [line(five, 0, mutate(must(five.carriers[0]), 59))] },
   { name: 'tampered_header_quote', rust: 'Signature', lines: [line(five, 0, mutate(must(five.carriers[0]), 43))] },
   { name: 'tampered_header_key_id', rust: 'UnknownKey', lines: [line(five, 0, mutate(must(five.carriers[0]), 7))] },
@@ -273,13 +286,13 @@ const negatives = [
     lines: [line(five, 0, mutate(must(five.carriers[0]), HEADER_V3_BYTES + 63, 0x80))],
   },
   {
-    name: 'v2_domain_signature_on_v3_header',
+    name: 'other_domain_signature',
     rust: 'Signature',
     lines: [
       line(
         five,
         0,
-        resigned(five, 0, () => {}, DOMAIN_V2),
+        resigned(five, 0, () => {}, Buffer.from('Insignia\0CartLineAuthorization\0v4\0', 'ascii')),
       ),
     ],
   },
@@ -290,7 +303,7 @@ const negatives = [
       line(
         five,
         0,
-        resigned(five, 0, (h) => h.write('ISG2', 0, 'ascii')),
+        resigned(five, 0, (h) => h.write('ISG4', 0, 'ascii')),
       ),
     ],
   },
@@ -302,18 +315,6 @@ const negatives = [
         five,
         0,
         resigned(five, 0, (h) => (h[4] = 2)),
-      ),
-    ],
-  },
-  {
-    // flags fixes the record length: a record of the other kind never fits, and rebuilt to fit it is not in the tree.
-    name: 'resigned_flags',
-    rust: 'MixedSet',
-    lines: [
-      line(
-        five,
-        0,
-        resigned(five, 0, (h) => (h[5] = 1)),
       ),
     ],
   },
@@ -330,36 +331,40 @@ const negatives = [
   },
   {
     name: 'flag_cleared_on_base_records',
-    rust: 'MixedSet',
+    rust: 'Header',
     lines: [
       line(
-        withBase,
+        five,
         0,
-        resigned(withBase, 0, (h) => (h[5] = 0)),
+        resigned(five, 0, (h) => (h[5] = 0)),
       ),
     ],
   },
-  { name: 'flag_set_and_record_padded', rust: 'Proof', lines: [line(five, 1, reflagged(five, 1, 1))] },
-  { name: 'flag_cleared_and_record_cut', rust: 'Proof', lines: [line(withBase, 1, reflagged(withBase, 1, 0))] },
+  {
+    name: 'flag_set_and_record_padded',
+    rust: 'Proof',
+    lines: [line(withoutBasePrices, 1, reflagged(withoutBasePrices, 1, 1))],
+  },
+  { name: 'flag_cleared_and_record_cut', rust: 'Header', lines: [line(five, 1, reflagged(five, 1, 0))] },
   {
     // One line: the record is the whole tree, so only its hash and the signature bind the flag.
     name: 'flag_cleared_and_record_cut_one_line',
-    rust: 'Proof',
-    lines: [line(oneWithBase, 0, reflagged(oneWithBase, 0, 0))],
+    rust: 'Header',
+    lines: [line(one, 0, reflagged(one, 0, 0))],
   },
   {
     name: 'flag_flipped_unsigned',
-    rust: 'MixedSet',
-    lines: [line(withBase, 0, mutate(must(withBase.carriers[0]), 5))],
+    rust: 'Header',
+    lines: [line(five, 0, mutate(must(five.carriers[0]), 5))],
   },
   {
     name: 'unknown_flag_beside_base',
     rust: 'Header',
     lines: [
       line(
-        withBase,
+        five,
         0,
-        resigned(withBase, 0, (h) => (h[5] = 5)),
+        resigned(five, 0, (h) => (h[5] = 5)),
       ),
     ],
   },
@@ -367,7 +372,7 @@ const negatives = [
   {
     name: 'company_flag_added_unsigned',
     rust: 'Context',
-    lines: [line(withBase, 0, mutate(must(withBase.carriers[0]), 5, 2))],
+    lines: [line(five, 0, mutate(must(five.carriers[0]), 5, 2))],
   },
   {
     name: 'company_flag_cleared_unsigned',
@@ -377,10 +382,10 @@ const negatives = [
   {
     name: 'forged_base_in_record',
     rust: 'Proof',
-    lines: [line(withBase, 2, mutate(must(withBase.carriers[2]), tailStart + 24))],
+    lines: [line(five, 2, mutate(must(five.carriers[2]), tailStart + 24))],
   },
-  { name: 'mixed_flags', rust: 'MixedSet', lines: [line(five, 0), line(withBase, 1)] },
-  { name: 'mixed_flags_base_first', rust: 'MixedSet', lines: [line(withBase, 0), line(five, 1)] },
+  { name: 'mixed_flags', rust: 'Header', lines: [line(withoutBasePrices, 0), line(five, 1)] },
+  { name: 'mixed_flags_base_first', rust: 'MixedSet', lines: [line(five, 0), line(withoutBasePrices, 1)] },
   {
     name: 'resigned_reserved',
     rust: 'Header',
@@ -488,7 +493,7 @@ const negatives = [
   {
     name: 'noncanonical_tail_trailing_bits',
     rust: 'Encoding',
-    // 17 + 32*3 = 113 bytes: 113 % 3 == 2, so the last character carries two unused bits.
+    // 25 + 32*3 = 121 bytes: 121 % 3 == 1, so the last character carries four unused bits.
     lines: [
       line(
         five,
@@ -514,12 +519,8 @@ const negatives = [
   { name: 'mixed_sets', rust: 'MixedSet', lines: [line(five, 0), line(otherSet, 0)] },
 ];
 
-// Split lines (owner decision, 21 December 2026): checkout or a discount may split one signed cart line
-// into several lines. One index may repeat only with the byte-identical carrier and the same variant;
-// every part passes every per-line check, and quantities are summed per index. `accept` lists the summed
-// quantity per index; `rust` names the rejection rule (with the observed price required, as Validation
-// does). `typescript` says whether the carrier-only set
-// verifier accepts the carriers (variant, price, selling plan and quantity are its callers' checks).
+// One index may repeat only with the byte-identical carrier and variant; `accept` is the sum per index.
+// `typescript` covers carriers only: variant, price, plan and quantity are its callers' checks.
 const part = (
   c: VectorCase,
   index: number,
@@ -571,10 +572,9 @@ const splits = [
     name: 'split_index_different_carrier',
     rust: 'Duplicate',
     typescript: 'reject',
-    lines: [part(five, 3, 2), part(five, 3, 1, { carrier: mutate(must(five.carriers[3]), tailStart + 17) })],
+    lines: [part(five, 3, 2), part(five, 3, 1, { carrier: mutate(must(five.carriers[3]), tailStart + 25) })],
   },
   {
-    // Same index and variant, but the part's carrier belongs to another signed set.
     name: 'split_part_from_another_set',
     rust: 'MixedSet',
     typescript: 'reject',
@@ -608,9 +608,8 @@ const splits = [
   },
 ];
 
-// Another country or company location in the signed currency. `transform` and `validation` say whether each Function accepts the cart.
-// Transform observes the garment's own price there, Validation the price Transform left on the line. A set without a
-// base price (flags = 0) stays bound to its signed country and Market.
+// `transform` and `validation`: whether each Function accepts. Transform observes the garment's price,
+// Validation the price Transform left on the line.
 const priced = (c: VectorCase, index: number, garment: string, charged = must(c.records[index]).unitMinor) => {
   const { observedUnitMinor: _, ...rest } = line(c, index);
   return { ...rest, garmentUnitMinor: garment, chargedUnitMinor: charged };
@@ -618,7 +617,7 @@ const priced = (c: VectorCase, index: number, garment: string, charged = must(c.
 const base = (c: VectorCase, index: number) => must(must(c.records[index]).baseMinor);
 const elsewhere = { country: 'FR', marketId: '43' };
 const signedPlace = { country: context.country, marketId: context.marketId };
-const allWithBase = withBase.records.map((r) => priced(withBase, r.index, base(withBase, r.index)));
+const allWithBase = five.records.map((r) => priced(five, r.index, base(five, r.index)));
 const atCompany = { companyLocationId: company.header.marketId };
 const companyLines = company.records.map((r) => priced(company, r.index, base(company, r.index)));
 const countries = [
@@ -637,54 +636,36 @@ const countries = [
     transform: false,
     validation: false,
     // Transform refused, so every line still costs the garment's own price.
-    lines: [priced(withBase, 1, '0', '0'), priced(withBase, 2, '251', '251')],
+    lines: [priced(five, 1, '0', '0'), priced(five, 2, '251', '251')],
   },
   {
     name: 'changed_base_in_signed_country',
     ...signedPlace,
     transform: true,
     validation: true,
-    lines: [priced(withBase, 2, '275')],
+    lines: [priced(five, 2, '275')],
   },
   {
-    // No surcharge: the garment's own price is the signed price, so nothing is lost when Transform did not run.
     name: 'free_customization_without_transform',
     ...elsewhere,
     transform: true,
     validation: true,
-    lines: [priced(withBase, 0, '100', '100')],
+    lines: [priced(five, 0, '100', '100')],
   },
   {
-    // The garment there happens to cost the signed unit price. The buyer pays exactly the signed amount.
     name: 'other_base_equals_signed_unit',
     ...elsewhere,
     transform: false,
     validation: true,
-    lines: [priced(withBase, 2, '300', '300')],
+    lines: [priced(five, 2, '300', '300')],
   },
   {
     name: 'coincidence_beside_an_ordinary_difference',
     ...elsewhere,
     transform: false,
     validation: false,
-    lines: [priced(withBase, 2, '300', '300'), priced(withBase, 3, '450', '450')],
+    lines: [priced(five, 2, '300', '300'), priced(five, 3, '450', '450')],
   },
-  {
-    name: 'plain_records_other_country',
-    ...elsewhere,
-    transform: false,
-    validation: false,
-    lines: [priced(five, 0, '100')],
-  },
-  {
-    name: 'plain_records_other_market',
-    ...signedPlace,
-    marketId: '43',
-    transform: false,
-    validation: false,
-    lines: [priced(five, 0, '100')],
-  },
-  // A company's set serves only a buyer at its location, and only such a set serves a company.
   { name: 'company', ...signedPlace, ...atCompany, transform: true, validation: true, lines: companyLines },
   {
     name: 'company_other_country_same_base',
@@ -704,7 +685,6 @@ const countries = [
   },
   { name: 'company_set_without_company', ...signedPlace, transform: false, validation: false, lines: companyLines },
   {
-    // The garment costs the signed unit price at the other location, so no price shows that Transform refused.
     name: 'company_set_at_another_location',
     ...signedPlace,
     companyLocationId: '5210341643',
@@ -721,21 +701,12 @@ const countries = [
     lines: allWithBase,
   },
   {
-    // The company location has the number of the signed Market.
     name: 'base_set_for_a_company_numbered_as_its_market',
     ...signedPlace,
     companyLocationId: signedPlace.marketId,
     transform: false,
     validation: false,
     lines: allWithBase,
-  },
-  {
-    name: 'plain_records_for_a_company',
-    ...signedPlace,
-    ...atCompany,
-    transform: false,
-    validation: false,
-    lines: [priced(five, 0, '100')],
   },
 ];
 
@@ -754,6 +725,7 @@ const vector = {
   negatives,
   splits,
   countries,
+  withoutBasePrices,
 };
 const serialized = `${JSON.stringify(vector, null, 2)}\n`;
 const target = new URL('cart-line-v3.json', import.meta.url);

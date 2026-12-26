@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PublicationAdminTransport } from '@insignia/shopify';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import type { AdminActor } from '../../src/server/admin/contracts.ts';
 import type { AutomaticFunctionResult } from '../../src/server/admin/function-automatic.ts';
 import { createStoreFunctionSetup } from '../../src/server/admin/store-function-setup.ts';
@@ -26,13 +27,11 @@ const actor: AdminActor = {
   canEdit: true,
 };
 
-/** The production wiring against a fake store: which grant each request and authority check used. */
 function wiring(
   s: ReturnType<typeof store>,
   options: {
     mode: 'draft' | 'publish';
     confirmed?: AdminActor | null;
-    /** Makes Shopify fail this write after dispatch. */
     failing?: string;
   },
 ) {
@@ -85,7 +84,6 @@ test('a draft write confirms the same staff member before creating, then writes 
   assert.equal(result.state, 'CREATED');
   assert.equal(w.authentications(), 1);
   assert.deepEqual(s.writes, ['function_transform_create', 'function_validation_create']);
-  // The deciding read uses the draft write's own grant; nothing after the confirmation does.
   const confirmedAt = w.used.indexOf('function_ownership:reused-token') + 1;
   assert.ok(confirmedAt > 0);
   assert.ok(
@@ -172,7 +170,6 @@ test('Home and the editor learn until when a new store is preparing from the che
   preparation.record('shop:1', { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
   assert.equal(preparation.readyAt('shop:1'), '2026-12-13T17:14:27.000Z');
   assert.equal(preparation.readyAt('shop:2'), null, 'Another store or installation is unaffected');
-  // A check that knows nothing new keeps what is known.
   for (const state of ['UNREAD', 'STOPPED'] as const) preparation.record('shop:1', { state });
   preparation.record('shop:1', { state: 'DEFERRED' });
   assert.equal(preparation.readyAt('shop:1'), '2026-12-13T17:14:27.000Z');
@@ -190,7 +187,7 @@ test('Home and the editor learn until when a new store is preparing from the che
   }
   preparation.record('shop:1', { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
   preparation.clear('shop:1');
-  assert.equal(preparation.readyAt('shop:1'), null, 'A fresh release record means the Functions block');
+  assert.equal(preparation.readyAt('shop:1'), null, 'A publish that found the store ready means the Functions block');
 });
 
 test('creation starting records a provisional ready time, never earlier than the real one, until it reads back', () => {
@@ -199,13 +196,11 @@ test('creation starting records a provisional ready time, never earlier than the
   const preparation = createStorePreparation(() => now);
   preparation.creating('shop:1');
   const provisional = Date.parse(preparation.readyAt('shop:1') ?? '');
-  // Shopify's createdAt comes after creation starts; the provisional time errs later by a margin.
   assert.equal(provisional, started + 30 * 60_000 + 5 * 60_000);
   now += 20_000;
   preparation.record('shop:1', { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
   assert.equal(preparation.readyAt('shop:1'), '2026-12-13T17:14:27.000Z', 'The read-back time replaces it');
 
-  // A creation that stops or cannot be read leaves no provisional promise behind; a known time stays.
   for (const state of ['STOPPED', 'UNREAD', 'OWNER_ACTION_REQUIRED'] as const) {
     preparation.clear('shop:2');
     preparation.creating('shop:2');
@@ -227,7 +222,6 @@ test('a creation that throws after it started leaves no provisional time, and th
     /provider failed/,
   );
   assert.equal(preparation.readyAt('shop:1'), null);
-  // A known time survives a later check that throws.
   preparation.record('shop:1', { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
   await assert.rejects(
     trackStorePreparation(preparation, 'shop:1', async () => {
@@ -235,7 +229,6 @@ test('a creation that throws after it started leaves no provisional time, and th
     }),
   );
   assert.equal(preparation.readyAt('shop:1'), '2026-12-13T17:14:27.000Z');
-  // A result is recorded as it is.
   const result = await trackStorePreparation(preparation, 'shop:2', async () => ({
     state: 'WAITING' as const,
     readyAt: '2026-12-13T17:10:00.000Z',
@@ -274,7 +267,8 @@ test('after a failed check, early checks wait a minute before the next one; a pu
       authenticateFresh: async () => null,
       correlationId: () => undefined,
     } as unknown as Parameters<typeof createStoreFunctionSetup>[0]['sessions'],
-    storedRelease: async () => null,
+    functions: PRODUCTION.functions,
+    authority: { verify: async () => false },
     logger: { info() {}, warn() {} } as unknown as Parameters<typeof createStoreFunctionSetup>[0]['logger'],
   });
   const asksShopify = async (mode: 'draft' | 'publish', who = actor) => {

@@ -154,7 +154,6 @@ test('customer dispatch rechecks the exact notice tenant against the current gra
       });
     },
   });
-  // The profile remains otherwise valid forB afterA was selected/read earlier.
   allowed.delete('shop-a:1');
   {
     const outcome = await sender.send({

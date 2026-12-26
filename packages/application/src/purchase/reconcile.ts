@@ -1,10 +1,8 @@
-import { createHash, createPublicKey, verify } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
-  checkCompleteSet,
-  decodeEnvelope,
   decodeLineCarrierV3,
-  decodeMemberCarrier,
   decodePrefixV3,
+  type HeaderV3,
   LINE_ATTRIBUTE,
   lineRefV3,
   MAX_LINES_V3,
@@ -12,7 +10,6 @@ import {
   REF_ATTRIBUTE,
   signedForV3,
   verifyLineSetV3,
-  wholeQuoteSignBytes,
 } from '@insignia/cart-authorization';
 import { localDay } from '../quote/accept-quote.js';
 import { isAcceptedShopifyApiVersion } from '../shopify/api-version.js';
@@ -24,11 +21,10 @@ import type {
   VerifiedOrder,
 } from './model.js';
 
-// Whole-quote v2 verification is permanent for historical orders; new orders carry cart-line v3.
-const envelopeKey = '_insignia_quote_v2';
-const memberKey = '_insignia_member_v2';
-/** Plain engineering bound shared with the Functions; quantity itself is not signed in v3. */
+/** Shared with the Functions; quantity itself is not signed. */
 const MAX_CUSTOMIZED_UNITS = 10000;
+/** Shopify's online store checkout; its orders have source `web`. */
+const ONLINE_STORE_APP = 'gid://shopify/App/580111';
 function uuid(hex: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
@@ -48,10 +44,7 @@ function validTime(value: string): number {
   if (!Number.isFinite(result)) fail('INVALID_PROVIDER_TIME');
   return result;
 }
-/**
- * When Shopify's `PAID` order was paid, or null for every other status: refund statuses compare with what was paid, not
- * with the order total. Shopify's status decides; its payments only date it, between the order's creation and this read.
- */
+/** Shopify's status alone decides `PAID`; payments only date it, between the order's creation and this read. */
 export function firstPaidTime(order: VerifiedOrder): string | null {
   if (order.financialStatus !== 'PAID') return null;
   const payments = order.transactions
@@ -61,11 +54,8 @@ export function firstPaidTime(order: VerifiedOrder): string | null {
   const paidAt = Math.min(Math.max(...payments), Date.parse(order.observedAt));
   return paidAt > Date.parse(order.createdAt) ? new Date(paidAt).toISOString() : order.createdAt;
 }
-/**
- * Shopify's own Draft Orders app made this order from a draft: the merchant's staff approved it, or the customer paid the
- * draft's checkout link. A company's buyer can submit a draft, but only staff, or an app the merchant installed, can
- * approve or reprice it. So its day and its price are the merchant's decision; everything else about the signed set is checked as for any order.
- */
+/** Only staff or an installed app can approve or reprice a company buyer's draft, so a draft order's day and
+ * price are the merchant's decision; all else is checked as for any order. */
 export function isStaffDraftOrder({ checkoutOrigin }: Pick<VerifiedOrder, 'checkoutOrigin'>): boolean {
   return (
     checkoutOrigin?.creatorAppId === 'gid://shopify/App/1354745' &&
@@ -73,46 +63,28 @@ export function isStaffDraftOrder({ checkoutOrigin }: Pick<VerifiedOrder, 'check
     /^[a-f0-9]{64}$/.test(checkoutOrigin.checkoutTokenDigest ?? '')
   );
 }
-/** Context evidence, retention metadata and the binding record; shared by v2 and v3 verification. */
-async function bind(
-  order: VerifiedOrder,
-  offer: HistoricalPurchaseOffer,
-  mapped: PurchaseBinding['lines'],
-  checkout: PurchasePorts['checkout'],
-): Promise<PurchaseBinding> {
+function bind(order: VerifiedOrder, offer: HistoricalPurchaseOffer, mapped: PurchaseBinding['lines']): PurchaseBinding {
   let evidence: PurchaseBindingEvidence;
   if (order.contextVerified && order.country !== null && order.marketId !== null) {
     evidence = { kind: 'provider_context', country: order.country, marketId: order.marketId };
   } else {
-    // Only wholly unavailable historical context may use the separate matching proof.
-    // Partial/contradictory context is never silently replaced by the signed quote.
-    if (order.contextVerified || order.country !== null || order.marketId !== null || !checkout)
-      fail('CONTEXT_UNVERIFIED');
+    // Partial or contradictory context is never replaced by the signed quote; only wholly unavailable context may
+    // use the matching proof.
+    if (order.contextVerified || order.country !== null || order.marketId !== null) fail('CONTEXT_UNVERIFIED');
     const origin = order.checkoutOrigin;
     if (
-      !origin ||
-      !origin.creatorAppId ||
-      !/^gid:\/\/shopify\/App\/[1-9][0-9]{0,19}$/.test(origin.creatorAppId) ||
-      (origin.sourceName !== 'web' && !isStaffDraftOrder(order)) ||
+      !origin?.creatorAppId ||
+      !((origin.creatorAppId === ONLINE_STORE_APP && origin.sourceName === 'web') || isStaffDraftOrder(order)) ||
       !origin.checkoutTokenDigest ||
       !/^[a-f0-9]{64}$/.test(origin.checkoutTokenDigest)
     )
       fail('CHECKOUT_ORIGIN_UNVERIFIED');
-    // Admission observes the reading installation's Functions now. It cannot vouch for the checkout
-    // that enforced an earlier installation's cart, so such an order is recorded unbound.
+    // The order of a cart from before a reinstall is never matched (spec §5.5).
     if (offer.quote.installationGeneration !== order.installationGeneration) fail('CHECKOUT_ENFORCEMENT_UNVERIFIED');
-    const admission = await checkout.admit({ order });
-    if (
-      !admission ||
-      admission.creatorAppId !== origin.creatorAppId ||
-      validTime(admission.enforcementObservedAt) < validTime(order.observedAt)
-    )
-      fail('CHECKOUT_ENFORCEMENT_UNVERIFIED');
     evidence = {
       kind: 'signed_offer_order_match',
       creatorAppId: origin.creatorAppId,
       checkoutTokenDigest: origin.checkoutTokenDigest,
-      enforcementObservedAt: admission.enforcementObservedAt,
       checkoutContext: null,
     };
   }
@@ -126,32 +98,17 @@ async function bind(
     quote: offer.quote,
     ...(offer.context && { context: offer.context }),
     lines: mapped,
-    // Erasure ends production detail, never the independently verified economic offer.
+    // Erasure ends production detail, never the verified economic offer.
     designPayload: expiresAt <= validTime(order.observedAt) ? null : (offer.designPayload ?? null),
     payloadCollectedAt: offer.payloadCollectedAt,
     payloadExpiresAt: offer.payloadExpiresAt,
     evidence,
   };
 }
-type SignedContext = {
-  /** v3 only. */
-  flags?: number;
-  quoteHex: string;
-  setHex: string;
-  generationHex: string;
-  epoch: number;
-  keyId: number;
-  currency: string;
-  exponent: number;
-  country: string;
-  marketId: string;
-  validThroughDay: number;
-};
-/** Installation window, key revocation, stored history, offer window, order context and key fingerprint. */
 function verifyHistory(
   order: VerifiedOrder,
   offer: HistoricalPurchaseOffer,
-  header: SignedContext,
+  header: HeaderV3,
   protocolMismatch: boolean,
 ): void {
   const { quote, authorization, issuance } = offer;
@@ -208,82 +165,14 @@ function verifyHistory(
   )
     fail('HISTORICAL_KEY_MISMATCH');
 }
-async function verifyOffer(
-  order: VerifiedOrder,
-  offer: HistoricalPurchaseOffer,
-  envelope: string,
-  lines: readonly VerifiedOrder['lines'][number][],
-  checkout: PurchasePorts['checkout'],
-): Promise<PurchaseBinding> {
-  const { quote, authorization } = offer;
-  const { header, signature } = decodeEnvelope(envelope);
-  const members = authorization.members.map((member) => decodeMemberCarrier(member.carrier));
-  checkCompleteSet(header, members);
-  verifyHistory(
-    order,
-    offer,
-    header,
-    authorization.envelopeCarrier !== envelope ||
-      header.totalMinor !== quote.economics.totalMinor ||
-      header.totalQuantity !== quote.economics.customizedQuantity,
-  );
-  const key = createPublicKey({
-    key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(offer.publicKey)]),
-    format: 'der',
-    type: 'spki',
-  });
-  if (!verify(null, wholeQuoteSignBytes(header, members), key, signature)) fail('INVALID_AUTHORIZATION_SIGNATURE');
-  if (lines.length !== header.count || quote.economics.lines.length !== header.count)
-    fail('INCOMPLETE_AUTHORIZATION_SET');
-  const mapped = lines
-    .map((line) => {
-      const carriers = line.attributes.filter((attribute) => attribute.key === memberKey);
-      if (carriers.length !== 1) fail('INVALID_ORDER_CARRIERS');
-      const member = decodeMemberCarrier(carriers[0]!.value);
-      const stored = authorization.members[member.index];
-      const economic = quote.economics.lines[member.index];
-      if (
-        !stored ||
-        stored.lineIndex !== member.index ||
-        stored.carrier !== carriers[0]!.value ||
-        !economic ||
-        economic.lineIndex !== member.index ||
-        numericId(line.productId, 'Product') !== numericId(economic.productId, 'Product') ||
-        numericId(line.variantId, 'ProductVariant') !== member.variantId ||
-        economic.variantId !== member.variantId ||
-        line.quantity !== member.quantity ||
-        economic.quantity !== member.quantity ||
-        line.originalUnitPriceMinor !== member.unitMinor ||
-        economic.unitPriceMinor !== member.unitMinor ||
-        line.sellingPlanId !== null
-      )
-        fail('ORDER_LINE_MISMATCH');
-      return {
-        orderLineId: line.lineId,
-        lineIndex: member.index,
-        productId: economic.productId,
-        variantId: member.variantId,
-        quantity: member.quantity,
-        unitPriceMinor: member.unitMinor,
-      };
-    })
-    .sort((a, b) => a.lineIndex - b.lineIndex);
-  if (mapped.some((line, index) => line.lineIndex !== index)) fail('INCOMPLETE_AUTHORIZATION_SET');
-  return bind(order, offer, mapped, checkout);
-}
-/**
- * Cart-line v3: every ordered line verifies independently against one signed set. The order's
- * quantities are the truth (quantity is not signed); a subset of the accepted quote is admitted. A
- * discount may split one signed line into several order lines with the identical carrier: each is
- * checked and bound as its own purchase line, and their quantities sum to the ordered quantity.
- */
-async function verifyOfferV3(
+/** Quantity is not signed: the order's counts are the truth. A discount may split one signed line into order
+ * lines with the identical carrier; each is bound on its own and their quantities add up. */
+function verifyOffer(
   order: VerifiedOrder,
   offer: HistoricalPurchaseOffer,
   prefix: string,
   lines: readonly VerifiedOrder['lines'][number][],
-  checkout: PurchasePorts['checkout'],
-): Promise<PurchaseBinding> {
+): PurchaseBinding {
   const { quote, authorization } = offer;
   const carriers = lines.map((line) => {
     const values = line.attributes.filter((attribute) => attribute.key === LINE_ATTRIBUTE);
@@ -308,7 +197,7 @@ async function verifyOfferV3(
       quote.economics.lines.length !== header.count,
   );
   if (lines.length < 1) fail('INCOMPLETE_AUTHORIZATION_SET');
-  // Split parts count as lines, as in the Functions: a checkout over 32 customized lines was never authorized.
+  // Split parts count, as in the Functions: over 32 customized lines was never authorized.
   if (lines.length > MAX_LINES_V3) fail('ORDER_LINE_MISMATCH');
   // A repeated index is only a split part with the byte-identical carrier; anything else on it is not this line.
   const byIndex = new Map<number, string>();
@@ -369,9 +258,9 @@ async function verifyOfferV3(
     })
     // Stable whatever order Shopify lists split parts in.
     .sort((a, b) => a.lineIndex - b.lineIndex || (a.orderLineId < b.orderLineId ? -1 : 1));
-  return bind(order, offer, mapped, checkout);
+  return bind(order, offer, mapped);
 }
-/** Webhook identity selects a read; its body and browser cart claims never create purchase authority. */
+/** A webhook only selects a read; its body and cart claims never create purchase authority. */
 export async function reconcilePurchase(
   input: { shopId: string; installationGeneration: string; orderId: string },
   ports: PurchasePorts,
@@ -403,42 +292,26 @@ export async function reconcilePurchase(
     )
       fail('UNSUPPORTED_ORDER_BOUNDARY');
     const ids = new Set<string>();
-    const grouped = new Map<string, { protocol: 2 | 3; carrier: string; lines: VerifiedOrder['lines'][number][] }>();
+    const grouped = new Map<string, VerifiedOrder['lines'][number][]>();
     for (const line of order.lines) {
       if (!line.lineId || ids.has(line.lineId)) fail('DUPLICATE_ORDER_LINE');
       ids.add(line.lineId);
-      const marker = line.attributes.some((attribute) => attribute.key.startsWith('_insignia_'));
-      if (!marker) continue;
-      const envelopes = line.attributes.filter((attribute) => attribute.key === envelopeKey);
-      const members = line.attributes.filter((attribute) => attribute.key === memberKey);
-      const v3 = line.attributes.filter((attribute) => attribute.key === LINE_ATTRIBUTE);
-      let carrier: string;
-      let protocol: 2 | 3;
-      if (v3.length) {
-        if (v3.length !== 1 || envelopes.length || members.length) fail('INVALID_ORDER_CARRIERS');
-        // The signed prefix (header + signature) identifies one issued set.
-        carrier = String(v3[0]?.value).slice(0, PREFIX_V3_CHARS);
-        protocol = 3;
-      } else {
-        if (envelopes.length !== 1 || members.length !== 1) fail('INVALID_ORDER_CARRIERS');
-        carrier = String(envelopes[0]?.value);
-        protocol = 2;
-      }
-      const key = `${protocol}:${carrier}`;
-      const group = grouped.get(key) ?? { protocol, carrier, lines: [] };
-      group.lines.push(line);
-      grouped.set(key, group);
+      if (!line.attributes.some((attribute) => attribute.key.startsWith('_insignia_'))) continue;
+      const carriers = line.attributes.filter((attribute) => attribute.key === LINE_ATTRIBUTE);
+      if (carriers.length !== 1) fail('INVALID_ORDER_CARRIERS');
+      const prefix = String(carriers[0]?.value).slice(0, PREFIX_V3_CHARS);
+      const group = grouped.get(prefix) ?? [];
+      group.push(line);
+      grouped.set(prefix, group);
     }
     if (grouped.size > 1) fail('MIXED_AUTHORIZATION_SETS');
-    for (const { protocol, carrier, lines } of grouped.values()) {
-      let header: { quoteHex: string; setHex: string };
-      if (protocol === 3) {
-        try {
-          header = decodePrefixV3(carrier).header;
-        } catch {
-          return fail('INVALID_ORDER_CARRIERS');
-        }
-      } else header = decodeEnvelope(carrier).header;
+    for (const [prefix, lines] of grouped) {
+      let header: HeaderV3;
+      try {
+        header = decodePrefixV3(prefix).header;
+      } catch {
+        return fail('INVALID_ORDER_CARRIERS');
+      }
       const offer = await ports.offers.get({
         shopId: input.shopId,
         installationGeneration: input.installationGeneration,
@@ -446,11 +319,7 @@ export async function reconcilePurchase(
         authorizationSetId: uuid(header.setHex),
       });
       if (!offer) fail('AUTHORIZATION_HISTORY_UNAVAILABLE');
-      bindings.push(
-        protocol === 3
-          ? await verifyOfferV3(order, offer, carrier, lines, ports.checkout)
-          : await verifyOffer(order, offer, carrier, lines, ports.checkout),
-      );
+      bindings.push(verifyOffer(order, offer, prefix, lines));
     }
   } catch (error) {
     bindings.length = 0;

@@ -13,18 +13,18 @@ import {
   SignerUnavailableError,
   signerMessageHeader,
 } from '@insignia/application';
-import type { AuthorizationSigner, SignWholeQuoteInput, SignWholeQuoteResult } from '@insignia/cart-authorization';
+import type { AuthorizationSigner, SignLineSetInput, SignLineSetResult } from '@insignia/cart-authorization';
 
 export type SignerClient = {
   sign(request: SignerSignRequest): Promise<SignerSignResponse>;
   provision(request: SignerProvisionRequest): Promise<SignerProvisionResponse>;
-  /** v3 issuance through the signer; `beforeSign` lets the caller re-check its key selection. */
-  authorizationSigner(scope: KeyScope, beforeSign?: (input: SignWholeQuoteInput) => Promise<void>): AuthorizationSigner;
+  /** `beforeSign` lets the caller re-check its key selection. */
+  authorizationSigner(scope: KeyScope, beforeSign?: (input: SignLineSetInput) => Promise<void>): AuthorizationSigner;
 };
 
 const ERROR_CODES: readonly SignerErrorCode[] = ['INVALID_REQUEST', 'KEY_UNAVAILABLE', 'RATE_LIMITED', 'UNAVAILABLE'];
 
-/** Web side of the signer socket. Web never holds a wrapping key or reads a private envelope. */
+/** Web never holds a wrapping key or reads a private envelope. */
 export function createSignerClient(
   options: { socketPath?: string; signTimeoutMs?: number; provisionTimeoutMs?: number } = {},
 ): SignerClient {
@@ -107,7 +107,7 @@ export function createSignerClient(
     },
     authorizationSigner(scope, beforeSign) {
       return {
-        async signWholeQuote(input: SignWholeQuoteInput): Promise<SignWholeQuoteResult> {
+        async signLineSet(input: SignLineSetInput): Promise<SignLineSetResult> {
           await beforeSign?.(input);
           const result = await client.sign({
             version: 1,

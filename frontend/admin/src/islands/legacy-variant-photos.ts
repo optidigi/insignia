@@ -21,7 +21,6 @@ const fail = (code: LegacyVariantPhotoErrorCode, message: string): never => {
   throw new LegacyVariantPhotoError(code, message);
 };
 
-/** Keep exact stored photo/rectangle instructions; unproven delivery identity requires merchant review. */
 export function legacyVariantPhotos(input: {
   geometry: GeometryV1;
   catalog: CatalogProduct;

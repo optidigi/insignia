@@ -672,11 +672,6 @@ test('the editor says whether the setup is published at every width, on either t
   }
   await f.page.setViewportSize({ width: 700, height: 844 });
   await publish.evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
-  await f.page
-    .locator('s-modal')
-    .filter({ hasText: 'Publish setup' })
-    .getByRole('button', { name: 'Publish', exact: true })
-    .click();
   await status.filter({ visible: true, hasText: 'Published' }).waitFor();
   for (const width of [390, 700])
     for (const tab of ['Settings', 'Views & placements']) {

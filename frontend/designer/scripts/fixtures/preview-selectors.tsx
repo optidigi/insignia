@@ -4,6 +4,7 @@ import { Designer } from '../../src/designer';
 import type { Artwork } from '../../src/model';
 import { createProductModel } from '../../src/model';
 import type { DesignerPorts } from '../../src/runtime';
+import { buildShopifyVariantMatrix } from '../../src/shopify-variant-matrix';
 import '../../src/style.css';
 import '../../src/theme.css';
 import '../../src/polish.css';
@@ -12,12 +13,10 @@ import '../../src/review.css';
 const parameters = new URLSearchParams(location.search);
 const named = parameters.get('palette') === 'named';
 const missingSwatches = parameters.get('palette') === 'missing';
-// A one-option product (e.g. only "Color"): its single row is the generic "Selection" and the option is the column.
 const oneOption = parameters.get('palette') === 'one-option';
 const count = Number(parameters.get('views') ?? 3);
 const viewNames = parameters.getAll('name');
 const longPickers = parameters.has('longPickers');
-// Four sizes switch the quantity step from the compact stepper layout to the plain grid.
 const sizes = (
   oneOption
     ? [
@@ -34,6 +33,18 @@ const sizes = (
 const sizeIds = sizes.map((size) => size.id);
 const missingSize = parameters.get('missingSize');
 const whiteSizeIds = missingSize ? sizeIds.filter((id) => id !== 'xl') : sizeIds;
+function sizeOptions() {
+  const variants = ['Small', 'Large'].map((value, index) => ({
+    id: String(100 + index),
+    available: true,
+    label: value,
+    selectedOptions: [{ name: 'Size', value }],
+  }));
+  const matrix = buildShopifyVariantMatrix({ variants }, parameters.has('groupPhotos') ? ['Size'] : []);
+  if (matrix.status !== 'ready') throw new Error(matrix.reason);
+  const { colors, sizes, variantMatrix, optionPresentation } = matrix;
+  return { colors, sizes, variantMatrix, optionPresentation };
+}
 const config = configSchema.parse({
   id: 'preview-selector-fixture',
   name: 'Preview selector fixture',
@@ -81,9 +92,7 @@ const config = configSchema.parse({
           availableSizeIds: sizeIds,
         })),
       ],
-  // Variant prices that differ make the per-item price a "from" price (T3a-2).
   ...(parameters.has('variedPrices') && { variantBasePrices: { '100': 1000, '110': 1200 } }),
-  // A production choice adds its own Edit button on Review (T4-5).
   ...(parameters.has('productionOption') && {
     productionOptions: [{ id: 'finish', label: 'Finish', values: [{ id: 'matte', label: 'Matte' }] }],
   }),
@@ -97,6 +106,7 @@ const config = configSchema.parse({
       ids.map((columnId, column) => ({ rowId, columnId, variantId: String(100 + 10 * row + column), available: true })),
     ),
   }),
+  ...(parameters.has('sizeOnly') && sizeOptions()),
   views: Array.from({ length: count }, (_, index) => ({
     ...([
       { id: 'front', label: 'Front with a very long merchant supplied view name', illustration: 'front' },
@@ -115,9 +125,8 @@ const config = configSchema.parse({
       y: 45,
       width: 20,
       movementArea: { x: 50, y: 45, width: 40, height: 40 },
-      price: 100,
       dimensions: [10],
-      sizePrices: [100],
+      methodSizePrices: { screen: [200] },
       methodIds: ['screen'],
     },
     ...Array.from({ length: longPickers ? 12 : 0 }, (_, index) => ({
@@ -127,13 +136,12 @@ const config = configSchema.parse({
       x: 50,
       y: 45,
       width: 20,
-      price: 100,
       dimensions: [10],
-      sizePrices: [100],
+      methodSizePrices: { screen: [200] },
       methodIds: ['screen'],
     })),
   ],
-  methods: [{ id: 'screen', label: 'Screen printing', surcharge: 0 }],
+  methods: [{ id: 'screen', label: 'Screen printing' }],
 });
 const artwork: Artwork = {
   id: 'fixture-artwork',
@@ -149,6 +157,7 @@ const ports: DesignerPorts = {
     },
   },
   cart: {
+    otherLines: async () => Number(parameters.get('otherLines') ?? 0),
     commit: async () => {
       throw new Error('Not used by selector checks');
     },

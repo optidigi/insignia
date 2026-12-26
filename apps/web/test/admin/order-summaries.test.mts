@@ -48,7 +48,6 @@ test('the same call gives the total after order edits; one that cannot be read i
 });
 
 test('one Shopify call gives the names and shipping statuses; an unknown status is left out (#1306)', async (t) => {
-  // Every status of Shopify's OrderDisplayFulfillmentStatus (Admin API 2026-10), then answers this version can't show.
   const known = OrderFulfillmentStatusSchema.options;
   assert.equal(known.length, 11);
   const statuses: unknown[] = [...known, 'SOMETHING_NEW', null, undefined, 7];

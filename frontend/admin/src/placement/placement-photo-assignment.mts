@@ -1,7 +1,6 @@
 import { getVariantPhotoGroups, type VariantPhotoGroup } from './placement-variant-photos.mts';
 import type { PlacementProduct } from './placement-workflow-model.mts';
 
-/** Continue through missing groups in visible product order, preserving all existing choices. */
 export function nextUnassignedPhotoGroup(
   product: PlacementProduct,
   viewId: string,
@@ -35,7 +34,6 @@ export interface PlacementPhotoPickerSession {
   imageIds: string[];
   selectionReady: boolean;
   processing: boolean;
-  /** The editor refused the last confirmed assignment (for example while saving); the target stays put. */
   assignmentRefused: boolean;
 }
 
@@ -77,7 +75,6 @@ function currentPicker(state: PlacementPhotoPickerSession, sessionId: string, pi
   return state.status === 'editing' && state.sessionId === sessionId && state.pickerRevision === pickerRevision;
 }
 
-/** Media decode/retry remains in the picker. This model owns the parent's target and commit intent. */
 export function placementPhotoPickerReducer(
   state: PlacementPhotoPickerSession,
   event: PlacementPhotoPickerEvent,
@@ -155,7 +152,6 @@ export type PlacementPhotoPickerConfirmation =
   | { kind: 'ready'; imageIds: string[]; groupKeys: string[]; targetViewId: string }
   | { kind: 'stale' | 'not-ready' | 'empty-selection' };
 
-/** Snapshot the currently confirmed picker choice; reducers never commit to product history. */
 export function confirmPlacementPhotoPicker(
   state: PlacementPhotoPickerSession,
   context: PlacementPhotoPickerCommitContext,

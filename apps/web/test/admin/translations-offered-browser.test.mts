@@ -9,11 +9,9 @@ test('Translations offers only text whose custom wording the storefront can show
   await f.page.getByRole('button', { name: 'Recovery messages', exact: true }).click();
   const search = f.page.locator('s-search-field input');
   const fields = f.page.getByRole('textbox', { name: 'English text' });
-  // The Designer shows this one with the shop's wording, when a quote or Add to cart is refused.
   await search.fill('Country or currency not supported message');
   await f.page.getByText('Country or currency not supported message', { exact: true }).waitFor();
   assert.equal(await fields.count(), 1);
-  // A company buyer is refused before the storefront reads the shop's wording.
   await search.fill('buy for a company');
   await fields.waitFor({ state: 'detached' });
   assert.equal(await f.page.getByText('Buying for a company message').count(), 0);
@@ -27,7 +25,6 @@ test('Translations leaves out a text the live Designer may not know, and a save 
     'customer:steps.review': { message: 'Check it' },
     'customer:artwork.printQualityPixels': { message: 'Use {{width}} by {{height}} pixels.' },
   };
-  // A text that no longer exists: the saved wording may still have it.
   const retired = { 'customer:artwork.printQuality': { message: 'May look rough.' } };
   let saved: unknown;
   await f.page.route('**/api/admin/preferences', (route) => {

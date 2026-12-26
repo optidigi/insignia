@@ -9,14 +9,13 @@ import { record, required, text } from './http-fixtures.mts';
 import { type BuiltProcess, startBuilt } from './support/built-process.mts';
 import { isolatedDatabase } from './support/isolated-database.mts';
 
-// Generic HMAC admission is preserved; unsigned headers cannot authorize deactivation.
 test('captured signed body with new delivery ID and later unsigned trigger remains quarantined', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 40_000,
 }, async (t) => {
   assert.ok(process.env.DATABASE_URL);
-  // Own the application inbox and default queue: global recovery must not
-  // compete with pending receipts from a preceding suite in this bounded control.
+  // Own the inbox and queue: global recovery must not compete with another suite's pending
+  // receipts.
   const database = await isolatedDatabase();
   t.after(() => database.close());
   const { connectionString } = database;
@@ -119,9 +118,7 @@ test('captured signed body with new delivery ID and later unsigned trigger remai
       async () =>
         required(await pool.query('select state from pgboss.job where id=$1', [receipt.inboxId])).rows[0]?.state ===
         'completed',
-      // Four queued receipts, batchSize1 and pinned pg-boss2s polling need
-      // scheduling/startup margin. This is a local observation bound, not a
-      // provider freshness, retry or retention contract.
+      // A local observation bound, not a provider freshness, retry or retention contract.
       200,
     );
     assert.equal(required(await core.tenants.getCurrentAdminInstallation(shopId)).active, true);

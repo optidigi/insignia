@@ -1,4 +1,3 @@
-/** The photos Shopify links to a product's variants, as the first choice of its variant photos (#1328). */
 import {
   getVariantPhotoGroups,
   resolveVariantPhotoView,
@@ -7,7 +6,6 @@ import {
 } from './placement-variant-photos.mts';
 import type { PlacementProduct } from './placement-workflow-model.mts';
 
-/** Variant ID to the ID of its linked photo among the product's images. */
 export type LinkedPhotos = ReadonlyMap<string, string>;
 
 export function linkedPhotosOf(
@@ -23,7 +21,6 @@ export function linkedPhotosOf(
   );
 }
 
-/** The linked photo of each group whose variants agree on one; variants without a photo don't count. */
 export function linkedGroupPhotos(product: PlacementProduct, linked: LinkedPhotos) {
   const photos = new Map<string, string>();
   let conflict = false;
@@ -35,13 +32,11 @@ export function linkedGroupPhotos(product: PlacementProduct, linked: LinkedPhoto
   return { photos, conflict };
 }
 
-/** Every choice of `size` options, in Shopify's order. */
 function choices(ids: readonly string[], size: number): string[][] {
   if (!size) return [[]];
   return ids.flatMap((id, index) => choices(ids.slice(index + 1), size - 1).map((rest) => [id, ...rest]));
 }
 
-/** The fewest options that explain the linked photos, or null when the photos don't follow the options. */
 export function linkedPhotoGrouping(product: PlacementProduct, linked: LinkedPhotos): string[] | null {
   const setup = product.variantPhotos;
   if (!setup || new Set(linked.values()).size < 2) return null;
@@ -58,7 +53,23 @@ export function linkedPhotoGrouping(product: PlacementProduct, linked: LinkedPho
       return [{ groupingOptionIds, shown: JSON.stringify(setup.variants.map(({ id }) => shown.get(id) ?? '')) }];
     });
     const [first, ...others] = fitting;
-    if (first) return others.every(({ shown }) => shown === first.shown) ? first.groupingOptionIds : null;
+    if (!first) continue;
+    if (others.some(({ shown }) => shown !== first.shown)) return null;
+    if (setup.variants.every(({ id }) => linked.has(id))) return first.groupingOptionIds;
+    // Keep an unlinked variant on the main photo. Split only when a group mixes
+    // linked and unlinked variants, even if several groups then share a photo.
+    for (let count = size; count <= optionIds.length; count++) {
+      for (const groupingOptionIds of choices(optionIds, count)) {
+        const grouped = { ...product, variantPhotos: { ...setup, groupingOptionIds, assignments: [] } };
+        if (
+          getVariantPhotoGroups(grouped).every(
+            ({ variantIds }) => new Set(variantIds.map((id) => linked.get(id))).size === 1,
+          )
+        )
+          return groupingOptionIds;
+      }
+    }
+    return null;
   }
   return null;
 }
@@ -68,7 +79,6 @@ const viewPhoto = (product: PlacementProduct, viewId: string) => {
   return product.images.find((image) => image.url === url)?.id;
 };
 
-/** Fills in the linked photos of the first view, when it shows one of them. A grouping that was kept stays. */
 export function withLinkedPhotos(product: PlacementProduct, viewId: string, linked: LinkedPhotos): PlacementProduct {
   const setup = product.variantPhotos;
   const main = viewPhoto(product, viewId);
@@ -79,7 +89,6 @@ export function withLinkedPhotos(product: PlacementProduct, viewId: string, link
   return grouping ? regroupWithLinkedPhotos(product, grouping, linked) : product;
 }
 
-/** Groups by these options and fills in the linked photos. */
 export function regroupWithLinkedPhotos(
   product: PlacementProduct,
   optionIds: readonly string[],
@@ -89,10 +98,7 @@ export function regroupWithLinkedPhotos(
   return regrouped === product ? product : fillLinkedPhotos(product, regrouped, linked);
 }
 
-/**
- * Linked photos go to one view: the one that shows a linked photo itself, or the only view. A group gets its linked
- * photo only when the merchant chose nothing else for it or for the groups of `product` it comes from.
- */
+/** A group gets its linked photo only when the merchant chose nothing for it or its sources. */
 function fillLinkedPhotos(product: PlacementProduct, regrouped: PlacementProduct, linked: LinkedPhotos) {
   const linkedIds = new Set(linked.values());
   const view =
@@ -105,7 +111,7 @@ function fillLinkedPhotos(product: PlacementProduct, regrouped: PlacementProduct
   const earlier = getVariantPhotoGroups(product);
   return getVariantPhotoGroups(regrouped).reduce((current, group) => {
     const imageId = photos.get(group.key);
-    if (!imageId || chosen(regrouped, group.key)) return current;
+    if (!imageId || chosen(regrouped, group.key) || group.variantIds.some((id) => !linked.has(id))) return current;
     const otherChoice = earlier.some((source) => {
       const choice = source.variantIds.some((id) => group.variantIds.includes(id)) && chosen(product, source.key);
       return choice && choice.imageId !== imageId;
@@ -114,10 +120,9 @@ function fillLinkedPhotos(product: PlacementProduct, regrouped: PlacementProduct
   }, regrouped);
 }
 
-/** How far width divided by height may differ before a photo counts as another shape than the view's photo. */
 const sameShape = 0.02;
 
-/** Every group's photo on a view. Another shape: the shared artwork area can sit elsewhere on the product. */
+/** Another shape: the shared artwork area can sit elsewhere on the product. */
 export function variantPhotoCards(product: PlacementProduct, viewId: string) {
   const { view: main } = resolveVariantPhotoView(product, viewId);
   const groups = getVariantPhotoGroups(product);
@@ -135,7 +140,6 @@ export function variantPhotoCards(product: PlacementProduct, viewId: string) {
   });
 }
 
-/** The first group that shows the view's own photo. */
 export function mainPhotoGroupKey(product: PlacementProduct, viewId: string): string | undefined {
   const main = resolveVariantPhotoView(product, viewId).view.imageUrl;
   return variantPhotoCards(product, viewId).find(({ imageUrl }) => imageUrl && imageUrl === main)?.group.key;

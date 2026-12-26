@@ -1,9 +1,10 @@
 import type { PurchaseView } from '@insignia/contracts';
 
-/** While Shopify is busy an order reads without its names and time zone; the page keeps the last ones it knew. */
+/** While Shopify is busy an order reads without names and time zone: keep the known ones. */
 export function keepKnownNames(next: PurchaseView, known: PurchaseView | null): PurchaseView {
   if (!known) return next;
   const timeZone = next.timeZone ?? known.timeZone;
+  const charged = next.charged ?? (next.orderEditedAt === undefined ? known.charged : undefined);
   return {
     ...next,
     orderName: next.orderName ?? known.orderName,
@@ -13,10 +14,10 @@ export function keepKnownNames(next: PurchaseView, known: PurchaseView | null): 
       return label ? { ...line, title: label.title, variantTitle: label.variantTitle } : line;
     }),
     ...(timeZone && { timeZone }),
+    ...(charged && { charged }),
   };
 }
 
-/** Whether a newer read lost artwork or design that is on the screen, or keeps it for a shorter time. */
 export function artworkRemoved(shown: PurchaseView, next: PurchaseView): boolean {
   if (next.artworkState === 'ERASED' && shown.artworkState !== 'ERASED') return true;
   const events = new Map(next.artworkEvents.map((event) => [event.eventId, event]));

@@ -11,7 +11,7 @@
   grid-template-columns: minmax(0, 1fr) 156px;
   align-items: center;
   gap: 8px;
-  padding: 16px;
+  padding: 16px 20px;
   border-bottom: 1px solid #e3e3e3;
 }
 .pm-manager__results,
@@ -35,7 +35,7 @@
   gap: 12px;
   min-width: 0;
   margin: 0;
-  padding: 12px 16px;
+  padding: 12px 20px;
   border: 0;
   border-bottom: 1px solid #e3e3e3;
 }
@@ -70,7 +70,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 12px 20px;
   border-bottom: 1px solid #e3e3e3;
 }
 .pm-manager__context > s-text {
@@ -85,7 +85,7 @@
   display: grid;
   justify-items: start;
   gap: 8px;
-  padding: 16px;
+  padding: 16px 20px;
 }
 .pm-manager__name-form {
   display: grid;
@@ -101,7 +101,7 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 12px 20px;
   border-bottom: 1px solid #e3e3e3;
 }
 .pm-manager__price-heading > div {
@@ -118,7 +118,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(150px, 220px);
   align-items: center;
   gap: 16px;
-  padding: 12px 16px;
+  padding: 12px 20px;
   border-bottom: 1px solid #e3e3e3;
 }
 .pm-manager__method-price {
@@ -126,8 +126,7 @@
   flex-wrap: wrap;
   grid-column: 1 / -1;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px 8px;
+  gap: 4px 12px;
 }
 .pm-manager__size-label {
   display: grid;
@@ -137,7 +136,7 @@
 .pm-manager__price-list > s-text,
 .pm-manager__price-list > s-paragraph {
   display: block;
-  padding: 12px 16px;
+  padding: 12px 20px;
 }
 @media (max-width: 560px) {
   .pm-manager {
@@ -146,12 +145,12 @@
   }
   .pm-manager__controls {
     grid-template-columns: minmax(0, 1fr) 112px;
-    padding: 12px;
+    padding: 12px 20px;
   }
   .pm-manager__method {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 4px 8px;
-    padding: 12px;
+    padding: 12px 20px;
   }
   .pm-manager__method-facts {
     grid-column: 2;
@@ -170,7 +169,7 @@
   .pm-manager__price-heading {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
-    padding: 12px;
+    padding: 12px 20px;
   }
   .pm-manager__price-heading > s-button {
     grid-column: auto;
@@ -185,7 +184,7 @@
   .pm-manager__price-row {
     grid-template-columns: minmax(0, 1fr) minmax(120px, 160px);
     gap: 8px;
-    padding-inline: 12px;
+    padding-inline: 20px;
   }
 }
 
@@ -210,6 +209,6 @@
 }
 
 .pm-manager__create-action {
-  padding: 8px 16px;
+  padding: 8px 20px;
   border-bottom: 1px solid #e3e3e3;
 }

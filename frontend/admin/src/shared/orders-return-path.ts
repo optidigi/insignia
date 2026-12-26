@@ -10,14 +10,13 @@ export function isOrderCursorStack(value: unknown): value is string[] {
   );
 }
 
-/** A bounded cursor trail lets a breadcrumb retain Previous without browser history. */
 export function orderCursorTrail(raw: string | null, before: string | undefined): string[] | null {
   if (!raw || raw.length > 1480 || !before) return null;
   const trail = raw.split(',');
   return isOrderCursorStack(trail) && trail.length <= 40 && trail.at(-1) === before ? trail : null;
 }
 
-/** Retain list controls only. Never carry host, credentials or another destination. */
+/** Never carry host, credentials or another destination. */
 export function ordersReturnPath(value: string | null): string {
   if (!value || value.length > 2048 || (value !== ordersPath && !value.startsWith(`${ordersPath}?`))) return ordersPath;
   const input = new URLSearchParams(value.slice(ordersPath.length + 1));

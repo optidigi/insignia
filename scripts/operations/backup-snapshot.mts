@@ -9,6 +9,8 @@ import type { Snapshot } from './backup.mts';
 export interface SnapshotDatabase {
   query(sql: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
 }
+/** The largest stored file: an artwork original (`ARTWORK_POLICY.maxBytes`). */
+const MAX_OBJECT_BYTES = 20 * 1024 * 1024;
 export type Quiescence = { id: string; startedAt: string; until: string };
 export type ObjectReference = { key: string; expiresAt: string; required: boolean; sha256?: string };
 function record(value: unknown): Record<string, unknown> {
@@ -90,7 +92,7 @@ export function objectReferences(artwork: readonly unknown[], merchant: readonly
     const state = string(row.state);
     if (state === 'DELETED') continue;
     if (row.active === false || ['WRITING', 'DELETING', 'RETIRED'].includes(state)) fail();
-    // Referenced live images have no abandon deadline. Snapshot itself still has seven-day maximum.
+    // Referenced live images have no abandon deadline; the snapshot lasts at most seven days.
     const expires = row.live_referenced ? new Date(Date.now() + 7 * 86400_000) : row.abandon_at;
     for (const [name, hashName] of [
       ['original_key', 'sha256'],
@@ -200,7 +202,7 @@ export async function captureSnapshot({
     if (!reference) fail();
     future(reference.expiresAt);
     const bytes = await read(name);
-    if (!bytes.length || bytes.length > 5 * 1024 * 1024) fail();
+    if (!bytes.length || bytes.length > MAX_OBJECT_BYTES) fail();
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     if (reference.sha256 && reference.sha256 !== sha256) fail();
     await writePrivate(resolve(directory, name), bytes);
@@ -225,7 +227,7 @@ export async function captureSnapshot({
 // The files of an uninstalled shop stay in the backup until its order data must be erased.
 const ended =
   '(a.shop_id,a.installation_generation) IN (SELECT shop_id,installation_generation FROM public.order_data_ended)';
-// The photo a merchant uploaded for a stored setup stays as long as that setup.
+// A photo uploaded for a stored setup stays as long as that setup.
 const setupPhoto = 'EXISTS(SELECT 1 FROM public.merchant_preview_draft_references d WHERE d.asset_id=a.asset_id)';
 
 export async function databaseSnapshot(client: SnapshotDatabase) {
@@ -376,7 +378,7 @@ async function main() {
         }
         return parseListing(Buffer.concat(chunks).toString('utf8'), ownedPrefix + '/');
       },
-      read: async (key) => storage.read({ key, maxBytes: 5 * 1024 * 1024 }),
+      read: async (key) => storage.read({ key, maxBytes: MAX_OBJECT_BYTES }),
     });
     await writePrivate(manifestPath, JSON.stringify({ ...manifest, source: { endpoint, bucket, prefix } }));
     console.log(

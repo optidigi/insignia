@@ -39,9 +39,7 @@ test('configured worker serves liveness and durable readiness, then closes on SI
     try {
       const value: unknown = JSON.parse(chunk);
       if (value && typeof value === 'object' && 'url' in value && typeof value.url === 'string') address = value.url;
-    } catch {
-      /* wait for complete line */
-    }
+    } catch {}
   });
   try {
     for (let i = 0; i < 100 && !address && child.exitCode === null; i++)

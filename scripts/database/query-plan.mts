@@ -1,7 +1,4 @@
-/** Synthetic PostgreSQL 18 benchmark. Runs the actual built public read seams and
- * EXPLAINs the SQL captured from their pg client, rather than hand-copying queries.
- * Run only against a disposable, empty DATABASE_URL; no Shopify calls or credentials.
- */
+/** Synthetic benchmark: run only against a disposable, empty DATABASE_URL. */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -59,8 +56,7 @@ const revisionBase = {
   pricingRules: [],
 };
 const value = { ...revisionBase, revisionContentHash: revisionContentHash(revisionBase) };
-// Synthetic retained rows exercise actual FK/index/history cardinality and payload width.
-// Only the selected revision is a validated economic revision; old rows are not pricing evidence.
+// Only the selected revision is a validated economic revision.
 await setup.query(
   `INSERT INTO config_revisions(shop_id,config_id,revision_id,schema_version,published_value,content_hash)
  SELECT $1,$2,'history-'||n,'m2-published-config-v1',jsonb_set($3::jsonb,'{revisionId}',to_jsonb('history-'||n)),repeat('a',64)
@@ -96,41 +92,12 @@ await setup.query(
   [shopId, configId, finalRevision],
 );
 await setup.query(
-  `INSERT INTO m4_publication_progress(shop_id,config_id,operation_id,mode,phase,activation_evidence) VALUES($1,$2,$3,'optional','active','synthetic-historical-benchmark')`,
+  `INSERT INTO m4_publication_progress(shop_id,config_id,operation_id,mode,phase) VALUES($1,$2,$3,'optional','active')`,
   [shopId, configId, finalRevision],
 );
-// Structural audit/state rows simulate resolved abandoned requests. They pass
-// SQL identity constraints but are NOT application-validated operator decisions
-// or pricing evidence. They force fallback to skip a 50k newer tail via index.
+// A 50k tail of newer publishes that the reads below must not walk.
 await setup.query(
-  `INSERT INTO m5_availability_resolutions(shop_id,config_id,operation_id,command_key,resolution_digest,resolution)
-  SELECT $1,$2,o.operation_id,'structural-'||o.operation_sequence,repeat('e',64),jsonb_build_object(
-    'version','m5-availability-resolution-v1','outcome','ORIGINAL_STATE_OBSERVED',
-    'shopId',$1::text,'configId',$2::text,'operationId',o.operation_id,'commandKey','structural-'||o.operation_sequence,
-    'currentScope',jsonb_build_object('shopId',$1::text),
-    'originalHold',jsonb_build_object('version','m5-availability-hold-v1','operationId',o.operation_id,
-      'before',jsonb_build_object('scope',jsonb_build_object('shopId',$1::text),
-        'productId',$3::text,'state','available','visibilityDigest',repeat('f',64)),'held',null),
-    'observed',jsonb_build_object('scope',jsonb_build_object('shopId',$1::text),
-      'productId',$3::text,'state','available','visibilityDigest',repeat('f',64)),
-    'decision',jsonb_build_object('version','m5-availability-recovery-decision-v1',
-      'outstandingWrites','SETTLED_BY_TRUSTED_OPERATOR','shopId',$1::text,'configId',$2::text,
-      'operationId',o.operation_id,'commandKey','structural-'||o.operation_sequence),
-    'activationEvidenceDigest',null,'createdAt','2026-10-01T00:00:00.000Z')
-  FROM publication_operations o WHERE shop_id=$1 AND config_id=$2 AND operation_sequence>50001`,
-  [shopId, configId, productId],
-);
-await setup.query('ANALYZE m5_availability_resolutions');
-await setup.query(
-  `INSERT INTO m5_activation_state(shop_id,config_id,operation_id,kind,hold,resolution_digest)
-  SELECT shop_id,config_id,operation_id,'RESOLVED',resolution->'originalHold',resolution_digest
-  FROM m5_availability_resolutions WHERE shop_id=$1 AND config_id=$2`,
-  [shopId, configId],
-);
-await setup.query('ANALYZE m5_activation_state');
-await setup.query(
-  `UPDATE publication_operations SET status='failed',failed_at=now(),
-  failure_class='synthetic-resolved-history',availability_resolved_at='2026-10-01T00:00:00.000Z'
+  `UPDATE publication_operations SET status='failed',failed_at=now(),failure_class='synthetic-ended-history'
   WHERE shop_id=$1 AND config_id=$2 AND operation_sequence>50001`,
   [shopId, configId],
 );
@@ -184,7 +151,6 @@ const queries: { text: string; values: unknown[] | undefined }[] = [];
 const readPool = new Pool({ connectionString });
 readPool.on('connect', (client) => {
   const original = client.query;
-  // Preserve every pg overload and receiver; only inspect the actual read seam's SQL.
   Object.defineProperty(client, 'query', {
     configurable: true,
     writable: true,
@@ -202,15 +168,12 @@ const reader = createDurableCore(readPool);
 assert.equal(required(await reader.configs.getCurrentPublication(shopId, configId)).revisionId, finalRevision);
 const pointer = queries.find((q) => q.text.includes('FROM m5_current_publication_pointer'));
 await setup.query('DELETE FROM m5_current_publication_pointer WHERE shop_id=$1 AND config_id=$2', [shopId, configId]);
-assert.equal(required(await reader.configs.getCurrentPublication(shopId, configId)).revisionId, finalRevision);
+assert.equal(required(await reader.configs.getCurrentPublication(shopId, configId)).revisionId, 'history-100000');
 const fallback = queries.find((q) => q.text.includes('ORDER BY operation.operation_sequence'));
-// Actual Admin uses configs.getByProduct; quote issuance has a different join.
 const adminStart = queries.length;
 assert.equal(required(await reader.configs.getByProduct(shopId, productId)).effectiveRevisionId, finalRevision);
 const adminEffective = queries.slice(adminStart).find((q) => /from "product_configs"/i.test(q.text));
-// Newer abandoned requests intentionally fail the quote-issuance sequence guard.
-// This is distinct from the Admin's retained effective-revision display; do not
-// weaken that guard or label this large-history fixture successfully priceable.
+// Newer publishes intentionally fail the quote-issuance sequence guard: do not weaken it.
 assert.equal(await reader.acceptedQuotes.getEffective(shopId, productId), null);
 await setup.query(
   `INSERT INTO m5_current_publication_pointer(shop_id,config_id,revision_id,installation_generation,source_draft_version,idempotency_key) VALUES($1,$2,$3,2,1,'benchmark-request-1')`,
@@ -275,8 +238,11 @@ for (const [name, query] of Object.entries({ pointer, fallback, adminEffective }
     );
   if (name === 'fallback') {
     assert(
-      nodes.some((n) => n['Index Name'] === 'm5_current_publication_visible_idx'),
-      'fallback current-generation index',
+      nodes.some(
+        (n) =>
+          n['Relation Name'] === 'publication_operations' && n['Node Type'] === 'Index Scan' && n['Actual Rows'] === 1,
+      ),
+      'fallback reads one operation',
     );
     assert(
       !nodes.some((n) => n['Node Type'] === 'Sort' || n['Node Type'] === 'Incremental Sort'),
@@ -319,7 +285,7 @@ const artifact = {
     oldGeneration: 50000,
     currentGeneration: 50001,
     backgroundCurrentConfigs: 5000,
-    newerResolvedCurrentGeneration: 50000,
+    newerEndedCurrentGeneration: 50000,
     effectiveOperationSequence: 50001,
   },
   qualification:

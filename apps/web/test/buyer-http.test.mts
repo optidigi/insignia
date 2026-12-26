@@ -8,6 +8,8 @@ import {
   EntitlementObservationUnavailableError,
   ShopDayChangedError,
   SignerUnavailableError,
+  StaleStoreObservationError,
+  StoreReleaseError,
 } from '@insignia/application';
 import { BuyerStateError } from '@insignia/database';
 import type { BuyerFailureDiagnostic } from '@insignia/observability';
@@ -20,7 +22,6 @@ import {
   VariantAvailabilityError,
 } from '@insignia/shopify';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
-import { ReleaseEvidenceExpiredError } from '../src/server/production-readiness.ts';
 import { buyerFixture, coreFixture, record } from './http-fixtures.mts';
 
 const post = (body: unknown, path = '/v1/quote-proposals') =>
@@ -46,7 +47,6 @@ test('eligibility is a no-store public presentation hint with no session or quot
   assert.equal(result.status, 200);
   assert.deepEqual(await result.json(), { productId: '123', configured: true });
   assert.equal(result.headers.get('Cache-Control'), 'private, no-store');
-  // An ordinary product is a successful, equally uncached answer; only an unknown shop is 404.
   const ordinary = await handleBuyerRequest(
     new Request('https://app.invalid/v1/eligibility?productId=456'),
     buyerFixture({ eligibility: async () => ({ productId: '456', configured: false }) }),
@@ -202,7 +202,7 @@ test('required cart review is diagnosed as a finite expected class without leaki
             key: 'line1',
             variantId: '222',
             quantity: 1,
-            properties: { _insignia_quote_v2: secret },
+            properties: { _insignia_line_v3: secret },
             sellingPlan: null,
           },
         ],
@@ -285,7 +285,6 @@ test('proposal response validation preserves a completed write and reports only 
     }).buyers,
     propose: async () => {
       writes++;
-      // A completed proposal can still fail response schema validation.
       return { proposalId: 'persisted-identity', secret: 'SECRET-private-carrier' } as never;
     },
   });
@@ -484,7 +483,6 @@ test('proposal and renewal report signed-set capacity only for otherwise valid c
   }
   assert.equal(reached, 0, 'an oversized request never reaches proposal or renewal composition');
 
-  // More than 200 cart lines in total: the same code with its own reason and copy, not 32 / 10,000.
   const expectCartLines = async (response: Response) => {
     assert.equal(response.status, 422);
     const error = record(await response.json());
@@ -520,7 +518,6 @@ test('proposal and renewal report signed-set capacity only for otherwise valid c
     ),
   );
 
-  // A capacity issue alongside any other defect is a malformed request.
   for (const malformed of [
     { ...body([group(variants(33))]), country: 'us' },
     { ...body([group(variants(2, 6000))]), marketId: 'x' },
@@ -536,7 +533,6 @@ test('proposal and renewal report signed-set capacity only for otherwise valid c
   assert.equal(reached, 0);
 });
 
-/** Shopify's app proxy turns every app 5xx into a bare 500, so only 4xx carry `code` and `Retry-After` (#336). */
 const failure = async (error: unknown) => {
   const seen: { value: BuyerFailureDiagnostic; level: string }[] = [];
   const response = await handleBuyerRequest(
@@ -616,8 +612,8 @@ test('transient conditions are 409 BUSY with a retryable flag and Retry-After, l
     [new CatalogContextUnavailable('stale'), 'ProviderReadUnavailable'],
     [new CatalogContextUnavailable('rate_conflict'), 'ProviderReadUnavailable'],
     [new ShopifyAdminUnavailableError('Catalog read failed'), 'ProviderReadUnavailable'],
-    // Release evidence read before the fence lapsed before signing; the retry reads a newer record (#345).
-    [new ReleaseEvidenceExpiredError(), 'ReleaseEvidenceExpired'],
+    // The look at the store before the fence was too old at signing; the retry looks again.
+    [new StaleStoreObservationError(), 'StoreObservationExpired'],
   ] as const;
   for (const [error, errorClass] of cases) {
     const result = await failure(error);
@@ -660,7 +656,6 @@ test('the per-visitor session limit is 429 SESSION_RATE_LIMITED with Retry-After
     retryable: undefined,
     retryAfter: '1500',
   });
-  // Shop-wide safety ceilings keep the generic code; nothing tells the buyer when they lift.
   assert.deepEqual(await session(new BuyerStateError('RATE_LIMITED')), {
     status: 429,
     code: 'RATE_LIMITED',
@@ -696,7 +691,6 @@ test('an exhausted session quota is 429 RATE_LIMITED with reason SESSION_QUOTA, 
 
 test('a revoked token, missing scope or retired API version stays 503 UNAVAILABLE at error level, never BUSY', async () => {
   const cases = [
-    // 401, 403, ACCESS_DENIED, other non-200 or a substituted API version from each provider read.
     [new ContextualPricingError('unauthorized'), 'ProviderReadUnavailable'],
     [new ContextualPricingError('forbidden'), 'ProviderReadUnavailable'],
     [new ContextualPricingError('graphql_error'), 'ProviderReadUnavailable'],
@@ -707,10 +701,6 @@ test('a revoked token, missing scope or retired API version stays 503 UNAVAILABL
     [new CatalogContextUnavailable('wrong_identity'), 'ProviderReadUnavailable'],
     [new Error('Catalog read failed'), 'UnexpectedFailure'],
     [new Error('REVIEW_REQUIRED'), 'UnexpectedFailure'],
-    // Each release evidence failure keeps its own class (#345).
-    [new Error('Function artifact evidence invalid or mismatched'), 'ReleaseEvidenceMismatch'],
-    [new Error('Function artifact expected build unavailable'), 'ReleaseEvidenceMissing'],
-    [new Error('Trusted release source unavailable'), 'ReleaseSourceUnavailable'],
   ] as const;
   for (const [error, errorClass] of cases)
     assert.deepEqual(
@@ -723,6 +713,21 @@ test('a revoked token, missing scope or retired API version stays 503 UNAVAILABL
         logged: [{ errorClass, level: 'error' }],
       },
       error.message,
+    );
+});
+
+test('a store that customization is switched off for is 409 UNAVAILABLE, so the shopper sees why, at error level', async () => {
+  for (const reason of ['functions', 'scopes'] as const)
+    assert.deepEqual(
+      await failure(new StoreReleaseError(reason)),
+      {
+        status: 409,
+        code: 'UNAVAILABLE',
+        retryable: undefined,
+        retryAfter: null,
+        logged: [{ errorClass: 'StoreReleaseMismatch', level: 'error' }],
+      },
+      reason,
     );
 });
 
@@ -741,8 +746,6 @@ test('an unavailable, rate-limited or timed-out signer is 503 UNAVAILABLE with i
     );
 });
 
-// Spec §8.3: Shopify 429, 5xx, network failure or timeout are transient. Config, proposal, acceptance
-// and renewal all read the Partner subscription (entitlement), so it answers like the Admin reads.
 test('a throttled, failing or unreachable Partner subscription read is 409 BUSY like other Shopify reads', async () => {
   for (const kind of ['rate_limited', 'provider_unavailable', 'network_or_timeout'] as const)
     assert.deepEqual(
@@ -756,8 +759,6 @@ test('a throttled, failing or unreachable Partner subscription read is 409 BUSY 
       },
       kind,
     );
-  // Credentials, a non-public app, a missing shop, another 4xx, a retired API version or a changed
-  // response shape fail the same way on every retry.
   for (const kind of [
     'provider_error',
     'auth_or_permission',
@@ -803,7 +804,6 @@ test('an UNSUPPORTED_MARKET refusal logs its check and Market IDs while the buye
       storefrontMarketId: '99',
     }),
   );
-  // The response never carries the reason or IDs: identical code, message, status and keys.
   assert.equal(known.status, plain.status);
   assert.deepEqual(known.body, plain.body);
   assert.deepEqual(Object.keys(known.body).sort(), ['code', 'message', 'requestId']);
@@ -852,7 +852,6 @@ test('a provider read failure logs which fixed provider kind failed; the respons
     );
     const body = record(await response.json());
     assert.equal(response.status, status, providerKind);
-    // Byte-identical to every other failure of the same status: no kind, message or provider text.
     assert.deepEqual(
       { ...body, requestId: 'fixed' },
       status === 409
@@ -871,7 +870,6 @@ test('a provider read failure logs which fixed provider kind failed; the respons
       providerKind,
     );
   }
-  // A failure that is not a provider read carries no provider kind.
   const seen: BuyerFailureDiagnostic[] = [];
   await handleBuyerRequest(
     new Request('https://app.invalid/v1/config?productId=1'),

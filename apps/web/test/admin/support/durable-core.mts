@@ -11,14 +11,10 @@ type Overrides = {
   includedProducts?: Partial<DurableCore['includedProducts']>;
   customerPrivacy?: Partial<DurableCore['customerPrivacy']>;
   customerArtwork?: Partial<DurableCore['customerArtwork']>;
-  usageLedger?: Partial<DurableCore['usageLedger']>;
-  usageDeliveryIntents?: Partial<DurableCore['usageDeliveryIntents']>;
   purchases?: Partial<DurableCore['purchases']>;
   buyers?: Partial<DurableCore['buyers']>;
   renewalQuotes?: Partial<DurableCore['renewalQuotes']>;
-  trustedReleaseRecords?: Partial<DurableCore['trustedReleaseRecords']>;
   signingKeys?: Partial<DurableCore['signingKeys']>;
-  productionPublications?: Partial<DurableCore['productionPublications']>;
   productionActivations?: Partial<DurableCore['productionActivations']>;
   livePrices?: Partial<DurableCore['livePrices']>;
   leftoverProductFields?: Partial<DurableCore['leftoverProductFields']>;
@@ -57,9 +53,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     methodCatalog: {
       listConfigurations: async () => [],
       saveConfiguration: async () => null,
-      list: unexpected,
-      create: unexpected,
-      rename: unexpected,
       delete: unexpected,
       ...overrides.methodCatalog,
     },
@@ -100,17 +93,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       processInbox: unexpected,
       recoverPending: unexpected,
       ...overrides.customerPrivacy,
-    },
-    usageLedger: {
-      selectPending: unexpected,
-      get: unexpected,
-      record: unexpected,
-      ...overrides.usageLedger,
-    },
-    usageDeliveryIntents: {
-      get: unexpected,
-      prepare: unexpected,
-      ...overrides.usageDeliveryIntents,
     },
     purchases: {
       rememberOrderNames: unexpected,
@@ -175,10 +157,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       renew: unexpected,
       ...overrides.renewalQuotes,
     },
-    trustedReleaseRecords: {
-      read: unexpected,
-      ...overrides.trustedReleaseRecords,
-    },
     signingKeys: {
       getActiveScope: unexpected,
       list: unexpected,
@@ -192,15 +170,10 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       incrementEpoch: unexpected,
       ...overrides.signingKeys,
     },
-    productionPublications: {
-      create: unexpected,
-      ...overrides.productionPublications,
-    },
     productionActivations: {
       create: unexpected,
       ...overrides.productionActivations,
     },
-    publicationAbandonment: { create: unexpected },
     productPresence: { processDeleteInbox: unexpected, selectDue: unexpected, apply: unexpected },
     livePrices: {
       use: unexpected,
@@ -218,11 +191,9 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       advance: unexpected,
       unpublished: unexpected,
       restart: unexpected,
-      // No product's old fields are being removed unless a test says so.
       fencedUntil: async () => null,
       ...overrides.leftoverProductFields,
     },
-    publicationHoldOperator: { create: unexpected },
     acceptedQuotes: {
       resolveBuyerAcceptance: unexpected,
       findCompleted: unexpected,
@@ -269,13 +240,8 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       getRevisionPresentation: unexpected,
       getRevisionSourceScope: unexpected,
       getCurrentPublication: unexpected,
-      getAvailabilityRecovery: unexpected,
-      // #466: no abandoned hold unless a test supplies one.
-      getPublicationAbandonment: async () => null,
-      getAvailabilityRecoveryInTransaction: unexpected,
       getCurrentPublicationInTransaction: unexpected,
       setCurrentPublicationPointer: unexpected,
-      // #945: no product is marked deleted in Shopify unless a test says so.
       isShopifyDeleted: async () => false,
       markShopifyDeleted: unexpected,
       ...overrides.configs,
@@ -319,7 +285,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       ensureManagedInstallation: unexpected,
       getShop: unexpected,
       getShopByDomain: unexpected,
-      getUsageInstallationWindow: unexpected,
       getCurrentAdminInstallation: unexpected,
       getActiveAuthorizationScope: unexpected,
       lockActiveAuthorizationScope: unexpected,

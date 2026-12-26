@@ -3,8 +3,7 @@ import { copyFile, mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** Rehearse a historical migration's own down/up against unchanged real files,
- * even after later migrations become the live latest version. */
+/** Rehearses a historical migration against unchanged real files, even after later migrations exist. */
 export async function migrationsThrough(source: string, version: string, expectedCount: number) {
   const files = (await readdir(source))
     .filter((file) => /^\d{14}_[a-z0-9_]+\.sql$/.test(file) && file.slice(0, 14) <= version)

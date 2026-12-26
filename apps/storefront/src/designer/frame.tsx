@@ -37,8 +37,8 @@ function send(type: string, data: Record<string, unknown> = {}) {
   window.parent.postMessage({ type, channel, ...data }, parentOrigin);
 }
 function invoke<T>(
-  action: 'upload' | 'renew' | 'prepare' | 'commit',
-  request: CartRequest | UploadRequest,
+  action: 'upload' | 'renew' | 'prepare' | 'commit' | 'other-lines',
+  request: CartRequest | UploadRequest | Pick<CartRequest, 'requestId' | 'signal'>,
   file?: File,
   artwork?: Artwork,
 ): Promise<T> {
@@ -157,7 +157,10 @@ function Frame({ initial }: { initial: Initial }) {
         apply: (artwork, request) => invoke<Artwork>('renew', request, undefined, artwork),
       },
       review: { prepare: (request) => invoke<void | { expiresAt: string }>('prepare', request) },
-      cart: { commit: (request) => invoke<CartReceipt>('commit', request) },
+      cart: {
+        commit: (request) => invoke<CartReceipt>('commit', request),
+        otherLines: (request) => invoke<number>('other-lines', request),
+      },
       draft: {
         changed: (design: Design, configId?: string) => send('insignia:designer:draft', { design, configId }),
         reverted: (id: string) => send('insignia:designer:draft-reverted', { id }),

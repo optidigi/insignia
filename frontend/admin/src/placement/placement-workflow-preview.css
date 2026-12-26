@@ -1901,22 +1901,6 @@
 .placement-workflow .placement-publication-issue > s-button {
   justify-self: end;
 }
-.placement-workflow .placement-publish-summary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--placement-line);
-}
-.placement-workflow .placement-publish-summary > s-thumbnail {
-  flex: none;
-}
-.placement-workflow .placement-publish-summary-copy {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 @media (max-width: 480px) {
   .placement-workflow .placement-publication-issue {
     grid-template-columns: minmax(0, 1fr);

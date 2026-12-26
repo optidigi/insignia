@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { resolve } from 'node:path';
-import { inspectPolarisPresentation, readReviewedNativePresentation } from './polaris.mts';
+import { inspectPolarisPresentation } from './polaris.mts';
 
 const root = resolve(import.meta.dirname, '../..');
 const entries = ['apps', 'packages', 'extensions'].flatMap((parent) =>
@@ -42,9 +42,6 @@ const polaris = await inspectPolarisPresentation({
   buyerEntries: ['apps/storefront/src/main.ts'],
   runtimeLayout: 'apps/web/src/layouts/AdminLayout.astro',
   versionManifest: 'apps/web/package.json',
-  reviewedNativePresentation: readReviewedNativePresentation(
-    resolve(root, 'scripts/boundaries/selected-native-presentation.json'),
-  ),
 });
 assert.deepEqual(polaris.violations, [], polaris.violations.join('\n'));
 assert(
@@ -264,7 +261,6 @@ assert.throws(
   () => assertKonvaOwner('frontend/visualizer/src/geometry.ts', "await import('konva')"),
   /Konva outside the browser renderer/,
 );
-// A real server composition package may use only the database package root.
 const serverProbe = resolve(root, 'apps/worker/src/__boundary_probe.ts');
 assert.ok(!existsSync(serverProbe), 'refusing to overwrite server boundary fixture');
 try {
@@ -306,7 +302,6 @@ for (const [path, source, rule, status = 1] of probes) {
   }
 }
 
-// A re-export must be rejected by the dependency graph and by a real browser bundle.
 const probe = resolve(root, 'apps/storefront/src/__boundary_probe.ts');
 const bridge = resolve(root, 'apps/storefront/src/__boundary_bridge.ts');
 assert.ok(!existsSync(probe) && !existsSync(bridge));
@@ -342,7 +337,6 @@ try {
   rmSync(webProbe, { force: true });
 }
 
-// A browser island may reach the visualizer package and Konva through its renderer.
 assert.ok(!existsSync(webProbe));
 try {
   writeFileSync(webProbe, "import {createVisualizer} from '@insignia/ui-visualizer'; export {createVisualizer};");

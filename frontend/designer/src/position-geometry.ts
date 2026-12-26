@@ -1,18 +1,18 @@
 import { POSITION_TOLERANCE, RECT_TOLERANCE } from '@insignia/contracts';
 
-/** Coordinates are percentages of the fitted garment image content rectangle. */
+/** Percentages of the fitted garment image content rectangle. */
 export interface PercentPoint {
   x: number;
   y: number;
 }
 
-/** x/y are the center; width/height are full extents, all in image percentages. */
+/** x/y are the center, in image percentages. */
 export interface MovementArea extends PercentPoint {
   width: number;
   height: number;
 }
 
-/** x/y are top-left; width/height are full extents, all in image percentages. */
+/** x/y are the top-left, in image percentages. */
 export interface ArtworkFootprint extends PercentPoint {
   width: number;
   height: number;
@@ -23,7 +23,6 @@ export interface PositionGeometry {
   y: number;
   width: number;
   dimensions: readonly number[];
-  /** Optional height envelope, scaled to dimensions[0]. */
   maximumHeight?: number | undefined;
   sizeLabels?: readonly string[] | undefined;
   sizeBounds?: readonly { width: number; maximumHeight: number }[] | undefined;
@@ -35,9 +34,12 @@ export interface PrintGeometry {
   position?: PercentPoint | undefined;
 }
 
-/** The shared tolerances, as percentages. */
 const EDGE_EPSILON = RECT_TOLERANCE * 100;
 const POSITION_EPSILON = POSITION_TOLERANCE * 100;
+
+export function samePoint(left: PercentPoint, right: PercentPoint): boolean {
+  return Math.abs(left.x - right.x) <= 0.000001 && Math.abs(left.y - right.y) <= 0.000001;
+}
 
 function finitePositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
@@ -57,7 +59,6 @@ export function areaInImage(area: MovementArea): boolean {
   );
 }
 
-/** Missing customer position keeps the configured merchant center. */
 export function resolvePrintCenter(
   position: Pick<PositionGeometry, 'x' | 'y'>,
   print: Pick<PrintGeometry, 'position'>,
@@ -65,7 +66,6 @@ export function resolvePrintCenter(
   return print.position ?? { x: position.x, y: position.y };
 }
 
-/** The first configured width is the existing preview's reference scale. */
 export function printWidthPercent(
   position: Pick<PositionGeometry, 'width' | 'dimensions' | 'sizeBounds'>,
   sizeIndex: number,
@@ -92,7 +92,6 @@ export function printWidthPercent(
   return width;
 }
 
-/** Fit a print inside an optional height envelope while keeping its aspect ratio. */
 export function printWidthPercentForArtwork(
   position: Pick<PositionGeometry, 'width' | 'dimensions' | 'maximumHeight' | 'sizeBounds'>,
   sizeIndex: number,
@@ -120,7 +119,6 @@ export function printWidthPercentForArtwork(
   return Math.min(width, (heightEnvelope * artworkAspectRatio) / imageAspectRatio);
 }
 
-/** Display merchant-defined relative names, or the existing physical label. */
 export function printSizeLabel(
   position: Pick<PositionGeometry, 'dimensions' | 'sizeLabels'>,
   sizeIndex: number,
@@ -131,11 +129,7 @@ export function printSizeLabel(
   return position.sizeLabels?.[sizeIndex] ?? centimeterLabel(dimension);
 }
 
-/**
- * Resolve the full, unrotated artwork box in source-image percentage units.
- * The box includes transparent padding because aspect comes from the complete
- * uploaded raster. A null result means the image dimensions or size are unusable.
- */
+/** The box includes transparent padding, because aspect comes from the whole raster. */
 export function artworkFootprint(
   center: PercentPoint,
   widthPercent: number,
@@ -166,111 +160,103 @@ export function artworkFootprint(
   };
 }
 
-/** Clamp a requested center so the complete artwork remains within the area. */
-export function clampArtworkCenter(
-  requested: PercentPoint,
-  movementArea: MovementArea,
-  widthPercent: number,
-  artworkAspectRatio: number,
-  imageAspectRatio: number,
-): PercentPoint | null {
-  if (!Number.isFinite(requested.x) || !Number.isFinite(requested.y)) return null;
-  if (!areaInImage(movementArea)) return null;
-  const footprint = artworkFootprint({ x: 50, y: 50 }, widthPercent, artworkAspectRatio, imageAspectRatio);
-  if (
-    !footprint ||
-    footprint.width > movementArea.width + EDGE_EPSILON ||
-    footprint.height > movementArea.height + EDGE_EPSILON
-  )
-    return null;
-
-  const halfWidth = footprint.width / 2;
-  const halfHeight = footprint.height / 2;
-  const minX = movementArea.x - movementArea.width / 2 + halfWidth;
-  const maxX = movementArea.x + movementArea.width / 2 - halfWidth;
-  const minY = movementArea.y - movementArea.height / 2 + halfHeight;
-  const maxY = movementArea.y + movementArea.height / 2 - halfHeight;
-  return {
-    x: Math.min(maxX, Math.max(minX, requested.x)),
-    y: Math.min(maxY, Math.max(minY, requested.y)),
-  };
+export interface PhotoPlacement {
+  position: PositionGeometry;
+  imageAspectRatio: number;
 }
 
-/** Clamp so that the artwork, at this size, stays within the area on every selected image. */
-export function clampArtworkCenterForImages(
-  requested: PercentPoint,
-  position: PositionGeometry,
+export function allowedCenters(
+  photos: readonly PhotoPlacement[],
   sizeIndex: number,
   artworkAspectRatio: number,
-  imageAspectRatios: readonly number[],
-): PercentPoint | null {
-  const area = position.movementArea;
-  if (!Number.isFinite(requested.x) || !Number.isFinite(requested.y)) return null;
-  if (!area || !areaInImage(area) || imageAspectRatios.length === 0) return null;
-
-  // The same print is widest on one image and highest on another.
-  let width = 0;
-  let height = 0;
-  for (const imageAspectRatio of imageAspectRatios) {
+): { minX: number; maxX: number; minY: number; maxY: number } | null {
+  if (!photos.length) return null;
+  const range = { minX: 0, maxX: 100, minY: 0, maxY: 100 };
+  for (const { position, imageAspectRatio } of photos) {
+    const area = position.movementArea;
+    if (!area || !areaInImage(area)) return null;
     const footprint = artworkFootprint(
       { x: 50, y: 50 },
       printWidthPercentForArtwork(position, sizeIndex, artworkAspectRatio, imageAspectRatio),
       artworkAspectRatio,
       imageAspectRatio,
     );
-    if (!footprint || footprint.width > area.width + EDGE_EPSILON || footprint.height > area.height + EDGE_EPSILON)
-      return null;
-    width = Math.max(width, footprint.width);
-    height = Math.max(height, footprint.height);
+    if (!footprint) return null;
+    const roomX = (area.width - footprint.width) / 2;
+    const roomY = (area.height - footprint.height) / 2;
+    range.minX = Math.max(range.minX, area.x - roomX);
+    range.maxX = Math.min(range.maxX, area.x + roomX);
+    range.minY = Math.max(range.minY, area.y - roomY);
+    range.maxY = Math.min(range.maxY, area.y + roomY);
   }
+  return range.minX <= range.maxX + EDGE_EPSILON && range.minY <= range.maxY + EDGE_EPSILON ? range : null;
+}
 
-  const minX = area.x - area.width / 2 + width / 2;
-  const maxX = area.x + area.width / 2 - width / 2;
-  const minY = area.y - area.height / 2 + height / 2;
-  const maxY = area.y + area.height / 2 - height / 2;
+export function clampArtworkCenter(
+  requested: PercentPoint,
+  photos: readonly PhotoPlacement[],
+  sizeIndex: number,
+  artworkAspectRatio: number,
+): PercentPoint | null {
+  const range = allowedCenters(photos, sizeIndex, artworkAspectRatio);
+  if (!range || !Number.isFinite(requested.x) || !Number.isFinite(requested.y)) return null;
   return {
-    x: Math.min(maxX, Math.max(minX, requested.x)),
-    y: Math.min(maxY, Math.max(minY, requested.y)),
+    x: Math.min(range.maxX, Math.max(range.minX, requested.x)),
+    y: Math.min(range.maxY, Math.max(range.minY, requested.y)),
   };
 }
 
-/**
- * True only when the whole artwork already fits; this never moves the design. A saved position comes back rounded to a
- * millionth of the image, so it may be that much outside.
- */
-export function isArtworkCenterAllowed(
-  center: PercentPoint,
-  movementArea: MovementArea,
-  widthPercent: number,
+/** A saved position is rounded to a millionth of the image, so it may be that much outside. */
+export function isPrintAllowed(
+  print: PrintGeometry,
+  photos: readonly PhotoPlacement[],
   artworkAspectRatio: number,
-  imageAspectRatio: number,
 ): boolean {
-  const clamped = clampArtworkCenter(center, movementArea, widthPercent, artworkAspectRatio, imageAspectRatio);
   return (
-    clamped !== null &&
-    Math.abs(clamped.x - center.x) <= POSITION_EPSILON &&
-    Math.abs(clamped.y - center.y) <= POSITION_EPSILON
+    photos.length > 0 &&
+    photos.every((photo) => {
+      const center = resolvePrintCenter(photo.position, print);
+      const clamped = clampArtworkCenter(center, [photo], print.size, artworkAspectRatio);
+      return (
+        clamped !== null &&
+        Math.abs(clamped.x - center.x) <= POSITION_EPSILON &&
+        Math.abs(clamped.y - center.y) <= POSITION_EPSILON
+      );
+    })
   );
 }
 
-/** Preset indexes whose complete artwork can fit inside this movement area. */
-export function availablePrintSizes(
-  position: PositionGeometry,
-  artworkAspectRatio: number,
-  imageAspectRatio: number,
-): number[] {
-  return availablePrintSizesForImages(position, artworkAspectRatio, [imageAspectRatio]);
+/** The merchant's own center on every photo counts as no position. */
+export function printAtCenter<P extends PrintGeometry>(
+  print: P,
+  photos: readonly PhotoPlacement[],
+  center: PercentPoint,
+): P {
+  const isDefault = photos.every(({ position }) => samePoint(position, center));
+  return { ...print, position: isDefault ? undefined : center };
 }
 
-/** Preset indexes whose full artwork fits every selected source image. */
-export function availablePrintSizesForImages(
-  position: PositionGeometry,
+export function printAtSize<P extends PrintGeometry>(
+  print: P,
+  sizeIndex: number,
+  photos: readonly PhotoPlacement[],
   artworkAspectRatio: number,
-  imageAspectRatios: readonly number[],
+): P {
+  const resized = { ...print, size: sizeIndex };
+  const [shown] = photos;
+  if (!shown || isPrintAllowed(resized, photos, artworkAspectRatio)) return resized;
+  const center = clampArtworkCenter(resolvePrintCenter(shown.position, print), photos, sizeIndex, artworkAspectRatio);
+  return center ? printAtCenter(resized, photos, center) : { ...resized, position: undefined };
+}
+
+export function availablePrintSizes(
+  print: PrintGeometry,
+  photos: readonly PhotoPlacement[],
+  artworkAspectRatio: number,
 ): number[] {
-  const area = position.movementArea;
-  if (!area || imageAspectRatios.length === 0) return [];
-  return position.dimensions.flatMap((_, sizeIndex) =>
-    clampArtworkCenterForImages(area, position, sizeIndex, artworkAspectRatio, imageAspectRatios) ? [sizeIndex] : [],
+  return (photos[0]?.position.dimensions ?? []).flatMap((_, sizeIndex) =>
+    isPrintAllowed(printAtSize(print, sizeIndex, photos, artworkAspectRatio), photos, artworkAspectRatio)
+      ? [sizeIndex]
+      : [],
   );
 }

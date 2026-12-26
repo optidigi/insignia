@@ -10,7 +10,6 @@ import AdminResourceTable, {
 import AdminSkeletonBar from './AdminSkeletonBar';
 import { SkeletonGrid, SkeletonStack } from './AdminSkeletonLayout';
 
-/** Keep the initial Products placeholder aligned with the loaded five-column table. */
 export default function ProductsTableSkeleton({ toolbar = false }: { toolbar?: boolean }) {
   const { t } = useAdminLocale();
   return (

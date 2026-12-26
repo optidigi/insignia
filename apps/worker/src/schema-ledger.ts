@@ -1,15 +1,10 @@
 import { readdir } from 'node:fs/promises';
 import type { Observability } from '@insignia/observability';
 
-/** The image's own migrations: build-worker.sh copies packages/database/migrations next to dist. */
+/** build-worker.sh copies packages/database/migrations next to dist. */
 const BUNDLED_MIGRATIONS = new URL('../migrations/', import.meta.url);
 
-/**
- * #802: compares the applied `schema_migrations` ledger with the migrations bundled in this image. Drift logs
- * one `schema_ledger_drift` warning when it appears or changes; an equal ledger logs nothing. An unreadable
- * ledger logs `schema_ledger_unavailable` once. Readiness is unaffected, and the check never throws.
- * Without a bundle (a source checkout rather than the image) there is nothing to compare, so it does nothing.
- */
+/** Without a bundle (a source checkout) there is nothing to compare. */
 export function createSchemaLedgerCheck(input: {
   directory?: string | URL;
   database: { query(sql: string): Promise<{ rows: { version: string }[] }> };
@@ -45,7 +40,6 @@ export function createSchemaLedgerCheck(input: {
         input.logger.warn('schema_ledger_drift', { schemaLedger: { missingVersions, unexpectedVersions } });
       reported = state;
     } catch {
-      // Diagnostics only: a failed log is retried on the next pass.
       reported = undefined;
     }
   };

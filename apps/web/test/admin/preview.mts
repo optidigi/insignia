@@ -1,15 +1,19 @@
-/** Secret-free local composition preview. Never imported or packaged by the application. */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { draft, response } from '../../../../frontend/admin/examples/admin/support/product-fixture.mts';
 import { jsonRecord } from './support/fixtures.mts';
-import { draft, response } from './support/product-fixture.mts';
 
 const state = process.env.INSIGNIA_PREVIEW_STATE ?? 'normal';
 if (!['normal', 'empty', 'denied', 'unavailable', 'loading'].includes(state))
   throw new Error('INSIGNIA_PREVIEW_STATE must be normal, empty, denied, unavailable or loading');
-const fixtures = jsonRecord(await readFile(new URL('./support/preview-fixtures.json', import.meta.url), 'utf8'));
+const fixtures = jsonRecord(
+  await readFile(
+    new URL('../../../../frontend/admin/examples/admin/support/preview-fixtures.json', import.meta.url),
+    'utf8',
+  ),
+);
 const config = response(draft());
 config.product.title = 'Cotton crewneck — local sample';
 if (config.product.imageUrl)
@@ -45,7 +49,6 @@ fixtures['/api/admin/methods'] = catalogue;
 fixtures['/api/admin/products'] = { products: [config.product], nextCursor: null };
 fixtures['/api/admin/products/111/config'] = config;
 const child = spawn(process.execPath, [new URL('../../dist/server/entry.mjs', import.meta.url).pathname], {
-  // Deliberately exclude ambient credentials, DATABASE_URL and production configuration.
   env: { PATH: process.env.PATH, HOST: '127.0.0.1', PORT: '0', SHOPIFY_CLIENT_ID: '11111111111111111111111111111111' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -120,7 +123,6 @@ const server = createServer(async (request, reply) => {
       reply.end(JSON.stringify(data ?? { error: 'No synthetic fixture for this resource' }));
       return;
     }
-    // No webhook, proxy, upload, release or other command route reaches the real SSR server.
     if (
       request.method !== 'GET' ||
       (!url.pathname.startsWith('/admin') &&

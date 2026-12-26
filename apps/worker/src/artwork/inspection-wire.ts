@@ -4,7 +4,7 @@ import { MAX_BYTES, MAX_EDGE, MAX_PIXELS } from './limits.js';
 
 export const INSPECTION_INPUT_LIMIT = MAX_BYTES;
 export const INSPECTION_OUTPUT_LIMIT = 3 * 1024 * 1024;
-/** Treat even the private peer as untrusted; bind the result to the caller's exact buffer. */
+/** Treat even the private peer as untrusted; bind the result to the caller's buffer. */
 export function decodeInspectionResult(value: unknown, original: Uint8Array): ArtworkInspection {
   const result = value as Record<string, unknown> | null;
   if (

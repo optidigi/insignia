@@ -76,7 +76,7 @@ function mapScope(row: ScopeRow | undefined): Scope | null {
       }
     : null;
 }
-/** Active scope through the definer function (migration 58); `lock` holds shop and installation rows. */
+/** `lock` also locks the shop and installation rows. */
 async function readScope(
   executor: Kysely<Database> | Transaction<Database>,
   shopId: string,
@@ -109,10 +109,7 @@ function checkedId(keyId: number): void {
 
 /** All writes hold the shop and active installation locks until commit. */
 export class PgSigningKeyRepository {
-  /**
-   * `privateHalves` is for the signer process only: the web runtime has no SELECT on
-   * `private_envelope`, so by default the column is never read and `privateEnvelope` is null.
-   */
+  /** For the signer process only: the web runtime has no SELECT on `private_envelope`, so by default it isn't read. */
   constructor(
     private readonly database: Kysely<Database>,
     private readonly options: { privateHalves?: boolean } = {},
@@ -141,13 +138,8 @@ export class PgSigningKeyRepository {
     return result.rows.map(mapKey);
   }
 
-  /**
-   * Signer: `FOR SHARE` conflicts with every lifecycle UPDATE (they take FOR NO KEY UPDATE; FOR KEY
-   * SHARE would not), so a revoke waits for an in-flight signature and the signature waits for an
-   * uncommitted revoke, then re-reads the committed row. The scope is read unlocked: a web fence
-   * holds the shop and installation rows while it calls the signer, and nothing that holds a
-   * conflicting key-row lock waits on the fence, so no lock cycle forms.
-   */
+  /** `FOR SHARE` conflicts with lifecycle UPDATEs (FOR KEY SHARE would not), so a revoke and a signature wait for
+   * each other. The scope is read unlocked: a web fence holds those rows while it calls the signer. */
   async holdForSigning<T>(
     scope: Scope,
     keyId: number,
@@ -230,10 +222,8 @@ export class PgSigningKeyRepository {
         throw new Error('Pending signing key required');
       if (beforeWrite && !beforeWrite()) throw new Error('Signing write authority expired');
       if (old.rows[0])
-        // Backstop: a retired key never stays verifiable forever. UTC day + 4 is never earlier than
-        // the owner flow's scheduled shop-local day + 3 (a shop-local day is at most UTC day + 1).
-        // The retired key's private half is scrubbed in the same transaction (one-way); its public
-        // key and window stay so outstanding carts keep verifying until the window closes.
+        // Backstop: UTC day + 4 is never earlier than the owner flow's shop-local day + 3. The private half is
+        // scrubbed (one-way); public key and window stay so outstanding carts keep verifying.
         await sql`UPDATE signing_keys SET state='retiring', retired_at=clock_timestamp(),
           private_envelope=NULL, wrapping_key_id=NULL,
           last_valid_day=LEAST(last_valid_day, GREATEST(first_valid_day, floor(extract(epoch from clock_timestamp()) / 86400)::int + 4)) WHERE shop_id=${scope.shopId} AND installation_generation=${scope.installationGeneration}::bigint AND key_id=${old.rows[0].key_id}`.execute(
@@ -247,10 +237,7 @@ export class PgSigningKeyRepository {
     });
   }
 
-  /**
-   * Shortens the still-active key's window before a rotation publishes it, so the published and
-   * stored configs agree when activation makes it retiring. Only shortens; never extends.
-   */
+  /** Shortens the key's window before a rotation publishes it, so published and stored configs agree. */
   async scheduleRetirement(scope: Scope, keyId: number, lastDay: number, beforeWrite?: () => boolean): Promise<void> {
     checkedId(keyId);
     if (!Number.isInteger(lastDay) || lastDay < 0 || lastDay > 0x7fffffff)
@@ -278,7 +265,6 @@ export class PgSigningKeyRepository {
     });
   }
 
-  /** Replaces an envelope sealed under `expectedWrappingKeyId` (KEK rotation); identity is untouched. */
   async rewrap(scope: Scope, keyId: number, expectedWrappingKeyId: string, envelope: { kid: string }): Promise<void> {
     checkedId(keyId);
     if (!expectedWrappingKeyId || !envelope?.kid) throw new TypeError('Invalid signing envelope rewrap');
@@ -324,10 +310,7 @@ export class PgSigningKeyRepository {
     });
   }
 
-  /**
-   * Worker maintenance: retired or revoked keys whose window closed become destroyed (same
-   * conservative UTC rule as `destroy`). Runs through a definer function; no key material is read.
-   */
+  /** Same conservative UTC rule as `destroy`; no key material is read. */
   async destroyExpired(maximumRows = 100): Promise<number> {
     if (!Number.isInteger(maximumRows) || maximumRows < 1 || maximumRows > 100)
       throw new TypeError('Invalid signing key destruction limit');

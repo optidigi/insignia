@@ -3,34 +3,29 @@ name: insignia-tdd
 description: Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions "red-green-refactor", or wants integration tests.
 ---
 
-# Test-Driven Development
+# Test-driven development
 
-TDD is the red → green loop. This skill is the reference that makes that loop produce tests worth keeping: what a good test is, where tests go, the anti-patterns, and the rules of the loop. Use the relevant guidance for the current behavior. Project adaptation: the owner delegates test seams and refactoring decisions; this pinned skill supplies techniques, not approval gates.
+Choose the seam and the refactoring yourself; no approval is needed when the requirements already say what should happen.
 
-When exploring the codebase, read `CONTEXT.md` (if it exists) so test names and interface vocabulary match the project's domain language, and respect ADRs in the area you're touching.
+## The loop
 
-## What a good test is
+1. Write one failing test for one behaviour, and see it fail for the right reason.
+2. Write only the code that makes it pass.
+3. Repeat. Each test uses what the last one taught you, so don't write all tests first.
+4. Refactor whenever passing tests protect you.
 
-Tests verify behavior through public interfaces, not implementation details. Code can change entirely; tests shouldn't. A good test reads like a specification: "user can checkout with valid cart" tells you exactly what capability exists, and it survives refactors because it doesn't care about internal structure.
+## What to test
 
-See [tests.md](tests.md) for examples and [mocking.md](mocking.md) for mocking guidelines.
+Test at a **seam**: the public boundary where a caller sees the result. Choose the smallest one that can still show the failure. A race, a lock or a grant needs the real database and the real role; a pure rule needs only its function.
 
-## Seams: where tests go
+A good test survives a rewrite of the code behind it. These don't:
 
-A **seam** is the public boundary you test at: the interface where you observe behavior without reaching inside. Tests live at seams, never against internals.
+- **Coupled to the implementation**: it mocks our own modules, calls private functions, counts calls or asserts on source text.
+- **Tautological**: it computes the expected value the way the code does. Take it from the specification or a worked example: `expect(total).toBe(15)`, not a second sum.
+- **Through a side door**: it queries a table when the interface can answer. Look in the database only when the stored row is what matters, such as an erasure.
 
-Choose a meaningful public seam under delegated project authority. State the expected behavior and select the smallest test that can distinguish the contract failure; user confirmation is unnecessary when existing requirements supply the intended behavior.
+## Mocks
 
-When interface shape is in question, identify its actual caller, responsibility and external effects first. Keep the public boundary small and exercise the invariant through it; use the architecture plan and nearby application ports as the project vocabulary.
+Replace only what we don't control: Shopify, Cloudflare, object storage, time and randomness. Pass it in as a port with one function per operation, so a fake returns one shape. Use a real PostgreSQL ([how](../../../packages/database/README.md#run-the-database-tests)).
 
-## Anti-patterns
-
-- **Implementation-coupled**: mocks internal collaborators, tests private methods, or verifies through a side channel (querying the database instead of using the interface). The tell: the test breaks when you refactor but behavior hasn't changed.
-- **Tautological**: the assertion recomputes the expected value the way the code does (`expect(add(a, b)).toBe(a + b)`, a snapshot derived by hand the same way, a constant asserted equal to itself), so it passes by construction and can never disagree with the code. Expected values must come from an independent source of truth: a known-good literal, a worked example, the spec.
-- **Horizontal slicing**: writing all tests first, then all implementation. Bulk tests verify _imagined_ behavior: you test the _shape_ of things rather than user-facing behavior, the tests go insensitive to real changes, and you commit to test structure before understanding the implementation. Work in **vertical slices** instead: one test → one implementation → repeat, each test a **tracer bullet** that responds to what the last cycle taught you.
-
-## Rules of the loop
-
-- **Red before green.** Write the failing test first, then only enough code to pass it. Don't anticipate future tests or add speculative features.
-- **One slice at a time.** One seam, one test, one minimal implementation per cycle.
-- **Refactor when protected.** Use passing behavioral checks and impact review to simplify code whenever justified.
+Database and browser tests have their own rules in CI: see the [qualification reference](../PROJECT-QUALIFICATION.md).

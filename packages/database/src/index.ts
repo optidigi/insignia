@@ -10,7 +10,12 @@ export { createDurableCore, type DurableCore, type DurableTransaction } from './
 export { canonicalJson, revisionContentHash, sha256CanonicalJson } from './hash/canonical.js';
 export { type BuyerProposal, type BuyerRepository, type BuyerScope, BuyerStateError } from './repositories/buyer.js';
 export { CONFIG_DRAFT_STORAGE_VERSION, type ConfigRecord, type RevisionRecord } from './repositories/config.js';
-export { type CurrentPublication, publicationSettled } from './repositories/current-publication.js';
+export {
+  type CurrentPublication,
+  publicationEnded,
+  publicationOpen,
+  publicationRunning,
+} from './repositories/current-publication.js';
 export type { CustomerPrivacyProcessing, CustomerPrivacyRepository } from './repositories/customer-privacy.js';
 export type { LeftoverFieldsPage, LeftoverProductFieldsRepository } from './repositories/leftover-product-fields.js';
 export type { LivePriceUse, PreparedDrafts } from './repositories/live-prices.js';
@@ -21,11 +26,6 @@ export type {
   ProductPresenceRepository,
 } from './repositories/product-presence.js';
 export { PublicationAnchorConflictError } from './repositories/production-publication.js';
-export {
-  OperatorCommandError,
-  type OperatorHoldInspection,
-  type OperatorRestoreResult,
-} from './repositories/publication-hold-operator.js';
 export {
   PURCHASE_RECEIPT_ATTEMPTS,
   PURCHASE_RECEIPT_RETRY_BASE_SECONDS,
@@ -71,17 +71,4 @@ export type {
   ShopRecord,
 } from './repositories/tenant.js';
 export { ManagedInstallationError } from './repositories/tenant.js';
-export {
-  type UsageDeliveryBinding,
-  type UsageDeliveryIntent,
-  type UsageDeliveryIntentRepository,
-  UsageDeliveryIntentStateError,
-  type UsageDeliveryPreparation,
-} from './repositories/usage-delivery-intent.js';
-export {
-  type UsageLedgerRecord,
-  type UsageLedgerRepository,
-  type UsageLedgerScope,
-  UsageLedgerStateError,
-} from './repositories/usage-ledger.js';
 export { createSignerKeyStore } from './signer-store.js';

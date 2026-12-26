@@ -141,16 +141,8 @@ async function assertNoObservedUninstall(
   transaction: Transaction<Database>,
   input: ManagedInstallationInput,
 ): Promise<void> {
-  // A removed new installation may have been observed while the durable
-  // predecessor was inactive. Its signed delivery can already be processed
-  // as stale against that predecessor. Read immutable ingress evidence,
-  // regardless of processing state, before creating/advancing an active era.
-  // This remains a conservative fail-closed bootstrap fence. Header topic/time
-  // are unqualified and can cause denial; matching signed Shop bytes supply no
-  // independent uninstall-purpose or generation authority. This check must not
-  // be treated as a qualified uninstall or proof of its absence.
-  // Once bytes are unavailable, keep a conservative typed fence for relevant
-  // evidence. Erasure is not proof that the installation survived an uninstall.
+  // A removal may be processed as stale against the predecessor, so read ingress evidence in any state before a
+  // new era. Unsigned headers can only deny; erased bytes keep the fence too.
   const removed = await sql<{ removed: boolean }>`
   WITH candidates AS (
     SELECT CASE WHEN inbox.erasure_state='retained' AND inbox.purge_after IS NOT NULL
@@ -283,8 +275,7 @@ export function createTenantRepository(executor: DatabaseExecutor) {
           if (!error || typeof error !== 'object' || !('code' in error) || error.code !== '23505') throw error;
           await sql`ROLLBACK TO SAVEPOINT managed_installation_create`.execute(transaction);
           await sql`RELEASE SAVEPOINT managed_installation_create`.execute(transaction);
-          // An independent writer can bypass advisory locks. A uniqueness error
-          // alone never proves success: re-read all provider-bound fields.
+          // A writer can bypass the advisory locks, and a uniqueness error isn't success: re-read provider fields.
           await transaction
             .selectFrom('shops')
             .select('shop_id')
@@ -358,7 +349,13 @@ export function createTenantRepository(executor: DatabaseExecutor) {
         .innerJoin('installation_generations as i', (join) =>
           join.onRef('i.shop_id', '=', 'shops.shop_id').onRef('i.generation', '=', 'shops.current_generation'),
         )
-        .select(['shops.shop_id', 'shops.shop_domain', 'shops.shopify_shop_id', 'shops.current_generation'])
+        .select([
+          'shops.shop_id',
+          'shops.shop_domain',
+          'shops.shopify_shop_id',
+          'shops.current_generation',
+          'i.external_installation_id',
+        ])
         .where('shops.shop_id', '=', input.shopId)
         .where('shops.current_generation', '=', input.installationGeneration)
         .where('i.deactivated_at', 'is', null)
@@ -369,6 +366,7 @@ export function createTenantRepository(executor: DatabaseExecutor) {
         shopDomain: row.shop_domain,
         shopifyShopId: row.shopify_shop_id,
         installationGeneration: row.current_generation,
+        externalInstallationId: row.external_installation_id,
       };
     },
     async getShop(shopId: string): Promise<ShopRecord | null> {
@@ -386,42 +384,6 @@ export function createTenantRepository(executor: DatabaseExecutor) {
         .where('shop_domain', '=', shopDomain)
         .executeTakeFirst();
       return row ? mapShop(row) : null;
-    },
-    async getUsageInstallationWindow(input: { shopId: string; installationGeneration: string }) {
-      if (
-        !input ||
-        typeof input.shopId !== 'string' ||
-        !input.shopId ||
-        input.shopId.length > 256 ||
-        typeof input.installationGeneration !== 'string' ||
-        !/^[1-9][0-9]{0,18}$/.test(input.installationGeneration) ||
-        BigInt(input.installationGeneration) > 9223372036854775807n
-      )
-        throw new Error('Invalid usage installation scope');
-      const row = await executor
-        .selectFrom('shops')
-        .innerJoin('installation_generations as i', 'i.shop_id', 'shops.shop_id')
-        .select([
-          'shops.shop_id',
-          'shops.shopify_shop_id',
-          'shops.current_generation',
-          'i.generation',
-          'i.activated_at',
-          'i.deactivated_at',
-        ])
-        .where('shops.shop_id', '=', input.shopId)
-        .where('i.generation', '=', input.installationGeneration)
-        .executeTakeFirst();
-      return row?.shopify_shop_id
-        ? {
-            shopId: row.shop_id,
-            providerShopId: `gid://shopify/Shop/${row.shopify_shop_id}`,
-            currentGeneration: row.current_generation,
-            generation: row.generation,
-            activatedAt: row.activated_at.toISOString(),
-            deactivatedAt: row.deactivated_at?.toISOString() ?? null,
-          }
-        : null;
     },
     async getCurrentAdminInstallation(shopId: string): Promise<{
       generation: string;
@@ -563,8 +525,7 @@ export function createTenantRepository(executor: DatabaseExecutor) {
         .executeTakeFirst();
       if (!shop || shop.current_generation !== expectedGeneration) return 'stale';
       if (beforeDeactivate) {
-        // The uninstall retention guard must run after all row lock waits,
-        // immediately before any installation/credential/publication effect.
+        // The uninstall guard runs after all row lock waits, immediately before any effect.
         await transaction
           .selectFrom('installation_generations')
           .select('generation')

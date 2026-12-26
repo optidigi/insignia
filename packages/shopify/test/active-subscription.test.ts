@@ -233,6 +233,7 @@ describe('Partner activeSubscription normalization', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({
       method: 'POST',
+      redirect: 'error',
       headers: { 'content-type': 'application/json', 'x-shopify-access-token': 'synthetic-token' },
     });
     for (const [status, kind] of [
@@ -282,7 +283,7 @@ describe('Partner activeSubscription normalization', () => {
 describe('exact Partner timestamp precision at the active subscription boundary', () => {
   test('accepts six-fraction zero extension without changing the instant', async () => {
     const value = contract({
-      currentBillingCycle: { startTime: '2026-09-01T00:00:00.123000Z', endTime: '2026-10-01T00:00:00.000000Z' },
+      currentBillingCycle: { startTime: '2026-09-01T00:00:00.123000Z', endTime: '2026-10-01T02:00:00+02:00' },
     });
     expect((await client(response(value)).read({ appId, shopId })).currentBillingCycle).toEqual({
       startTime: '2026-09-01T00:00:00.123Z',
@@ -290,7 +291,7 @@ describe('exact Partner timestamp precision at the active subscription boundary'
     });
   });
   test('refuses sub-millisecond information loss and unknown timezone offsets', async () => {
-    for (const startTime of ['2026-09-01T00:00:00.123001Z', '2026-09-01T00:00:00-00:00']) {
+    for (const startTime of ['2026-09-01T00:00:00.123001Z', '2026-09-01T00:00:00-00:00', '2026-02-30T00:00:00Z']) {
       await expect(
         client(response(contract({ currentBillingCycle: { startTime, endTime: '2026-10-01T00:00:00Z' } }))).read({
           appId,

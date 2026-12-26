@@ -17,7 +17,6 @@ import { selectedProductDraft } from './selected-product.ts';
 
 const cellKey = (placementId: string, sizeId: string) => JSON.stringify([placementId, sizeId]);
 
-/** Apply catalogue changes only where explicit bindings prove inheritance. */
 export function reconcileSelectedMethodSetup(
   source: SelectedProductSetup,
   methodId: string,
@@ -87,7 +86,8 @@ export function reconcileSelectedMethodSetup(
       pricing,
       amount,
     };
-    // With one price of the product's own, a size added later still says "catalog", but no catalog price applies to it.
+    // With one price of the product's own, a later size still says "catalog", but no catalog price
+    // applies.
     const own = pricing === 'fixed' && explicitDefault !== null;
     for (const { size, field } of cells)
       if (field && !(own && field.source === 'catalog')) size.prices[localId] = field.value;
@@ -95,7 +95,7 @@ export function reconcileSelectedMethodSetup(
   return { ...source, product, methodBindings: bindings };
 }
 
-/** What a saved method makes of every draft that uses it: the slow part, done before the shop's lock is taken. */
+/** The slow part, done before the shop's lock is taken. */
 export async function prepareSelectedMethodDrafts(
   core: DurableCore,
   shopId: string,
@@ -119,14 +119,13 @@ export async function prepareSelectedMethodDrafts(
   return prepared;
 }
 
-/** Caller already holds the current tenant authorization lock; each affected draft is CAS-updated. */
+/** The caller already holds the tenant authorization lock. */
 export async function reconcileSelectedMethodDrafts(input: {
   core: DurableCore;
   transaction: DurableTransaction;
   shopId: string;
   methodId: string;
   current: VersionedMethodConfiguration | null;
-  /** Only these products; without it every product that uses the method. */
   configIds?: readonly string[];
 }) {
   const { core, transaction, shopId } = input;
@@ -153,7 +152,6 @@ export async function reconcileSelectedMethodDrafts(input: {
   }
 }
 
-/** A retained snapshot cannot silently become an unbound legacy copy. */
 export class SelectedMethodBindingContinuityError extends Error {
   constructor() {
     super('Configured Method inheritance metadata changed. Reload and review the draft.');
@@ -161,7 +159,6 @@ export class SelectedMethodBindingContinuityError extends Error {
 }
 class SelectedMethodReviewRequiredError extends Error {}
 
-/** Normalize newly imported bindings against the current catalogue inside the draft command transaction. */
 export async function reconcileIncomingSelectedSetup(
   core: DurableCore,
   transaction: DurableTransaction,
@@ -172,7 +169,7 @@ export async function reconcileIncomingSelectedSetup(
 ): Promise<SelectedProductSetup> {
   const retained = new Set(source.product.methods.map((method) => method.id));
   for (const [localId, binding] of Object.entries(previous?.methodBindings ?? {})) {
-    if (!retained.has(localId)) continue; // Removing the snapshot is an explicit remove decision.
+    if (!retained.has(localId)) continue;
     const incoming = source.methodBindings[localId];
     if (!incoming || incoming.catalogMethodId !== binding.catalogMethodId)
       throw new SelectedMethodBindingContinuityError();
@@ -206,10 +203,7 @@ export async function reconcileIncomingSelectedSetup(
   return setup;
 }
 
-/**
- * New publication must use current inherited facts, without changing its frozen candidate. A stored legacy
- * `unassigned` review is resolved, so it never makes a candidate stale.
- */
+/** A stored legacy `unassigned` review is resolved, so it never makes a candidate stale. */
 export async function selectedMethodPublicationIsCurrent(
   core: DurableCore,
   transaction: DurableTransaction,

@@ -45,14 +45,12 @@ export async function handleShopifyWebhook(
   request: Request,
   dependencies: {
     secrets: readonly string[];
-    /** Exclusive-purpose private destination; generic route never supplies this. */
     fixedTopic?: 'app/uninstalled';
     ingress?: ShopifyWebhookIngressPort;
     queue?: ShopifyWebhookQueuePort;
     getHandoff?: () => Promise<{ ingress: ShopifyWebhookIngressPort; queue: ShopifyWebhookQueuePort }>;
     metrics?: { webhook(outcome: 'received' | 'duplicate' | 'rejected' | 'enqueue_failure'): void };
     onAccepted?: (input: { inboxId: string; kind: 'received' | 'duplicate' | 'processed' }) => Promise<void>;
-    /** Unexpected handoff failure (503) observation: route and reduced error only. */
     recordSystemFailure?: SystemFailureRecorder;
   },
 ): Promise<Response> {
@@ -75,7 +73,6 @@ export async function handleShopifyWebhook(
     dependencies.metrics?.webhook(error instanceof ShopifyQueueHandoffError ? 'enqueue_failure' : 'rejected');
     const status =
       error instanceof WebhookBodyTooLargeError ? 413 : error instanceof InvalidShopifyWebhookError ? 401 : 503;
-    // Queue loss and an expired payload are classified 503s with their own counter or body.
     if (
       status === 503 &&
       !(error instanceof ShopifyQueueHandoffError) &&
@@ -99,8 +96,7 @@ export async function handleShopifyWebhook(
   }
 }
 
-/** Builds the handler's dependencies per request. A setup failure is the route's own unexpected 503;
- * every built request is delegated to the handler unchanged. */
+/** A setup failure is the route's own unexpected 503. */
 export async function handleShopifyWebhookRoute(
   request: Request,
   setup: () => Parameters<typeof handleShopifyWebhook>[1],

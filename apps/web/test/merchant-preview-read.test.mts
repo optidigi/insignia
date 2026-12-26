@@ -155,6 +155,7 @@ test('merchant purchase projection reads the purchased revision and caps URLs at
         installationEndedAt: null,
         erasedForCustomer: false,
         lines: [],
+        payloadCollectedAt: '2026-10-08T05:00:30Z',
         payloadExpiresAt: '2026-10-15T05:00:30Z',
         designPayload: {
           version: 'm8-purchase-design-v1',
@@ -384,6 +385,7 @@ test('an optional preview lookup failure degrades through buyer and purchase pro
                 installationEndedAt: null,
                 erasedForCustomer: false,
                 lines: [],
+                payloadCollectedAt: '2026-10-08T05:00:30Z',
                 payloadExpiresAt: '2026-10-15T05:00:30Z',
                 designPayload: {
                   version: 'm8-purchase-design-v1',

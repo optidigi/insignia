@@ -5,7 +5,6 @@ import { createProductModel, type Position, samples } from '../model';
 import { StorefrontHostPreview } from '../storefront-host-preview';
 import { createLocalRuntime } from './local-runtime';
 
-/** The only composition that knows fixture artwork, preview URLs and the local saved-design store. */
 export function LocalDesigner({
   config,
   showExample,

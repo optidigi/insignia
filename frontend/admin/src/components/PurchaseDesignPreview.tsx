@@ -12,7 +12,6 @@ interface PurchaseDesignPreviewProps {
   disabled: boolean;
 }
 
-/** Mount a single preview only while the merchant is viewing the design. */
 export default function PurchaseDesignPreview({
   purchaseId,
   group,

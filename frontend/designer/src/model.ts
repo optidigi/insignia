@@ -14,10 +14,9 @@ export interface Artwork {
   url: string;
   width: number;
   height: number;
-  /** The image file's own size in pixels, only for a raster image; `width` and `height` may keep just its shape. */
+  /** Only for a raster image; `width` and `height` may keep just its shape. */
   pixels?: { width: number; height: number };
   sample?: boolean;
-  /** Presentation leases only; the server remains artwork authority. */
   previewExpiresAt?: string;
   assetExpiresAt?: string;
 }
@@ -25,11 +24,9 @@ export interface Artwork {
 export interface Print {
   id: PositionId;
   artworkId: string | null;
-  /** Retained backend identity for this specific deferred placement. */
   deferredIntentId?: string;
   size: number;
   method: Method;
-  /** Omitted means the merchant's configured center. */
   position?: PercentPoint | undefined;
 }
 
@@ -54,7 +51,6 @@ export const samples: Artwork[] = [
 
 export type Quantities = Partial<Record<string, number>>;
 
-/** What the product page has selected when the Designer opens: a fresh design starts with it (#499). */
 export interface ProductPageSelection {
   variantId: string;
   quantity: number;
@@ -69,7 +65,6 @@ export interface VariantMatrixCell {
   columnId: string;
   variantId: string;
   available: boolean;
-  /** Unavailable because its stock is gone. Left out when the reason is another one or unknown. */
   soldOut?: boolean | undefined;
 }
 
@@ -83,15 +78,13 @@ export interface Design {
   options?: { optionId: string; valueId: string }[];
   prints: Print[];
   quantities: Quantities;
-  /** Exact Shopify identities, derived from configured cells at commit time. */
   variants?: SelectedVariant[];
 }
 
 export const totalQuantity = (quantities: Quantities): number =>
   Object.values(quantities).reduce<number>((sum, quantity) => sum + (quantity ?? 0), 0);
 
-// Config is parsed at the fixture boundary. State belongs to that config and
-// resets when scenarios change; width indexes are not portable between configs.
+// State belongs to one config: width indexes are not portable between configs.
 export function createProductModel(config: ProductConfig, moneyLocale = config.locale, activeColor?: ColorId) {
   const money = priceFormatter(config.currency, moneyLocale);
 
@@ -109,35 +102,14 @@ export function createProductModel(config: ProductConfig, moneyLocale = config.l
   }
 
   function isCombinationAvailable(positionId: PositionId, sizeIndex: number, methodId: Method): boolean {
-    const position = positionFor(positionId);
-    if (
-      !Number.isInteger(sizeIndex) ||
-      position.dimensions[sizeIndex] === undefined ||
-      !position.methodIds.includes(methodId)
-    )
-      return false;
-    const prices = position.methodSizePrices?.[methodId];
-    return prices === undefined || (prices[sizeIndex] !== null && prices[sizeIndex] !== undefined);
+    return typeof positionFor(positionId).methodSizePrices[methodId]?.[sizeIndex] === 'number';
   }
 
   function printPrice(print: Print): number {
-    const position = positionFor(print.id);
-    if (!isCombinationAvailable(print.id, print.size, print.method)) {
+    const price = positionFor(print.id).methodSizePrices[print.method]?.[print.size];
+    if (typeof price !== 'number')
       throw new Error(`Unavailable print option: ${print.id}/${print.method}/${print.size}`);
-    }
-    const exactPrice = position.methodSizePrices?.[print.method]?.[print.size];
-    if (exactPrice !== undefined && exactPrice !== null) return exactPrice;
-    if (exactPrice === null) {
-      throw new Error(`Unavailable print option: ${print.id}/${print.method}/${print.size}`);
-    }
-    const sizePrice = position.sizePrices[print.size];
-    if (!Number.isInteger(print.size) || sizePrice === undefined) {
-      throw new Error(`Unknown print size: ${print.id}/${print.size}`);
-    }
-    if (!position.methodIds.includes(print.method)) {
-      throw new Error(`Method ${print.method} is unavailable at ${print.id}`);
-    }
-    return position.price + sizePrice + methodFor(print.method).surcharge;
+    return price;
   }
 
   function unitPrice(prints: Print[]): number {

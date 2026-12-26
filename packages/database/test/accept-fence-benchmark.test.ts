@@ -8,13 +8,8 @@ import { acceptance } from './support/acceptance.js';
 import { openTestDatabase } from './support/postgres.js';
 import { purchaseFixture } from './support/purchase-fixture.js';
 
-/**
- * Opt-in local benchmark for #381 (INSIGNIA_ACCEPT_BENCHMARK=1 inside the isolated database runner).
- * It reproduces the buyer acceptance shape: a ten-connection buyer pool shared by the fence
- * transaction and the reads production makes inside it (desired public config, then the signer's
- * key re-selection), a separate four-connection signer pool, and real Ed25519 line-set signing.
- * A probe takes the rotation/epoch/revocation fence (signing_key_scope with lock) every 250 ms.
- */
+/** Opt-in benchmark (INSIGNIA_ACCEPT_BENCHMARK=1 in the isolated database runner) of buyer acceptance: ten
+ * buyer and four signer connections, real signing, and a rotation fence probe every 250 ms. */
 const enabled = Boolean(process.env.DATABASE_URL) && process.env.INSIGNIA_ACCEPT_BENCHMARK === '1';
 const seconds = Number(process.env.INSIGNIA_ACCEPT_BENCHMARK_SECONDS ?? 20);
 const levels = (process.env.INSIGNIA_ACCEPT_BENCHMARK_LEVELS ?? '1,5,10,20').split(',').map(Number);
@@ -39,7 +34,6 @@ describe.runIf(enabled)('concurrent accept benchmark (#381)', () => {
     async () => {
       const connectionString = process.env.DATABASE_URL;
       const fixture = await purchaseFixture(database);
-      // Same shape as apps/web/src/server/buyer/bootstrap.ts and apps/worker/src/signer-main.ts.
       const buyerPool = new Pool({
         connectionString,
         max: 10,
@@ -96,12 +90,9 @@ describe.runIf(enabled)('concurrent accept benchmark (#381)', () => {
               const started = performance.now();
               try {
                 await core.acceptedQuotes.accept(next.input, async () => {
-                  // assertCurrent: stored signing-key configuration at the signing instant.
                   await lifecycle.desiredPublicConfig(scope);
-                  // beforeSign: the web re-confirms its key selection.
                   await core.tenants.getActiveAuthorizationScope(scope);
                   await core.signingKeys.list(scope);
-                  // The signer process reads the key through its own pool, then signs.
                   await signer.store.list(scope);
                   return next.sign();
                 });

@@ -80,9 +80,11 @@
       "x": 63,
       "y": 28,
       "width": 6,
-      "price": 950,
       "dimensions": [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-      "sizePrices": [0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550],
+      "methodSizePrices": {
+        "embroidery": [1450, 1500, 1550, 1600, 1650, 1700, 1750, 1800, 1850, 1900, 1950, 2000],
+        "transfer-print": [1200, 1250, 1300, 1350, 1400, 1450, 1500, 1550, 1600, 1650, 1700, 1750]
+      },
       "methodIds": ["embroidery", "transfer-print"]
     },
     {
@@ -92,9 +94,8 @@
       "x": 50,
       "y": 32,
       "width": 18,
-      "price": 1250,
       "dimensions": [20, 25, 30],
-      "sizePrices": [0, 250, 500],
+      "methodSizePrices": { "screen-print": [1250, 1500, 1750], "embroidery": [1750, 2000, 2250] },
       "methodIds": ["screen-print", "embroidery"]
     },
     {
@@ -104,9 +105,8 @@
       "x": 80,
       "y": 31,
       "width": 7,
-      "price": 750,
       "dimensions": [6, 8, 10],
-      "sizePrices": [0, 100, 200],
+      "methodSizePrices": { "embroidery": [1250, 1350, 1450], "transfer-print": [1000, 1100, 1200] },
       "methodIds": ["embroidery", "transfer-print"]
     },
     {
@@ -116,9 +116,8 @@
       "x": 36,
       "y": 60,
       "width": 10,
-      "price": 800,
       "dimensions": [8, 10, 12],
-      "sizePrices": [0, 100, 200],
+      "methodSizePrices": { "screen-print": [800, 900, 1000], "transfer-print": [1050, 1150, 1250] },
       "methodIds": ["screen-print", "transfer-print"],
       "artworkLater": false
     }
@@ -126,18 +125,15 @@
   "methods": [
     {
       "id": "embroidery",
-      "label": "Stickerei / Computerized embroidery service",
-      "surcharge": 500
+      "label": "Stickerei / Computerized embroidery service"
     },
     {
       "id": "screen-print",
-      "label": "Siebdruck / Screen print",
-      "surcharge": 0
+      "label": "Siebdruck / Screen print"
     },
     {
       "id": "transfer-print",
-      "label": "Transferdruck / Heat-transfer application",
-      "surcharge": 250
+      "label": "Transferdruck / Heat-transfer application"
     }
   ],
   "optionPresentation": {

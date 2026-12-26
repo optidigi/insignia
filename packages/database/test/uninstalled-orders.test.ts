@@ -3,6 +3,7 @@ import type { PurchaseObservation } from '@insignia/application';
 import { sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { collectDatabaseSnapshot } from '../../../scripts/operations/heartbeat-snapshot.mts';
 import { createArtworkRepository } from '../src/repositories/artwork.js';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
 import { createPurchaseRepository } from '../src/repositories/purchase.js';
@@ -79,7 +80,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     return assetId;
   }
 
-  /** A shop with an accepted offer for one design that uses one uploaded file, and the order it became. */
   async function shopWithOffer() {
     const shop = await lifecycle.createShop();
     const f = await purchaseFixture(db, {}, { shopId: shop.shopId, generation: '1' });
@@ -133,7 +133,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
           updatedAt: '2026-10-13T10:00:00.000Z',
           observedAt: '2026-10-13T10:01:00.000Z',
           currency: 'USD',
-          // As the production order reader reports every order (read-order.ts).
+          // As read-order.ts reports every order.
           country: null,
           marketId: null,
           totalPriceMinor: '2001',
@@ -152,7 +152,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
             currentQuantity: line.quantity,
             originalUnitPriceMinor: line.unitPriceMinor,
             sellingPlanId: null,
-            attributes: [{ key: '_insignia_quote_v2', value: 'verified-by-the-application' }],
+            attributes: [{ key: '_insignia_line_v3', value: 'verified-by-the-application' }],
           })),
           transactions: [],
           refunds: [],
@@ -193,7 +193,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
   async function shopWithOrder() {
     const offer = await shopWithOffer();
     const purchaseId = await record(offer, '1');
-    /** What the merchant's current installation gets, or null when the installation may read nothing. */
     const read = async (generation: string) => {
       const scope = offer.scope(generation);
       const purchase = await orders.get(scope, purchaseId).catch((error: { code?: string }) => {
@@ -224,7 +223,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
         [purchaseId],
       )
     ).rows[0];
-  /** An accepted design of the installation that uses one uploaded file. */
   async function acceptedDesign(shopId: string, generation: string) {
     const file = await upload(shopId, generation, 'guest');
     const request = {
@@ -239,7 +237,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     });
     return file;
   }
-  /** The installations whose order data the shop may read now. */
   const readable = async (shopId: string) =>
     (
       await pool.query(
@@ -247,14 +244,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
         [shopId],
       )
     ).rows.map((row) => row.g);
-  /** One pass of the worker, then what the artwork inspector would delete now. */
   async function clean(...ids: string[]) {
     await orders.cleanupDue(1000);
     await releaseEndedFiles(orders);
     const now = new Date();
     return Promise.all(ids.map(async (id) => (await files.markDeleting(id, now)) !== null));
   }
-  /** Moves everything recorded about the installations back in time, as if this long had passed. */
   const pass = (shopId: string, interval: string) =>
     sql`UPDATE installation_generations SET activated_at=activated_at-${interval}::interval,
       deactivated_at=deactivated_at-${interval}::interval WHERE shop_id=${shopId}`.execute(db);
@@ -279,7 +274,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     expect(
       (await pool.query('SELECT 1 FROM customer_artwork_grants WHERE purchase_id=$1', [f.purchaseId])).rowCount,
     ).toBe(0);
-    // The upload copy of a kept file is still cleaned once its upload link has expired.
     expect(await files.markQuarantineCleanupAttempt(f.bought, new Date(Date.now() + 600000))).toBe(true);
   });
 
@@ -303,7 +297,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     ).toBeNull();
     expect(await orders.get(other.scope('1'), f.purchaseId)).toBeNull();
 
-    // Long after the limit the reinstalled shop still has it, until the order's own expiry.
     await pass(f.shopId, '60 days');
     expect(await clean(f.bought)).toEqual([false]);
     expect(await f.read('2')).toMatchObject({ design: true, state: 'READY' });
@@ -329,7 +322,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     expect(await clean(f.bought)).toEqual([true]);
     expect(await stored(f.purchaseId)).toEqual({ designs: 0, attachments: 0 });
 
-    // A reinstall after the limit but before the worker's pass is too late as well, now and later.
     await lifecycle.privateUninstall(late.shop, 1);
     await pass(late.shopId, '72 hours');
     await lifecycle.reinstall(late.shop, 2);
@@ -356,7 +348,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     const f = await shopWithOrder();
     await lifecycle.privateUninstall(f.shop, 1);
     await lifecycle.redact(f.shop);
-    // What the order page needs to say why it is gone (purchase-flow.test.mts), also after a quick reinstall.
     await lifecycle.reinstall(f.shop, 2);
     const binding = (await orders.get(f.scope('2'), f.purchaseId))?.bindings[0];
     expect(binding).toMatchObject({ designPayload: null, erasedForCustomer: false });
@@ -382,7 +373,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     expect(await clean(f.bought, replacement, own)).toEqual([false, false, false]);
 
     await lifecycle.redact(f.shop);
-    // Unreadable from the request on, also while its decision is still pending.
     expect(await f.read('2')).toEqual({ design: false, file: null, state: 'ERASED' });
     await createUninstallPrivacyRepository(db).recoverPending(1000);
     expect(
@@ -399,7 +389,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
 
   it('erases an earlier installation after shop/redact even when no decision can be made for it', async () => {
     const f = await shopWithOrder();
-    // No private uninstall callback: the request stays blocked for an operator, the order data does not wait for that.
     await sql`UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=${f.shopId}`.execute(
       db,
     );
@@ -439,7 +428,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     });
     await createCustomerPrivacyRepository(db).processInbox(receipt.id);
     expect(await f.read('2')).toEqual({ design: false, file: null, state: 'ERASED' });
-    // The merchant is not told that the uninstall deleted it.
     expect((await orders.get(f.scope('2'), f.purchaseId))?.bindings[0]?.erasedForCustomer).toBe(true);
     expect(await stored(f.purchaseId)).toEqual({ designs: 0, attachments: 0 });
     expect(await clean(f.bought, replacement)).toEqual([true, true]);
@@ -474,14 +462,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     expect(await clean(f.bought)).toEqual([false]);
     await lifecycle.reinstall(f.shop, 2);
     expect(await clean(f.bought)).toEqual([false]);
-    // The later installation cannot vouch for the checkout of the earlier one's offer, so the application records the
-    // order without it (spec §5.5; purchase-flow.test.mts has the whole path). It stays "Needs review".
     const purchaseId = await record(f, '2', { bindings: [], exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED' });
     expect(await orders.get(f.scope('2'), purchaseId)).toMatchObject({
       bindings: [],
       observations: [{ exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED' }],
     });
-    // The offer keeps the file until its own expiry, no longer.
     expect(await clean(f.bought)).toEqual([false]);
     await db.transaction().execute(async (tx) => {
       await sql`SET LOCAL session_replication_role='replica'`.execute(tx);
@@ -492,8 +477,54 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     expect(await clean(f.bought)).toEqual([true]);
   });
 
+  it('finishes the failed order receipts of an ended installation only, so they stop counting as stalled', async () => {
+    const ended = await lifecycle.createShop();
+    const active = await lifecycle.createShop();
+    const webhooks = createShopifyWebhookRepository(db);
+    const failed = async (id: string) => {
+      await sql`UPDATE inbox_messages SET state='failed',attempts=12 WHERE id=${id}::uuid`.execute(db);
+      return id;
+    };
+    const receipt = async (shop: typeof ended, topic: string) => {
+      const { id } = await webhooks.receive({
+        shopDomain: shop.shopDomain,
+        topic,
+        apiVersion: '2026-10',
+        deliveryId: randomUUID(),
+        triggeredAt: new Date(0),
+        eventId: null,
+        name: null,
+        rawBody: Buffer.from(JSON.stringify({ id: '1', admin_graphql_api_id: 'gid://shopify/Order/1' })),
+      });
+      return failed(id);
+    };
+    const order = await receipt(ended, 'orders/paid');
+    const refund = await receipt(ended, 'refunds/create');
+    const kept = [
+      await failed(await lifecycle.receive(ended, 'app/uninstalled')),
+      await failed(await lifecycle.receive(ended, 'shop/redact')),
+    ];
+    const other = await receipt(active, 'orders/paid');
+    await lifecycle.privateUninstall(ended, 1);
+    const state = async (id: string) =>
+      (await pool.query('SELECT state,last_error_class FROM inbox_messages WHERE id=$1', [id])).rows[0];
+    const stalled = async () => {
+      const client = await pool.connect();
+      try {
+        return (await collectDatabaseSnapshot(client)).processing.stalledCount;
+      } finally {
+        client.release();
+      }
+    };
+    const before = await stalled();
+    await orders.selectPurchaseRecoveryHints(1);
+    expect(before - (await stalled())).toBeGreaterThanOrEqual(2);
+    for (const id of [order, refund])
+      expect(await state(id)).toEqual({ state: 'processed', last_error_class: 'INSTALLATION_ENDED' });
+    for (const id of [...kept, other]) expect(await state(id)).toMatchObject({ state: 'failed' });
+  });
+
   it('counts from when Shopify reported the uninstall, also when it was processed much later', async () => {
-    // Generation 2's uninstall arrived 61 hours ago and shop/redact 48 hours later; both were processed only now.
     const f = await shopWithOffer();
     await lifecycle.privateUninstall(f.shop, 1);
     await lifecycle.reinstall(f.shop, 2);
@@ -514,7 +545,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     expect(await readable(f.shopId)).toEqual(['3']);
     expect(await clean(late)).toEqual([true]);
 
-    // Without a request the 72 hours count from the same moment.
     const g = await shopWithOrder();
     await lifecycle.collect(await lifecycle.privateUninstall(g.shop, 1), hoursAgo(73));
     await lifecycle.reinstall(g.shop, 2);
@@ -536,7 +566,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
       const [erased] = await clean(design);
       return { erased, readable: await readable(f.shopId) };
     };
-    // The late request is about the first installation; the paid designs of the second stay.
     expect(await requested('request first')).toEqual({ erased: false, readable: ['2', '3'] });
     expect(await requested('uninstall first')).toEqual({ erased: true, readable: ['3'] });
   });
@@ -571,7 +600,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
       holding.release();
     }
     await releaseEndedFiles(orders);
-    // A file the merchant uploaded but did not attach yet is not touched.
     expect(await states(f.bought, replacement, own)).toEqual(['DELETING', 'DELETING', 'USABLE']);
   });
 
@@ -579,7 +607,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     const f = await shopWithOrder();
     const photo = randomUUID();
     await db.transaction().execute(async (tx) => {
-      // A frozen photo of the order's revision, without the capture that made it.
       await sql`SET LOCAL session_replication_role='replica'`.execute(tx);
       await sql`INSERT INTO merchant_preview_assets(asset_id,shop_id,installation_generation,product_id,image_revision_id,original_key,preview_key,manifest,collected_at,abandon_at,state)
         SELECT ${photo}::uuid,${f.shopId},1,'42','product_42','originals/'||path,'previews/'||path||'.png',${JSON.stringify(
@@ -606,7 +633,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     await clean();
     expect(await state()).toBe('USABLE');
     await lifecycle.redact(f.shop);
-    // The file step fails for a while, and the erasure of the shop goes on without it.
     expect(await lifecycle.drain(f.shopId, [1])).toEqual(['storage_pending']);
     expect((await pool.query('SELECT 1 FROM purchase_design_payloads WHERE shop_id=$1', [f.shopId])).rowCount).toBe(0);
     await releaseEndedFiles(orders);
@@ -636,7 +662,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
     expect(await states(f.bought)).toEqual(['USABLE']);
     const done = await walk();
     expect(done.through).toBeNull();
-    // Nothing was erased since: the shop is left alone.
     expect(await orders.releaseEndedFiles()).toBe(false);
     expect(await walk()).toEqual(done);
     await pool.query(
@@ -665,7 +690,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
         'UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=$1 AND generation=1',
         [f.shopId],
       );
-      // The shop is in use: nothing is decided about its files yet.
       await releaseEndedFiles(orders);
       await attaching.query('COMMIT');
     } finally {
@@ -687,7 +711,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('orders of an uninstalled shop
       await client.query('BEGIN');
       await client.query(`CREATE ROLE ${role} NOLOGIN; GRANT USAGE ON SCHEMA public TO ${role};
         GRANT SELECT ON order_data_readable TO ${role}; SET LOCAL ROLE ${role}`);
-      // The view needs no access to the tables behind it.
       await client.query('SELECT count(*) FROM order_data_readable');
       for (const statement of [
         'SELECT 1 FROM order_data_ended',

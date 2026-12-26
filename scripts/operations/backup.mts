@@ -1,4 +1,4 @@
-/** Private local backup/recovery operator. Never enables a restored service. */
+/** Never enables a restored service. */
 import { randomUUID } from 'node:crypto';
 import {
   closeSync,
@@ -28,6 +28,7 @@ import {
   durable,
   HOLD,
   jsonFile,
+  MAX_ARCHIVE_BYTES,
   privateDirectory,
   record,
   remove,
@@ -176,6 +177,7 @@ export async function backup(args: BackupOptions): Promise<Record<string, unknow
         encrypted,
         args.recipient,
       ]);
+      check(lstatSync(encrypted).size <= MAX_ARCHIVE_BYTES, 'archive too large to restore');
       const encryptedFd = openSync(encrypted, constants.O_RDONLY);
       try {
         fsyncSync(encryptedFd);
@@ -309,7 +311,6 @@ export type RestoreOptions = {
   pgRestore: string;
   psql: string;
   node: string;
-  exclusionScript: string;
 };
 export async function restore(args: RestoreOptions): Promise<Record<string, unknown>> {
   check(
@@ -475,7 +476,8 @@ async function restoreSnapshot(
     { env: environment },
   );
   environment.DATABASE_URL = `postgresql:///${database}?host=${encodeURIComponent(host)}`;
-  run([args.node, args.exclusionScript, 'import', args.exclusions], { env: environment });
+  const privacy = new URL('../privacy/restore-exclusions.mts', import.meta.url).pathname;
+  run([args.node, privacy, 'import', args.exclusions], { env: environment });
   const expiryPath = join(stage, 'expiry-replay.json');
   run([args.node, new URL('./backup-expiry.mts', import.meta.url).pathname, expiryPath], { env: environment });
   const expiry = record(jsonFile(expiryPath));
@@ -525,7 +527,6 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
           'pg-restore',
           'psql',
           'node',
-          'exclusion-script',
         ].map((name) => [name, { type: 'string' }]),
       ),
       strict: true,
@@ -562,10 +563,6 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         pgRestore: value('pg-restore', 'pg_restore'),
         psql: value('psql', 'psql'),
         node: value('node', 'node'),
-        exclusionScript: value(
-          'exclusion-script',
-          new URL('../privacy/restore-exclusions.mts', import.meta.url).pathname,
-        ),
       });
     }
     console.log(JSON.stringify(result));

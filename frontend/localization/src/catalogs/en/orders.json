@@ -159,7 +159,6 @@
     "variant": "Variant",
     "quantity": "Quantity",
     "refundedCount": "{{formattedCount}} refunded or removed",
-    "leftToMake": "{{formattedCount}} left to make",
     "nothingToMake": "Refunded or removed: don’t make",
     "conversion": "Customization: {{storeAmount}} at {{rate}} = {{paidAmount}}",
     "empty": "Purchased items need verification."
@@ -226,7 +225,6 @@
       "changed": "Artwork changed. Reload the order page before continuing.",
       "attachFailed": "The artwork could not be attached. Reload the order page and try again.",
       "retentionEnded": "Artwork is no longer available.",
-      "deleteSoon": "Download before deletion on {{date}}.",
       "originalArtwork": "Original artwork",
       "previewHeading": "Artwork preview: {{placementName}}",
       "previewAlt": "Verified PNG {{placementName}}",
@@ -286,10 +284,16 @@
       "customization": "{{productName}} customization",
       "ariaLabel": "{{productName}}, design {{formattedNumber}}",
       "heading": "{{productName}} · Design {{formattedNumber}}",
+      "filesUntil": "Files available until {{date}}",
+      "filesDeleted": "Files are deleted on {{date}}. Download what you still need.",
       "noPlacementsHeading": "Customization needs verification"
     },
     "payment": {
       "heading": "Payment information",
+      "subtotal": "Subtotal",
+      "discount": "Discount",
+      "shipping": "Shipping",
+      "taxes": "Taxes",
       "originalTotal": "Original order total",
       "firstFullyPaid": "First fully paid",
       "notRecorded": "Not recorded",

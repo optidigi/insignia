@@ -31,7 +31,6 @@ const journalSchema = z.object({
 });
 type RequestPort = (path: string, init?: RequestInit) => Promise<unknown>;
 
-/** The journal preserves exact command identities through lost responses and reloads. */
 export function createMethodCatalogTransport(input: {
   records: readonly VersionedMethodConfiguration[];
   shop: string;
@@ -63,7 +62,7 @@ export function createMethodCatalogTransport(input: {
     try {
       return journalSchema.parse(JSON.parse(stored));
     } catch {
-      input.storage.removeItem(storageKey); // Unreadable: it can never be finished.
+      input.storage.removeItem(storageKey);
       return null;
     }
   }
@@ -119,19 +118,16 @@ export function createMethodCatalogTransport(input: {
     currentRecords() {
       return [...records.values()];
     },
-    /** A save made here is unfinished, or the server holds part of one that failed. */
     hasUnfinished() {
       return ahead || (own && input.storage.getItem(storageKey) !== null);
     },
-    /** Finishes the save an earlier page left behind; one that is too old is dropped. */
     async resume() {
       const journal = pending();
       if (!journal) return;
       if (journal.expiresAt <= now()) input.storage.removeItem(storageKey);
       else await apply(journal);
     },
-    /** Finishes an earlier unfinished save, whatever its age, and then stores these methods. A method whose deletion was
-     * confirmed stays deleted; `currentRecords()` has the result. */
+    /** Finishes an earlier save, whatever its age, first. A confirmed deletion stays deleted. */
     async persist(values: MethodConfiguration[]) {
       if (busy) throw new Error('A Method write is still pending');
       busy = true;
@@ -197,10 +193,7 @@ export function createMethodCatalogTransport(input: {
   };
 }
 
-/**
- * The product editor's "Add method" creates a library method with the same POST command the Methods page sends.
- * The caller keeps `id`/`key` for a retry of the same name, so a lost response cannot create a second copy.
- */
+/** The caller keeps `id`/`key` to retry a name, so a lost response can't create a second copy. */
 export async function createLibraryMethod(input: {
   id: string;
   key: string;
@@ -238,7 +231,6 @@ export async function createLibraryMethod(input: {
   return parsed.method;
 }
 
-/** API IDs are canonical decimals; selected picker identities use Shopify GIDs. */
 export function methodConfigurationForPicker(configuration: MethodConfiguration): MethodConfiguration {
   return {
     ...configuration,

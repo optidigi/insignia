@@ -59,7 +59,6 @@ test('an unexpected webhook handoff failure records one system failure and keeps
     }) satisfies Dependencies;
   const record = (failure: unknown) => recorded.push(failure);
   assert.deepEqual(await snapshot(await handleShopifyWebhook(webhookRequest(), failing(record))), unavailable);
-  // A failing per-request handoff (runtime/database) is the same unexpected branch.
   assert.deepEqual(
     await snapshot(
       await handleShopifyWebhook(webhookRequest(), failing(record, { getHandoff: rejecting(new TypeError(secret)) })),
@@ -105,7 +104,6 @@ test('handled webhook outcomes, including HMAC rejection and classified handoff 
   const large = webhookRequest();
   large.headers.set('content-length', String(9 * 1024 * 1024));
   assert.equal(await status(large), 413);
-  // Queue loss and an expired payload are classified 503s with their own counter and body.
   assert.equal(await status(webhookRequest(), { queue: { ensureEnqueued: rejecting(new Error(secret)) } }), 503);
   const expired = await handleShopifyWebhook(webhookRequest(), {
     ...base,
@@ -134,7 +132,6 @@ test('a failing webhook route setup records one system failure and keeps the exa
     throw new Error('recorder down');
   });
   assert.deepEqual(await snapshot(still), unavailable);
-  // A built route delegates every outcome, recorded or not, to the handler unchanged.
   const delegated = await handleShopifyWebhookRoute(
     webhookRequest(`${'A'.repeat(43)}=`),
     () => ({ secrets: [hmacSecret], recordSystemFailure: (failure) => recorded.push(failure) }),
@@ -161,7 +158,6 @@ test('an unexpected metrics scrape failure records one system failure and keeps 
   );
   const expected = { status: 503, headers: [], body: '' };
   assert.deepEqual(await snapshot(response), expected);
-  // An invalid backlog count is rejected by the metric itself; still unexpected.
   await handleInternalMetrics(
     scrape(`Bearer ${token}`),
     failing(

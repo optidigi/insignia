@@ -1,4 +1,3 @@
-/** Fresh process composed like main.ts: a queue that faults during start, with shutdown steps that never settle. */
 import { exitAfterFailedStart, startWorkerProcess } from '../dist/process.js';
 import { queueFixture } from './support/queue-fixture.mts';
 

@@ -15,8 +15,6 @@ export type FunctionLine = Record<string, unknown> & {
   line: Attribute;
   /** The unsigned `_customized_label` that only Transform reads. */
   label?: Attribute;
-  /** A leftover `_insignia_member_v2` property; any value makes the cart need review. */
-  legacy: Attribute;
   cost: {
     /** Transform also queries `amount`: the garment's own unit price in the buyer's country. */
     amountPerQuantity: { currencyCode: string; amount?: string };
@@ -31,9 +29,8 @@ export type FunctionLine = Record<string, unknown> & {
   };
 };
 export type FunctionInput = Record<string, unknown> & {
-  /** `purchasingCompany` is set when a Shopify B2B customer buys for a company. */
   cart: { buyerIdentity: null | { purchasingCompany: null | { location: { id: string } } }; lines: FunctionLine[] };
-  localization: { country: { isoCode: string }; market: { id: string }; language?: { isoCode: string } };
+  localization: { country: { isoCode: string }; language?: { isoCode: string } };
   shop: { localTime: { date: string }; publicConfig: { value: string } };
   buyerJourney?: { step: string };
 };
@@ -44,7 +41,6 @@ export type PublicConfig = Record<string, unknown> & {
   maxPhysicalQuantity: number;
   keys: { id: number; publicHex: string; revoked: boolean; firstDay: number; lastDay: number }[];
 };
-/** One issued v3 set from packages/cart-authorization/fixtures/cart-line-v3.json. */
 export type ReplayCase = {
   name: string;
   ordinaryLines: number;
@@ -94,12 +90,11 @@ export function fileHash(path: string): string {
     closeSync(fd);
   }
 }
-/** The buyer of a set: a Shopify B2B customer at the location that a company's set signs. */
 export const buyerOf = (companyLocationId?: string): FunctionInput['cart']['buyerIdentity'] => ({
   purchasingCompany:
     companyLocationId === undefined ? null : { location: { id: `gid://shopify/CompanyLocation/${companyLocationId}` } },
 });
-/** Match the compact ASCII JSON used by the historical local replay receipts. */
+/** Compact ASCII JSON, as in the recorded replay receipts. */
 export function compact(value: unknown): Buffer {
   return Buffer.from(
     JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`),
@@ -135,7 +130,6 @@ export function decodeInput(value: unknown): FunctionInput {
           id: text(line.id),
           quantity: number(line.quantity),
           line: attribute(line.line),
-          legacy: attribute(line.legacy),
           cost: {
             ...cost,
             amountPerQuantity: {
@@ -169,7 +163,6 @@ export function decodeInput(value: unknown): FunctionInput {
     localization: {
       ...localization,
       country: { isoCode: text(record(localization.country).isoCode) },
-      market: { id: text(record(localization.market).id) },
       ...(localization.language === undefined
         ? {}
         : { language: { isoCode: text(record(localization.language).isoCode) } }),
@@ -222,15 +215,14 @@ export function targetPaths(target: Target) {
   };
 }
 const field = (attribute: Attribute) => attribute && { v: attribute.value };
-/** The input as Shopify sends it. Fixtures keep the field names that both Functions share; Validation's query asks for
- * shorter ones, to leave room for the titles, and for no `amountPerQuantity`. */
+/** Fixtures keep the field names both Functions share. Validation's query asks for shorter ones, to leave room for
+ * the titles, and for no `amountPerQuantity`. */
 export function wire(target: Target, payload: FunctionInput): Record<string, unknown> {
   if (target === 'transform') return payload;
-  const lines = payload.cart.lines.map(({ id, quantity, line, legacy, cost, sellingPlanAllocation, merchandise }) => ({
+  const lines = payload.cart.lines.map(({ id, quantity, line, cost, sellingPlanAllocation, merchandise }) => ({
     id,
     quantity,
     line,
-    legacy,
     cost: { sum: { amount: cost.subtotalAmount?.amount, code: cost.subtotalAmount?.currencyCode } },
     plan: sellingPlanAllocation && { p: sellingPlanAllocation.sellingPlan },
     item: {

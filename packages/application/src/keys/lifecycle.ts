@@ -36,18 +36,14 @@ export interface SigningKeyStore {
   activate(scope: KeyScope, keyId: number, beforeWrite?: () => boolean): Promise<void>;
   scheduleRetirement(scope: KeyScope, keyId: number, lastDay: number, beforeWrite?: () => boolean): Promise<void>;
   rewrap(scope: KeyScope, keyId: number, expectedWrappingKeyId: string, envelope: SigningEnvelope): Promise<void>;
-  /** Worker maintenance; optional so web-only stores need not implement it. */
   destroyExpired?(maximumRows?: number): Promise<number>;
   revoke(scope: KeyScope, keyId: number, commandKey: string, reason: string): Promise<void>;
   destroy(scope: KeyScope, keyId: number): Promise<void>;
   destroyInactiveInstallationKeys(shopId: string, installationGeneration: string): Promise<number>;
   incrementEpoch(input: { scope: KeyScope; commandKey: string; requestDigest: string }): Promise<number>;
 }
-/**
- * Signer only. Runs `use` with the scope's key `keyId` (undefined when absent) while that key row is
- * held against concurrent revocation, retirement and re-wrap, so a signature is made either before
- * such a change commits or not at all. `use` must not perform network or provider IO.
- */
+/** `use` runs while the key row is held against revocation, retirement and re-wrap, so it must do no
+ * network or provider IO. */
 export interface SigningKeyHold {
   holdForSigning<T>(
     scope: KeyScope,
@@ -68,7 +64,7 @@ function requireScope(actual: KeyScope | null, expected: KeyScope): void {
 }
 
 export class SigningKeyLifecycle {
-  /** The ring (wrapping keys) exists only in the signer process; public operations need none. */
+  /** The wrapping-key ring exists only in the signer process; public operations need none. */
   constructor(
     private readonly store: SigningKeyStore,
     private readonly wrappingRing?: SigningKeyRing,
@@ -78,7 +74,7 @@ export class SigningKeyLifecycle {
     return this.wrappingRing;
   }
 
-  /** The seed exists only in caller memory and the authenticated envelope; durable storage receives ciphertext. */
+  /** The seed exists only in memory and the encrypted envelope; storage gets ciphertext. */
   async createPending(input: {
     scope: KeyScope;
     keyId: number;
@@ -122,16 +118,11 @@ export class SigningKeyLifecycle {
   ): Promise<void> {
     await this.store.scheduleRetirement(scope, keyId, lastDay, beforeWrite);
   }
-  /**
-   * Re-seals one key's seed under the ring's current wrapping key (KEK rotation). The seed is
-   * opened with any ring key, checked against the stored public key, and never leaves memory.
-   * Only pending and active keys hold a private half; scrubbed keys return null.
-   */
   async rewrap(scope: KeyScope, keyId: number): Promise<{ from: string; to: string } | null> {
     requireScope(await this.store.getActiveScope(scope.shopId, scope.installationGeneration), scope);
     const key = (await this.store.list(scope)).find((candidate) => candidate.id === keyId);
     if (!key) throw new Error('Signing envelope unavailable');
-    // A retired, revoked or destroyed key has no private half to re-wrap: skip it.
+    // A retired, revoked or destroyed key has no private half to re-wrap.
     if (key.state !== 'pending' && key.state !== 'active') {
       if (key.privateEnvelope !== null || key.wrappingKeyId !== null) throw new Error('Unscrubbed retired signing key');
       return null;
@@ -154,18 +145,11 @@ export class SigningKeyLifecycle {
       seed.fill(0);
     }
   }
-  /**
-   * Revocation and epoch bump change the expected public config but publish nothing: quote
-   * readiness then stops (drift) until it is published. The owner emergency run (web
-   * `signing-emergency.ts`, #375) calls both and publishes at once; a later owner rotation also
-   * publishes them. Both accept the earlier publication because these changes only tighten it
-   * (`rotationRepublishDifferences`).
-   */
+  /** Publishes nothing: quote readiness stops on drift until the new public config is published. */
   async revoke(scope: KeyScope, keyId: number, commandKey: string, reason: string): Promise<void> {
     await this.store.revoke(scope, keyId, commandKey, reason);
   }
   async destroy(scope: KeyScope, keyId: number): Promise<void> {
-    // The durable store enforces a conservative UTC/timezone destruction window.
     await this.store.destroy(scope, keyId);
   }
   async destroyInactiveInstallationKeys(shopId: string, installationGeneration: string): Promise<number> {
@@ -175,7 +159,6 @@ export class SigningKeyLifecycle {
   async incrementEpoch(input: { scope: KeyScope; commandKey: string; requestDigest: string }): Promise<number> {
     return this.store.incrementEpoch(input);
   }
-  /** `now` lets the projection record destroyed keys whose window closed (tolerated in published copies). */
   async desiredPublicConfig(scope: KeyScope, now: Date = new Date()): Promise<PublicConfig> {
     requireScope(await this.store.getActiveScope(scope.shopId, scope.installationGeneration), scope);
     const keys = await this.store.list(scope);

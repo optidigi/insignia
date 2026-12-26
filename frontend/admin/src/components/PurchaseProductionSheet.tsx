@@ -21,7 +21,7 @@ import {
   productionSheetOrderPath,
 } from '../shared/production-sheet';
 import type { ProductionSheetResult } from '../shared/production-sheet-render';
-import { hasRefunded, quantitiesOutdated, remainingTotal } from '../shared/purchase-remaining.ts';
+import { designsToMake, quantitiesOutdated, remainingTotal } from '../shared/purchase-remaining.ts';
 import AdminSkeleton from './AdminSkeleton';
 import ProductionSheetPreview from './ProductionSheetPreview';
 
@@ -211,9 +211,8 @@ export default function PurchaseProductionSheet({
   const source = snapshot.current ?? purchase;
   const sheetVariants = source.groups.flatMap((group) => group.variants);
   const formattedQuantity = formatExactCount(remainingTotal(sheetVariants), localization.formatLocale);
-  const itemSummary = hasRefunded(sheetVariants)
-    ? localization.t('orders:items.leftToMake', { formattedCount: formattedQuantity.formatted })
-    : formattedQuantity.kind === 'plural'
+  const itemSummary =
+    formattedQuantity.kind === 'plural'
       ? localization.t('common:counts.items', { count: formattedQuantity.count })
       : localization.t('common:counts.exactTotal', { formattedCount: formattedQuantity.formatted });
   const orderContext = localization.message(productionOrderMessage(source));
@@ -259,7 +258,9 @@ export default function PurchaseProductionSheet({
               <div>
                 <dt>{localization.t('exports:productionSheet.designsLabel')}</dt>
                 <dd>
-                  <s-text>{new Intl.NumberFormat(localization.formatLocale).format(source.groups.length)}</s-text>
+                  <s-text>
+                    {new Intl.NumberFormat(localization.formatLocale).format(designsToMake(source.groups).length)}
+                  </s-text>
                 </dd>
               </div>
               <div>

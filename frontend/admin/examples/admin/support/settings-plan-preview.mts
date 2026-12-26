@@ -1,4 +1,3 @@
-/** Structural review of the Shopify-owned handoff. Never shipped by the application. */
 const draftPlans = [
   { name: 'Free', price: 'Free', detail: 'No recurring subscription fee' },
   { name: 'Paid plan 1', price: 'Price to be decided', detail: 'Billing terms to be decided' },

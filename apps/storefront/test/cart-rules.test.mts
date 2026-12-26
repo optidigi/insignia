@@ -7,12 +7,8 @@ import { shirtConfig } from './buyer-configs.mts';
 import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
 import { type AjaxItem, fetchBody, lineCarriers, requestUrl, v3Carrier } from './support.mts';
 
-/**
- * #1301: what Add to cart does with the customized items already in the cart. Checkout accepts one signed set per cart,
- * so an item that can't join it leaves; the cart page tells the shopper afterwards.
- */
 type State = 'keep' | 'named' | 'gone';
-type InCart = { product: string; quantity: number; state?: State };
+type InCart = { product: string; title?: string; quantity: number; state?: State };
 
 const product = (id: string, change: Partial<BuyerConfig> = {}): BuyerConfig => ({
   ...shirtConfig,
@@ -33,7 +29,6 @@ const groupOf = ({ product: id, quantity }: InCart): DesiredGroup => ({
   },
   variants: [{ variantId: `${id}1`, quantity }],
 });
-/** Lines of one signed set. */
 function signed(variants: DesiredGroup['variants'], set: number) {
   const { carriers } = lineCarriers(
     variants.map(({ variantId }) => ({ variantId, unitMinor: '1500' })),
@@ -44,20 +39,15 @@ function signed(variants: DesiredGroup['variants'], set: number) {
     properties: { _insignia_line_v3: carriers[index] ?? '' },
   }));
 }
-/** The product open in the Designer. */
 const OWN = '111';
 
 function shop(
   inCart: InCart[],
   options: {
-    /** Answers a product's config read; by default it is for sale as it was. */
     config?: (id: string) => BuyerConfig | Response;
-    /** Answers the cart-state read instead of `inCart`. */
     cartState?: () => Response | undefined;
-    /** The Designer edits the cart's item of product 111. */
     editing?: boolean;
     lifetime?: () => number;
-    /** Shopify's answer to every cart write. */
     refusal?: number;
   } = {},
 ) {
@@ -65,10 +55,11 @@ function shop(
   let lines = inCart.map((item, index) => ({ ...item, key: `custom-${index}` }));
   let items: AjaxItem[] = [
     { key: 'ordinary', variant_id: 7, quantity: 2, properties: { note: 'gift' } },
-    ...lines.map(({ key, product: id, quantity }, index) => ({
+    ...lines.map(({ key, product: id, quantity, title }, index) => ({
       key,
       variant_id: Number(`${id}1`),
       quantity,
+      title,
       product_title: `Product ${id}`,
       properties: { _insignia_line_v3: v3Carrier(`${id}1`, index + 2) },
     })),
@@ -131,7 +122,6 @@ function shop(
         proposed.push(groups);
         return Response.json({
           proposalId: `11111111-1111-4111-8111-${String(proposed.length).padStart(12, '0')}`,
-          // The hash covers the priced groups, never what isn't in them.
           hash: 'b'.repeat(64),
           expiresAt: new Date(Date.now() + (options.lifetime?.() ?? 300_000)).toISOString(),
           currency: 'USD',
@@ -207,11 +197,9 @@ function shop(
     repairs,
     followed,
     writes,
-    /** What the cart page will say left the cart: how many items, and a single one's name. */
     removed: () => JSON.parse(values.get('insignia-cart-removed-v1') ?? 'null') as unknown,
     review: () => live.ports.review!.prepare(request),
     add: () => withWindow(() => live.ports.cart.commit(request)) as Promise<CartReceipt>,
-    /** Each customized cart line as its variant and quantity. */
     customized: () =>
       items
         .filter(({ properties }) => properties._insignia_line_v3)
@@ -220,7 +208,6 @@ function shop(
     change(next: InCart[]) {
       lines = next.map((item, index) => ({ ...item, key: `custom-${index}` }));
     },
-    /** The theme changes or removes a cart line. */
     native(index: number, quantity: number) {
       const key = `custom-${index}`;
       items = items.flatMap((item) => (item.key !== key ? [item] : quantity ? [{ ...item, quantity }] : []));
@@ -262,6 +249,7 @@ test('items that can’t be ordered anymore leave with Add to cart, which writes
 
 for (const [name, cart, removed] of [
   ['one', [{ product: '222', quantity: 1, state: 'named' }], [1, 'Product 222']],
+  ['a size', [{ product: '222', quantity: 1, title: 'Apron - XL', state: 'gone' }], [1, 'Apron - XL']],
   ['one that can’t be ordered', [{ product: '222', quantity: 1, state: 'gone' }], [1, 'Product 222']],
   [
     'several, counted as the cart does',
@@ -422,7 +410,6 @@ test('what leaves is what the cart says at the press, not at the review', async 
   const app = shop(cart, { lifetime: () => (lifetime < 0 ? 40 : 300_000) });
   await app.review();
   await new Promise((resolve) => setTimeout(resolve, 60));
-  // The shown price is over at the press: it is asked again, with the same total but another cart answer.
   lifetime = 1;
   app.change([{ ...cart[0]!, state: 'named' }, cart[1]!]);
   await app.add();

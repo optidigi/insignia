@@ -30,7 +30,6 @@ const actor = actorFixture({
 const hash = 'a'.repeat(64);
 const later = '2099-01-01T00:00:00.000Z';
 
-/** The purchase repository keeps economics without artwork-linked identity digests. */
 function stored(quote: Pick<AcceptedQuote, 'economics' | 'physicalGroups'>): unknown {
   const strip = (value: unknown): unknown =>
     Array.isArray(value)
@@ -98,9 +97,7 @@ function design(
   };
 }
 
-/** Real pricing engine output for a representative multi-design v2 offer, stored as reconciliation stores it. */
 function pricedBinding() {
-  // Two different designs share product and variant, and setup remainders split variants into bucket lines.
   const groups = [
     design('shirt', 'front', '11111111-1111-4111-8111-111111111111', [
       { variantId: 'm', quantity: 3 },
@@ -169,7 +166,6 @@ function pricedBinding() {
   return { request, quote, revisionIds: configs.map((entry) => entry.revisionId) };
 }
 
-/** The committed real accepted-quote fixture: one design, one variant split into two signed bucket lines. */
 function fixtureBinding() {
   const fixture = JSON.parse(
     readFileSync(
@@ -233,13 +229,13 @@ function binding(
         presentation: null,
       })),
     },
+    payloadCollectedAt: '2026-10-01T00:00:00Z',
     payloadExpiresAt: later,
     erasedAt: null,
     installationEndedAt: null,
     erasedForCustomer: false,
   };
 }
-/** A whole-set v2 order: exactly one order line per signed economics line, at the accepted quantity. */
 function wholeSet(source: ReturnType<typeof pricedBinding> | ReturnType<typeof fixtureBinding>): StoredLine[] {
   return source.quote.economics.lines.map((line) => ({
     orderLineId: `gid://shopify/LineItem/${line.lineIndex + 1}`,
@@ -251,14 +247,12 @@ function wholeSet(source: ReturnType<typeof pricedBinding> | ReturnType<typeof f
   }));
 }
 type Live = NonNullable<Parameters<typeof createPurchaseServices>[0]['orderPresentation']>;
-/** `live` is Shopify's answer; without one the read failed. */
 async function view(bindings: Binding[], overrides: Partial<PurchaseRecord> = {}, live?: Live) {
   const record = purchaseRecord({ shopId: 'shop', bindings, ...overrides });
   const services = createPurchaseServices({
     core: coreFixture({
       purchases: {
         get: async () => record,
-        // Artwork authorization is outside this projection; the current asset ID is still reported.
         getAuthorizedArtwork: async () => null,
       },
     }),
@@ -275,7 +269,6 @@ test('only a page that asks gets the pixels of each current file, and a vector f
   const manifests: Record<string, object> = {
     '11111111-1111-4111-8111-111111111111': { mimeType: 'image/png', width: 180, height: 120 },
     '22222222-2222-4222-8222-222222222222': { mimeType: 'image/svg+xml', width: 180, height: 120 },
-    // A record from before the size was kept.
     '33333333-3333-4333-8333-333333333333': { mimeType: 'image/jpeg' },
   };
   const services = createPurchaseServices({
@@ -301,7 +294,6 @@ test('only a page that asks gets the pixels of each current file, and a vector f
     const order = PurchaseViewSchema.parse(await response.json());
     return order.groups.flatMap(({ placements }) => placements);
   };
-  // Pages from before this refuse an answer with a field they don't know.
   for (const query of ['', '?note=1'])
     assert.ok(
       (await read(query)).every((placement) => !('pixels' in placement)),
@@ -313,7 +305,36 @@ test('only a page that asks gets the pixels of each current file, and a vector f
       { 1: { width: 180, height: 120 }, 2: undefined, 3: undefined },
     );
 });
-/** What the merchant view showed before ordered lines became the source: every accepted design and vector. */
+test('the order says what stands between its items and its total, only when Shopify’s amounts add up to it', async () => {
+  const source = pricedBinding();
+  const bindings = [binding(source, wholeSet(source))];
+  const { currency } = purchaseRecord({ shopId: 'shop', bindings });
+  const charged = {
+    currency,
+    lines: [
+      { unitPrice: '30.0', quantity: 3 },
+      { unitPrice: '2.5', quantity: 1 },
+    ],
+    discount: '10.0',
+    shipping: '5.95',
+    tax: '18.06' as string | null,
+  };
+  const read = async (originalTotalMinor: string, changed: Partial<typeof charged> = {}) =>
+    (
+      await view(bindings, { originalTotalMinor }, async () => ({
+        orderName: '#1001',
+        edited: false,
+        editedAt: null,
+        lines: [],
+        charged: { ...charged, ...changed },
+      }))
+    ).charged;
+  const amounts = { itemsMinor: '9250', discountMinor: '1000', shippingMinor: '595' };
+  assert.deepEqual(await read('10651'), { ...amounts, taxMinor: '1806' });
+  assert.deepEqual(await read('8845', { tax: null }), amounts);
+  assert.equal(await read('10650'), undefined);
+  assert.equal(await read('10651', { currency: 'XXX' }), undefined);
+});
 function acceptedProjection(request: QuoteRequest) {
   return request.groups.map(({ group }, index) => ({
     index,
@@ -345,8 +366,6 @@ test('ordered quantities, not accepted quantities, drive design vectors and omit
   const source = pricedBinding();
   const all = wholeSet(source);
   const economics = source.quote.economics.lines;
-  // Order one shirt/m line at a different quantity and the cap at quantity 1 per line; the other shirt design
-  // (same product and variant) is absent.
   const firstShirtM = required(economics.find((line) => line.productId === 'shirt' && line.variantId === 'm'));
   const cap = economics.filter((line) => line.productId === 'cap');
   const lines = [
@@ -355,7 +374,6 @@ test('ordered quantities, not accepted quantities, drive design vectors and omit
   ];
   const positions = source.request.groups.map(({ group }) => group.productId);
   const capIndex = positions.indexOf('cap');
-  // Designs are priced in stored request order, so the first shirt/m economics line belongs to the first shirt design.
   const orderedShirt = positions.indexOf('shirt');
   const unorderedShirt = positions.lastIndexOf('shirt');
   assert.notEqual(orderedShirt, unorderedShirt);
@@ -383,9 +401,7 @@ test('ordered quantities, not accepted quantities, drive design vectors and omit
     false,
   );
   const shownCap = required(result.groups.find((group) => group.index === capIndex));
-  // Group indices remain the signed design positions that artwork events key on.
   assert.equal(required(shownCap.placements[0]).currentAssetId, deferredEvent.assetId);
-  // Production completeness: design vectors now equal the order lines product/variant totals.
   const total = (entries: { variantId: string; quantity: number }[]) =>
     entries.reduce((sum, entry) => sum + entry.quantity, 0);
   assert.equal(total(result.groups.flatMap((group) => group.variants)), total(result.lines));
@@ -441,7 +457,6 @@ test('each line and the design it belongs to say how many refunds took off, neve
   const result = await view([binding(source, lines)], {
     currency: 'EUR',
     refunds: [
-      // An amount-only refund counts no item.
       refund('gid://shopify/Refund/1', [
         [first, 1],
         [required(lines[1]), 0],
@@ -458,7 +473,6 @@ test('each line and the design it belongs to say how many refunds took off, neve
       [last.orderLineId, last.quantity],
     ],
   );
-  // The same shirt variant is in two designs; only the one that owns the refunded line counts it.
   assert.deepEqual(
     result.groups.flatMap(({ index, variants }) =>
       variants.flatMap(({ variantId, refundedQuantity }) =>
@@ -568,7 +582,6 @@ test('an edited order shows the counts Shopify has now, once each, and only when
     assert.doesNotThrow(() => assertProductionSheetAvailable(result, Date.parse(at(22))));
   }
 
-  // Shopify's counts leave refunded units out already.
   const refunds = [
     {
       refundId: 'gid://shopify/Refund/1',
@@ -582,13 +595,11 @@ test('an edited order shows the counts Shopify has now, once each, and only when
   assert.equal(required(both.lines[0]).quantity, 5);
   assert.equal(JSON.stringify(both).includes('refundedQuantity'), false);
 
-  // A removed design stays, so that the sheet can say not to make it.
   const cap = lines.filter(({ productId }) => productId === 'cap');
   const none = await edited(answer(at(21), now(Object.fromEntries(cap.map((line) => [line.orderLineId, 0])))));
   const removed = required(none.groups.find(({ productId }) => productId === 'cap'));
   assert.deepEqual(removed.variants, [{ variantId: 'one', quantity: 0 }]);
 
-  // The worker checks the lines after every edit; a second edit counts once it did.
   const twice = answer(at(23), now({ [first.orderLineId]: 4 }));
   const checked = await edited(twice, {
     observations: [observed('ORDER_EDITED', 23, now()), observed('ORDER_EDITED', 21, now())],
@@ -628,11 +639,9 @@ test('an order without a stored edit gets a sheet only when Shopify confirms its
 
   const same = await read(answer(null, counts, false));
   assert.deepEqual([same.orderEditedAt, same.quantitiesUnread], [undefined, undefined]);
-  // A refund that Insignia did not store yet: the sheet leaves its unit out, and never prints more than Shopify has.
   const refunded = await read(answer(null, { ...counts, [first.orderLineId]: first.quantity - 1 }, false));
   assert.equal(required(refunded.lines[0]).refundedQuantity, 1);
 
-  // Shopify knows of an edit that was not checked yet.
   const unchecked = await read(answer(at(21), { ...counts, [first.orderLineId]: 1 }));
   assert.deepEqual([unchecked.orderEditedAt, unchecked.quantitiesUnread], [null, true]);
   const failed = await read();
@@ -640,8 +649,6 @@ test('an order without a stored edit gets a sheet only when Shopify confirms its
   for (const result of [unchecked, failed])
     assert.throws(() => assertProductionSheetAvailable(result, Date.parse(at(22))), /Couldn’t read this order/);
 
-  // Shopify answered, but no longer returns this order (older than 60 days): the stored counts stay, and a known edit
-  // still needs Shopify's.
   const old = await read(async () => null);
   assert.deepEqual([old.orderEditedAt, old.quantitiesUnread], [undefined, undefined]);
   assertProductionSheetAvailable(old, Date.parse(at(22)));
@@ -678,7 +685,6 @@ test('the orders list shows the stored counts of an edited order without a mark'
   assert.deepEqual(Object.fromEntries(item.lines.map((line) => [line.orderLineId, line.quantity])), stored);
 });
 
-/** A shirt in 12 colours and 8 sizes, with a photo and a position of its own per colour, as the editor publishes it. */
 function shirtWith96Variants() {
   const option = 'gid://shopify/ProductOption/1';
   const colors = Array.from({ length: 12 }, (_, color) => `Colour ${color}`);
@@ -766,7 +772,6 @@ test('an order carries only the photos and positions of its own variants, so a f
   const shirt = shirtWith96Variants();
   const source = pricedBinding();
   const [first, last] = shirt.ordered;
-  // The order holds the first and the last variant of the shirt.
   const [group] = source.request.groups;
   const ordered = binding(source, []);
   const payload = required(ordered.designPayload);
@@ -849,7 +854,6 @@ test('an order carries only the photos and positions of its own variants, so a f
       ],
     );
   assert.deepEqual(Object.keys(design.imageUrls).sort(), ['photo_0', 'photo_11', 'shared']);
-  // The labels, and the title Home names the order by.
   assert.deepEqual(design.presentation?.labels, shirt.presentation.labels);
   assert.equal(design.presentation?.selectedSetup?.product.title, 'Organic shirt');
 });
@@ -858,9 +862,7 @@ test('unverifiable line mapping keeps the accepted vectors rather than inventing
   const source = pricedBinding();
   const lines = wholeSet(source);
   const malformed = [
-    // Stored line index outside the signed economics.
     [...lines, { ...required(lines[0]), orderLineId: 'gid://shopify/LineItem/99', lineIndex: 31 }],
-    // Stored variant disagrees with the signed economics line.
     [{ ...required(lines[0]), variantId: 'other' }, ...lines.slice(1)],
   ];
   for (const entries of malformed) {

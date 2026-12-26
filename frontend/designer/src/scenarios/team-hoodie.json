@@ -102,9 +102,12 @@
       "x": 63,
       "y": 28,
       "width": 10,
-      "price": 950,
       "dimensions": [8, 10, 12],
-      "sizePrices": [0, 200, 400],
+      "methodSizePrices": {
+        "print": [950, 1150, 1350],
+        "embroidery": [1500, 1700, 1900],
+        "transfer": [1200, 1400, 1600]
+      },
       "methodIds": ["print", "embroidery", "transfer"]
     },
     {
@@ -114,9 +117,8 @@
       "x": 50,
       "y": 43,
       "width": 18,
-      "price": 1450,
       "dimensions": [18, 24, 30],
-      "sizePrices": [0, 300, 600],
+      "methodSizePrices": { "print": [1450, 1750, 2050], "transfer": [1700, 2000, 2300] },
       "methodIds": ["print", "transfer"]
     },
     {
@@ -126,9 +128,8 @@
       "x": 50,
       "y": 39,
       "width": 18,
-      "price": 1650,
       "dimensions": [18, 24, 30],
-      "sizePrices": [0, 300, 600],
+      "methodSizePrices": { "print": [1650, 1950, 2250], "transfer": [1900, 2200, 2500] },
       "methodIds": ["print", "transfer"]
     },
     {
@@ -138,9 +139,8 @@
       "x": 54,
       "y": 31,
       "width": 7,
-      "price": 750,
       "dimensions": [6, 8, 10],
-      "sizePrices": [0, 200, 400],
+      "methodSizePrices": { "print": [750, 950, 1150], "embroidery": [1300, 1500, 1700] },
       "methodIds": ["print", "embroidery"]
     },
     {
@@ -150,27 +150,23 @@
       "x": 46,
       "y": 31,
       "width": 7,
-      "price": 750,
       "dimensions": [6, 8, 10],
-      "sizePrices": [0, 200, 400],
+      "methodSizePrices": { "embroidery": [1300, 1500, 1700] },
       "methodIds": ["embroidery"]
     }
   ],
   "methods": [
     {
       "id": "print",
-      "label": "Print",
-      "surcharge": 0
+      "label": "Print"
     },
     {
       "id": "embroidery",
-      "label": "Embroidery",
-      "surcharge": 550
+      "label": "Embroidery"
     },
     {
       "id": "transfer",
-      "label": "Heat transfer",
-      "surcharge": 250
+      "label": "Heat transfer"
     }
   ],
   "optionPresentation": {

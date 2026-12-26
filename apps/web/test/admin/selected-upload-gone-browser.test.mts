@@ -4,8 +4,6 @@ import { MerchantDraftSchema } from '@insignia/contracts';
 import { required } from './support/fixtures.mts';
 import { draft, fixture, imageUrl } from './support/selected-browser.mts';
 
-// Scope: a setup whose uploaded photos are no longer stored (such as after a reinstall), in the real built editor with
-// synthetic provider HTTP. This is not a native Shopify observation.
 const uploaded = (digit: string) => {
   const id = `upload_${digit.repeat(8)}-1111-4111-8111-111111111111`;
   return {
@@ -74,7 +72,6 @@ test('a setup whose uploaded photos are gone opens, says which are missing and t
     const dialog = f.page.locator(`s-modal[heading="${heading}"]`);
     await dialog.getByRole('radio').first().click();
     assert.equal(await dialog.getByRole('radio').count(), 1, 'a gone photo cannot be chosen again');
-    // Disabled until the chosen photo has loaded; a scripted click on it does nothing then.
     await dialog
       .locator('s-button[slot="primary-action"]')
       .evaluate(async (button: HTMLElementTagNameMap['s-button']) => {
@@ -85,13 +82,10 @@ test('a setup whose uploaded photos are gone opens, says which are missing and t
   };
   await said('The photo you uploaded for Front is no longer available. Choose another photo.');
 
-  // The outline marks the view as broken, not as a step still to do.
   const outlined = f.page.locator('.placement-outline-mark[data-broken="true"]').getByRole('button');
   assert.equal(await outlined.count(), 1);
-  // Navy uses the view's own photo, so it needs one as well.
   assert.equal(await outlined.getAttribute('aria-label'), 'Image missing, 1 photo missing, Add 1 photo');
 
-  // Publishing says the same, once for each photo, and sends nothing.
   await f.page
     .locator('s-button[slot="primary-action"]')
     .filter({ hasText: /^Publish$/ })
@@ -106,7 +100,6 @@ test('a setup whose uploaded photos are gone opens, says which are missing and t
   assert.equal(f.mutations.length, 0);
 
   await choose('Change view image');
-  // The measurement went with the photo it was made on; the new one can be measured again.
   await f.page.locator('[data-measurement-offer]').first().waitFor();
   await said('The photo you uploaded for Red · Front is no longer available. Choose another photo.');
   await choose('Choose Front image for Red');

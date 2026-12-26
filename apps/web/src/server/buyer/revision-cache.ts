@@ -8,10 +8,8 @@ const TTL_MS = 10 * 60_000;
 const MAX_ENTRIES = 1024;
 
 /**
- * Published revisions, their geometry and presentation are immutable rows (database triggers), so
- * buyer reads reuse them per (shop, revision) for a bounded time. Only found rows are reused; a
- * missing row is re-read. Which revision is effective is never cached: callers keep reading the
- * current publication pointer.
+ * Published revisions are immutable rows (database triggers). Which revision is effective is never
+ * cached.
  */
 export function createRevisionReads(configs: Configs, clock: () => number = Date.now): Configs {
   const entries = new Map<string, { until: number; value: Promise<unknown> }>();

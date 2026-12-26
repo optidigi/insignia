@@ -16,11 +16,8 @@ import { createCustomerArtworkNotificationRunner } from './notification-runner.t
 import { createCustomerArtworkRuntimeView } from './view.ts';
 
 /**
- * Development mode never reads a customer address (the recipient is fixed to the allocated admin
- * address) and, by default, processes no notice. A notice becomes eligible only when it is listed
- * in `INSIGNIA_CUSTOMER_EMAIL_DEVELOPMENT_NOTICES` (JSON array of up to 10 UUIDs) or was planned
- * at or after `INSIGNIA_CUSTOMER_EMAIL_DEVELOPMENT_SINCE` (canonical ISO instant), so enabling
- * never backfills earlier notices. Returns undefined when nothing is eligible.
+ * Development mode never reads a customer address, and only listed or new-since notices are
+ * eligible, so enabling never backfills. Undefined when nothing is.
  */
 export function developmentNoticeEligibility(
   env: NodeJS.ProcessEnv,
@@ -54,7 +51,6 @@ type Runtime =
   | { state: 'disabled' | 'unavailable'; reason?: string }
   | { state: 'configured'; runner: ReturnType<typeof createCustomerArtworkNotificationRunner> };
 let pending: Promise<Runtime> | undefined;
-/** Private profile is explicit deployment configuration. No profile means no timer, credential read or DB allocation. */
 export function ensureCustomerArtworkNotificationRuntime(env: NodeJS.ProcessEnv = process.env): Promise<Runtime> {
   if (env.INSIGNIA_CUSTOMER_EMAIL_ENABLED !== '1' || !env.CUSTOMER_ARTWORK_EMAIL_PROFILE)
     return Promise.resolve({ state: 'disabled' });
@@ -96,7 +92,6 @@ export function ensureCustomerArtworkNotificationRuntime(env: NodeJS.ProcessEnv 
         profile.mode === 'customer' ? { credentialKeys: loadCredentialKeys(env) } : {},
       );
       const owned = core;
-      // Current, active installation generation of the shop (this deployment's app only).
       const activeInstallation = async (scope: { shopId: string; installationGeneration: string }) =>
         Boolean(
           await owned.tenants.getActiveProviderScope({

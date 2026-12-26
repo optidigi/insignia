@@ -4,7 +4,6 @@ import { gzipSync } from 'node:zlib';
 import { build, type Rollup } from 'vite';
 import config from '../vite.config.ts';
 
-/** Every product page loads insignia-element.js and its static imports before the buyer opens anything. */
 test('the theme embed entry statically loads no Designer modal, theme preference, localization or Preact code', async () => {
   const result = await build({
     ...config,
@@ -46,19 +45,16 @@ test('the theme embed entry statically loads no Designer modal, theme preference
   for (const fileName of eager) {
     const chunk = chunks.get(fileName);
     assert.deepEqual([...(chunk?.viteMetadata?.importedCss ?? [])], [], `${fileName} must not import a stylesheet`);
-    // The open-path preload list (file names only, fetched on intent or click) is the one permitted mention.
     const lists = (chunk?.code ?? '').match(/"\[(?:\\"insignia-[^\\"]+\\",?)+\]"/g) ?? [];
     assert.ok(lists.length <= 1 && (lists[0]?.length ?? 0) <= 1024, `${fileName} carries at most one small chunk list`);
     const code = lists.reduce((rest, list) => rest.replace(list, ''), chunk?.code ?? '');
     assert.ok(!/insignia-designer(?:-frame\.js|\.css)/.test(code), `${fileName} imports no Designer asset`);
   }
-  // The merchant's draft preview must not split what a shopper loads to open the Designer into more files.
   const fileOf = (path: string) =>
     [...chunks.values()].find((chunk) => chunk.moduleIds.some((id) => id.endsWith(path)))?.fileName;
   assert.equal(fileOf('/frontend/designer/src/live-config.ts'), fileOf('/src/designer/controller.ts'));
   assert.equal(fileOf('/packages/visualizer/dist/geometry.js'), fileOf('/src/buyer.ts'));
-  // #653 budget: at most 15 KB of Insignia JavaScript transferred before any buyer interaction. The theme loads
-  // the classic bootstrap, which imports insignia-element.js and its static imports.
+  // Budget: at most 15 KB of Insignia JavaScript before any buyer interaction.
   const bootstrap = outputs
     .flatMap((output) => output.output)
     .find((item): item is Rollup.OutputAsset => item.type === 'asset' && item.fileName === 'insignia-storefront.js');
@@ -111,7 +107,6 @@ test('the main Designer stylesheet carries no fonts; two font stylesheets carry 
     assert.doesNotMatch(css, /url\((?!data:font\/woff2;base64,)/, 'faces are inlined, never separate font files');
     assert.match(css, /font-display:\s*swap/);
   }
-  // Latin (U+0000-00FF, every Designer UI language) with the Designer; every other subset after it opens.
   assert.deepEqual(
     subsets(latin.css).map((range) => range?.split(',')[0]),
     ['U+0000-00FF'],

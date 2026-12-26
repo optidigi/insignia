@@ -1,4 +1,3 @@
-/** The question before customization is taken off a published product. */
 import Dialog from '../methods/method-dialog.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 

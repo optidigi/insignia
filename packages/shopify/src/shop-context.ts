@@ -25,7 +25,6 @@ export class ShopContextError extends Error {
       | 'invalid_request'
       | 'credential_unavailable'
       | 'network'
-      /** Shopify 429/5xx or a THROTTLED or INTERNAL_SERVER_ERROR GraphQL error: a later retry can succeed. */
       | 'provider_unavailable'
       | 'provider_error'
       | 'invalid_shape'
@@ -39,7 +38,7 @@ export class ShopContextError extends Error {
   }
 }
 
-/** Credential acquisition must already fence the exact M3 active installation. */
+/** Credential acquisition must already fence the exact active installation. */
 export async function readShopContext(
   target: { shopId: string; installationGeneration: string; shopifyShopId: string },
   dependencies: { credentials: AdminCredentialSource; fetchImpl?: typeof fetch; now?: () => Date; timeoutMs?: number },

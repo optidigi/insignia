@@ -13,7 +13,6 @@ const updates: Readonly<Record<string, readonly string[]>> = {
     'cleanup_attempt_at',
     'quarantine_cleanup_attempt_at',
     'updated_at',
-    // Cleanup backoff bookkeeping (#474, migration 67).
     'cleanup_attempts',
     'cleanup_failure',
     'cleanup_review_at',
@@ -24,8 +23,7 @@ const updates: Readonly<Record<string, readonly string[]>> = {
   shops: ['updated_at'],
   installation_generations: ['deactivated_at'],
 };
-/** Qualify the effective inspection LOGIN, including direct and inherited grants.
- * Capability membership alone cannot authorize storage/inspection custody. */
+/** Capability membership alone cannot authorize custody, so check direct and inherited grants. */
 export async function qualifyArtworkRuntimeRole(
   pool: Pool,
   options: { merchantPreviews?: boolean } = {},

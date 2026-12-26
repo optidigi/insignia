@@ -20,7 +20,6 @@ export type ProductsEvent =
   | { type: 'search-typed'; value: string; request: number }
   | { type: 'read-started'; query: string; cursors: (string | null)[]; request: number }
   | { type: 'read-succeeded'; page: ProductPage; request: number }
-  /** The same rows, read again in the background. */
   | { type: 'rows-refreshed'; page: ProductPage; request: number }
   | { type: 'read-failed'; denied: boolean; request: number }
   | { type: 'filter-changed'; value: ConfigurationFilter }

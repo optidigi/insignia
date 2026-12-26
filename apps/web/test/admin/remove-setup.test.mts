@@ -54,7 +54,6 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
     actor,
     shopId,
     config,
-    /** What the page sends: the draft version it shows, by default the current one. */
     async remove(
       number: string,
       { draftVersion, key = randomUUID(), as = actor }: { draftVersion?: string; key?: string; as?: typeof actor } = {},
@@ -64,7 +63,6 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
     },
     listed: () => core.configs.listProducts(shopId, { after: null, limit: 20 }),
     summary: async (number: string) => (await core.configs.summaries(shopId, [number]))[0],
-    /** A saved setup with something in it. */
     async setup(number: string) {
       await service.create(actor, `gid://shopify/Product/${number}`, randomUUID());
       const created = await config(number);
@@ -80,7 +78,6 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
       );
       return { created, draftValue };
     },
-    /** A publication as the publish flow (`open`, `live`) or support's recovery (`closed`) leaves it. */
     async publication(
       number: string,
       sequence: number,
@@ -112,24 +109,13 @@ async function shop(t: { after(callback: () => Promise<void>): void }) {
           activated ? { mode } : null,
           activated ? digest : null,
           state === 'closed' ? new Date() : null,
-          state === 'closed' ? 'availability-resolved' : null,
+          state === 'closed' ? 'publication-premise-changed' : null,
         ],
       );
-      // The database takes this mark only with support's full resolution record, which plays no part here.
-      if (state === 'closed')
-        await pool.query(`BEGIN; SET LOCAL session_replication_role='replica';
-          UPDATE publication_operations SET availability_resolved_at=now() WHERE operation_id='${id}'; COMMIT`);
       await pool.query(
-        `INSERT INTO m4_publication_progress (shop_id,config_id,operation_id,phase,mode,activation_evidence)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
-        [
-          shopId,
-          configId,
-          id,
-          { open: 'prepared', live: 'active', closed: 'operator-hold' }[state],
-          mode,
-          activated ? 'test' : null,
-        ],
+        `INSERT INTO m4_publication_progress (shop_id,config_id,operation_id,phase,mode)
+         VALUES ($1,$2,$3,$4,$5)`,
+        [shopId, configId, id, { open: 'prepared', live: 'active', closed: 'pending-written' }[state], mode],
       );
       await pool.query('UPDATE product_configs SET publication_sequence=$3 WHERE shop_id=$1 AND config_id=$2', [
         shopId,
@@ -184,7 +170,6 @@ test('a setup that someone saved since the page was opened stays', { skip: !data
   assert.deepEqual((await config('111')).draftValue, newer);
   assert.deepEqual(await listed(), ['111']);
 
-  // A save and a removal of the same version at once: whichever is first, the other one changes nothing.
   const { draftVersion } = await config('111');
   const [saved, removed] = await Promise.all([save(draftVersion), remove('111', { draftVersion })]);
   assert.equal(saved.kind === 'updated', removed === 'changed');
@@ -213,7 +198,6 @@ test('a setup stays while its publication is in effect or open, and goes once cu
   assert.equal((await summary('222'))?.published, true);
   await refused('222', draftValue, 'live');
 
-  // Support closed a later publish: buyers can't order, but the live version's fields are still on the product.
   await publication('222', 2, 'closed');
   const closed = required(await summary('222'));
   assert.deepEqual([closed.published, closed.inEffect], [false, true]);

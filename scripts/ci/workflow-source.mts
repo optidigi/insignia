@@ -21,7 +21,6 @@ export function stepsOf(source: string, job: string) {
       .slice(1),
   };
 }
-/** The `run: |` script of the named step, as the runner gets it (indentation kept; bash ignores it). */
 export function runOf(source: string, step: string) {
   const at = source.indexOf(`- name: ${step}\n`);
   assert.ok(at >= 0, `missing step ${step}`);

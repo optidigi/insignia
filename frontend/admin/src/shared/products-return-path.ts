@@ -3,7 +3,7 @@ const maxProductCursorTrail = 40;
 const maxReturnPathLength = 2048;
 const configurationStates = ['draft', 'published'];
 
-/** A page continues after a product number; an older address can still hold one of Shopify's own cursors. */
+/** An older address can still hold one of Shopify's own cursors. */
 export const isProductCursor = (value: unknown): value is string =>
   typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
 
@@ -27,7 +27,7 @@ export function productCursorTrail(values: string[], cursor: string | null): str
   return values;
 }
 
-/** Keep catalog view state without forwarding credentials or another destination. */
+/** Never forward credentials or another destination. */
 export function productsReturnPath(value: string | null): string {
   if (!value || value.length > maxReturnPathLength || (value !== productsPath && !value.startsWith(`${productsPath}?`)))
     return productsPath;

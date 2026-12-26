@@ -157,6 +157,19 @@ test('recurring-only live trial uses the provider boundary without an allowance 
   ).toBe('NOT_METERED');
 });
 
+test('an annual plan grants the same features during its trial and its twelve-month cycle', () => {
+  for (const period of [
+    { trialEndsAt: '2026-10-13T12:00:00.000Z', currentBillingCycle: null },
+    { currentBillingCycle: { startTime: '2026-09-01T00:00:00.000Z', endTime: '2027-09-01T00:00:00.000Z' } },
+  ]) {
+    expect(projectEntitlement(snapshot({ billingPeriod: 'ANNUAL', ...period }), recurring, context(at))).toMatchObject({
+      recognizedPolicyId: 'flat-only',
+      features: ['quote', 'advanced-art'],
+      qualifyingUsageDisposition: 'NOT_METERED',
+    });
+  }
+});
+
 test('recurring-only admission rejects extra or missing provider items, usage, foreign identity and unsupported time windows', () => {
   for (const overrides of [
     { items: [] },
@@ -201,7 +214,6 @@ test('recurring-only policy cannot mix historical meter or allowance fields or s
     { billing: 'unknown' },
     { billing: undefined },
   ]) {
-    // Invalid external policy data intentionally crosses the typed boundary to verify runtime rejection.
     const malformed = {
       ...recurring,
       plans: recurring.plans.map((plan) => ({ ...plan, ...fields })),
@@ -214,7 +226,6 @@ test('recurring-only policy cannot mix historical meter or allowance fields or s
   expect(() =>
     projectEntitlement(
       snapshot({ items: [flat('plan.flat-only')] }),
-      // Missing billing mode is deliberate malformed external configuration.
       { ...recurring, plans: [unmarked] } as unknown as EntitlementPolicyConfig,
       context(at),
     ),
@@ -227,6 +238,7 @@ test('binds provider read only after M3 verifies exact active tenant, provider S
     getActiveProviderScope: async () => ({
       shopId: 'tenant-shop-1',
       shopDomain: 'fixture.myshopify.com',
+      externalInstallationId: null,
       shopifyShopId: '456',
       installationGeneration: '7',
     }),
@@ -247,7 +259,6 @@ test('binds provider read only after M3 verifies exact active tenant, provider S
 });
 test('a plan entry cannot carry a shop restriction; recognition applies to every shop on the plan', () => {
   for (const shopId of ['gid://shopify/Shop/456', undefined, '']) {
-    // Invalid external policy data intentionally crosses the typed boundary to verify runtime rejection.
     const restricted = {
       ...recurring,
       plans: recurring.plans.map((plan) => ({ ...plan, shopId })),
@@ -291,14 +302,12 @@ test('a caller may accept an older answer, within its own limit and the paid per
 
 test('another shop needs its own bound read of the plan and reauthorization requires a fresh bound read', () => {
   const other = { ...context(at), shopId: 'gid://shopify/Shop/999', tenantShopId: 'tenant-2' };
-  // This shop's read never grants another shop anything.
   expect(projectEntitlement(snapshot(), recurring, other)).toMatchObject({
     freshness: 'stale',
     recognizedPolicyId: null,
     features: [],
     qualifyingUsageDisposition: 'DENY',
   });
-  // The other shop's own current subscription to the same plan is recognized.
   expect(
     projectEntitlement(snapshot({ shopId: other.shopId, tenantShopId: other.tenantShopId }), recurring, other),
   ).toMatchObject({ freshness: 'fresh', recognizedPolicyId: 'flat-only', features: ['quote', 'advanced-art'] });
@@ -314,7 +323,6 @@ test('another shop needs its own bound read of the plan and reauthorization requ
 });
 
 test('Lean V1 rejects a configured hybrid plan instead of preserving a metered compatibility branch', () => {
-  // Excluded historical hybrid configuration must fail runtime admission.
   const hybrid = {
     ...recurring,
     plans: [
@@ -333,9 +341,7 @@ test('#1332: the number of products comes from the plan setting, and an older se
   expect(project({ includedProducts: 25, name: 'Insignia Twenty-five', monthlyAmount: '19.99' })).toBe(25);
   expect(project({ features: ['m5.one-product'] })).toBe(1);
   expect(project({ features: ['m5.one-product'], includedProducts: 1 })).toBe(1);
-  // A price of zero is no limit.
   expect(project({ monthlyAmount: '0.00' })).toBeNull();
-  // Without a current answer nothing is granted, so there is no number either.
   const stale = projectEntitlement(
     snapshot({ items: [flat('plan.flat-only')], observedAt: '2026-09-29T11:58:00.000Z' }),
     { ...recurring, plans: [{ ...plan, includedProducts: 3 }] },
@@ -348,7 +354,6 @@ test('#1332: the number of products comes from the plan setting, and an older se
     { includedProducts: 1001 },
     { includedProducts: '3' },
     { includedProducts: null },
-    // An older server would sell one product where this one sells three.
     { includedProducts: 3, features: ['m5.one-product'] },
     { name: '' },
     { monthlyAmount: '49' },

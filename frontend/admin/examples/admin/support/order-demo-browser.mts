@@ -1,4 +1,3 @@
-/** Development controls stay outside the actual merchant UI. */
 const frame = document.querySelector<HTMLIFrameElement>('iframe[data-demo-src]');
 const message = document.querySelector('[data-demo-message]');
 const reset = document.querySelector<HTMLElementTagNameMap['s-button']>('[data-demo-reset]');
@@ -21,9 +20,7 @@ function syncPlacementExample() {
         frame.contentWindow.sessionStorage.getItem(placementExampleStorageKey) ??
         'configured')
       : 'configured';
-  } catch {
-    /* Optional storage. */
-  }
+  } catch {}
   if (placementExample) placementExample.value = activePlacementExample;
 }
 
@@ -100,9 +97,7 @@ methodCatalog?.addEventListener('change', () => {
     try {
       methodCatalog.value =
         frame.contentWindow.sessionStorage.getItem('insignia-method-catalog') === 'large' ? 'large' : 'small';
-    } catch {
-      /* Optional browser storage may be disabled. */
-    }
+    } catch {}
     if (message) message.textContent = 'Save or discard your changes before changing the catalog.';
     return;
   }
@@ -134,7 +129,6 @@ async function start() {
 }
 reset?.addEventListener('click', async () => {
   if (frame?.contentDocument?.querySelector('s-modal[data-method-dialog]')) return;
-  // Reuse the app's existing unsaved/uncertain-write guard before resetting local fixtures.
   if (frame?.contentWindow?.dispatchEvent(new Event('beforeunload', { cancelable: true })) === false) {
     if (message) message.textContent = 'Save or discard your changes before resetting the demo.';
     return;
@@ -151,9 +145,7 @@ reset?.addEventListener('click', async () => {
         for (const key of Object.keys(storage))
           if (key.startsWith('insignia-placement-preview-') || key.startsWith('insignia-placement-copy-report-'))
             storage.removeItem(key);
-    } catch {
-      /* Optional preview storage may be disabled. */
-    }
+    } catch {}
     const pathname = frame?.contentWindow?.location.pathname;
     if (frame && startPath) frame.src = pathname?.startsWith('/admin/') ? pathname : startPath;
     if (message) message.textContent = 'Demo reset';

@@ -1,4 +1,4 @@
-/** Deployment qualification helper. This never processes uploaded artwork. */
+/** Deployment qualification only; never processes uploaded artwork. */
 import { existsSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 
@@ -10,6 +10,7 @@ const request = JSON.parse(Buffer.concat(chunks).toString()) as {
   port?: number;
   path?: string;
   marker?: string;
+  signal?: string;
 };
 if (request.mode === 'hang')
   await new Promise(() => {
@@ -18,6 +19,11 @@ if (request.mode === 'hang')
 else if (request.mode === 'tree') {
   const { spawn } = await import('node:child_process');
   spawn('/node', ['-e', `setInterval(()=>{},1000); // ${request.marker}`], { stdio: 'ignore' });
+  await new Promise(() => {
+    setInterval(() => {}, 1000);
+  });
+} else if (request.mode === 'signal') {
+  process.kill(process.pid, request.signal);
   await new Promise(() => {
     setInterval(() => {}, 1000);
   });

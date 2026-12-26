@@ -16,7 +16,6 @@ type Line = {
   properties: Record<string, string>;
   sellingPlan: string | null;
 };
-/** Accepts the fixture's design, as an Add does; returns its cart lines. */
 async function added(f: Fixture, key: string, body: object = {}): Promise<Line[]> {
   const proposed = await f.http('quote-proposals', { ...f.body, ...body });
   assert.equal(proposed.status, 200, await proposed.clone().text());
@@ -35,14 +34,12 @@ async function added(f: Fixture, key: string, body: object = {}): Promise<Line[]
     sellingPlan: null,
   }));
 }
-/** What the new storefront asks: one answer per line. */
 async function ask(f: Fixture, lines: Line[], capability = f.session.capability) {
   const response = await f.http('cart-state?items=1', { capability, lines });
   assert.equal(response.status, 200, await response.clone().text());
   return BuyerCartItemsSchema.parse(await response.json());
 }
 const states = ({ items }: Awaited<ReturnType<typeof ask>>) => items.map(({ key, state }) => `${key} ${state}`);
-/** A line whose signed header claims another value; it is never valid. */
 function forged(line: Line, change: Partial<ReturnType<typeof decodeHeaderV3>>, key: string): Line {
   const raw = Buffer.from(String(line.properties._insignia_line_v3), 'base64url');
   const header = decodeHeaderV3(raw.subarray(0, HEADER_V3_BYTES));
@@ -72,7 +69,6 @@ test('one bad line no longer hides the good ones, and an old browser still gets 
     "nothing is told about another session's items",
   );
   assert.equal(answer.renewable, false);
-  // Browser files from before this change don't ask, and would refuse the new fields.
   assert.equal((await f.http('cart-state', { capability: f.session.capability, lines: cart })).status, 409);
   const plain = await f.http('cart-state', { capability: f.session.capability, lines: [good] });
   assert.deepEqual(Object.keys(await plain.json()).sort(), [
@@ -100,7 +96,6 @@ test('only what checkout certainly refuses is gone; a changed, paid or unreadabl
         { ...line, key: 'subscription', sellingPlan: '7' },
         { ...line, key: 'unreadable', properties: { _insignia_line_v3: 'x'.repeat(300) } },
         { ...line, key: 'empty', properties: {} },
-        { ...line, key: 'previous protocol', properties: { _insignia_member_v2: 'y'.repeat(30) } },
         forged(line, { ...otherSet(), keyId: 8 }, 'unknown key'),
       ]),
     ),
@@ -110,7 +105,6 @@ test('only what checkout certainly refuses is gone; a changed, paid or unreadabl
       'subscription named',
       'unreadable named',
       'empty named',
-      'previous protocol gone',
       'unknown key gone',
     ],
   );
@@ -119,7 +113,6 @@ test('only what checkout certainly refuses is gone; a changed, paid or unreadabl
 test('an own item stays until its artwork ends before new prices would, and is gone only once its price is over too (#1301)', {
   skip,
 }, async (t) => {
-  // Signed on day 0 and valid through day 2. The artwork's last whole day is day 5.
   const f = await fixture(t, { artworkRetentionDays: 6 });
   const lines = await added(f, 'mug');
   assert.deepEqual(states(await ask(f, lines)), ['mug0 keep']);
@@ -132,15 +125,13 @@ test('an own item stays until its artwork ends before new prices would, and is g
   assert.deepEqual(states(late), ['mug0 gone']);
   assert.equal(late.renewable, false);
   assert.deepEqual(late.groups, [f.group], 'the design can still be opened to give it new artwork');
-  // The old question said "renewable" here, and renewal then failed.
   const old = await (await f.http('cart-state', { capability: f.session.capability, lines })).json();
   assert.equal(old.renewable, true);
 });
 
 test('an own item whose price is still valid is named when its artwork ends too soon (#1301)', { skip }, async (t) => {
-  // Artwork through day 3 allows signing on day 1; adding something on day 2 would need day 4.
   const f = await fixture(t, { artworkRetentionDays: 4 });
-  await f.http('quote-proposals', f.body); // The first priced design keeps the session for its whole week.
+  await f.http('quote-proposals', f.body);
   f.advance(DAY);
   const lines = await added(f, 'mug');
   f.advance(DAY);
@@ -174,10 +165,6 @@ test('an item whose product is not customizable now is named, also after its pri
 });
 
 type Stage = 'working' | 'held' | 'done';
-/**
- * The next take-off (`optional`) or publish (`required`) of a product, as far as `stage`: still working in Shopify,
- * final but not back on sale yet, or done. One that is undone is tested on the real steps, in the database package.
- */
 async function command(f: Fixture, configId: string, mode: 'required' | 'optional', stage: Stage) {
   const { shopId } = f;
   const operationId = randomUUID();
@@ -208,33 +195,10 @@ async function command(f: Fixture, configId: string, mode: 'required' | 'optiona
       expectedProjection: projection,
     }),
   );
-  const state = async (kind: string, held: boolean) => {
-    const client = await f.pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('SET LOCAL session_replication_role=replica');
-      await client.query(
-        `INSERT INTO m5_activation_state(shop_id,config_id,operation_id,kind,hold,evidence_digest)
-          VALUES($1,$2,$3,$4,$5,repeat('e',64))
-          ON CONFLICT (shop_id,config_id,operation_id) DO UPDATE SET kind=EXCLUDED.kind,hold=EXCLUDED.hold`,
-        [
-          shopId,
-          configId,
-          operationId,
-          kind,
-          held ? { version: 'm5-availability-hold-v1', operationId, before: { scope: { shopId } } } : null,
-        ],
-      );
-      await client.query('COMMIT');
-    } finally {
-      client.release();
-    }
-  };
-  if (stage === 'working') return state('HELD', true);
+  if (stage === 'working') return;
   await step((repo) => repo.acknowledge(shopId, configId, operationId));
   await step((repo) => repo.observe({ shopId, configId, operationId, projection }));
   await step((repo) => repo.activate(shopId, configId, operationId));
-  await state(stage === 'held' ? 'RESTORATION_PENDING' : 'RESTORED', stage === 'held');
 }
 async function otherSession(f: Fixture): Promise<string> {
   const response = await f.http('sessions', {});
@@ -244,7 +208,6 @@ async function otherSession(f: Fixture): Promise<string> {
 
 for (const [stage, own, others] of [
   ['done', 'gone', 'gone'],
-  ['held', 'named', 'named'],
   ['working', 'named', 'named'],
 ] as const)
   test(`a take-off that is ${stage} makes this session's item ${own} and another session's ${others} (#1387)`, {

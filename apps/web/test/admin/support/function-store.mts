@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { PublicationAdminTransport } from '@insignia/shopify';
+import { PRODUCTION } from '../../../../../scripts/release/profile-fixture.mts';
 
-/** A store whose own deployments are the only state, as on Shopify, for the automatic Function setup tests. */
 export const tenant = {
   shopId: 'second-store-tenant',
   installationGeneration: '3',
@@ -11,7 +11,6 @@ export const tenant = {
 };
 export const expected = {
   appKey: 'synthetic-client',
-  observationVersion: 2 as const,
   transformInputQuerySha256: createHash('sha256').update('query{}').digest('hex'),
   validationInputQuerySha256: createHash('sha256').update('query{}').digest('hex'),
 };
@@ -20,15 +19,15 @@ const functionRef = { id: 'validation-id', handle: 'insignia-experimental-v2-val
 export const START = Date.parse('2026-12-13T16:44:27Z');
 type Deployment = { id: string; blockOnFailure: boolean; createdAt: string };
 
-/** A store whose own deployments are the only state, as on Shopify; `now` is its clock. */
-/** `true`: an existing blocking deployment; `'non_blocking'`: one left by a half-finished creation 40 minutes
- * ago. `skewMs`: how far Shopify's createdAt is from the server clock. */
+/**
+ * `'non_blocking'`: left by a half-finished creation 40 minutes ago. `skewMs`: Shopify's clock
+ * offset.
+ */
 export function store(
   initial: {
     transform?: boolean | 'non_blocking';
     validation?: boolean | 'non_blocking';
     foreign?: boolean;
-    /** Another app's cart transform or validation listed beside ours. */
     otherAppTransform?: boolean;
     otherAppValidation?: boolean;
     skewMs?: number;
@@ -66,10 +65,15 @@ export function store(
                   handle: 'insignia-experimental-v2-transform',
                   appKey: expected.appKey,
                   apiType: 'cart_transform',
-                  apiVersion: '2026-07',
+                  apiVersion: PRODUCTION.functions.apiVersion,
                   inputQuery: null,
                 },
-                { ...functionRef, apiType: 'cart_checkout_validation', apiVersion: '2026-07', inputQuery: null },
+                {
+                  ...functionRef,
+                  apiType: 'cart_checkout_validation',
+                  apiVersion: PRODUCTION.functions.apiVersion,
+                  inputQuery: null,
+                },
               ]),
               cartTransforms: connection([
                 ...(state.transform ? [transform()] : []),

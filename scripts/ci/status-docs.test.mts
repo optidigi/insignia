@@ -76,7 +76,6 @@ test('other Markdown outside source trees selects the docs route', () => {
   const mutations: ((fixture: Fixture) => void)[] = [
     ({ put }) => put('docs/delivery/authority/owner.md', 'Owner policy changes.\n'),
     ({ put }) => put('docs/delivery/other.md', 'A new document\n'),
-    ({ put }) => put('docs/delivery/evidence/m8-context-runtime/WORKLIST.md', 'Retired competing status\n'),
     ({ put }) => put('.agents/skills/note.md', 'Skill note\n'),
     ({ put }) => put('README.md', 'Readme\n'),
     ({ put }) => put(state, '# Current state\n\nRun `node scripts/ci/absent.mts`.\n'),

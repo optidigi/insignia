@@ -1,5 +1,3 @@
-/** Secret-free local composition preview. Never imported or packaged by the application. */
-
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -82,7 +80,6 @@ const demo = scenario === 'order-demo' ? await createOrderDemo() : null;
 const catalogDemo = demo
   ? createCatalogDemo(await loadLegacyDemoCatalog((path) => `${demoAssetOrigin}/${path}`))
   : null;
-// Frontend-only method exploration. Compiled and served exclusively by this local host.
 const methodWorkflow = !!demo;
 const methodProducts = methodWorkflow ? await loadMethodWorkflowProducts() : [];
 const placementProducts = demo ? await loadPlacementProducts() : [];
@@ -90,7 +87,6 @@ function placementEditorSkeletonMarkup(): string {
   const lines = '<span class="placement-skeleton-line"></span><span class="placement-skeleton-line short"></span>';
   return `<div class="placement-workflow" role="status" aria-label="Loading product setup" aria-busy="true"><div class="placement-editor" data-placement-skeleton><aside class="placement-outline"><div class="placement-panel-heading">${lines}</div><div class="placement-property-section">${lines}${lines}</div></aside><section class="placement-workspace"><div class="placement-canvas-toolbar">${lines}</div><div class="placement-canvas-component"></div></section><aside class="placement-properties"><div class="placement-panel-heading">${lines}</div><div class="placement-property-section">${lines}${lines}</div></aside></div></div>`;
 }
-// Frontend-only garment editor. Uses the existing Konva renderer, never production writes.
 const placementBundle = demo
   ? await build({
       entryPoints: [new URL('./support/placement-workflow-preview.tsx', import.meta.url).pathname],
@@ -171,7 +167,6 @@ if (demo) {
   }
 }
 const fixtures = jsonRecord(await readFile(new URL('./support/preview-fixtures.json', import.meta.url), 'utf8'));
-// Preview-only access observation. No real permissions are requested or granted.
 fixtures['/api/admin/readiness'] = {
   version: 'm5-admin-technical-readiness-v1',
   canRead: true,
@@ -205,7 +200,6 @@ config.config.draft.labels = {
   placements: { front: 'Front chest' },
   steps: { small: 'Small', large: 'Large' },
 };
-// Read-only selected-container fixtures for scenarios without the interactive demo adapter.
 const selectedContext = { shop: 'synthetic.myshopify.com', authority: 'a'.repeat(64), canEdit: false };
 fixtures['/api/admin/preferences'] = {
   version: 'merchant-preferences-v1',
@@ -268,7 +262,6 @@ const server = createServer(async (request, reply) => {
       reply.end(await readFile(new URL(`../../dist/client${url.pathname}`, import.meta.url)));
       return;
     }
-    // Read-only, loopback-only screenshot gallery for owner review.
     if (request.method === 'GET' && url.pathname === '/__preview/home/create-product-handoff') {
       reply.setHeader('content-type', 'text/html; charset=utf-8');
       const catalog = url.searchParams.get('mode') === 'products';

@@ -1,4 +1,3 @@
-/** Full-document routes retain their security boundaries while sharing transition feedback. */
 export function installAdminNavigation() {
   let navigating = false;
   let runtimeReady = false;
@@ -10,9 +9,7 @@ export function installAdminNavigation() {
   const hostLoading = (value: boolean) => {
     try {
       (window as unknown as { shopify?: { loading?: (active: boolean) => void } }).shopify?.loading?.(value);
-    } catch {
-      /* Host feedback never grants or blocks application authority. */
-    }
+    } catch {}
   };
   function cancelPresentation() {
     generation++;
@@ -32,7 +29,6 @@ export function installAdminNavigation() {
       return;
     const pendingGeneration = generation;
     // Let the committed tree and connected custom elements render together.
-    // This schedules presentation; it does not promise that optional assets have loaded.
     presentationFrame = window.requestAnimationFrame(() => {
       if (pendingGeneration !== generation) return;
       presentationFrame = undefined;
@@ -46,7 +42,6 @@ export function installAdminNavigation() {
     });
   }
   function transition() {
-    // Keep the outgoing layout stable. The destination owns its server-rendered skeleton.
     navigating = true;
     cancelPresentation();
     if (content) content.inert = true;
@@ -88,19 +83,17 @@ export function installAdminNavigation() {
   window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
     cancelPresentation();
-    // Hide the frozen observation before an owner authenticates and revalidates.
+    // Hide the frozen page before its owner revalidates.
     navigating = false;
     document.documentElement.dataset.adminContentReady = 'false';
     document.documentElement.dataset.adminReady = 'false';
     if (content) content.inert = true;
     hostLoading(true);
-    // A surviving editor can preserve its exact pending command while reading
-    // fresh authority. Routes without that lifecycle owner still reload.
+    // An editor can keep its pending command while reading fresh authority; other routes reload.
     const resume = new Event('insignia:admin-bfcache-resume', { cancelable: true });
     if (document.dispatchEvent(resume)) location.reload();
   });
-  // Declarative children such as s-option are not independently defined elements.
-  // The page definition is the pinned runtime's bootstrap boundary.
+  // Children such as s-option aren't defined elements; s-page marks the runtime's bootstrap.
   customElements.whenDefined('s-page').then(() => {
     runtimeReady = true;
     reveal();

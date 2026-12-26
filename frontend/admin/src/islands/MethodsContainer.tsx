@@ -28,11 +28,9 @@ type Ready = {
   hasUnfinished(): boolean;
 };
 
-/** The session or the edit permission is gone. */
 const accessLost = (error: unknown) =>
   !!error && typeof error === 'object' && 'status' in error && [401, 403].includes(Number(error.status));
 
-/** Real data/persistence boundary; the selected presentation and reducer are unchanged. */
 function MethodsContainer() {
   const { t } = useAdminLocale();
   const [state, setState] = useState<Ready | { kind: 'loading' } | { kind: 'failed'; busy?: true }>({
@@ -78,7 +76,7 @@ function MethodsContainer() {
         await transport.resume().catch((error: unknown) => {
           if (accessLost(error)) throw error;
         });
-      // A dispatched write keeps its journal/receipt custody. Route retirement cancels only reads.
+      // A sent write keeps its journal; leaving the route cancels only reads.
       if (!current()) return;
       catalog = MethodCatalogViewSchema.parse(await read('/api/admin/methods?view=catalog'));
       if (!catalog.shop || !catalog.authority || !catalog.currency || typeof catalog.canEdit !== 'boolean')
@@ -155,7 +153,6 @@ function MethodsContainer() {
         hasUnfinished: () => transport.hasUnfinished(),
       });
     } catch (error) {
-      // Shopify throttling had no effect; anything else keeps the general failure wording.
       if (current()) setState(isShopifyBusy(error) ? { kind: 'failed', busy: true } : { kind: 'failed' });
     }
   }

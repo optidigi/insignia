@@ -1,4 +1,4 @@
-/** Encrypted archives only. Single-dispatch immutable remote backup namespace. */
+/** Encrypted archives only, in a create-once remote namespace. */
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { type FileHandle, link, lstat, mkdir, open, readdir, realpath, rename, unlink } from 'node:fs/promises';
@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
+import { MAX_ARCHIVE_BYTES } from './backup-files.mts';
 import { parseListing } from './backup-snapshot.mts';
 
 export type RemoteIdentity = { endpoint: string; bucket: string; prefix: string };
@@ -83,7 +84,7 @@ function valid(value: unknown, now = Date.now(), allowExpired = false) {
     !UUID.test(receipt.id) ||
     !Number.isSafeInteger(receipt.bytes) ||
     receipt.bytes < 1 ||
-    receipt.bytes > 1024 ** 3 ||
+    receipt.bytes > MAX_ARCHIVE_BYTES ||
     !/^([a-f0-9]{64})$/.test(receipt.sha256) ||
     receipt.readiness !== 'BACKUP_CREATED_RESTORE_UNQUALIFIED'
   )
@@ -181,7 +182,7 @@ async function put(transport: ReplicaTransport, key: string, bytes: Uint8Array, 
 async function checkArchive(
   transport: ReplicaTransport,
   receipt: BackupReceipt,
-  { maxBytes = 1024 ** 3, output = null }: { maxBytes?: number; output?: FileHandle | null } = {},
+  { maxBytes = MAX_ARCHIVE_BYTES, output = null }: { maxBytes?: number; output?: FileHandle | null } = {},
 ) {
   if (receipt.bytes > maxBytes) fail();
   const response = await transport.request('GET', receipt.id + '/archive.cms');
@@ -249,13 +250,13 @@ export async function replicate({
   journalDirectory,
   transport,
   now = Date.now(),
-  maxBytes = 1024 ** 3,
+  maxBytes = MAX_ARCHIVE_BYTES,
 }: ReplicaOptions & { receipt: unknown; artifact: string; journalDirectory: string }) {
   const receipt = valid(inputReceipt, now);
   await privateDirectory(journalDirectory);
   const pending = join(journalDirectory, receipt.id + '.pending.json'),
     complete = join(journalDirectory, receipt.id + '.complete.json');
-  // An independently observed complete response may settle an earlier lost receipt acknowledgement.
+  // A complete response observed independently may settle an earlier lost acknowledgement.
   if (await remoteComplete(transport, receipt, now, maxBytes)) {
     valid(receipt, Date.now());
     try {
@@ -335,7 +336,7 @@ export async function download({
   id,
   directory,
   transport,
-  maxBytes = 1024 ** 3,
+  maxBytes = MAX_ARCHIVE_BYTES,
   now = Date.now(),
 }: ReplicaOptions & { id: string; directory: string }) {
   if (!UUID.test(id)) fail();
@@ -393,7 +394,7 @@ export async function pruneReplica({ transport, now = Date.now() }: ReplicaOptio
           fail();
       }
       if (Date.parse(receipt.expiresAt) > now) continue;
-      // A negative GET cannot settle an in-flight PUT. Preserve its deadline and HOLD.
+      // A negative GET cannot settle an in-flight PUT: preserve its deadline and HOLD.
       if (!parts.has('archive.cms')) fail();
       const ownership = await transport.request('HEAD', id + '/archive.cms');
       await ownership.body?.cancel();
@@ -404,7 +405,7 @@ export async function pruneReplica({ transport, now = Date.now() }: ReplicaOptio
         ownership.headers.get('x-amz-meta-sha256') !== receipt.sha256
       )
         fail();
-      // Known ownership/deadline, not successful payload integrity, authorizes expiry.
+      // Known ownership and deadline, not payload integrity, authorize expiry.
       await put(
         transport,
         id + '/deleting.json',
@@ -466,7 +467,7 @@ export async function pruneWithStatus({ journalDirectory, ...options }: ReplicaO
 }
 
 async function makeTransport(config: ReturnType<typeof configuration>): Promise<ReplicaTransport> {
-  if (!Number.isSafeInteger(config.maxBytes) || config.maxBytes < 1 || config.maxBytes > 1024 ** 3) fail();
+  if (!Number.isSafeInteger(config.maxBytes) || config.maxBytes < 1 || config.maxBytes > MAX_ARCHIVE_BYTES) fail();
   if (
     config.format !== 'insignia-backup-replica-config-v1' ||
     config.exclusiveNamespace !== true ||
@@ -562,7 +563,7 @@ export async function replicateStore({
   store,
   journalDirectory,
   transport,
-  maxBytes = 1024 ** 3,
+  maxBytes = MAX_ARCHIVE_BYTES,
 }: ReplicaOptions & { store: string; journalDirectory: string }) {
   await privateDirectory(store);
   await privateDirectory(journalDirectory);

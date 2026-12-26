@@ -1,12 +1,4 @@
-/**
- * Storefront icon set (v2.3 redesign).
- *
- * Hand-rolled inline SVG components in the lucide style — 24×24 viewBox,
- * `currentColor` stroke, 2px stroke width, round caps and joins. The Pencil
- * design references icons by lucide names (`cloud-upload`, `check-circle`,
- * etc.); each entry below is the project-side resolution. Adding a new icon
- * always means adding a component here, never installing a package.
- */
+/** Add icons as components here, never by installing a package. */
 
 import type { CSSProperties, SVGAttributes } from 'preact';
 
