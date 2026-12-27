@@ -380,7 +380,7 @@ export class InsigniaBuyer extends HTMLElement {
   private unavailableNotice() {
     const notice = this.root.querySelector('[role=alert]') ?? document.createElement('p');
     notice.setAttribute('role', 'alert');
-    notice.textContent = 'Customization unavailable';
+    notice.textContent = this.getAttribute('unavailable-message');
     this.root.append(notice);
   }
   /** The trigger's busy state while the Designer opens. */
@@ -447,7 +447,7 @@ export class InsigniaBuyer extends HTMLElement {
     if (this.liveFrame && (await this.reopen(this.liveFrame, generation))) return;
     const context = this.buyerContext();
     if (!/^[1-9][0-9]{0,19}$/.test(context.productId)) {
-      this.root.textContent = 'Customization unavailable';
+      this.unavailableNotice();
       return;
     }
     const prepared = this.currentPreparation();
@@ -924,6 +924,7 @@ export class InsigniaCartRepair extends HTMLElement {
       'company-location',
       'line-label',
       'line-more',
+      'unavailable-message',
     ]) {
       const value = this.getAttribute(attribute);
       if (value) buyer.setAttribute(attribute, value);

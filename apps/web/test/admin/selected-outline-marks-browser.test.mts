@@ -140,6 +140,12 @@ test('the words show on hover and on the Tab key, and a press opens the settings
     .click();
   await outline(f.page).locator('[data-outline-select-placement-id="left"][aria-pressed="true"]').waitFor();
   await f.page.locator('.placement-heading-problem').getByText('Choose methods', { exact: true }).waitFor();
+  const chosen = outline(f.page).locator('.is-selected .placement-outline-mark');
+  const whitened = () => chosen.locator('s-icon').evaluate((icon) => getComputedStyle(icon).filter !== 'none');
+  await chosen.locator('s-clickable').hover();
+  assert.equal(await whitened(), false, 'on the light hover background');
+  await f.page.mouse.move(1000, 600);
+  assert.equal(await whitened(), true, 'on the blue row');
 });
 
 test('one mark for several problems: red, with what broke first', { timeout: 60_000 }, async (t) => {

@@ -3,6 +3,7 @@
     "customise": "Personalizza",
     "sold_out": "Esaurito",
     "unavailable": "Non disponibile",
+    "unavailable_message": "Personalizzazione non disponibile",
     "cart_review": {
       "label": "Verifica articoli personalizzati",
       "edit_label": "Modifica articoli personalizzati",
