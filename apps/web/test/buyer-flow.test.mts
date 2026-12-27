@@ -9,8 +9,9 @@ import {
   verifyLineSetV3,
 } from '@insignia/cart-authorization';
 import { BuyerAcceptedCartSchema } from '@insignia/contracts';
-import { BUYER_SESSION_POLICY } from '../../../packages/database/dist/repositories/buyer.js';
+import { BUYER_SESSION_POLICY, createBuyerRepository } from '../../../packages/database/dist/repositories/buyer.js';
 import { createPublicationRepository } from '../../../packages/database/dist/repositories/publication.js';
+import { cleanupAt } from '../../../packages/database/test/support/buyer-cleanup.ts';
 import { fixture } from './support/buyer-fixture.mts';
 
 function alterLastChar(value: string): string {
@@ -436,8 +437,7 @@ test('HTTP rejects forged capability, tenant injection, oversize and foreign dra
   );
   const stored = (await f.pool.query('SELECT expires_at FROM design_drafts WHERE design_id=$1', [designId])).rows[0];
   assert.equal(+stored.expires_at, +f.deadline);
-  f.advance(4 * 86400000);
-  await f.core.buyers.cleanupExpired(f.now());
+  await cleanupAt(createBuyerRepository, f.db, f.shopId, new Date(+f.now() + 4 * 86400000));
   assert.equal(
     (await f.pool.query('SELECT count(*)::int n FROM design_drafts WHERE design_id=$1', [designId])).rows[0].n,
     0,

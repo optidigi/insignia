@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { CommandDigestConflictError, executeCommand, newOutboxEvent } from '@insignia/application';
 import { describe, expect, it } from 'vitest';
 import { CONFIG_DRAFT_STORAGE_VERSION } from '../../src/repositories/config.js';
-import { createTestShop, openTestDatabase, openTestDurableCore } from '../support/postgres.js';
+import { createTestShop, openTestDatabase, openTestDurableCore, outboxRows } from '../support/postgres.js';
 
 const digestA = 'a'.repeat(64);
 const digestB = 'b'.repeat(64);
@@ -106,7 +106,7 @@ describe('durable commands on PostgreSQL 18', () => {
       ).rejects.toThrow('synthetic command failure');
       expect((await core.configs.getConfig(shopId, configId))?.draftValue).toEqual({ label: 'original' });
       expect((await core.configs.getConfig(shopId, configId))?.draftVersion).toBe('1');
-      expect(await core.outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 1)).toEqual([]);
+      expect(await outboxRows(database, shopId)).toEqual([]);
     } finally {
       await Promise.all([core.close(), database.destroy()]);
     }
@@ -139,9 +139,9 @@ describe('durable commands on PostgreSQL 18', () => {
         async () => 'shop-b-result',
       );
       expect(otherShop).toEqual({ kind: 'executed', resultRef: 'shop-b-result' });
-      const claimed = await outbox.claim(shopA, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10);
-      expect(claimed.map((item) => item.id)).toEqual([first.resultRef]);
-      expect(await outbox.claim(shopB, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10)).toEqual([]);
+      const stored = await outboxRows(database, shopA);
+      expect(stored.map((item) => item.id)).toEqual([first.resultRef]);
+      expect(await outboxRows(database, shopB)).toEqual([]);
     } finally {
       await Promise.all([core.close(), database.destroy()]);
     }
@@ -165,8 +165,8 @@ describe('durable commands on PostgreSQL 18', () => {
       expect(results.map((result) => result.kind).sort()).toEqual(['executed', 'replayed']);
       expect(results[0]?.resultRef).toBe(results[1]?.resultRef);
       expect(executed).toBe(1);
-      const claimed = await leftCore.outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10);
-      expect(claimed).toHaveLength(1);
+      const stored = await outboxRows(left, shopId);
+      expect(stored).toHaveLength(1);
     } finally {
       await Promise.all([leftCore.close(), rightCore.close(), left.destroy(), right.destroy()]);
     }
@@ -193,7 +193,7 @@ describe('durable commands on PostgreSQL 18', () => {
         }),
       ).rejects.toThrow('synthetic failure before commit');
       expect(await configs.getConfig(shopId, identity.key)).toBeNull();
-      expect(await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10)).toEqual([]);
+      expect(await outboxRows(database, shopId)).toEqual([]);
       const retried = await executeCommand(transactions, commands, identity, async (transaction) => {
         await configs.createConfig(transaction, {
           shopId,
@@ -206,9 +206,7 @@ describe('durable commands on PostgreSQL 18', () => {
       });
       expect(retried.kind).toBe('executed');
       expect((await configs.getConfig(shopId, identity.key))?.configId).toBe(identity.key);
-      expect(
-        (await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10)).map((row) => row.id),
-      ).toEqual([retried.resultRef]);
+      expect((await outboxRows(database, shopId)).map((row) => row.id)).toEqual([retried.resultRef]);
     } finally {
       await Promise.all([core.close(), database.destroy()]);
     }

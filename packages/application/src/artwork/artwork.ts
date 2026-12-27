@@ -457,11 +457,10 @@ export function createArtworkService(input: {
       }
       return completed;
     },
-    /** Caller binds current server-verified resource authority, never browser body fields. */
-    quoteArtworkFor: (scope: ArtworkScope) => createArtworkUsabilityPort(input.store, clock, scope),
   };
 }
 
+/** Caller binds current server-verified resource authority, never browser body fields. */
 export function createArtworkUsabilityPort(
   store: Pick<ArtworkStore, 'readUsability'>,
   clock: () => Date = () => new Date(),

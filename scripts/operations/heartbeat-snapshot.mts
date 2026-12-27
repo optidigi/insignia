@@ -20,19 +20,10 @@ function date(value: unknown): number {
   if (value instanceof Date) return value.getTime();
   return Date.parse(string(value));
 }
-/** Empty: no outbox dispatcher exists, and `publication.*` rows are intents nothing claims. A type added here needs
- * `event_type` granted in monitor-grants.sql. */
-export const DISPATCHED_OUTBOX_EVENT_TYPES: readonly string[] = [];
-const outboxStalled = (dispatched: boolean) =>
-  dispatched
-    ? `event_type=ANY($2::text[]) AND (state='failed' OR (state='leased' AND lease_until<at) OR (state='pending' AND available_at<at-$1*interval '1 second'))`
-    : 'false';
-const aggregateSql = (dispatched: boolean) => `WITH clock AS (SELECT statement_timestamp() AS at),
+const aggregateSql = `WITH clock AS (SELECT statement_timestamp() AS at),
 ended AS MATERIALIZED (SELECT shop_id,installation_generation FROM public.order_data_ended),
 stalled AS (
- SELECT count(state) AS n FROM public.outbox_events,clock
- WHERE ${outboxStalled(dispatched)}
- UNION ALL SELECT count(state) FROM public.inbox_messages,clock
+ SELECT count(state) AS n FROM public.inbox_messages,clock
  WHERE state='failed' OR (state='leased' AND lease_until<at) OR (state='pending' AND received_at<at-$1*interval '1 second')
  UNION ALL SELECT count(state) FROM public.artwork_assets,clock
  WHERE state IN ('QUEUED','INSPECTING','PROMOTING') AND expires_at>at
@@ -72,26 +63,15 @@ const boundedCount = (value: unknown) => {
   if (!/^\d{1,10}$/.test(String(value)) || Number(value) > 1_000_000_000) throw new Error('Invalid aggregate result');
   return Number(value);
 };
-export async function collectDatabaseSnapshot(
-  client: AggregateDatabase,
-  now = Date.now(),
-  stalledAfterSeconds = 900,
-  dispatchedOutboxEventTypes: readonly string[] = DISPATCHED_OUTBOX_EVENT_TYPES,
-) {
+export async function collectDatabaseSnapshot(client: AggregateDatabase, now = Date.now(), stalledAfterSeconds = 900) {
   if (!Number.isSafeInteger(stalledAfterSeconds) || stalledAfterSeconds < 60 || stalledAfterSeconds > 86400)
     throw new Error('Stalled processing policy required');
-  if (dispatchedOutboxEventTypes.some((type) => typeof type !== 'string' || !type))
-    throw new Error('Invalid dispatched outbox event type');
-  const dispatched = dispatchedOutboxEventTypes.length > 0;
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
     await client.query("SET LOCAL statement_timeout='5s'");
     // PostgreSQL overestimates many small lookups and would compile them longer than they take.
     await client.query('SET LOCAL jit=off');
-    const { rows } = await client.query(
-      aggregateSql(dispatched),
-      dispatched ? [stalledAfterSeconds, [...dispatchedOutboxEventTypes]] : [stalledAfterSeconds],
-    );
+    const { rows } = await client.query(aggregateSql, [stalledAfterSeconds]);
     const row = rows[0];
     const observedAt = date(row?.observed_at);
     if (!Number.isSafeInteger(observedAt) || observedAt > now + 5000 || now - observedAt > 120_000)

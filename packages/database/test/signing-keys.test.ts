@@ -6,6 +6,7 @@ import { SigningKeyLifecycle } from '../../application/src/keys/lifecycle.js';
 import { PgSigningKeyRepository } from '../src/repositories/signing-keys.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { openTestDatabase } from './support/postgres.js';
+import { storedSeed } from './support/signing-seed.js';
 
 describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle', () => {
   it('keys are non-expiring until retirement shortens their window; destruction follows the shortened window', async () => {
@@ -98,7 +99,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
         ),
       ).toBe(true);
       expect((await lifecycle.desiredPublicConfig(scope)).value).toBe(pendingConfig.value);
-      await expect(lifecycle.openActiveSeed(scope, 1)).rejects.toThrow();
       expect(await lifecycle.rewrap(scope, 1)).toBeNull();
       await expect(
         sql`UPDATE signing_keys SET private_envelope='{}'::jsonb, wrapping_key_id='test-wrap' WHERE shop_id=${shopId} AND key_id=1`.execute(
@@ -210,7 +210,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
       expect(raw.rows[0]?.value).not.toContain(seed.toString('hex'));
       expect(raw.rows[0]?.value).not.toContain(seed.toString('base64'));
       await lifecycle.activate(scope, 7);
-      expect(await lifecycle.openActiveSeed(scope, 7)).toEqual(seed);
+      expect(await storedSeed(store, ring, scope, 7)).toEqual(seed);
       const retained = (await store.list(scope)).find((key) => key.keyId === 7);
       if (!retained) throw new Error('Retained key missing');
       const retainedDigest = createHash('sha256')
@@ -291,13 +291,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable signing key lifecycle
       if (!scope) throw new Error('Test installation missing');
       await lifecycle.createPending({ scope, keyId: 9, firstDay: 100, lastDay: 104 });
       await lifecycle.activate(scope, 9);
-      await expect(
-        new SigningKeyLifecycle(store, { currentKeyId: 'missing', keys: {} }).openActiveSeed(scope, 9),
-      ).rejects.toThrow();
+      await expect(storedSeed(store, { currentKeyId: 'missing', keys: {} }, scope, 9)).rejects.toThrow();
       await sql`UPDATE signing_keys SET private_envelope=jsonb_set(private_envelope,'{tag}','"AAAAAAAAAAAAAAAAAAAAAA"') WHERE shop_id=${shopId} AND key_id=9`.execute(
         db,
       );
-      await expect(lifecycle.openActiveSeed(scope, 9)).rejects.toThrow();
+      await expect(storedSeed(store, ring, scope, 9)).rejects.toThrow('authentication failed');
     } finally {
       await db.destroy();
     }

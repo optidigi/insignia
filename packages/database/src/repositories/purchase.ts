@@ -36,8 +36,6 @@ export type PurchaseReconciliationHint = {
   topic: string;
   status: string;
   attempts: number;
-  /** null when due now. */
-  nextAttemptAt: string | null;
 };
 /** Spec §11: 5 s doubling to the cap, then the receipt stays failed (discovery reconciles the order anyway).
  * The queue job's retry delay shares the base, so a queue retry is never early. */
@@ -254,9 +252,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         api_version: string;
         state: string;
         attempts: number;
-        next_attempt_at: Date | null;
         queue_handoff_state: string;
-      }>`SELECT m.id::text,m.shop_id,m.installation_generation::text,m.payload,m.payload_sha256,d.topic,d.api_version,m.state,m.attempts,m.next_attempt_at,d.queue_handoff_state FROM ${hintable} AND m.id=${id}::uuid AND m.attempts<${lock ? PURCHASE_RECEIPT_ATTEMPTS + 1 : PURCHASE_RECEIPT_ATTEMPTS} ${lock ? sql`FOR UPDATE OF m` : sql``}`.execute(
+      }>`SELECT m.id::text,m.shop_id,m.installation_generation::text,m.payload,m.payload_sha256,d.topic,d.api_version,m.state,m.attempts,d.queue_handoff_state FROM ${hintable} AND m.id=${id}::uuid AND m.attempts<${lock ? PURCHASE_RECEIPT_ATTEMPTS + 1 : PURCHASE_RECEIPT_ATTEMPTS} ${lock ? sql`FOR UPDATE OF m` : sql``}`.execute(
         executor,
       )
     ).rows[0];
@@ -293,12 +290,11 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       topic: row.topic,
       status: row.state,
       attempts: row.attempts,
-      nextAttemptAt: row.next_attempt_at?.toISOString() ?? null,
     };
   }
 
-  async function hint(executor: Kysely<Database>, id: string, lock = false) {
-    const found = await readHint(executor, id, lock);
+  async function hint(executor: Kysely<Database>, id: string) {
+    const found = await readHint(executor, id, true);
     return found === 'unusable' ? null : found;
   }
 
@@ -578,7 +574,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         fail('INVALID');
       const id = await db.transaction().execute(async (tx) => {
         await active(tx, order, true);
-        const delivery = input.inboxId ? await hint(tx, input.inboxId, true) : null;
+        const delivery = input.inboxId ? await hint(tx, input.inboxId) : null;
         if (
           input.inboxId &&
           (!delivery ||
@@ -795,9 +791,6 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       });
       return id === null ? { kind: 'not_customized' as const } : ((await get(order, id)) ?? fail('NOT_FOUND'));
     },
-    async getPurchaseReconciliationHint(inboxId: string) {
-      return hint(db, inboxId);
-    },
     async selectPurchaseRecoveryHints(limit = 100) {
       if (!Number.isInteger(limit) || limit < 1 || limit > 1000) fail('INVALID');
       // A worker that stopped during the last attempt leaves an expired lease nothing may reclaim: close it as failed.
@@ -838,7 +831,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
     },
     async claimPurchaseReconciliationHint(inboxId: string) {
       return db.transaction().execute(async (tx) => {
-        const found = await hint(tx, inboxId, true);
+        const found = await hint(tx, inboxId);
         if (!found || found.attempts >= PURCHASE_RECEIPT_ATTEMPTS) return null;
         const token = randomUUID();
         const claimed =

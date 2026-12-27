@@ -200,9 +200,6 @@ export function artworkFixture(overrides: Partial<ArtworkService>): ArtworkServi
     download: deny,
     process: deny,
     cleanup: deny,
-    quoteArtworkFor: () => {
-      throw new Error('Unexpected quote artwork operation');
-    },
     ...overrides,
   };
 }

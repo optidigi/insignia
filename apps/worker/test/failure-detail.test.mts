@@ -324,7 +324,6 @@ test('a receipt recovery that is busy warns while attempts remain and errors on 
       topic: 'orders/paid',
       status: 'leased',
       attempts,
-      nextAttemptAt: null,
     };
   }
   for (const attempt of [PURCHASE_RECEIPT_ATTEMPTS - 1, PURCHASE_RECEIPT_ATTEMPTS]) {
@@ -530,7 +529,6 @@ test('a receipt recovery that fails warns while attempts remain and errors on it
     topic: 'orders/paid',
     status: 'leased',
     attempts,
-    nextAttemptAt: null,
   });
   const runner = createPurchaseRunner({
     core: durableCoreFixture({

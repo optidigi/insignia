@@ -97,17 +97,6 @@ export function createPublicationRepository(transaction: Transaction<Database>) 
   }
 
   return {
-    async getOperation(shopId: string, configId: string, operationId: string): Promise<PublicationOperation | null> {
-      const row = await transaction
-        .selectFrom('publication_operations')
-        .selectAll()
-        .where('shop_id', '=', shopId)
-        .where('config_id', '=', configId)
-        .where('operation_id', '=', operationId)
-        .executeTakeFirst();
-      return row ? mapOperation(row) : null;
-    },
-
     async request(input: {
       shopId: string;
       configId: string;

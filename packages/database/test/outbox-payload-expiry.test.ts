@@ -148,28 +148,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
     }
   });
 
-  test('a claim never selects an erased row, so a dispatcher cannot send an empty payload', async () => {
-    const unrelated = await event(await shop());
-    expect(await core.outbox.eraseExpiredPayloads(100)).toBe(0);
-    const shopId = await shop();
-    const [erased, live] = [await event(shopId), await event(shopId)];
-    await makeDue([erased, unrelated]);
-    expect(await core.outbox.eraseExpiredPayloads(100)).toBe(2);
-    const claimed = await core.outbox.claim(
-      shopId,
-      new Date(),
-      'synthetic-dispatcher',
-      new Date(Date.now() + 60_000),
-      10,
-    );
-    expect(claimed.map(({ id, payload }) => ({ id, payload }))).toEqual([
-      { id: live, payload: { operationId: live, digest: 'a'.repeat(64) } },
-    ]);
-    expect(await rows([erased, unrelated])).toEqual(
-      [erased, unrelated].sort().map((id) => ({ id, payload: {}, state: 'pending', erasure_state: 'erased' })),
-    );
-  });
-
   test('the worker role erases through its execute-only grant and cannot touch outbox rows itself', async () => {
     const shopId = await shop();
     const id = await event(shopId);

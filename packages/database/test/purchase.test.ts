@@ -645,9 +645,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         const failedAt = await databaseNow();
         expect(await failAttempt(repo, id)).toBe(attempt);
         if (attempt === 12) break;
-        const hint = await repo.getPurchaseReconciliationHint(id);
-        expect(hint).toMatchObject({ status: 'failed', attempts: attempt });
-        const delay = Date.parse(hint!.nextAttemptAt!) - failedAt;
+        expect(await receiptRow(id)).toMatchObject({ state: 'failed', attempts: attempt });
+        const { rows } = await sql<{
+          at: Date;
+        }>`SELECT next_attempt_at AS at FROM inbox_messages WHERE id=${id}::uuid`.execute(db);
+        const delay = rows[0]!.at.getTime() - failedAt;
         expect(delay).toBeLessThan(RETRY_DELAYS[attempt - 1]! * 1000 + 1000);
         delays.push(Math.floor(delay / 1000));
         expect(await selected(repo, id)).toBe(false);
@@ -658,7 +660,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await retryDue(id);
       expect(await selected(repo, id)).toBe(false);
       expect(await repo.claimPurchaseReconciliationHint(id)).toBeNull();
-      expect(await repo.getPurchaseReconciliationHint(id)).toBeNull();
       expect(await receiptRow(id)).toEqual({
         state: 'failed',
         attempts: 12,
@@ -942,7 +943,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       const due = await orderReceipt(core, input);
       await receivedDaysAgo([...stale, ...malformed], 6);
       await receivedDaysAgo([due], 5);
-      for (const id of [...stale, ...malformed]) expect(await repo.getPurchaseReconciliationHint(id)).toBeNull();
+      for (const id of [...stale, ...malformed]) expect(await repo.claimPurchaseReconciliationHint(id)).toBeNull();
       const hints = await repo.selectPurchaseRecoveryHints(20);
       expect(hints[0]?.inboxId).toBe(due);
       const claim = await repo.claimPurchaseReconciliationHint(due);
@@ -1067,7 +1068,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       }>`SELECT lease_owner,next_attempt_at FROM inbox_messages WHERE id=${id}::uuid`.execute(db);
       expect(lease.rows[0]).toEqual({ lease_owner: null, next_attempt_at: null });
       expect(await repo.claimPurchaseReconciliationHint(id)).toBeNull();
-      expect(await repo.getPurchaseReconciliationHint(id)).toBeNull();
       await repo.selectPurchaseRecoveryHints(1000);
       expect(await receiptRow(id)).toEqual({
         state: 'failed',
@@ -1126,20 +1126,18 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
           }),
         ),
       });
-      expect(await repo.getPurchaseReconciliationHint(wrongPurpose.id)).toBeNull();
       expect(await repo.claimPurchaseReconciliationHint(wrongPurpose.id)).toBeNull();
       expect((await core.webhooks.getById(wrongPurpose.id))?.state).toBe('pending');
-      expect(await repo.getPurchaseReconciliationHint(receipt.id)).toMatchObject({
-        orderId: input.order.orderId,
-        shopId: input.order.shopId,
-        topic: 'orders/paid',
-        attempts: 0,
-      });
       expect(await repo.claimPurchaseReconciliationHint(receipt.id)).toBeNull();
       await core.webhooks.withQueueHandoff(receipt.id, async () => 'enqueued');
       for (let index = 0; index < 4; index++) {
         const claim = await repo.claimPurchaseReconciliationHint(receipt.id);
-        expect(claim?.attempts).toBe(index + 1);
+        expect(claim).toMatchObject({
+          orderId: input.order.orderId,
+          shopId: input.order.shopId,
+          topic: 'orders/paid',
+          attempts: index + 1,
+        });
         expect(await repo.claimPurchaseReconciliationHint(receipt.id)).toBeNull();
         await repo.failPurchaseReconciliation({
           inboxId: receipt.id,
@@ -1160,7 +1158,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       ).rejects.toMatchObject({ code: 'CONFLICT' });
       requirePurchase(await repo.reconcile({ ...input, inboxId: receipt.id, claimToken: final!.claimToken }));
       expect((await core.webhooks.getById(receipt.id))?.state).toBe('processed');
-      expect(await repo.getPurchaseReconciliationHint(receipt.id)).toBeNull();
       expect(await repo.claimPurchaseReconciliationHint(receipt.id)).toBeNull();
     } finally {
       await core.close();
@@ -1541,7 +1538,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const domain = `${randomUUID()}.myshopify.com`;
     await sql`UPDATE shops SET shop_domain=${domain} WHERE shop_id=${shopId}`.execute(db);
     async function receipt(topic: string, body: string) {
-      return core.webhooks.receive({
+      const received = await core.webhooks.receive({
         shopDomain: domain,
         topic,
         apiVersion: '2026-07',
@@ -1551,21 +1548,23 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         name: null,
         rawBody: Buffer.from(body),
       });
+      await core.webhooks.withQueueHandoff(received.id, async () => 'enqueued');
+      return received;
     }
     try {
       const order = await receipt(
         'orders/create',
         '{"id":1234567890123456789,"admin_graphql_api_id":"gid://shopify/Order/1234567890123456789"}',
       );
-      expect(await repo.getPurchaseReconciliationHint(order.id)).toMatchObject({
+      expect(await repo.claimPurchaseReconciliationHint(order.id)).toMatchObject({
         orderId: 'gid://shopify/Order/1234567890123456789',
-        attempts: 0,
+        attempts: 1,
       });
       const refund = await receipt(
         'refunds/create',
         '{"id":2234567890123456789,"order_id":1234567890123456789,"admin_graphql_api_id":"gid://shopify/Refund/2234567890123456789"}',
       );
-      expect(await repo.getPurchaseReconciliationHint(refund.id)).toMatchObject({
+      expect(await repo.claimPurchaseReconciliationHint(refund.id)).toMatchObject({
         orderId: 'gid://shopify/Order/1234567890123456789',
         topic: 'refunds/create',
       });
@@ -1573,7 +1572,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         'orders/paid',
         '{"id":18446744073709551615,"admin_graphql_api_id":"gid://shopify/Order/18446744073709551615"}',
       );
-      expect(await repo.getPurchaseReconciliationHint(max.id)).toMatchObject({
+      expect(await repo.claimPurchaseReconciliationHint(max.id)).toMatchObject({
         orderId: 'gid://shopify/Order/18446744073709551615',
       });
       for (const literal of [
@@ -1590,7 +1589,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
           'orders/paid',
           `{"id":${literal},"admin_graphql_api_id":"gid://shopify/Order/1"}`,
         );
-        expect(await repo.getPurchaseReconciliationHint(invalid.id)).toBeNull();
         expect(await repo.claimPurchaseReconciliationHint(invalid.id)).toBeNull();
         expect((await core.webhooks.getById(invalid.id))?.state).toBe('pending');
       }
@@ -1604,13 +1602,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
           'orders/paid',
           `{"id":${literal},"admin_graphql_api_id":"gid://shopify/Order/${gid}"}`,
         );
-        expect(await repo.getPurchaseReconciliationHint(invalid.id)).toBeNull();
+        expect(await repo.claimPurchaseReconciliationHint(invalid.id)).toBeNull();
       }
       const mismatch = await receipt(
         'refunds/create',
         '{"id":2234567890123456789,"order_id":1234567890123456789,"admin_graphql_api_id":"gid://shopify/Refund/2234567890123456768"}',
       );
-      expect(await repo.getPurchaseReconciliationHint(mismatch.id)).toBeNull();
+      expect(await repo.claimPurchaseReconciliationHint(mismatch.id)).toBeNull();
     } finally {
       await core.close();
     }

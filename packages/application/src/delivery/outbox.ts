@@ -19,22 +19,8 @@ export type OutboxEvent = {
   purgeAfter: Date | null;
 };
 
-export type ClaimedOutboxEvent = OutboxEvent & {
-  attempts: number;
-  leaseOwner: string;
-  leaseUntil: Date;
-};
-
 export interface OutboxRepository<Tx> {
   add(transaction: Tx, event: OutboxEvent): Promise<string>;
-  /** `now` is caller metadata; PostgreSQL time determines eligibility. */
-  claim(shopId: string, now: Date, leaseOwner: string, leaseUntil: Date, limit: number): Promise<ClaimedOutboxEvent[]>;
-  acknowledge(
-    shopId: string,
-    id: string,
-    leaseOwner: string,
-    expectedAttempt: number,
-  ): Promise<'acknowledged' | 'already_delivered' | 'not_owned'>;
 }
 
 export function newOutboxEvent(input: Omit<OutboxEvent, 'id'>): OutboxEvent {

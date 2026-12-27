@@ -46,7 +46,6 @@ function recordingRunner(read: () => VerifiedOrder, offer: HistoricalPurchaseOff
   const facts: Observation[] = [];
   const hint = {
     attempts: 0,
-    nextAttemptAt: null,
     apiVersion: '2026-07',
     topic: 'orders/create',
     status: 'pending',
@@ -171,7 +170,6 @@ test('purchase webhook is processed only after an independent owned order read; 
   const calls: (Observation | Failure)[] = [];
   const hint = {
     attempts: 0,
-    nextAttemptAt: null,
     apiVersion: '2026-07',
     topic: 'orders/create',
     status: 'pending',

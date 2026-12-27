@@ -874,7 +874,7 @@ The database itself enforces what must be unique: a product's configuration, a r
 - **Accepting** stores the quote, its lines and the answer for its key in one transaction, and signs only stored claims. After a crash the same set is signed again.
 - **Webhooks** are checked, stored and then acknowledged. Processing them can be repeated without a second effect.
 
-**The outbox has no dispatcher.** `outbox_events` holds only `publication.requested` and `m5.publication.intent`, as a record of a publish that the request itself drives. The rows stay `pending` on purpose. Each worker pass erases the payload of up to 100 rows whose `purge_after` has passed, and keeps the row. Monitoring counts an event type as stalled only when a dispatcher claims it.
+**The outbox has no dispatcher.** `outbox_events` holds only `publication.requested` and `m5.publication.intent`, as a record of a publish that the request itself drives. The rows stay `pending` on purpose. Each worker pass erases the payload of up to 100 rows whose `purge_after` has passed, and keeps the row. Monitoring never counts them as stalled.
 
 ### 10.4 Retention and erasure
 

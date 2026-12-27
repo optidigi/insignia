@@ -33,3 +33,11 @@ export async function createTestShop(database: Kysely<Database>): Promise<{ shop
   });
   return { shopId, generation: '1' };
 }
+
+export function outboxRows(database: Kysely<Database>, shopId: string) {
+  return database
+    .selectFrom('outbox_events')
+    .select(['id', 'installation_generation'])
+    .where('shop_id', '=', shopId)
+    .execute();
+}

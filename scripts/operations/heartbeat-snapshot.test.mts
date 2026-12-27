@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { collectDatabaseSnapshot, DISPATCHED_OUTBOX_EVENT_TYPES, readBackupMarker } from './heartbeat-snapshot.mts';
+import { collectDatabaseSnapshot, readBackupMarker } from './heartbeat-snapshot.mts';
 
 const now = Date.parse('2026-10-18T12:00:00Z');
 test('exports only coarse counts under a read-only transaction and validates returned bounds', async () => {
@@ -35,26 +35,20 @@ test('exports only coarse counts under a read-only transaction and validates ret
     ),
   );
 });
-test('outbox rows count as stalled only for event types a dispatcher claims', async () => {
-  assert.deepEqual(DISPATCHED_OUTBOX_EVENT_TYPES, []);
-  const calls: { sql: string; values: unknown[] | undefined }[] = [];
+test('outbox rows count as overdue but never as stalled, because nothing sends them', async () => {
+  let aggregate = '';
   const db = {
-    query: async (sql: string, values?: unknown[]) => {
-      if (sql.includes('stalled_count')) calls.push({ sql, values });
-      return sql.includes('stalled_count')
-        ? { rows: [{ stalled_count: '0', overdue_count: '0', observed_at: new Date(now) }] }
-        : { rows: [] };
+    query: async (sql: string) => {
+      if (!sql.includes('stalled_count')) return { rows: [] };
+      aggregate = sql;
+      return { rows: [{ stalled_count: '0', overdue_count: '0', observed_at: new Date(now) }] };
     },
   };
-  const outboxBranch = (sql: string) => sql.split('stalled AS (')[1]?.split('UNION ALL')[0] ?? '';
   await collectDatabaseSnapshot(db, now, 900);
-  assert.deepEqual(calls[0]?.values, [900]);
-  assert.match(outboxBranch(calls[0]?.sql ?? ''), /FROM public\.outbox_events,clock\s+WHERE false\s*$/);
-  assert.doesNotMatch(calls[0]?.sql ?? '', /event_type/);
-  await collectDatabaseSnapshot(db, now, 900, ['synthetic.dispatched']);
-  assert.deepEqual(calls[1]?.values, [900, ['synthetic.dispatched']]);
-  assert.match(outboxBranch(calls[1]?.sql ?? ''), /event_type=ANY\(\$2::text\[\]\) AND \(state='failed'/);
-  await assert.rejects(collectDatabaseSnapshot(db, now, 900, ['']), /dispatched outbox event type/);
+  const [stalled = '', overdue = ''] = aggregate.split('stalled AS (')[1]?.split('overdue AS (') ?? [];
+  assert.match(stalled, /public\.inbox_messages/);
+  assert.doesNotMatch(stalled, /outbox_events/);
+  assert.match(overdue, /public\.outbox_events/);
 });
 test('database failure rolls back; stale/future database clock cannot refresh healthy evidence', async () => {
   const commands: string[] = [];

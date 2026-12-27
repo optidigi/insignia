@@ -74,7 +74,7 @@ A missing, damaged or future file, and a count older than 2 minutes, is `unknown
 - after 10 minutes without a new step: every publish or take-off that isn't live ([find it](../m5-runtime/README.md#unfinished-publishes));
 - after `stalledAfterSeconds` (60–86400, default 900): webhooks and artwork e-mails that still wait, artwork that waits for inspection, and merchant photos that were never finished.
 
-`outbox_events` don't count: nothing sends them (`DISPATCHED_OUTBOX_EVENT_TYPES` is empty).
+`outbox_events` don't count: nothing sends them.
 
 **`overdueCount`** adds up everything that is past its deletion deadline: webhooks, outbox events, artwork, previews, designs, quotes, sessions, drafts, customer links, and data of uninstalled shops. Order data that is kept after an uninstall counts once it must go. These are pieces of work, not customers: one customer can count several times.
 

@@ -174,29 +174,4 @@ export class SigningKeyLifecycle {
     }
     return buildPublicConfig({ scope, keys, now });
   }
-  async openActiveSeed(scope: KeyScope, keyId: number): Promise<Buffer> {
-    requireScope(await this.store.getActiveScope(scope.shopId, scope.installationGeneration), scope);
-    const keys = await this.store.list(scope);
-    const key = keys.find((candidate) => candidate.id === keyId);
-    if (
-      key?.state !== 'active' ||
-      !key.privateEnvelope ||
-      !key.wrappingKeyId ||
-      typeof key.privateEnvelope !== 'object' ||
-      (key.privateEnvelope as { kid?: unknown }).kid !== key.wrappingKeyId
-    )
-      throw new Error('Active signing key unavailable');
-    const seed = openSigningSeed(this.ring, scope, keyId, key.privateEnvelope);
-    try {
-      if (
-        !publicKeyFromSeed(seed).equals(Buffer.from(key.publicKey)) ||
-        publicKeyFingerprint(key.publicKey) !== key.publicKeyFingerprint
-      )
-        throw new Error('Signing key pair mismatch');
-      return seed;
-    } catch {
-      seed.fill(0);
-      throw new Error('Signing key pair mismatch');
-    }
-  }
 }

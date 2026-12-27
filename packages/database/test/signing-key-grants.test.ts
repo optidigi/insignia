@@ -7,6 +7,7 @@ import { createDatabase } from '../src/client/database.js';
 import { PgSigningKeyRepository } from '../src/repositories/signing-keys.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { openTestDatabase } from './support/postgres.js';
+import { storedSeed } from './support/signing-seed.js';
 
 describe.runIf(Boolean(process.env.DATABASE_URL))('signing key runtime grants', () => {
   it('lets the web role run the whole key lifecycle but not delete keys or change their identity', async () => {
@@ -61,12 +62,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('signing key runtime grants', 
       const rotated = new SigningKeyLifecycle(store, signingRing);
       expect(await rotated.rewrap(scope, 1)).toEqual({ from: 'credential-1', to: 'signing-1' });
       expect(await rotated.rewrap(scope, 1)).toEqual({ from: 'signing-1', to: 'signing-1' });
-      const onlySigning = new SigningKeyLifecycle(store, {
-        currentKeyId: 'signing-1',
-        keys: { 'signing-1': signingRing.keys['signing-1'] },
-      });
-      expect((await onlySigning.openActiveSeed(scope, 1)).byteLength).toBe(32);
-      await expect(new SigningKeyLifecycle(store, oldRing).openActiveSeed(scope, 1)).rejects.toThrow();
+      const onlySigning = { currentKeyId: 'signing-1', keys: { 'signing-1': signingRing.keys['signing-1'] } };
+      expect((await storedSeed(store, onlySigning, scope, 1)).byteLength).toBe(32);
+      await expect(storedSeed(store, oldRing, scope, 1)).rejects.toThrow('Signing wrapping key');
       await rotated.createPending({ scope, keyId: 2, firstDay: 100, lastDay: 0x7fffffff });
       await rotated.activate(scope, 2);
       await rotated.destroy(scope, 1);

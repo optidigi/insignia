@@ -23,9 +23,9 @@ async function shopWithActiveKey(db: Db) {
   const lifecycle = new SigningKeyLifecycle(store, ring);
   const scope = await store.getActiveScope(shopId, '1');
   if (!scope) throw new Error('Test installation missing');
-  await lifecycle.createPending({ scope, keyId: 1, firstDay: 100, lastDay: SENTINEL });
+  const seed = randomBytes(32);
+  await lifecycle.createPending({ scope, keyId: 1, firstDay: 100, lastDay: SENTINEL, seed });
   await lifecycle.activate(scope, 1);
-  const seed = await lifecycle.openActiveSeed(scope, 1);
   const message = Buffer.from(`order authorization ${shopId}`);
   const pkcs8 = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]);
   const signature = sign(null, message, createPrivateKey({ key: pkcs8, format: 'der', type: 'pkcs8' }));

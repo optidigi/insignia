@@ -587,7 +587,6 @@ describe('M3-002 PostgreSQL 18 runtime invariants', () => {
           })
         ).kind,
       ).toBe('inactive');
-      expect(await core.outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10)).toEqual([]);
       await expect(
         core.transactions.run((tx) => core.outbox.add(tx, { ...event, id: randomUUID(), businessKey: randomUUID() })),
       ).rejects.toThrow('inactive');
