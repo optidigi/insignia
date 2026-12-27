@@ -88,8 +88,6 @@
     "ordersAndArtwork": "Bestellingen en ontwerpen",
     "requiresShopifyOrderAccess": "Hiervoor heb je toegang tot bestellingen in Shopify nodig.",
     "theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify": "De winkeleigenaar kan de machtigingen van Insignia voor bestellingen in Shopify controleren.",
-    "allowSetupChecks": "Controles voor instellingen toestaan",
-    "allowProductSetup": "Productconfiguratie toestaan",
     "checkAccess": "Toegang controleren",
     "manageInsigniaSPermissionsInShopifySAppSettings": "Beheer de machtigingen van Insignia in de app-instellingen van Shopify.",
     "canEdit": "Kan bewerken",
@@ -97,20 +95,16 @@
     "unavailable": "Niet beschikbaar",
     "notChecked": "Niet gecontroleerd",
     "canEditDescription": "Je kunt productconfiguraties bewerken.",
-    "needsProductWrite": "Je kunt productconfiguraties bekijken. Insignia heeft schrijftoegang tot producten nodig om ze te bewerken.",
     "staffWrite": "Je kunt productconfiguraties bekijken. Vraag de winkeleigenaar om de schrijftoegang tot producten van je Shopify-medewerkersaccount te controleren.",
     "unverifiedDescription": "De toegang tot productconfiguraties kon voor dit account niet worden gecontroleerd.",
-    "blockedDescription": "Producttoegang kan pas worden gecontroleerd nadat de machtigingen die Insignia vraagt zijn toegestaan.",
     "unfinishedDescription": "De controle is niet voltooid, dus dit kon niet worden bevestigd. Controleer de toegang opnieuw.",
     "accessDescription": "De toegang tot de Insignia-app en je Shopify-machtigingen als medewerker bepalen wat je kunt bekijken en bewerken.",
     "allowed": "Toegestaan",
-    "permissionNeeded": "Machtiging vereist",
     "notVerified": "Niet bevestigd",
     "orderAllowed": "App-toegang toegestaan",
     "orderNeeded": "App-toegang vereist",
     "productPermissionSummary": "Shopify-machtigingen van Insignia: producten bewerken {{productEditing}}.",
-    "granted": "toegekend",
-    "notGranted": "niet toegekend"
+    "granted": "toegekend"
   },
   "themeTask": {
     "title": "Insignia storefront inschakelen",
@@ -130,25 +124,13 @@
     "accessible": "{{action}}: Insignia storefront"
   },
   "permissionStatus": {
-    "allow-product-setup": "Sta productconfiguratie toe voordat je de producttoegang controleert.",
-    "product-setup-needed": "Toegang voor productconfiguratie is nog vereist.",
-    "checkout-setup-needed": "Toegang voor checkoutinstellingen is nog vereist.",
-    "allow-checkout-checks": "Sta alleen-lezen controles van checkoutinstellingen toe voordat producttoegang kan worden gecontroleerd.",
     "access-checked": "Producttoegang en machtigingen voor checkoutinstellingen gecontroleerd.",
-    "checkout-declined": "Toegang tot checkoutinstellingen is geweigerd. Controleer de toegang opnieuw om de huidige machtigingen te controleren.",
-    "product-declined": "Toegang voor productconfiguratie is geweigerd. Controleer de toegang opnieuw om de huidige machtigingen te controleren.",
-    "check-failed": "Toegang kon niet worden gecontroleerd. Probeer het opnieuw.",
-    "checkout-result-unknown": "Het resultaat van het machtigingsverzoek is onbekend. Controleer de toegang om de huidige machtigingen te verifiëren.",
-    "product-result-unknown": "De machtiging voor productconfiguratie kon niet worden gecontroleerd. Controleer de toegang voordat je het opnieuw probeert."
+    "check-failed": "Toegang kon niet worden gecontroleerd. Probeer het opnieuw."
   },
   "destinations": {
     "storefront": {
       "title": "Webshop instellen",
       "description": "Stel de personalisatieknop en winkelwagencontrole in."
-    },
-    "permissions": {
-      "title": "App-machtigingen",
-      "description": "Bekijk de app-toegang en je accountmachtigingen."
     },
     "billing": {
       "title": "Facturering",

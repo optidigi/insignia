@@ -89,8 +89,6 @@
     "ordersAndArtwork": "Ordini e grafica",
     "requiresShopifyOrderAccess": "Richiede l'accesso agli ordini in Shopify.",
     "theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify": "Il proprietario del negozio può controllare in Shopify le autorizzazioni di Insignia per gli ordini.",
-    "allowSetupChecks": "Consenti le verifiche della configurazione",
-    "allowProductSetup": "Consenti la configurazione dei prodotti",
     "checkAccess": "Verifica l'accesso",
     "manageInsigniaSPermissionsInShopifySAppSettings": "Gestisci le autorizzazioni di Insignia nelle impostazioni dell'app Shopify.",
     "canEdit": "Puoi modificare",
@@ -98,20 +96,16 @@
     "unavailable": "Non disponibile",
     "notChecked": "Non verificato",
     "canEditDescription": "Puoi modificare le configurazioni dei prodotti.",
-    "needsProductWrite": "Puoi visualizzare le configurazioni dei prodotti. Per modificarle, Insignia ha bisogno dell'autorizzazione a scrivere sui prodotti.",
     "staffWrite": "Puoi visualizzare le configurazioni dei prodotti. Chiedi al proprietario del negozio di controllare l'autorizzazione a scrivere sui prodotti per il tuo account del personale Shopify.",
     "unverifiedDescription": "Non è stato possibile verificare l'accesso di questo account alle configurazioni dei prodotti.",
-    "blockedDescription": "L'accesso ai prodotti può essere verificato solo dopo aver concesso le autorizzazioni richieste da Insignia.",
     "unfinishedDescription": "La verifica non è terminata, quindi non è stato possibile confermarlo. Verifica di nuovo l'accesso.",
     "accessDescription": "L'accesso all'app Insignia e le tue autorizzazioni come membro del personale Shopify determinano cosa puoi visualizzare e modificare.",
     "allowed": "Consentito",
-    "permissionNeeded": "Autorizzazione necessaria",
     "notVerified": "Non confermato",
     "orderAllowed": "Accesso all'app consentito",
     "orderNeeded": "Accesso all'app necessario",
     "productPermissionSummary": "Autorizzazioni di Insignia in Shopify: modifica dei prodotti {{productEditing}}.",
-    "granted": "concessa",
-    "notGranted": "non concessa"
+    "granted": "concessa"
   },
   "themeTask": {
     "title": "Attiva “Insignia storefront”",
@@ -131,25 +125,13 @@
     "accessible": "{{action}}: Insignia storefront"
   },
   "permissionStatus": {
-    "allow-product-setup": "Consenti la configurazione dei prodotti prima di verificare l'accesso ai prodotti.",
-    "product-setup-needed": "L'accesso per configurare i prodotti è ancora necessario.",
-    "checkout-setup-needed": "L'accesso per verificare la configurazione del check-out è ancora necessario.",
-    "allow-checkout-checks": "Consenti le verifiche in sola lettura della configurazione del check-out prima di verificare l'accesso ai prodotti.",
     "access-checked": "Accesso ai prodotti e autorizzazioni per la configurazione del check-out verificati.",
-    "checkout-declined": "L'accesso alla configurazione del check-out è stato negato. Verifica di nuovo l'accesso per controllare le autorizzazioni attuali.",
-    "product-declined": "L'accesso alla configurazione dei prodotti è stato negato. Verifica di nuovo l'accesso per controllare le autorizzazioni attuali.",
-    "check-failed": "Impossibile verificare l'accesso. Riprova.",
-    "checkout-result-unknown": "Non è noto l'esito della richiesta di autorizzazione. Verifica l'accesso per controllare le autorizzazioni attuali.",
-    "product-result-unknown": "Non è stato possibile verificare l'esito dell'autorizzazione per configurare i prodotti. Verifica l'accesso prima di riprovare."
+    "check-failed": "Impossibile verificare l'accesso. Riprova."
   },
   "destinations": {
     "storefront": {
       "title": "Configurazione del negozio online",
       "description": "Configura il pulsante di personalizzazione e il riepilogo del carrello."
-    },
-    "permissions": {
-      "title": "Autorizzazioni dell'app",
-      "description": "Controlla l'accesso all'app e le autorizzazioni del tuo account."
     },
     "billing": {
       "title": "Fatturazione",

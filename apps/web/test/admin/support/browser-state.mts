@@ -10,9 +10,6 @@ declare global {
       loading?(active: boolean): void;
       scopes?: {
         query(): Promise<{ granted: string[]; required: string[]; optional: string[] }>;
-        request(
-          scopes: string[],
-        ): Promise<{ result?: string; detail?: { granted: string[]; required: string[]; optional: string[] } }>;
       };
       saveBar?: {
         show(id: string): Promise<unknown>;
@@ -36,7 +33,6 @@ declare global {
     themeExtensionReads: number;
     hostLoadingEvents: boolean[];
     scopeQueries: number;
-    scopeRequests: string[][];
     saveBarEvents: [string, string][];
     previousPageSaveBarEvents: [string, string][];
     created: string[];

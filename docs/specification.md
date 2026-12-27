@@ -528,7 +528,7 @@ The [frontend ownership map](../frontend/README.md) shows which component belong
 
 **Home** shows the setup guide and order statistics of 30 days. It has one red message when shoppers can't customize: a product is live, the installation's first one went live more than a day ago, and Shopify surely reports both the app embed and the manual block off in the published theme. An unclear answer never shows it, and without a plan only the plan message shows.
 
-**App permissions** in Settings is listed only while one is missing that the merchant can allow. **Customer texts** in Settings are saved at once, apart from publishing products. **Turning Insignia on** in the theme is the merchant's own step and publishes no theme. **`/admin/signing`** is for the operator and answers 404 where the deployment has no signing owner.
+The **App permissions** page is not listed in Settings; Home links to it when access is refused. **Customer texts** in Settings are saved at once, apart from publishing products. **Turning Insignia on** in the theme is the merchant's own step and publishes no theme. **`/admin/signing`** is for the operator and answers 404 where the deployment has no signing owner.
 
 **Requests.** The browser never decides the tenant, the staff member or a private file name. The server derives production data and prices itself instead of trusting what the page sends. A 401 is tried once more with a fresh token. A failure without an answer is held back for up to 5 seconds while the page is leaving, because a navigation cancels its requests.
 

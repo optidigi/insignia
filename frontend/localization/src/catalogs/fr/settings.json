@@ -89,8 +89,6 @@
     "ordersAndArtwork": "Commandes et visuels",
     "requiresShopifyOrderAccess": "Nécessite l’accès aux commandes dans Shopify.",
     "theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify": "Le propriétaire de la boutique peut vérifier les autorisations d’Insignia sur les commandes dans Shopify.",
-    "allowSetupChecks": "Autoriser les vérifications de configuration",
-    "allowProductSetup": "Autoriser la configuration des produits",
     "checkAccess": "Vérifier l’accès",
     "manageInsigniaSPermissionsInShopifySAppSettings": "Gérez les autorisations d’Insignia dans les paramètres de l’application Shopify.",
     "canEdit": "Modification autorisée",
@@ -98,20 +96,16 @@
     "unavailable": "Indisponible",
     "notChecked": "Non vérifié",
     "canEditDescription": "Vous pouvez modifier les configurations de produits.",
-    "needsProductWrite": "Vous pouvez consulter les configurations de produits. Insignia a besoin d’un accès en écriture aux produits pour permettre leur modification.",
     "staffWrite": "Vous pouvez consulter les configurations de produits. Demandez au propriétaire de la boutique de vérifier l’accès en écriture aux produits de votre compte membre du personnel Shopify.",
     "unverifiedDescription": "Impossible de vérifier l’accès de ce compte aux configurations de produits.",
-    "blockedDescription": "L’accès aux produits ne peut être vérifié qu’après avoir accordé les autorisations demandées par Insignia.",
     "unfinishedDescription": "La vérification n’a pas abouti, ce point n’a donc pas pu être confirmé. Vérifiez de nouveau l’accès.",
     "accessDescription": "L’accès de l’application Insignia et vos autorisations de membre du personnel Shopify déterminent ce que vous pouvez consulter et modifier.",
     "allowed": "Autorisé",
-    "permissionNeeded": "Autorisation requise",
     "notVerified": "Non confirmé",
     "orderAllowed": "Accès à l’application autorisé",
     "orderNeeded": "Accès à l’application requis",
     "productPermissionSummary": "Autorisations Shopify d’Insignia : modification des produits {{productEditing}}.",
-    "granted": "accordé",
-    "notGranted": "non accordé"
+    "granted": "accordé"
   },
   "themeTask": {
     "title": "Activer « Insignia storefront »",
@@ -131,25 +125,13 @@
     "accessible": "{{action}} : Insignia storefront"
   },
   "permissionStatus": {
-    "allow-product-setup": "Autorisez la configuration des produits avant de vérifier l’accès aux produits.",
-    "product-setup-needed": "L’accès à la configuration des produits est toujours requis.",
-    "checkout-setup-needed": "L’accès à la configuration du paiement est toujours requis.",
-    "allow-checkout-checks": "Autorisez les vérifications en lecture seule de la configuration du paiement avant de vérifier l’accès aux produits.",
     "access-checked": "Accès aux produits et autorisations de configuration du paiement vérifiés.",
-    "checkout-declined": "L’accès à la configuration du paiement a été refusé. Vérifiez à nouveau l’accès pour confirmer les autorisations actuelles.",
-    "product-declined": "L’accès à la configuration des produits a été refusé. Vérifiez à nouveau l’accès pour confirmer les autorisations actuelles.",
-    "check-failed": "Impossible de vérifier l’accès. Réessayez.",
-    "checkout-result-unknown": "Le résultat de la demande d’autorisation est inconnu. Vérifiez l’accès pour confirmer les autorisations actuelles.",
-    "product-result-unknown": "Impossible de vérifier le résultat de l’autorisation de configuration des produits. Vérifiez l’accès avant de réessayer."
+    "check-failed": "Impossible de vérifier l’accès. Réessayez."
   },
   "destinations": {
     "storefront": {
       "title": "Configuration de la boutique en ligne",
       "description": "Configurez le bouton de personnalisation et la vérification du panier."
-    },
-    "permissions": {
-      "title": "Autorisations de l’application",
-      "description": "Vérifiez l’accès de l’application et les autorisations de votre compte."
     },
     "billing": {
       "title": "Facturation",

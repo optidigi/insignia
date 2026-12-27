@@ -88,8 +88,6 @@
     "ordersAndArtwork": "Orders and artwork",
     "requiresShopifyOrderAccess": "Requires access to orders in Shopify.",
     "theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify": "The store owner can review Insignia’s order permissions in Shopify.",
-    "allowSetupChecks": "Allow setup checks",
-    "allowProductSetup": "Allow product setup",
     "checkAccess": "Check access",
     "manageInsigniaSPermissionsInShopifySAppSettings": "Manage Insignia’s permissions in Shopify’s app settings.",
     "canEdit": "Can edit",
@@ -97,20 +95,16 @@
     "unavailable": "Unavailable",
     "notChecked": "Not checked",
     "canEditDescription": "You can edit product configurations.",
-    "needsProductWrite": "You can view product configurations. Insignia needs product write access for editing.",
     "staffWrite": "You can view product configurations. Ask a store owner to review product write access for your Shopify staff account.",
     "unverifiedDescription": "Product configuration access could not be verified for this account.",
-    "blockedDescription": "Product access can be checked only after the permissions Insignia asks for are allowed.",
     "unfinishedDescription": "The check didn’t finish, so this couldn’t be confirmed. Check access again.",
     "accessDescription": "Insignia app access and your Shopify staff permissions determine what you can view and edit.",
     "allowed": "Allowed",
-    "permissionNeeded": "Permission needed",
     "notVerified": "Not confirmed",
     "orderAllowed": "App access allowed",
     "orderNeeded": "App access needed",
     "productPermissionSummary": "Insignia’s Shopify permissions: product editing {{productEditing}}.",
-    "granted": "granted",
-    "notGranted": "not granted"
+    "granted": "granted"
   },
   "themeTask": {
     "title": "Enable Insignia storefront",
@@ -130,25 +124,13 @@
     "accessible": "{{action}}: Insignia storefront"
   },
   "permissionStatus": {
-    "allow-product-setup": "Allow product setup before checking product access.",
-    "product-setup-needed": "Product setup access is still needed.",
-    "checkout-setup-needed": "Checkout setup access is still needed.",
-    "allow-checkout-checks": "Allow read-only checkout setup checks before product access can be checked.",
     "access-checked": "Product access and checkout setup permissions checked.",
-    "checkout-declined": "Checkout setup access was declined. Check access again to verify current permissions.",
-    "product-declined": "Product setup access was declined. Check access again to verify current permissions.",
-    "check-failed": "Access could not be checked. Try again.",
-    "checkout-result-unknown": "The permission request result is unknown. Check access to verify current permissions.",
-    "product-result-unknown": "The product setup permission result could not be verified. Check access before trying again."
+    "check-failed": "Access could not be checked. Try again."
   },
   "destinations": {
     "storefront": {
       "title": "Storefront setup",
       "description": "Set up the customization button and cart review."
-    },
-    "permissions": {
-      "title": "App permissions",
-      "description": "Review app access and your account permissions."
     },
     "billing": {
       "title": "Billing",

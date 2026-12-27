@@ -49,11 +49,7 @@ function MerchantPermissions() {
         </s-banner>
       )}
       {permissionIssue !== 'session' && (
-        <ReadinessPermissions
-          inspect={inspectReadiness}
-          onCheckStart={clearProductIssue}
-          onPermissionRequestStart={clearProductIssue}
-        />
+        <ReadinessPermissions inspect={inspectReadiness} onCheckStart={clearProductIssue} />
       )}
     </s-page>
   );

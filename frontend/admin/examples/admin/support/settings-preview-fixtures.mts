@@ -27,11 +27,8 @@ export const settingsExamples = {
   permissions: [
     ['initial', 'Before checking access'],
     ['allowed', 'Access available'],
-    ['product-missing', 'Product setup permission needed'],
-    ['missing', 'Permission needed'],
+    ['missing', 'Required permission missing'],
     ['view-only', 'View-only staff access'],
-    ['declined', 'Permission declined'],
-    ['uncertain', 'Permission result unknown'],
     ['error', 'Check unavailable'],
     ['denied', 'Access unavailable'],
     ['expired', 'Session expired'],
@@ -90,8 +87,6 @@ export function settingsPreviewResponse(path: string, example: string): { status
       status: example === 'denied' ? 403 : example === 'expired' ? 401 : 503,
       body: { code: example === 'denied' ? 'FORBIDDEN' : example === 'expired' ? 'UNAUTHORIZED' : 'UNAVAILABLE' },
     };
-  if (path === '/api/admin/readiness' && example === 'product-missing')
-    return { status: 403, body: { code: 'FORBIDDEN' } };
   if (path === '/api/admin/readiness')
     return {
       status: 200,
