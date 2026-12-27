@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { fork, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -45,12 +46,9 @@ test('configured worker serves liveness and durable readiness, then closes on SI
   child.stderr.setEncoding('utf8').on('data', (chunk) => {
     stderr += chunk;
   });
-  child.stdout.setEncoding('utf8').on('data', (chunk) => {
-    if (address) return;
-    try {
-      const value: unknown = JSON.parse(chunk);
-      if (value && typeof value === 'object' && 'url' in value && typeof value.url === 'string') address = value.url;
-    } catch {}
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    const value = JSON.parse(line) as { url?: string };
+    address ??= value.url;
   });
   try {
     for (let i = 0; i < 100 && !address && child.exitCode === null; i++)
