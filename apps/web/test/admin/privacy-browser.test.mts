@@ -204,3 +204,32 @@ async function expectCalls(reached: () => boolean) {
   for (let attempt = 0; attempt < 100 && !reached(); attempt += 1) await new Promise((r) => setTimeout(r, 20));
   assert.ok(reached());
 }
+
+test('the privacy page sets its heading again once it is revealed, so App Bridge shows it', {
+  timeout: 20000,
+}, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    window.shopify = Object.assign({ idToken: async () => 'synthetic-privacy-actor' }, { ready: Promise.resolve() });
+    const headings: (string | null)[] = [];
+    Reflect.set(window, 'headingsAfterReveal', headings);
+    document.addEventListener('insignia:admin-revealed', () => {
+      const target = document.querySelector('s-page[heading]');
+      if (target)
+        new MutationObserver(() => headings.push(target.getAttribute('heading'))).observe(target, {
+          attributeFilter: ['heading'],
+        });
+    });
+  });
+  await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (r) => r.fulfill({ body: '' }));
+  await routePolaris(page, source);
+  await page.route('https://cdn.shopify.com/static/fonts/**', (r) => r.fulfill({ body: '' }));
+  await page.route('**/api/purchases/v1/privacy**', (route) => route.fulfill({ json: { items: [] } }));
+  await page.goto(`${server.base}/admin/settings/privacy`);
+  await page.waitForFunction(() => Reflect.get(window, 'headingsAfterReveal').length > 0);
+  assert.deepEqual(await page.evaluate(() => Reflect.get(window, 'headingsAfterReveal')), [
+    'Customer privacy requests',
+  ]);
+});
