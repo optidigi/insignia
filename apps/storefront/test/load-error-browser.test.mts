@@ -33,7 +33,7 @@ test('a server-rendered Customise button gets the unavailable notice when the th
     }
     response.setHeader('Content-Type', 'text/html');
     response.end(
-      '<!doctype html><html lang="en"><body><form action="/cart/add"><insignia-buyer product-id="111" style="display:contents"><button type="button" slot="trigger" class="button insignia-customise">Customise</button></insignia-buyer></form><script defer src="/cdn/insignia-storefront.js"></script></body></html>',
+      '<!doctype html><html lang="nl"><body><form action="/cart/add"><insignia-buyer product-id="111" unavailable-message="Personaliseren niet beschikbaar" style="display:contents"><button type="button" slot="trigger" class="button insignia-customise">Customise</button></insignia-buyer></form><script defer src="/cdn/insignia-storefront.js"></script></body></html>',
     );
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -48,7 +48,7 @@ test('a server-rendered Customise button gets the unavailable notice when the th
   await page.waitForFunction(() => Reflect.get(window, '__loadError') === true);
   const notice = page.getByRole('alert');
   await notice.waitFor();
-  assert.equal(await notice.textContent(), 'Customization unavailable');
+  assert.equal(await notice.textContent(), 'Personaliseren niet beschikbaar');
   assert.equal(
     await notice.evaluate((element) => element.parentElement?.localName),
     'insignia-buyer',

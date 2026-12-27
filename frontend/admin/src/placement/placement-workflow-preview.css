@@ -273,6 +273,10 @@
   width: 24px;
   height: 24px;
 }
+/* Shopify's hover background is light, so the icon keeps its own colour there. */
+.placement-workflow .is-selected .placement-outline-mark s-clickable:hover s-icon {
+  filter: none;
+}
 .placement-workflow .placement-add {
   color: #005bd3;
 }

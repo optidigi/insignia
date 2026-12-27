@@ -12,6 +12,7 @@ const contextAttributes = [
   'store-name',
   'trigger-label',
   'unavailable-label',
+  'unavailable-message',
   'line-label',
   'line-more',
   'company-location',

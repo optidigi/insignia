@@ -100,6 +100,7 @@ async function renderTheme(
         'insignia.customise': "Customise it's",
         'insignia.sold_out': 'Sold out & gone',
         'insignia.unavailable': "Isn't available",
+        'insignia.unavailable_message': "Can't be customized now",
         'insignia.cart_review.label': 'Review customized items',
         'insignia.cart_review.edit_label': 'Edit customized items',
         'insignia.cart_review.message': 'Customized items changed & need review.',
@@ -205,6 +206,10 @@ test('rendered theme Liquid retains valid attributes and native Customise placem
     await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('unavailable-label'),
     "Isn't available",
   );
+  assert.equal(
+    await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('unavailable-message'),
+    "Can't be customized now",
+  );
   assert.equal(await integration.getAttribute('known-required'), '');
   await page.getByRole('button', { name: 'Customise & draw', exact: true }).waitFor();
   assert.equal(await page.locator('button[name=add]').isVisible(), false);
@@ -226,6 +231,10 @@ test('rendered manual block remains available for required publications despite 
   assert.equal(
     await page.locator('insignia-buyer:not([data-insignia-auto])').getAttribute('unavailable-label'),
     "Isn't available",
+  );
+  assert.equal(
+    await page.locator('insignia-buyer:not([data-insignia-auto])').getAttribute('unavailable-message'),
+    "Can't be customized now",
   );
   assert.equal(
     await page.locator('insignia-buyer:not([data-insignia-auto])').getAttribute('unavailable-variant-ids'),

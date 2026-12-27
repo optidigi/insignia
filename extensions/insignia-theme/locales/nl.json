@@ -3,6 +3,7 @@
     "customise": "Personaliseren",
     "sold_out": "Uitverkocht",
     "unavailable": "Niet beschikbaar",
+    "unavailable_message": "Personaliseren niet beschikbaar",
     "cart_review": {
       "label": "Gepersonaliseerde artikelen controleren",
       "edit_label": "Gepersonaliseerde artikelen bewerken",
