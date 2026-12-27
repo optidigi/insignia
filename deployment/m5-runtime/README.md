@@ -84,7 +84,7 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 | 101 counts of edited orders | Show an edited order as one that needs review, without a production sheet. | Edited orders need review until they are read again after another change. |
 | 102 artwork taken by the store | Don't record a download, so with the new web back the shopper can still change that file. The order's history shows both. | Loses which files the store has taken; the next version counts all as taken. |
 | 103 designs in a cart for 90 days | Follow each record's own deadline. Web stops a shop's uploads at 50 GiB of kept artwork instead of 200. | New designs get 72 hours again. Extended deadlines stay. |
-| 104 larger artwork | After a file over 5 MiB is stored: the inspector refuses it while it waits, web can't download it for staff, and the backup package fails the whole backup. | Refuses while a file over 5 MiB or an upload link of over 5 minutes is on record. |
+| 104 larger artwork | After a file over 5 MiB is stored: the inspector refuses it while it waits, and web can't download it for staff. | Refuses while a file over 5 MiB or an upload link of over 5 minutes is on record. |
 | 105 provisional signing sets removed | Web reads the dropped columns and **fails every acceptance, renewal and cart read**. | Migrate down before an older web returns. |
 | 106 no publish hold | **Can't publish, list products or run the `snapshot` queries.** | Put the old images back and migrate down right after. An unfinished publish then goes on in the old image. |
 | 107 no activation evidence | Keep working. | Gives finished publishes an empty evidence mark, for the older images. |
@@ -625,7 +625,7 @@ A last resort. Follow [database-restore](database-restore/README.md). It says wh
 
 **The copies that exist.** Every production deploy first dumps the database to `/srv/data/insignia/prod/_snapshots/db-<UTC time>.dump`. Only root can read that folder, infra keeps the newest three, and they are on the same volume as the database. A dump has no artwork files. Staging's are in `/srv/data/insignia/staging/_checkpoints`, before a migration only. Keep `AUTO_RESTORE_DB_SNAPSHOT=0` in infra's `prod.env`: otherwise a failed deploy restores a dump by itself and skips every step above.
 
-To look inside a backup archive without any effect on production, restore it into an isolated database with the [backup runbook](../backup/README.md#isolated-restore-and-mandatory-hold).
+To only look inside a copy, do steps 1 and 4 of that procedure: they build it beside the live database and stop nothing. It can hold data of people who were erased since, so delete it when you are done, within 7 days: `docker exec "$DB" dropdb -U insignia "$COPY"` and `rm -rf "$W"`.
 
 ## Credential rotation procedure
 

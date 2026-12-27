@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, open, opendir, rename } from 'node:fs/promises';
+import { lstat, open, rename } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,13 +8,6 @@ import { pathToFileURL } from 'node:url';
 export interface AggregateDatabase {
   query(sql: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
 }
-export type RemoteIdentity = { endpoint: string; bucket: string; prefix: string };
-export type BackupStateOptions = {
-  replicaRequired?: boolean;
-  replicaJournalDirectory?: string;
-  replicaRemoteIdentity?: RemoteIdentity;
-};
-type RequiredReplica = { replicaJournalDirectory: string; replicaRemoteIdentity: RemoteIdentity };
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid private record');
   return Object.fromEntries(Object.entries(value));
@@ -26,28 +19,6 @@ function string(value: unknown): string {
 function date(value: unknown): number {
   if (value instanceof Date) return value.getTime();
   return Date.parse(string(value));
-}
-function requiredReplica(options: BackupStateOptions): RequiredReplica {
-  if (!options.replicaJournalDirectory || !options.replicaRemoteIdentity) throw Error('Replica target required');
-  return {
-    replicaJournalDirectory: options.replicaJournalDirectory,
-    replicaRemoteIdentity: options.replicaRemoteIdentity,
-  };
-}
-function receiptValue(value: unknown) {
-  const row = record(value);
-  if (typeof row.bytes !== 'number') throw Error('Invalid backup receipt');
-  return {
-    ...row,
-    format: string(row.format),
-    id: string(row.id),
-    sha256: string(row.sha256),
-    createdAt: string(row.createdAt),
-    completedAt: row.completedAt === undefined ? undefined : string(row.completedAt),
-    expiresAt: string(row.expiresAt),
-    bytes: row.bytes,
-    readiness: string(row.readiness),
-  };
 }
 /** Empty: no outbox dispatcher exists, and `publication.*` rows are intents nothing claims. A type added here needs
  * `event_type` granted in monitor-grants.sql. */
@@ -154,164 +125,8 @@ async function privateDirectory(path: string) {
   if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077)
     throw new Error('Private owned directory required');
 }
-function sameRemoteIdentity(actual: unknown, expected: unknown) {
-  return (
-    actual &&
-    typeof actual === 'object' &&
-    !Array.isArray(actual) &&
-    expected &&
-    typeof expected === 'object' &&
-    !Array.isArray(expected) &&
-    Object.keys(actual).sort().join(',') === 'bucket,endpoint,prefix' &&
-    Object.keys(expected).sort().join(',') === 'bucket,endpoint,prefix' &&
-    ['endpoint', 'bucket', 'prefix'].every(
-      (key) =>
-        typeof record(expected)[key] === 'string' &&
-        string(record(expected)[key]).length > 0 &&
-        record(actual)[key] === record(expected)[key],
-    )
-  );
-}
-async function replicaComplete(receipt: ReturnType<typeof receiptValue>, options: RequiredReplica, now: number) {
-  try {
-    const marker = await privateFile(join(options.replicaJournalDirectory, `${receipt.id}.complete.json`));
-    const completed = date(marker.completedAt);
-    return (
-      marker.format === 'insignia-backup-replica-completion-v1' &&
-      marker.readiness === 'OFFHOST_CIPHERTEXT_VERIFIED' &&
-      marker.id === receipt.id &&
-      marker.sha256 === receipt.sha256 &&
-      marker.bytes === receipt.bytes &&
-      marker.expiresAt === receipt.expiresAt &&
-      marker.sourceCompletedAt === receipt.completedAt &&
-      Number.isFinite(completed) &&
-      completed >= date(receipt.completedAt) &&
-      completed <= now &&
-      completed < Date.parse(receipt.expiresAt) &&
-      sameRemoteIdentity(marker.remoteIdentity, options.replicaRemoteIdentity)
-    );
-  } catch {
-    return false;
-  }
-}
-async function replicaRetention(options: RequiredReplica, now: number) {
-  try {
-    const marker = await privateFile(join(options.replicaJournalDirectory, 'retention.json'));
-    if (
-      !sameRemoteIdentity(marker.remoteIdentity, options.replicaRemoteIdentity) ||
-      typeof marker.observedAt !== 'number' ||
-      !Number.isSafeInteger(marker.observedAt) ||
-      marker.observedAt > now ||
-      now - marker.observedAt > 120_000 ||
-      typeof marker.overdueCount !== 'number' ||
-      !Number.isSafeInteger(marker.overdueCount) ||
-      marker.overdueCount < 0 ||
-      marker.overdueCount > 1_000_000_000
-    )
-      return null;
-    return marker.overdueCount;
-  } catch {
-    return null;
-  }
-}
-export async function readBackupState(directory: string, now = Date.now(), options: BackupStateOptions = {}) {
-  await privateDirectory(directory);
-  if (options.replicaRequired) {
-    if (!sameRemoteIdentity(options.replicaRemoteIdentity, options.replicaRemoteIdentity))
-      throw new Error('Replica target required');
-    await privateDirectory(requiredReplica(options).replicaJournalDirectory);
-  }
-  let completedAt = null,
-    overdueCount = 0,
-    inspected = 0;
-  const inventory = new Map<string, Partial<Record<'.intent.json' | '.json' | '.cms', string>>>();
-  const pattern = /^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})(\.intent\.json|\.json|\.cms)$/;
-  for await (const entry of await opendir(directory)) {
-    if (++inspected > 4096) throw new Error('Backup store inventory limit');
-    if (entry.name === '.lock') continue;
-    const match = pattern.exec(entry.name);
-    if (!match || !entry.isFile()) throw new Error('Invalid backup inventory');
-    const id = match[1],
-      suffix = match[2];
-    if (!id || (suffix !== '.intent.json' && suffix !== '.json' && suffix !== '.cms'))
-      throw Error('Invalid backup inventory');
-    const items = inventory.get(id) ?? {};
-    items[suffix] = entry.name;
-    inventory.set(id, items);
-  }
-  for (const [id, items] of inventory) {
-    const intent = items['.intent.json'] ? await privateFile(join(directory, items['.intent.json'])) : null;
-    const intentExpires = intent ? date(intent.expiresAt) : null;
-    if (
-      intent &&
-      (intent.format !== 'insignia-backup-intent-v1' || intent.id !== id || !Number.isFinite(intentExpires))
-    )
-      throw new Error('Invalid backup intent');
-    const receipt = items['.json'] ? receiptValue(await privateFile(join(directory, items['.json']))) : null;
-    if (!items['.cms']) {
-      if (receipt) throw new Error('Backup artifact missing');
-      // A durable intent without ciphertext is a known interrupted or reserved operation.
-      if (intentExpires !== null && intentExpires <= now) overdueCount++;
-      continue;
-    }
-    if (!intent && !receipt) throw new Error('Orphan backup ciphertext');
-    const artifact = await lstat(join(directory, items['.cms']));
-    if (!artifact.isFile() || artifact.uid !== process.getuid?.() || artifact.mode & 0o077)
-      throw new Error('Invalid backup artifact');
-    if (!receipt) {
-      if (intentExpires !== null && intentExpires <= now) overdueCount++;
-      continue;
-    }
-    const created = Date.parse(receipt.createdAt);
-    const completed = Date.parse(receipt.completedAt ?? receipt.createdAt);
-    const expires = Date.parse(receipt.expiresAt);
-    if (
-      receipt.format !== 'insignia-encrypted-backup-v1' ||
-      receipt.id !== id ||
-      !/^[a-f0-9]{64}$/.test(receipt.sha256) ||
-      !Number.isFinite(created) ||
-      !Number.isFinite(completed) ||
-      completed < created ||
-      completed > now ||
-      !Number.isFinite(expires) ||
-      expires <= created ||
-      (intent && expires !== intentExpires) ||
-      !Number.isSafeInteger(receipt.bytes) ||
-      receipt.bytes < 1 ||
-      artifact.size !== receipt.bytes ||
-      receipt.readiness !== 'BACKUP_CREATED_RESTORE_UNQUALIFIED'
-    )
-      throw new Error('Invalid backup receipt');
-    if (expires <= now) overdueCount++;
-    else if (!options.replicaRequired || (await replicaComplete(receipt, requiredReplica(options), now)))
-      completedAt = Math.max(completedAt ?? 0, completed);
-  }
-  return {
-    completedAt,
-    overdueCount,
-    ...(options.replicaRequired ? { replicaOverdueCount: await replicaRetention(requiredReplica(options), now) } : {}),
-  };
-}
-
 /** The owner's backup job atomically writes {version:1, completedAt:<Unix ms>, target}. Missing, malformed or future
  * markers throw: freshness is never fabricated. */
-/** A missing or stale external marker is a backup signal only, never hiding the database count. */
-export function deletionSnapshot(
-  database: { observedAt: number; overdueCount: number } | null,
-  backup: { overdueCount: number; replicaOverdueCount?: number | null } | null,
-  options: { externalMarker: boolean; replicaRequired: boolean; now: number },
-) {
-  if (!database) return { observedAt: options.now, overdueCount: null };
-  if (options.externalMarker)
-    return { observedAt: database.observedAt, overdueCount: boundedCount(database.overdueCount) };
-  if (!backup || (options.replicaRequired && backup.replicaOverdueCount === null))
-    return { observedAt: options.now, overdueCount: null };
-  return {
-    observedAt: database.observedAt,
-    overdueCount: boundedCount(database.overdueCount + backup.overdueCount + (backup.replicaOverdueCount ?? 0)),
-  };
-}
-
 export async function readBackupMarker(path: string, now = Date.now()) {
   const marker = await privateFile(path, 512);
   if (
@@ -325,7 +140,7 @@ export async function readBackupMarker(path: string, now = Date.now()) {
     !/^[A-Za-z0-9._-]{1,64}$/.test(marker.target)
   )
     throw new Error('Invalid backup marker');
-  return { completedAt: marker.completedAt, overdueCount: 0 };
+  return marker.completedAt;
 }
 
 async function writeSnapshot(directory: string, kind: string, snapshot: unknown) {
@@ -349,36 +164,14 @@ async function run() {
   );
   if (rawConfig.stalledAfterSeconds !== undefined && typeof rawConfig.stalledAfterSeconds !== 'number')
     throw Error('Stalled processing policy required');
-  if (rawConfig.replicaRequired !== undefined && typeof rawConfig.replicaRequired !== 'boolean')
-    throw Error('Replica policy required');
-  // Either Insignia's own backup store or the owner's external marker, never both.
-  const backupSource = rawConfig.backupSource === undefined ? undefined : record(rawConfig.backupSource);
-  if (backupSource) {
-    if (Object.keys(backupSource).sort().join(',') !== 'kind,markerFile' || backupSource.kind !== 'external-marker')
-      throw Error('Backup source required');
-    for (const key of ['backupStore', 'replicaRequired', 'replicaJournalDirectory', 'replicaRemoteIdentity'])
-      if (rawConfig[key] !== undefined) throw Error('One backup source required');
-  }
-  const markerFile = backupSource ? string(backupSource.markerFile) : undefined;
+  const backupSource = record(rawConfig.backupSource);
+  if (Object.keys(backupSource).sort().join(',') !== 'kind,markerFile' || backupSource.kind !== 'external-marker')
+    throw Error('Backup source required');
   const config = {
-    ...rawConfig,
     outputDirectory: string(rawConfig.outputDirectory),
     databaseStartupFile: string(rawConfig.databaseStartupFile),
-    backupStore: markerFile ? '' : string(rawConfig.backupStore),
-    stalledAfterSeconds: typeof rawConfig.stalledAfterSeconds === 'number' ? rawConfig.stalledAfterSeconds : 900,
-    replicaRequired: rawConfig.replicaRequired === true,
-    ...(rawConfig.replicaJournalDirectory === undefined
-      ? {}
-      : { replicaJournalDirectory: string(rawConfig.replicaJournalDirectory) }),
-    ...(rawConfig.replicaRemoteIdentity === undefined
-      ? {}
-      : {
-          replicaRemoteIdentity: {
-            endpoint: string(record(rawConfig.replicaRemoteIdentity).endpoint),
-            bucket: string(record(rawConfig.replicaRemoteIdentity).bucket),
-            prefix: string(record(rawConfig.replicaRemoteIdentity).prefix),
-          },
-        }),
+    markerFile: string(backupSource.markerFile),
+    stalledAfterSeconds: rawConfig.stalledAfterSeconds ?? 900,
   };
   await privateDirectory(config.outputDirectory);
   const credentials = await privateFile(config.databaseStartupFile);
@@ -392,15 +185,8 @@ async function run() {
   });
   const once = async () => {
     const now = Date.now();
-    let backup: Awaited<ReturnType<typeof readBackupState>> | null,
-      database: Awaited<ReturnType<typeof collectDatabaseSnapshot>> | null;
-    try {
-      backup = markerFile
-        ? await readBackupMarker(markerFile, now)
-        : await readBackupState(config.backupStore, now, config);
-    } catch {
-      backup = null;
-    }
+    const backupCompletedAt = await readBackupMarker(config.markerFile, now).catch(() => null);
+    let database: Awaited<ReturnType<typeof collectDatabaseSnapshot>> | null;
     try {
       const client = await pool.connect();
       try {
@@ -412,7 +198,7 @@ async function run() {
       database = null;
     }
     // A failed collection replaces old healthy observations with unknown.
-    await writeSnapshot(config.outputDirectory, 'backup', { completedAt: backup?.completedAt ?? null });
+    await writeSnapshot(config.outputDirectory, 'backup', { completedAt: backupCompletedAt });
     await writeSnapshot(
       config.outputDirectory,
       'processing',
@@ -421,18 +207,10 @@ async function run() {
     await writeSnapshot(
       config.outputDirectory,
       'deletion',
-      deletionSnapshot(database?.deletion ?? null, backup, {
-        externalMarker: markerFile !== undefined,
-        replicaRequired: config.replicaRequired,
-        now,
-      }),
+      database?.deletion ?? { observedAt: now, overdueCount: null },
     );
     process.stdout.write(
-      database &&
-        backup &&
-        (!config.replicaRequired || (backup.completedAt !== null && backup.replicaOverdueCount !== null))
-        ? 'heartbeat_snapshot_collected\n'
-        : 'heartbeat_snapshot_incomplete\n',
+      database && backupCompletedAt !== null ? 'heartbeat_snapshot_collected\n' : 'heartbeat_snapshot_incomplete\n',
     );
   };
   try {

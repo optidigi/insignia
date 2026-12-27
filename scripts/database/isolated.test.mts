@@ -16,7 +16,6 @@ const poisoned = {
   PGHOST: 'invalid.invalid',
   PGSERVICE: 'not-authorized',
   WEB_RUNTIME_GRANTS_TEST_URL: 'postgresql://invalid.invalid/not-authorized',
-  PRIVACY_RESTORE_TEST_URL: 'postgresql://invalid.invalid/not-authorized',
   M5_SCHEMA_TEST_URL: 'postgresql://invalid.invalid/not-authorized',
   M6_RUNTIME_GRANTS: '1',
   M6_INSPECTION_INTEGRATION: '1',

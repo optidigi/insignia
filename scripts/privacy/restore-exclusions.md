@@ -1,6 +1,6 @@
 # Privacy exclusions during an isolated restore
 
-An older copy of the database brings back customers and shops that were erased since. This tool exports the erasures from the present database and repeats them in the restored copy. The steps of a real restore are in the [database restore](../../deployment/m5-runtime/database-restore/README.md); the [backup restore](../../deployment/backup/README.md#isolated-restore-and-mandatory-hold) runs the import itself.
+An older copy of the database brings back customers and shops that were erased since. This tool exports the erasures from the present database and repeats them in the restored copy. The steps of a real restore are in the [database restore](../../deployment/m5-runtime/database-restore/README.md).
 
 ```sh
 node scripts/privacy/restore-exclusions.mts export /private/new-erasure-exclusions.json   # DATABASE_URL: the present database
@@ -35,4 +35,8 @@ It is one transaction: a conflict in checksum, schema, shop, installation or rec
 
 ## Test
 
-The test makes its own dump and restore. It runs only with `PRIVACY_RESTORE_TEST_URL` and `DATABASE_URL` set to the same private socket of a disposable PostgreSQL 18, and `PRIVACY_PG_TOOLS` set to the folder of its `pg_dump` and `pg_restore`.
+The test makes its own databases, dump and restore on a temporary PostgreSQL 18; `INSIGNIA_PG_BIN` is the folder of its programs:
+
+```sh
+INSIGNIA_PG_BIN=/path/to/pg18/bin node scripts/database/isolated.mts -- corepack pnpm --filter @insignia/database exec vitest run test/privacy-restore.test.ts
+```

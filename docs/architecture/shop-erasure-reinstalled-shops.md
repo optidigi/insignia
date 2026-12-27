@@ -63,7 +63,7 @@ The designs and artwork of orders outlive an uninstall, unreadable, so that a me
 
 | View | Meaning | Used by |
 | --- | --- | --- |
-| `order_data_ended` | The installation's order data must be deleted | `cleanup_purchase_payloads`, heartbeat and backup snapshots, the database restore check |
+| `order_data_ended` | The installation's order data must be deleted | `cleanup_purchase_payloads`, the heartbeat snapshot, the database restore check |
 | `order_data_readable` | Not ended, and the shop has an active installation | Order list and detail, artwork download, product photos of an order, the binding of a late order, the export for a customer data request |
 
 Order data has ended when one of these is true:

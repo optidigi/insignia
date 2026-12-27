@@ -1,8 +1,0 @@
-[Unit]
-Description=Check Insignia snapshot retention every minute
-[Timer]
-OnCalendar=*-*-* *:*:00 UTC
-Persistent=true
-Unit=insignia-backup-prune.service
-[Install]
-WantedBy=timers.target

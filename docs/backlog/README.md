@@ -23,9 +23,7 @@ The owner plans a server-wide refactor of app and database naming after the App 
 
 The [procedure](../../deployment/m5-runtime/database-restore/README.md) exists and passed on a real production snapshot, in a separate container on the production host ([results](../../deployment/m5-runtime/database-restore/README.md#rehearsals)). Open:
 
-- **Decide what to do when the live database cannot be read**, or its volume is lost. The procedure needs the live database for erasures, access tokens and signing keys, and the deploy snapshots are on the same volume. An encrypted backup off the host, which is still [owner work](../delivery/state.md#owneroperator-checklist), covers the data but not the last day of tokens and erasures.
-- **Split the backup archive before stored artwork nears 1 GiB.** It is capped there because OpenSSL can't decrypt much larger ones, and it holds only about 50 of the largest (20 MiB) files, all shops together.
-- **Let `backup.mts restore` apply missing migrations** before it imports the erasures. Now it refuses a backup from before a later migration, so after a release the older backups can't be restored with it. Do this, or drop Insignia's own backup tools, when the owner has chosen the backup system.
+- **Decide what to do when the live database cannot be read**, or its volume is lost. The procedure needs the live database for erasures, access tokens and signing keys, and the deploy snapshots are on the same volume. A [backup on another server](../delivery/state.md#what-the-shared-backup-must-do), which is still to be set up, covers the data but not the last day of tokens and erasures.
 - **Not provable without a live restore:** that the real services start on the swapped database, that Shopify accepts the carried tokens and keys, that the worker reads all orders again, and that the bucket cleanup removes what was left over.
 
 ## Technical audit decisions

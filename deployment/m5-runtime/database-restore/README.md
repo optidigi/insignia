@@ -12,7 +12,7 @@ This replaces the live database with an older copy and then brings that copy up 
 | Some rows or one table are wrong, and you can name them | No restore. Build the copy with steps 1 and 4 beside the live database (nothing stops), compare, and repair those rows in a reviewed transaction |
 | Much of the database is wrong and it can still be read | **This procedure** |
 | The database cannot be read at all | **Stop and ask the owner.** This procedure needs to read it: erasures, access tokens and signing keys made after the copy exist nowhere else. Without them, every shop has to open the app again before it sells, and shops or customers erased since the copy would come back |
-| The disk or the LUKS volume is lost | The deploy snapshots are on the same volume, so they are lost too. Only an encrypted backup kept elsewhere helps, and [none is installed](../../backup/README.md) |
+| The disk or the LUKS volume is lost | The deploy snapshots are on the same volume, so they are lost too. Only a backup on another server helps, and [none exists yet](../../../docs/delivery/state.md#what-the-shared-backup-must-do) |
 
 Two limits decide whether to continue:
 
@@ -48,7 +48,7 @@ ls -l --time-style=full-iso "$DATA/_snapshots"; df -h "$DATA"
 From a checkout of `main` on the operator machine, bring the SQL files: `ssh prod 'rm -rf tmp/database-restore' && scp -r deployment/m5-runtime/database-restore prod:tmp/`. For a copy from [queue 48](../README.md#upgrade-the-queue-schema-from-48-to-49) also print `queue-49.sql` there and copy it into the same folder.
 
 - **Deploy snapshot** (the normal choice): `DUMP=$DATA/_snapshots/db-<UTC time>.dump`. Infra writes one before each production deploy with `pg_dump -Fc` and keeps the newest three. Take the newest one from before the damage. Keep a second hold on it, because a later deploy deletes the oldest: `cp -p "$DUMP" "$W/copy.dump"; DUMP=$W/copy.dump`.
-- **Encrypted backup**: none is installed. If there is one, follow its [isolated restore](../../backup/README.md#isolated-restore-and-mandatory-hold) in a separate cluster, run `pg_dump -U <owner> -Fc` on the result, put that at `$W/copy.dump` and continue here as with a snapshot.
+- **Backup from another server**: [none exists yet](../../../docs/delivery/state.md#what-the-shared-backup-must-do). On a new server, first create the roles from it. Put its database dump at `$W/copy.dump` and continue here as with a snapshot. If artwork files have to come back too, never put back one that step 7 lists or whose row is gone or erased.
 
 Check before you stop anything:
 
@@ -253,4 +253,4 @@ CI repeats steps 4 to 8 on every full run (`packages/database/test/database-rest
 
 - A snapshot of more than a day old. Infra keeps the newest three, so after a quiet period they can be older.
 - Everything in steps 2, 9 and 10 that needs the real services: stopping and starting them, Shopify accepting the carried tokens and keys, reading orders again, and deleting files from the bucket.
-- An encrypted backup as the source. Its own restore is tested separately; none is installed in production.
+- A backup from another server as the source, and putting artwork files back in the bucket.

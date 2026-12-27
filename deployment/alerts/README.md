@@ -78,17 +78,11 @@ A missing, damaged or future file, and a count older than 2 minutes, is `unknown
 
 **`overdueCount`** adds up everything that is past its deletion deadline: webhooks, outbox events, artwork, previews, designs, quotes, sessions, drafts, customer links, and data of uninstalled shops. Order data that is kept after an uninstall counts once it must go. These are pieces of work, not customers: one customer can count several times.
 
-### Backups in Insignia's own store
+### Backup marker
 
-`backupStore` points at the [backup store](../backup/README.md). The reading checks each receipt against its archive's name and size, without decrypting. Expired backups and expired unfinished ones count as overdue deletion. An unexplained file makes backup and deletion unknown.
+Insignia makes no backups itself: the server's shared backup job does ([what it must do](../../docs/delivery/state.md#what-the-shared-backup-must-do)). `backupSource.markerFile` names the file in which that job reports; no other source is accepted.
 
-With `replicaRequired: true`, also set `replicaJournalDirectory` (mounted read-only) and `replicaRemoteIdentity` (`endpoint`, `bucket`, `prefix`). A backup then counts only with its matching `UUID.complete.json`, and deletion only with a `retention.json` for that same target, at most 2 minutes old. No credential for the target is needed.
-
-### Owner-run backups (external marker)
-
-For a backup job outside Insignia, as planned for production, use [this example](heartbeat-snapshot.external-marker.example.json): `backupSource` names the marker file. Leave out `backupStore`, `replicaRequired`, `replicaJournalDirectory` and `replicaRemoteIdentity`; together they are refused at startup.
-
-The job writes this file **only after a backup of `/srv/data/insignia/prod` completed and was verified**. It writes a temporary file in the same folder and renames it:
+The job writes this file **only after a complete backup of Insignia was made and verified**. It writes a temporary file in the same folder and renames it:
 
 ```json
 {"version":1,"completedAt":1794850000000,"target":"owner-offsite"}

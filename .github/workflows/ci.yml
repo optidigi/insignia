@@ -282,7 +282,6 @@ jobs:
     env:
       # These tests start their own clusters, so they need the PostgreSQL 18 server and client programs,
       # not a service container. The runner image ships them; the version step below fails on another major.
-      BACKUP_PG_TOOLS: /usr/lib/postgresql/18/bin
       INSIGNIA_PG_BIN: /usr/lib/postgresql/18/bin
       # Missing tools fail these tests instead of skipping them.
       INSIGNIA_REQUIRE_PG_TOOLS_TEST: '1'
@@ -293,8 +292,8 @@ jobs:
         run: |
           "$INSIGNIA_PG_BIN/initdb" --version | tee /dev/stderr | grep -q '(PostgreSQL) 18\.'
           "$INSIGNIA_PG_BIN/pg_dump" --version | tee /dev/stderr | grep -q '(PostgreSQL) 18\.'
-      - name: Encrypted backup, restore and privacy exclusions
-        run: node --test scripts/operations/backup-integration.test.mts
+      - name: Privacy exclusions on a restored copy
+        run: node scripts/database/isolated.mts -- corepack pnpm --filter @insignia/database exec vitest run test/privacy-restore.test.ts
       - name: Uninstall-window erasure runbook (migration 88)
         run: node scripts/database/isolated.mts -- corepack pnpm --filter @insignia/database exec vitest run test/shop-privacy-uninstall-window-rehearsal.test.ts
       - name: Database restore runbook
@@ -417,7 +416,7 @@ jobs:
           cp -a "$RUNNER_TEMP/insignia-operations-package" "$RUNNER_TEMP/insignia-operations-context/operations-package"
           bash scripts/ci/docker-build.sh --file deployment/alerts/Dockerfile.heartbeat --iidfile "$RUNNER_TEMP/insignia-operations-artifact/image.id" "$RUNNER_TEMP/insignia-operations-context"
           image_id=$(cat "$RUNNER_TEMP/insignia-operations-artifact/image.id")
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 32 --memory 128m --entrypoint /srv/insignia/bin/node "$image_id" --input-type=module -e "import {createRequire} from 'node:module';import {collectDatabaseSnapshot} from './scripts/operations/heartbeat-snapshot.mts';import {databaseSnapshot} from './scripts/operations/backup-snapshot.mts';import {createR2ArtworkStorage} from './packages/storage/dist/index.js';const require=createRequire(new URL('./apps/worker/package.json',import.meta.url));require('pg');if(typeof collectDatabaseSnapshot!=='function'||typeof databaseSnapshot!=='function'||typeof createR2ArtworkStorage!=='function')throw Error('Operations dependency closure missing');console.log(JSON.stringify({classification:'OFFLINE_IMAGE_IMPORTS_QUALIFIED_NOT_NATIVE',providerCalls:0}));" > "$RUNNER_TEMP/insignia-operations-artifact/offline-image-probe.json"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 32 --memory 128m --entrypoint /srv/insignia/bin/node "$image_id" --input-type=module -e "import {createRequire} from 'node:module';import {collectDatabaseSnapshot} from './scripts/operations/heartbeat-snapshot.mts';import {replayExpiry} from './scripts/operations/backup-expiry.mts';const require=createRequire(new URL('./apps/worker/package.json',import.meta.url));require('pg');if(typeof collectDatabaseSnapshot!=='function'||typeof replayExpiry!=='function')throw Error('Operations dependency closure missing');console.log(JSON.stringify({classification:'OFFLINE_IMAGE_IMPORTS_QUALIFIED_NOT_NATIVE',providerCalls:0}));" > "$RUNNER_TEMP/insignia-operations-artifact/offline-image-probe.json"
           # The image is also the migrator: the pinned dbmate and the guarded migration command run offline.
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /srv/insignia/bin/dbmate "$image_id" --version | grep -qx "dbmate version $(jq -r .devDependencies.dbmate package.json)"
           first=$(ls packages/database/migrations | head -1 | cut -c1-14)
