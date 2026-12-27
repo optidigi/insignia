@@ -396,14 +396,16 @@ export function createAjaxCartAdapter({
       }
     }
   }
+  type ApplyOptions = {
+    expectedFingerprint: string;
+    repair?: boolean;
+    removal?: boolean;
+    signal?: AbortSignal;
+    mayWrite?: (() => boolean) | undefined;
+  };
   async function applyUnlocked(
     buckets: CartBucket[],
-    {
-      expectedFingerprint,
-      repair = false,
-      removal = false,
-      signal,
-    }: { expectedFingerprint: string; repair?: boolean; removal?: boolean; signal?: AbortSignal },
+    { expectedFingerprint, repair = false, removal = false, signal, mayWrite }: ApplyOptions,
   ): Promise<CartApplication> {
     if (applying) return { status: 'review_required', cart: null, reason: 'busy' };
     const labels = new Map<unknown, string | undefined>();
@@ -513,6 +515,8 @@ export function createAjaxCartAdapter({
           ...(prior || abandoned.length ? { recovery: 'late_effects_possible' as const } : {}),
         };
       }
+      // A shopper can still change their mind while the lock or the last cart read is pending.
+      if (mayWrite && !mayWrite()) return { status: 'review_required', cart: current, reason: 'cart_changed' };
       saveIntent(pending); // The intent is durable before any mutation.
       const own = pending;
       // Add before remove, so a failed add never costs the buyer their lines. A line with a desired
@@ -832,10 +836,7 @@ export function createAjaxCartAdapter({
       applying = false;
     }
   }
-  async function apply(
-    buckets: CartBucket[],
-    options: { expectedFingerprint: string; repair?: boolean; removal?: boolean; signal?: AbortSignal },
-  ): Promise<CartApplication> {
+  async function apply(buckets: CartBucket[], options: ApplyOptions): Promise<CartApplication> {
     // Capture the reviewed input before the asynchronous lock.
     const captured = buckets.map((bucket) => ({
       variantId: bucket.variantId,
@@ -847,7 +848,13 @@ export function createAjaxCartAdapter({
     const removal = options.removal === true;
     return (
       (await lock.run(() =>
-        applyUnlocked(captured, { expectedFingerprint: fingerprint, repair, removal, signal: options.signal }),
+        applyUnlocked(captured, {
+          expectedFingerprint: fingerprint,
+          repair,
+          removal,
+          signal: options.signal,
+          mayWrite: options.mayWrite,
+        }),
       )) ?? {
         status: 'review_required',
         cart: null,
