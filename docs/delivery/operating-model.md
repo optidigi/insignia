@@ -4,7 +4,7 @@ This document owns engineering procedure and effective permissions. The [specifi
 
 ## Engineering ownership
 
-The engineering lead owns investigation, implementation, test seams, relevant tools/skills, delegation, proportionate independent review and normal PR integration. Assess substantive dependencies and continue authorized independent work. Routine principal/milestone approval, fixed model/effort rules, test quotas and attempt-one-only restrictions are retired. Since the 19 December decision the owner decides only the Shopify App Store resubmission; everything else is the engineering lead's, on a recorded basis. The owner still supplies access, custody and human-only actions that agents cannot perform. The decision and the limits that stay are in the production row of [effective resource scope](#effective-resource-scope). Issues labelled `after-review` may be worked on now where that makes sense.
+The engineering lead owns investigation, implementation, test seams, relevant tools/skills, delegation, proportionate independent review and normal PR integration. Assess substantive dependencies and continue authorized independent work. Routine principal/milestone approval, fixed model/effort rules, test quotas and attempt-one-only restrictions are retired. Since the 19 December decision the owner decides only the Shopify App Store resubmission and [visible changes](#ui-state-and-effects); everything else is the engineering lead's, on a recorded basis. The owner still supplies access, custody and human-only actions that agents cannot perform. The decision and the limits that stay are in the production row of [effective resource scope](#effective-resource-scope). Issues labelled `after-review` may be worked on now where that makes sense.
 
 ## Priorities and simplicity
 
@@ -100,7 +100,7 @@ Preserve protected `insignia-rewrite-dev`, the unrelated legacy Stitchs, Superfu
 
 ## Signing-key validity
 
-Owner decision, 11 November 2026, which replaces the 9 November 31-day span: per-shop signing keys do not expire routinely; a new key's last valid day is the sentinel `2147483647`. Rotate only for a suspected leak (epoch bump plus revocation), a reinstall (new generation) or an explicit owner rotation. Retiring a key scrubs its private half at once and shortens its window to the retirement day + 3; the worker's daily job destroys it once the window has closed. Private keys live only in the separate `insignia-signer` container, under a dedicated wrapping key kept outside database backups. For a suspected leak, one owner emergency run (#375) revokes the keys, bumps the epoch and publishes; the procedure is in the [runtime README](../../deployment/m5-runtime/README.md#signing-wrapping-key-kek-custody). Do not propose scheduled rotation; strengthen key custody instead. Spec: [§5.5](../specification.md#55-keyconfiguration-rollout).
+Per-shop signing keys don't expire (owner, 11 November 2026). Rotate only for a suspected leak, a reinstall or at the owner's explicit request; don't propose scheduled rotation, strengthen key custody instead. How keys change is in [spec §5.5](../specification.md#55-keyconfiguration-rollout), the procedure for a leak in the [runbook](../../deployment/m5-runtime/README.md#emergency-run).
 
 ## Native work and continuity
 

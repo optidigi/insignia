@@ -12,7 +12,7 @@
 
 ## CI
 
-One result is required: `ci` in `.github/workflows/ci.yml`. It waits for every job and accepts only what the route selected.
+One result is required: `ci` in `.github/workflows/ci.yml`. It waits for every job and accepts only what the route selected. Before changing the protection of `main`, read [its rules](../../deployment/repository/README.md).
 
 | Change | Runs |
 | --- | --- |

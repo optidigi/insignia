@@ -10,13 +10,13 @@ Updated 27 December 2026.
 
 1. **Build: done.** Publishing without the hold, the release verifier or the `read_publications` scope is live on staging. Docs and code comments are shortened.
 2. **Review of everything since the last production commit: done** on 26 December, in five parts, with its fixes merged.
-3. **Last round on Staging 28: done** on 26 December, as merchant, shopper and Shopify reviewer. Its one fault, the customer's upload page after a refresh ([#1477](https://github.com/optidigi/insignia/pull/1477)), is fixed and works on staging. What was merged after it, up to Staging 29, was tested there on 27 December without faults (order #1046 on `insignia-staging-u8gmwyhx`). #1485 to #1488 came later. What the rounds could not check is in the [open checks](#open-checks).
+3. **Last round on Staging 28: done** on 26 December, as merchant, shopper and Shopify reviewer. Its one fault, the customer's upload page after a refresh ([#1477](https://github.com/optidigi/insignia/pull/1477)), is fixed and works on staging. What was merged after it, up to Staging 29, was tested there on 27 December without faults (order #1046 on `insignia-staging-u8gmwyhx`). #1485 to #1488 passed on Staging 30 the same day (order #1047 on the same store). What the rounds could not check is in the [open checks](#open-checks).
 4. **Release**, with company prices (`maxLineFlags` 3). **Condition:** draft #D23 on `insignia-t3-b2b-1222` (staging), submitted by the company customer on 25 December (one item, €545.00), is approved unchanged on 28 December or later, after its signed days, and keeps its price and design. #D19 and #D20, copies by staff, showed on 25 December what [other drafts](../specification.md#company-buyers-shopify-b2b) do. If it fails, production stays at 1. The [order](../../deployment/m5-runtime/README.md#next-production-release) is fixed.
 5. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [backups](#what-the-shared-backup-must-do) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
 
 **Optidigi-AK owns** issue [#1428](https://github.com/optidigi/insignia/issues/1428). Both of its parts are merged; closing it is theirs.
 
-The [engineering lead decides](operating-model.md#effective-resource-scope) everything except the resubmission, within the limits listed there. Checklist rows that name the owner need the owner's access, custody or acceptance.
+The [engineering lead decides](operating-model.md#effective-resource-scope) everything except the resubmission and [visible changes](operating-model.md#ui-state-and-effects), within the limits listed there. Checklist rows that name the owner need the owner's access, custody or acceptance.
 
 **Unverified.**
 - **Company buyers:** the check of 28 December above, any company order on production, and a visitor's cart that is taken into a company login.
@@ -33,7 +33,7 @@ Merged changes that were not seen working yet. Remove a line once it is done.
 **On staging:**
 - [#1340](https://github.com/optidigi/insignia/pull/1340): the shipping words of Orders and of Shopify's own list are the same in Dutch, and for a Scheduled order. The other states matched in English.
 - **Expired carts**, in `insignia-s5-review-1222` from 29 December. First [#1445](https://github.com/optidigi/insignia/pull/1445): opening the cart page renews its prices without a click. Then [#1383](https://github.com/optidigi/insignia/pull/1383), once the shopper's session is over (from 2 January): the cart says "Can't be ordered anymore", "Remove it" takes only that item out, and checkout opens after that.
-- [#1488](https://github.com/optidigi/insignia/pull/1488): "Customization unavailable" in the shop's language, on a real theme.
+- [#1488](https://github.com/optidigi/insignia/pull/1488): "Customization unavailable" in the shop's language in the sticky bar, on a real theme.
 - [#1414](https://github.com/optidigi/insignia/pull/1414): a variant that the shopper's Market doesn't sell. No test store has one yet.
 
 **Needs the owner:**
@@ -97,7 +97,7 @@ One infra tracker commit moves the app and site pins together. The infra deploy 
 
 **Staging**, Compose project `insignia-staging`, `app-staging.insigniacustomizer.com`. The server follows `:main` automatically. Application schema 108 through `20261225000500`, queue schema 49. There are no `heartbeat` or `snapshot` containers. The [staging deployment route](../../deployment/m5-runtime/README.md#release-channels) applies pending migrations automatically unless they require manual application.
 
-- **Newest:** Staging 30 `1313831059457`, profile `staging-insignia-staging-30-ad59f28f`, created inactive on 27 December at 21:14 UTC from `ad59f28f`. It is live once infra's `staging.env` names this profile. Only the theme differs from Staging 29. [Binding](../../deployment/m5-runtime/insignia-staging-30-ad59f28f-release-binding.json). The next production version takes its theme and order card.
+- **Newest:** Staging 30 `1313831059457`, profile `staging-insignia-staging-30-ad59f28f`, from `ad59f28f`, live since 27 December 21:50 UTC ([infra #118](https://github.com/optidigi/infra/pull/118)). Only the theme differs from Staging 29. [Binding](../../deployment/m5-runtime/insignia-staging-30-ad59f28f-release-binding.json). The next production version takes its theme and order card.
 - **Before it, and its rollback:** Staging 29 `1313753137153`, profile `staging-insignia-staging-29-409bc3eb` ([infra #117](https://github.com/optidigi/infra/pull/117)), theme and order card from `409bc3eb`. [Binding](../../deployment/m5-runtime/insignia-staging-29-409bc3eb-release-binding.json).
 - **Both:** Functions source `f1e6813c`, `maxLineFlags` 3, without the `read_publications` scope. Server images from this binding on no longer have the profiles of Staging 27 and 28.
 
@@ -118,7 +118,7 @@ Long-lived staging development stores: `insignia-staging-us-review` and `insigni
 **Known behaviour.**
 - A refused Free publish still saves the draft first, so `draft_version` advances with no content change.
 - `products/delete` rows in `inbox_messages` read `attempts` 0 even once processed: only the purchase runner counts attempts. Read a receipt's `state`.
-- A fresh design starts on the product page's selected colour and quantity, only while it is untouched. After "Continue your design?", Start a new design keeps the discarded draft's colour. The product form is read by theme convention (`form[action*="/cart/add"] [name=id]`, fallback `?variant=`), so a theme without either starts on the first colour.
+- A fresh design starts on the product page's selected colour and quantity, only while it is untouched. After "Continue your customization?", Start a new customization keeps the discarded draft's colour. The product form is read by theme convention (`form[action*="/cart/add"] [name=id]`, fallback `?variant=`), so a theme without either starts on the first colour.
 - The idle editor polls every 25 seconds within the installation refresh-ahead window. A tab return or poll restart can still make one inline read.
 - A store that has yet to record the staff scope grant still uses the shop-wide Admin check for availability, not the Market's. The fallback for a locked channel was never seen working live.
 - A restored draft labels its artwork with the translated word for artwork ("Artwork", "Ontwerp", …) instead of the file name. Drafts store IDs only. The same browser tab still knows the name.
