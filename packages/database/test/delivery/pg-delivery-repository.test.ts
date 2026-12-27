@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { withTransaction } from '../../src/client/database.js';
 import { CONFIG_DRAFT_STORAGE_VERSION } from '../../src/repositories/config.js';
 import { PgOutboxRepository } from '../../src/repositories/delivery/pg-outbox-repository.js';
-import { createTestShop, openTestDatabase, openTestDurableCore } from '../support/postgres.js';
+import { createTestShop, openTestDatabase, openTestDurableCore, outboxRows } from '../support/postgres.js';
 
 function event(shopId: string, businessKey: string, installationGeneration: string | null = null) {
   const now = new Date();
@@ -129,56 +129,13 @@ describe('durable delivery tables on PostgreSQL 18', () => {
           withTransaction(database, (transaction) => outbox.add(transaction, candidate)),
         ).rejects.toBeInstanceOf(TypeError);
       }
-      expect(await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10)).toEqual([]);
+      expect(await outboxRows(database, shopId)).toEqual([]);
     } finally {
       await database.destroy();
     }
   });
 
-  it('denies acknowledgement after the database lease deadline even before a new claim', async () => {
-    const database = await openTestDatabase();
-    try {
-      const { shopId } = await createTestShop(database);
-      const outbox = new PgOutboxRepository(database);
-      const outboxEvent = event(shopId, randomUUID());
-      await withTransaction(database, (transaction) => outbox.add(transaction, outboxEvent));
-      const owner = randomUUID();
-      const claimed = await outbox.claim(shopId, new Date(), owner, new Date(Date.now() + 30_000), 1);
-      expect(claimed.map((row) => row.id)).toEqual([outboxEvent.id]);
-      await sql`update outbox_events set lease_until = clock_timestamp() - interval '1 second' where id = ${outboxEvent.id}`.execute(
-        database,
-      );
-      expect(await outbox.acknowledge(shopId, outboxEvent.id, owner, 1)).toBe('not_owned');
-      const recovered = await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 1);
-      expect(recovered[0]?.attempts).toBe(2);
-    } finally {
-      await database.destroy();
-    }
-  });
-
-  it('uses database time to decide whether an event is available', async () => {
-    const database = await openTestDatabase();
-    try {
-      const { shopId } = await createTestShop(database);
-      const outbox = new PgOutboxRepository(database);
-      const candidate = { ...event(shopId, randomUUID()), availableAt: new Date(Date.now() + 60_000) };
-      await withTransaction(database, (transaction) => outbox.add(transaction, candidate));
-      const claimedFuture = new Date(Date.now() + 120_000);
-      expect(
-        await outbox.claim(shopId, claimedFuture, randomUUID(), new Date(claimedFuture.getTime() + 30_000), 1),
-      ).toEqual([]);
-      await sql`update outbox_events set available_at = clock_timestamp() - interval '1 second' where id = ${candidate.id}`.execute(
-        database,
-      );
-      expect(
-        (await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 1)).map((row) => row.id),
-      ).toEqual([candidate.id]);
-    } finally {
-      await database.destroy();
-    }
-  });
-
-  it('fences installation-bound claims and acknowledgements after reinstall', async () => {
+  it('refuses an event of an earlier installation after a reinstall and rolls its command back', async () => {
     const database = await openTestDatabase();
     const core = openTestDurableCore();
     try {
@@ -186,13 +143,8 @@ describe('durable delivery tables on PostgreSQL 18', () => {
       const { outbox, transactions, tenants, configs } = core;
       const oldEvent = event(shopId, randomUUID(), generation);
       await transactions.run((transaction) => outbox.add(transaction, oldEvent));
-      const oldOwner = randomUUID();
-      const oldClaim = await outbox.claim(shopId, new Date(), oldOwner, new Date(Date.now() + 30_000), 1);
-      expect(oldClaim.map((row) => row.id)).toEqual([oldEvent.id]);
-      expect(oldClaim[0]?.installationGeneration).toBe(generation);
       const nextGeneration = await transactions.run((transaction) => tenants.startInstallation(transaction, shopId));
       expect(nextGeneration).toBe('2');
-      expect(await outbox.acknowledge(shopId, oldEvent.id, oldOwner, 1)).toBe('not_owned');
       const staleConfigId = randomUUID();
       await expect(
         transactions.run(async (transaction) => {
@@ -213,53 +165,16 @@ describe('durable delivery tables on PostgreSQL 18', () => {
         await outbox.add(transaction, independentEvent);
         await outbox.add(transaction, newEvent);
       });
-      const claimed = await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10);
-      expect(claimed.map((row) => row.id).sort()).toEqual([independentEvent.id, newEvent.id].sort());
-      expect(claimed.map((row) => row.installationGeneration).sort()).toEqual([null, nextGeneration].sort());
+      const stored = Object.fromEntries(
+        (await outboxRows(database, shopId)).map((row) => [row.id, row.installation_generation]),
+      );
+      expect(stored).toEqual({
+        [oldEvent.id]: generation,
+        [independentEvent.id]: null,
+        [newEvent.id]: nextGeneration,
+      });
     } finally {
       await Promise.all([core.close(), database.destroy()]);
-    }
-  });
-
-  it('leases once across independent connections and recovers a committed event after lease expiry', async () => {
-    const left = await openTestDatabase();
-    const right = await openTestDatabase();
-    try {
-      const { shopId } = await createTestShop(left);
-      const outboxLeft = new PgOutboxRepository(left);
-      const outboxRight = new PgOutboxRepository(right);
-      const outboxEvent = event(shopId, randomUUID());
-      await withTransaction(left, (transaction) => outboxLeft.add(transaction, outboxEvent));
-      const now = new Date();
-      const firstLeaseUntil = new Date(now.getTime() + 30_000);
-      const leftToken = randomUUID();
-      const rightToken = randomUUID();
-      const [leftClaim, rightClaim] = await Promise.all([
-        outboxLeft.claim(shopId, now, leftToken, firstLeaseUntil, 1),
-        outboxRight.claim(shopId, now, rightToken, firstLeaseUntil, 1),
-      ]);
-      expect(leftClaim.length + rightClaim.length).toBe(1);
-      const firstToken = leftClaim.length ? leftToken : rightToken;
-      const firstAttempt = (leftClaim[0] ?? rightClaim[0])?.attempts;
-      expect(firstAttempt).toBe(1);
-      // Reuse the same owner to prove the attempt itself fences a stale acknowledgement.
-      const recoveryToken = firstToken;
-      const fakeFuture = new Date(firstLeaseUntil.getTime() + 60_000);
-      expect(
-        await outboxRight.claim(shopId, fakeFuture, recoveryToken, new Date(fakeFuture.getTime() + 30_000), 1),
-      ).toEqual([]);
-      await sql`update outbox_events set lease_until = clock_timestamp() - interval '1 second' where id = ${outboxEvent.id}`.execute(
-        left,
-      );
-      const recovered = await outboxRight.claim(shopId, new Date(), recoveryToken, new Date(Date.now() + 30_000), 1);
-      expect(recovered.map((row) => row.id)).toEqual([outboxEvent.id]);
-      expect(recovered[0]?.attempts).toBe(2);
-      expect(await outboxLeft.acknowledge(shopId, outboxEvent.id, firstToken, 1)).toBe('not_owned');
-      expect(await outboxRight.acknowledge(shopId, outboxEvent.id, recoveryToken, 2)).toBe('acknowledged');
-      expect(await outboxRight.acknowledge(shopId, outboxEvent.id, recoveryToken, 2)).toBe('already_delivered');
-      expect(await outboxLeft.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 1)).toEqual([]);
-    } finally {
-      await Promise.all([left.destroy(), right.destroy()]);
     }
   });
 });

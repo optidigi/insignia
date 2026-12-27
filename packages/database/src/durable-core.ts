@@ -535,8 +535,6 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
     },
     outbox: {
       add: async (handle, event) => outbox.add(resolve(handle), event),
-      claim: (shopId, now, owner, until, limit) => outbox.claim(shopId, now, owner, until, limit),
-      acknowledge: (shopId, id, owner, attempt) => outbox.acknowledge(shopId, id, owner, attempt),
       eraseExpiredPayloads: (limit) => outbox.eraseExpiredPayloads(limit),
     },
     configs: {

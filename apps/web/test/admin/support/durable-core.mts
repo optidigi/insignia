@@ -213,8 +213,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     },
     outbox: {
       add: unexpected,
-      claim: unexpected,
-      acknowledge: unexpected,
       eraseExpiredPayloads: unexpected,
       ...overrides.outbox,
     },

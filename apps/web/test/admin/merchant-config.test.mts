@@ -529,24 +529,23 @@ test('durable editor CAS, exact-key replay, independent products, immutable geom
     assert.equal(intent.state, 'PUBLISH_REQUESTED');
     assert.equal(intent.sourceDraftVersion, '3');
     assert.equal(intent.requestKey, 'publish-key-01');
-    const durableIntents = await core.outbox.claim(
-      shopId,
-      new Date(),
-      'm5-018-intent-proof',
-      new Date(Date.now() + 30000),
-      100,
-    );
-    const persistedIntent = durableIntents.filter(
-      (event) => event.eventType === 'm5.publication.intent' && event.businessKey === intent.revisionId,
-    );
-    assert.equal(persistedIntent.length, 1, 'Immutable request and outbox commit before provider preparation');
-    assert.deepEqual(required(persistedIntent[0]).payload, {
-      configId: created.configId,
-      revisionId: intent.revisionId,
-      installationGeneration: '1',
-      sourceDraftVersion: '3',
-      idempotencyKey: 'publish-key-01',
-    });
+    const outbox = new Pool({ connectionString: database });
+    try {
+      const { rows } = await outbox.query(
+        "SELECT payload FROM outbox_events WHERE shop_id=$1 AND event_type='m5.publication.intent' AND business_key=$2",
+        [shopId, intent.revisionId],
+      );
+      assert.equal(rows.length, 1, 'Immutable request and outbox commit before provider preparation');
+      assert.deepEqual(rows[0].payload, {
+        configId: created.configId,
+        revisionId: intent.revisionId,
+        installationGeneration: '1',
+        sourceDraftVersion: '3',
+        idempotencyKey: 'publish-key-01',
+      });
+    } finally {
+      await outbox.end();
+    }
     assert.equal(
       (
         await service.save(staff, productA, {
