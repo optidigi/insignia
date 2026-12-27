@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { PgAcceptedQuoteRepository } from '../src/repositories/accepted-quote.js';
 import { BUYER_SESSION_POLICY, createBuyerRepository } from '../src/repositories/buyer.js';
 import { acceptance } from './support/acceptance.js';
+import { cleanupAt } from './support/buyer-cleanup.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
 import { publishedShop } from './support/purchase-fixture.js';
 import { purchaseQuote } from './support/purchase-setup.js';
@@ -227,7 +228,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
       await repo.getProposal({ ...scope, ownerHash: 'f'.repeat(64) }, id, new Date(+now + 300000), true),
     ).toBeNull();
     expect(await repo.getProposal(scope, id, expiresAt, true)).toBeNull();
-    await repo.cleanupExpired(new Date(+now + 300000));
+    await cleanupAt(createBuyerRepository, db, shopId, new Date(+now + 300000));
     expect(await repo.getSession(scope, new Date(+now + 300000))).not.toBeNull();
     const design = randomUUID();
     await repo.saveDesign(scope, { id: design, expectedVersion: 0, value: {}, now });
@@ -237,7 +238,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     expect(perMinute).toMatchObject({ code: 'RATE_LIMITED' });
     expect(perMinute.reason).toBeUndefined();
     expect(await repo.getDesign(scope, design, now)).toMatchObject({ version: 59 });
-    await repo.cleanupExpired(expiresAt);
+    await cleanupAt(createBuyerRepository, db, shopId, expiresAt);
     expect(await repo.getSession(scope, expiresAt)).toBeNull();
     expect(await repo.getDesign(scope, design, expiresAt)).toBeNull();
   });
@@ -373,15 +374,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     await expect(
       repo.reserveCommand(scope, { kind: 'renew', key: 'overflow', requestDigest: 'a'.repeat(64), now: after }),
     ).rejects.toMatchObject({ code: 'RATE_LIMITED', reason: 'SESSION_QUOTA' });
-    await expect(
-      repo.createApplication(scope, {
-        id: randomUUID(),
-        quoteId,
-        ownerBinding,
-        expectedFingerprint: 'd'.repeat(64),
-        now: after,
-      }),
-    ).rejects.toMatchObject({ code: 'RATE_LIMITED', reason: 'SESSION_QUOTA' });
     expect(
       await repo.reserveCommand(scope, { kind: 'accept', key: 'apply-0', requestDigest: 'a'.repeat(64), now: after }),
     ).toHaveProperty('applicationId');
@@ -462,9 +454,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     expect(await buyer.getLatestOwnedQuote({ ...scope, ownerHash: 'f'.repeat(64) }, ownerBinding, later)).toBeNull();
     expect(await buyer.getLatestOwnedQuote(scope, 'f'.repeat(64), later)).toBeNull();
     expect(await buyer.getLatestOwnedQuote(scope, ownerBinding, new Date(+now + 1200000))).toBeNull();
-    expect(await buyer.getQuoteDesign(scope, quoteId, ownerBinding, later)).toMatchObject({
-      request: { privateAsset: 'owned-reference' },
-    });
     const restored = await buyer.getOwnedSet(scope, { quoteId, setId, ownerBinding, now: later });
     expect(restored).toMatchObject({ quote, authorization, request: { privateAsset: 'owned-reference' } });
     expect(
@@ -474,20 +463,23 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     expect(await buyer.getOwnedSet(scope, { quoteId, setId, ownerBinding: 'f'.repeat(64), now })).toBeNull();
     expect(await buyer.getOwnedRequest(scope, { quoteId, ownerBinding, now: later })).toMatchObject({
       quote: { quoteId },
+      request: { privateAsset: 'owned-reference' },
     });
     expect(
       await buyer.getOwnedRequest({ ...scope, ownerHash: 'f'.repeat(64) }, { quoteId, ownerBinding, now }),
     ).toBeNull();
     expect(await buyer.getOwnedRequest(scope, { quoteId, ownerBinding: 'f'.repeat(64), now })).toBeNull();
     expect(await buyer.getOwnedRequest(scope, { quoteId: randomUUID(), ownerBinding, now })).toBeNull();
-    expect(await buyer.getQuoteDesign(scope, quoteId, ownerBinding, new Date(+now + 1200000))).toBeNull();
+    expect(await buyer.getOwnedRequest(scope, { quoteId, ownerBinding, now: new Date(+now + 1200000) })).toBeNull();
     const applicationId = randomUUID();
-    await buyer.createApplication(scope, {
+    const applied = { kind: 'accept' as const, key: 'applied-accept', requestDigest: 'a'.repeat(64), now };
+    await buyer.reserveCommand(scope, applied);
+    await buyer.finishApplication(scope, {
+      ...applied,
       id: applicationId,
       quoteId,
       ownerBinding,
       expectedFingerprint: 'd'.repeat(64),
-      now,
     });
     expect(await buyer.getApplication({ ...scope, ownerHash: 'f'.repeat(64) }, applicationId, now)).toBeNull();
     expect(
@@ -498,7 +490,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     ).toEqual({ id: applicationId, status: 'APPLIED' });
     const command = { kind: 'accept' as const, key: 'completed-accept', requestDigest: 'a'.repeat(64), now };
     expect(await buyer.reserveCommand(scope, command)).toEqual({ applicationId: null });
-    for (let i = 0; i < 56; i++) await buyer.admitRequest(scope, now);
+    for (let i = 0; i < 55; i++) await buyer.admitRequest(scope, now);
     await buyer.linkQuote(scope, { quoteId, proposalId, ownerBinding, requestDigest: input.requestDigest, now });
     const finished = await Promise.all(
       [randomUUID(), randomUUID()].map((id) =>
@@ -507,7 +499,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     );
     expect(finished[0]).toEqual(finished[1]);
     expect(await buyer.reserveCommand(scope, command)).toEqual(finished[0]);
-    expect(await buyer.completeCommand(scope, { ...command, applicationId: randomUUID() })).toEqual(finished[0]);
     expect(
       (
         await sql<{ n: string }>`SELECT count(*)::text n FROM cart_applications WHERE shop_id=${value.shopId}`.execute(
@@ -542,7 +533,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     );
     expect(await buyer.getOwnedSet(scope, { quoteId, setId, ownerBinding, now })).toBeNull();
     const privateDeadline = new Date(+now + 1200000);
-    await buyer.cleanupExpired(privateDeadline);
+    await cleanupAt(createBuyerRepository, db, value.shopId, privateDeadline);
     expect(await buyer.getSession(scope, privateDeadline)).not.toBeNull();
     expect(
       (
@@ -551,8 +542,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
         }>`SELECT count(*)::text n FROM quote_proposals WHERE proposal_id=${proposalId}::uuid`.execute(db)
       ).rows[0]?.n,
     ).toBe('0');
-    await buyer.cleanupExpired(new Date(+now + 604800000));
-    expect(await buyer.getQuoteDesign(scope, quoteId, ownerBinding, new Date(+now + 604800000))).toBeNull();
+    await cleanupAt(createBuyerRepository, db, value.shopId, new Date(+now + 604800000));
+    expect(
+      (await sql<{ n: string }>`SELECT count(*)::text n FROM buyer_sessions WHERE shop_id=${value.shopId}`.execute(db))
+        .rows[0]?.n,
+    ).toBe('0');
   });
   it('erases short-lived draft payloads without extending their original deadline on updates', async () => {
     const { shopId } = await createTestShop(db),
@@ -575,7 +569,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     await expect(repo.saveDesign(scope, { id, expectedVersion: 2, value: {}, now: deadline })).rejects.toMatchObject({
       code: 'CONFLICT',
     });
-    await repo.cleanupExpired(deadline);
+    await cleanupAt(createBuyerRepository, db, shopId, deadline);
     expect(await repo.getSession(scope, deadline)).not.toBeNull();
     expect(
       (await sql<{ n: string }>`SELECT count(*)::text n FROM design_drafts WHERE design_id=${id}::uuid`.execute(db))
@@ -643,7 +637,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
         { kind: 'renew', key: 'renew-0', requestDigest: 'a'.repeat(64), now },
       ),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    await repo.cleanupExpired(new Date(+now + 604800000));
+    await cleanupAt(createBuyerRepository, db, shopId, new Date(+now + 604800000));
     expect(
       (await sql<{ n: string }>`SELECT count(*)::text n FROM buyer_commands WHERE shop_id=${shopId}`.execute(db))
         .rows[0]?.n,

@@ -637,47 +637,28 @@ describe('private artwork lifecycle at the application seam', () => {
     },
   );
   it('allows explicit policy-authorized logo-later intents while refusing arbitrary deferred ids', async () => {
-    const service = createArtworkService({
-      clock: () => new Date('2026-10-12T12:00:00Z'),
-      store: artworkStore({ readUsability: async () => [] }),
-      storage: artworkStorage({}),
-      inspect: async () => {
-        throw new Error('must not inspect');
-      },
-    });
+    const port = createArtworkUsabilityPort(
+      artworkStore({ readUsability: async () => [] }),
+      () => new Date('2026-10-12T12:00:00Z'),
+      { shopId: 'shop', installationGeneration: '1', kind: 'merchant' },
+    );
     const request = {
       shopId: 'shop',
       installationGeneration: '1',
       shopTimezone: 'UTC',
       choices: [{ kind: 'deferred' as const, id: 'explicit-logo-later' }],
     };
-    expect(
-      (
-        await service
-          .quoteArtworkFor({ shopId: 'shop', installationGeneration: '1', kind: 'merchant' })
-          .readUsability(request)
-      )[0]?.status,
-    ).toBe('unavailable');
-    expect(
-      (
-        await service
-          .quoteArtworkFor({ shopId: 'shop', installationGeneration: '1', kind: 'merchant' })
-          .readUsability({ ...request, permittedDeferredIntentIds: ['other-intent'] })
-      )[0]?.status,
-    ).toBe('unavailable');
-    const [accepted] = await service
-      .quoteArtworkFor({ shopId: 'shop', installationGeneration: '1', kind: 'merchant' })
-      .readUsability({
-        ...request,
-        permittedDeferredIntentIds: ['explicit-logo-later'],
-      });
+    expect((await port.readUsability(request))[0]?.status).toBe('unavailable');
+    expect((await port.readUsability({ ...request, permittedDeferredIntentIds: ['other-intent'] }))[0]?.status).toBe(
+      'unavailable',
+    );
+    const [accepted] = await port.readUsability({ ...request, permittedDeferredIntentIds: ['explicit-logo-later'] });
     expect(accepted?.status).toBe('usable');
     expect(accepted?.lastFullyUsableLocalDay).toBe(20740);
   });
   it('allows quote usability through the full local day immediately before midnight expiry', async () => {
-    const service = createArtworkService({
-      clock: () => new Date('2026-10-12T12:00:00Z'),
-      store: artworkStore({
+    const port = createArtworkUsabilityPort(
+      artworkStore({
         readUsability: async () => [
           artworkRow({
             assetId: 'asset',
@@ -687,19 +668,15 @@ describe('private artwork lifecycle at the application seam', () => {
           }),
         ],
       }),
-      storage: artworkStorage({}),
-      inspect: async () => {
-        throw new Error('must not inspect');
-      },
+      () => new Date('2026-10-12T12:00:00Z'),
+      { shopId: 'shop', installationGeneration: '1', kind: 'merchant' },
+    );
+    const [result] = await port.readUsability({
+      shopId: 'shop',
+      installationGeneration: '1',
+      shopTimezone: 'UTC',
+      choices: [{ kind: 'revision', id: 'asset' }],
     });
-    const [result] = await service
-      .quoteArtworkFor({ shopId: 'shop', installationGeneration: '1', kind: 'merchant' })
-      .readUsability({
-        shopId: 'shop',
-        installationGeneration: '1',
-        shopTimezone: 'UTC',
-        choices: [{ kind: 'revision', id: 'asset' }],
-      });
     expect(result?.lastFullyUsableLocalDay).toBe(20744);
   });
   it('does not issue an upload before a bounded owned session is durably admitted', async () => {

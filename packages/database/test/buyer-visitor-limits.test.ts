@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BUYER_SESSION_POLICY, createBuyerRepository } from '../src/repositories/buyer.js';
+import { cleanupAt } from './support/buyer-cleanup.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
 
 const day = 86_400_000;
@@ -312,12 +313,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('buyer visitor limits', () => 
           owner_hash: string;
         }>`SELECT owner_hash FROM buyer_sessions WHERE shop_id=${shopId} ORDER BY owner_hash`.execute(db)
       ).rows.map((row) => row.owner_hash);
-    const cleanup = async (at: Date) => {
-      while ((await repo.cleanupExpired(at, 1000)) === 1000);
-    };
-    await cleanup(afterDay);
+    await cleanupAt(createBuyerRepository, db, shopId, afterDay);
     expect(await remaining()).toEqual([used.ownerHash]);
-    await cleanup(grant);
+    await cleanupAt(createBuyerRepository, db, shopId, grant);
     expect(await remaining()).toEqual([]);
   });
 

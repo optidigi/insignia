@@ -95,6 +95,4 @@ export const CustomizationGroupSchema = z.strictObject({
   variants: z.array(z.strictObject({ variantId: id, quantity: positiveQuantity })).min(1),
 });
 
-export type MoneyDto = z.infer<typeof MoneyDtoSchema>;
 export type PublishedConfigDto = z.infer<typeof PublishedConfigSchema>;
-export type CustomizationGroupDto = z.infer<typeof CustomizationGroupSchema>;

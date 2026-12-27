@@ -238,4 +238,3 @@ export const PurchaseStatisticsSchema = z
       .max(60),
   })
   .strict();
-export type PurchaseStatistics = z.infer<typeof PurchaseStatisticsSchema>;

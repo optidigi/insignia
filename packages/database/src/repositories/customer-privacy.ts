@@ -62,12 +62,6 @@ export function createCustomerPrivacyRepository(db: Kysely<Database>) {
       if (!result.rows[0]) throw new Error('Shop privacy finalization returned no durable outcome');
       return result.rows[0].summary;
     },
-    async blockedShopErasureCount(): Promise<number> {
-      return (
-        (await sql<{ count: number }>`SELECT public.blocked_shop_privacy_count() AS count`.execute(db)).rows[0]
-          ?.count ?? 0
-      );
-    },
     /** A selection stamp commits first, so a failing receipt retries once per grace period. One transaction per
      * receipt with a 2 s lock wait, so a held shop lock can't stall the pass. */
     async recoverPending(limit = 100): Promise<CustomerPrivacyRecovery> {

@@ -137,9 +137,6 @@ function fixture(): Omit<Input, 'queue'> & {
         assert.equal(limit, 100);
         return { recovered: 0, failed: 0, overdue: 0, failures: [] };
       },
-      async blockedShopErasureCount() {
-        return 0;
-      },
     },
     webhooks: {
       async eraseExpiredPayloads(limit) {

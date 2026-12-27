@@ -449,10 +449,15 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     const delayed = await deliver('906');
     await assert.rejects(runner.processInbox(delayed), /PURCHASE_RECONCILIATION_UNAVAILABLE/);
     readUnavailable = false;
-    const waiting = required(await required(runtime).purchases.getPurchaseReconciliationHint(delayed));
-    assert.equal(waiting.status, 'failed');
-    assert.equal(waiting.attempts, 1);
-    assert.ok(Date.parse(required(waiting.nextAttemptAt)) > Date.now());
+    assert.deepEqual(
+      (
+        await owner.query(
+          'SELECT state,attempts,next_attempt_at>clock_timestamp() AS waiting FROM inbox_messages WHERE id=$1',
+          [delayed],
+        )
+      ).rows,
+      [{ state: 'failed', attempts: 1, waiting: true }],
+    );
     assert.equal(await runner.processInbox(delayed), 'deferred');
     await owner.query(
       "UPDATE inbox_messages SET state='leased',attempts=12,lease_owner='crashed',lease_until=clock_timestamp()-interval '1 second' WHERE id=$1",

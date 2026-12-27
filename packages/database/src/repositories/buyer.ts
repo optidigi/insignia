@@ -238,30 +238,6 @@ export function createBuyerRepository(db: Kysely<Database>) {
         false,
       );
     },
-    async completeCommand(
-      scope: BuyerScope,
-      input: BuyerCommandIdentity & { applicationId: string; now: Date },
-    ): Promise<{ applicationId: string }> {
-      return write(
-        scope,
-        input.now,
-        async (tx, row) => {
-          const prior = await command(tx, row.session_id, input);
-          if (!prior) return fail('NOT_FOUND');
-          if (prior.application_id) return { applicationId: prior.application_id };
-          const app =
-            await sql`SELECT 1 FROM cart_applications WHERE application_id=${input.applicationId}::uuid AND session_id=${row.session_id}::uuid`.execute(
-              tx,
-            );
-          if (!app.rows.length) fail('NOT_FOUND');
-          await sql`UPDATE buyer_commands SET application_id=${input.applicationId}::uuid WHERE session_id=${row.session_id}::uuid AND kind=${input.kind} AND idempotency_key=${input.key}`.execute(
-            tx,
-          );
-          return { applicationId: input.applicationId };
-        },
-        false,
-      );
-    },
     async finishApplication(
       scope: BuyerScope,
       input: BuyerCommandIdentity & {
@@ -567,49 +543,6 @@ export function createBuyerRepository(db: Kysely<Database>) {
         false,
       );
     },
-    async getOwnedQuote(scope: BuyerScope, id: string, ownerBinding: string, now: Date) {
-      if (!(await session(db, scope, now))) return null;
-      const row = (
-        await sql<{
-          quote_id: string;
-          proposal_id: string;
-          request_digest: string;
-          owner_binding: string;
-        }>`SELECT o.* FROM buyer_quote_ownership o JOIN buyer_sessions b ON b.shop_id=o.shop_id AND b.installation_generation=o.installation_generation WHERE o.shop_id=${scope.shopId} AND o.installation_generation=${scope.installationGeneration}::bigint AND o.quote_id=${id}::uuid AND o.owner_binding=${ownerBinding} AND b.owner_hash=${scope.ownerHash} AND b.expires_at>${now} AND ${active}`.execute(
-          db,
-        )
-      ).rows[0];
-      return row
-        ? {
-            quoteId: row.quote_id,
-            proposalId: row.proposal_id,
-            requestDigest: row.request_digest,
-            ownerBinding: row.owner_binding,
-          }
-        : null;
-    },
-    async getQuoteDesign(scope: BuyerScope, id: string, ownerBinding: string, now: Date) {
-      const row = await session(db, scope, now);
-      if (!row) return null;
-      const p = (
-        await sql<{
-          proposal_id: string;
-          desired_request: unknown;
-          candidate: unknown;
-          material_hash: string;
-        }>`SELECT p.* FROM buyer_quote_ownership o JOIN quote_proposals p ON p.proposal_id=o.proposal_id AND p.shop_id=o.shop_id AND p.installation_generation=o.installation_generation JOIN buyer_sessions b ON b.session_id=p.session_id WHERE o.shop_id=${scope.shopId} AND o.installation_generation=${scope.installationGeneration}::bigint AND o.quote_id=${id}::uuid AND o.owner_binding=${ownerBinding} AND p.session_id=${row.session_id}::uuid AND p.retain_private_until>${now} AND b.owner_hash=${scope.ownerHash} AND b.expires_at>${now} AND ${active}`.execute(
-          db,
-        )
-      ).rows[0];
-      return p
-        ? {
-            proposalId: p.proposal_id,
-            request: p.desired_request,
-            candidate: p.candidate,
-            materialHash: p.material_hash,
-          }
-        : null;
-    },
     /** Comparison input only: authorizes no new economics or signatures. */
     async getLatestOwnedQuote(
       scope: BuyerScope,
@@ -733,30 +666,6 @@ export function createBuyerRepository(db: Kysely<Database>) {
       ).rows[0];
       return r ? { quoteId: r.quote_id, expectedFingerprint: r.expected_fingerprint, status: r.status } : null;
     },
-    async createApplication(
-      scope: BuyerScope,
-      input: { id: string; quoteId: string; ownerBinding: string; expectedFingerprint: string; now: Date },
-    ) {
-      return write(
-        scope,
-        input.now,
-        async (tx, row) => {
-          const own =
-            await sql`SELECT 1 FROM buyer_quote_ownership WHERE shop_id=${scope.shopId} AND installation_generation=${scope.installationGeneration}::bigint AND quote_id=${input.quoteId}::uuid AND owner_binding=${input.ownerBinding}`.execute(
-              tx,
-            );
-          if (!own.rows.length) fail('NOT_FOUND');
-          await applicationCapacity(tx, row.session_id);
-          const result =
-            await sql`INSERT INTO cart_applications(application_id,shop_id,installation_generation,session_id,quote_id,expected_fingerprint,created_at,expires_at) VALUES(${input.id}::uuid,${scope.shopId},${scope.installationGeneration}::bigint,${row.session_id}::uuid,${input.quoteId}::uuid,${input.expectedFingerprint},${input.now},${row.expires_at}) ON CONFLICT DO NOTHING RETURNING application_id`.execute(
-              tx,
-            );
-          if (!result.rows.length) fail('CONFLICT');
-          return { id: input.id, status: 'PENDING' as const };
-        },
-        false,
-      );
-    },
     /** UX reconciliation is never payment proof. */
     async confirmApplication(scope: BuyerScope, input: { id: string; observedFingerprint: string; now: Date }) {
       return write(scope, input.now, async (tx, row) => {
@@ -792,22 +701,6 @@ export function createBuyerRepository(db: Kysely<Database>) {
           db,
         );
       return result.rows.length;
-    },
-    async cleanupExpired(now: Date, limit = 100): Promise<number> {
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) fail('INVALID');
-      return db.transaction().execute(async (tx) => {
-        await sql`DELETE FROM design_drafts WHERE design_id IN(SELECT design_id FROM design_drafts WHERE expires_at<=${now} ORDER BY expires_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)`.execute(
-          tx,
-        );
-        await sql`DELETE FROM quote_proposals WHERE proposal_id IN(SELECT proposal_id FROM quote_proposals WHERE retain_private_until<=${now} ORDER BY retain_private_until LIMIT ${limit} FOR UPDATE SKIP LOCKED)`.execute(
-          tx,
-        );
-        const result =
-          await sql`DELETE FROM buyer_sessions WHERE session_id IN(SELECT b.session_id FROM buyer_sessions b WHERE b.expires_at<=${now} OR NOT(${active}) ORDER BY b.expires_at LIMIT ${limit} FOR UPDATE SKIP LOCKED) RETURNING session_id`.execute(
-            tx,
-          );
-        return result.rows.length;
-      });
     },
   };
 }

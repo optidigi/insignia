@@ -14,6 +14,9 @@ test('real durable inbox retains failed independent reads and atomically complet
   skip: !process.env.DATABASE_URL,
 }, async () => {
   const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+  const owner = new Pool({ connectionString: process.env.DATABASE_URL });
+  const attempts = async (id: string) =>
+    (await owner.query('SELECT attempts FROM inbox_messages WHERE id=$1', [id])).rows[0].attempts;
   const shopId = randomUUID(),
     shopDomain = `${shopId}.myshopify.com`,
     orderId = 'gid://shopify/Order/981234';
@@ -72,16 +75,11 @@ test('real durable inbox retains failed independent reads and atomically complet
     });
     await assert.rejects(runner.processInbox(received.id), /PURCHASE_RECONCILIATION_UNAVAILABLE/);
     assert.equal(required(await core.webhooks.getById(received.id)).state, 'failed');
-    assert.equal(required(await core.purchases.getPurchaseReconciliationHint(received.id)).attempts, 1);
+    assert.equal(await attempts(received.id), 1);
     failed = false;
     assert.equal(await runner.processInbox(received.id), 'deferred');
-    assert.equal(required(await core.purchases.getPurchaseReconciliationHint(received.id)).attempts, 1);
-    const owner = new Pool({ connectionString: process.env.DATABASE_URL });
-    try {
-      await owner.query('UPDATE inbox_messages SET next_attempt_at=clock_timestamp() WHERE id=$1', [received.id]);
-    } finally {
-      await owner.end();
-    }
+    assert.equal(await attempts(received.id), 1);
+    await owner.query('UPDATE inbox_messages SET next_attempt_at=clock_timestamp() WHERE id=$1', [received.id]);
     await runner.processInbox(received.id);
     assert.equal(required(await core.webhooks.getById(received.id)).state, 'processed');
     const purchases = await core.purchases.list({ shopId, installationGeneration: '1', kind: 'merchant' });
@@ -92,6 +90,6 @@ test('real durable inbox retains failed independent reads and atomically complet
       0,
     );
   } finally {
-    await core.close();
+    await Promise.all([core.close(), owner.end()]);
   }
 });
