@@ -124,11 +124,7 @@ export async function prepareArtworkArchive(
       const archiveOrderLabel = productionSheetOrderMessage(purchase);
       const folder = `${String(orderIndex + 1).padStart(2, '0')}-${fileNamePart(order)}`;
       if (!purchase.groups.length) {
-        const reasonCode = purchase.beingMatched
-          ? 'designBeingMatched'
-          : purchase.lines.length
-            ? 'detailsNotRetained'
-            : 'designNotMatched';
+        const reasonCode = purchase.lines.length ? 'detailsNotRetained' : 'designNotMatched';
         entries.push({
           order,
           orderLabel,

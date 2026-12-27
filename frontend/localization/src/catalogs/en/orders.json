@@ -51,8 +51,7 @@
     "all": "All",
     "needed": "Artwork needed",
     "complete": "Artwork complete",
-    "unavailable": "Artwork unavailable",
-    "checking": "Still being checked"
+    "unavailable": "Artwork unavailable"
   },
   "display": {
     "accessibleLabel": "Display options",
@@ -274,7 +273,6 @@
     "verification": {
       "placementDetailsMissing": "Placement details are missing. Check this order in Shopify before preparing artwork.",
       "customizationUnavailable": "Insignia couldn’t match this order to its design. Check the order in Shopify and ask the customer for the artwork before you start production.",
-      "beingMatched": "Insignia is still matching this order to its design. This usually takes a few minutes. Open the order again later.",
       "erasedUnavailable": "Customization details and original artwork are no longer available. Order amounts remain available.",
       "erasedByUninstall": "This order’s customization details and original artwork were deleted after Insignia was uninstalled. Order amounts remain available.",
       "recordedWithoutDesign": "The design is no longer available for this order. If this is a copy of an earlier order, check that one. Otherwise ask the customer for the artwork before you start production."

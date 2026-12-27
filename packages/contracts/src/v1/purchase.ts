@@ -172,8 +172,6 @@ export const PurchaseViewSchema = z.strictObject({
   quantitiesUnread: z.literal(true).optional(),
   /** Never stored; null when unreadable. Only answered to `note=1`: an older page refuses an unknown field. */
   orderNote: z.string().max(ORDER_NOTE_MAX).nullable().optional(),
-  /** Not matched to its design yet, but the next automatic read still can. */
-  beingMatched: z.literal(true).optional(),
   timeZone: shopTimeZone.optional(),
 });
 export const PurchaseListViewSchema = z.strictObject({

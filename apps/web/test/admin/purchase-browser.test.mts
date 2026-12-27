@@ -3127,61 +3127,6 @@ test('Orders and Home say that recent orders are still looked for after an insta
   assert.equal(await text.count(), 0);
 });
 
-test('an order that the next read can still match says that it is being checked, not that its artwork is gone', {
-  timeout: 30000,
-}, async (t) => {
-  const { page, base } = await fixture(t);
-  const checking: PurchaseView = {
-    ...view(),
-    orderName: '#1005',
-    groups: [],
-    lines: [],
-    exceptions: ['CHECKOUT_ENFORCEMENT_UNVERIFIED'],
-    beingMatched: true,
-  };
-  let current = view();
-  await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
-  await page.route('**/api/purchases/v1?*', (route) =>
-    route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [checking], nextCursor: null, timeZone: 'UTC' } }),
-  );
-  const badge = (text: string) => page.locator('s-badge').filter({ hasText: new RegExp(`^${text}$`) });
-  const nothingFinal = async () => {
-    for (const text of ['Artwork unavailable', 'Artwork needed', 'Needs review'])
-      assert.equal(await badge(text).count(), 0, text);
-  };
-  await page.goto(`${base}/admin/orders`);
-  await badge('Still being checked').first().waitFor();
-  await nothingFinal();
-  await page.goto(`${base}/admin`);
-  await badge('Still being checked').waitFor();
-  await nothingFinal();
-
-  await page.goto(`${base}/admin/orders/${id}`);
-  await exportActions(page).first().waitFor({ state: 'attached' });
-  current = checking;
-  await exportActions(page)
-    .filter({ hasText: 'Download artwork' })
-    .evaluate((button: HTMLElementTagNameMap['s-button']) =>
-      (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
-    );
-  await page
-    .getByText('Insignia is still matching this order to its design. Try again in a few minutes.', { exact: true })
-    .waitFor();
-
-  await page.goto(`${base}/admin/orders/${id}`);
-  await page
-    .getByText(
-      'Insignia is still matching this order to its design. This usually takes a few minutes. Open the order again later.',
-      { exact: true },
-    )
-    .waitFor();
-  await badge('Still being checked').waitFor();
-  await nothingFinal();
-  assert.equal(await exportActions(page).count(), 0);
-  assert.equal(await page.locator('s-banner[heading="Order needs review"]').count(), 0);
-  assert.equal(await page.getByText(/need(s)? verification/).count(), 0);
-});
-
 test('the orders list names Insignia Pro for disabled exports only when the known plan lacks them', {
   timeout: 30000,
 }, async (t) => {

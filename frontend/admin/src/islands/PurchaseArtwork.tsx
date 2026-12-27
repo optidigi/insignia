@@ -25,7 +25,7 @@ import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
 import { artworkDownloadPath, artworkPlace } from '../shared/artwork-file-name.ts';
-import { artworkStatus, missingDesigns, needsReview } from '../shared/artwork-status';
+import { artworkStatus, missingDesigns } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
 import { lowResolutionPixels, productionSheetIdentity } from '../shared/production-sheet';
@@ -706,7 +706,6 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
   const shownArtworkStatus = purchase ? artworkStatus(purchase, Math.max(now, Date.now())) : null;
   // Erased design detail cannot produce sheets or originals, so those actions are not offered.
   const artworkUnavailable = shownArtworkStatus === 'unavailable';
-  const beingMatched = shownArtworkStatus === 'checking';
   // Design detail that only expired while this page was open keeps its designs, each marked expired.
   const noDesigns = purchase && missingDesigns(purchase, Math.max(now, Date.now()));
   const shopifyOrderId = purchase?.orderId.match(/^gid:\/\/shopify\/Order\/([1-9][0-9]*)$/)?.[1];
@@ -737,7 +736,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
       )}
       {purchase && (
         <>
-          {!artworkUnavailable && !beingMatched && (
+          {!artworkUnavailable && (
             <>
               <PurchaseProductionSheet
                 purchase={purchase}
@@ -830,7 +829,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                   <s-paragraph>{t('orders:purchaseArtwork.warnings.orderCancelledBody')}</s-paragraph>
                 </s-banner>
               )}
-              {needsReview(purchase) && (
+              {purchase.exceptions.length > 0 && (
                 <s-banner tone="warning" heading={t('orders:purchaseArtwork.warnings.orderReviewHeading')}>
                   <s-paragraph>{t('orders:purchaseArtwork.warnings.orderReviewBody')}</s-paragraph>
                 </s-banner>

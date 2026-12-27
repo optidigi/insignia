@@ -19,7 +19,6 @@ export type ArtworkArchiveErrorCode =
 export type ArtworkArchiveEntryReasonCode =
   | 'detailsNotRetained'
   | 'designNotMatched'
-  | 'designBeingMatched'
   | 'artworkUnavailable'
   | 'fileLimitReached'
   | 'archiveSizeLimit'
