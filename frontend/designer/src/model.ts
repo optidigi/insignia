@@ -116,13 +116,16 @@ export function createProductModel(config: ProductConfig, moneyLocale = config.l
     return config.basePrice + prints.reduce((sum, print) => sum + printPrice(print), 0);
   }
 
+  // The model is reused between edits. Index the matrix when a priced quantity first needs it.
+  let variantsByQuantityKey: Map<string, VariantMatrixCell> | undefined;
   function totalPrice(prints: Print[], quantities: Quantities): number {
     if (!config.variantBasePrices) return unitPrice(prints) * totalQuantity(quantities);
     const decoration = prints.reduce((sum, print) => sum + printPrice(print), 0);
     let total = 0;
     for (const [key, quantity] of Object.entries(quantities)) {
       if (!quantity) continue;
-      const cell = config.variantMatrix?.find((cell) => `${cell.rowId}:${cell.columnId}` === key);
+      variantsByQuantityKey ??= new Map(config.variantMatrix?.map((cell) => [`${cell.rowId}:${cell.columnId}`, cell]));
+      const cell = variantsByQuantityKey.get(key);
       const base = cell ? config.variantBasePrices[cell.variantId] : undefined;
       if (!cell?.available || base === undefined || !isValidQuantity(quantity, config.maxQuantity))
         throw new Error('Invalid priced variant quantity');

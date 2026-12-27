@@ -128,8 +128,9 @@ export function createDesignerFrame(input: {
   frame.referrerPolicy = 'origin';
   frame.style.cssText =
     'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent;';
-  const { entry, css } = designerAssets();
-  frame.srcdoc = `<!doctype html><html lang="${escapeAttribute(language.lang)}" dir="${escapeAttribute(language.dir)}"><head><meta charset="utf-8"><title>${escapeAttribute(frame.title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin"><link rel="stylesheet" href="${escapeAttribute(css.href)}"></head><body><script type="module" src="${escapeAttribute(entry.href)}"></script></body></html>`;
+  const { entry, css, fonts } = designerAssets();
+  // The frame's bounded font fetch can reuse the response started beside its main stylesheet.
+  frame.srcdoc = `<!doctype html><html lang="${escapeAttribute(language.lang)}" dir="${escapeAttribute(language.dir)}"><head><meta charset="utf-8"><title>${escapeAttribute(frame.title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin"><link rel="preload" as="fetch" crossorigin href="${escapeAttribute(fonts.href)}"><link rel="stylesheet" href="${escapeAttribute(css.href)}"></head><body><script type="module" src="${escapeAttribute(entry.href)}"></script></body></html>`;
   const controllers = new Map<string, AbortController>();
   let committing: AbortController | undefined;
   let pendingLine: Design | undefined;

@@ -137,6 +137,29 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('whole-dataset purchase list q
       expect(large.purchases).toHaveLength(3);
       expect(statements.flat(2)).not.toContain(created[3]);
       expect(statements.length).toBeLessThanOrEqual(smallCost);
+      statements.length = 0;
+      await measuredRepo.rememberOrderNames(scope, { 'gid://shopify/Order/880001': '#Renamed' });
+      const singleLabelCost = statements.length;
+      statements.length = 0;
+      await measuredRepo.rememberOrderNames(scope, {
+        'gid://shopify/Order/880001': '#Renamed again',
+        'gid://shopify/Order/880002': null,
+        'gid://shopify/Order/880003': '#Another rename',
+      });
+      expect(await repo.missingOrderNames(scope)).toEqual([]);
+      expect((await repo.listPage(scope, { q: 'renamed again', before: null, limit: 1 })).purchases).toMatchObject([
+        { purchaseId: created[0] },
+      ]);
+      expect((await repo.listPage(scope, { q: '#1002', before: null, limit: 1 })).purchases).toEqual([]);
+      const batchLabelCost = statements.length;
+      await expect(
+        measuredRepo.rememberOrderNames(scope, {
+          'gid://shopify/Order/880001': '#Must roll back',
+          'gid://shopify/Order/880002': '',
+        }),
+      ).rejects.toThrow('INVALID_ORDER_LABEL');
+      expect((await repo.listPage(scope, { q: 'must roll back', before: null, limit: 1 })).purchases).toEqual([]);
+      expect(batchLabelCost).toBe(singleLabelCost);
     } finally {
       await measured.destroy();
     }

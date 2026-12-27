@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { MerchantPresentation, PublishedConfigDto, SelectedProductSetup } from '@insignia/contracts';
 import { type Kysely, sql, type Transaction } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
@@ -159,8 +160,7 @@ function effectOf(
       effect = 'same';
     } else if (effect === 'none') effect = next;
   }
-  if (effect !== 'same' || JSON.stringify(published.pricingRules) === JSON.stringify(live.published.pricingRules))
-    return effect;
+  if (effect !== 'same' || isDeepStrictEqual(published.pricingRules, live.published.pricingRules)) return effect;
   return {
     version: preparePriceVersion(shopId, {
       configId,
@@ -262,28 +262,34 @@ export function createLivePriceRepository(db: Kysely<Database>) {
       return prepared;
     },
 
-    /** Returns the products whose draft changed since. Caller holds the shop's lock. */
+    /** Reports drafts to reconcile and prepared drafts that are no longer current. Caller holds the shop's lock. */
     async saveDrafts(
       tx: Transaction<Database>,
       shopId: string,
       methodId: string,
       prepared: PreparedDrafts,
-    ): Promise<string[]> {
+    ): Promise<{ reconcile: string[]; stale: ReadonlySet<string> }> {
       const now = await sql<{ config_id: string; draft_version: string }>`SELECT c.config_id, c.draft_version::text
         FROM product_configs c WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL
           AND ${usesMethod(sql`c.draft_value`, methodId)} ORDER BY c.config_id FOR UPDATE`.execute(tx);
-      const current = (row: { config_id: string; draft_version: string }) =>
-        prepared.get(row.config_id)?.fromVersion === row.draft_version;
-      const changed = now.rows.filter(current).flatMap((row) => {
-        const json = prepared.get(row.config_id)?.json;
-        return json ? [`{"config":${JSON.stringify(row.config_id)},"value":${json}}`] : [];
-      });
+      const stale = new Set(prepared.keys());
+      const reconcile: string[] = [];
+      const changed: string[] = [];
+      for (const row of now.rows) {
+        const draft = prepared.get(row.config_id);
+        if (draft?.fromVersion !== row.draft_version) {
+          reconcile.push(row.config_id);
+          continue;
+        }
+        stale.delete(row.config_id);
+        if (draft.json !== null) changed.push(`{"config":${JSON.stringify(row.config_id)},"value":${draft.json}}`);
+      }
       await inBatches(changed, 50, async (batch) => {
         await sql`UPDATE product_configs c SET draft_value=v.value, draft_version=c.draft_version+1, updated_at=now()
           FROM jsonb_to_recordset(${`[${batch.join()}]`}::jsonb) AS v(config text, value jsonb)
           WHERE c.shop_id=${shopId} AND c.config_id=v.config`.execute(tx);
       });
-      return now.rows.filter((row) => !current(row)).map((row) => row.config_id);
+      return { reconcile, stale };
     },
 
     /** Caller holds the shop's lock and has written the drafts. */
@@ -292,6 +298,7 @@ export function createLivePriceRepository(db: Kysely<Database>) {
       shopId: string,
       price: MethodPrice,
       prepared: PreparedLivePrices,
+      staleDrafts: ReadonlySet<string>,
     ): Promise<LivePriceUse> {
       const { methodId } = price;
       // A price that still waited is replaced, also on a product that is no longer live.
@@ -302,8 +309,11 @@ export function createLivePriceRepository(db: Kysely<Database>) {
       const live: Parameters<typeof createLivePriceVersions>[3][number][] = [];
       for (const product of await products(tx, shopId, { methodId }, true)) {
         const ready = prepared.get(product.configId);
+        // A concurrent draft edit can consume the version that a prepared write expected to use.
         const outcome =
-          ready && same(ready.product, product) ? ready.effect : await effect(tx, shopId, product, [price]);
+          ready && !staleDrafts.has(product.configId) && same(ready.product, product)
+            ? ready.effect
+            : await effect(tx, shopId, product, [price]);
         if (outcome === 'none') continue;
         if (outcome === 'own') {
           result.own++;

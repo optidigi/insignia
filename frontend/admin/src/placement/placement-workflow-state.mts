@@ -68,13 +68,6 @@ export type PlacementWorkspaceEvent =
   | { type: 'size-preview-selected'; viewId: string; placementId: string; sizeId: string }
   | { type: 'mode-canceled' };
 
-function sameTarget(mode: PlacementWorkspaceMode, viewId: string, placementId: string | null): boolean {
-  if (mode.kind === 'idle') return true;
-  if (mode.kind === 'drawing-placement' || mode.kind === 'measuring')
-    return mode.viewId === viewId && mode.placementId === placementId;
-  return mode.viewId === viewId && mode.placementId === placementId;
-}
-
 /** The length is checked first, since it is the field the merchant types into. */
 export type MeasurementError = 'distance-invalid' | 'points-invalid';
 export const measurementErrorReason = (distanceCm: number): MeasurementError =>
@@ -87,7 +80,9 @@ export function placementWorkspaceReducer(
   const mode = state.mode;
   switch (event.type) {
     case 'selection-changed':
-      return sameTarget(mode, event.viewId, event.placementId) ? state : initialPlacementWorkspaceState;
+      return mode.kind === 'idle' || (mode.viewId === event.viewId && mode.placementId === event.placementId)
+        ? state
+        : initialPlacementWorkspaceState;
     case 'placement-drawing-started':
       return { mode: { kind: 'drawing-placement', viewId: event.viewId, placementId: event.placementId } };
     case 'placement-drawing-canceled':

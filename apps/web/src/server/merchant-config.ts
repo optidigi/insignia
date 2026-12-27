@@ -236,13 +236,15 @@ function invalidDraft(error: unknown): Outcome {
         : [{ path: 'configuration', message: 'Configuration choices, references or labels are invalid.' }],
   };
 }
-function validatedDraft(
-  value: unknown,
+function validatedDraft(value: unknown, actor: Actor, productId: string) {
+  return validateParsedDraft(MerchantDraftSchema.safeParse(value), actor, productId);
+}
+function validateParsedDraft(
+  parsed: ReturnType<typeof MerchantDraftSchema.safeParse>,
   actor: Actor,
   productId: string,
   lean = true,
 ): MerchantDraft & { geometry: GeometryV1 } {
-  const parsed = MerchantDraftSchema.safeParse(value);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const path =
@@ -584,10 +586,11 @@ export function createMerchantConfigService(input: {
     const preparing = input.storePreparingUntil?.(actor);
     const storePreparing = preparing ? { storePreparingUntil: preparing } : {};
     if (!config) return { product: await found(), ...storePreparing, config: null };
+    const parsedDraft = MerchantDraftSchema.safeParse(config.draftValue);
     // Applied after the currency read below, so error precedence holds.
     const checked = ((): { draft: MerchantDraft } | { error: unknown } => {
       try {
-        const draft = validatedDraft(config.draftValue, actor, productId, false);
+        const draft = validateParsedDraft(parsedDraft, actor, productId, false);
         validateLeanConfig(PublishedConfigSchema.parse(draftPublished(draft, actor, productId, 'draft')));
         return { draft };
       } catch (error) {
@@ -601,13 +604,13 @@ export function createMerchantConfigService(input: {
       'draft' in checked && checked.draft.mode === 'required'
         ? settle(configStage('partner-read', () => input.readEligibility(actor)))
         : null;
-    const selectedRead = MerchantDraftSchema.safeParse(config.draftValue);
     const databaseReads = settle(
       configStage('database-read', () =>
         Promise.all([
           core.configs.getCurrentPublication(actor.tenantShopId, config.configId),
           (async (): Promise<MerchantDraft['selectedSetup'] | null> => {
-            if (!config.effectiveRevisionId || !selectedRead.success || !selectedRead.data.selectedSetup) return null;
+            // A schema-valid selected draft can still be ineligible for publication.
+            if (!config.effectiveRevisionId || !parsedDraft.data?.selectedSetup) return null;
             const source = await core.configs.getRevisionSourceScope(actor.tenantShopId, config.effectiveRevisionId);
             if (source?.installationGeneration !== actor.installationGeneration) return null;
             return (

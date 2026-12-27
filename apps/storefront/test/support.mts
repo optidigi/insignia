@@ -99,6 +99,15 @@ export function serverPort(server: Pick<Server, 'address'> | null): number {
   assert(address && typeof address !== 'string', 'Expected listening TCP server');
   return address.port;
 }
+export function deferred() {
+  let resolve: () => void = () => {
+    throw new Error('Deferred not initialized');
+  };
+  const promise = new Promise<void>((accept) => {
+    resolve = accept;
+  });
+  return { promise, resolve };
+}
 export function requestUrl(input: Parameters<typeof fetch>[0]): string {
   return input instanceof Request ? input.url : String(input);
 }

@@ -1,16 +1,11 @@
 import type { PurchaseView } from '@insignia/contracts';
 import { adminMessage } from '@insignia/ui-localization/admin';
 import { formatExactCount } from '@insignia/ui-localization/core';
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { useId, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { orderDetailHref } from '../shared/orders-return-path';
-import {
-  initialPreparedExportState,
-  type PreparedExportEvent,
-  type PreparedExportState,
-  preparedExportReducer,
-} from '../shared/prepared-export-state';
-import { type ExportMessage, ProductionSheetError } from '../shared/production-sheet';
+import { usePreparedExport } from '../shared/prepared-export-state';
+import { ProductionSheetError } from '../shared/production-sheet';
 import type { ProductionBatch } from '../shared/production-sheet-batch';
 import AdminActionChip from './AdminActionChip';
 import ProductionSheetPreview from './ProductionSheetPreview';
@@ -31,140 +26,56 @@ export default function BatchProductionSheets({
   const id = useId();
   const localization = useAdminLocale();
   const { t: translateUi } = localization;
-  const [batch, setBatch] = useState<ProductionBatch | null>(null);
-  const [flow, dispatch] = useReducer<
-    PreparedExportState<ExportMessage>,
-    PreparedExportEvent<ExportMessage>,
-    undefined
-  >(preparedExportReducer, undefined, () => initialPreparedExportState<ExportMessage>());
-  const busy = flow.phase === 'preparing' || flow.phase === 'downloading';
-  const { message } = flow;
-  const phase = flow.progress;
-  const attempt = useRef(0);
-  const busyClaim = useRef(false);
   const [pageIndex, setPageIndex] = useState(0);
-  const request = useRef<AbortController | null>(null);
-  const retained = useRef<ProductionBatch | null>(null);
-  const selection = purchases.map((purchase) => purchase.purchaseId).join(',');
-  const activeSelection = useRef(selection);
-  activeSelection.current = selection;
-  function clear(message?: ExportMessage) {
-    request.current?.abort();
-    request.current = null;
-    retained.current?.dispose();
-    retained.current = null;
-    setBatch(null);
-    busyClaim.current = false;
-    dispatch({ type: 'invalidated', attempt: ++attempt.current, ...(message ? { message } : {}) });
-  }
-  useLayoutEffect(() => {
-    clear();
-    return clear;
-  }, [selection]);
-  useEffect(() => {
-    if (!batch || !Number.isFinite(batch.expiresAt)) return;
-    const timer = setTimeout(
-      () => {
-        if (retained.current !== batch) return;
-        clear(adminMessage('exports:batch.errors.artworkExpired'));
+  const {
+    result: batch,
+    busy,
+    progress: phase,
+    message,
+    clear,
+    prepare: prepareExport,
+    download: downloadExport,
+  } = usePreparedExport<ProductionBatch>({
+    identity: purchases.map((purchase) => purchase.purchaseId).join(','),
+    expired: adminMessage('exports:batch.errors.artworkExpired'),
+    describeError: (error) => (error instanceof ProductionSheetError ? error.displayMessage : undefined),
+    deny,
+  });
+  function prepare() {
+    return prepareExport(
+      adminMessage('exports:batch.preparing'),
+      adminMessage('exports:batch.errors.prepareFailed'),
+      async ({ signal, report }) => {
+        setPageIndex(0);
+        const { prepareProductionBatch } = await import('../shared/production-sheet-batch');
+        signal.throwIfAborted();
+        return prepareProductionBatch(
+          purchases,
+          signal,
+          (count, _total, label) => report(label ?? adminMessage('exports:batch.checkingOrders'), count),
+          localization,
+        );
       },
-      Math.max(0, Math.min(batch.expiresAt - Date.now(), 2_147_483_647)),
     );
-    return () => clearTimeout(timer);
-  }, [batch]);
-  async function prepare() {
-    if (busyClaim.current) return;
-    clear();
-    busyClaim.current = true;
-    const currentAttempt = attempt.current;
-    dispatch({
-      type: 'preparation-started',
-      attempt: currentAttempt,
-      label: adminMessage('exports:batch.preparing'),
-    });
-    setPageIndex(0);
-    const controller = new AbortController();
-    request.current = controller;
-    const requested = selection;
-    try {
-      const { prepareProductionBatch } = await import('../shared/production-sheet-batch');
-      controller.signal.throwIfAborted();
-      const outputLocale = localization;
-      const result = await prepareProductionBatch(
-        purchases,
-        controller.signal,
-        (count, _total, label) => {
-          if (!controller.signal.aborted && request.current === controller)
-            dispatch({
-              type: 'preparation-progress',
-              attempt: currentAttempt,
-              completed: count,
-              label: label ?? adminMessage('exports:batch.checkingOrders'),
-            });
-        },
-        outputLocale,
-      );
-      if (controller.signal.aborted || requested !== activeSelection.current) {
-        result.dispose();
-        return;
-      }
-      retained.current = result;
-      setBatch(result);
-      dispatch({ type: 'prepared', attempt: currentAttempt });
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        clear(
-          error instanceof Error && error instanceof ProductionSheetError
-            ? error.displayMessage
-            : adminMessage('exports:batch.errors.prepareFailed'),
-        );
-        deny(error);
-      }
-    } finally {
-      if (request.current === controller) {
-        busyClaim.current = false;
-        dispatch({ type: 'download-finished', attempt: currentAttempt });
-      }
-    }
   }
-  async function download() {
-    const prepared = retained.current;
-    const controller = request.current;
-    if (!prepared || !controller || busyClaim.current) return;
-    busyClaim.current = true;
-    const currentAttempt = attempt.current;
-    dispatch({
-      type: 'download-started',
-      attempt: currentAttempt,
-      label: adminMessage('exports:batch.checkingOrders'),
-    });
-    try {
-      const { productionBatchPdf } = await import('../shared/production-sheet-batch');
-      const bytes = await productionBatchPdf(prepared, controller.signal);
-      if (controller.signal.aborted || retained.current !== prepared) return;
-      const count = prepared.entries.filter((entry) => entry.status === 'ready').length;
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `${localization.t('exports:batch.fileName', { formattedCount: String(count) })}.pdf`;
-      anchor.click();
-      anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        clear(
-          error instanceof Error && error instanceof ProductionSheetError
-            ? error.displayMessage
-            : adminMessage('exports:batch.errors.downloadUnavailable'),
-        );
-        deny(error);
-      }
-    } finally {
-      if (request.current === controller) {
-        busyClaim.current = false;
-        dispatch({ type: 'download-finished', attempt: currentAttempt });
-      }
-    }
+  function download() {
+    return downloadExport(
+      adminMessage('exports:batch.checkingOrders'),
+      adminMessage('exports:batch.errors.downloadUnavailable'),
+      async (prepared, { signal, isCurrent }) => {
+        const { productionBatchPdf } = await import('../shared/production-sheet-batch');
+        const bytes = await productionBatchPdf(prepared, signal);
+        if (!isCurrent()) return;
+        const count = prepared.entries.filter((entry) => entry.status === 'ready').length;
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `${localization.t('exports:batch.fileName', { formattedCount: String(count) })}.pdf`;
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+    );
   }
   const ready = batch?.entries.filter((entry) => entry.status === 'ready') ?? [];
   const held = ready.filter((entry) => entry.sheet.hold);

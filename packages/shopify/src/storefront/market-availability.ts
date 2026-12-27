@@ -1,5 +1,6 @@
 import { CREDENTIAL_MARGIN_MS, isCredentialText, SHOP_DOMAIN, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { graphqlThrottled, graphqlTransient, transientStatus, withAdminDeadline } from '../admin-deadline.js';
+import { createBoundedJsonReader } from '../bounded-json.js';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
 import { jsonObject } from '../json-object.js';
 import {
@@ -75,31 +76,8 @@ function channelLocked(payload: Record<string, unknown> | null): boolean {
   return messages.some((message) => typeof message === 'string' && CHANNEL_LOCKED.test(message));
 }
 
-async function boundedJson(response: Response, track: (reader: ReadableStreamDefaultReader<Uint8Array>) => void) {
-  const reader = response.body?.getReader();
-  if (!reader) throw new VariantAvailabilityError('invalid_provider_shape');
-  track(reader);
-  let bytes = 0;
-  const chunks: Uint8Array[] = [];
-  try {
-    for (;;) {
-      const part = await reader.read();
-      if (part.done) break;
-      bytes += part.value.byteLength;
-      if (bytes > MAX_BODY) throw new VariantAvailabilityError('invalid_provider_shape');
-      chunks.push(part.value);
-    }
-  } catch (error) {
-    void reader.cancel().catch(() => {});
-    throw error;
-  } finally {
-    reader.releaseLock();
-  }
-  try {
-    return jsonObject(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))));
-  } catch {
-    throw new VariantAvailabilityError('invalid_provider_shape');
-  }
+function createMarketResponseReader() {
+  return createBoundedJsonReader(MAX_BODY, () => new VariantAvailabilityError('invalid_provider_shape'));
 }
 
 /** Shopify's `availableForSale` in the buyer's country, not a quantity check. A country hides unpublished variants,
@@ -124,7 +102,7 @@ export async function readMarketVariantAvailability(
   )
     throw new VariantAvailabilityError('invalid_request');
   const clock = dependencies.clock ?? (() => new Date());
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const responseBody = createMarketResponseReader();
   try {
     return await withAdminDeadline(
       async (deadline): Promise<MarketAvailabilityRead> => {
@@ -153,12 +131,13 @@ export async function readMarketVariantAvailability(
           if (response.status === 429 || response.status === 430) return { kind: 'unanswered', reason: 'throttled' };
           if (transientStatus(response.status)) throw new VariantAvailabilityError('provider_unavailable');
           if (!readable) throw new VariantAvailabilityError('provider_error');
-          const payload = await boundedJson(response, (value) => {
-            reader = value;
-          }).catch((error: unknown) => {
-            if (response.status === 200) throw error;
-            return null;
-          });
+          const payload = await responseBody
+            .read(response)
+            .then(jsonObject)
+            .catch((error: unknown) => {
+              if (response.status === 200) throw error;
+              return null;
+            });
           if (channelLocked(payload)) return { kind: 'unanswered', reason: 'channel_locked' };
           if (response.status === 401 || response.status === 403) return { kind: 'token_rejected' };
           if (response.status !== 200) throw new VariantAvailabilityError('provider_error');
@@ -225,9 +204,7 @@ export async function readMarketVariantAvailability(
         };
       },
       'Market variant availability',
-      () => {
-        void reader?.cancel().catch(() => {});
-      },
+      responseBody.cancel,
     );
   } catch (error) {
     if (error instanceof VariantAvailabilityError) throw error;
@@ -243,7 +220,7 @@ export async function probeStorefrontProducts(
   dependencies: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {},
 ): Promise<boolean | null> {
   if (!SHOP_DOMAIN.test(storefront?.shopDomain ?? '') || !usableToken(storefront?.accessToken)) return null;
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const responseBody = createMarketResponseReader();
   try {
     return await withAdminDeadline(
       async (deadline) => {
@@ -265,17 +242,13 @@ export async function probeStorefrontProducts(
           await response.body?.cancel().catch(() => {});
           return null;
         }
-        const payload = await boundedJson(response, (value) => {
-          reader = value;
-        });
+        const payload = jsonObject(await responseBody.read(response));
         if (payload?.errors !== undefined) return null;
         const nodes = jsonObject(jsonObject(payload?.data)?.products)?.nodes;
         return Array.isArray(nodes) ? nodes.length > 0 : null;
       },
       'Storefront product probe',
-      () => {
-        void reader?.cancel().catch(() => {});
-      },
+      responseBody.cancel,
     );
   } catch {
     return null;
@@ -293,7 +266,7 @@ async function adminRequest(
   variables?: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
   const clock = dependencies.clock ?? (() => new Date());
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const responseBody = createMarketResponseReader();
   try {
     return await withAdminDeadline(
       async (signal) => {
@@ -323,15 +296,11 @@ async function adminRequest(
           await response.body?.cancel().catch(() => {});
           return null;
         }
-        const payload = await boundedJson(response, (value) => {
-          reader = value;
-        });
+        const payload = jsonObject(await responseBody.read(response));
         return payload?.errors === undefined ? jsonObject(payload?.data) : null;
       },
       label,
-      () => {
-        void reader?.cancel().catch(() => {});
-      },
+      responseBody.cancel,
     );
   } catch {
     return null;

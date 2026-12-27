@@ -178,7 +178,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     livePrices: {
       use: unexpected,
       prepare: async () => new Map(),
-      saveDrafts: async () => [],
+      saveDrafts: async () => ({ reconcile: [], stale: new Set() }),
       save: async () => ({ changed: 0, own: 0 }),
       settle: async () => {},
       settleDue: unexpected,

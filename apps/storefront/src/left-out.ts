@@ -3,7 +3,11 @@ import { adoptTabSession, readBuyerSession, sharedBuyerStorage } from './buyer-s
 
 type Buyer = HTMLElement & { undoLeftOut?: () => void; line?: string };
 
-export async function noteAnswer(element: Buyer, read: Promise<BuyerConfig>): Promise<BuyerConfig> {
+export async function noteAnswer(
+  element: Buyer,
+  read: Promise<BuyerConfig>,
+  signal: AbortSignal,
+): Promise<BuyerConfig> {
   const id = element.getAttribute('product-id');
   const buttons = () =>
     [...document.querySelectorAll<Buyer>('insignia-buyer:not([repair])')].filter(
@@ -11,9 +15,11 @@ export async function noteAnswer(element: Buyer, read: Promise<BuyerConfig>): Pr
     );
   try {
     const source = await read;
+    signal.throwIfAborted();
     for (const buyer of buttons()) buyer.undoLeftOut?.();
     return source;
   } catch (error) {
+    signal.throwIfAborted();
     if ((error as { reason?: unknown } | null)?.reason === 'NOT_IN_PLAN' && !element.hasAttribute('repair')) {
       for (const buyer of buttons()) leaveOut(buyer);
       announce(element);

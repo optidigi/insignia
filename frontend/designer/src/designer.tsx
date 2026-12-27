@@ -749,10 +749,10 @@ function DesignerSession({
     }, 0);
   }
   const unit = unitPrice(prints);
-  function positioningColorIds(): ColorId[] {
-    const ordered = colorRows.filter((id) => colorQuantity(id) > 0);
-    return [...new Set(step === 0 || !ordered.length ? [color, ...ordered] : ordered)];
-  }
+  const orderedColors = colorRows.filter((id) => colorQuantity(id) > 0);
+  const positioningColors = [
+    ...new Set(step === 0 || !orderedColors.length ? [color, ...orderedColors] : orderedColors),
+  ];
   function imageAspectFor(position: Position, colorId = color): number | null {
     if (config.preview !== 'photo') return 1;
     const src = imageFor(colorId, position.view);
@@ -779,18 +779,18 @@ function DesignerSession({
   const { photoSizes, setPhotoSize } = usePhotoSizes(movementImageSources, onPreviewFailure);
   /** The photos of the chosen colours, the shown one first in step 0. Empty until the shape of each is known. */
   function chosenPhotos(position: Position) {
-    const photos = positioningColorIds().flatMap((colorId) => {
+    const photos = positioningColors.flatMap((colorId) => {
       const imageAspectRatio = imageAspectFor(position, colorId);
       return imageAspectRatio === null
         ? []
         : [{ colorId, position: model.positionFor(position.id, colorId), imageAspectRatio }];
     });
-    return photos.length === positioningColorIds().length ? photos : [];
+    return photos.length === positioningColors.length ? photos : [];
   }
   function photosMessage(position: Position): string | undefined {
     const unavailable =
       config.preview === 'photo' &&
-      positioningColorIds().some((id) => {
+      positioningColors.some((id) => {
         const src = imageFor(id, position.view);
         return !src || photoSizes[src] === null;
       });

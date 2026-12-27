@@ -10,6 +10,7 @@ export function queueFixture(overrides: Partial<PgBossRuntime>): PgBossRuntime {
     observability: createObservability(),
     start: unexpected,
     stop: unexpected,
+    stopWork: unexpected,
     work: unexpected,
     schemaVersion: unexpected,
     checkDurableReady: unexpected,

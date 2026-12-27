@@ -499,20 +499,24 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     clock,
     previewImages:
       input.env.INSIGNIA_M8_MERCHANT_PREVIEWS_ENABLED === '1'
-        ? createFrozenPreviewReader({
-            store: input.core.merchantPreviews,
-            clock,
-            storage: {
-              async presignRead(target) {
-                const storage = await loadArtworkStorageProfile(required('ARTWORK_STORAGE_PROFILE'), {
-                  endpoint: required('ARTWORK_R2_ENDPOINT'),
-                  bucket: required('ARTWORK_R2_BUCKET'),
-                  prefix: required('ARTWORK_R2_PREFIX'),
-                });
-                return storage.presignRead(target);
+        ? (scope, target) => {
+            // Load only for a valid preview, and pick up profile changes on the next read.
+            let storage: Awaited<ReturnType<typeof loadArtworkStorageProfile>> | undefined;
+            return createFrozenPreviewReader({
+              store: input.core.merchantPreviews,
+              clock,
+              storage: {
+                async presignRead(read) {
+                  storage ??= await loadArtworkStorageProfile(required('ARTWORK_STORAGE_PROFILE'), {
+                    endpoint: required('ARTWORK_R2_ENDPOINT'),
+                    bucket: required('ARTWORK_R2_BUCKET'),
+                    prefix: required('ARTWORK_R2_PREFIX'),
+                  });
+                  return storage.presignRead(read);
+                },
               },
-            },
-          })
+            })(scope, target);
+          }
         : undefined,
     async availability(scope, productId, variantIds, context) {
       if (

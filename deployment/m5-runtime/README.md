@@ -232,7 +232,9 @@ SELECT count(*) FILTER (WHERE storefront_envelope IS NOT NULL) AS stored,
     AND storefront_attempted_at>=date_trunc('day', now(), 'UTC')) AS capped_today
 FROM shop_credentials WHERE state<>'revoked';
 ```
-Web's `buyer_request_timing` lines carry the outcome in `market` and `token`. `seesProducts: false` on a store whose products are published means that its token sees no products and the shop-wide check keeps deciding.
+The optional `market` object in `buyer_request_timing` shows only the last recorded Market check. When a request checks several products, a later check can overwrite an earlier fallback or `seesProducts` result. For the recorded check, `market.market` is `answered` or `outside_market` when the Market supplied the stock answer, and `failed` when the check stopped with an error. Other values, such as `not_visible`, indicate fallback to the shop-wide Admin check.
+
+Web probes product visibility when it stores a newly created or reused token, including when it replaces a rejected stored token. Web copies the probe's `true` or `false` into `market.seesProducts` if it is ready when the Market read returns normally within budget. A failed or timed-out read can omit the field. `seesProducts: false` means Shopify returned an empty product list for that token. Web uses a valid country-specific stock answer immediately and drops late probe results without a follow-up log.
 
 **`OUTBOX_PAYLOAD_EXPIRY_UNAVAILABLE`.** A pass could not erase expired payloads. The heartbeat's `deletion.overdueCount` shows what is left.
 

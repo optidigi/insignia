@@ -17,6 +17,14 @@ const started = placementWorkspaceReducer(initialPlacementWorkspaceState, {
   distance: '40',
 });
 
+test('measurement stays open for the same selection and closes when its view or placement changes', () => {
+  const select = (viewId: string, placementId: string | null) =>
+    placementWorkspaceReducer(started, { type: 'selection-changed', viewId, placementId });
+  assert.equal(select('front', null), started);
+  assert.equal(select('back', null).mode.kind, 'idle');
+  assert.equal(select('front', 'chest').mode.kind, 'idle');
+});
+
 test('a commit for another image than the measured one is fenced and the measurement stays open', () => {
   assert.equal(
     placementWorkspaceReducer(started, { type: 'measurement-committed', viewId: 'front', imageUrl: newImage }),

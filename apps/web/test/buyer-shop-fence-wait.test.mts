@@ -5,8 +5,8 @@ import { Client } from 'pg';
 import { fixture } from './support/buyer-fixture.mts';
 
 /**
- * These writes lock the shop and installation rows first; the signing fence holds them
- * exclusively, so they answer 409 BUSY after lock_timeout 2 s (spec §8.4).
+ * These operations take shop and installation locks. The signing fence holds them
+ * exclusively, so the requests answer 409 BUSY after lock_timeout 2 s (spec §8.4).
  */
 const connectionString = process.env.DATABASE_URL;
 
@@ -33,7 +33,11 @@ async function failure(response: Response) {
   };
 }
 
-async function fence(t: TestContext, f: Awaited<ReturnType<typeof fixture>>) {
+async function fence(
+  t: TestContext,
+  f: Awaited<ReturnType<typeof fixture>>,
+  step?: 'linkQuote' | 'finishApplication' | 'findCompleted' | 'resolveBuyerAcceptance',
+) {
   // Its own connection: the fixture's pool would wait for a borrowed client while closing.
   const holder = new Client({ connectionString });
   await holder.connect();
@@ -45,47 +49,40 @@ async function fence(t: TestContext, f: Awaited<ReturnType<typeof fixture>>) {
     await holder.query('BEGIN');
     await holder.query('SELECT * FROM signing_key_scope($1, 1::bigint, true)', [f.shopId]);
   };
-  const release = () => holder.query('ROLLBACK');
-  return async (route: string, body: unknown, method = 'POST', holdFirst = true) => {
-    if (holdFirst) await hold();
+  if (step) {
+    // Let earlier transactions finish, then take the real fence just before this operation.
+    const repository = step === 'linkQuote' || step === 'finishApplication' ? f.core.buyers : f.core.acceptedQuotes;
+    const store = repository as unknown as Record<typeof step, (...args: unknown[]) => Promise<unknown>>;
+    const original = store[step];
+    store[step] = async (...args) => {
+      store[step] = original;
+      await hold();
+      return original(...args);
+    };
+  }
+  return async (route: string, body: unknown, method = 'POST') => {
+    if (!step) await hold();
     const started = Date.now();
     const pending = f.http(route, body, method).then(failure);
     let timer: NodeJS.Timeout | undefined;
-    const outcome = await Promise.race([
-      pending,
-      new Promise<'still waiting'>((resolve) => {
-        timer = setTimeout(() => resolve('still waiting'), 5000);
-      }),
-    ]);
-    const elapsed = Date.now() - started;
-    clearTimeout(timer);
-    await release();
-    await pending;
+    let elapsed: number;
+    let outcome: Awaited<ReturnType<typeof failure>> | 'still waiting';
+    try {
+      outcome = await Promise.race([
+        pending,
+        new Promise<'still waiting'>((resolve) => {
+          timer = setTimeout(() => resolve('still waiting'), 5000);
+        }),
+      ]);
+      elapsed = Date.now() - started;
+    } finally {
+      clearTimeout(timer);
+      await holder.query('ROLLBACK');
+      await pending;
+    }
     if (outcome !== 'still waiting') assert.ok(elapsed >= 1900, `waited the lock_timeout (${elapsed} ms)`);
     return outcome;
   };
-}
-
-async function fenceBefore(
-  t: TestContext,
-  f: Awaited<ReturnType<typeof fixture>>,
-  step: 'linkQuote' | 'finishApplication',
-) {
-  const holder = new Client({ connectionString });
-  await holder.connect();
-  t.after(async () => {
-    await holder.query('ROLLBACK').catch(() => {});
-    await holder.end();
-  });
-  const buyers = f.core.buyers as unknown as Record<typeof step, (...args: unknown[]) => Promise<unknown>>;
-  const original = buyers[step];
-  buyers[step] = async (...args) => {
-    buyers[step] = original;
-    await holder.query('BEGIN');
-    await holder.query('SELECT * FROM signing_key_scope($1, 1::bigint, true)', [f.shopId]);
-    return original(...args);
-  };
-  return () => holder.query('ROLLBACK');
 }
 
 const busy = { status: 409, code: 'BUSY', retryable: true, retryAfter: '1', acceptanceOutcome: undefined };
@@ -136,22 +133,8 @@ for (const step of ['linkQuote', 'finishApplication'] as const)
     const proposal = await (await f.http('quote-proposals', f.body)).json();
     const accept = { capability: f.session.capability, hash: proposal.hash, idempotencyKey: randomUUID() };
     const route = `quote-proposals/${proposal.proposalId}/accept`;
-    const release = await fenceBefore(t, f, step);
-    const started = Date.now();
-    const pending = f.http(route, accept).then(failure);
-    let timer: NodeJS.Timeout | undefined;
-    const outcome = await Promise.race([
-      pending,
-      new Promise<'still waiting'>((resolve) => {
-        timer = setTimeout(() => resolve('still waiting'), 5000);
-      }),
-    ]);
-    const elapsed = Date.now() - started;
-    clearTimeout(timer);
-    await release();
-    await pending;
-    assert.deepEqual(outcome, busy);
-    assert.ok(elapsed >= 1900, `waited the lock_timeout (${elapsed} ms)`);
+    const whileHeld = await fence(t, f, step);
+    assert.deepEqual(await whileHeld(route, accept), busy);
     assert.equal(f.signings(), 1);
     assert.deepEqual(await counts(f), { commands: 1, quotes: 1, sets: 1, renewals: 0 });
     const { rows } = await f.pool.query('SELECT count(*)::int n FROM cart_applications WHERE shop_id=$1', [f.shopId]);
@@ -162,6 +145,69 @@ for (const step of ['linkQuote', 'finishApplication'] as const)
     assert.equal(f.signings(), 1);
     assert.deepEqual(await counts(f), { commands: 1, quotes: 1, sets: 1, renewals: 0 });
   });
+
+test('a completed acceptance times out behind the shop fence and replays the original receipt', {
+  skip: !connectionString,
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t);
+  const proposal = await (await f.http('quote-proposals', f.body)).json();
+  const accept = { capability: f.session.capability, hash: proposal.hash, idempotencyKey: randomUUID() };
+  const route = `quote-proposals/${proposal.proposalId}/accept`;
+  const accepted = await f.http(route, accept);
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  const original = await accepted.json();
+
+  const whileHeld = await fence(t, f, 'findCompleted');
+  assert.deepEqual(await whileHeld(route, accept), busy);
+
+  const replay = await f.http(route, accept);
+  assert.equal(replay.status, 200, await replay.clone().text());
+  assert.deepEqual(await replay.json(), original);
+  assert.equal(f.signAttempts(), 1);
+  assert.deepEqual(await counts(f), { commands: 1, quotes: 1, sets: 1, renewals: 0 });
+});
+
+test('a precommit decline times out behind the shop fence and the same key can finish the decline', {
+  skip: !connectionString,
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t);
+  const proposal = await (await f.http('quote-proposals', f.body)).json();
+  const accept = { capability: f.session.capability, hash: proposal.hash, idempotencyKey: randomUUID() };
+  const route = `quote-proposals/${proposal.proposalId}/accept`;
+  const commands = () =>
+    f.pool.query<{ declined_at: Date | null; application_id: string | null }>(
+      "SELECT declined_at, application_id FROM buyer_commands WHERE shop_id=$1 AND kind='accept'",
+      [f.shopId],
+    );
+  f.amount('11.00');
+
+  const whileHeld = await fence(t, f, 'resolveBuyerAcceptance');
+  assert.deepEqual(await whileHeld(route, accept), busy);
+  assert.deepEqual((await commands()).rows, [{ declined_at: null, application_id: null }]);
+  assert.equal(f.signAttempts(), 0);
+
+  const declined = {
+    status: 409,
+    code: 'REVIEW_REQUIRED',
+    retryable: undefined,
+    retryAfter: null,
+    acceptanceOutcome: 'declined',
+  };
+  assert.deepEqual(await failure(await f.http(route, accept)), declined);
+  const terminal = (await commands()).rows;
+  assert.equal(terminal.length, 1);
+  assert.ok(terminal[0]?.declined_at);
+  assert.equal(terminal[0].application_id, null);
+
+  f.advance(1000);
+  f.amount('10.00');
+  assert.deepEqual(await failure(await f.http(route, accept)), declined);
+  assert.deepEqual((await commands()).rows, terminal);
+  assert.equal(f.signAttempts(), 0);
+  assert.deepEqual(await counts(f), { commands: 1, quotes: 0, sets: 0, renewals: 0 });
+});
 
 async function sessionRows(f: Awaited<ReturnType<typeof fixture>>) {
   const { rows } = await f.pool.query<{ sessions: number; drafts: number; proposals: number; applied: number }>(

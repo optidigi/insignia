@@ -331,6 +331,49 @@ const liveOf = (outcome: { kind: string; live?: object }) => {
   return outcome.live;
 };
 
+test('the editor keeps showing the live setup when the selected draft fails publication validation', {
+  skip: !database,
+}, async () => {
+  const s = await shop();
+  try {
+    const id = randomUUID();
+    await s.method(id, '5.00', null);
+    await s.draft('111', setup('111', [id], '5.00', small));
+    active(await s.publish('111'));
+    const live = await s.view('111');
+    const publishedSetup = required(live.publishedSetup);
+    const draft = MerchantDraftSchema.parse(live.draft);
+    const selectedSetup = required(draft.selectedSetup);
+    const wrongProduct = {
+      ...draft,
+      selectedSetup: { ...selectedSetup, product: { ...selectedSetup.product, id: 'gid://shopify/Product/222' } },
+    };
+
+    for (const [draftValue, expected] of [
+      [wrongProduct, publishedSetup],
+      [{ ...draft, selectedSetup: { version: selectedSetup.version } }, undefined],
+    ] as const) {
+      const current = await s.config('111');
+      await s.core.transactions.run((tx) =>
+        s.core.configs.updateDraft(tx, {
+          shopId: s.shopId,
+          configId: current.configId,
+          expectedVersion: current.draftVersion,
+          schemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+          draftValue,
+        }),
+      );
+      const view = await s.view('111');
+      assert.deepEqual(view.draft, draftValue);
+      assert.deepEqual(view.publishedSetup, expected);
+      assert.equal(view.publication.activeRevisionId, live.publication.activeRevisionId);
+      assert.equal(view.publishEligibility.refusalCode, 'PUBLICATION_UNAVAILABLE');
+    }
+  } finally {
+    await s.core.close();
+  }
+});
+
 test('one price, its whole life: save, publish, save, take off, publish, save, all through the real guards', {
   skip: !database,
 }, async () => {
@@ -342,6 +385,8 @@ test('one price, its whole life: save, publish, save, take off, publish, save, a
     active(await s.publish('111'));
     const first = required(await s.live('111'));
     assert.deepEqual(first.prices, ['5.00', '5.00']);
+    const presentation = (revisionId: string) => s.core.configs.getRevisionPresentation(s.shopId, revisionId);
+    const firstPresentation = required(await presentation(first.config.revisionId));
     const fields = JSON.stringify([...s.cells]);
     const writes = s.provider.writes;
 
@@ -356,6 +401,16 @@ test('one price, its whole life: save, publish, save, take off, publish, save, a
       pricingRules: value.config.pricingRules.map((rule) => ({ ...rule, rate: null })),
     });
     assert.deepEqual(strip(second), strip(first));
+    const previousRevision = required(
+      await s.core.configs.getValidatedPublishedRevision(s.shopId, first.config.revisionId),
+    );
+    assert.deepEqual(previousRevision.publishedValue, first.config);
+    const nextPresentation = structuredClone(firstPresentation);
+    const nextSetup = required(nextPresentation.selectedSetup);
+    required(nextSetup.product.methods[0]).amount = '6.00';
+    required(required(nextSetup.methodBindings.print).prices.default).value = '6.00';
+    assert.deepEqual(await presentation(second.config.revisionId), nextPresentation);
+    assert.deepEqual(await presentation(first.config.revisionId), firstPresentation);
     const geometry = async (revision: string) => (await s.core.configs.getRevisionGeometry(s.shopId, revision))?.value;
     assert.deepEqual(await geometry(second.config.revisionId), await geometry(first.config.revisionId));
     const previews = async (revisionId: string) =>
@@ -392,6 +447,120 @@ test('one price, its whole life: save, publish, save, take off, publish, save, a
     await s.core.close();
   }
 });
+
+for (const edit of ['replacement', 'rename'] as const) {
+  test(`a live price save keeps a concurrent method ${edit} unpublished`, { skip: !database }, async () => {
+    const s = await shop();
+    const prepared = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let priceSave: Promise<unknown> | undefined;
+    try {
+      const print = randomUUID();
+      const embroidery = randomUUID();
+      const created = await s.method(print, '5.00', null);
+      assert.equal(created.kind, 'created');
+      if (edit === 'replacement') await s.method(embroidery, '8.00', null, { name: 'Embroidery' });
+      await s.draft('111', setup('111', [print], '5.00', small));
+      active(await s.publish('111'));
+      const before = await s.view('111');
+      assert.equal(before.publication.sourceDraftVersion, before.draftVersion);
+      assert.deepEqual(required(await s.live('111')).prices, ['5.00', '5.00']);
+      const writes = s.provider.writes;
+
+      const methods = createMethodLibrary(
+        {
+          ...s.core,
+          livePrices: {
+            ...s.core.livePrices,
+            async prepare(...args) {
+              const result = await s.core.livePrices.prepare(...args);
+              prepared.resolve();
+              await resume.promise;
+              return result;
+            },
+          },
+        },
+        { currency: async () => s.currency.value },
+      );
+      const saving = required(methods.saveConfiguration)(
+        s.actor,
+        { ...created.method.configuration, amount: '6.00' },
+        created.method.version,
+        randomUUID(),
+      );
+      priceSave = saving;
+      await Promise.race([
+        prepared.promise,
+        saving.then(() => assert.fail('Price save finished without reaching the preparation gate')),
+      ]);
+
+      const draft = MerchantDraftSchema.parse(before.draft);
+      const editedSetup =
+        edit === 'replacement' ? setup('111', [embroidery], '8.00', small) : required(draft.selectedSetup);
+      if (edit === 'replacement') {
+        editedSetup.methodBindings = { embroidery: required(editedSetup.methodBindings.print) };
+        required(editedSetup.product.methods[0]).id = 'embroidery';
+        required(required(editedSetup.product.views[0]).placements[0]).methodIds = ['embroidery'];
+      } else {
+        required(editedSetup.methodBindings.print).name = field('Custom Print', 'product');
+        required(editedSetup.product.methods[0]).name = 'Custom Print';
+      }
+      const editor = { ...s.actor, staffId: 'gid://shopify/StaffMember/2' };
+      const saved = await s.configs.save(editor, 'gid://shopify/Product/111', {
+        configId: before.configId,
+        draftVersion: before.draftVersion,
+        draft: { ...draft, selectedSetup: editedSetup },
+        idempotencyKey: randomUUID(),
+        authority: sha256CanonicalJson(
+          required(await s.core.tenants.getActiveAuthorizationScope({ shopId: s.shopId, installationGeneration: '1' })),
+        ),
+      });
+      assert.equal(saved.kind, 'saved', JSON.stringify(saved));
+      const edited = await s.view('111');
+      assert.equal(edited.draftVersion, String(BigInt(before.draftVersion) + 1n));
+      assert.equal(edited.publication.sourceDraftVersion, before.draftVersion);
+
+      resume.resolve();
+      assert.equal((await saving).kind, 'saved');
+      const after = await s.view('111');
+      const afterSetup = required(MerchantDraftSchema.parse(after.draft).selectedSetup);
+      assert.equal(after.publication.state, 'ACTIVE');
+      assert.deepEqual(required(await s.live('111')).prices, ['6.00', '6.00']);
+      assert.deepEqual(
+        after.publishedSetup?.product.methods.map(({ id, name }) => [id, name]),
+        [['print', 'Print']],
+      );
+      assert.equal(s.provider.writes, writes);
+      if (edit === 'replacement') {
+        assert.equal(after.draftVersion, edited.draftVersion);
+        assert.deepEqual(after.draft, edited.draft);
+        assert.deepEqual(Object.keys(afterSetup.methodBindings), ['embroidery']);
+        assert.equal(required(afterSetup.methodBindings.embroidery).catalogMethodId, embroidery);
+      } else {
+        assert.equal(after.draftVersion, String(BigInt(edited.draftVersion) + 1n));
+        const binding = required(afterSetup.methodBindings.print);
+        assert.equal(binding.catalogMethodId, print);
+        assert.deepEqual(binding.name, field('Custom Print', 'product'));
+        assert.deepEqual(binding.prices.default, field('6.00'));
+      }
+      assert.equal(after.publication.sourceDraftVersion, before.draftVersion, 'The edit still needs to be published');
+
+      active(await s.publish('111'));
+      const published = await s.view('111');
+      assert.equal(published.publication.sourceDraftVersion, after.draftVersion);
+      assert.deepEqual(
+        published.publishedSetup?.product.methods.map(({ id, name }) => [id, name]),
+        [edit === 'replacement' ? ['embroidery', 'Embroidery'] : ['print', 'Custom Print']],
+      );
+      const price = edit === 'replacement' ? '8.00' : '6.00';
+      assert.deepEqual(required(await s.live('111')).prices, [price, price]);
+    } finally {
+      resume.resolve();
+      await priceSave?.catch(() => undefined);
+      await s.core.close();
+    }
+  });
+}
 
 const fence = async (s: Awaited<ReturnType<typeof shop>>, found: NonNullable<Awaited<ReturnType<typeof s.live>>>) => {
   const scope = required(

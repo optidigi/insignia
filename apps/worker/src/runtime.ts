@@ -69,6 +69,8 @@ export interface PgBossRuntime {
   removeExpiredWebhookJob(inboxId: string): Promise<boolean>;
   enqueueRefresh(shopId: string, installationGeneration: number): Promise<string>;
   work(handlers: WorkerHandlers): Promise<void>;
+  /** Stops consumer intake and drains active jobs while leaving queue operations available. */
+  stopWork(): Promise<void>;
   stop(): Promise<void>;
   schemaVersion(): ReturnType<QueueAdapter['schemaVersion']>;
   checkDurableReady(): Promise<boolean>;
@@ -124,6 +126,9 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
   let started = false;
   let workersStarted = false;
   let stopped = false;
+  const workerIds = new Map<string, string>();
+  const activeHandlers = new Set<Promise<void>>();
+  let workShutdown: Promise<void> | undefined;
   let faulted = false;
   // So a probe that started before a newer fault cannot clear it.
   let faultGeneration = 0;
@@ -137,7 +142,6 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       });
       for (const listener of faultListeners) listener();
     });
-  const workerIds: { name: string; id: string }[] = [];
 
   function requireStarted() {
     if (!started || stopped) throw new Error('Queue runtime is not active');
@@ -264,14 +268,27 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     return jobId;
   }
 
+  function trackHandler(handler: (jobs: QueueAttempt[]) => Promise<void>) {
+    return async (jobs: QueueAttempt[]) => {
+      const active = handler(jobs);
+      activeHandlers.add(active);
+      try {
+        await active;
+      } finally {
+        activeHandlers.delete(active);
+      }
+    };
+  }
+
   async function work(handlers: WorkerHandlers): Promise<void> {
     requireStarted();
+    if (workShutdown) throw new Error('Queue workers are stopping');
     if (options.credentialKeysReady !== true) throw new Error('Credential wrapping keys not configured');
     if (workersStarted) throw new Error('Workers already registered');
     const webhookWorkerId = await boss.work(
       WEBHOOK_QUEUE,
       { batchSize: 1, includeMetadata: true },
-      async (jobs: QueueAttempt[]) => {
+      trackHandler(async (jobs) => {
         const job = jobs[0];
         if (!job || jobs.length !== 1) throw new Error('Unexpected webhook job batch');
         try {
@@ -328,14 +345,14 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
           // pg-boss persists thrown errors in job.output, so keep arbitrary payloads out.
           throw new Error('Webhook processing failed');
         }
-      },
+      }),
     );
-    workerIds.push({ name: WEBHOOK_QUEUE, id: webhookWorkerId });
+    workerIds.set(WEBHOOK_QUEUE, webhookWorkerId);
     try {
       const refreshWorkerId = await boss.work(
         REFRESH_QUEUE,
         { batchSize: 1, includeMetadata: true },
-        async (jobs: QueueAttempt[]) => {
+        trackHandler(async (jobs) => {
           const job = jobs[0];
           if (!job || jobs.length !== 1) throw new Error('Unexpected refresh job batch');
           try {
@@ -370,28 +387,45 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
             });
             throw error;
           }
-        },
+        }),
       );
-      workerIds.push({ name: REFRESH_QUEUE, id: refreshWorkerId });
+      workerIds.set(REFRESH_QUEUE, refreshWorkerId);
       workersStarted = true;
     } catch (error) {
       await boss.offWork(WEBHOOK_QUEUE, { id: webhookWorkerId, wait: true });
-      workerIds.length = 0;
+      workerIds.delete(WEBHOOK_QUEUE);
       throw error;
     }
+  }
+
+  function stopWork(): Promise<void> {
+    // Stop both consumers before waiting. pg-boss 12.42.1 can complete an aborted job if its
+    // forced failure write fails. The process deadline leaves a hung attempt for queue expiry.
+    workShutdown ??= (async () => {
+      await Promise.all([...workerIds].map(([name, id]) => boss.offWork(name, { id, wait: true })));
+      // pg-boss may release an expired worker while its callback still uses the application pool.
+      await Promise.allSettled(activeHandlers);
+    })();
+    return workShutdown;
   }
 
   async function stop(): Promise<void> {
     if (stopped) return;
     stopped = true;
     try {
-      for (const worker of workerIds) await boss.offWork(worker.name, { id: worker.id, wait: true });
+      if (started) {
+        await stopWork();
+        await boss.stop({ graceful: true, timeout: 30_000 });
+      }
     } finally {
-      if (started) await boss.stop({ graceful: true, timeout: 30_000 });
       started = false;
       workersStarted = false;
       observability.logger.info('worker_stopped');
     }
+  }
+
+  function isDurableReady(): boolean {
+    return started && workersStarted && !workShutdown && !stopped && !faulted && options.credentialKeysReady === true;
   }
 
   return {
@@ -400,16 +434,17 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     removeExpiredWebhookJob,
     enqueueRefresh,
     work,
+    stopWork,
     stop,
     schemaVersion: () => {
       requireStarted();
       return boss.schemaVersion();
     },
     async checkDurableReady() {
-      if (!started || !workersStarted || stopped || faulted || options.credentialKeysReady !== true) return false;
+      if (!isDurableReady()) return false;
       try {
         await checkContract();
-        return true;
+        return isDurableReady();
       } catch {
         return false;
       }
@@ -432,7 +467,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       return true;
     },
     get durableReady() {
-      return started && workersStarted && !stopped && !faulted && options.credentialKeysReady === true;
+      return isDurableReady();
     },
     observability,
   };

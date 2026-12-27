@@ -1,6 +1,7 @@
 import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { ORDER_NOTE_MAX } from '@insignia/contracts';
 import { withAdminDeadline } from '../admin-deadline.js';
+import { createBoundedJsonReader } from '../bounded-json.js';
 export type OrderPresentationTarget = {
   orderId: string;
   lines: { orderLineId: string }[];
@@ -209,7 +210,18 @@ export function createOrderPresentationTransport(input: {
     throw new Error('Invalid order transport scope');
   return {
     async read<T>(variables: Record<string, unknown>, document?: string): Promise<T> {
-      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      const responseBody = createBoundedJsonReader(
+        1_000_000,
+        (kind) =>
+          new Error(
+            {
+              missing_body: 'Order presentation response body missing',
+              too_large: 'Order presentation response too large',
+              invalid_json: 'Order presentation JSON response invalid',
+            }[kind],
+          ),
+        { awaitCancellation: true },
+      );
       return withAdminDeadline(
         async (signal) => {
           const response = await (input.fetchImpl ?? fetch)(
@@ -232,36 +244,7 @@ export function createOrderPresentationTransport(input: {
             await response.body?.cancel().catch(() => {});
             throw new OrderPresentationReadError(response.status);
           }
-          reader = response.body?.getReader();
-          if (!reader) throw new Error('Order presentation response body missing');
-          const chunks: Uint8Array[] = [];
-          let bytes = 0;
-          try {
-            for (;;) {
-              const part = await reader.read();
-              if (part.done) break;
-              bytes += part.value.byteLength;
-              if (bytes > 1_000_000) throw new Error('Order presentation response too large');
-              chunks.push(part.value);
-            }
-          } catch (error) {
-            await reader.cancel().catch(() => {});
-            throw error;
-          } finally {
-            reader.releaseLock();
-          }
-          const buffer = new Uint8Array(bytes);
-          let offset = 0;
-          for (const chunk of chunks) {
-            buffer.set(chunk, offset);
-            offset += chunk.byteLength;
-          }
-          let payload: { errors?: unknown; data?: unknown } | null;
-          try {
-            payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer));
-          } catch {
-            throw new Error('Order presentation JSON response invalid');
-          }
+          const payload = (await responseBody.read(response)) as { errors?: unknown; data?: unknown } | null;
           if (payload && typeof payload === 'object' && onlyNoteRefused(payload.errors)) {
             const { order } = (payload.data ?? {}) as { order?: { note?: unknown } | null };
             if (order) {
@@ -274,9 +257,7 @@ export function createOrderPresentationTransport(input: {
           return payload.data as T;
         },
         'Order presentation read',
-        () => {
-          void reader?.cancel().catch(() => {});
-        },
+        responseBody.cancel,
       );
     },
   };

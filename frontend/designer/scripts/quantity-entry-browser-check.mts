@@ -41,9 +41,9 @@ after(async () => {
 const layouts = { compact: '', grid: '&sizes=4' } as const;
 const field = '#quantity-white-small';
 
-async function openQuantities(engine: string, layout: keyof typeof layouts): Promise<Page> {
+async function openQuantities(engine: string, layout: keyof typeof layouts, extraQuery = ''): Promise<Page> {
   const page = await browsers.get(engine)!.newPage({ viewport: { width: 1280, height: 800 } });
-  await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?views=2${layouts[layout]}`);
+  await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?views=2${layouts[layout]}${extraQuery}`);
   await page.locator('.steps button').nth(1).click();
   await page.locator(`.app[data-step="1"] .quantity-entry-${layout}`).waitFor();
   return page;
@@ -79,7 +79,34 @@ async function assertBlocked(page: Page, message: string) {
   await page.locator('.validation-summary:focus').waitFor();
 }
 
-for (const [engine] of engines)
+for (const [engine] of engines) {
+  test(`${engine} grid: changed quantities update the exact variant total and keep keyboard focus`, async () => {
+    const page = await openQuantities(engine, 'grid', '&missingSize=matrix&variedPrices');
+    try {
+      await typeKeys(page, '2');
+      assert.equal((await observe(page)).price, '2 items €24.00');
+      assert.equal(await page.locator(field).evaluate((input) => input === document.activeElement), true);
+      await page.keyboard.press('Enter');
+      await page.locator('#quantity-white-medium:focus').waitFor();
+      assert.equal(await page.locator('#quantity-white-xl').count(), 0);
+
+      await page.getByRole('button', { name: '+ Add option' }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: /Midnight navy/ })
+        .click();
+      const navy = page.locator('#quantity-navy-small');
+      await navy.click();
+      await page.keyboard.type('3');
+      assert.equal((await observe(page)).price, '5 items €66.00');
+      assert.equal(await navy.evaluate((input) => input === document.activeElement), true);
+      await page.keyboard.press('Backspace');
+      assert.equal((await observe(page)).price, '2 items €24.00');
+    } finally {
+      await page.close();
+    }
+  });
+
   for (const layout of Object.keys(layouts) as (keyof typeof layouts)[]) {
     test(`${engine} ${layout}: typed decimals and other non-whole text stay as typed, invalid and unpriced (#416)`, async () => {
       for (const keys of ['1.5', '1,5', '.5', '1.05', '1.55', '1.', '1.0', '1e3', '1e1', '-1', '2x']) {
@@ -172,3 +199,4 @@ for (const [engine] of engines)
       }
     });
   }
+}

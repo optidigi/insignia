@@ -2,9 +2,65 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import { createArtworkUpload } from '../../web/src/islands/artwork-upload.ts';
-import { createBuyerApi } from '../src/buyer.ts';
+import { createBuyerApi, readBuyerConfig } from '../src/buyer.ts';
+import { fetchBuyerConfig } from '../src/buyer-request.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { jsonRecord, record, requestUrl, required } from './support.mts';
+
+const configContext = { proxyBase: '/apps/insignia', productId: '111' };
+const planRefusal = { code: 'ENTITLEMENT_DENIED', details: { reason: 'NOT_IN_PLAN' } };
+
+for (const status of [200, 403]) {
+  test(`a finished ${status} configuration read is usable after the fetch signal expires`, async () => {
+    const transportDeadline = new AbortController();
+    const reply = await fetchBuyerConfig(configContext, transportDeadline.signal, async (_url, init) => {
+      const body = new TextEncoder().encode(JSON.stringify(status === 200 ? shirtConfig : planRefusal));
+      return new Response(
+        new ReadableStream(
+          {
+            start(stream) {
+              init?.signal?.addEventListener('abort', () => stream.error(init.signal?.reason), { once: true });
+            },
+            pull(stream) {
+              stream.enqueue(body);
+              stream.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        { status, headers: { 'Retry-After': '9' } },
+      );
+    });
+    transportDeadline.abort(new DOMException('Fetch deadline elapsed', 'TimeoutError'));
+    const config = readBuyerConfig(configContext, reply);
+    if (status === 200) assert.equal((await config).productId, '111');
+    else
+      await assert.rejects(config, { status: 403, code: 'ENTITLEMENT_DENIED', reason: 'NOT_IN_PLAN', retryAfter: 9 });
+  });
+}
+
+test('a configuration body captured ahead of the Designer still has the response size limit', async () => {
+  const reply = await fetchBuyerConfig(configContext, undefined, async () =>
+    Response.json({ ...shirtConfig, padding: 'x'.repeat(1_048_576) }),
+  );
+  await assert.rejects(readBuyerConfig(configContext, reply), { message: 'Response too large' });
+});
+
+test('a Shopify company price lookup cannot refuse customization on plan grounds', async () => {
+  const api = createBuyerApi({
+    ...configContext,
+    companyLocationId: '77',
+    fetchImpl: async (url) =>
+      requestUrl(url) === '/products/shirt.js'
+        ? Response.json(planRefusal, { status: 403 })
+        : Response.json({ ...shirtConfig, handle: 'shirt' }),
+  });
+  await assert.rejects(api.config(), (error: unknown) => {
+    assert(error instanceof Error);
+    assert.deepEqual({ ...error }, { status: 403, code: undefined, retryAfter: 0 });
+    return true;
+  });
+});
 
 function tabStorage(values: Map<string, string>) {
   return {
@@ -110,6 +166,25 @@ test('buyer and artwork API use one private capability and locale proxy prefix',
     assert.equal(jsonRecord(String(init.body)).capability, 'abc.def');
     assert.equal(init.credentials, 'same-origin');
   }
+});
+
+test('a guest artwork error keeps its code without marking the product as excluded from the plan', async () => {
+  const api = createBuyerApi({
+    ...configContext,
+    fetchImpl: async (url) =>
+      requestUrl(url).includes('/v1/sessions')
+        ? Response.json({
+            capability: 'abc.def',
+            sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            expiresAt: new Date(Date.now() + 60000).toISOString(),
+          })
+        : Response.json(planRefusal, { status: 403 }),
+  });
+  await assert.rejects(api.artwork('/api/artwork'), (error: unknown) => {
+    assert(error instanceof Error);
+    assert.deepEqual({ ...error }, { status: 403, code: 'ENTITLEMENT_DENIED', retryAfter: 0 });
+    return true;
+  });
 });
 
 test('the guest artwork API refuses the original download before sending any request', async () => {

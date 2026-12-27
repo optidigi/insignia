@@ -29,7 +29,8 @@ export function createWorkerHealthServer(input: {
     if (request.method === 'GET' && request.url === '/ready') {
       void (input.probeDurableReady?.() ?? Promise.resolve(input.isDurableReady()))
         .catch(() => false)
-        .then((ready) => {
+        .then((probePassed) => {
+          const ready = probePassed && input.isDurableReady();
           response.writeHead(ready ? 200 : 503, { 'content-type': 'application/json' });
           response.end(JSON.stringify({ status: ready ? 'ready' : 'not_ready', durableReady: ready }));
         });

@@ -1319,25 +1319,33 @@ export function isProductionChoicesValid(state: DesignerState): boolean {
   );
 }
 function isCartQuantityValid(state: DesignerState): boolean {
-  const availableKeys = new Set(
-    state.colorRows.flatMap((color) =>
-      state.rules.sizeIds.filter((size) => isAvailableSize(state, color, size)).map((size) => `${color}:${size}`),
-    ),
-  );
+  const { colorIds, sizeIds, variantMatrix, maxQuantity } = state.rules;
+  const availability = new Map<string, boolean>();
+  if (variantMatrix === undefined) {
+    for (const color of state.colorRows) {
+      for (const size of sizeIds) {
+        if (isAvailableSize(state, color, size)) availability.set(`${color}:${size}`, true);
+      }
+    }
+  } else {
+    const rows = new Set(state.colorRows.filter((color) => colorIds.includes(color)));
+    const sizes = new Set(sizeIds);
+    const variantIds = new Set<string>();
+    for (const { rowId, columnId, variantId, available } of variantMatrix) {
+      if (!variantId || variantIds.has(variantId)) return false;
+      variantIds.add(variantId);
+      if (!rows.has(rowId) || !sizes.has(columnId)) continue;
+      const key = `${rowId}:${columnId}`;
+      availability.set(key, !availability.has(key) && available === true);
+    }
+  }
   let hasQuantity = false;
   for (const [key, value] of Object.entries(state.quantities)) {
     const quantity = value ?? 0;
-    if (!isValidQuantity(quantity, state.rules.maxQuantity)) return false;
+    if (!isValidQuantity(quantity, maxQuantity)) return false;
     if (quantity === 0) continue;
-    if (!availableKeys.has(key)) return false;
+    if (!availability.get(key)) return false;
     hasQuantity = true;
-  }
-  if (state.rules.variantMatrix !== undefined) {
-    const variantIds = new Set<string>();
-    for (const cell of state.rules.variantMatrix) {
-      if (!cell.variantId || variantIds.has(cell.variantId)) return false;
-      variantIds.add(cell.variantId);
-    }
   }
   return hasQuantity;
 }

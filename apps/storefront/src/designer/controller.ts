@@ -22,6 +22,40 @@ function designerFor(source: BuyerConfig, options: Parameters<typeof buildBuyerD
     throw designerRefusal('NOT_FOUND');
   }
 }
+
+/** Read the theme's current selection as a starting point for a fresh design. */
+export function readProductPageSelection(host: HTMLElement): ProductPageSelection | undefined {
+  const productId = host.getAttribute('product-id');
+  const forms = [
+    ...(host.closest('.shopify-section, section, product-info, main') ?? document).querySelectorAll<HTMLFormElement>(
+      'form[action*="/cart/add"]',
+    ),
+  ];
+  let variantId: string | undefined;
+  let quantity = 1;
+  for (const form of forms) {
+    const product = form.querySelector<HTMLInputElement>('input[name="product-id"]')?.value;
+    if (product && productId && product !== productId) continue;
+    const value = form.querySelector<HTMLInputElement | HTMLSelectElement>('[name="id"]')?.value ?? '';
+    if (!/^[1-9][0-9]{0,19}$/.test(value)) continue;
+    variantId ??= value;
+    if (value !== variantId) continue;
+    // The quantity can sit outside its form, and an earlier instalments form can omit it.
+    const field = [...form.elements].find((control) => (control as HTMLInputElement).name === 'quantity') as
+      | HTMLInputElement
+      | undefined;
+    const chosen = Number(field?.value);
+    if (!field || !Number.isSafeInteger(chosen) || chosen < 1) continue;
+    quantity = Math.max(Math.min(chosen, Number(field.max) || chosen), Number(field.min) || 1);
+    break;
+  }
+  if (!variantId) {
+    const fromUrl = new URLSearchParams(location.search).get('variant') ?? '';
+    if (/^[1-9][0-9]{0,19}$/.test(fromUrl)) variantId = fromUrl;
+  }
+  return variantId ? { variantId, quantity } : undefined;
+}
+
 export async function mountLiveDesigner(input: {
   modal?: ReturnType<typeof createDesignerModal>;
   source: BuyerConfig;

@@ -3,7 +3,7 @@ import { access } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import type { Plugin } from 'vite';
-import { createStorefrontTestServer as createServer, selectedFrameAssets, serverPort } from './support.mts';
+import { createStorefrontTestServer as createServer, deferred, selectedFrameAssets, serverPort } from './support.mts';
 
 test('parallel storefront servers own independent optimizer caches and survive another fixture closing', async () => {
   const first = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: true } });
@@ -40,17 +40,11 @@ test('parallel storefront servers own independent optimizer caches and survive a
 
 test('a fixture closed while its post-scan dependency bundle runs leaves no optimizer write behind', {
   timeout: 30_000,
-}, async () => {
-  let bundleStart!: () => void;
-  let bundleClose!: () => void;
-  const bundleStarted = new Promise<void>((resolve) => {
-    bundleStart = resolve;
-  });
-  const bundleClosed = new Promise<void>((resolve) => {
-    bundleClose = resolve;
-  });
+}, async (t) => {
+  const bundleStarted = deferred();
+  const bundleClosed = deferred();
+  const releaseBundle = deferred();
   let bundling = false;
-  let bundleEndedBeforeClose = false;
   // Vite runs these plugins in its dependency scan too; only the bundle's input is a dependency
   // record.
   const observer: Plugin = {
@@ -58,32 +52,37 @@ test('a fixture closed while its post-scan dependency bundle runs leaves no opti
     buildStart(options) {
       if (Array.isArray(options.input)) return;
       bundling = true;
-      bundleStart();
+      bundleStarted.resolve();
+      return releaseBundle.promise;
     },
     closeBundle() {
       if (!bundling) return;
       bundling = false;
-      bundleClose();
+      bundleClosed.resolve();
     },
   };
-  const server = await createServer({
+  const creatingServer = createServer({
     logLevel: 'silent',
     optimizeDeps: { rolldownOptions: { plugins: [observer] } },
     server: { host: '127.0.0.1', port: 0, strictPort: true },
   });
-  try {
-    await server.listen();
-    // With no requests the crawl ends first, so Vite's crawl-end handler, not close(), owns the
-    // scan's bundle.
-    await server.environments.client.waitForRequestsIdle();
-    await bundleStarted;
-    bundleEndedBeforeClose = !bundling;
-  } finally {
-    await server.close();
-  }
-  assert.equal(bundleEndedBeforeClose, false, 'the fixture must close while the dependency bundle is in flight');
+  t.after(async () => {
+    releaseBundle.resolve();
+    const server = await creatingServer.catch(() => undefined);
+    await server?.close();
+  });
+  const server = await creatingServer;
+  await server.listen();
+  // Let Vite's crawl-end handler take ownership of the post-scan bundle before closing the fixture.
+  await server.environments.client.waitForRequestsIdle();
+  await bundleStarted.promise;
+  assert(bundling, 'the fixture must close while the dependency bundle is in flight');
+  const closing = server.close();
+  // Closing can wait for the optimizer, so let the bundle finish before awaiting close.
+  releaseBundle.resolve();
+  await closing;
   await assert.rejects(access(server.config.cacheDir));
-  await bundleClosed;
+  await bundleClosed.promise;
   await assert.rejects(access(server.config.cacheDir), 'a closed fixture must not recreate its optimizer cache');
 });
 

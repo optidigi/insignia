@@ -1,5 +1,6 @@
 import type { BuyerConfig } from './buyer';
-import { adoptTabSession, proxyBasePattern, readBuyerSession, sharedBuyerStorage } from './buyer-session';
+import { type BuyerConfigContext, fetchBuyerConfig, requestBuyerConfig } from './buyer-request';
+import { adoptTabSession, readBuyerSession, sharedBuyerStorage } from './buyer-session';
 import type { trackCartFocus } from './cart-focus';
 import { isCustomized, LINE, shownLabel } from './cart-line';
 import {
@@ -25,6 +26,15 @@ const loadDesignerModal = (locale: string) =>
     await modal.prepareDesignerLanguage(locale);
     return modal;
   });
+function loadConfig(context: BuyerConfigContext, signal: AbortSignal) {
+  const reply = fetchBuyerConfig(context, signal);
+  const buyer = import('./buyer');
+  const config = Promise.all([reply, buyer]).then(([response, { readBuyerConfig }]) =>
+    readBuyerConfig(context, response, signal),
+  );
+  void config.catch(() => {});
+  return { buyer, config };
+}
 // Touch devices have no hover: the first press is the earliest intent, ahead of its click.
 const intentEvents = ['pointerenter', 'focus', 'pointerdown', 'touchstart'] as const;
 // The open Designer's context: a change discards a prepared or retained Designer.
@@ -55,10 +65,8 @@ const openPathChunks: string = '__INSIGNIA_OPEN_PATH_CHUNKS__';
 const localeChunks: string = '__INSIGNIA_LOCALE_CHUNKS__';
 function preloadModule(file: string) {
   const href = new URL(file, import.meta.url).href;
-  if (
-    [...document.head.querySelectorAll<HTMLLinkElement>('link[rel=modulepreload]')].some((link) => link.href === href)
-  )
-    return;
+  for (const link of document.head.querySelectorAll<HTMLLinkElement>('link[rel=modulepreload]'))
+    if (link.href === href) return;
   const link = document.createElement('link');
   link.rel = 'modulepreload';
   link.href = href;
@@ -75,7 +83,8 @@ function preloadOpenPath(locale: string) {
     language = localStorage.getItem('insignia.customer.language.v1') || locale || navigator.language;
   } catch {}
   const file = (JSON.parse(localeChunks) as Record<string, string>)[language.slice(0, 2).toLowerCase()];
-  for (const chunk of [...JSON.parse(openPathChunks), ...(file ? [file] : [])] as string[]) preloadModule(chunk);
+  if (file) preloadModule(file);
+  for (const chunk of JSON.parse(openPathChunks) as string[]) preloadModule(chunk);
 }
 
 /**
@@ -122,6 +131,15 @@ export class InsigniaBuyer extends HTMLElement {
   static get observedAttributes() {
     return [...contextAttributes, 'sold-out'];
   }
+  private buyerContext() {
+    return {
+      proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
+      productId: this.getAttribute('product-id') ?? '',
+      country: this.getAttribute('country') ?? '',
+      marketId: this.getAttribute('market-id') ?? undefined,
+      companyLocationId: this.getAttribute('company-location') ?? undefined,
+    };
+  }
   private context() {
     return JSON.stringify([...contextAttributes.map((name) => this.getAttribute(name)), document.documentElement.lang]);
   }
@@ -137,11 +155,22 @@ export class InsigniaBuyer extends HTMLElement {
   }
   private clearPreparation() {
     if (InsigniaBuyer.preparationOwner === this) InsigniaBuyer.preparationOwner = undefined;
-    this.preparation?.controller.abort();
-    this.preparation?.warm?.destroy();
-    clearTimeout(this.preparation?.expiryTimer);
-    this.preparation?.removeAssets?.();
+    const preparation = this.preparation;
     this.preparation = undefined;
+    if (!preparation) return;
+    preparation.controller.abort();
+    preparation.warm?.destroy();
+    clearTimeout(preparation.expiryTimer);
+    preparation.removeAssets?.();
+  }
+  private currentPreparation() {
+    const preparation = this.preparation;
+    if (
+      preparation?.context === this.context() &&
+      !preparation.controller.signal.aborted &&
+      preparation.expiresAt > Date.now()
+    )
+      return preparation;
   }
   /** Buyer intent: fetch public presentation and the Designer's immutable assets ahead of a likely click. */
   private prepare() {
@@ -151,49 +180,20 @@ export class InsigniaBuyer extends HTMLElement {
       if (owner.mounting || owner.liveFrame) return;
       owner.clearPreparation();
     }
-    const context = this.context();
-    if (
-      this.preparation?.context === context &&
-      !this.preparation.controller.signal.aborted &&
-      this.preparation.expiresAt > Date.now()
-    )
-      return;
+    if (this.currentPreparation()) return;
     this.clearPreparation();
-    const productId = this.getAttribute('product-id') ?? '';
-    if (!/^[1-9][0-9]{0,19}$/.test(productId)) return;
+    const inputs = this.buyerContext();
+    if (!/^[1-9][0-9]{0,19}$/.test(inputs.productId)) return;
     const controller = new AbortController();
+    const { buyer, config } = loadConfig(inputs, controller.signal);
     InsigniaBuyer.preparationOwner = this;
-    const preparation = {
-      context,
+    const preparation: NonNullable<InsigniaBuyer['preparation']> = {
+      context: this.context(),
       controller,
       expiresAt: Date.now() + 60000,
-      source: import('./buyer').then(async ({ createBuyerApi, noteAnswer }) => {
-        const api = createBuyerApi({
-          proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
-          productId,
-          country: this.getAttribute('country') ?? '',
-          marketId: this.getAttribute('market-id') ?? undefined,
-          companyLocationId: this.getAttribute('company-location') ?? undefined,
-        });
-        const source = await noteAnswer(this, api.config(controller.signal));
-        // Presentation must not outlive a signed preview capability, even inside
-        // the short advisory cache. Quotes/acceptance never use this as authority.
-        for (const raw of Object.values(source.imageUrls)) {
-          const url = new URL(raw);
-          const date = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(url.searchParams.get('X-Amz-Date') ?? '');
-          const seconds = Number(url.searchParams.get('X-Amz-Expires'));
-          if (date && Number.isFinite(seconds) && seconds > 0) {
-            const instant = Date.UTC(
-              Number(date[1]),
-              Number(date[2]) - 1,
-              Number(date[3]),
-              Number(date[4]),
-              Number(date[5]),
-              Number(date[6]),
-            );
-            preparation.expiresAt = Math.min(preparation.expiresAt, instant + seconds * 1000);
-          }
-        }
+      source: buyer.then(async ({ buyerPresentationExpiry, noteAnswer }) => {
+        const source = await noteAnswer(this, config, controller.signal);
+        preparation.expiresAt = buyerPresentationExpiry(source, preparation.expiresAt);
         if (
           controller.signal.aborted ||
           this.preparation !== preparation ||
@@ -213,9 +213,6 @@ export class InsigniaBuyer extends HTMLElement {
         else preparation.warm = warm;
         return source;
       }),
-      warm: undefined as LiveDesigner | undefined,
-      expiryTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-      removeAssets: undefined as (() => void) | undefined,
     };
     this.preparation = preparation;
     void preparation.source.catch(() => {
@@ -253,27 +250,18 @@ export class InsigniaBuyer extends HTMLElement {
     const check = ++this.marketCheck;
     this.marketRefused = false;
     // Attributes arrive one by one: ask once they have settled, for the final context.
-    queueMicrotask(() => {
-      const productId = this.getAttribute('product-id') ?? '';
+    queueMicrotask(async () => {
+      const { proxyBase, productId, country, marketId } = this.buyerContext();
       if (check !== this.marketCheck || !this.isConnected || !this.soldOut() || !/^[1-9][0-9]{0,19}$/.test(productId))
         return;
-      const context = {
-        proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
-        productId,
-        country: this.getAttribute('country') ?? '',
-        marketId: this.getAttribute('market-id') ?? undefined,
-      };
+      const context = { proxyBase, productId, country, marketId };
       const key = contextKey(context);
       if (failedSoldOutChecks.has(key)) return;
-      const apply = (refused: boolean | undefined) => {
-        if (refused === undefined) failedSoldOutChecks.add(key);
-        if (check !== this.marketCheck || !refused) return;
-        this.marketRefused = true;
-        this.syncAvailability();
-      };
-      const answer = contextSupport(context);
-      if (typeof answer === 'boolean') apply(answer);
-      else void answer.then(apply);
+      const refused = await contextSupport(context, key);
+      if (refused === undefined) failedSoldOutChecks.add(key);
+      if (check !== this.marketCheck || !refused) return;
+      this.marketRefused = true;
+      this.syncAvailability();
     });
   }
   private quietLabel = false;
@@ -361,16 +349,14 @@ export class InsigniaBuyer extends HTMLElement {
     modal?: ReturnType<typeof createDesignerModal>,
   ): Promise<LiveDesigner> {
     const generation = this.generation;
-    const { mountLiveDesigner } = await import('./designer/controller');
+    const { mountLiveDesigner, readProductPageSelection } = await import('./designer/controller');
     return mountLiveDesigner({
       initiallyHidden,
       modal,
       source,
-      proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
+      ...this.buyerContext(),
       cartRoot: this.getAttribute('cart-root') ?? '/',
-      country: this.getAttribute('country') ?? '',
       marketId: this.getAttribute('market-id') ?? '',
-      companyLocationId: this.getAttribute('company-location') ?? undefined,
       locale: this.getAttribute('language') || document.documentElement.lang || 'en',
       storeName:
         this.getAttribute('store-name') ?? source.title ?? source.selectedSetup?.product.title ?? 'Customization',
@@ -379,7 +365,7 @@ export class InsigniaBuyer extends HTMLElement {
       storage: sessionStorage,
       repair: this.hasAttribute('repair'),
       line: this.line,
-      productPageSelection: () => this.productPageSelection(),
+      productPageSelection: () => readProductPageSelection(this),
       unavailableVariantIds: this.variantIds('unavailable-variant-ids'),
       listedVariantIds: this.variantIds('variant-ids'),
       isCurrent: () => generation === this.generation,
@@ -434,43 +420,6 @@ export class InsigniaBuyer extends HTMLElement {
     this.stopBusy = stopBusy;
     return stopBusy;
   }
-  /**
-   * The variant and quantity chosen in this product's form, read when the Designer opens. Only a starting point for a
-   * fresh design (#499): the Designer maps it to a variant it offers, and quotes still decide everything.
-   */
-  private productPageSelection() {
-    const productId = this.getAttribute('product-id');
-    const forms = [
-      ...(this.closest('.shopify-section, section, product-info, main') ?? document).querySelectorAll<HTMLFormElement>(
-        'form[action*="/cart/add"]',
-      ),
-    ];
-    let variantId: string | undefined;
-    let quantity = 1;
-    for (const form of forms) {
-      const product = form.querySelector<HTMLInputElement>('input[name="product-id"]')?.value;
-      if (product && productId && product !== productId) continue;
-      const value = form.querySelector<HTMLInputElement | HTMLSelectElement>('[name="id"]')?.value ?? '';
-      if (!/^[1-9][0-9]{0,19}$/.test(value)) continue;
-      variantId ??= value;
-      if (value !== variantId) continue;
-      // The quantity field may stand outside its form (`form` attribute), and a theme's instalments form, which can
-      // come first, has none.
-      const field = [...form.elements].find((control) => (control as HTMLInputElement).name === 'quantity') as
-        | HTMLInputElement
-        | undefined;
-      const chosen = Number(field?.value);
-      if (!field || !Number.isSafeInteger(chosen) || chosen < 1) continue;
-      // The theme writes Shopify's purchase limits of the variant on the field.
-      quantity = Math.max(Math.min(chosen, Number(field.max) || chosen), Number(field.min) || 1);
-      break;
-    }
-    if (!variantId) {
-      const fromUrl = new URLSearchParams(location.search).get('variant') ?? '';
-      if (/^[1-9][0-9]{0,19}$/.test(fromUrl)) variantId = fromUrl;
-    }
-    return variantId ? { variantId, quantity } : undefined;
-  }
   /** Shows an existing Designer again; true when nothing else is to be opened. */
   private async reopen(frame: NonNullable<InsigniaBuyer['liveFrame']>, generation: number) {
     this.liveFrame = frame;
@@ -493,21 +442,14 @@ export class InsigniaBuyer extends HTMLElement {
   private async mount() {
     if (this.mounting) return;
     const locale = this.getAttribute('language') || document.documentElement.lang;
-    preloadOpenPath(locale);
     const generation = this.generation;
     if (this.liveFrame && (await this.reopen(this.liveFrame, generation))) return;
-    const productId = this.getAttribute('product-id') ?? '';
-    const proxyBase = this.getAttribute('proxy-base') ?? '/apps/insignia';
-    if (!/^[1-9][0-9]{0,19}$/.test(productId)) {
+    const context = this.buyerContext();
+    if (!/^[1-9][0-9]{0,19}$/.test(context.productId)) {
       this.root.textContent = 'Customization unavailable';
       return;
     }
-    const prepared =
-      this.preparation?.context === this.context() &&
-      !this.preparation.controller.signal.aborted &&
-      this.preparation.expiresAt > Date.now()
-        ? this.preparation
-        : undefined;
+    const prepared = this.currentPreparation();
     if (!prepared) this.clearPreparation();
     if (prepared?.warm?.ready) {
       const warm = prepared.warm;
@@ -517,12 +459,23 @@ export class InsigniaBuyer extends HTMLElement {
     }
     this.mounting = true;
     const stopBusy = this.busy();
+    const opening = new AbortController();
+    this.cancelOpening = () => {
+      opening.abort();
+      stopBusy();
+    };
+    // Start the public read while the lazy code and language load. Apply its
+    // answer only once the opening still owns the localized dialog.
+    const cold = prepared ? undefined : loadConfig(context, opening.signal);
+    preloadOpenPath(locale);
     let modal: Awaited<ReturnType<typeof loadDesignerModal>>;
     try {
       modal = await loadDesignerModal(locale);
     } catch {
+      opening.abort();
       stopBusy();
       if (generation !== this.generation) return;
+      this.cancelOpening = undefined;
       this.mounting = false;
       this.unavailableNotice();
       this.left(false);
@@ -532,7 +485,6 @@ export class InsigniaBuyer extends HTMLElement {
       stopBusy();
       return;
     }
-    const opening = new AbortController();
     opening.signal.addEventListener('abort', () => prepared?.controller.abort(), { once: true });
     const pending = modal.createDesignerModal({
       locale,
@@ -565,41 +517,26 @@ export class InsigniaBuyer extends HTMLElement {
       pending.destroy();
     };
     try {
-      const { createBuyerApi, noteAnswer } = await import('./buyer');
-      const country = this.getAttribute('country') ?? '';
-      const api = createBuyerApi({
-        proxyBase,
-        productId,
-        country,
-        // Cart repair sends the Market too: an unsupported context is then known before anything opens (below).
-        marketId: this.getAttribute('market-id') ?? undefined,
-        companyLocationId: this.getAttribute('company-location') ?? undefined,
-      });
-      const candidate = prepared ? await prepared.source : undefined;
-      const source =
-        candidate && prepared && prepared.expiresAt > Date.now()
-          ? candidate
-          : await noteAnswer(this, api.config(opening.signal));
+      let source = await prepared?.source;
+      opening.signal.throwIfAborted();
+      if (!source || (prepared && prepared.expiresAt <= Date.now())) {
+        const { buyer, config } = cold ?? loadConfig(context, opening.signal);
+        const { noteAnswer } = await buyer;
+        source = await noteAnswer(this, config, opening.signal);
+      }
       if (generation !== this.generation) return;
-      {
-        let controller = prepared?.warm;
-        if (prepared) prepared.warm = undefined;
-        if (controller) {
-          controller.destroy();
-          controller = undefined;
-        }
-        if (!controller) {
-          controller = await this.createController(source, false, pending);
-          adopted = true;
-        }
-        if (generation !== this.generation) {
-          controller.destroy();
-          return;
-        }
-        this.liveFrame = controller;
-        this.shown = true;
+      if (prepared) {
+        prepared.warm?.destroy();
+        prepared.warm = undefined;
+      }
+      const controller = await this.createController(source, false, pending);
+      adopted = true;
+      if (generation !== this.generation) {
+        controller.destroy();
         return;
       }
+      this.liveFrame = controller;
+      this.shown = true;
     } catch (error) {
       if (opening.signal.aborted || generation !== this.generation) return;
       pending.failed(error);
@@ -677,43 +614,24 @@ const contextAnswers = new Map<string, boolean | Promise<boolean | undefined>>()
 type StorefrontContext = { proxyBase: string; productId: string; country: string; marketId?: string };
 const contextKey = (input: StorefrontContext) =>
   JSON.stringify([input.proxyBase, input.productId, input.country, input.marketId ?? '']);
-function contextSupport(input: StorefrontContext): boolean | Promise<boolean | undefined> {
-  const key = contextKey(input);
+function contextSupport(input: StorefrontContext, key = contextKey(input)) {
   const known = contextAnswers.get(key);
   if (known !== undefined) return known;
-  // The same URL as the buyer API's config read.
-  const params = new URLSearchParams({ productId: input.productId });
-  if (/^[A-Z]{2}$/.test(input.country)) params.set('country', input.country);
-  if (input.marketId !== undefined) params.set('marketId', input.marketId);
-  // The buyer API accepts only these, so a page-load answer always matches what a click would get.
-  const asked = (
-    proxyBasePattern.test(input.proxyBase) && /^[1-9][0-9]{0,19}$/.test(input.productId)
-      ? fetch(`${input.proxyBase}/v1/config?${params}`, {
-          // Shopify's storefront access gate needs its same-origin cookie.
-          credentials: 'same-origin',
-          cache: 'no-store',
-          redirect: 'error',
-          signal: AbortSignal.timeout(10000),
-          headers: { Accept: 'application/json' },
-        }).then(
-          async (response) => {
-            if (response.ok) {
-              // Only the status matters: the presentation is not needed here.
-              void response.body?.cancel().catch(() => {});
-              return false;
-            }
-            if (response.status !== 422) return undefined;
-            const body: unknown = await response.json().catch(() => null);
-            return (body as { code?: unknown } | null)?.code === 'UNSUPPORTED_MARKET' ? true : undefined;
-          },
-          () => undefined,
-        )
-      : Promise.resolve(undefined)
-  ).then((answer) => {
-    if (answer === undefined) contextAnswers.delete(key);
-    else contextAnswers.set(key, answer);
-    return answer;
-  });
+  const asked = requestBuyerConfig(input)
+    .then(async (response) => {
+      if (response.ok) {
+        // Only the status matters: the presentation is not needed here.
+        void response.body?.cancel().catch(() => {});
+        return false;
+      }
+      if (response.status === 422 && (await response.json())?.code === 'UNSUPPORTED_MARKET') return true;
+    })
+    .catch(() => undefined)
+    .then((answer) => {
+      if (answer === undefined) contextAnswers.delete(key);
+      else contextAnswers.set(key, answer);
+      return answer;
+    });
   contextAnswers.set(key, asked);
   return asked;
 }

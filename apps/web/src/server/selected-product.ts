@@ -157,6 +157,28 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
     if (product.productionChoices.labels.values)
       labels.values = structuredClone(product.productionChoices.labels.values);
   }
+  const previousPriceLabels = previous.labels?.prices;
+  // Inherited keys still reach label validation for retained rule IDs such as toString.
+  const mayCarryPriceLabels =
+    previousPriceLabels && previous.pricingRules.some((rule) => rule.id in previousPriceLabels);
+  // Unlabeled rules still participate in legacy ambiguity and first-match order.
+  const previousRulesByPlacement = mayCarryPriceLabels
+    ? new Map<string, Map<string, { id: string; stepId: string }[]>>()
+    : undefined;
+  if (previousRulesByPlacement) {
+    for (const { id, scope } of previous.pricingRules) {
+      if (scope.kind !== 'step' || scope.methodId === undefined) continue;
+      const { placementId, methodId, stepId } = scope;
+      let byMethod = previousRulesByPlacement.get(placementId);
+      if (!byMethod) {
+        byMethod = new Map();
+        previousRulesByPlacement.set(placementId, byMethod);
+      }
+      const rules = byMethod.get(methodId);
+      if (rules) rules.push({ id, stepId });
+      else byMethod.set(methodId, [{ id, stepId }]);
+    }
+  }
   const priceLabels: Record<string, string> = {};
   labels.prices = priceLabels;
   const geometry: GeometryV1 = { version: GEOMETRY_VERSION, views: [], steps: [] };
@@ -196,6 +218,7 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
         continue;
       }
       if (placement.name.trim()) labels.placements![placement.id] = placement.name.trim();
+      const previousRulesByMethod = previousRulesByPlacement?.get(placement.id);
       const steps: string[] = [];
       for (const size of placement.sizes) {
         const id = selectedStepIdentity(placement.id, size.id);
@@ -221,18 +244,17 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
           const decimal = priceDecimal(methodId, size);
           if (decimal === '') continue; // Missing is unavailable; it never becomes free.
           const priceId = selectedPriceIdentity(id, methodId);
-          const priorRules = previous.pricingRules.filter(
-            (rule) =>
-              rule.scope.kind === 'step' && rule.scope.placementId === placement.id && rule.scope.methodId === methodId,
-          );
-          const priorStep = readSelectedStepIdentity(
-            placement.id,
-            size.id,
-            priorRules.flatMap((rule) => (rule.scope.kind === 'step' ? [rule.scope.stepId] : [])),
-          );
-          const prior = priorRules.find((rule) => rule.scope.kind === 'step' && rule.scope.stepId === priorStep);
-          const priorLabel = prior ? previous.labels?.prices?.[prior.id] : undefined;
-          if (priorLabel !== undefined) priceLabels[priceId] = priorLabel;
+          const priorRules = previousRulesByMethod?.get(methodId);
+          if (priorRules && previousPriceLabels) {
+            const priorStep = readSelectedStepIdentity(
+              placement.id,
+              size.id,
+              priorRules.map((rule) => rule.stepId),
+            );
+            const prior = priorRules.find((rule) => rule.stepId === priorStep);
+            const priorLabel = prior ? previousPriceLabels[prior.id] : undefined;
+            if (priorLabel !== undefined) priceLabels[priceId] = priorLabel;
+          }
           pricingRules.push({
             id: priceId,
             scope: { kind: 'step', placementId: placement.id, stepId: id, methodId },

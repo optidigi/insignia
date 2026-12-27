@@ -307,8 +307,9 @@ for (const grouped of [false, true])
       const entry = page.locator('.quantity-entry');
       await entry.waitFor();
       assert.doesNotMatch(await entry.innerText(), /Selection|Colou?r/i);
-      const small = entry.getByRole('textbox', { name: /Small/ });
-      const large = entry.getByRole('textbox', { name: /Large/ });
+      const optionPrefix = grouped ? '' : 'Size ';
+      const small = entry.getByRole('textbox', { name: `${optionPrefix}Small quantity`, exact: true });
+      const large = entry.getByRole('textbox', { name: `${optionPrefix}Large quantity`, exact: true });
       await large.fill('42');
       await small.fill('1');
       const limit = page.locator('.quantity-cart-limit');

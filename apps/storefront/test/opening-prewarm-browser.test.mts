@@ -2,19 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium, firefox } from 'playwright';
 import { blueShirtConfig } from './buyer-configs.mts';
-import { createStorefrontTestServer, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
+import { createStorefrontTestServer, deferred, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
 
 const BROWSER_TEST_TIMEOUT_MS = 60_000;
-
-function deferred() {
-  let resolve: () => void = () => {
-    throw new Error('Deferred not initialized');
-  };
-  const promise = new Promise<void>((accept) => {
-    resolve = accept;
-  });
-  return { promise, resolve };
-}
 
 const config = { ...blueShirtConfig, title: 'Prepared shirt', shopCurrency: 'USD' };
 const sessionGrant = () => ({
@@ -204,8 +194,10 @@ for (const engine of [chromium, firefox])
     });
     await page.waitForLoadState('networkidle');
     assert.deepEqual(paths, [], 'an ordinary cart view reads no Insignia configuration');
-    await page.locator('insignia-buyer button').hover();
-    await page.waitForResponse((response) => new URL(response.url()).pathname === '/apps/insignia/v1/config');
+    await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === '/apps/insignia/v1/config'),
+      page.locator('insignia-buyer button').hover(),
+    ]);
     assert.deepEqual(paths, ['/apps/insignia/v1/config'], 'pointer intent still prepares before the click');
   });
 

@@ -13,7 +13,12 @@ import {
   credentialUnpersistedReporter,
 } from './handlers.js';
 import { createWorkerLeftoverProductFields } from './leftover-product-fields.js';
-import { createWorkerResources, exitAfterFailedStart, startWorkerProcess } from './process.js';
+import {
+  createWorkerResources,
+  exitAfterFailedStart,
+  installWorkerSignalHandlers,
+  startWorkerProcess,
+} from './process.js';
 import { createWorkerProductPresence } from './product-presence.js';
 import { createPurchaseRunner } from './purchase-runner.js';
 import { createWorkerReconciliation } from './reconciliation.js';
@@ -130,20 +135,11 @@ if (process.argv.includes('--diagnostic')) {
   });
   void reconciliation.runOnce();
   void checkSchemaLedger();
-  let stopping = false;
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.on(signal, () => {
-      if (stopping) return;
-      stopping = true;
-      // During a fault exit, running.stop() waits for it, and release() is the one already begun.
-      void (async () => {
-        await resources.stopPasses();
-        await running.stop();
-        await resources.release();
-      })().catch((error: unknown) => {
-        console.error(error);
-        process.exitCode = 1;
-      });
-    });
-  }
+  installWorkerSignalHandlers(async () => {
+    // Stop intake immediately and keep the queue open for passes already using it.
+    await Promise.all([running.stopWork(), resources.stopPasses()]);
+    // During a fault exit, running.stop() waits for it, and release() is the one already begun.
+    await running.stop();
+    await resources.release();
+  });
 }

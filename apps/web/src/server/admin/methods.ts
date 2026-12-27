@@ -124,16 +124,19 @@ export function createMethodLibrary(
           async () => {
             const before = await saved(tx);
             const method = await core.methodCatalog.saveConfiguration(tx, shopId, value, expectedVersion, currency);
-            if (method)
+            if (method) {
+              const savedDrafts = drafts ? await core.livePrices.saveDrafts(tx, shopId, value.id, drafts) : null;
               await reconcileSelectedMethodDrafts({
                 core,
                 transaction: tx,
                 shopId,
                 methodId: value.id,
                 current: method,
-                ...(drafts ? { configIds: await core.livePrices.saveDrafts(tx, shopId, value.id, drafts) } : {}),
+                ...(savedDrafts ? { configIds: savedDrafts.reconcile } : {}),
               });
-            if (method && newPrice(before)) await core.livePrices.save(tx, shopId, price, live);
+              if (savedDrafts && newPrice(before))
+                await core.livePrices.save(tx, shopId, price, live, savedDrafts.stale);
+            }
             return JSON.stringify(
               method
                 ? {

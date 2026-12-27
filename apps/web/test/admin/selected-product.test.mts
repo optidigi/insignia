@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { MerchantDraftSchema, resolveVariantPhotoView, SelectedProductSetupSchema } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
 import { buyerGeometry } from '../../src/server/merchant-preview/geometry.ts';
@@ -81,6 +82,36 @@ test('selected setup persists actual physical sizes and final prices without tre
   assert.deepEqual(
     selectedPublicationProblems(draft).map(({ message }) => message),
     [],
+  );
+});
+
+test('absent and empty stored price labels produce the same selected draft', () => {
+  const draft = selectedProductDraft(setup, previous);
+  for (const labels of [undefined, {}, { prices: {} }]) {
+    const saved = selectedProductDraft(setup, { ...draft, labels });
+    assert.deepEqual(saved.labels?.prices, {});
+    assert.deepEqual(saved, draft);
+  }
+});
+
+test('an empty stored price label map still rejects an inherited value for a matching legacy rule ID', () => {
+  const draft = selectedProductDraft(setup, previous);
+  const [firstRule, ...otherRules] = draft.pricingRules;
+  assert(firstRule);
+  const retained = MerchantDraftSchema.parse({
+    ...draft,
+    pricingRules: [{ ...firstRule, id: 'toString' }, ...otherRules],
+    labels: { ...draft.labels, prices: {} },
+  });
+  assert.throws(
+    () => selectedProductDraft(setup, retained),
+    (error: unknown) =>
+      error instanceof Error &&
+      'issues' in error &&
+      Array.isArray(error.issues) &&
+      error.issues.some(
+        ({ code, path }) => code === 'invalid_type' && isDeepStrictEqual(path, ['labels', 'prices', firstRule.id]),
+      ),
   );
 });
 
@@ -730,7 +761,42 @@ test('canonical tuple migration preserves only the legacy price label for the ex
   assert.equal(migrated.labels?.prices?.[migrated.pricingRules[0]!.id], 'Print label');
   assert.equal(migrated.labels?.prices?.[migrated.pricingRules[1]!.id], 'Other label');
   assert.equal(Object.keys(migrated.labels?.prices ?? {}).length, 2);
+
+  const [currentPrint] = current.pricingRules;
+  const [, migratedOther] = migrated.pricingRules;
+  assert(currentPrint && migratedOther);
+  const ambiguous = selectedProductDraft(changed, {
+    ...legacy,
+    pricingRules: [...legacy.pricingRules, currentPrint],
+  });
+  assert.deepEqual(ambiguous.labels?.prices, { [migratedOther.id]: 'Other label' });
+
+  const ambiguousWithUnlabeledLegacy = selectedProductDraft(changed, {
+    ...legacy,
+    pricingRules: [currentPrint, ...legacy.pricingRules],
+    labels: { ...legacy.labels, prices: { [currentPrint.id]: 'Current label' } },
+  });
+  assert.deepEqual(ambiguousWithUnlabeledLegacy.labels?.prices, {});
 });
+
+test('only the first retained rule for the same step and method can supply its price label', () => {
+  const draft = selectedProductDraft(setup, previous);
+  const [first, ...rest] = draft.pricingRules;
+  assert(first);
+  const duplicate = { ...first, id: 'legacy-duplicate' };
+  const retained = MerchantDraftSchema.parse({
+    ...draft,
+    pricingRules: [first, duplicate, ...rest],
+    labels: { ...draft.labels, prices: { [duplicate.id]: 'Retained label' } },
+  });
+
+  assert.deepEqual(selectedProductDraft(setup, retained).labels?.prices, {});
+  assert.deepEqual(
+    selectedProductDraft(setup, { ...retained, pricingRules: [duplicate, first, ...rest] }).labels?.prices,
+    { [first.id]: 'Retained label' },
+  );
+});
+
 test('copied retained production choices project into independently saved core definitions and labels', () => {
   const copied = structuredClone(setup);
   copied.product.productionChoices = {

@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import { Liquid } from 'liquidjs';
 import { type BrowserType, chromium, firefox, type Page } from 'playwright';
 import { blueShirtConfig } from './buyer-configs.mts';
-import { createStorefrontTestServer, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
+import { createStorefrontTestServer, deferred, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
 
 const BROWSER_TEST_TIMEOUT_MS = 60_000;
 
@@ -201,6 +201,26 @@ for (const engine of [chromium, firefox]) {
     await page.locator('insignia-buyer button').click();
     await waitForOpenedDesigner(page);
     await opened;
+  });
+
+  test(`${engine.name()}: the cold frame requests its Latin font while the main stylesheet is pending`, {
+    timeout: BROWSER_TEST_TIMEOUT_MS,
+  }, async (t) => {
+    const { page } = await fixture(t, engine);
+    const stylesheet = deferred();
+    await page.route('**/insignia-designer.css', async (route) => {
+      await stylesheet.promise;
+      await route.continue();
+    });
+    try {
+      const font = page.waitForRequest('**/insignia-designer-font-latin.css', { timeout: 5000 });
+      await page.locator('insignia-buyer button').evaluate((button: HTMLButtonElement) => button.click());
+      await font;
+      assert.equal(await page.locator('dialog:modal > iframe').isVisible(), false);
+    } finally {
+      stylesheet.resolve();
+    }
+    await waitForOpenedDesigner(page);
   });
 
   test(`${engine.name()}: a stalled Latin font stylesheet holds the Designer back about 3 s, not until it fails`, {
