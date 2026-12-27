@@ -159,6 +159,38 @@ for (const engine of [chromium, firefox]) {
   });
 }
 
+for (const [engine, failure, next] of [
+  [chromium, { ...leftOut, status: 500 }, leftOut],
+  [firefox, { ...denied(), status: 503 }, { json: config }],
+] as const) {
+  test(`${engine.name()}: a ${failure.status} entitlement answer leaves Customize on and waits for Try again`, {
+    timeout: BROWSER_TEST_TIMEOUT_MS,
+  }, async (t) => {
+    const { page, reads, answers } = await fixture(t, { engine, answers: { '111': failure } });
+    await press(page);
+    const screen = page.locator('dialog:modal');
+    await screen.getByRole('alert').waitFor();
+    assert.deepEqual(
+      { button: await state(page), title: await screen.getByRole('heading').textContent() },
+      { button: [ON], title: 'Customization couldn’t load' },
+    );
+    assert.deepEqual(reads, ['111']);
+
+    answers['111'] = next;
+    await screen.getByRole('button', { name: 'Try again', exact: true }).click();
+    if (next === leftOut) {
+      await screen.getByRole('heading', { name: 'You can’t customize this right now', exact: true }).waitFor();
+      assert.equal(await screen.getByRole('button', { name: 'Try again', exact: true }).count(), 0);
+      await turnedOff(page);
+      assert.deepEqual(await state(page), [OFF]);
+    } else {
+      await designer(page).locator('.app').waitFor();
+      assert.deepEqual(await state(page), [ON]);
+    }
+    assert.deepEqual(reads, ['111', '111']);
+  });
+}
+
 test('only that answer turns the button off: another refusal, an outage or an older server leaves it on', {
   timeout: BROWSER_TEST_TIMEOUT_MS,
 }, async (t) => {
@@ -182,6 +214,10 @@ test('only that answer turns the button off: another refusal, an outage or an ol
     await page.locator('insignia-buyer > button').click();
     await page.getByText(text, { exact: true }).waitFor();
     assert.deepEqual(await state(page), [ON], name);
+    assert.equal(
+      await page.getByRole('button', { name: 'Try again', exact: true }).count(),
+      text === TRY_AGAIN ? 1 : 0,
+    );
   }
 });
 

@@ -46,6 +46,22 @@ test('a configuration body captured ahead of the Designer still has the response
   await assert.rejects(readBuyerConfig(configContext, reply), { message: 'Response too large' });
 });
 
+test('a Shopify company price lookup cannot refuse customization on plan grounds', async () => {
+  const api = createBuyerApi({
+    ...configContext,
+    companyLocationId: '77',
+    fetchImpl: async (url) =>
+      requestUrl(url) === '/products/shirt.js'
+        ? Response.json(planRefusal, { status: 403 })
+        : Response.json({ ...shirtConfig, handle: 'shirt' }),
+  });
+  await assert.rejects(api.config(), (error: unknown) => {
+    assert(error instanceof Error);
+    assert.deepEqual({ ...error }, { status: 403, code: undefined, retryAfter: 0 });
+    return true;
+  });
+});
+
 function tabStorage(values: Map<string, string>) {
   return {
     getItem: (key: string) => values.get(key) ?? null,
@@ -150,6 +166,25 @@ test('buyer and artwork API use one private capability and locale proxy prefix',
     assert.equal(jsonRecord(String(init.body)).capability, 'abc.def');
     assert.equal(init.credentials, 'same-origin');
   }
+});
+
+test('a guest artwork error keeps its code without marking the product as excluded from the plan', async () => {
+  const api = createBuyerApi({
+    ...configContext,
+    fetchImpl: async (url) =>
+      requestUrl(url).includes('/v1/sessions')
+        ? Response.json({
+            capability: 'abc.def',
+            sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            expiresAt: new Date(Date.now() + 60000).toISOString(),
+          })
+        : Response.json(planRefusal, { status: 403 }),
+  });
+  await assert.rejects(api.artwork('/api/artwork'), (error: unknown) => {
+    assert(error instanceof Error);
+    assert.deepEqual({ ...error }, { status: 403, code: 'ENTITLEMENT_DENIED', retryAfter: 0 });
+    return true;
+  });
 });
 
 test('the guest artwork API refuses the original download before sending any request', async () => {

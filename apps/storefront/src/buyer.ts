@@ -114,14 +114,25 @@ const usable = (value: Session) =>
   Number.isFinite(Date.parse(value.expiresAt)) &&
   Date.parse(value.expiresAt) > Date.now();
 
-async function decodeBuyerResponse<T>(response: Response, route?: string, body = response.text()): Promise<T> {
+const companyPrices = Symbol('Shopify company prices');
+
+async function decodeBuyerResponse<T>(
+  response: Response,
+  route?: string | typeof companyPrices,
+  body = response.text(),
+): Promise<T> {
   if (!response.ok) {
     const error = await body.then(JSON.parse).catch(() => ({}));
+    const configRoute = route === 'config';
+    const code =
+      error?.code === 'ENTITLEMENT_DENIED' && (route === companyPrices || (configRoute && response.status !== 403))
+        ? undefined
+        : error?.code;
     throw Object.assign(
       new Error(typeof error?.message === 'string' ? error.message : 'Customization request unavailable'),
       {
         status: response.status,
-        code: error?.code,
+        code,
         retryAfter: Number(response.headers.get('Retry-After')) || 0,
         ...(response.status === 409 && error?.code === 'REVIEW_REQUIRED' && error?.acceptanceOutcome === 'declined'
           ? { acceptanceOutcome: 'declined' as const }
@@ -132,7 +143,7 @@ async function decodeBuyerResponse<T>(response: Response, route?: string, body =
         ...(response.status === 429 && error?.code === 'RATE_LIMITED' && error?.details?.reason === 'SESSION_QUOTA'
           ? { reason: 'SESSION_QUOTA' as const }
           : {}),
-        ...(error?.code === 'ENTITLEMENT_DENIED' && error?.details?.reason === 'NOT_IN_PLAN'
+        ...(configRoute && code === 'ENTITLEMENT_DENIED' && error?.details?.reason === 'NOT_IN_PLAN'
           ? { reason: 'NOT_IN_PLAN' as const }
           : {}),
       },
@@ -141,7 +152,7 @@ async function decodeBuyerResponse<T>(response: Response, route?: string, body =
   const text = await body;
   if (text.length > 1048576) throw new Error('Response too large');
   const parsed: unknown = JSON.parse(text);
-  if (!route) return parsed as T;
+  if (!route || route === companyPrices) return parsed as T;
   let validated: unknown;
   try {
     validated = parseBuyerResponse(route, parsed);
@@ -175,7 +186,7 @@ export async function readBuyerConfig(
     `${root}products/${encodeURIComponent(config.handle)}.js`,
     buyerRequestOptions(signal),
   )
-    .then((response) => decodeBuyerResponse<ProductJs>(response))
+    .then((response) => decodeBuyerResponse<ProductJs>(response, companyPrices))
     .catch((error: { status?: unknown }) => {
       // Shopify answers 404 for a product outside this company's catalog.
       throw error.status === 404 ? refused() : error;
