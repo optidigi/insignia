@@ -1,6 +1,5 @@
 {
   "index": {
-    "title": "Techniques de personnalisation",
     "search": "Rechercher des techniques",
     "filter": "Filtrer les techniques",
     "region": "Techniques de personnalisation",
@@ -79,8 +78,7 @@
     "price": {
       "productSpecific": "Propre au produit",
       "notSet": "Prix non défini",
-      "free": "Gratuit",
-      "perPlacementPerGarment": "par emplacement et par article"
+      "free": "Gratuit"
     }
   },
   "workflow": {
@@ -141,8 +139,6 @@
       "productPricingDescription": "Définissez les prix de chaque emplacement et de chaque taille de visuel pour chaque produit.",
       "fixedPriceDescription": "Les nouvelles configurations de produit reprendront le même prix pour chaque emplacement et chaque taille du visuel.",
       "productSpecificDescription": "Gérez les prix sur chaque produit. Les emplacements sans prix ne peuvent pas être proposés aux clients.",
-      "manualAssignmentDescription": "Rendez cette technique disponible pour l’ajouter aux configurations de produit sélectionnées.",
-      "tagAssignmentDescription": "Proposez cette technique dans les configurations de produit correspondantes. Les techniques déjà copiées dans les produits ne changent pas.",
       "duplicateDescription": "La description et les paramètres de tarification sont copiés. Les emplacements des produits et leurs prix propres doivent être configurés séparément.",
       "leaveHeading": "Abandonner les modifications non enregistrées ?",
       "leaveDescription": "Vos modifications non enregistrées de cette technique seront perdues.",
@@ -171,8 +167,7 @@
     },
     "pricing": {
       "fixed": "Prix fixe",
-      "productSpecific": "Prix propres au produit",
-      "perPlacement": "Les prix propres au produit se gèrent sur chaque produit."
+      "productSpecific": "Prix propres au produit"
     },
     "filter": {
       "allProducts": "Tous les produits",
@@ -183,7 +178,6 @@
       "filterProducts": "Filtrer les produits"
     },
     "empty": {
-      "noProducts": "Aucun produit ne correspond à cette recherche ou à ce filtre de configuration.",
       "loadFailure": "Impossible de charger les techniques.",
       "notUsed": "Aucun produit n’utilise encore cette technique."
     },
@@ -225,46 +219,6 @@
     "nextProducts": "Résultats de produits suivants"
   },
   "library": {
-    "removeHeading": "Retirer {{methodName}} ?",
-    "removeHeadingFallback": "Retirer la technique ?",
-    "removeDescription": "Les configurations de produit et les commandes existantes conserveront leur copie de cette technique.",
-    "removeErrorHeading": "Impossible de retirer la technique",
-    "saveErrorHeading": "Impossible d’enregistrer la technique",
-    "renameHeading": "Renommer la technique",
-    "addHeading": "Ajouter une technique",
-    "nameExample": "Par exemple, broderie ou sérigraphie.",
-    "loading": "Chargement des techniques de personnalisation",
-    "errors": {
-      "readFailed": "Les techniques de personnalisation sont indisponibles. Réessayez.",
-      "responseInvalid": "Impossible de charger les techniques de personnalisation. Réessayez.",
-      "authorizationDenied": "Impossible de vérifier votre accès. Rouvrez Insignia depuis l’interface d’administration Shopify et réessayez.",
-      "writeUncertain": "Impossible de confirmer le résultat. Réessayez pour le vérifier avant d’effectuer une autre modification.",
-      "saveRejected": "Impossible d’enregistrer la technique. Vérifiez son nom et réessayez.",
-      "removeRejected": "Impossible de retirer la technique. Réessayez.",
-      "reopenHeading": "Rouvrez Insignia depuis l’interface d’administration Shopify",
-      "unavailableHeading": "Techniques de personnalisation indisponibles",
-      "updateHeading": "Impossible de mettre à jour la bibliothèque",
-      "checkLastChangeHeading": "Vérifiez la dernière modification",
-      "checkLastChange": "Impossible de confirmer le résultat. Réessayez pour le vérifier. Cela ne créera pas une deuxième copie."
-    },
-    "notices": {
-      "removed": "Technique retirée. Les configurations de produit existantes restent inchangées.",
-      "saved": "Bibliothèque enregistrée. Les configurations de produit existantes restent inchangées."
-    },
-    "actions": {
-      "add": "Ajouter une technique",
-      "reload": "Recharger les techniques",
-      "retryRemoval": "Réessayer de retirer la technique",
-      "remove": "Retirer la technique",
-      "retrySave": "Réessayer d’enregistrer",
-      "retryLastChange": "Vérifier la dernière modification",
-      "rename": "Renommer"
-    },
-    "empty": {
-      "searchDescription": "Essayez un autre nom ou effacez votre recherche.",
-      "noMethods": "Aucune technique de personnalisation pour le moment",
-      "noMethodsDescription": "Ajoutez les services proposés par votre boutique. Réutilisez-les dans la configuration des produits."
-    },
-    "copyNote": "Les modifications s’appliquent aux nouvelles configurations de produit. Les configurations existantes conservent leur propre copie."
+    "loading": "Chargement des techniques de personnalisation"
   }
 }

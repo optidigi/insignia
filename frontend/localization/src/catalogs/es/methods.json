@@ -1,6 +1,5 @@
 {
   "index": {
-    "title": "Técnicas de personalización",
     "search": "Buscar técnicas",
     "filter": "Filtrar técnicas",
     "region": "Técnicas de personalización",
@@ -79,8 +78,7 @@
     "price": {
       "productSpecific": "Específico por producto",
       "notSet": "Precio sin definir",
-      "free": "Gratis",
-      "perPlacementPerGarment": "por zona y por artículo"
+      "free": "Gratis"
     }
   },
   "workflow": {
@@ -141,8 +139,6 @@
       "productPricingDescription": "Define el precio de cada zona y tamaño de diseño de cada producto.",
       "fixedPriceDescription": "Usa el mismo precio por zona y tamaño en las nuevas configuraciones de producto.",
       "productSpecificDescription": "Gestiona los precios de cada producto. Las zonas sin precio no se pueden ofrecer a los clientes.",
-      "manualAssignmentDescription": "Permite añadir esta técnica a las configuraciones de los productos seleccionados.",
-      "tagAssignmentDescription": "Ofrece esta técnica en las configuraciones de los productos que coincidan. Las copias existentes no cambiarán.",
       "duplicateDescription": "Duplica la descripción y los ajustes de precios. Las zonas de cada producto y los precios específicos deben configurarse por separado.",
       "leaveHeading": "¿Descartar los cambios sin guardar?",
       "leaveDescription": "Se perderán los cambios sin guardar de esta técnica.",
@@ -171,8 +167,7 @@
     },
     "pricing": {
       "fixed": "Precio fijo",
-      "productSpecific": "Precios específicos por producto",
-      "perPlacement": "Los precios específicos por producto se gestionan en cada producto."
+      "productSpecific": "Precios específicos por producto"
     },
     "filter": {
       "allProducts": "Todos los productos",
@@ -183,7 +178,6 @@
       "filterProducts": "Filtrar productos"
     },
     "empty": {
-      "noProducts": "Ningún producto coincide con esta búsqueda o filtro de configuración.",
       "loadFailure": "No se pudieron cargar las técnicas.",
       "notUsed": "Ningún producto usa esta técnica todavía."
     },
@@ -225,46 +219,6 @@
     "nextProducts": "Resultados de productos siguientes"
   },
   "library": {
-    "removeHeading": "¿Eliminar {{methodName}}?",
-    "removeHeadingFallback": "¿Eliminar técnica?",
-    "removeDescription": "Las configuraciones de productos y los pedidos existentes conservarán su copia de esta técnica.",
-    "removeErrorHeading": "No se pudo eliminar la técnica",
-    "saveErrorHeading": "No se pudo guardar la técnica",
-    "renameHeading": "Cambiar nombre de la técnica",
-    "addHeading": "Añadir técnica",
-    "nameExample": "Por ejemplo: bordado o serigrafía.",
-    "loading": "Cargando las técnicas de personalización",
-    "errors": {
-      "readFailed": "Las técnicas de personalización no están disponibles. Vuelve a intentarlo.",
-      "responseInvalid": "No se pudieron cargar las técnicas de personalización. Vuelve a intentarlo.",
-      "authorizationDenied": "No se pudo verificar tu acceso. Vuelve a abrir Insignia desde el panel de control de Shopify.",
-      "writeUncertain": "No se pudo confirmar el resultado. Vuelve a intentarlo para comprobarlo antes de hacer otro cambio.",
-      "saveRejected": "No se pudo guardar la técnica. Revisa el nombre y vuelve a intentarlo.",
-      "removeRejected": "No se pudo eliminar la técnica. Vuelve a intentarlo.",
-      "reopenHeading": "Vuelve a abrir Insignia desde el panel de control de Shopify",
-      "unavailableHeading": "Técnicas de personalización no disponibles",
-      "updateHeading": "No se pudo actualizar la biblioteca",
-      "checkLastChangeHeading": "Comprueba el último cambio",
-      "checkLastChange": "No se pudo confirmar el resultado. Vuelve a intentarlo para comprobarlo; no se creará una segunda copia."
-    },
-    "notices": {
-      "removed": "Técnica eliminada. Las configuraciones de productos existentes no han cambiado.",
-      "saved": "Biblioteca guardada. Las configuraciones de productos existentes no han cambiado."
-    },
-    "actions": {
-      "add": "Añadir técnica",
-      "reload": "Volver a cargar las técnicas",
-      "retryRemoval": "Volver a intentar la eliminación",
-      "remove": "Eliminar técnica",
-      "retrySave": "Volver a intentar guardar",
-      "retryLastChange": "Volver a intentar el último cambio",
-      "rename": "Cambiar nombre"
-    },
-    "empty": {
-      "searchDescription": "Prueba con otro nombre o borra la búsqueda.",
-      "noMethods": "Todavía no hay técnicas de personalización",
-      "noMethodsDescription": "Añade los servicios que ofrece tu tienda. Reutilízalos al configurar los productos."
-    },
-    "copyNote": "Los cambios se aplican a las nuevas configuraciones de producto. Las configuraciones existentes conservan su propia copia."
+    "loading": "Cargando las técnicas de personalización"
   }
 }

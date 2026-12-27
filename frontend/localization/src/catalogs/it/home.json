@@ -1,5 +1,4 @@
 {
-  "page": "Pagina iniziale",
   "sections": {
     "home": "Pagina iniziale",
     "products": "Prodotti",
@@ -101,7 +100,6 @@
       "customizedItems": "Articoli personalizzati ordinati",
       "customizedItemsDefinition": "Quantità totale di articoli personalizzati ordinati. Gli ordini di prova vengono conteggiati, quelli annullati no."
     },
-    "orders": "Visualizza gli ordini",
     "unavailable": "Le statistiche non sono disponibili al momento.",
     "metricLink": "{{metricLabel}}: {{formattedCount}}. Visualizza gli ordini",
     "metricLinkWithChange": "{{metricLabel}}: {{formattedCount}}. {{changeSummary}}. Visualizza gli ordini",
@@ -109,8 +107,7 @@
       "increase": "Aumento del {{formattedPercent}} rispetto ai {{days}} giorni precedenti",
       "decrease": "Diminuzione del {{formattedPercent}} rispetto ai {{days}} giorni precedenti",
       "unchanged": "Variazione del {{formattedPercent}} rispetto ai {{days}} giorni precedenti"
-    },
-    "metricValueExact": "{{metricLabel}}: {{formattedCount}}"
+    }
   },
   "guidance": {
     "complete": "Guida alla configurazione completata",
@@ -207,6 +204,5 @@
     "storePreparing_one": "Il tuo negozio è ancora in preparazione per la personalizzazione: Shopify ha bisogno di un po' di tempo per avviare Insignia nel carrello e nel checkout. Potrai pubblicare i prodotti dall'{{time}}.",
     "storePreparing_many": "Il tuo negozio è ancora in preparazione per la personalizzazione. Potrai pubblicare i prodotti dalle {{time}}.",
     "storePreparing_other": "Il tuo negozio è ancora in preparazione per la personalizzazione: Shopify ha bisogno di un po' di tempo per avviare Insignia nel carrello e nel checkout. Potrai pubblicare i prodotti dalle {{time}}."
-  },
-  "homePreview": {}
+  }
 }

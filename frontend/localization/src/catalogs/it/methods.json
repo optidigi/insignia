@@ -1,6 +1,5 @@
 {
   "index": {
-    "title": "Tecniche di decorazione",
     "search": "Cerca tecniche",
     "filter": "Filtra le tecniche",
     "region": "Tecniche di decorazione",
@@ -79,8 +78,7 @@
     "price": {
       "productSpecific": "Specifico per prodotto",
       "notSet": "Prezzo non impostato",
-      "free": "Gratis",
-      "perPlacementPerGarment": "per posizione, per articolo"
+      "free": "Gratis"
     }
   },
   "workflow": {
@@ -141,8 +139,6 @@
       "productPricingDescription": "Imposta i prezzi per le posizioni e le dimensioni di decorazione di ogni prodotto.",
       "fixedPriceDescription": "Usa lo stesso prezzo per ogni posizione e dimensione nelle nuove configurazioni dei prodotti.",
       "productSpecificDescription": "Gestisci i prezzi per ogni prodotto. Le posizioni senza prezzo non possono essere proposte ai clienti.",
-      "manualAssignmentDescription": "Rendi disponibile questa tecnica per l'aggiunta nelle configurazioni dei prodotti selezionati.",
-      "tagAssignmentDescription": "Proponi questa tecnica nelle configurazioni dei prodotti corrispondenti. Le copie esistenti sui prodotti restano invariate.",
       "duplicateDescription": "Copia la descrizione e le impostazioni dei prezzi. Le posizioni e i prezzi specifici del prodotto vanno configurati separatamente.",
       "leaveHeading": "Annullare le modifiche non salvate?",
       "leaveDescription": "Le modifiche non salvate alla tecnica andranno perse.",
@@ -171,8 +167,7 @@
     },
     "pricing": {
       "fixed": "Prezzo fisso",
-      "productSpecific": "Prezzi specifici per prodotto",
-      "perPlacement": "I prezzi specifici per prodotto si gestiscono nella configurazione di ogni prodotto."
+      "productSpecific": "Prezzi specifici per prodotto"
     },
     "filter": {
       "allProducts": "Tutti i prodotti",
@@ -183,7 +178,6 @@
       "filterProducts": "Filtra prodotti"
     },
     "empty": {
-      "noProducts": "Nessun prodotto corrisponde alla ricerca o al filtro della configurazione.",
       "loadFailure": "Impossibile caricare le tecniche.",
       "notUsed": "Nessun prodotto usa ancora questa tecnica."
     },
@@ -225,46 +219,6 @@
     "nextProducts": "Risultati dei prodotti successivi"
   },
   "library": {
-    "removeHeading": "Rimuovere {{methodName}}?",
-    "removeHeadingFallback": "Rimuovere la tecnica?",
-    "removeDescription": "Le configurazioni e gli ordini esistenti manterranno la propria copia di questa tecnica.",
-    "removeErrorHeading": "Impossibile rimuovere la tecnica",
-    "saveErrorHeading": "Impossibile salvare la tecnica",
-    "renameHeading": "Rinomina la tecnica",
-    "addHeading": "Aggiungi una tecnica",
-    "nameExample": "Ad esempio, ricamo o serigrafia.",
-    "loading": "Caricamento delle tecniche di decorazione",
-    "errors": {
-      "readFailed": "Le tecniche di decorazione non sono disponibili. Riprova.",
-      "responseInvalid": "Impossibile caricare le tecniche di decorazione. Riprova.",
-      "authorizationDenied": "Non è stato possibile verificare il tuo accesso. Riapri Insignia da Shopify Admin e riprova.",
-      "writeUncertain": "Non è stato possibile confermare l'esito. Riprova per verificare prima di apportare un'altra modifica.",
-      "saveRejected": "Non è stato possibile salvare la tecnica. Controlla il nome e riprova.",
-      "removeRejected": "Non è stato possibile rimuovere la tecnica. Riprova.",
-      "reopenHeading": "Riapri Insignia da Shopify Admin",
-      "unavailableHeading": "Tecniche di decorazione non disponibili",
-      "updateHeading": "Impossibile aggiornare la raccolta",
-      "checkLastChangeHeading": "Controlla l'ultima modifica",
-      "checkLastChange": "Non è stato possibile confermare l'esito. Riprova per verificarlo. Non verrà creata una seconda copia."
-    },
-    "notices": {
-      "removed": "Tecnica rimossa. Le configurazioni dei prodotti esistenti non sono cambiate.",
-      "saved": "Raccolta salvata. Le configurazioni dei prodotti esistenti non sono cambiate."
-    },
-    "actions": {
-      "add": "Aggiungi una tecnica",
-      "reload": "Ricarica le tecniche",
-      "retryRemoval": "Riprova a rimuovere",
-      "remove": "Rimuovi la tecnica",
-      "retrySave": "Riprova a salvare",
-      "retryLastChange": "Riprova l'ultima modifica",
-      "rename": "Rinomina"
-    },
-    "empty": {
-      "searchDescription": "Prova un altro nome o cancella la ricerca.",
-      "noMethods": "Non ci sono ancora tecniche di decorazione",
-      "noMethodsDescription": "Aggiungi i servizi offerti dal tuo negozio e riutilizzali nella configurazione dei prodotti."
-    },
-    "copyNote": "Le modifiche si applicano alle nuove configurazioni dei prodotti. Quelle esistenti mantengono la propria copia."
+    "loading": "Caricamento delle tecniche di decorazione"
   }
 }

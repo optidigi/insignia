@@ -95,10 +95,6 @@
     }
   },
   "batch": {
-    "action": "Schede di produzione",
-    "actionAccessible": "Schede di produzione",
-    "heading": "Schede di produzione",
-    "reviewGuidance": "Controlla le schede di lavoro, poi scarica un unico PDF. Usa i file originali della grafica per la produzione.",
     "preparing": "Preparazione delle schede di produzione",
     "preparingOrders": "Preparazione dell'ordine {{formattedCurrent}} di {{formattedTotal}}",
     "checkingOrders": "Controllo degli ordini prima del download…",
@@ -115,17 +111,10 @@
     "holdCount_one": "{{formattedCount}} da controllare prima della produzione",
     "holdCount_many": "{{formattedCount}} da controllare prima della produzione",
     "holdCount_other": "{{formattedCount}} da controllare prima della produzione",
-    "preview": "Anteprima PDF",
     "inThisPdf": "In questo PDF",
     "ordersInThisPdf": "Ordini in questo PDF",
-    "testBadge": "Di prova",
-    "onHoldBadge": "Produzione in pausa",
-    "notIncludedSection": "Non inclusi",
-    "tryAgain": "Riprova",
-    "prepareAgain": "Prepara di nuovo tutti gli ordini selezionati",
     "downloadPdf": "Scarica PDF",
     "downloadSelected": "Scarica {{formattedReadyCount}} di {{formattedTotalCount}} ordini",
-    "close": "Chiudi",
     "pageLabel": "{{orderName}} · {{pageName}}",
     "errors": {
       "selectionRange": "Seleziona da 1 a 20 ordini diversi in questa pagina.",
@@ -145,18 +134,13 @@
     "fileName": "schede-di-produzione-{{formattedCount}}-ordini"
   },
   "artworkArchive": {
-    "action": "Scarica la grafica",
-    "actionAccessible": "Scarica la grafica",
-    "heading": "Scarica la grafica",
     "preparing": "Preparazione della grafica",
-    "preparingArchive": "Preparazione dell'archivio della grafica",
     "fileCount_one": "{{formattedCount}} file pronto",
     "fileCount_many": "{{formattedCount}} file pronti",
     "fileCount_other": "{{formattedCount}} file pronti",
     "orderSelection_one": "{{formattedCount}} ordine · archivio ZIP",
     "orderSelection_many": "{{formattedCount}} ordini selezionati · archivio ZIP",
     "orderSelection_other": "{{formattedCount}} ordini selezionati · archivio ZIP",
-    "warningHeading": "Controlla prima della produzione",
     "omittedSummary_one": "{{formattedCount}} posizione esclusa da questo archivio ZIP.",
     "omittedSummary_many": "{{formattedCount}} posizioni escluse da questo archivio ZIP.",
     "omittedSummary_other": "{{formattedCount}} posizioni escluse da questo archivio ZIP.",
@@ -166,23 +150,14 @@
     "warningBoth": "{{omittedSummary}} {{attentionSummary}} Controlla le note su ogni ordine e posizione interessati.",
     "warningOmissions": "{{omittedSummary}} Controlla le note su ogni ordine e posizione interessati.",
     "warningAttention": "{{attentionSummary}} Controlla le note su ogni ordine e posizione interessati.",
-    "close": "Chiudi",
-    "tryAgain": "Riprova",
     "downloadZip": "Scarica ZIP",
     "downloadFiles_one": "Scarica {{formattedCount}} file",
     "downloadFiles_many": "Scarica {{formattedCount}} file",
     "downloadFiles_other": "Scarica {{formattedCount}} file",
-    "testOrderBadge": "Ordine di prova",
     "missingPlacements_one": "{{formattedCount}} posizione esclusa",
     "missingPlacements_many": "{{formattedCount}} posizioni escluse",
     "missingPlacements_other": "{{formattedCount}} posizioni escluse",
-    "sameFile": "Stesso file di un'altra posizione",
     "pagination": "Posizioni {{first}}–{{last}} di {{total}}",
-    "previousPlacements": "Posizioni precedenti",
-    "nextPlacements": "Posizioni successive",
-    "includesCurrentFiles": "Include i file originali attuali. I file condivisi sono inclusi una sola volta.",
-    "orderErrorNotes": "{{warning}}.",
-    "checkBeforeProduction": "Controlla prima della produzione: {{warning}}.",
     "warnings": {
       "orderCancelled": "Controlla prima della produzione: ordine annullato.",
       "paymentReview": "Controlla prima della produzione: verifica in Shopify i pagamenti e i rimborsi.",
@@ -257,7 +232,6 @@
     "prepareAllSelectedOrdersAgain": "Prepara di nuovo tutti gli ordini selezionati",
     "close": "Chiudi"
   },
-  "purchaseProductionSheet": {},
   "artworkArchiveDownload": {
     "downloadArtwork": "Scarica la grafica",
     "checkBeforeProduction": "Controlla prima della produzione",
@@ -270,6 +244,5 @@
     "downloaded": "Grafica scaricata",
     "close": "Chiudi",
     "tryAgain": "Riprova"
-  },
-  "productionSheetPreview": {}
+  }
 }

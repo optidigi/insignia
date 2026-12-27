@@ -66,7 +66,6 @@
     "billing": "Loading billing",
     "billingDetails": "Loading billing details",
     "detail": "Loading order and artwork",
-    "preview": "Loading product setup",
     "translations": "Loading translations"
   },
   "pageTitle": "{{title}} · Insignia",
@@ -89,9 +88,7 @@
   },
   "shared": {
     "actions": {
-      "action": "Action",
-      "discard": "Discard",
-      "reviewPermissions": "Review app permissions"
+      "discard": "Discard"
     },
     "filters": {
       "defaultLabel": "Filters",
@@ -100,18 +97,9 @@
     "loading": {
       "results": "Loading results"
     },
-    "navigation": {
-      "settings": "Settings"
-    },
     "pagination": {
-      "previous": "Previous",
-      "next": "Next",
       "previousPage": "Go to previous page",
       "nextPage": "Go to next page"
-    },
-    "preview": {
-      "imageUnavailable": "Image unavailable",
-      "preparing": "Preparing preview…"
     },
     "saveBar": {
       "save": "Save",
@@ -119,7 +107,6 @@
       "saveDraft": "Save draft",
       "discardChanges": "Discard changes",
       "heading": "Discard unsaved changes?",
-      "body": "You have unsaved changes.",
       "keepEditing": "Keep editing",
       "productDiscardBody": "Your unsaved product changes will be lost. The last saved configuration and published product will stay unchanged."
     },

@@ -95,10 +95,6 @@
     }
   },
   "batch": {
-    "action": "Hojas de producción",
-    "actionAccessible": "Hojas de producción",
-    "heading": "Hojas de producción",
-    "reviewGuidance": "Revisa las hojas de trabajo y descarga un solo PDF. Usa los archivos de diseño originales para la producción.",
     "preparing": "Preparando las hojas de producción",
     "preparingOrders": "Preparando el pedido {{formattedCurrent}} de {{formattedTotal}}",
     "checkingOrders": "Comprobando los pedidos antes de descargarlos…",
@@ -111,17 +107,10 @@
     "preparedSummary": "Hojas preparadas: {{worksheetSummary}} · {{pageSummary}}",
     "holdCount_one": "{{formattedCount}} en espera",
     "holdCount_other": "{{formattedCount}} en espera",
-    "preview": "Vista previa del PDF",
     "inThisPdf": "En este PDF",
     "ordersInThisPdf": "Pedidos en este PDF",
-    "testBadge": "Prueba",
-    "onHoldBadge": "En espera",
-    "notIncludedSection": "No incluidos",
-    "tryAgain": "Volver a intentarlo",
-    "prepareAgain": "Volver a preparar todos los pedidos seleccionados",
     "downloadPdf": "Descargar PDF",
     "downloadSelected": "Descargar {{formattedReadyCount}} de {{formattedTotalCount}} pedidos",
-    "close": "Cerrar",
     "pageLabel": "{{orderName}} · {{pageName}}",
     "errors": {
       "selectionRange": "Selecciona entre 1 y 20 pedidos distintos de esta página.",
@@ -145,16 +134,11 @@
     "fileName": "hojas-de-produccion-{{formattedCount}}-pedidos"
   },
   "artworkArchive": {
-    "action": "Descargar diseños",
-    "actionAccessible": "Descargar diseños",
-    "heading": "Descargar diseños",
     "preparing": "Preparando los diseños",
-    "preparingArchive": "Preparando el archivo de diseños",
     "fileCount_one": "{{formattedCount}} archivo listo",
     "fileCount_other": "{{formattedCount}} archivos listos",
     "orderSelection_one": "{{formattedCount}} pedido · Archivo ZIP",
     "orderSelection_other": "{{formattedCount}} pedidos seleccionados · Archivo ZIP",
-    "warningHeading": "Revisa antes de iniciar la producción",
     "omittedSummary_one": "Se excluye {{formattedCount}} zona de este archivo ZIP.",
     "omittedSummary_other": "Se excluyen {{formattedCount}} zonas de este archivo ZIP.",
     "attentionSummary_one": "{{formattedCount}} pedido requiere atención.",
@@ -162,21 +146,12 @@
     "warningBoth": "{{omittedSummary}} {{attentionSummary}} Revisa las notas de cada pedido y zona afectados.",
     "warningOmissions": "{{omittedSummary}} Revisa las notas de cada pedido y zona afectados.",
     "warningAttention": "{{attentionSummary}} Revisa las notas de cada pedido y zona afectados.",
-    "close": "Cerrar",
-    "tryAgain": "Volver a intentarlo",
     "downloadZip": "Descargar ZIP",
     "downloadFiles_one": "Descargar {{formattedCount}} archivo",
     "downloadFiles_other": "Descargar {{formattedCount}} archivos",
-    "testOrderBadge": "Pedido de prueba",
     "missingPlacements_one": "{{formattedCount}} zona excluida",
     "missingPlacements_other": "{{formattedCount}} zonas excluidas",
-    "sameFile": "El mismo archivo que en otra zona",
     "pagination": "Zonas {{first}}–{{last}} de {{total}}",
-    "previousPlacements": "Zonas anteriores",
-    "nextPlacements": "Zonas siguientes",
-    "includesCurrentFiles": "Incluye los archivos originales actuales. Los archivos compartidos se incluyen una sola vez.",
-    "orderErrorNotes": "{{warning}}.",
-    "checkBeforeProduction": "Revisa antes de iniciar la producción: {{warning}}.",
     "warnings": {
       "orderCancelled": "Revisa antes de iniciar la producción: pedido cancelado.",
       "paymentReview": "Revisa antes de iniciar la producción: comprueba en Shopify los datos del pago y los reembolsos.",
@@ -257,7 +232,6 @@
     "prepareAllSelectedOrdersAgain": "Volver a preparar todos los pedidos seleccionados",
     "close": "Cerrar"
   },
-  "purchaseProductionSheet": {},
   "artworkArchiveDownload": {
     "downloadArtwork": "Descargar diseños",
     "checkBeforeProduction": "Revisar antes de iniciar la producción",
@@ -270,6 +244,5 @@
     "downloaded": "Diseños descargados",
     "close": "Cerrar",
     "tryAgain": "Volver a intentarlo"
-  },
-  "productionSheetPreview": {}
+  }
 }

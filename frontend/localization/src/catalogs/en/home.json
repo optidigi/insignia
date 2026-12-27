@@ -1,5 +1,4 @@
 {
-  "page": "Home",
   "sections": {
     "home": "Home",
     "products": "Products",
@@ -100,7 +99,6 @@
       "customizedItems": "Customized items ordered",
       "customizedItemsDefinition": "Total quantity of customized items ordered. Test orders are counted; canceled orders are not."
     },
-    "orders": "View orders",
     "unavailable": "Statistics are unavailable right now.",
     "metricLink": "{{metricLabel}}: {{formattedCount}}. View orders",
     "metricLinkWithChange": "{{metricLabel}}: {{formattedCount}}. {{changeSummary}}. View orders",
@@ -108,8 +106,7 @@
       "increase": "{{formattedPercent}} increase from the previous {{days}} days",
       "decrease": "{{formattedPercent}} decrease from the previous {{days}} days",
       "unchanged": "{{formattedPercent}} change from the previous {{days}} days"
-    },
-    "metricValueExact": "{{metricLabel}}: {{formattedCount}}"
+    }
   },
   "guidance": {
     "complete": "Setup guide complete",
@@ -205,6 +202,5 @@
     },
     "storePreparing_one": "Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish products from {{time}}.",
     "storePreparing_other": "Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish products from {{time}}."
-  },
-  "homePreview": {}
+  }
 }

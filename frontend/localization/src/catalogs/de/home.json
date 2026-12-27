@@ -1,5 +1,4 @@
 {
-  "page": "Startseite",
   "sections": {
     "home": "Startseite",
     "products": "Produkte",
@@ -100,7 +99,6 @@
       "customizedItems": "Bestellte Artikel mit Produktanpassungen",
       "customizedItemsDefinition": "Gesamtzahl der bestellten Artikel mit Produktanpassungen. Testbestellungen werden mitgezählt, stornierte Bestellungen nicht."
     },
-    "orders": "Bestellungen ansehen",
     "unavailable": "Statistiken sind momentan nicht verfügbar.",
     "metricLink": "{{metricLabel}}: {{formattedCount}}. Bestellungen ansehen",
     "metricLinkWithChange": "{{metricLabel}}: {{formattedCount}}. {{changeSummary}}. Bestellungen ansehen",
@@ -108,8 +106,7 @@
       "increase": "{{formattedPercent}} mehr als in den vorherigen {{days}} Tagen",
       "decrease": "{{formattedPercent}} weniger als in den vorherigen {{days}} Tagen",
       "unchanged": "{{formattedPercent}} Veränderung gegenüber den vorherigen {{days}} Tagen"
-    },
-    "metricValueExact": "{{metricLabel}}: {{formattedCount}}"
+    }
   },
   "guidance": {
     "complete": "Einrichtungsanleitung abgeschlossen",
@@ -205,6 +202,5 @@
     },
     "storePreparing_one": "Ihr Shop wird noch für Produktanpassungen eingerichtet: Shopify braucht etwas Zeit, um Insignia in Warenkorb und Checkout zu starten. Sie können ab {{time}} Produkte veröffentlichen.",
     "storePreparing_other": "Ihr Shop wird noch für Produktanpassungen eingerichtet: Shopify braucht etwas Zeit, um Insignia in Warenkorb und Checkout zu starten. Sie können ab {{time}} Produkte veröffentlichen."
-  },
-  "homePreview": {}
+  }
 }

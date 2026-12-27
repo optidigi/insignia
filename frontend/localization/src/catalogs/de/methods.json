@@ -1,6 +1,5 @@
 {
   "index": {
-    "title": "Veredelungsverfahren",
     "search": "Veredelungsverfahren suchen",
     "filter": "Veredelungsverfahren filtern",
     "region": "Veredelungsverfahren",
@@ -74,8 +73,7 @@
     "price": {
       "productSpecific": "Produktspezifisch",
       "notSet": "Kein Preis festgelegt",
-      "free": "Kostenlos",
-      "perPlacementPerGarment": "pro Veredelungsposition und Artikel"
+      "free": "Kostenlos"
     }
   },
   "workflow": {
@@ -133,8 +131,6 @@
       "productPricingDescription": "Legen Sie Preise für die Veredelungspositionen und Veredelungsgrößen jedes Produkts fest.",
       "fixedPriceDescription": "Verwenden Sie für neue Produkteinrichtungen denselben Preis für jede Position und Größe.",
       "productSpecificDescription": "Verwalten Sie die Preise für jedes Produkt einzeln. Positionen ohne Preis können der Kundschaft nicht angeboten werden.",
-      "manualAssignmentDescription": "Machen Sie dieses Verfahren für die ausgewählten Produkteinrichtungen verfügbar.",
-      "tagAssignmentDescription": "Bieten Sie dieses Verfahren in passenden Produkteinrichtungen an. Vorhandene Produktkopien bleiben unverändert.",
       "duplicateDescription": "Kopiert die Beschreibung und Preiseinstellungen. Produktpositionen und produktspezifische Preise müssen separat eingerichtet werden.",
       "leaveHeading": "Nicht gespeicherte Änderungen verwerfen?",
       "leaveDescription": "Ihre nicht gespeicherten Änderungen am Verfahren gehen verloren.",
@@ -161,8 +157,7 @@
     },
     "pricing": {
       "fixed": "Festpreis",
-      "productSpecific": "Produktspezifische Preise",
-      "perPlacement": "Produktspezifische Preise werden für jedes Produkt einzeln verwaltet."
+      "productSpecific": "Produktspezifische Preise"
     },
     "filter": {
       "allProducts": "Alle Produkte",
@@ -173,7 +168,6 @@
       "filterProducts": "Produkte filtern"
     },
     "empty": {
-      "noProducts": "Keine Produkte entsprechen dieser Suche oder diesem Einrichtungsfilter.",
       "loadFailure": "Verfahren konnten nicht geladen werden.",
       "notUsed": "Noch kein Produkt verwendet dieses Verfahren."
     },
@@ -212,46 +206,6 @@
     "nextProducts": "Nächste Produktergebnisse"
   },
   "library": {
-    "removeHeading": "{{methodName}} entfernen?",
-    "removeHeadingFallback": "Verfahren entfernen?",
-    "removeDescription": "Vorhandene Produkteinrichtungen und Bestellungen behalten ihre Kopie dieses Verfahrens.",
-    "removeErrorHeading": "Verfahren konnte nicht entfernt werden",
-    "saveErrorHeading": "Verfahren konnte nicht gespeichert werden",
-    "renameHeading": "Verfahren umbenennen",
-    "addHeading": "Verfahren hinzufügen",
-    "nameExample": "Zum Beispiel: Stickerei oder Siebdruck.",
-    "loading": "Veredelungsverfahren werden geladen",
-    "errors": {
-      "readFailed": "Veredelungsverfahren sind nicht verfügbar. Versuchen Sie es erneut.",
-      "responseInvalid": "Veredelungsverfahren konnten nicht geladen werden. Versuchen Sie es erneut.",
-      "authorizationDenied": "Ihr Zugriff konnte nicht bestätigt werden. Öffnen Sie Insignia erneut über den Shopify-Adminbereich und versuchen Sie es noch einmal.",
-      "writeUncertain": "Das Ergebnis konnte nicht bestätigt werden. Versuchen Sie es erneut, um den Status zu prüfen, bevor Sie eine weitere Änderung vornehmen.",
-      "saveRejected": "Das Verfahren konnte nicht gespeichert werden. Prüfen Sie den Namen und versuchen Sie es erneut.",
-      "removeRejected": "Das Verfahren konnte nicht entfernt werden. Versuchen Sie es erneut.",
-      "reopenHeading": "Insignia erneut über den Shopify-Adminbereich öffnen",
-      "unavailableHeading": "Veredelungsverfahren nicht verfügbar",
-      "updateHeading": "Bibliothek konnte nicht aktualisiert werden",
-      "checkLastChangeHeading": "Letzte Änderung prüfen",
-      "checkLastChange": "Das Ergebnis konnte nicht bestätigt werden. Versuchen Sie es erneut, um den Status zu prüfen. Dadurch wird keine zweite Kopie erstellt."
-    },
-    "notices": {
-      "removed": "Verfahren entfernt. Vorhandene Produkteinrichtungen bleiben unverändert.",
-      "saved": "Bibliothek gespeichert. Vorhandene Produkteinrichtungen bleiben unverändert."
-    },
-    "actions": {
-      "add": "Verfahren hinzufügen",
-      "reload": "Verfahren neu laden",
-      "retryRemoval": "Entfernen erneut versuchen",
-      "remove": "Verfahren entfernen",
-      "retrySave": "Speichern erneut versuchen",
-      "retryLastChange": "Letzte Änderung erneut versuchen",
-      "rename": "Umbenennen"
-    },
-    "empty": {
-      "searchDescription": "Suchen Sie nach einem anderen Namen oder löschen Sie die Suche.",
-      "noMethods": "Noch keine Veredelungsverfahren",
-      "noMethodsDescription": "Fügen Sie die Leistungen hinzu, die Ihr Shop anbietet. Verwenden Sie sie wieder in der Produkteinrichtung."
-    },
-    "copyNote": "Änderungen gelten für neue Produkteinrichtungen. Vorhandene Einrichtungen behalten ihre jeweilige Kopie."
+    "loading": "Veredelungsverfahren werden geladen"
   }
 }
