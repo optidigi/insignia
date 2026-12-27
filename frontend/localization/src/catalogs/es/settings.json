@@ -89,8 +89,6 @@
     "ordersAndArtwork": "Pedidos y diseños",
     "requiresShopifyOrderAccess": "Requiere acceso a los pedidos en Shopify.",
     "theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify": "El propietario de la tienda puede revisar en Shopify los permisos de Insignia para los pedidos.",
-    "allowSetupChecks": "Permitir comprobaciones de configuración",
-    "allowProductSetup": "Permitir la configuración de productos",
     "checkAccess": "Comprobar acceso",
     "manageInsigniaSPermissionsInShopifySAppSettings": "Gestiona los permisos de Insignia en la configuración de aplicaciones de Shopify.",
     "canEdit": "Puede editar",
@@ -98,20 +96,16 @@
     "unavailable": "No disponible",
     "notChecked": "Sin comprobar",
     "canEditDescription": "Puedes editar las configuraciones de productos.",
-    "needsProductWrite": "Puedes ver las configuraciones de productos. Insignia necesita permiso para editarlas.",
     "staffWrite": "Puedes ver las configuraciones de productos. Pide al propietario de la tienda que revise los permisos de edición de tu cuenta de empleado de Shopify.",
     "unverifiedDescription": "No se pudo verificar el acceso de esta cuenta a la configuración de productos.",
-    "blockedDescription": "El acceso a los productos solo se puede comprobar después de conceder los permisos que solicita Insignia.",
     "unfinishedDescription": "La comprobación no terminó, así que esto no se pudo confirmar. Vuelve a comprobar el acceso.",
     "accessDescription": "El acceso de la aplicación Insignia y tus permisos de empleado en Shopify determinan qué puedes ver y editar.",
     "allowed": "Permitido",
-    "permissionNeeded": "Se necesita permiso",
     "notVerified": "Sin confirmar",
     "orderAllowed": "Acceso de la aplicación permitido",
     "orderNeeded": "Se necesita acceso a la aplicación",
     "productPermissionSummary": "Permisos de Insignia en Shopify: edición de productos {{productEditing}}.",
-    "granted": "concedido",
-    "notGranted": "no concedido"
+    "granted": "concedido"
   },
   "themeTask": {
     "title": "Activar «Insignia storefront»",
@@ -131,25 +125,13 @@
     "accessible": "{{action}}: Insignia storefront"
   },
   "permissionStatus": {
-    "allow-product-setup": "Permite la configuración de productos antes de comprobar el acceso.",
-    "product-setup-needed": "Todavía se necesita acceso para configurar productos.",
-    "checkout-setup-needed": "Todavía se necesita acceso para comprobar la configuración del pago.",
-    "allow-checkout-checks": "Permite las comprobaciones de solo lectura de la configuración del pago antes de comprobar el acceso a los productos.",
     "access-checked": "Se comprobaron el acceso a los productos y los permisos de configuración del pago.",
-    "checkout-declined": "Se rechazó el acceso a la configuración del pago. Vuelve a comprobar el acceso para verificar los permisos actuales.",
-    "product-declined": "Se rechazó el acceso a la configuración de productos. Vuelve a comprobar el acceso para verificar los permisos actuales.",
-    "check-failed": "No se pudo comprobar el acceso. Inténtalo de nuevo.",
-    "checkout-result-unknown": "Se desconoce el resultado de la solicitud de permisos. Comprueba el acceso para verificar los permisos actuales.",
-    "product-result-unknown": "No se pudo verificar el resultado de los permisos de configuración de productos. Comprueba el acceso antes de intentarlo de nuevo."
+    "check-failed": "No se pudo comprobar el acceso. Inténtalo de nuevo."
   },
   "destinations": {
     "storefront": {
       "title": "Configuración de la tienda online",
       "description": "Configura el botón de personalización y la revisión del carrito."
-    },
-    "permissions": {
-      "title": "Permisos de la aplicación",
-      "description": "Revisa el acceso de la aplicación y los permisos de tu cuenta."
     },
     "billing": {
       "title": "Facturación",

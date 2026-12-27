@@ -88,8 +88,6 @@
     "ordersAndArtwork": "Bestellungen und Motive",
     "requiresShopifyOrderAccess": "Erfordert Zugriff auf Bestellungen in Shopify.",
     "theStoreOwnerCanReviewInsigniaSOrderPermissionsInShopify": "Die Shop-Inhaberin oder der Shop-Inhaber kann die Bestellberechtigungen von Insignia in Shopify prüfen.",
-    "allowSetupChecks": "Einrichtungsprüfungen zulassen",
-    "allowProductSetup": "Produkteinrichtung zulassen",
     "checkAccess": "Zugriff prüfen",
     "manageInsigniaSPermissionsInShopifySAppSettings": "Verwalten Sie die Berechtigungen von Insignia in den App-Einstellungen von Shopify.",
     "canEdit": "Kann bearbeiten",
@@ -97,20 +95,16 @@
     "unavailable": "Nicht verfügbar",
     "notChecked": "Nicht geprüft",
     "canEditDescription": "Sie können Produktkonfigurationen bearbeiten.",
-    "needsProductWrite": "Sie können Produktkonfigurationen ansehen. Zum Bearbeiten benötigt Insignia Schreibzugriff auf Produkte.",
     "staffWrite": "Sie können Produktkonfigurationen ansehen. Bitten Sie die Shop-Inhaberin oder den Shop-Inhaber, den Schreibzugriff auf Produkte für Ihr Shopify-Mitarbeiterkonto zu prüfen.",
     "unverifiedDescription": "Der Zugriff dieses Kontos auf Produktkonfigurationen konnte nicht bestätigt werden.",
-    "blockedDescription": "Der Produktzugriff kann erst geprüft werden, wenn die von Insignia angeforderten Berechtigungen erteilt sind.",
     "unfinishedDescription": "Die Prüfung wurde nicht abgeschlossen, daher konnte dies nicht bestätigt werden. Prüfen Sie den Zugriff erneut.",
     "accessDescription": "Die App-Berechtigungen von Insignia und Ihre Shopify-Mitarbeiterberechtigungen bestimmen, was Sie ansehen und bearbeiten können.",
     "allowed": "Zulässig",
-    "permissionNeeded": "Berechtigung erforderlich",
     "notVerified": "Nicht bestätigt",
     "orderAllowed": "App-Zugriff zulässig",
     "orderNeeded": "App-Zugriff erforderlich",
     "productPermissionSummary": "Shopify-Berechtigungen von Insignia: Produktbearbeitung {{productEditing}}.",
-    "granted": "erteilt",
-    "notGranted": "nicht erteilt"
+    "granted": "erteilt"
   },
   "themeTask": {
     "title": "„Insignia storefront“ aktivieren",
@@ -130,25 +124,13 @@
     "accessible": "{{action}}: Insignia storefront"
   },
   "permissionStatus": {
-    "allow-product-setup": "Erlauben Sie die Produkteinrichtung, bevor Sie den Produktzugriff prüfen.",
-    "product-setup-needed": "Der Zugriff auf die Produkteinrichtung ist weiterhin erforderlich.",
-    "checkout-setup-needed": "Der Zugriff auf die Checkout-Einrichtung ist weiterhin erforderlich.",
-    "allow-checkout-checks": "Erlauben Sie schreibgeschützte Prüfungen der Checkout-Einrichtung, bevor der Produktzugriff geprüft werden kann.",
     "access-checked": "Produktzugriff und Berechtigungen für Checkout-Prüfungen wurden geprüft.",
-    "checkout-declined": "Der Zugriff auf die Checkout-Einrichtung wurde abgelehnt. Prüfen Sie den Zugriff erneut, um die aktuellen Berechtigungen zu bestätigen.",
-    "product-declined": "Der Zugriff auf die Produkteinrichtung wurde abgelehnt. Prüfen Sie den Zugriff erneut, um die aktuellen Berechtigungen zu bestätigen.",
-    "check-failed": "Der Zugriff konnte nicht geprüft werden. Versuchen Sie es erneut.",
-    "checkout-result-unknown": "Das Ergebnis der Berechtigungsanfrage ist unbekannt. Prüfen Sie den Zugriff, um die aktuellen Berechtigungen zu bestätigen.",
-    "product-result-unknown": "Das Ergebnis der Berechtigungsanfrage für die Produkteinrichtung konnte nicht bestätigt werden. Prüfen Sie den Zugriff, bevor Sie es erneut versuchen."
+    "check-failed": "Der Zugriff konnte nicht geprüft werden. Versuchen Sie es erneut."
   },
   "destinations": {
     "storefront": {
       "title": "Einrichtung des Onlineshops",
       "description": "Richten Sie die Schaltfläche zur Produktanpassung und die Warenkorbprüfung ein."
-    },
-    "permissions": {
-      "title": "App-Berechtigungen",
-      "description": "Prüfen Sie den App-Zugriff und Ihre Kontoberechtigungen."
     },
     "billing": {
       "title": "Abrechnung",

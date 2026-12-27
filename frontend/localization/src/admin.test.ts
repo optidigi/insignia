@@ -14,9 +14,7 @@ describe('merchant presentation contracts', () => {
   it('renders permission outcomes from stable reason keys in the current snapshot', () => {
     const english = createAdminTranslator('en');
     const expanded = createAdminTranslator('en-XA', { allowPseudoLocale: true });
-    expect(english.t('settings:permissionStatus.checkout-result-unknown')).toBe(
-      'The permission request result is unknown. Check access to verify current permissions.',
-    );
-    expect(expanded.t('settings:permissionStatus.checkout-result-unknown')).toMatch(/^［/);
+    expect(english.t('settings:permissionStatus.check-failed')).toBe('Access could not be checked. Try again.');
+    expect(expanded.t('settings:permissionStatus.check-failed')).toMatch(/^［/);
   });
 });

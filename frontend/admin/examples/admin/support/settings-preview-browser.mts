@@ -4,28 +4,14 @@ const area = settingsArea(location.pathname);
 const exampleParameter = area === 'translations' ? '__translations_example' : '__settings_example';
 const example =
   new URLSearchParams(location.search).get(exampleParameter) ?? (area ? settingsExamples[area][0][0] : 'initial');
-const checkoutScopes = ['read_cart_transforms', 'read_validations'];
-const productScopes = ['write_products'];
-const allScopes = [
-  ...productScopes,
-  ...checkoutScopes,
+const granted = [
+  ...(example === 'missing' ? [] : ['write_products']),
   'read_orders',
   'write_cart_transforms',
   'write_validations',
   'write_app_proxy',
 ];
-const granted = new Set(
-  allScopes.filter(
-    (scope) =>
-      !(example === 'product-missing' && productScopes.includes(scope)) &&
-      !(['missing', 'declined', 'uncertain'].includes(example) && checkoutScopes.includes(scope)),
-  ),
-);
-const detail = () => ({
-  granted: [...granted],
-  optional: [...productScopes, ...checkoutScopes].filter((scope) => !granted.has(scope)),
-  required: [],
-});
+const detail = () => ({ granted, optional: [], required: granted });
 const previewWindow = window as unknown as {
   shopify: {
     config: { locale: string; shop?: string };
@@ -34,7 +20,6 @@ const previewWindow = window as unknown as {
     loading(): void;
     scopes: {
       query(): Promise<ReturnType<typeof detail>>;
-      request(scopes: string[]): Promise<{ result: string; detail: ReturnType<typeof detail> }>;
     };
   };
 };
@@ -51,13 +36,6 @@ previewWindow.shopify = {
     query: async () => {
       if (example === 'error') throw new Error('Synthetic access unavailable');
       return detail();
-    },
-    request: async (scopes) => {
-      if (!area) throw new Error('Local preview cannot request Shopify permissions');
-      if (example === 'uncertain') throw new Error('Synthetic result unknown');
-      if (example === 'declined') return { result: 'declined-all', detail: detail() };
-      for (const scope of scopes) granted.add(scope);
-      return { result: 'granted-all', detail: detail() };
     },
   },
 };
@@ -164,10 +142,7 @@ if (area) {
       (['/api/admin/billing', '/api/admin/readiness'].includes(url.pathname) ||
         url.pathname.startsWith('/api/purchases/v1/privacy'))
     ) {
-      url.searchParams.set(
-        '__settings_example',
-        example === 'product-missing' && productScopes.every((scope) => granted.has(scope)) ? 'allowed' : example,
-      );
+      url.searchParams.set('__settings_example', example);
       return original(new Request(url, request));
     }
     return original(request);
