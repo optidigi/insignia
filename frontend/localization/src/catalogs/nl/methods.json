@@ -1,6 +1,5 @@
 {
   "index": {
-    "title": "Decoratiemethoden",
     "search": "Decoratiemethoden zoeken",
     "filter": "Decoratiemethoden filteren",
     "region": "Decoratiemethoden",
@@ -74,8 +73,7 @@
     "price": {
       "productSpecific": "Productspecifiek",
       "notSet": "Prijs niet ingesteld",
-      "free": "Gratis",
-      "perPlacementPerGarment": "per decoratieplek, per artikel"
+      "free": "Gratis"
     }
   },
   "workflow": {
@@ -133,8 +131,6 @@
       "productPricingDescription": "Stel voor elk product prijzen in per decoratieplek en decoratieformaat.",
       "fixedPriceDescription": "Gebruik bij nieuwe productconfiguraties dezelfde prijs voor elke decoratieplek en elk decoratieformaat.",
       "productSpecificDescription": "Beheer de prijzen per product. Decoratieplekken zonder prijs kun je niet aan klanten aanbieden.",
-      "manualAssignmentDescription": "Maak deze methode beschikbaar om toe te voegen aan de geselecteerde productconfiguraties.",
-      "tagAssignmentDescription": "Bied deze methode aan in productconfiguraties die aan de tags voldoen. Bestaande productkopieën blijven ongewijzigd.",
       "duplicateDescription": "De beschrijving en prijsinstellingen worden gekopieerd. Decoratieplekken en productspecifieke prijzen moeten apart worden ingesteld.",
       "leaveHeading": "Niet-opgeslagen wijzigingen verwerpen?",
       "leaveDescription": "Je niet-opgeslagen methodewijzigingen gaan verloren.",
@@ -161,8 +157,7 @@
     },
     "pricing": {
       "fixed": "Vaste prijs",
-      "productSpecific": "Productspecifieke prijzen",
-      "perPlacement": "Productspecifieke prijzen worden per product beheerd."
+      "productSpecific": "Productspecifieke prijzen"
     },
     "filter": {
       "allProducts": "Alle producten",
@@ -173,7 +168,6 @@
       "filterProducts": "Producten filteren"
     },
     "empty": {
-      "noProducts": "Geen producten komen overeen met deze zoekopdracht of configuratiefilter.",
       "loadFailure": "Methoden konden niet worden geladen.",
       "notUsed": "Nog geen enkel product gebruikt deze methode."
     },
@@ -212,46 +206,6 @@
     "nextProducts": "Volgende productresultaten"
   },
   "library": {
-    "removeHeading": "{{methodName}} verwijderen?",
-    "removeHeadingFallback": "Methode verwijderen?",
-    "removeDescription": "Bestaande productconfiguraties en bestellingen behouden hun eigen kopie van deze methode.",
-    "removeErrorHeading": "Methode kon niet worden verwijderd",
-    "saveErrorHeading": "Methode kon niet worden opgeslagen",
-    "renameHeading": "Methode hernoemen",
-    "addHeading": "Methode toevoegen",
-    "nameExample": "Bijvoorbeeld: borduren of zeefdruk.",
-    "loading": "Decoratiemethoden laden",
-    "errors": {
-      "readFailed": "Decoratiemethoden zijn niet beschikbaar. Probeer het opnieuw.",
-      "responseInvalid": "Decoratiemethoden konden niet worden geladen. Probeer het opnieuw.",
-      "authorizationDenied": "Je toegang kon niet worden gecontroleerd. Open Insignia opnieuw via Shopify-beheercentrum en probeer het nog eens.",
-      "writeUncertain": "Het resultaat kon niet worden bevestigd. Probeer het opnieuw om dit te controleren voordat je een nieuwe wijziging aanbrengt.",
-      "saveRejected": "De methode kon niet worden opgeslagen. Controleer de naam en probeer het opnieuw.",
-      "removeRejected": "De methode kon niet worden verwijderd. Probeer het opnieuw.",
-      "reopenHeading": "Open Insignia opnieuw via Shopify-beheercentrum",
-      "unavailableHeading": "Decoratiemethoden niet beschikbaar",
-      "updateHeading": "Bibliotheek kon niet worden bijgewerkt",
-      "checkLastChangeHeading": "Laatste wijziging controleren",
-      "checkLastChange": "Het resultaat kon niet worden bevestigd. Probeer het opnieuw om dit te controleren. Er wordt geen tweede kopie gemaakt."
-    },
-    "notices": {
-      "removed": "Methode verwijderd. Bestaande productconfiguraties zijn ongewijzigd.",
-      "saved": "Bibliotheek opgeslagen. Bestaande productconfiguraties zijn ongewijzigd."
-    },
-    "actions": {
-      "add": "Methode toevoegen",
-      "reload": "Methoden opnieuw laden",
-      "retryRemoval": "Verwijderen opnieuw proberen",
-      "remove": "Methode verwijderen",
-      "retrySave": "Opslaan opnieuw proberen",
-      "retryLastChange": "Laatste wijziging opnieuw proberen",
-      "rename": "Hernoemen"
-    },
-    "empty": {
-      "searchDescription": "Probeer een andere naam of wis je zoekopdracht.",
-      "noMethods": "Nog geen decoratiemethoden",
-      "noMethodsDescription": "Voeg de diensten toe die je winkel aanbiedt. Gebruik ze opnieuw bij productconfiguraties."
-    },
-    "copyNote": "Wijzigingen gelden voor nieuwe productconfiguraties. Bestaande configuraties behouden hun eigen kopie."
+    "loading": "Decoratiemethoden laden"
   }
 }

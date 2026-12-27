@@ -1,5 +1,4 @@
 {
-  "page": "Inicio",
   "sections": {
     "home": "Inicio",
     "products": "Productos",
@@ -101,7 +100,6 @@
       "customizedItems": "Artículos personalizados pedidos",
       "customizedItemsDefinition": "Cantidad total de artículos personalizados pedidos. Los pedidos de prueba se cuentan; los cancelados, no."
     },
-    "orders": "Ver pedidos",
     "unavailable": "Las estadísticas no están disponibles en este momento.",
     "metricLink": "{{metricLabel}}: {{formattedCount}}. Ver pedidos",
     "metricLinkWithChange": "{{metricLabel}}: {{formattedCount}}. {{changeSummary}}. Ver pedidos",
@@ -109,8 +107,7 @@
       "increase": "{{formattedPercent}} más que en los {{days}} días anteriores",
       "decrease": "{{formattedPercent}} menos que en los {{days}} días anteriores",
       "unchanged": "Variación de {{formattedPercent}} respecto a los {{days}} días anteriores"
-    },
-    "metricValueExact": "{{metricLabel}}: {{formattedCount}}"
+    }
   },
   "guidance": {
     "complete": "Guía de configuración completada",
@@ -207,6 +204,5 @@
     "storePreparing_one": "Tu tienda aún se está preparando para la personalización: Shopify necesita un poco de tiempo para iniciar Insignia en el carrito y la pantalla de pago. Podrás publicar productos a partir de la {{time}}.",
     "storePreparing_many": "Tu tienda aún se está preparando para la personalización. Podrás publicar productos a partir de las {{time}}.",
     "storePreparing_other": "Tu tienda aún se está preparando para la personalización: Shopify necesita un poco de tiempo para iniciar Insignia en el carrito y la pantalla de pago. Podrás publicar productos a partir de las {{time}}."
-  },
-  "homePreview": {}
+  }
 }

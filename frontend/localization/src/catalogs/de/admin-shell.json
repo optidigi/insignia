@@ -66,7 +66,6 @@
     "billing": "Abrechnung wird geladen",
     "billingDetails": "Abrechnungsdetails werden geladen",
     "detail": "Bestellung und Motive werden geladen",
-    "preview": "Produkteinrichtung wird geladen",
     "translations": "Übersetzungen werden geladen"
   },
   "pageTitle": "{{title}} · Insignia",
@@ -89,9 +88,7 @@
   },
   "shared": {
     "actions": {
-      "action": "Aktion",
-      "discard": "Verwerfen",
-      "reviewPermissions": "App-Berechtigungen prüfen"
+      "discard": "Verwerfen"
     },
     "filters": {
       "defaultLabel": "Filter",
@@ -100,18 +97,9 @@
     "loading": {
       "results": "Ergebnisse werden geladen"
     },
-    "navigation": {
-      "settings": "Einstellungen"
-    },
     "pagination": {
-      "previous": "Zurück",
-      "next": "Weiter",
       "previousPage": "Zur vorherigen Seite",
       "nextPage": "Zur nächsten Seite"
-    },
-    "preview": {
-      "imageUnavailable": "Bild nicht verfügbar",
-      "preparing": "Vorschau wird vorbereitet …"
     },
     "saveBar": {
       "save": "Speichern",
@@ -119,7 +107,6 @@
       "saveDraft": "Entwurf speichern",
       "discardChanges": "Änderungen verwerfen",
       "heading": "Nicht gespeicherte Änderungen verwerfen?",
-      "body": "Sie haben nicht gespeicherte Änderungen.",
       "keepEditing": "Weiter bearbeiten",
       "productDiscardBody": "Ihre nicht gespeicherten Produktänderungen gehen verloren. Die zuletzt gespeicherte Konfiguration und das veröffentlichte Produkt bleiben unverändert."
     },

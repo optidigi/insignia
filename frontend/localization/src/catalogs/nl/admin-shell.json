@@ -66,7 +66,6 @@
     "billing": "Facturering laden",
     "billingDetails": "Factureringsgegevens laden",
     "detail": "Bestelling en ontwerp laden",
-    "preview": "Productconfiguratie laden",
     "translations": "Vertalingen laden"
   },
   "pageTitle": "{{title}} · Insignia",
@@ -89,9 +88,7 @@
   },
   "shared": {
     "actions": {
-      "action": "Actie",
-      "discard": "Verwerpen",
-      "reviewPermissions": "App-machtigingen controleren"
+      "discard": "Verwerpen"
     },
     "filters": {
       "defaultLabel": "Filters",
@@ -100,18 +97,9 @@
     "loading": {
       "results": "Resultaten laden"
     },
-    "navigation": {
-      "settings": "Instellingen"
-    },
     "pagination": {
-      "previous": "Vorige",
-      "next": "Volgende",
       "previousPage": "Naar de vorige pagina",
       "nextPage": "Naar de volgende pagina"
-    },
-    "preview": {
-      "imageUnavailable": "Afbeelding niet beschikbaar",
-      "preparing": "Voorbeeld voorbereiden…"
     },
     "saveBar": {
       "save": "Opslaan",
@@ -119,7 +107,6 @@
       "saveDraft": "Concept opslaan",
       "discardChanges": "Wijzigingen verwerpen",
       "heading": "Niet-opgeslagen wijzigingen verwerpen?",
-      "body": "Je hebt niet-opgeslagen wijzigingen.",
       "keepEditing": "Verder bewerken",
       "productDiscardBody": "Je niet-opgeslagen productwijzigingen gaan verloren. De laatst opgeslagen configuratie en het gepubliceerde product blijven ongewijzigd."
     },

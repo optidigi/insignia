@@ -66,7 +66,6 @@
     "billing": "Cargando la facturación",
     "billingDetails": "Cargando los datos de facturación",
     "detail": "Cargando el pedido y el diseño",
-    "preview": "Cargando la configuración del producto",
     "translations": "Cargando las traducciones"
   },
   "pageTitle": "{{title}} · Insignia",
@@ -89,9 +88,7 @@
   },
   "shared": {
     "actions": {
-      "action": "Acción",
-      "discard": "Descartar",
-      "reviewPermissions": "Revisar los permisos de la aplicación"
+      "discard": "Descartar"
     },
     "filters": {
       "defaultLabel": "Filtros",
@@ -100,18 +97,9 @@
     "loading": {
       "results": "Cargando resultados"
     },
-    "navigation": {
-      "settings": "Configuración"
-    },
     "pagination": {
-      "previous": "Anterior",
-      "next": "Siguiente",
       "previousPage": "Ir a la página anterior",
       "nextPage": "Ir a la página siguiente"
-    },
-    "preview": {
-      "imageUnavailable": "Imagen no disponible",
-      "preparing": "Preparando la vista previa…"
     },
     "saveBar": {
       "save": "Guardar",
@@ -119,7 +107,6 @@
       "saveDraft": "Guardar borrador",
       "discardChanges": "Descartar cambios",
       "heading": "¿Descartar los cambios sin guardar?",
-      "body": "Tienes cambios sin guardar.",
       "keepEditing": "Seguir editando",
       "productDiscardBody": "Se perderán los cambios del producto que no hayas guardado. La última configuración guardada y el producto publicado no cambiarán."
     },

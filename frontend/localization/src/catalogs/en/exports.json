@@ -95,10 +95,6 @@
     }
   },
   "batch": {
-    "action": "Production sheets",
-    "actionAccessible": "Production sheets",
-    "heading": "Production sheets",
-    "reviewGuidance": "Review the worksheets, then download one PDF. Use original artwork files for production.",
     "preparing": "Preparing production sheets",
     "preparingOrders": "Preparing order {{formattedCurrent}} of {{formattedTotal}}",
     "checkingOrders": "Checking orders before download…",
@@ -111,17 +107,10 @@
     "preparedSummary": "{{worksheetSummary}} prepared · {{pageSummary}}",
     "holdCount_one": "{{formattedCount}} on hold",
     "holdCount_other": "{{formattedCount}} on hold",
-    "preview": "PDF preview",
     "inThisPdf": "In this PDF",
     "ordersInThisPdf": "Orders in this PDF",
-    "testBadge": "Test",
-    "onHoldBadge": "On hold",
-    "notIncludedSection": "Not included",
-    "tryAgain": "Try again",
-    "prepareAgain": "Prepare all selected orders again",
     "downloadPdf": "Download PDF",
     "downloadSelected": "Download {{formattedReadyCount}} of {{formattedTotalCount}} orders",
-    "close": "Close",
     "pageLabel": "{{orderName}} · {{pageName}}",
     "errors": {
       "selectionRange": "Select between 1 and 20 different orders on this page.",
@@ -140,16 +129,11 @@
     "fileName": "production-sheets-{{formattedCount}}-orders"
   },
   "artworkArchive": {
-    "action": "Download artwork",
-    "actionAccessible": "Download artwork",
-    "heading": "Download artwork",
     "preparing": "Preparing artwork",
-    "preparingArchive": "Preparing artwork archive",
     "fileCount_one": "{{formattedCount}} file ready",
     "fileCount_other": "{{formattedCount}} files ready",
     "orderSelection_one": "{{formattedCount}} order · ZIP archive",
     "orderSelection_other": "{{formattedCount}} selected orders · ZIP archive",
-    "warningHeading": "Check before production",
     "omittedSummary_one": "{{formattedCount}} placement is excluded from this ZIP.",
     "omittedSummary_other": "{{formattedCount}} placements are excluded from this ZIP.",
     "attentionSummary_one": "{{formattedCount}} order needs attention.",
@@ -157,21 +141,12 @@
     "warningBoth": "{{omittedSummary}} {{attentionSummary}} Review the notes on each affected order and placement.",
     "warningOmissions": "{{omittedSummary}} Review the notes on each affected order and placement.",
     "warningAttention": "{{attentionSummary}} Review the notes on each affected order and placement.",
-    "close": "Close",
-    "tryAgain": "Try again",
     "downloadZip": "Download ZIP",
     "downloadFiles_one": "Download {{formattedCount}} file",
     "downloadFiles_other": "Download {{formattedCount}} files",
-    "testOrderBadge": "Test order",
     "missingPlacements_one": "{{formattedCount}} placement excluded",
     "missingPlacements_other": "{{formattedCount}} placements excluded",
-    "sameFile": "Same file as another placement",
     "pagination": "Placements {{first}}–{{last}} of {{total}}",
-    "previousPlacements": "Previous placements",
-    "nextPlacements": "Next placements",
-    "includesCurrentFiles": "Includes current original files. Shared files are included once.",
-    "orderErrorNotes": "{{warning}}.",
-    "checkBeforeProduction": "Check before production: {{warning}}.",
     "warnings": {
       "orderCancelled": "Check before production: order canceled.",
       "paymentReview": "Check before production: check payment and refund records in Shopify.",
@@ -246,7 +221,6 @@
     "prepareAllSelectedOrdersAgain": "Prepare all selected orders again",
     "close": "Close"
   },
-  "purchaseProductionSheet": {},
   "artworkArchiveDownload": {
     "downloadArtwork": "Download artwork",
     "checkBeforeProduction": "Check before production",
@@ -259,6 +233,5 @@
     "downloaded": "Artwork downloaded",
     "close": "Close",
     "tryAgain": "Try again"
-  },
-  "productionSheetPreview": {}
+  }
 }

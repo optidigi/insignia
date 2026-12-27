@@ -66,7 +66,6 @@
     "billing": "Chargement de la facturation",
     "billingDetails": "Chargement des détails de facturation",
     "detail": "Chargement de la commande et du visuel",
-    "preview": "Chargement de la configuration du produit",
     "translations": "Chargement des traductions"
   },
   "pageTitle": "{{title}} · Insignia",
@@ -89,9 +88,7 @@
   },
   "shared": {
     "actions": {
-      "action": "Action",
-      "discard": "Abandonner",
-      "reviewPermissions": "Vérifier les autorisations de l’application"
+      "discard": "Abandonner"
     },
     "filters": {
       "defaultLabel": "Filtres",
@@ -100,18 +97,9 @@
     "loading": {
       "results": "Chargement des résultats"
     },
-    "navigation": {
-      "settings": "Paramètres"
-    },
     "pagination": {
-      "previous": "Précédent",
-      "next": "Suivant",
       "previousPage": "Aller à la page précédente",
       "nextPage": "Aller à la page suivante"
-    },
-    "preview": {
-      "imageUnavailable": "Image indisponible",
-      "preparing": "Préparation de l’aperçu…"
     },
     "saveBar": {
       "save": "Enregistrer",
@@ -119,7 +107,6 @@
       "saveDraft": "Enregistrer le brouillon",
       "discardChanges": "Abandonner les modifications",
       "heading": "Abandonner les modifications non enregistrées ?",
-      "body": "Vos modifications non enregistrées seront perdues.",
       "keepEditing": "Continuer la modification",
       "productDiscardBody": "Vos modifications non enregistrées du produit seront perdues. La dernière configuration enregistrée et le produit publié resteront inchangés."
     },

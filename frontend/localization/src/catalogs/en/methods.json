@@ -1,6 +1,5 @@
 {
   "index": {
-    "title": "Decoration methods",
     "search": "Search methods",
     "filter": "Filter methods",
     "region": "Decoration methods",
@@ -74,8 +73,7 @@
     "price": {
       "productSpecific": "Product-specific",
       "notSet": "Price not set",
-      "free": "Free",
-      "perPlacementPerGarment": "per placement, per item"
+      "free": "Free"
     }
   },
   "workflow": {
@@ -133,8 +131,6 @@
       "productPricingDescription": "Set prices for each product's placements and decoration sizes.",
       "fixedPriceDescription": "Start new product setups with the same price for each placement and size.",
       "productSpecificDescription": "Manage prices on each product. Placements without a price cannot be offered to customers.",
-      "manualAssignmentDescription": "Make this method available to add in the selected product setups.",
-      "tagAssignmentDescription": "Offer this method in matching product setups. Existing product copies stay unchanged.",
       "duplicateDescription": "Copies the description and pricing settings. Placements and product-specific prices need separate setup.",
       "leaveHeading": "Discard unsaved changes?",
       "leaveDescription": "Your unsaved method changes will be lost.",
@@ -161,8 +157,7 @@
     },
     "pricing": {
       "fixed": "Fixed price",
-      "productSpecific": "Product-specific prices",
-      "perPlacement": "Product-specific prices are managed on each product."
+      "productSpecific": "Product-specific prices"
     },
     "filter": {
       "allProducts": "All products",
@@ -173,7 +168,6 @@
       "filterProducts": "Filter products"
     },
     "empty": {
-      "noProducts": "No products match this search or setup filter.",
       "loadFailure": "Methods could not be loaded.",
       "notUsed": "No products use this method yet."
     },
@@ -212,46 +206,6 @@
     "nextProducts": "Next product results"
   },
   "library": {
-    "removeHeading": "Remove {{methodName}}?",
-    "removeHeadingFallback": "Remove method?",
-    "removeDescription": "Existing product setups and orders will keep their copy of this method.",
-    "removeErrorHeading": "Method could not be removed",
-    "saveErrorHeading": "Method could not be saved",
-    "renameHeading": "Rename method",
-    "addHeading": "Add method",
-    "nameExample": "For example, Embroidery or Screen printing.",
-    "loading": "Loading decoration methods",
-    "errors": {
-      "readFailed": "Decoration methods are unavailable. Try again.",
-      "responseInvalid": "Decoration methods could not be loaded. Try again.",
-      "authorizationDenied": "Your access could not be verified. Reopen Insignia from Shopify Admin and try again.",
-      "writeUncertain": "The result could not be confirmed. Retry to check it before making another change.",
-      "saveRejected": "The method could not be saved. Check the name and try again.",
-      "removeRejected": "The method could not be removed. Try again.",
-      "reopenHeading": "Reopen Insignia from Shopify Admin",
-      "unavailableHeading": "Decoration methods unavailable",
-      "updateHeading": "Library could not be updated",
-      "checkLastChangeHeading": "Check the last change",
-      "checkLastChange": "The result could not be confirmed. Retry to check it. This will not create a second copy."
-    },
-    "notices": {
-      "removed": "Method removed. Existing product setups are unchanged.",
-      "saved": "Library saved. Existing product setups are unchanged."
-    },
-    "actions": {
-      "add": "Add method",
-      "reload": "Reload methods",
-      "retryRemoval": "Retry removal",
-      "remove": "Remove method",
-      "retrySave": "Retry save",
-      "retryLastChange": "Retry last change",
-      "rename": "Rename"
-    },
-    "empty": {
-      "searchDescription": "Try a different name or clear your search.",
-      "noMethods": "No decoration methods yet",
-      "noMethodsDescription": "Add the services your store offers. Reuse them in product setup."
-    },
-    "copyNote": "Changes apply to new product setups. Existing setups keep their own copy."
+    "loading": "Loading decoration methods"
   }
 }

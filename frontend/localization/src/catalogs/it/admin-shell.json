@@ -66,7 +66,6 @@
     "billing": "Caricamento della fatturazione",
     "billingDetails": "Caricamento dei dettagli di fatturazione",
     "detail": "Caricamento dell'ordine e della grafica",
-    "preview": "Caricamento della configurazione del prodotto",
     "translations": "Caricamento delle traduzioni"
   },
   "pageTitle": "{{title}} · Insignia",
@@ -89,9 +88,7 @@
   },
   "shared": {
     "actions": {
-      "action": "Azione",
-      "discard": "Annulla le modifiche",
-      "reviewPermissions": "Controlla le autorizzazioni dell'app"
+      "discard": "Annulla le modifiche"
     },
     "filters": {
       "defaultLabel": "Filtri",
@@ -100,18 +97,9 @@
     "loading": {
       "results": "Caricamento dei risultati"
     },
-    "navigation": {
-      "settings": "Impostazioni"
-    },
     "pagination": {
-      "previous": "Precedente",
-      "next": "Successiva",
       "previousPage": "Vai alla pagina precedente",
       "nextPage": "Vai alla pagina successiva"
-    },
-    "preview": {
-      "imageUnavailable": "Immagine non disponibile",
-      "preparing": "Preparazione dell'anteprima…"
     },
     "saveBar": {
       "save": "Salva",
@@ -119,7 +107,6 @@
       "saveDraft": "Salva bozza",
       "discardChanges": "Annulla le modifiche",
       "heading": "Annullare le modifiche non salvate?",
-      "body": "Ci sono modifiche non salvate.",
       "keepEditing": "Continua a modificare",
       "productDiscardBody": "Le modifiche non salvate al prodotto andranno perse. L'ultima configurazione salvata e il prodotto pubblicato resteranno invariati."
     },

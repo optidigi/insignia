@@ -95,10 +95,6 @@
     }
   },
   "batch": {
-    "action": "Fiches de production",
-    "actionAccessible": "Fiches de production",
-    "heading": "Fiches de production",
-    "reviewGuidance": "Vérifiez les fiches, puis téléchargez un seul PDF. Utilisez les fichiers originaux des visuels pour la production.",
     "preparing": "Préparation des fiches de production",
     "preparingOrders": "Préparation de la commande {{formattedCurrent}} sur {{formattedTotal}}",
     "checkingOrders": "Vérification des commandes avant le téléchargement…",
@@ -115,17 +111,10 @@
     "holdCount_one": "{{formattedCount}} en attente",
     "holdCount_many": "{{formattedCount}} en attente",
     "holdCount_other": "{{formattedCount}} en attente",
-    "preview": "Aperçu du PDF",
     "inThisPdf": "Dans ce PDF",
     "ordersInThisPdf": "Commandes dans ce PDF",
-    "testBadge": "Test",
-    "onHoldBadge": "En attente",
-    "notIncludedSection": "Non incluses",
-    "tryAgain": "Réessayer",
-    "prepareAgain": "Préparer de nouveau toutes les commandes sélectionnées",
     "downloadPdf": "Télécharger le PDF",
     "downloadSelected": "Télécharger les commandes ({{formattedReadyCount}} sur {{formattedTotalCount}})",
-    "close": "Fermer",
     "pageLabel": "{{orderName}} · {{pageName}}",
     "errors": {
       "selectionRange": "Sélectionnez de 1 à 20 commandes différentes sur cette page.",
@@ -145,18 +134,13 @@
     "fileName": "fiches-de-production-{{formattedCount}}-commandes"
   },
   "artworkArchive": {
-    "action": "Télécharger les visuels",
-    "actionAccessible": "Télécharger les visuels",
-    "heading": "Télécharger les visuels",
     "preparing": "Préparation des visuels",
-    "preparingArchive": "Préparation de l’archive des visuels",
     "fileCount_one": "{{formattedCount}} fichier prêt",
     "fileCount_many": "{{formattedCount}} fichiers prêts",
     "fileCount_other": "{{formattedCount}} fichiers prêts",
     "orderSelection_one": "{{formattedCount}} commande · archive ZIP",
     "orderSelection_many": "{{formattedCount}} commandes sélectionnées · archive ZIP",
     "orderSelection_other": "{{formattedCount}} commandes sélectionnées · archive ZIP",
-    "warningHeading": "À vérifier avant la production",
     "omittedSummary_one": "{{formattedCount}} emplacement est exclu de cette archive ZIP.",
     "omittedSummary_many": "{{formattedCount}} emplacements sont exclus de cette archive ZIP.",
     "omittedSummary_other": "{{formattedCount}} emplacements sont exclus de cette archive ZIP.",
@@ -166,23 +150,14 @@
     "warningBoth": "{{omittedSummary}} {{attentionSummary}} Consultez les remarques pour chaque commande et emplacement concerné.",
     "warningOmissions": "{{omittedSummary}} Consultez les remarques pour chaque commande et emplacement concerné.",
     "warningAttention": "{{attentionSummary}} Consultez les remarques pour chaque commande et emplacement concerné.",
-    "close": "Fermer",
-    "tryAgain": "Réessayer",
     "downloadZip": "Télécharger le fichier ZIP",
     "downloadFiles_one": "Télécharger {{formattedCount}} fichier",
     "downloadFiles_many": "Télécharger {{formattedCount}} fichiers",
     "downloadFiles_other": "Télécharger {{formattedCount}} fichiers",
-    "testOrderBadge": "Commande de test",
     "missingPlacements_one": "{{formattedCount}} emplacement exclu",
     "missingPlacements_many": "{{formattedCount}} emplacements exclus",
     "missingPlacements_other": "{{formattedCount}} emplacements exclus",
-    "sameFile": "Même fichier qu’un autre emplacement",
     "pagination": "Emplacements {{first}}–{{last}} sur {{total}}",
-    "previousPlacements": "Emplacements précédents",
-    "nextPlacements": "Emplacements suivants",
-    "includesCurrentFiles": "Contient les fichiers originaux actuels. Les fichiers partagés ne sont inclus qu’une fois.",
-    "orderErrorNotes": "{{warning}}.",
-    "checkBeforeProduction": "À vérifier avant la production : {{warning}}.",
     "warnings": {
       "orderCancelled": "À vérifier avant la production : commande annulée.",
       "paymentReview": "À vérifier avant la production : vérifiez les paiements et les remboursements dans Shopify.",
@@ -257,7 +232,6 @@
     "prepareAllSelectedOrdersAgain": "Préparer de nouveau toutes les commandes sélectionnées",
     "close": "Fermer"
   },
-  "purchaseProductionSheet": {},
   "artworkArchiveDownload": {
     "downloadArtwork": "Télécharger les visuels",
     "checkBeforeProduction": "À vérifier avant la production",
@@ -270,6 +244,5 @@
     "downloaded": "Visuels téléchargés",
     "close": "Fermer",
     "tryAgain": "Réessayer"
-  },
-  "productionSheetPreview": {}
+  }
 }

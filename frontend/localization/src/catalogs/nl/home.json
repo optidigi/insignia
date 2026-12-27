@@ -1,5 +1,4 @@
 {
-  "page": "Startpagina",
   "sections": {
     "home": "Startpagina",
     "products": "Producten",
@@ -100,7 +99,6 @@
       "customizedItems": "Bestelde artikelen met personalisatie",
       "customizedItemsDefinition": "Totaal aantal bestelde artikelen met personalisatie. Testbestellingen tellen mee; geannuleerde bestellingen niet."
     },
-    "orders": "Bestellingen bekijken",
     "unavailable": "Statistieken zijn nu niet beschikbaar.",
     "metricLink": "{{metricLabel}}: {{formattedCount}}. Bestellingen bekijken",
     "metricLinkWithChange": "{{metricLabel}}: {{formattedCount}}. {{changeSummary}}. Bestellingen bekijken",
@@ -108,8 +106,7 @@
       "increase": "{{formattedPercent}} meer dan in de voorgaande {{days}} dagen",
       "decrease": "{{formattedPercent}} minder dan in de voorgaande {{days}} dagen",
       "unchanged": "{{formattedPercent}} verschil ten opzichte van de voorgaande {{days}} dagen"
-    },
-    "metricValueExact": "{{metricLabel}}: {{formattedCount}}"
+    }
   },
   "guidance": {
     "complete": "Instelgids voltooid",

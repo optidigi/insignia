@@ -95,10 +95,6 @@
     }
   },
   "batch": {
-    "action": "Produktionsblätter",
-    "actionAccessible": "Produktionsblätter",
-    "heading": "Produktionsblätter",
-    "reviewGuidance": "Prüfen Sie die Arbeitsblätter und laden Sie anschließend ein PDF herunter. Verwenden Sie für die Produktion die Originaldateien der Motive.",
     "preparing": "Produktionsblätter werden vorbereitet",
     "preparingOrders": "Bestellung {{formattedCurrent}} von {{formattedTotal}} wird vorbereitet",
     "checkingOrders": "Bestellungen werden vor dem Download geprüft …",
@@ -111,17 +107,10 @@
     "preparedSummary": "{{worksheetSummary}} vorbereitet · {{pageSummary}}",
     "holdCount_one": "{{formattedCount}} zurückgestellt",
     "holdCount_other": "{{formattedCount}} zurückgestellt",
-    "preview": "PDF-Vorschau",
     "inThisPdf": "In diesem PDF",
     "ordersInThisPdf": "Bestellungen in diesem PDF",
-    "testBadge": "Test",
-    "onHoldBadge": "Zurückgestellt",
-    "notIncludedSection": "Nicht enthalten",
-    "tryAgain": "Erneut versuchen",
-    "prepareAgain": "Alle ausgewählten Bestellungen erneut vorbereiten",
     "downloadPdf": "PDF herunterladen",
     "downloadSelected": "{{formattedReadyCount}} von {{formattedTotalCount}} Bestellungen herunterladen",
-    "close": "Schließen",
     "pageLabel": "{{orderName}} · {{pageName}}",
     "errors": {
       "selectionRange": "Wählen Sie auf dieser Seite 1 bis 20 verschiedene Bestellungen aus.",
@@ -140,16 +129,11 @@
     "fileName": "produktionsblaetter-{{formattedCount}}-bestellungen"
   },
   "artworkArchive": {
-    "action": "Motive herunterladen",
-    "actionAccessible": "Motive herunterladen",
-    "heading": "Motive herunterladen",
     "preparing": "Motive werden vorbereitet",
-    "preparingArchive": "Motivarchiv wird vorbereitet",
     "fileCount_one": "{{formattedCount}} Datei bereit",
     "fileCount_other": "{{formattedCount}} Dateien bereit",
     "orderSelection_one": "{{formattedCount}} Bestellung · ZIP-Archiv",
     "orderSelection_other": "{{formattedCount}} ausgewählte Bestellungen · ZIP-Archiv",
-    "warningHeading": "Vor der Produktion prüfen",
     "omittedSummary_one": "{{formattedCount}} Veredelungsposition ist in dieser ZIP-Datei nicht enthalten.",
     "omittedSummary_other": "{{formattedCount}} Veredelungspositionen sind in dieser ZIP-Datei nicht enthalten.",
     "attentionSummary_one": "Bei {{formattedCount}} Bestellung ist eine Prüfung erforderlich.",
@@ -157,21 +141,12 @@
     "warningBoth": "{{omittedSummary}} {{attentionSummary}} Prüfen Sie die Hinweise zu jeder betroffenen Bestellung und Veredelungsposition.",
     "warningOmissions": "{{omittedSummary}} Prüfen Sie die Hinweise zu jeder betroffenen Bestellung und Veredelungsposition.",
     "warningAttention": "{{attentionSummary}} Prüfen Sie die Hinweise zu jeder betroffenen Bestellung und Veredelungsposition.",
-    "close": "Schließen",
-    "tryAgain": "Erneut versuchen",
     "downloadZip": "ZIP-Datei herunterladen",
     "downloadFiles_one": "{{formattedCount}} Datei herunterladen",
     "downloadFiles_other": "{{formattedCount}} Dateien herunterladen",
-    "testOrderBadge": "Testbestellung",
     "missingPlacements_one": "{{formattedCount}} Veredelungsposition ausgeschlossen",
     "missingPlacements_other": "{{formattedCount}} Veredelungspositionen ausgeschlossen",
-    "sameFile": "Dieselbe Datei wie für eine andere Veredelungsposition",
     "pagination": "Veredelungspositionen {{first}}–{{last}} von {{total}}",
-    "previousPlacements": "Vorherige Veredelungspositionen",
-    "nextPlacements": "Nächste Veredelungspositionen",
-    "includesCurrentFiles": "Enthält aktuelle Originaldateien. Gemeinsam genutzte Dateien sind nur einmal enthalten.",
-    "orderErrorNotes": "{{warning}}.",
-    "checkBeforeProduction": "Vor der Produktion prüfen: {{warning}}.",
     "warnings": {
       "orderCancelled": "Vor der Produktion prüfen: Bestellung storniert.",
       "paymentReview": "Vor der Produktion prüfen: Prüfen Sie Zahlungs- und Erstattungsdaten in Shopify.",
@@ -246,7 +221,6 @@
     "prepareAllSelectedOrdersAgain": "Alle ausgewählten Bestellungen erneut vorbereiten",
     "close": "Schließen"
   },
-  "purchaseProductionSheet": {},
   "artworkArchiveDownload": {
     "downloadArtwork": "Motive herunterladen",
     "checkBeforeProduction": "Vor der Produktion prüfen",
@@ -259,6 +233,5 @@
     "downloaded": "Motive heruntergeladen",
     "close": "Schließen",
     "tryAgain": "Erneut versuchen"
-  },
-  "productionSheetPreview": {}
+  }
 }

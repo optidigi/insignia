@@ -1,5 +1,4 @@
 {
-  "page": "Accueil",
   "sections": {
     "home": "Accueil",
     "products": "Produits",
@@ -101,7 +100,6 @@
       "customizedItems": "Articles personnalisés commandés",
       "customizedItemsDefinition": "Quantité totale d’articles personnalisés commandés. Les commandes de test sont comptabilisées, les commandes annulées ne le sont pas."
     },
-    "orders": "Afficher les commandes",
     "unavailable": "Les statistiques sont actuellement indisponibles.",
     "metricLink": "{{metricLabel}} : {{formattedCount}}. Afficher les commandes",
     "metricLinkWithChange": "{{metricLabel}} : {{formattedCount}}. {{changeSummary}}. Afficher les commandes",
@@ -109,8 +107,7 @@
       "increase": "Hausse de {{formattedPercent}} par rapport aux {{days}} derniers jours",
       "decrease": "Baisse de {{formattedPercent}} par rapport aux {{days}} derniers jours",
       "unchanged": "Variation de {{formattedPercent}} par rapport aux {{days}} derniers jours"
-    },
-    "metricValueExact": "{{metricLabel}} : {{formattedCount}}"
+    }
   },
   "guidance": {
     "complete": "Guide de configuration terminé",
@@ -207,6 +204,5 @@
     "storePreparing_one": "Votre boutique est encore en cours de préparation pour la personnalisation : Shopify a besoin d’un peu de temps pour démarrer Insignia dans le panier et le paiement. Vous pourrez publier des produits à partir de {{time}}.",
     "storePreparing_many": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier des produits à partir de {{time}}.",
     "storePreparing_other": "Votre boutique est encore en cours de préparation pour la personnalisation : Shopify a besoin d’un peu de temps pour démarrer Insignia dans le panier et le paiement. Vous pourrez publier des produits à partir de {{time}}."
-  },
-  "homePreview": {}
+  }
 }
