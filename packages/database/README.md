@@ -25,7 +25,7 @@ node scripts/database/isolated.mts -- corepack pnpm check:database
 
 For a disposable database of your own, use `DATABASE_URL=… corepack pnpm check:database`. Never point it at staging or production.
 
-The ordinary run skips tests that need roles, a worker process or a dump and restore; a skip is not a pass. CI's `postgres-tools` job runs the backup, uninstall-window and database-restore rehearsals and the launcher's own test, and fails when one cannot run.
+The ordinary run skips tests that need roles, a worker process or a dump and restore; a skip is not a pass. CI's `postgres-tools` job runs the privacy-restore, uninstall-window and database-restore rehearsals and the launcher's own test, and fails when one cannot run.
 
 ## Writing a migration
 

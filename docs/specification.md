@@ -885,7 +885,7 @@ The database itself enforces what must be unique: a product's configuration, a r
 | Unfinished upload | 24 hours |
 | Drafts and artwork that nobody ordered | 7 days |
 | A design that was added to a cart, with its artwork | 90 days, because a company's draft order can be approved weeks later. An order on the last day still leaves about three months to make it |
-| Database backups | Encrypted, seven days, and never past the deadlines of what is in them |
+| Backups | Encrypted, at most seven days. What passed its deadline since then is removed again after a restore |
 
 - A signed offer never outlives its artwork. When the artwork ends too soon, the buyer uploads it again or, where allowed, chooses to send it later.
 - The order page says until when its files are available: one line under the order's date, with the first day a file is deleted. In the last seven days that line stands out and says to download what is still needed. An unfinished order doesn't delay the deletion.

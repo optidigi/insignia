@@ -4,7 +4,7 @@ This file owns current status, deployed identities, known limits and open owner/
 
 ## Active assignment
 
-Updated 26 December 2026.
+Updated 27 December 2026.
 
 **One hardening round before the resubmission** (owner, 25 December). Everything is built and reviewed on staging first; production gets it in one release with one Shopify app version.
 
@@ -12,9 +12,9 @@ Updated 26 December 2026.
 2. **Review of everything since the last production commit: done** on 26 December, in five parts, with its fixes merged.
 3. **Last round on Staging 28: done** on 26 December, as merchant, shopper and Shopify reviewer. Its one fault, the customer's upload page after a refresh ([#1477](https://github.com/optidigi/insignia/pull/1477)), is fixed and works on staging. What it could not check is in the [open checks](#open-checks).
 4. **Release**, with company prices (`maxLineFlags` 3). **Condition:** draft #D23 on `insignia-t3-b2b-1222` (staging), submitted by the company customer on 25 December (one item, €545.00), is approved unchanged on 28 December or later, after its signed days, and keeps its price and design. #D19 and #D20, copies by staff, showed on 25 December what [other drafts](../specification.md#company-buyers-shopify-b2b) do. If it fails, production stays at 1. The [order](../../deployment/m5-runtime/README.md#next-production-release) is fixed.
-5. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [encrypted backups](#owneroperator-checklist) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
+5. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [backups](#what-the-shared-backup-must-do) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
 
-**Optidigi-AK works on** #1440, #1445, #1449 and #1452 and on issues #1428 and #1429. Leave those to them. Unused catalog texts in the same files are removed after that.
+**Optidigi-AK works on** #1445 and on issues #1428 and #1429. Leave those to them. Unused catalog texts in the same files are removed after that.
 
 The [engineering lead decides](operating-model.md#effective-resource-scope) everything except the resubmission, within the limits listed there. Checklist rows that name the owner need the owner's access, custody or acceptance.
 
@@ -156,8 +156,7 @@ Each row is an open obligation. Private access uses existing verified SSH and cu
 
 | Item | Next action | Closes with |
 | --- | --- | --- |
-| Backups and key custody | **Before the resubmission.** The [privacy page](../../apps/site/public/privacy.html), the [terms](../../apps/site/public/terms.html) and the saved answers to Shopify's protected customer data questions say that encrypted backups exist, the two pages on a separate server. No backup job runs yet. The two pages also promise a server that Optidigi owns and operates in the Netherlands, at most 7 days' retention, and earlier deletions applied again before a restored service resumes. **Owner:** back up `/srv/data/insignia/prod` daily in that way, encrypted (next row). Keep `/root/insignia-luks.key` and `/srv/secrets/insignia/prod/files/signing-wrap-keys.json` in custody separate from those backups. Make the backup job write `/srv/data/insignia/prod/monitor/backup-marker/insignia-backup.json` (`{"version":1,"completedAt":<ms>,"target":"<label>"}`, UID 1000, 0600, atomic) after each verified backup. | The monitor's backup signal reads `ok`. Until the first marker it reads `unknown`. |
-| Complete backup and recovery | **Owner/operator:** allocate off-host credentials, a recipient certificate and separate recovery-key custody. Install daily encrypted backup and do an isolated full recovery. **Agent:** prepare the runbook and rehearse safe parts locally. | An actual off-host database and object restore, erasure and expiry replay before exposure, measured RPO 24 h / RTO 4 h, and signed-off ownership. [Backup runbook](../../deployment/backup/README.md). |
+| Backups | **Before the resubmission.** The [privacy page](../../apps/site/public/privacy.html), the [terms](../../apps/site/public/terms.html) and the saved answers to Shopify's protected customer data questions say that encrypted backups exist. No backup job runs yet. **Owner:** one shared backup system for every app on the server, which does [this for Insignia](#what-the-shared-backup-must-do). | The monitor's backup signal reads `ok` (`unknown` until the first marker), and one complete restore from the other server, database and artwork, has passed: at most 24 hours of data lost, back within 4 hours. |
 | Before the first real merchant | **Owner:** backups (above), secret rotation, the production backup script reconciliation and the inspector restart decision. The Stitchs and Superfunny pilot waits for these. | Owner confirmation. |
 | Monitoring alerts | **Owner:** confirm the alert mails reach `insignia@optidigi.nl`. | Owner confirmation. |
 | Reboot recovery | **Owner go, operator:** a second reboot drill. The first (16 Nov) found the database IP clash that was fixed by moving it to `10.0.7.250`. | All containers, the inspector and the database return after reboot. |
@@ -167,3 +166,13 @@ Each row is an open obligation. Private access uses existing verified SSH and cu
 | GitHub Actions billing for `Optidigi/infra` | Deferred by the owner. | Owner decision. |
 | Overdue development retention | **Retention operator:** verify and record closure of the [expired development captures and records](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/delivery-2026-11-12-to-2026-12-09.md#time-bound-retention-and-private-custody-deadlines-passed), or **owner:** close it. Deleting the encrypted dev database dump in `~/.local/share/insignia/archive-20261116/` on prod is the owner's call; it also holds the protected VAT installation record. These records authorize no new deletion. | Recorded closure per record, or the owner's closure. |
 | Merchant rollout — not approved | **Engineering lead:** decide on rollout, with a recorded basis, after the applicable gates close. **Agent/operator:** verify the exact source, artifacts, configuration and installations first. | A recorded decision. Native smoke tests and internal review are not rollout approval. |
+
+### What the shared backup must do
+
+Insignia has no backup tool of its own (owner, 27 December 2026). The shared system must:
+
+1. **Save the database as a dump** (`pg_dump -Fc` of `insignia-prod-db-1`), never as a copy of the files of a running database.
+2. **Save the artwork too.** It isn't on the server but in Cloudflare R2: bucket `insignia-production`, prefix `artwork`. Use a credential that can only read.
+3. **Keep the promise of the privacy page:** daily, encrypted, deleted after at most 7 days, on a separate server that Optidigi owns and operates in the Netherlands. After a restore, everything erased or expired since the backup is removed again before Insignia opens ([database restore](../../deployment/m5-runtime/database-restore/README.md)).
+4. **Leave two keys out:** `/root/insignia-luks.key` and `/srv/secrets/insignia/prod/files/signing-wrap-keys.json`. Keep them somewhere else, apart from the backups.
+5. **Report each verified backup** in the [marker file](../../deployment/alerts/README.md#backup-marker) that the monitor reads.

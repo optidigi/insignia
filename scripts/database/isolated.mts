@@ -53,7 +53,6 @@ if (args[0] === '--help') {
   const auxiliarySelectors = new Set([
     'DATABASE_URL',
     'WEB_RUNTIME_GRANTS_TEST_URL',
-    'PRIVACY_RESTORE_TEST_URL',
     'M5_SCHEMA_TEST_URL',
     'M6_RUNTIME_GRANTS',
     'M6_INSPECTION_INTEGRATION',

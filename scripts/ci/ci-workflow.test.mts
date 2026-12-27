@@ -79,11 +79,10 @@ function workflowSafety(source: string) {
   );
   // These tests skip without PostgreSQL 18 programs; the required flag makes a missing tool fail instead.
   const tools = stepsOf(source, 'postgres-tools').block;
-  for (const name of ['BACKUP_PG_TOOLS', 'INSIGNIA_PG_BIN'])
-    assert.ok(tools.includes(`\n      ${name}: /usr/lib/postgresql/18/bin\n`), name);
+  assert.ok(tools.includes('\n      INSIGNIA_PG_BIN: /usr/lib/postgresql/18/bin\n'));
   assert.match(tools, /\n {6}INSIGNIA_REQUIRE_PG_TOOLS_TEST: '1'\n/);
   for (const command of [
-    'node --test scripts/operations/backup-integration.test.mts',
+    'node scripts/database/isolated.mts -- corepack pnpm --filter @insignia/database exec vitest run test/privacy-restore.test.ts',
     'node scripts/database/isolated.mts -- corepack pnpm --filter @insignia/database exec vitest run test/shop-privacy-uninstall-window-rehearsal.test.ts',
     'node --test scripts/database/isolated.test.mts',
   ]) {
@@ -120,7 +119,7 @@ test('the one CI workflow keeps full-route gates, one shared build and the datab
     source.replace('run: corepack pnpm --filter @insignia/worker test', 'run: true'),
     source.replace('run: corepack pnpm db:migrate\n', 'run: true\n'),
     source.replace('      - run: corepack pnpm check:database\n', ''),
-    source.replace('run: node --test scripts/operations/backup-integration.test.mts', 'run: true'),
+    source.replace(/run: .* test\/privacy-restore\.test\.ts/, 'run: true'),
     source.replace('      - name: Uninstall-window erasure runbook (migration 88)\n', '$&        if: false\n'),
     source.replace("INSIGNIA_REQUIRE_PG_TOOLS_TEST: '1'", "INSIGNIA_REQUIRE_PG_TOOLS_TEST: '0'"),
     source.replaceAll("if: needs.build.outputs.route == 'full'", 'if: false'),

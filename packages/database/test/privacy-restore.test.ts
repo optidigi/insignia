@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sql } from 'kysely';
 import { Pool } from 'pg';
-import { expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   exportErasureExclusions,
   importErasureExclusions,
@@ -17,6 +17,7 @@ import { createDatabase } from '../src/client/database.js';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
 import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
+import { migrate } from './support/migrated-database.js';
 import { openTestDatabase } from './support/postgres.js';
 import { purchaseFixture } from './support/purchase-fixture.js';
 
@@ -25,19 +26,37 @@ function required<T>(value: T | undefined): T {
   return value;
 }
 
-// Explicit disposable-cluster grant: never inherit a native or default database target.
-it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
+const tools = process.env.INSIGNIA_PG_BIN!;
+const mustRun = process.env.INSIGNIA_REQUIRE_PG_TOOLS_TEST === '1';
+const rehearse = it.runIf(Boolean(tools) || mustRun);
+const present = `erasure_present_${randomUUID().replaceAll('-', '')}`;
+let address: string;
+let cluster: Pool | undefined;
+
+beforeAll(async () => {
+  if (!tools) {
+    if (mustRun) throw new Error('INSIGNIA_PG_BIN must name the PostgreSQL 18 programs');
+    return;
+  }
+  cluster = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  await cluster.query(`CREATE DATABASE ${present}`);
+  address = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${present}` }).href;
+  const pool = new Pool({ connectionString: address });
+  try {
+    await migrate(pool, address);
+  } finally {
+    await pool.end();
+  }
+}, 120_000);
+afterAll(async () => {
+  await cluster?.query(`DROP DATABASE IF EXISTS ${present}`);
+  await cluster?.end();
+});
+
+rehearse(
   'pre-erasure pg_dump restored into an isolated database stays excluded before readiness and across late purchase discovery',
   async () => {
-    const address = process.env.PRIVACY_RESTORE_TEST_URL!;
-    if (
-      address !== process.env.DATABASE_URL ||
-      !new URL(address).searchParams.get('host')?.startsWith('/tmp/insignia-restore-pg-')
-    )
-      throw new Error('Fresh private restore cluster required');
-    const tools = process.env.PRIVACY_PG_TOOLS!;
-    if (!tools) throw new Error('Existing PostgreSQL18 tools required');
-    const db = await openTestDatabase();
+    const db = await openTestDatabase(address);
     const source = new Pool({ connectionString: address });
     const restoredName = `privacy_restore_${randomUUID().replaceAll('-', '')}`;
     const targetAddress = new URL(address);
@@ -764,16 +783,9 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
   30000,
 );
 
-it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
+rehearse(
   'exact-generation uninstall recovery survives actual restore without promoting the original blocked receipt',
   async () => {
-    const address = process.env.PRIVACY_RESTORE_TEST_URL!;
-    if (
-      address !== process.env.DATABASE_URL ||
-      !new URL(address).searchParams.get('host')?.startsWith('/tmp/insignia-restore-pg-')
-    )
-      throw Error('Fresh private restore cluster required');
-    const tools = process.env.PRIVACY_PG_TOOLS!;
     const { createDatabase } = await import('../src/client/database.js');
     const { createTenantRepository } = await import('../src/repositories/tenant.js');
     const { createUninstallPrivacyRepository } = await import('../src/repositories/uninstall-privacy.js');
@@ -954,16 +966,9 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
   30000,
 );
 
-it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
+rehearse(
   'a successor erasure decision survives actual restore and backs its fence before import finalizes',
   async () => {
-    const address = process.env.PRIVACY_RESTORE_TEST_URL!;
-    if (
-      address !== process.env.DATABASE_URL ||
-      !new URL(address).searchParams.get('host')?.startsWith('/tmp/insignia-restore-pg-')
-    )
-      throw Error('Fresh private restore cluster required');
-    const tools = process.env.PRIVACY_PG_TOOLS!;
     const { createUninstallPrivacyRepository } = await import('../src/repositories/uninstall-privacy.js');
     const admin = new Pool({ connectionString: address });
     const suffix = randomUUID().replaceAll('-', '');
@@ -1139,16 +1144,9 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
   30000,
 );
 
-it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
+rehearse(
   'a customer erasure of an order that a shop erasure already covers is exported after a reinstall, an uncovered one never',
   async () => {
-    const address = process.env.PRIVACY_RESTORE_TEST_URL!;
-    if (
-      address !== process.env.DATABASE_URL ||
-      !new URL(address).searchParams.get('host')?.startsWith('/tmp/insignia-restore-pg-')
-    )
-      throw Error('Fresh private restore cluster required');
-    const tools = process.env.PRIVACY_PG_TOOLS!;
     const admin = new Pool({ connectionString: address });
     const suffix = randomUUID().replaceAll('-', '');
     const names = { source: `covered_source_${suffix}`, target: `covered_target_${suffix}` };

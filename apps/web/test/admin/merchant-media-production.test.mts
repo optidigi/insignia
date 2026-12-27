@@ -164,49 +164,6 @@ test('private upload references roundtrip an isolated PostgreSQL archive without
         past,
       ],
     );
-    const snapshotModule = new URL('../../../../scripts/operations/backup-snapshot.mts', import.meta.url).href;
-    const references: unknown = JSON.parse(
-      execFileSync(
-        process.execPath,
-        [
-          '--input-type=module',
-          '-e',
-          `
-      const { Pool } = await import('pg');
-      const { databaseSnapshot } = await import(${JSON.stringify(snapshotModule)});
-      const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-      const client = await pool.connect();
-      try { console.log(JSON.stringify((await databaseSnapshot(client)).references)); }
-      finally { client.release(); await pool.end(); }
-    `,
-        ],
-        {
-          env: { PATH: process.env.PATH, DATABASE_URL: database },
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-      ),
-    );
-    assert.ok(Array.isArray(references));
-    const sourceRow = await f.core.merchantPreviews.get(
-      { shopId: f.tenant, installationGeneration: '1', kind: 'merchant' },
-      historicalId,
-    );
-    assert.ok(sourceRow);
-    assert.ok(
-      references.some(
-        (reference: unknown) =>
-          reference &&
-          typeof reference === 'object' &&
-          'key' in reference &&
-          reference.key === sourceRow.originalKey &&
-          'required' in reference &&
-          reference.required === true &&
-          'expiresAt' in reference &&
-          typeof reference.expiresAt === 'string' &&
-          Date.parse(reference.expiresAt) > Date.now(),
-      ),
-    );
     const file = join(directory, 'snapshot.dump');
     execFileSync(join(bin, 'pg_dump'), ['--format=custom', '--no-owner', '--file', file, '--dbname', database], {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -472,7 +429,6 @@ test('a reinstalled shop opens its setup with the photo it uploaded before the u
       [f.tenant],
     );
     while (await f.core.purchases.releaseEndedFiles());
-    const { databaseSnapshot } = await import('../../../../scripts/operations/backup-snapshot.mts');
     const { collectDatabaseSnapshot } = await import('../../../../scripts/operations/heartbeat-snapshot.mts');
     const client = await f.pool.connect();
     try {
@@ -482,9 +438,6 @@ test('a reinstalled shop opens its setup with the photo it uploaded before the u
       await f.core.merchantPreviews.markDeleting(unsavedId, new Date());
       await f.core.merchantPreviews.finishDeleting(unsavedId, new Date());
       assert.equal(await overdue(), 0);
-      const { references } = await databaseSnapshot(client);
-      assert.equal(references.length, 2);
-      assert.ok(references.every((item) => item.required && item.key.includes(image.id.slice('upload_'.length))));
     } finally {
       client.release();
     }
@@ -558,8 +511,6 @@ test('a reinstalled shop opens its setup with the photo it uploaded before the u
       await f.core.merchantPreviews.markDeleting(old, new Date());
       await f.core.merchantPreviews.finishDeleting(old, new Date());
       assert.equal(await overdue(), 0);
-      const { references } = await databaseSnapshot(replaced);
-      assert.ok(references.some((item) => item.key.includes(replacement.id.slice('upload_'.length))));
     } finally {
       replaced.release();
     }
@@ -573,7 +524,6 @@ test('a reinstalled shop opens its setup with the photo it uploaded before the u
     try {
       const overdue = async () => (await collectDatabaseSnapshot(later, Date.now(), 900)).deletion.overdueCount;
       assert.equal(await overdue(), 2);
-      await assert.rejects(databaseSnapshot(later), /HOLD/);
       const due = await f.core.merchantPreviews.selectCleanup(20, new Date());
       assert.ok(due.includes(replacement.id.slice('upload_'.length)));
       for (const assetId of due) {
@@ -581,7 +531,6 @@ test('a reinstalled shop opens its setup with the photo it uploaded before the u
         await f.core.merchantPreviews.finishDeleting(assetId, new Date());
       }
       assert.equal(await overdue(), 0);
-      assert.deepEqual((await databaseSnapshot(later)).references, []);
     } finally {
       later.release();
     }

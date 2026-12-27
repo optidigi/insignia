@@ -5,8 +5,7 @@ import { createDatabase, type Database, withTransaction } from '../../src/client
 import { createDurableCore } from '../../src/index.js';
 import { createTenantRepository } from '../../src/repositories/tenant.js';
 
-export async function openTestDatabase(): Promise<Kysely<Database>> {
-  const connectionString = process.env.DATABASE_URL;
+export async function openTestDatabase(connectionString = process.env.DATABASE_URL): Promise<Kysely<Database>> {
   if (!connectionString) throw new Error('DATABASE_URL is required for PostgreSQL integration tests');
   const database = createDatabase(new Pool({ connectionString, max: 8 }));
   const version = await sql<{ server_version_num: string }>`show server_version_num`.execute(database);

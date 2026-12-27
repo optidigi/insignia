@@ -1,13 +1,9 @@
 {
   "databaseStartupFile": "/run/insignia/monitor-database.json",
-  "backupStore": "/run/insignia/backup-store",
+  "backupSource": {
+    "kind": "external-marker",
+    "markerFile": "/run/insignia/backup-marker/insignia-backup.json"
+  },
   "outputDirectory": "/run/insignia/aggregates",
-  "stalledAfterSeconds": 900,
-  "replicaRequired": true,
-  "replicaJournalDirectory": "/run/insignia/replica-journal",
-  "replicaRemoteIdentity": {
-    "endpoint": "https://00000000000000000000000000000000.r2.cloudflarestorage.com/",
-    "bucket": "replace-approved-backup-bucket",
-    "prefix": "replace-approved-exclusive-prefix"
-  }
+  "stalledAfterSeconds": 900
 }

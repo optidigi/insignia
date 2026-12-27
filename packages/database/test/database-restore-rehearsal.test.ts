@@ -7,12 +7,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolConfig } from 'pg';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { installQueue } from '../../../scripts/database/install-queue.mts';
 import { replayExpiry } from '../../../scripts/operations/backup-expiry.mts';
-import { readMigrations } from '../../../scripts/operations/guarded-migration.mts';
 import { exportErasureExclusions, importErasureExclusions } from '../../../scripts/privacy/restore-exclusions.mts';
 import { reportPoolClientErrors } from '../src/client/pool-errors.js';
 import { databaseRestoreFixture, type RestoreState } from './support/database-restore-fixture.js';
+import { migrate } from './support/migrated-database.js';
 
 /** The database restore runbook (deployment/m5-runtime/database-restore) on synthetic data. The steps run in
  * order on one pair of databases. */
@@ -22,7 +21,6 @@ const rehearse = it.runIf(Boolean(tools) || required);
 // Longer than the carry's 5 s lock wait, so that its own error shows.
 vi.setConfig({ testTimeout: 30_000 });
 const runbook = fileURLToPath(new URL('../../../deployment/m5-runtime/database-restore/', import.meta.url));
-const migrations = readMigrations(fileURLToPath(new URL('../migrations/', import.meta.url)));
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
 const saved = `restore_present_${suffix}`;
 const copy = `insignia_recovery_${suffix}`;
@@ -88,12 +86,7 @@ beforeAll(async () => {
   await admin.query(`CREATE DATABASE ${saved}`);
   const pool = connect({ connectionString: address(saved), max: 4 });
   try {
-    await pool.query('CREATE TABLE public.schema_migrations(version character varying NOT NULL PRIMARY KEY)');
-    for (const migration of migrations) {
-      await pool.query(migration.source.split('-- migrate:down')[0]!);
-      await pool.query('INSERT INTO public.schema_migrations VALUES($1)', [migration.version]);
-    }
-    await installQueue(address(saved));
+    await migrate(pool, address(saved));
     const fixture = databaseRestoreFixture(pool);
     state = await fixture.before();
     run('pg_dump', ['-d', address(saved), '-Fc', '-f', join(directory, 'copy.dump')]);
@@ -194,6 +187,22 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
   expect(
     await value(copy, 'SELECT count(*) FROM customer_order_erasure_fences WHERE shop_id=$1', [state.customer.shopId]),
   ).toBe('1');
+  const { expiringWebhooks } = state;
+  await value(
+    copy,
+    "INSERT INTO pgboss.job(name,id,data) VALUES('insignia.shopify-webhook.v1',$1::uuid,jsonb_build_object('inboxId',$1::text))",
+    [expiringWebhooks[0]],
+  );
+  const kept = () =>
+    value(
+      copy,
+      `SELECT jsonb_build_object(
+         'orders',(SELECT jsonb_agg(to_jsonb(p) ORDER BY purchase_id) FROM purchase_orders p),
+         'bindings',(SELECT jsonb_agg(to_jsonb(p) ORDER BY purchase_id) FROM purchase_bindings p),
+         'paid',(SELECT jsonb_agg(to_jsonb(p) ORDER BY purchase_id) FROM purchase_paid_facts p),
+         'artwork dates',(SELECT jsonb_agg(jsonb_build_array(asset_id,collected_at,expires_at,upload_until) ORDER BY asset_id) FROM artwork_assets))`,
+    );
+  const before = await kept();
   const expiry = await on(copy, async (pool) => {
     const client = await pool.connect();
     try {
@@ -203,12 +212,16 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
     }
   });
   expect(expiry.databaseExpiryReplayed).toBe(true);
+  expect(await kept()).toEqual(before);
+  expect(expiry.keys).toContain(
+    await value(copy, 'SELECT original_key FROM artwork_assets WHERE shop_id=$1', [state.expiring]),
+  );
+  expect(await value(copy, 'SELECT count(*) FROM pgboss.job WHERE id=$1::uuid', [expiringWebhooks[0]])).toBe('0');
   expect(
     await value(copy, 'SELECT count(*) FROM purchase_offer_payloads WHERE shop_id=$1 AND erased_at IS NULL', [
       state.expiring,
     ]),
   ).toBe('0');
-  const { expiringWebhooks } = state;
   expect(
     await value(copy, "SELECT count(*) FROM inbox_messages WHERE id=ANY($1::uuid[]) AND erasure_state='erased'", [
       expiringWebhooks,
