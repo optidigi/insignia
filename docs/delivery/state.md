@@ -14,7 +14,7 @@ Updated 27 December 2026.
 4. **Release**, with company prices (`maxLineFlags` 3). **Condition:** draft #D23 on `insignia-t3-b2b-1222` (staging), submitted by the company customer on 25 December (one item, €545.00), is approved unchanged on 28 December or later, after its signed days, and keeps its price and design. #D19 and #D20, copies by staff, showed on 25 December what [other drafts](../specification.md#company-buyers-shopify-b2b) do. If it fails, production stays at 1. The [order](../../deployment/m5-runtime/README.md#next-production-release) is fixed.
 5. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [backups](#what-the-shared-backup-must-do) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
 
-**Optidigi-AK works on** #1445 and on issues #1428 and #1429. Leave those to them. Unused catalog texts in the same files are removed after that.
+**Optidigi-AK works on** issues #1428 and #1429. Leave those to them. Unused catalog texts in the same files are removed after that.
 
 The [engineering lead decides](operating-model.md#effective-resource-scope) everything except the resubmission, within the limits listed there. Checklist rows that name the owner need the owner's access, custody or acceptance.
 
@@ -96,6 +96,7 @@ One infra tracker commit moves the app and site pins together. The infra deploy 
 
 **Staging**, Compose project `insignia-staging`, `app-staging.insigniacustomizer.com`. The server follows `:main` automatically. Application schema 108 through `20261225000500`, queue schema 49. There are no `heartbeat` or `snapshot` containers. The [staging deployment route](../../deployment/m5-runtime/README.md#release-channels) applies pending migrations automatically unless they require manual application.
 
+- **Inactive candidate:** [Staging 29](../../deployment/m5-runtime/insignia-staging-29-409bc3eb-release-binding.json) `1313753137153`, created and read back on 27 December at 19:16 UTC. The theme and order card come from `409bc3eb` (#1445). Both Functions and all 17 registrations match Staging 28. Keep the current profile until the staging images include this binding and Shopify confirms activation.
 - **Active:** Staging 28 `1312320684033`, sole Active of 28 since 02:00 UTC on 26 December. Profile `staging-insignia-staging-28-4aaf9271` ([infra #116](https://github.com/optidigi/infra/pull/116)), theme source and order card `4aaf9271`, Functions source `f1e6813c`, `maxLineFlags` 3, without the `read_publications` scope. [Binding](../../deployment/m5-runtime/insignia-staging-28-4aaf9271-release-binding.json).
 - **Rollback:** Staging 27 `1311515344897`, profile `staging-insignia-staging-27-0cafc81e`. [Binding](../../deployment/m5-runtime/insignia-staging-27-0cafc81e-release-binding.json). Server images with the binding of Staging 28 no longer have the profile of Staging 26.
 
