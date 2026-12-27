@@ -1,8 +1,6 @@
 # Local order demonstration assets
 
-The garment photographs show matching front and back views of the navy SuperFunny T-shirt. Both were visually inspected on 20 October 2026 and copied unchanged from `designer-prototype/public/shirt-navy-front.jpg` and `designer-prototype/public/shirt-navy-back.jpg` in the sibling checkout. They are real garment photographs with a white background.
-
-The sibling `public/product-image-sources.json` records the original public product as https://superfunny.nl/products/ontwerp-je-eigen-superfunny-t-shirt, product `15464675246464`, navy variant `56980145832320`, retrieved 19 October 2026. View names there follow the source's Voorkant and Achterkant. Signed delivery URLs are intentionally omitted. The photographs remain third-party product imagery; this local demonstration does not claim ownership or a new license.
+The garment photographs show matching front and back views of the navy SuperFunny T-shirt, on a white background. They come unchanged from the public product https://superfunny.nl/products/ontwerp-je-eigen-superfunny-t-shirt, product `15464675246464`, navy variant `56980145832320`, retrieved 19 October 2026. They remain third-party product imagery; this local demonstration does not claim ownership or a new license.
 
 | File | Pixels | SHA-256 |
 | --- | --- | --- |

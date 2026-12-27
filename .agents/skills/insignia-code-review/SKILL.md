@@ -10,7 +10,7 @@ Review the diff on two questions and report them apart, because good code can bu
 - **Spec**: does it do what was asked?
 - **Standards**: does it fit how this repository is written?
 
-The [operating model](../../../docs/delivery/operating-model.md) says how much review a change needs. A small harmless change needs one reader. A change with real risk needs an independent one, who also looks at security.
+The [operating model](../../../docs/delivery/operating-model.md) says how much review a change needs.
 
 ## Steps
 
