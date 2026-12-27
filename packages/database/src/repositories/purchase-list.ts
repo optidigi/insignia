@@ -61,9 +61,9 @@ export function createPurchaseListRepository(db: Kysely<Database>) {
         input.artwork === 'complete'
           ? sql`AND (${availableArtwork(shopId)})`
           : input.artwork === 'needed'
-            ? sql`AND (${availableArtwork(shopId)}) = false AND (${unavailableArtwork(shopId)}) = false AND NOT ${beingMatched(shopId)}`
+            ? sql`AND (${availableArtwork(shopId)}) = false AND (${unavailableArtwork(shopId)}) = false`
             : input.artwork === 'unavailable'
-              ? sql`AND (${unavailableArtwork(shopId)}) AND NOT ${beingMatched(shopId)}`
+              ? sql`AND (${unavailableArtwork(shopId)})`
               : sql``;
       const result = await sql<{ purchase_id: string }>`SELECT o.purchase_id::text FROM purchase_orders o
         LEFT JOIN purchase_order_labels l ON l.shop_id=o.shop_id AND l.purchase_id=o.purchase_id
@@ -104,13 +104,6 @@ export function createPurchaseListRepository(db: Kysely<Database>) {
     },
   };
 }
-
-/** Discovery retries a failed Functions check within 5 minutes and once more later, so 30 minutes covers a
- * failed pass or two. Every other refusal is final. */
-export const beingMatched = (shopId: string) => sql<boolean>`(o.created_at>clock_timestamp()-interval '30 minutes'
-  AND EXISTS(SELECT 1 FROM purchase_observations x WHERE x.purchase_id=o.purchase_id AND x.exception='CHECKOUT_ENFORCEMENT_UNVERIFIED')
-  AND NOT EXISTS(SELECT 1 FROM purchase_bindings b WHERE b.purchase_id=o.purchase_id)
-  AND NOT EXISTS(SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=${shopId} AND i.activated_at>o.order_created_at))`;
 
 // An order without readable design detail (erased, expired or never matched) is "unavailable", not "needed".
 const unavailableArtwork = (shopId: string) => sql<boolean>`

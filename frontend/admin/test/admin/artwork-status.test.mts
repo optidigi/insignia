@@ -91,7 +91,6 @@ test('missing artwork the merchant can still collect stays needed; usable artwor
     'complete',
   );
   assert.equal(artworkStatus({ ...order('PENDING_ARTWORK', null), lines: [] }, now), 'unavailable');
-  assert.equal(artworkStatus({ ...order('PENDING_ARTWORK', null), lines: [], beingMatched: true }, now), 'checking');
 });
 
 test('a design with nothing left to make needs no artwork; the others still do', () => {

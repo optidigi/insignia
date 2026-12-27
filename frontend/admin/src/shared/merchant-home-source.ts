@@ -1,6 +1,5 @@
 import { PurchaseStatisticsSchema } from '@insignia/contracts';
 import { z } from 'zod';
-import { needsReview } from './artwork-status.ts';
 import {
   type HomeGuidance,
   type HomeGuidanceStepId,
@@ -110,16 +109,14 @@ export function homeOrdersFromResponse(input: unknown, now = Date.now()): Extrac
           : nothingToMake(order.lines)
             ? {}
             : {
-                status: order.beingMatched
-                  ? ('checking' as const)
-                  : expired
-                    ? ('expired' as const)
-                    : ready
-                      ? ('artwork-ready' as const)
-                      : ('artwork-needed' as const),
+                status: expired
+                  ? ('expired' as const)
+                  : ready
+                    ? ('artwork-ready' as const)
+                    : ('artwork-needed' as const),
               }),
         ...(order.isTest === true ? { test: true } : {}),
-        ...(needsReview(order) ? { needsReview: true as const } : {}),
+        ...(order.exceptions.length > 0 ? { needsReview: true as const } : {}),
       };
     }),
   };

@@ -24,7 +24,7 @@ import type { Database } from '../client/database.js';
 import { sha256CanonicalJson } from '../hash/canonical.js';
 import { orderDataReadable } from './order-data.js';
 import { createPurchaseCursorRepository } from './purchase-cursors.js';
-import { beingMatched, createPurchaseListRepository, RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
+import { createPurchaseListRepository, RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
 import { canonicalWebhookId, parseWebhookBody, WEBHOOK_ID_SOURCE_UNAVAILABLE } from './webhook-id.js';
 
 export type PurchaseReconciliationHint = {
@@ -94,7 +94,6 @@ export type PurchaseRecord = {
   currency: string;
   originalTotalMinor: string;
   isTest: boolean | null;
-  beingMatched: boolean;
   bindings: readonly {
     quoteId: string;
     authorizationSetId: string;
@@ -315,8 +314,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       currency: string;
       original_total_minor: string;
       is_test: boolean | null;
-      being_matched: boolean;
-    }>`SELECT o.purchase_id::text,o.shop_id,o.installation_generation::text,o.order_id,o.order_created_at,o.currency,o.original_total_minor::text,o.is_test,${beingMatched(scope.shopId)} AS being_matched FROM purchase_orders o WHERE o.shop_id=${scope.shopId} AND o.purchase_id=ANY(${ids}::uuid[])`.execute(
+    }>`SELECT o.purchase_id::text,o.shop_id,o.installation_generation::text,o.order_id,o.order_created_at,o.currency,o.original_total_minor::text,o.is_test FROM purchase_orders o WHERE o.shop_id=${scope.shopId} AND o.purchase_id=ANY(${ids}::uuid[])`.execute(
       executor,
     );
     return orders.rows;
@@ -460,7 +458,6 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         currency: order.currency,
         originalTotalMinor: order.original_total_minor,
         isTest: order.is_test,
-        beingMatched: order.being_matched,
         observations: (observationsById.get(id) ?? []).map((o) => ({
           sourceUpdatedAt: o.source_updated_at.toISOString(),
           observedAt: o.observed_at.toISOString(),

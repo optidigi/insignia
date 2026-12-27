@@ -27,13 +27,7 @@ import PaymentStatusBadge from '../components/PaymentStatusBadge';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
-import {
-  type ArtworkFilter,
-  artworkStatus,
-  needsReview,
-  orderMethods,
-  parseArtworkFilter,
-} from '../shared/artwork-status';
+import { type ArtworkFilter, artworkStatus, orderMethods, parseArtworkFilter } from '../shared/artwork-status';
 import { isOrderCursorStack, orderCursorTrail, orderDetailHref } from '../shared/orders-return-path';
 import { formatShopDateTime, PurchaseListViewSchema } from '../shared/purchase-presentation.ts';
 import { nothingToMake, orderItemCount } from '../shared/purchase-remaining.ts';
@@ -303,7 +297,7 @@ function OrdersOverview({
           .includes(search.trim().toLocaleLowerCase(formatLocale)),
     ) ?? [];
   const selected = visible.filter((item) => selectedIds.includes(item.purchaseId));
-  const exportable = selected.some((item) => !['unavailable', 'checking'].includes(artworkStatus(item, now.getTime())));
+  const exportable = selected.some((item) => artworkStatus(item, now.getTime()) !== 'unavailable');
   const allSelected = visible.length > 0 && selected.length === visible.length;
   const someSelected = selected.length > 0 && !allSelected;
   const selectionActive = selected.length > 0;
@@ -696,7 +690,7 @@ function OrdersOverview({
                                     <s-badge>{t('orders:badges.cancelled')}</s-badge>
                                   </div>
                                 )}
-                                {needsReview(item) && (
+                                {item.exceptions.length > 0 && (
                                   <div class="order-label">
                                     <s-badge tone="warning" data-order-review>
                                       {t('orders:badges.needsReview')}
@@ -762,11 +756,7 @@ function OrdersOverview({
                               <ResourceTableCell column={key} key={key}>
                                 <AdminValueSummary
                                   id={`order-methods-${item.purchaseId}`}
-                                  values={
-                                    item.beingMatched
-                                      ? [t('orders:artwork.checking')]
-                                      : orderMethods(item, now.getTime(), t('orders:summary.methodUnavailable'))
-                                  }
+                                  values={orderMethods(item, now.getTime(), t('orders:summary.methodUnavailable'))}
                                   label={t('orders:summary.methods')}
                                   viewAllLabel={t('orders:summary.viewAllMethods', {
                                     orderLabel: orderReference(item.orderName, item.orderId, t),
@@ -781,7 +771,7 @@ function OrdersOverview({
                               <ResourceTableCell column={key} key={key} format="numeric">
                                 {item.lines.length
                                   ? orderItemCount(item.lines, t, locale)
-                                  : t(item.beingMatched ? 'orders:artwork.checking' : 'common:summary.unavailable')}
+                                  : t('common:summary.unavailable')}
                               </ResourceTableCell>
                             );
                           return null;

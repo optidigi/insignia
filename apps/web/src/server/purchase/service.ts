@@ -328,7 +328,6 @@ export function createPurchaseServices(input: {
         ? { recordedWithoutDesign: true }
         : {}),
       ...(orderPriceDiffers(purchase.bindings) && { priceDiffers: true }),
-      ...(purchase.beingMatched && { beingMatched: true }),
       orderName: presentation?.orderName ?? null,
       orderCreatedAt: purchase.orderCreatedAt,
       isTest: purchase.isTest,

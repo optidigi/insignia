@@ -51,8 +51,7 @@
     "all": "Alle",
     "needed": "Ontwerp nodig",
     "complete": "Ontwerp compleet",
-    "unavailable": "Ontwerp niet beschikbaar",
-    "checking": "Wordt nog gecontroleerd"
+    "unavailable": "Ontwerp niet beschikbaar"
   },
   "display": {
     "accessibleLabel": "Weergaveopties",
@@ -274,7 +273,6 @@
     "verification": {
       "placementDetailsMissing": "Gegevens over decoratieplekken ontbreken. Controleer deze bestelling in Shopify voordat je het ontwerp klaarmaakt.",
       "customizationUnavailable": "Insignia kon deze bestelling niet aan het ontwerp koppelen. Controleer de bestelling in Shopify en vraag de klant om het ontwerp voordat je met de productie begint.",
-      "beingMatched": "Insignia koppelt deze bestelling nog aan het ontwerp. Dat duurt meestal een paar minuten. Open de bestelling later opnieuw.",
       "erasedUnavailable": "De personalisatiegegevens en het oorspronkelijke ontwerpbestand zijn niet meer beschikbaar. De bestelbedragen zijn nog wel beschikbaar.",
       "erasedByUninstall": "De personalisatiegegevens en het oorspronkelijke ontwerpbestand van deze bestelling zijn verwijderd nadat Insignia was gedeïnstalleerd. De bestelbedragen zijn nog wel beschikbaar.",
       "recordedWithoutDesign": "Het ontwerp is niet meer beschikbaar voor deze bestelling. Is dit een kopie van een eerdere bestelling, kijk dan daar. Vraag anders de klant om het ontwerp voordat je met de productie begint."

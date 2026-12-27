@@ -1867,23 +1867,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const listed = async (artwork: 'needed' | 'complete' | 'unavailable') =>
       (await repo.list(scope, { artwork })).map((purchase) => purchase?.purchaseId);
     const late = requirePurchase(await repo.reconcile(refused(7)));
-    expect([unmatched.beingMatched, late.beingMatched, pending.beingMatched]).toEqual([true, true, false]);
     expect(await listed('needed')).toEqual([pending.purchaseId]);
-    expect(await listed('unavailable')).toEqual([erased.purchaseId]);
+    expect(new Set(await listed('unavailable'))).toEqual(
+      new Set([erased.purchaseId, unmatched.purchaseId, late.purchaseId]),
+    );
     const matched = requirePurchase(await repo.reconcile({ ...refused(7), bindings: input.bindings, exception: null }));
-    expect([matched.purchaseId, matched.beingMatched]).toEqual([late.purchaseId, false]);
-    expect(new Set(await listed('needed'))).toEqual(new Set([pending.purchaseId, late.purchaseId]));
-    const recorded = (purchaseId: string, minutesAgo: number) =>
-      db.transaction().execute(async (tx) => {
-        await sql`SET LOCAL session_replication_role='replica'`.execute(tx);
-        await sql`UPDATE purchase_orders SET created_at=clock_timestamp()-${minutesAgo}*interval '1 minute' WHERE purchase_id=${purchaseId}::uuid`.execute(
-          tx,
-        );
-      });
-    await recorded(unmatched.purchaseId, 29);
-    expect((await repo.get(scope, unmatched.purchaseId))?.beingMatched).toBe(true);
-    await recorded(unmatched.purchaseId, 30);
-    expect((await repo.get(scope, unmatched.purchaseId))?.beingMatched).toBe(false);
+    expect(matched.purchaseId).toBe(late.purchaseId);
     expect(new Set(await listed('needed'))).toEqual(new Set([pending.purchaseId, late.purchaseId]));
     expect(new Set(await listed('unavailable'))).toEqual(new Set([erased.purchaseId, unmatched.purchaseId]));
     expect(await listed('complete')).toEqual([]);
@@ -1893,7 +1882,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const reinstalled = async (artwork: 'needed' | 'unavailable') =>
       (await repo.list({ ...scope, installationGeneration: generation }, { artwork })).map((p) => p?.purchaseId);
     expect(new Set(await reinstalled('needed'))).toEqual(new Set([pending.purchaseId, late.purchaseId]));
-    await recorded(unmatched.purchaseId, 0);
     expect(new Set(await reinstalled('unavailable'))).toEqual(new Set([erased.purchaseId, unmatched.purchaseId]));
     await sql`UPDATE installation_generations SET activated_at=activated_at-interval '73 hours',deactivated_at=deactivated_at-interval '73 hours' WHERE shop_id=${fixture.shopId} AND generation=1`.execute(
       db,

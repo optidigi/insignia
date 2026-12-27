@@ -1198,7 +1198,6 @@ export interface AdminMessageTable {
   'exports:artworkArchive.entries.artworkFallback': object;
   'exports:artworkArchive.entries.artworkUnavailable': object;
   'exports:artworkArchive.entries.checksumUnverified': object;
-  'exports:artworkArchive.entries.designBeingMatched': object;
   'exports:artworkArchive.entries.designName': { formattedNumber: string; productName: string };
   'exports:artworkArchive.entries.designNotMatched': object;
   'exports:artworkArchive.entries.detailsNotRetained': object;
@@ -1524,7 +1523,6 @@ export interface AdminMessageTable {
   'home:orders.statuses.artwork-needed': object;
   'home:orders.statuses.artwork-ready': object;
   'home:orders.statuses.cancelled': object;
-  'home:orders.statuses.checking': object;
   'home:orders.statuses.expired': object;
   'home:orders.statuses.waiting': object;
   'home:orders.tasks.action': object;
@@ -1786,7 +1784,6 @@ export interface AdminMessageTable {
   'orders:actions.selectOrder': { orderLabel: string };
   'orders:actions.viewProducts': object;
   'orders:artwork.all': object;
-  'orders:artwork.checking': object;
   'orders:artwork.complete': object;
   'orders:artwork.needed': object;
   'orders:artwork.unavailable': object;
@@ -1984,7 +1981,6 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.read.loadFailed': object;
   'orders:purchaseArtwork.read.notFound': object;
   'orders:purchaseArtwork.read.refreshFailed': object;
-  'orders:purchaseArtwork.verification.beingMatched': object;
   'orders:purchaseArtwork.verification.customizationUnavailable': object;
   'orders:purchaseArtwork.verification.erasedByUninstall': object;
   'orders:purchaseArtwork.verification.erasedUnavailable': object;

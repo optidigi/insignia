@@ -854,7 +854,6 @@ test('a paid order is matched at its first discovery, and its cancellation, refu
       [2, null, '2026-09-29T13:00:00.000Z'],
     );
 
-    assert.equal(matched.beingMatched, false);
     assert.ok(await core.purchases.getByOrder(scope, laterOrder), 'an order for review is found too');
 
     const refund = {

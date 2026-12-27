@@ -3,7 +3,7 @@ import { createAdminTranslator } from '@insignia/ui-localization/admin';
 import { formatExactCount } from '@insignia/ui-localization/core';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import type { OrderCard } from '../../../../../extensions/insignia-order-card/src/order-card.ts';
-import { missingDesigns, needsReview } from '../../../../../frontend/admin/src/shared/artwork-status.ts';
+import { missingDesigns } from '../../../../../frontend/admin/src/shared/artwork-status.ts';
 import { productionArtworkAvailable } from '../../../../../frontend/admin/src/shared/production-sheet.ts';
 import {
   designsToMake,
@@ -41,12 +41,10 @@ export async function orderCard(
   if (missing)
     return {
       purchaseId,
-      message: t(
-        missing === 'beingMatched' ? 'orders:orderCard.notReady' : `orders:purchaseArtwork.verification.${missing}`,
-      ),
+      message: t(`orders:purchaseArtwork.verification.${missing}`),
       designs: [],
     };
-  if (needsReview(purchase))
+  if (purchase.exceptions.length > 0)
     return {
       purchaseId,
       message: `${t('orders:purchaseArtwork.warnings.orderReviewHeading')}. ${t('orders:purchaseArtwork.warnings.orderReviewBody')}`,

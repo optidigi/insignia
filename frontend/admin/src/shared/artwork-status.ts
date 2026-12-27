@@ -1,8 +1,8 @@
 import type { PurchaseView } from '@insignia/contracts';
 import { nothingToMake } from './purchase-remaining.ts';
 
-export type ArtworkStatus = 'needed' | 'complete' | 'unavailable' | 'checking';
-export type ArtworkFilter = Exclude<ArtworkStatus, 'checking'> | 'all';
+export type ArtworkStatus = 'needed' | 'complete' | 'unavailable';
+export type ArtworkFilter = ArtworkStatus | 'all';
 
 export function parseArtworkFilter(value: string | null): ArtworkFilter {
   if (value === 'complete' || value === 'READY' || value === 'ARTWORK_LOCKED') return 'complete';
@@ -22,7 +22,6 @@ function artworkUnavailable(purchase: PurchaseView, now = Date.now()): boolean {
 }
 
 export function artworkStatus(purchase: PurchaseView, now = Date.now()): ArtworkStatus {
-  if (purchase.beingMatched) return 'checking';
   if (artworkUnavailable(purchase, now)) return 'unavailable';
   return purchase.lines.length > 0 &&
     purchase.groups.length > 0 &&
@@ -55,12 +54,7 @@ export function missingDesigns(purchase: PurchaseView, now = Date.now()) {
         ? 'recordedWithoutDesign'
         : 'erasedUnavailable';
   if (purchase.lines.length > 0 && purchase.groups.length > 0) return null;
-  return purchase.beingMatched ? 'beingMatched' : 'customizationUnavailable';
-}
-
-/** Not while the next read can still match the order to its design. */
-export function needsReview(purchase: Pick<PurchaseView, 'exceptions' | 'beingMatched'>): boolean {
-  return purchase.exceptions.length > 0 && !purchase.beingMatched;
+  return 'customizationUnavailable';
 }
 
 export function orderMethods(

@@ -228,16 +228,17 @@ test('an order without its labels and photo, as an old one can be, still says wh
   ]);
 });
 
-test('a deleted design and an order that is still being matched each show their text and no designs', async () => {
+test('a deleted design and an order that was never matched each show their text and no designs', async () => {
   const purchaseId = 'd841ee12-2075-4101-b3bc-429ad31a4059';
   assert.deepEqual(await read(order([], { artworkState: 'ERASED' })), {
     purchaseId,
     message: 'Customization details and original artwork are no longer available. Order amounts remain available.',
     designs: [],
   });
-  assert.deepEqual(await read(order([], { beingMatched: true })), {
+  assert.deepEqual(await read(order([], { lines: [] })), {
     purchaseId,
-    message: "This order isn't ready yet. Try again in a minute.",
+    message:
+      'Insignia couldn’t match this order to its design. Check the order in Shopify and ask the customer for the artwork before you start production.',
     designs: [],
   });
 });
