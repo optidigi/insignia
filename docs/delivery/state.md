@@ -171,8 +171,8 @@ Each row is an open obligation. Private access uses existing verified SSH and cu
 
 Insignia has no backup tool of its own (owner, 27 December 2026). The shared system must:
 
-1. **Save the database as a dump** (`pg_dump -Fc` of `insignia-prod-db-1`), never as a copy of the files of a running database.
-2. **Save the artwork too.** It isn't on the server but in Cloudflare R2: bucket `insignia-production`, prefix `artwork`. Use a credential that can only read.
+1. **Save the database as a dump** (`pg_dump -Fc` of `insignia-prod-db-1`), never as a copy of the files of a running database, and its roles with `pg_dumpall --roles-only`: a dump doesn't restore on a new server without them.
+2. **Save the artwork too, after the database,** so that every file the dump names is in the backup. It isn't on the server but in Cloudflare R2: bucket `insignia-production`, prefix `artwork`. Use a credential that can only read.
 3. **Keep the promise of the privacy page:** daily, encrypted, deleted after at most 7 days, on a separate server that Optidigi owns and operates in the Netherlands. After a restore, everything erased or expired since the backup is removed again before Insignia opens ([database restore](../../deployment/m5-runtime/database-restore/README.md)).
 4. **Leave two keys out:** `/root/insignia-luks.key` and `/srv/secrets/insignia/prod/files/signing-wrap-keys.json`. Keep them somewhere else, apart from the backups.
 5. **Report each verified backup** in the [marker file](../../deployment/alerts/README.md#backup-marker) that the monitor reads.

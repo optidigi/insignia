@@ -38,9 +38,9 @@ beforeAll(async () => {
     if (mustRun) throw new Error('INSIGNIA_PG_BIN must name the PostgreSQL 18 programs');
     return;
   }
+  address = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${present}` }).href;
   cluster = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
   await cluster.query(`CREATE DATABASE ${present}`);
-  address = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${present}` }).href;
   const pool = new Pool({ connectionString: address });
   try {
     await migrate(pool, address);

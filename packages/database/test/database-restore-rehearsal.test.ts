@@ -7,8 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolConfig } from 'pg';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { replayExpiry } from '../../../scripts/operations/backup-expiry.mts';
-import { exportErasureExclusions, importErasureExclusions } from '../../../scripts/privacy/restore-exclusions.mts';
+import type { ExclusionEnvelope } from '../../../scripts/privacy/restore-exclusions.mts';
 import { reportPoolClientErrors } from '../src/client/pool-errors.js';
 import { databaseRestoreFixture, type RestoreState } from './support/database-restore-fixture.js';
 import { migrate } from './support/migrated-database.js';
@@ -51,6 +50,15 @@ const address = (database: string) => {
 const connect = (config: PoolConfig) => reportPoolClientErrors(new Pool(config), () => undefined);
 const run = (program: string, args: string[], input?: string) =>
   execFileSync(join(tools!, program), args, { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+/** As the runbook runs them: a program with only the address of one database. */
+const operation = (database: string, script: string, ...args: string[]) =>
+  JSON.parse(
+    execFileSync(process.execPath, [fileURLToPath(new URL(`../../../scripts/${script}`, import.meta.url)), ...args], {
+      env: { PATH: process.env.PATH, DATABASE_URL: address(database) },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }),
+  );
 const file = (database: string, name: string, change = (text: string) => text, skip = 'none') =>
   run(
     'psql',
@@ -82,7 +90,7 @@ beforeAll(async () => {
     return;
   }
   directory = await mkdtemp(join(tmpdir(), 'database-restore-'));
-  admin = connect({ connectionString: process.env.DATABASE_URL, max: 1 });
+  admin = connect({ connectionString: new URL(process.env.DATABASE_URL!).href, max: 1 });
   await admin.query(`CREATE DATABASE ${saved}`);
   const pool = connect({ connectionString: address(saved), max: 4 });
   try {
@@ -151,9 +159,12 @@ rehearse('step 5: carries tokens, keys, publications, quotes and files, and leav
 });
 
 rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async () => {
-  const envelope = await on(saved, exportErasureExclusions);
-  const result = await on(copy, (pool) => importErasureExclusions(pool, envelope));
-  expect(result.receipts).toBe(envelope.data.receipts.length);
+  const exclusions = join(directory, 'exclusions.json');
+  const exported = operation(saved, 'privacy/restore-exclusions.mts', 'export', exclusions);
+  const envelope: ExclusionEnvelope = JSON.parse(readFileSync(exclusions, 'utf8'));
+  expect(exported.exportedReceipts).toBe(envelope.data.receipts.length);
+  const imported = operation(copy, 'privacy/restore-exclusions.mts', 'import', exclusions);
+  expect(imported.receipts).toBe(exported.exportedReceipts);
   expect(
     await value(copy, 'SELECT count(*) FROM method_catalog WHERE shop_id=ANY($1::text[])', [
       [state.erasedLater.shopId, changes.addedAndErased.shopId, state.erasedBefore.shopId],
@@ -203,17 +214,10 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
          'artwork dates',(SELECT jsonb_agg(jsonb_build_array(asset_id,collected_at,expires_at,upload_until) ORDER BY asset_id) FROM artwork_assets))`,
     );
   const before = await kept();
-  const expiry = await on(copy, async (pool) => {
-    const client = await pool.connect();
-    try {
-      return await replayExpiry(client);
-    } finally {
-      client.release();
-    }
-  });
-  expect(expiry.databaseExpiryReplayed).toBe(true);
+  const expired = join(directory, 'expiry.json');
+  expect(operation(copy, 'operations/backup-expiry.mts', expired).databaseExpiryReplayed).toBe(true);
   expect(await kept()).toEqual(before);
-  expect(expiry.keys).toContain(
+  expect(JSON.parse(readFileSync(expired, 'utf8')).keys).toContain(
     await value(copy, 'SELECT original_key FROM artwork_assets WHERE shop_id=$1', [state.expiring]),
   );
   expect(await value(copy, 'SELECT count(*) FROM pgboss.job WHERE id=$1::uuid', [expiringWebhooks[0]])).toBe('0');

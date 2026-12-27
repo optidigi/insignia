@@ -48,7 +48,7 @@ ls -l --time-style=full-iso "$DATA/_snapshots"; df -h "$DATA"
 From a checkout of `main` on the operator machine, bring the SQL files: `ssh prod 'rm -rf tmp/database-restore' && scp -r deployment/m5-runtime/database-restore prod:tmp/`. For a copy from [queue 48](../README.md#upgrade-the-queue-schema-from-48-to-49) also print `queue-49.sql` there and copy it into the same folder.
 
 - **Deploy snapshot** (the normal choice): `DUMP=$DATA/_snapshots/db-<UTC time>.dump`. Infra writes one before each production deploy with `pg_dump -Fc` and keeps the newest three. Take the newest one from before the damage. Keep a second hold on it, because a later deploy deletes the oldest: `cp -p "$DUMP" "$W/copy.dump"; DUMP=$W/copy.dump`.
-- **Backup from another server**: [none exists yet](../../../docs/delivery/state.md#what-the-shared-backup-must-do). Put its database dump at `$W/copy.dump` and continue here as with a snapshot. If artwork files have to come back too, never put back one that step 7 lists or whose row is gone or erased.
+- **Backup from another server**: [none exists yet](../../../docs/delivery/state.md#what-the-shared-backup-must-do). On a new server, first create the roles from it. Put its database dump at `$W/copy.dump` and continue here as with a snapshot. If artwork files have to come back too, never put back one that step 7 lists or whose row is gone or erased.
 
 Check before you stop anything:
 

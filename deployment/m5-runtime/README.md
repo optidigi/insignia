@@ -625,7 +625,7 @@ A last resort. Follow [database-restore](database-restore/README.md). It says wh
 
 **The copies that exist.** Every production deploy first dumps the database to `/srv/data/insignia/prod/_snapshots/db-<UTC time>.dump`. Only root can read that folder, infra keeps the newest three, and they are on the same volume as the database. A dump has no artwork files. Staging's are in `/srv/data/insignia/staging/_checkpoints`, before a migration only. Keep `AUTO_RESTORE_DB_SNAPSHOT=0` in infra's `prod.env`: otherwise a failed deploy restores a dump by itself and skips every step above.
 
-To only look inside a copy, do steps 1 and 4 of that procedure: they build it beside the live database and stop nothing.
+To only look inside a copy, do steps 1 and 4 of that procedure: they build it beside the live database and stop nothing. It can hold data of people who were erased since, so delete it when you are done, within 7 days: `docker exec "$DB" dropdb -U insignia "$COPY"` and `rm -rf "$W"`.
 
 ## Credential rotation procedure
 
