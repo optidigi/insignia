@@ -92,18 +92,26 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 
 ### Next production release
 
-Production runs an image from before migration 98. **The server goes first, on the running Shopify version's profile, and the Shopify version last.** So signing never pauses; publishing and saving some method prices fail for the few minutes between steps 3 and 4. Do it in one session:
+Production runs an image from before migration 98. **The server goes first, on the running Shopify version's profile, and the Shopify version last.** So signing never pauses; publishing and saving some method prices fail for the few minutes between steps 3 and 4.
 
-1. **Prepare.** Create the Shopify version inactive and merge its profile and binding ([steps 1 to 4](#deploy-next)), so that one set of images carries it. Remove `TRACK_VERIFIER_IMAGE` and `DERIVE_VERIFIER_MANIFEST_SHA256` from infra's `prod.env`, because no verifier image is built any more; the verifier keeps running.
+**The release is one fixed commit on `main`:** the merge of the pull request that adds the profile `prod-staging30-ad59f28f-20261228`. Commit: not filled in yet. `main` and staging go on meanwhile, with later migrations and Shopify versions, and a later fix goes into the next release. So take everything from this commit, never from the newest `main`:
+- **Migrations:** `IMG=ghcr.io/optidigi/insignia-heartbeat:sha-<commit>`. This release ends at 108; later rows in the table above don't belong to it.
+- **Promote check:** from a checkout of this commit.
+- **Images:** `gh workflow run release.yml -f commit=<commit>`. Without `commit` it releases the newest `main`.
+- **Infra:** staging and production share one Compose file. Until this release is done, a setting or service that only a later commit knows must stay optional and off in production.
+
+Do it in one session:
+
+1. **Prepare.** The Shopify version exists, inactive: `1314793881601` ([binding](prod-staging30-ad59f28f-20261228-release-binding.json)). Remove `TRACK_VERIFIER_IMAGE` and `DERIVE_VERIFIER_MANIFEST_SHA256` from infra's `prod.env`: no verifier image is built any more, and the tracker waits until all tracked images are from one build. Keep `VERIFIER_IMAGE` and `VERIFIER_MANIFEST_SHA256`; the verifier keeps running until step 4.
 2. **No unfinished publish.** Both counts must be 0, now and again before 105: the new images can't restore a product that the old one still holds, and 106 refuses. Then apply migrations 98 to 104.
    ```sql
    SELECT count(*) FROM m4_publication_progress WHERE phase<>'active';
    SELECT count(*) FROM m5_activation_state WHERE hold IS NOT NULL AND kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED');
    ```
 3. **The images.** In the [promote check](#promote-to-production) only the line `production ledger` may fail, with exactly 105 to 108 as not applied.
-4. **At once after the images:** 105, 106 and 107. Until 107 no publish can finish, and a method price that live products inherit can't be saved. The monitor's snapshot needs 106. Then check signing, a publish and an order, and apply 108. After 105 there is no way back to `3ee3ab1d` without migrating down, and after 108 none at all.
+4. **At once after the images:** 105, 106 and 107. Until 107 no publish can finish, and a method price that live products inherit can't be saved. The monitor's snapshot needs 106. Then check signing, a publish and an order. Next, take the `verifier` service out of infra's Compose file, with its two settings in both env files, and check that its container is gone: it doesn't know the new profile, so it would fail the deploy of step 5 and infra would put the old profile back. Then apply 108. After 105 there is no way back to `3ee3ab1d` without migrating down, and after 108 none at all.
 5. **The Shopify version**, then the profile ([step 5](#deploy-next)). Until both are live, don't publish a product with more than 100 variant photos and don't take customization off: the old storefront file can't open such a product, and the old Functions don't refuse a taken-off one.
-6. **Clean up** once no older image is needed. Remove the verifier service and the publish hold's settings, scripts and secrets from infra. Then drop the five unused roles. Migrations can't, because roles belong to the whole server. As the schema owner, in each database of that server:
+6. **Clean up** once no older image is needed. Remove what is left of the verifier, and the publish hold's settings, scripts and secrets, from infra. Then drop the five unused roles. Migrations can't, because roles belong to the whole server. As the schema owner, in each database of that server:
    ```sql
    DROP OWNED BY insignia_publication_hold, insignia_publication_operator, insignia_release_append;
    DROP OWNED BY insignia_release_operator, insignia_release_owner;
