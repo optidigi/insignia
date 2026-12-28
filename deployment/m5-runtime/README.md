@@ -531,8 +531,8 @@ docker logout ghcr.io
 App and marketing site are one product with one release and one Git tag.
 
 - **Staging (`:main`).** Image custody moves `:main` to the newest commit whose five images all exist. The app staging stack does not follow it: it is pinned by hand in infra, until its cart check on 2 January 2027. Verify the five-image build, the inspector manifest and migrations, then change the staging pins and matching release profile in a reviewed infra change. It deploys once `validate` passes on infra `main`; confirm the deployed digests before testing. Preview the static site locally.
-- **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) tags the five images of one commit as `:stable`, without a rebuild, and moves the Git tag `stable`. For a commit without a full set it takes the newest earlier one that has all five. It runs only when started by hand or by a `v*` tag. A tag is for a new release only, because it runs the `release.yml` of the tagged commit; release an older commit through Actions. The infra tracker then pins the new digests, and once infra's `validate` passes the server deploys them: about 10 minutes.
-- **Rollback.** Release an older commit (Actions → release, `commit=<sha>`); app and site go back together and stay there until someone releases again. First check the [rollback limits](#rollback-limits) and run the [promote check for a rollback](#promote-check-for-a-rollback).
+- **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) tags the five images of one commit as `:stable`, without a rebuild, and moves the Git tag `stable`. For a commit without a full set it takes the newest earlier one that has all five. It runs when started by hand, by a `v*` tag, or on its [weekday schedule](#automatic-releases). A tag is for a new release only, because it runs the `release.yml` of the tagged commit; release an older commit through Actions. The infra tracker then pins the new digests, and once infra's `validate` passes the server deploys them: about 10 minutes.
+- **Rollback.** Release an older commit (Actions → release, `commit=<sha>`); app and site go back together and stay there until someone releases again: a release of anything but the newest `main` pauses the schedule. First check the [rollback limits](#rollback-limits) and run the [promote check for a rollback](#promote-check-for-a-rollback).
 
 **Migrations** are separate from the images. Write them by the [migration rules](../../packages/database/README.md#writing-a-migration).
 
@@ -544,11 +544,22 @@ App and marketing site are one product with one release and one Git tag.
   3. Rerun the stopped deploy, as root on the host: `/srv/stacks/bin/infra-sync --only insignia staging`. Never `--all`: it redeploys every app on the host, production included.
   4. Do any "after the images" step its notes name.
 
-**A rejected image.** A failed deploy puts the last good images back and lists the new ones in `/var/lib/infra/rejected/insignia-<env>`; the tracker never pins those again. If the cause was outside the images and is fixed, wait for the infra commit that pins the old images again (`back to last good images for`), then have root remove that file.
+**A rejected image.** A failed deploy puts the last good images back and lists the new ones in `/var/lib/infra/rejected/insignia-<env>`; the tracker never pins those again. First pause automatic releases, because the next one has new images and would bring the same fault back: `git push -f origin origin/main:refs/tags/release-hold`. If the cause was outside the images and is fixed, wait for the infra commit that pins the old images again (`back to last good images for`), then have root remove that file.
+
+#### Automatic releases
+
+On weekdays at 09:00 UTC the workflow releases the newest `main` by itself, but only when just Renovate's updates were merged since the last release. It then needs no promote check, because what that check compares can't have changed. Otherwise it prints one line that says what holds it back, and ends green. All of this must hold:
+
+- The Git tag `stable` is an ancestor of `main`, and Renovate is the only author and co-author since then.
+- Only dependency files changed (`AUTO_PATHS` in the workflow): manifests, the pnpm lockfile, Dockerfiles, workflows and the Node pins. So a migration, a release profile, a Shopify Function input, a Wasm pin or any source file waits for a person.
+- pg-boss, pg, kysely, `@shopify/shopify-api` and the Node major are the same, every check on the commit is green, and its five images exist.
+- The Git tag `release-hold` doesn't exist. A manual release of anything but the newest `main` sets it, and a manual release of the newest `main` removes it. To pause by hand: `git push -f origin origin/main:refs/tags/release-hold`.
+
+Automatic releases aren't recorded in [Deployed identities](../../docs/delivery/state.md#deployed-identities). Before a rollback, take the previous commit from the runs of [release.yml](../../.github/workflows/release.yml).
 
 ### Promote to production
 
-Every release needs this check, Renovate-only ones included. [promote-check.mts](../../scripts/release/promote-check.mts) is read-only and promotes nothing. For one commit it checks that all five images exist, that production's ledger has exactly the commit's migrations, that the queue schema matches, and that the release profile exists and belongs to the production app. When all pass it prints the pins the release should produce. Otherwise it exits 1 and lists every mismatch.
+Every release by hand needs this check. [promote-check.mts](../../scripts/release/promote-check.mts) is read-only and promotes nothing. For one commit it checks that all five images exist, that production's ledger has exactly the commit's migrations, that the queue schema matches, and that the release profile exists and belongs to the production app. When all pass it prints the pins the release should produce. Otherwise it exits 1 and lists every mismatch.
 
 1. On the production host, read the ledger and queue version. Copy both files to where you run step 2.
    ```sh

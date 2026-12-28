@@ -46,7 +46,7 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
         run: |
-          node --test scripts/ci/ci-workflow.test.mts scripts/ci/status-docs.test.mts scripts/ci/release-scope.test.mts scripts/ci/release-source.test.mts scripts/ci/image-custody.test.mts scripts/ci/docker-build.test.mts scripts/ci/repair-apt-sources.test.mts scripts/ci/test-shard.test.mts
+          node --test scripts/ci/ci-workflow.test.mts scripts/ci/status-docs.test.mts scripts/ci/release-scope.test.mts scripts/ci/release-source.test.mts scripts/ci/image-custody.test.mts scripts/ci/release.test.mts scripts/ci/docker-build.test.mts scripts/ci/repair-apt-sources.test.mts scripts/ci/test-shard.test.mts
           node scripts/ci/status-docs.mts
           # Pull requests outside the release path skip packaging and images; merge groups and pushes never do.
           node scripts/ci/release-scope.mts
