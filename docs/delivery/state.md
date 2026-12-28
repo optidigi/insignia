@@ -4,14 +4,14 @@ This file owns current status, deployed identities, known limits and open owner/
 
 ## Active assignment
 
-Updated 27 December 2026.
+Updated 28 December 2026.
 
 **One hardening round before the resubmission** (owner, 25 December). Everything is built and reviewed on staging first; production gets it in one release with one Shopify app version.
 
 1. **Build: done.** Publishing without the hold, the release verifier or the `read_publications` scope is live on staging. Docs and code comments are shortened.
 2. **Review of everything since the last production commit: done** on 26 December, in five parts, with its fixes merged.
 3. **Last round on Staging 28: done** on 26 December, as merchant, shopper and Shopify reviewer. Its one fault, the customer's upload page after a refresh ([#1477](https://github.com/optidigi/insignia/pull/1477)), is fixed and works on staging. What was merged after it, up to Staging 29, was tested there on 27 December without faults (order #1046 on `insignia-staging-u8gmwyhx`). #1485 to #1488 passed on Staging 30 the same day (order #1047 on the same store). What the rounds could not check is in the [open checks](#open-checks).
-4. **Release**, with company prices (`maxLineFlags` 3). **Condition:** draft #D23 on `insignia-t3-b2b-1222` (staging), submitted by the company customer on 25 December (one item, €545.00), is approved unchanged on 28 December or later, after its signed days, and keeps its price and design. #D19 and #D20, copies by staff, showed on 25 December what [other drafts](../specification.md#company-buyers-shopify-b2b) do. If it fails, production stays at 1. The [order](../../deployment/m5-runtime/README.md#next-production-release) is fixed.
+4. **Release**, with company prices (`maxLineFlags` 3; owner, 28 December). Their last check passed that day on `insignia-t3-b2b-1222` (staging): a draft that the company customer had submitted was approved after its signed days and kept its price and design (order #1023, €545.00), with [one extra step for staff](../specification.md#company-buyers-shopify-b2b). The [order](../../deployment/m5-runtime/README.md#next-production-release) is fixed.
 5. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [backups](#what-the-shared-backup-must-do) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
 
 **Optidigi-AK owns** issue [#1428](https://github.com/optidigi/insignia/issues/1428). Both of its parts are merged; closing it is theirs.
@@ -19,7 +19,7 @@ Updated 27 December 2026.
 The [engineering lead decides](operating-model.md#effective-resource-scope) everything except the resubmission and [visible changes](operating-model.md#ui-state-and-effects), within the limits listed there. Checklist rows that name the owner need the owner's access, custody or acceptance.
 
 **Unverified.**
-- **Company buyers:** the check of 28 December above, any company order on production, and a visitor's cart that is taken into a company login.
+- **Company buyers:** any company order on production, a visitor's cart that is taken into a company login, and whether staff also need the extra step for a submitted draft within its signed days.
 - **Preview in store:** Safari, Firefox and the Shopify mobile app.
 - **Reviewer access (4.5.4, 4.5.5):** opening the Shopify admin with a reviewer's own login.
 - **Artwork chooser (2.1.1):** the native Safari file panel on macOS and iOS. The owner chose to skip it unless a Mac or iPhone check becomes available. The [WebKit check](shopify-review-resubmission.md#what-the-last-reviewer-found) passed.

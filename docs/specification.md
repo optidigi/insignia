@@ -222,12 +222,12 @@ A customer who buys for a company pays the company's own garment price from Shop
 - **Which orders:** only those of Shopify's own Draft Orders app that also have source `shopify_draft_order` and a checkout token; `isStaffDraftOrder` owns the rule. It holds for every signed set, not only a company's, because only staff or an installed app can approve or reprice a draft.
 - **What is looser:** the order may be created after the set's last day, because that date is the approval, and staff may agree another price or quantity. The purchase then records the order's price, and the page says that it differs from what the customer saw and to check that it includes the customization. Every other check stays.
 - **After the last signed day** Shopify shows our message at the approval, and staff must choose **Ignore and create order**. What else happens depends on the draft's price in Shopify:
-  - **Locked** (**Lock product pricing**): it keeps its price and its design. Shopify locks a draft that the customer submits.
+  - **Submitted by the customer:** Shopify has locked its price, but the first approval makes no order and says that the price has changed. Staff choose **Review draft order**, press **Save** and approve again. Then **Ignore and create order** appears, and the order keeps its price and design.
+  - **Locked by staff** (**Lock product pricing**): it keeps its price and its design.
   - **Not locked, unchanged:** it can't be approved. Shopify says that the order total has changed.
   - **Not locked, then edited:** it falls back to the bare garment price. The order keeps its design, without the decoration's price.
 - **Too late:** an order approved after the accepted design was deleted ([§10.4](#104-retention-and-erasure)) is recorded with lines and amounts but says "Artwork unavailable". The page says to check the earlier order if this is a copy, and otherwise to ask the customer. The upload link can't collect the artwork, because the placements are gone too. A web order that is first matched that late says the same.
 - **Known gap:** if Shopify ever dropped the `_insignia_` line properties of a draft, the order would look ordinary and nobody would be told.
-- **Condition:** company prices don't go live in production (`maxLineFlags` 3) before a draft that the customer submitted was approved unchanged after its signed days, and kept its price and design.
 
 ### 5.4 Expiry, replay and renewal
 
