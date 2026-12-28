@@ -140,7 +140,7 @@ Delete this section when both environments are done.
 
 ## Deploy next
 
-**Server images** deploy themselves: staging follows `:main`, production follows `:stable` ([release channels](#release-channels)).
+**Server images** require host approval. Staging uses reviewed pins and production tracks `:stable` ([release channels](#release-channels)).
 
 **Theme or other app-version change.** Release the server images first under the current profile, unless [delivery state](../../docs/delivery/state.md) gives another order. Then:
 
@@ -530,7 +530,7 @@ docker logout ghcr.io
 
 App and marketing site are one product with one release and one Git tag.
 
-- **Staging (`:main`).** Image custody moves `:main` to the newest commit whose five images all exist. The infra tracker checks it every 5 minutes, so a merge runs on staging about 12 minutes later.
+- **Staging (`:main`).** Image custody moves `:main` to the newest commit whose five images all exist. The tracker now checks production only. Update the app staging pins and matching release profile in a reviewed infra change. Verify the five-image build, the inspector manifest and migrations, obtain [host approval](https://github.com/optidigi/infra/blob/main/docs/host-approval.md) and confirm the deployed digests before testing. Preview the static site locally.
 - **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) tags the five images of one commit as `:stable`, without a rebuild, and moves the Git tag `stable`. For a commit without a full set it takes the newest earlier one that has all five. It runs only when started by hand or by a `v*` tag.
 - **Rollback.** Release an older commit (Actions → release, `commit=<sha>`); app and site go back together and stay there until someone releases again. First check the [rollback limits](#rollback-limits) and run the [promote check for a rollback](#promote-check-for-a-rollback).
 
