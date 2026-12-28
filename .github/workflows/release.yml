@@ -43,6 +43,7 @@ permissions:
 concurrency:
   group: release
   cancel-in-progress: false
+  queue: max # a scheduled run must not replace a waiting rollback
 
 env:
   # Every image of this app, all built from one commit. They are released together.
@@ -95,14 +96,16 @@ jobs:
             [[ $prev != "$commit" ]] || idle "nothing new since ${prev:0:7}"
             git merge-base --is-ancestor "$prev" "$commit" || idle "main does not contain the last release, ${prev:0:7}"
             # Co-authors count: a person who fixes code in a Renovate pull request is one.
-            people=$(git log --format='%ae%n%(trailers:key=Co-authored-by,valueonly)' "$prev..$commit" | grep -oE '[^<> ]+@[^<> ]+' | sort -u)
-            [[ $people == '29139614+renovate[bot]@users.noreply.github.com' ]] || idle "more than Renovate updates since ${prev:0:7}"
+            people=$({ git log --format='%ae' "$prev..$commit"; git log --format=%B "$prev..$commit" | grep -i 'co-authored-by:' || true; } |
+              grep -viE '^(co-authored-by: renovate\[bot\] <)?29139614\+renovate\[bot\]@users\.noreply\.github\.com>?$' || true)
+            [[ -z $people ]] || idle "more than Renovate updates since ${prev:0:7}"
             files=$(git diff --no-renames --name-only "$prev" "$commit")
             other=$(grep -vE "$AUTO_PATHS" <<<"$files" || true)
             [[ -z $other ]] || idle "not only dependency files since ${prev:0:7}: $(head -n 1 <<<"$other")"
-            pgboss() { git show "$1:pnpm-lock.yaml" | grep -oE '^  pg-boss@[^(:]+' | sort -u; }
-            before=$(pgboss "$prev"); after=$(pgboss "$commit")
-            [[ $before == "$after" ]] || idle "pg-boss changed, so the queue schema may need its own step"
+            # The queue (whose schema may need its own step), the database libraries and Shopify's API.
+            core() { git show "$1:pnpm-lock.yaml" | grep -oE "^  '?(pg-boss|pg|kysely|@shopify/shopify-api)@[^(:']+" | tr -d " '" | sort -u; }
+            before=$(core "$prev"); after=$(core "$commit")
+            [[ $before == "$after" ]] || idle "a database, queue or Shopify API library changed: $(comm -13 <(echo "$before") <(echo "$after") | paste -sd ' ')"
             before=$(git show "$prev:.node-version"); after=$(git show "$commit:.node-version")
             [[ ${before%%.*} == "${after%%.*}" ]] || idle "Node ${before%%.*} became ${after%%.*}"
             checks=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?per_page=100" \
@@ -159,9 +162,9 @@ jobs:
           done
           # Before the images move, so that no scheduled release can undo this one. The tag sits on main,
           # because GitHub refuses this token a tag on a commit whose workflow files differ from main's.
+          unpaused=
           if [[ -z $auto && -z $newest ]]; then
-            { git fetch -q origin main && git push -fq origin origin/main:refs/tags/release-hold; } ||
-              say "::warning::Automatic releases are not paused and could undo this release. Pause them by hand: git push -f origin origin/main:refs/tags/release-hold"
+            { git fetch -q origin main && git push -fq origin origin/main:refs/tags/release-hold; } || unpaused=1
           fi
           i=0
           for image in $IMAGES; do
@@ -182,3 +185,5 @@ jobs:
           fi
           say "Released ${commit:0:7} (images of ${found:0:7}) as :stable. Prod follows :stable through its infra tracker:"
           sed 's/^/- /' released >> "$GITHUB_STEP_SUMMARY"
+          # The release itself is done; red only so that someone sets the pause.
+          [[ -z $unpaused ]] || { say "::error::Released, but automatic releases are not paused and could undo it. Pause them now: git push -f origin origin/main:refs/tags/release-hold"; exit 1; }

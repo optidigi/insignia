@@ -544,7 +544,7 @@ App and marketing site are one product with one release and one Git tag.
   3. Rerun the stopped deploy, as root on the host: `/srv/stacks/bin/infra-sync --only insignia staging`. Never `--all`: it redeploys every app on the host, production included.
   4. Do any "after the images" step its notes name.
 
-**A rejected image.** A failed deploy puts the last good images back and lists the new ones in `/var/lib/infra/rejected/insignia-<env>`; the tracker never pins those again. If the cause was outside the images and is fixed, wait for the infra commit that pins the old images again (`back to last good images for`), then have root remove that file.
+**A rejected image.** A failed deploy puts the last good images back and lists the new ones in `/var/lib/infra/rejected/insignia-<env>`; the tracker never pins those again. First pause automatic releases, because the next one has new images and would bring the same fault back: `git push -f origin origin/main:refs/tags/release-hold`. If the cause was outside the images and is fixed, wait for the infra commit that pins the old images again (`back to last good images for`), then have root remove that file.
 
 #### Automatic releases
 
@@ -552,8 +552,10 @@ On weekdays at 09:00 UTC the workflow releases the newest `main` by itself, but 
 
 - The Git tag `stable` is an ancestor of `main`, and Renovate is the only author and co-author since then.
 - Only dependency files changed (`AUTO_PATHS` in the workflow): manifests, the pnpm lockfile, Dockerfiles, workflows and the Node pins. So a migration, a release profile, a Shopify Function input, a Wasm pin or any source file waits for a person.
-- pg-boss and the Node major are the same, every check on the commit is green, and its five images exist.
+- pg-boss, pg, kysely, `@shopify/shopify-api` and the Node major are the same, every check on the commit is green, and its five images exist.
 - The Git tag `release-hold` doesn't exist. A manual release of anything but the newest `main` sets it, and a manual release of the newest `main` removes it. To pause by hand: `git push -f origin origin/main:refs/tags/release-hold`.
+
+Automatic releases aren't recorded in [Deployed identities](../../docs/delivery/state.md#deployed-identities). Before a rollback, take the previous commit from the runs of [release.yml](../../.github/workflows/release.yml).
 
 ### Promote to production
 

@@ -13,7 +13,8 @@ const setting = (name: string) => source.match(new RegExp(`^ {2}${name}: '?(.*?)
 
 const renovate = '29139614+renovate[bot]@users.noreply.github.com';
 const person = 'person@example.invalid';
-const lockfile = (pgBoss: string, other = 1) => `packages:\n\n  other@${other}.0.0:\n\n  pg-boss@${pgBoss}:\n`;
+const lockfile = (pgBoss: string, other = 1, shopify = 15) =>
+  `packages:\n\n  '@shopify/shopify-api@${shopify}.0.0':\n\n  other@${other}.0.0:\n\n  pg-boss@${pgBoss}:\n`;
 const green = 'ci\tcompleted\tsuccess\nrelease\tin_progress\t\nsuites\tcompleted\tskipped\n';
 
 function repository(t: TestContext) {
@@ -67,7 +68,7 @@ esac\n`,
   git(['tag', 'stable']);
   git(['push', '-q', 'origin', 'stable']);
   const remote = (ref: string) => git(['ls-remote', 'origin', ref]).split('\t')[0] ?? '';
-  const release = (event: string, input: Record<string, string> = {}) => {
+  const release = (event: string, input: Record<string, string> = {}, status = 0) => {
     const puts = join(root, 'puts');
     rmSync(puts, { force: true });
     for (const left of ['m', 'released']) rmSync(join(cwd, left), { recursive: true, force: true });
@@ -95,7 +96,7 @@ esac\n`,
       },
       encoding: 'utf8',
     });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(result.status, status, result.stdout + result.stderr);
     return {
       said: result.stdout.trim(),
       images: existsSync(puts) ? readFileSync(puts, 'utf8').trim().split('\n') : [],
@@ -128,7 +129,9 @@ test('the schedule leaves everything else to a person, in one line', (t) => {
     [{ 'packages/shopify/src/runtime-release-profile.ts': '' }, /not only dependency files/, {}],
     [{ 'Cargo.lock': '' }, /not only dependency files.*Cargo\.lock/, {}],
     [{ 'crates/cart-transform/Cargo.toml': '' }, /not only dependency files/, {}],
-    [{ 'pnpm-lock.yaml': lockfile('12.2.0') }, /pg-boss changed/, {}],
+    [{ 'package.json': '{}' }, /more than Renovate/, { message: 'x\n\nCo-authored-by: P <root>\n\nlast paragraph' }],
+    [{ 'pnpm-lock.yaml': lockfile('12.2.0') }, /library changed: pg-boss@12\.2\.0/, {}],
+    [{ 'pnpm-lock.yaml': lockfile('12.1.0', 1, 16) }, /library changed: @shopify\/shopify-api@16\.0\.0/, {}],
     [{ '.node-version': '27.0.0\n' }, /Node 26 became 27/, {}],
     [{ 'package.json': '{}' }, /CI has not passed/, { env: { CHECKS: '' } }],
     [{ 'package.json': '{}' }, /'images' is not green/, { env: { CHECKS: `${green}images\tin_progress\t\n` } }],
@@ -167,4 +170,15 @@ test('releasing an older commit pauses the schedule until main is released by ha
   assert.equal(release('workflow_dispatch').images.length, 2);
   assert.equal(remote('refs/tags/stable'), head);
   assert.equal(remote('refs/tags/release-hold'), '');
+});
+
+test('a rollback that cannot pause the schedule still goes ahead, but ends red', (t) => {
+  const { git, commit, first, remote, release } = repository(t);
+  commit(renovate, { 'package.json': '{}' });
+  const hook = join(git(['remote', 'get-url', 'origin']), 'hooks', 'update');
+  writeFileSync(hook, '#!/bin/sh\n[ "$1" != refs/tags/release-hold ]\n', { mode: 0o755 });
+  const { said, images } = release('workflow_dispatch', { INPUT_COMMIT: first }, 1);
+  assert.equal(images.length, 2);
+  assert.equal(remote('refs/tags/stable'), first);
+  assert.match(said, /Released, but automatic releases are not paused/);
 });
