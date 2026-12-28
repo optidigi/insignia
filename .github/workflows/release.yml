@@ -3,9 +3,8 @@ name: release
 # Insignia variant of the shared Optidigi release template. One product, one release, one git tag:
 # the Shopify app's four images and the marketing site (apps/site, insignia-site) are released
 # together from one commit, and an older commit rolls both back. Differences from the template: APP_PATHS
-# and STABLE_GIT_TAG (here the whole repository and `stable`), walking back to the newest commit that
-# has all images when the chosen one lacks any, and no scheduled release: a schedule would undo a
-# rollback and skip the migration and queue-schema promote check (deployment/m5-runtime/README.md).
+# and STABLE_GIT_TAG (here the whole repository and `stable`), and walking back to the newest commit
+# that has all images when the chosen one lacks any.
 #
 # Moves the :stable channel to the images CI already built for one commit. Prod follows :stable
 # while its infra env tracks it: the server's tracker pins the new digests in infra and, once infra's
@@ -18,6 +17,12 @@ name: release
 #   Actions → release                 release current main
 #   Actions → release, commit=<sha>   release that commit (an older one = rollback)
 #   git push origin v1.2.3            release the tagged commit
+#   weekdays 09:00 UTC                release current main by itself, but only when nothing except
+#                                     Renovate's dependency files changed since the last release. The
+#                                     promote check (deployment/m5-runtime/README.md) then has nothing to
+#                                     find: same migrations, queue schema and release profiles. Paused
+#                                     by the git tag `release-hold`: a manual release of anything but
+#                                     current main sets it, a manual release of current main clears it.
 on:
   workflow_dispatch:
     inputs:
@@ -27,9 +32,12 @@ on:
         default: ""
   push:
     tags: ["v*"]
+  schedule:
+    - cron: "0 9 * * 1-5"
 
 permissions:
-  contents: write # move the STABLE_GIT_TAG git tag
+  checks: read # a scheduled release needs every check on the commit green
+  contents: write # move the git tags STABLE_GIT_TAG and release-hold
   packages: write # tag images in GHCR
 
 concurrency:
@@ -50,6 +58,9 @@ env:
   APP_PATHS: ""
   # Git tag marking the released commit.
   STABLE_GIT_TAG: stable
+  # A scheduled release may contain only changes to these files (extended regex). Everything else needs a
+  # person: migrations, release profiles, Shopify Function inputs and Wasm pins, and any source file.
+  AUTO_PATHS: '^(\.node-version|pnpm-lock\.yaml|pnpm-workspace\.yaml|(.+/)?package\.json|(.+/)?Dockerfile[^/]*|\.github/(workflows|actions)/.+|scripts/runtime/node-runtime\.mts|deployment/artwork-inspector/start\.mts)$'
 
 jobs:
   release:
@@ -68,10 +79,38 @@ jobs:
           set -euo pipefail
           say() { echo "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
 
+          auto=
           case $GITHUB_EVENT_NAME in
+            schedule) auto=1; commit=$(git rev-parse origin/main) ;;
             push) commit=$GITHUB_SHA ;;
             *) commit=$(git rev-parse "${INPUT_COMMIT:-origin/main}^{commit}") ;;
           esac
+          newest=; [[ $commit != "$(git rev-parse origin/main)" ]] || newest=1
+
+          idle() { say "No automatic release: $*."; exit 0; }
+          if [[ $auto ]]; then
+            ! git show-ref --verify --quiet refs/tags/release-hold ||
+              idle "paused, because the last manual release was not the newest main. Release main by hand to resume"
+            prev=$(git rev-parse -q --verify "refs/tags/$STABLE_GIT_TAG^{commit}") || idle "nothing was released before"
+            [[ $prev != "$commit" ]] || idle "nothing new since ${prev:0:7}"
+            git merge-base --is-ancestor "$prev" "$commit" || idle "main does not contain the last release, ${prev:0:7}"
+            # Co-authors count: a person who fixes code in a Renovate pull request is one.
+            people=$(git log --format='%ae%n%(trailers:key=Co-authored-by,valueonly)' "$prev..$commit" | grep -oE '[^<> ]+@[^<> ]+' | sort -u)
+            [[ $people == '29139614+renovate[bot]@users.noreply.github.com' ]] || idle "more than Renovate updates since ${prev:0:7}"
+            files=$(git diff --no-renames --name-only "$prev" "$commit")
+            other=$(grep -vE "$AUTO_PATHS" <<<"$files" || true)
+            [[ -z $other ]] || idle "not only dependency files since ${prev:0:7}: $(head -n 1 <<<"$other")"
+            pgboss() { git show "$1:pnpm-lock.yaml" | grep -oE '^  pg-boss@[^(:]+' | sort -u; }
+            before=$(pgboss "$prev"); after=$(pgboss "$commit")
+            [[ $before == "$after" ]] || idle "pg-boss changed, so the queue schema may need its own step"
+            before=$(git show "$prev:.node-version"); after=$(git show "$commit:.node-version")
+            [[ ${before%%.*} == "${after%%.*}" ]] || idle "Node ${before%%.*} became ${after%%.*}"
+            checks=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?per_page=100" \
+              --jq '.check_runs[] | [.name, .status, .conclusion // ""] | @tsv')
+            grep -q $'^ci\tcompleted\tsuccess$' <<<"$checks" || idle "CI has not passed on ${commit:0:7}"
+            red=$(awk -F'\t' -v self="$GITHUB_JOB" '$1 != self && !($2 == "completed" && $3 ~ /^(success|skipped|neutral)$/) { print $1; exit }' <<<"$checks")
+            [[ -z $red ]] || idle "the check '$red' is not green on ${commit:0:7}"
+          fi
 
           accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
           # CI builds images only for commits it qualifies (a docs-only commit has none, and commits
@@ -102,6 +141,7 @@ jobs:
           for c in $(git rev-list --first-parent -n 100 "$commit" -- $APP_PATHS); do
             if has_all "$c"; then found=$c; break; fi
           done
+          [[ -z $auto || $found == "$commit" ]] || idle "${commit:0:7} has no complete image set yet"
           [[ -n $found ]] || { say "No complete image set for ${commit:0:7} or the 100 commits before it."; exit 1; }
           [[ $found == "$commit" ]] || say "${commit:0:7} has no complete image set of its own: releasing that of ${found:0:7}, the newest commit before it."
 
@@ -117,6 +157,12 @@ jobs:
             echo "$token" > "m/$i.token"
             echo "$image@$(grep -i '^docker-content-digest:' "m/$i.h" | cut -d' ' -f2 | tr -d '\r')" >> released
           done
+          # Before the images move, so that no scheduled release can undo this one. The tag sits on main,
+          # because GitHub refuses this token a tag on a commit whose workflow files differ from main's.
+          if [[ -z $auto && -z $newest ]]; then
+            { git fetch -q origin main && git push -fq origin origin/main:refs/tags/release-hold; } ||
+              say "::warning::Automatic releases are not paused and could undo this release. Pause them by hand: git push -f origin origin/main:refs/tags/release-hold"
+          fi
           i=0
           for image in $IMAGES; do
             i=$((i+1)); repo=${image#ghcr.io/}
@@ -130,5 +176,9 @@ jobs:
           # release of an older commit can end here with the images already released.
           git push -fq origin "refs/tags/$STABLE_GIT_TAG" ||
             say "::warning::Released, but GitHub did not let this job move the git tag $STABLE_GIT_TAG. Move it by hand: git push -f origin $commit:refs/tags/$STABLE_GIT_TAG"
+          if [[ -z $auto && $newest ]] && git show-ref --verify --quiet refs/tags/release-hold; then
+            git push -q origin :refs/tags/release-hold ||
+              say "::warning::Automatic releases are still paused. Resume them by hand: git push origin :refs/tags/release-hold"
+          fi
           say "Released ${commit:0:7} (images of ${found:0:7}) as :stable. Prod follows :stable through its infra tracker:"
           sed 's/^/- /' released >> "$GITHUB_STEP_SUMMARY"

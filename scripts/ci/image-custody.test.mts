@@ -205,11 +205,6 @@ test('one release workflow releases the app and the site together', () => {
   assert.match(release, /\n {2}COMMIT_TAG: sha-\{sha\}\n/);
   assert.match(release, /\n {2}APP_PATHS: ""\n/);
   assert.match(release, /\n {2}STABLE_GIT_TAG: stable\n/);
-  // Only a person or a v* tag releases: a schedule would release past a rollback.
-  assert.match(
-    release,
-    /\non:\n {2}workflow_dispatch:\n {4}inputs:\n {6}commit:\n(?: {8}.+\n)+ {2}push:\n {4}tags: \["v\*"\]\n\npermissions:\n/,
-  );
   assert.match(release, /\n {2}group: release\n/);
   assert.match(release, /has_all\(\) \{\n {12}local image repo code\n {12}for image in \$IMAGES; do/);
   assert.match(release, /if has_all "\$c"; then found=\$c; break; fi/);
