@@ -11,7 +11,7 @@ The inspector opens every uploaded file in a sandbox, before anyone else may use
 | Releases | `/srv/data/insignia/<env>/artwork-inspector/releases/` |
 | Settings | `/srv/secrets/insignia/<env>/files/inspection.env`, from infra's `secrets/insignia/<env>.files/inspection.env.sops` |
 
-Staging follows `:main` and production `:stable`, as the other images. The running version is in [delivery state](../../docs/delivery/state.md#deployed-identities). The paths in `artwork-inspection.service.in` are placeholders of the package; the installer rewrites them.
+Staging is pinned by hand in infra and production follows `:stable`, as the other images. The running version is in [delivery state](../../docs/delivery/state.md#deployed-identities). The paths in `artwork-inspection.service.in` are placeholders of the package; the installer rewrites them.
 
 ## Rules
 

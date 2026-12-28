@@ -7,9 +7,10 @@ name: release
 # has all images when the chosen one lacks any, and no scheduled release: a schedule would undo a
 # rollback and skip the migration and queue-schema promote check (deployment/m5-runtime/README.md).
 #
-# Moves the :stable channel to the images CI already built for one commit. Staging follows :main.
-# Prod follows :stable while its infra env tracks it (Optidigi/infra README, "Release
-# channels"; restored 11 Dec 2026), so moving :stable deploys production. Nothing
+# Moves the :stable channel to the images CI already built for one commit. Prod follows :stable
+# while its infra env tracks it: the server's tracker pins the new digests in infra and, once infra's
+# `validate` passes, the server deploys them, about 10 minutes in all (Optidigi/infra README, "Release
+# channels"). So moving :stable deploys production. Staging is pinned by hand in infra. Nothing
 # is rebuilt: :stable is exactly the bytes CI tested. The git tag STABLE_GIT_TAG marks the chosen
 # commit; when that commit has no images of its own, the summary names the commit whose images
 # were released.
