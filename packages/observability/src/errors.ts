@@ -5,20 +5,26 @@ export const ERROR_CLASS = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 export const ERROR_CODE = /^[A-Z0-9][A-Z0-9_]{2,63}$/;
 export const ERROR_SITE =
   /^(?:@insignia\/)?[A-Za-z0-9_.[\]-]+(?:\/[A-Za-z0-9_.[\]-]+){0,15}\.(?:[cm]?js|[cm]?ts):[1-9][0-9]{0,6}$/;
+const ERROR_FUNCTION = /^[A-Za-z_$<#][\w$.<>#]{0,99}$/;
 export const ERROR_KIND = /^[A-Za-z][A-Za-z0-9_]{1,63}$/;
 
 export type UnexpectedErrorDiagnostic = {
   errorClass: string;
   errorCode?: string;
   errorSite?: string;
+  /** The function at `errorSite`, unless it has no name. */
+  errorFunction?: string;
 };
+export const validErrorFunction = (value: unknown): value is string =>
+  typeof value === 'string' && ERROR_FUNCTION.test(value);
 export function validUnexpectedError(f: UnexpectedErrorDiagnostic): boolean {
   return (
     typeof f.errorClass === 'string' &&
     ERROR_CLASS.test(f.errorClass) &&
     (f.errorCode === undefined || (typeof f.errorCode === 'string' && ERROR_CODE.test(f.errorCode))) &&
     (f.errorSite === undefined ||
-      (typeof f.errorSite === 'string' && f.errorSite.length <= 200 && ERROR_SITE.test(f.errorSite)))
+      (typeof f.errorSite === 'string' && f.errorSite.length <= 200 && ERROR_SITE.test(f.errorSite))) &&
+    (f.errorFunction === undefined || validErrorFunction(f.errorFunction))
   );
 }
 export function unexpectedErrorDetails(f: UnexpectedErrorDiagnostic): UnexpectedErrorDiagnostic {
@@ -26,6 +32,7 @@ export function unexpectedErrorDetails(f: UnexpectedErrorDiagnostic): Unexpected
     errorClass: f.errorClass,
     ...(f.errorCode === undefined ? {} : { errorCode: f.errorCode }),
     ...(f.errorSite === undefined ? {} : { errorSite: f.errorSite }),
+    ...(f.errorFunction === undefined ? {} : { errorFunction: f.errorFunction }),
   };
 }
 
@@ -56,19 +63,26 @@ export function describeUnexpectedError(error: unknown): UnexpectedErrorDiagnost
   const name: unknown = (error as { constructor?: { name?: unknown } }).constructor?.name;
   const code: unknown = (error as { code?: unknown }).code;
   const stack: unknown = (error as { stack?: unknown }).stack;
-  const site =
+  const frame =
     typeof stack === 'string'
       ? stack
           .split('\n')
           .slice(1, 51)
-          .map(ownCodeSite)
-          .find((value) => value !== null)
+          .find((line) => ownCodeSite(line) !== null)
       : undefined;
+  const site = frame && ownCodeSite(frame);
+  const called = frame && /^\s*at (?:async )?(?:new )?(\S+) .*\(/.exec(frame)?.[1];
   return {
     errorClass: typeof name === 'string' && ERROR_CLASS.test(name) ? name : 'Error',
     ...(typeof code === 'string' && ERROR_CODE.test(code) ? { errorCode: code } : {}),
     ...(site ? { errorSite: site } : {}),
+    ...(validErrorFunction(called) ? { errorFunction: called } : {}),
   };
+}
+
+export function describeErrorSite(error: unknown): Pick<UnexpectedErrorDiagnostic, 'errorSite' | 'errorFunction'> {
+  const { errorSite, errorFunction } = describeUnexpectedError(error);
+  return { ...(errorSite ? { errorSite } : {}), ...(errorFunction ? { errorFunction } : {}) };
 }
 
 export function isHttpErrorStatus(status: unknown): status is number {
@@ -81,3 +95,6 @@ export function providerKinds<Reader extends string, Kind extends string>(
 ): `${Reader}.${Kind}`[] {
   return kinds.map((kind): `${Reader}.${Kind}` => `${reader}.${kind}`);
 }
+
+/** Whose error it is: that store's choice about usage statistics counts. Neither is sent. */
+export type ErrorStore = { shopId?: string | undefined; shopDomain?: string | undefined };

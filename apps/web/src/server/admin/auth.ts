@@ -2,6 +2,7 @@ import { CREDENTIAL_MARGIN_MS } from '@insignia/application';
 import type { AdminAuthenticationStage, AdminProviderDiagnosticCode } from '@insignia/observability';
 import { AdminOnlineIdentityError, INSTALLATION_READ_BUDGET_MS, MIN_INSTALLATION_ATTEMPT_MS } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
+import { rememberStore } from './request-context.ts';
 
 interface VerifiedAdminIdentity {
   shop: string;
@@ -466,6 +467,7 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
       diagnostic('SESSION_IDENTITY_REJECTED');
       return null;
     }
+    rememberStore(request, identity.shop);
     const recovery = options.recoverFrom;
     if (
       recovery &&

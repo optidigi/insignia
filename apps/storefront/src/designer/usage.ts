@@ -1,4 +1,5 @@
 import type { DesignerReport } from '@insignia/contracts';
+import { type BrowserError, onOwnBrowserError } from '@insignia/contracts/browser-error';
 
 declare global {
   /** The app proxy path of a server that counts, from its answer to the configuration read (buyer.ts). */
@@ -13,16 +14,16 @@ const merchant =
   ) || !!(window as { Shopify?: { designMode?: boolean } }).Shopify?.designMode;
 
 /**
- * Tells our server one code about the use of the Designer (specification §13.3). No ID, product, cart, storage or
+ * Tells our server one code about the use of the Designer, or the place of a crash (specification §13.3). No ID, product, cart, storage or
  * address goes with it. Returns at once, never throws and never tries again.
  */
-function reportUsage(code: DesignerReport): void {
+function report(body: { code: DesignerReport } | { error: BrowserError }): void {
   if (merchant || !globalThis.insigniaUsage) return;
   try {
     fetch(`${globalThis.insigniaUsage}/v1/usage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify(body),
       // Shopify's storefront access gate needs its same-origin cookie.
       credentials: 'same-origin',
       // The page's address names the product.
@@ -32,6 +33,8 @@ function reportUsage(code: DesignerReport): void {
     }).catch(() => {});
   } catch {}
 }
+
+const reportUsage = (code: DesignerReport) => report({ code });
 
 const LEFT = ['left_artwork', 'left_quantities', 'left_review'] as const;
 /** The furthest step of the opening on screen; undefined while the Designer is closed or its end is reported. */
@@ -54,6 +57,9 @@ export const designerUsage = {
   },
   reached(step: number) {
     if (furthest !== undefined) furthest = Math.max(furthest, step);
+  },
+  crashed(error: BrowserError) {
+    report({ error });
   },
   /** Each refused file counts; an error counts once per opening, however often it shows. */
   failed(code: DesignerReport) {
@@ -81,6 +87,7 @@ export const designerUsage = {
   },
 };
 
+onOwnBrowserError(import.meta.url, designerUsage.crashed);
 window.addEventListener('pagehide', () => {
   const step = furthest;
   if (step === undefined || writing) return;

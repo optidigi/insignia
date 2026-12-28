@@ -12,6 +12,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production monitor counts', (
   let admin: Pool;
   let pool: Pool;
   let client: PoolClient;
+  const unreachable = async () => (await collectDatabaseSnapshot(client)).shopify.unreachableCount;
   const counts = async () => {
     const { processing, deletion } = await collectDatabaseSnapshot(client);
     return { stalled: processing.stalledCount, overdue: deletion.overdueCount };
@@ -96,13 +97,46 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production monitor counts', (
     await client.query(`SET ROLE ${role}`);
     try {
       expect(await counts()).toEqual({ stalled: 2, overdue: 7 });
+      expect(await unreachable()).toBe(0);
       for (const query of [
         'SELECT payload FROM inbox_messages LIMIT 0',
         'UPDATE inbox_messages SET state=state WHERE false',
+        'SELECT page_cursor FROM purchase_reconciliation_cursors LIMIT 0',
       ])
         await expect(client.query(query)).rejects.toMatchObject({ code: '42501' });
     } finally {
       await client.query('RESET ROLE');
     }
+  });
+
+  it('reports Shopify as unreachable only for many stores and over 10 minutes', async () => {
+    /** Each store: minutes since its reading began to fail (null: it works), and minutes until its next attempt. */
+    const stores = async (failing: (number | null)[], next = 3) => {
+      await client.query(
+        "DELETE FROM purchase_reconciliation_cursors; DELETE FROM installation_generations WHERE shop_id LIKE 'read%'; DELETE FROM shops WHERE shop_id LIKE 'read%'",
+      );
+      for (const [index, minutes] of failing.entries()) {
+        const shop = `read${index}`;
+        await client.query(
+          `INSERT INTO shops(shop_id,shop_domain,current_generation) VALUES('${shop}','${shop}.myshopify.com',1);
+           INSERT INTO installation_generations(shop_id,generation) VALUES('${shop}',1)`,
+        );
+        await client.query(
+          `INSERT INTO purchase_reconciliation_cursors(shop_id,installation_generation,window_since,window_until,last_error_class,next_attempt_at)
+           VALUES($1,1,CASE WHEN $2::int IS NULL THEN NULL ELSE clock_timestamp()-interval '1 day' END,
+             clock_timestamp()-$2*interval '1 minute',
+             CASE WHEN $2::int IS NULL THEN NULL ELSE 'PURCHASE_DISCOVERY_UNAVAILABLE' END,
+             clock_timestamp()+$3*interval '1 minute')`,
+          [shop, minutes, next],
+        );
+      }
+      return unreachable();
+    };
+    expect(await stores([12, 15, 11, 20])).toBe(4);
+    expect(await stores([12, 12, 12, 2, null, null])).toBe(3);
+    expect(await stores([4, 4, 4, 4]), 'a short failure').toBe(0);
+    expect(await stores([12, 12]), 'too few to tell').toBe(0);
+    expect(await stores([900, 900, 900, ...Array(12).fill(null)]), 'a few stores with a reason of their own').toBe(0);
+    expect(await stores([900, 900, 900, 900], -40), 'no longer read').toBe(0);
   });
 });

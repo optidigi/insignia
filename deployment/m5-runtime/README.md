@@ -94,22 +94,31 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 | 110 usage statistics switch | Ignore it, and **an image with 109 sends for stores that turned it off**: clear `POSTHOG_PROJECT_KEY` in web and worker first. | Refuses while a store has it off. |
 | 111 Designer totals | Keep working, and count nothing. | Drops the days that weren't sent yet. |
 | 112 features per store | Ignore them: every store has what its plan gives. | Refuses while a store has an exception or a change is on record. |
+| 113 monitor reads Shopify failures | Keep working. | First remove `aggregateFiles.shopify` from the heartbeat's configuration. Otherwise the signal becomes unknown, which mails, also with an older `snapshot`. |
 | 114 dashboard | Ignore it. | Stop the dashboard first: it can't show anything without it. |
 
 ### Next production release
 
-Production runs an image from before migration 98. **The server goes first, on the running Shopify version's profile, and the Shopify version last.** So signing never pauses; publishing and saving some method prices fail for the few minutes between steps 3 and 4. Do it in one session:
+Production runs an image from before migration 98. **The server goes first, on the running Shopify version's profile, and the Shopify version last.** So signing never pauses; publishing and saving some method prices fail for the few minutes between steps 3 and 4.
 
-1. **Prepare.** Create the Shopify version inactive and merge its profile and binding ([steps 1 to 4](#deploy-next)), so that one set of images carries it. Remove `TRACK_VERIFIER_IMAGE` and `DERIVE_VERIFIER_MANIFEST_SHA256` from infra's `prod.env`, because no verifier image is built any more; the verifier keeps running.
-2. **No unfinished publish.** Both counts must be 0, now and again before 105: the new images can't restore a product that the old one still holds, and 106 refuses. Then apply migrations 98 to 104.
+**The release is one fixed commit on `main`:** `f80eeaa3a9ee343f66af8c839109cd29b1a0be33`, which adds the profile `prod-staging30-ad59f28f-20261228`. `main` and staging go on meanwhile, with later migrations and Shopify versions, and a later fix goes into the next release. So take everything from this commit, never from the newest `main`:
+- **Migrations:** `IMG=ghcr.io/optidigi/insignia-heartbeat:sha-<commit>`. This release ends at 108; later rows in the table above don't belong to it.
+- **Promote check:** from a checkout of this commit.
+- **Images:** `gh workflow run release.yml -f commit=<commit>`. Without `commit` it releases the newest `main`.
+- **Infra:** staging and production share one Compose file. Until this release is done, a setting or service that only a later commit knows must stay optional and off in production.
+
+Do it in one session:
+
+1. **Prepare.** The Shopify version exists, inactive: `1314793881601` ([binding](prod-staging30-ad59f28f-20261228-release-binding.json)). Remove `TRACK_VERIFIER_IMAGE` and `DERIVE_VERIFIER_MANIFEST_SHA256` from infra's `prod.env`: no verifier image is built any more, and the tracker waits until all tracked images are from one build. Keep `VERIFIER_IMAGE` and `VERIFIER_MANIFEST_SHA256`; the verifier keeps running until step 4. Have two infra changes ready: the tracker (`bin/images.py`) must read far enough back to find this commit's images, because it only sees the newest 500 versions of each; and a reviewed pull request that takes out the verifier, its own tests included, to merge in step 4.
+2. **No unfinished publish.** Both counts must be 0, now and again right before step 3: the new images can't restore a product that the old one still holds. Then apply migrations 98 to 104.
    ```sql
    SELECT count(*) FROM m4_publication_progress WHERE phase<>'active';
    SELECT count(*) FROM m5_activation_state WHERE hold IS NOT NULL AND kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED');
    ```
 3. **The images.** In the [promote check](#promote-to-production) only the line `production ledger` may fail, with exactly 105 to 108 as not applied.
-4. **At once after the images:** 105, 106 and 107. Until 107 no publish can finish, and a method price that live products inherit can't be saved. The monitor's snapshot needs 106. Then check signing, a publish and an order, and apply 108. After 105 there is no way back to `3ee3ab1d` without migrating down, and after 108 none at all.
+4. **At once after the images:** first check that infra's deploy is finished and good, because it may still put `3ee3ab1d` back, which can't sign after 105: `/var/lib/infra/last-sync.json` names the tracker's commit with an empty `failed`, and the new images run. The second count must be 0 again, or 106 refuses; the first may not be, because a new publish can't finish before 107. If the second isn't 0, release `3ee3ab1d` again and finish that publish there. Then 105, 106 and 107. Until 107 no publish can finish, and a method price that live products inherit can't be saved. The monitor's snapshot needs 106. Then check signing, a publish and an order. Next, merge the infra pull request that takes out the `verifier` service and its two settings in both env files, and check that its container is gone: it doesn't know the new profile, so it would fail the deploy of step 5 and infra would put the old profile back. Then apply 108. After 105 there is no way back to `3ee3ab1d` without migrating down and, once the verifier is out, putting it back first; after 108 none at all.
 5. **The Shopify version**, then the profile ([step 5](#deploy-next)). Until both are live, don't publish a product with more than 100 variant photos and don't take customization off: the old storefront file can't open such a product, and the old Functions don't refuse a taken-off one.
-6. **Clean up** once no older image is needed. Remove the verifier service and the publish hold's settings, scripts and secrets from infra. Then drop the five unused roles. Migrations can't, because roles belong to the whole server. As the schema owner, in each database of that server:
+6. **Clean up** once no older image is needed. Remove what is left of the verifier, and the publish hold's settings, scripts and secrets, from infra. Then drop the five unused roles. Migrations can't, because roles belong to the whole server. As the schema owner, in each database of that server:
    ```sql
    DROP OWNED BY insignia_publication_hold, insignia_publication_operator, insignia_release_append;
    DROP OWNED BY insignia_release_operator, insignia_release_owner;
@@ -222,8 +231,8 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 **Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. To switch on, staging first:
 
 1. The privacy texts are live, and the owner has checked again whether merchants need 30 days' notice.
-2. A PostHog project in the EU for this environment only, with **Discard client IP data** on; otherwise it stores our server's address with each event.
-3. Migrations 109 to 112, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences, and without 112 no Designer opens and nothing can be bought or published. Mark our own stores as test stores in the dashboard.
+2. A PostHog project in the EU for this environment only, with **Discard client IP data** on; otherwise it stores our server's address with each event. Turn error tracking on there, with a monthly spending limit for it.
+3. Migrations 109 to 113, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences, and without 112 no Designer opens and nothing can be bought or published. Mark our own stores as test stores in the dashboard. 113 is only for the [monitor's signal about Shopify](../alerts/README.md#aggregate-sources), which works without PostHog.
 4. The settings below. The two keys go into infra's encrypted secrets, the rest into `compose.yaml`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
 5. On staging, with a test store on the app version whose Designer reports use:
    - Open the Designer on a product page. Shopify's proxy must pass `X-Insignia-Usage: 1` on the configuration answer, and an empty 204 on `POST …/v1/usage`.
@@ -240,6 +249,14 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 - `store_plan_not_saved` (warn): the last known plan of a store wasn't stored, usually because migration 112 or a grant is missing. The next answer from Shopify tries again. Nothing else is affected.
 - `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.
 - `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. A setting is missing, the key was refused, PostHog is down or migration 109 is not applied. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. A job normally takes 10 to 12 days. After 14 it counts in the monitor's [`overdueCount`](../alerts/README.md#aggregate-sources), which sends a mail.
+- **Errors.** Sent for each: the time, the kind of error, our fixed codes, the place in our code, the app version, and where known the store's random ID, plan and whether it is a test store ([spec §13.3](../../docs/specification.md#133-usage-events)). A Designer crash is sent as an event of its own, at once and without any shopper ID; it isn't only in the daily totals. PostHog's error tracking groups errors by our own fingerprint. It stays the same in a later build, but a Designer crash gets a new one with each storefront release. The full error, with its message, is only in our own log: search it for the codes in the issue. To hear of a new one, set up [these alerts](../alerts/README.md#errors-from-posthog).
+  - An issue of the Designer (`surface` is `designer`) names a built file, line and column, and `shopify_release`, the ID of the theme asset version: `cdn.shopify.com/extensions/<ID>/…` in the addresses of the storefront's files. Check out the [theme source commit](../../docs/delivery/state.md#deployed-identities) of that version, install, build `@insignia/contracts`, and then:
+
+    ```sh
+    (cd apps/storefront && corepack pnpm exec vite build --sourcemap hidden --outDir "$HOME/tmp/designer-map")
+    node -p "new (require('node:module').SourceMap)(JSON.parse(fs.readFileSync(process.argv[1] + '.map', 'utf8'))).findOrigin(+process.argv[2], +process.argv[3])" \
+      "$HOME/tmp/designer-map/<file>" <line> <column>
+    ```
 - **A staff member or store objects by email.** Statistics go off for the whole store, as in its Settings; tell the store, because it can turn them on again there. Do it on the store's page in the [dashboard](#owners-dashboard), and choose there whether PostHog also deletes what it already has. Without the dashboard, as the schema owner; `true` also deletes in PostHog:
   ```sql
   SELECT turn_statistics_off(shop_id, false) FROM shops WHERE shop_domain='<shop>.myshopify.com';

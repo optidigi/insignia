@@ -85,6 +85,10 @@ export function createArtworkGuestAuthority(input: {
         }
       : null;
   return {
+    /** The store that Shopify signed this request for. */
+    async shopDomain(request: Request): Promise<string | null> {
+      return (await input.verifyProxy(new URL(request.url)))?.shop ?? null;
+    },
     async resolve(request: Request) {
       if (request.method !== 'GET') return null;
       return scopeOf(await resource(request));

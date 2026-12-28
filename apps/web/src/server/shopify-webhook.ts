@@ -55,9 +55,11 @@ export async function handleShopifyWebhook(
   },
 ): Promise<Response> {
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST' } });
+  let store: { shopDomain: string } | undefined;
   try {
     const raw = await readBoundedWebhookBody(request);
     const verified = verifyShopifyWebhook(raw, request.headers, dependencies.secrets);
+    store = { shopDomain: verified.shopDomain };
     if (dependencies.fixedTopic) verified.topic = dependencies.fixedTopic;
     const handoff = dependencies.getHandoff ? await dependencies.getHandoff() : dependencies;
     if (!handoff.ingress || !handoff.queue) throw new Error('Webhook handoff unavailable');
@@ -78,7 +80,7 @@ export async function handleShopifyWebhook(
       !(error instanceof ShopifyQueueHandoffError) &&
       !(error instanceof ShopifyWebhookExpiredError)
     )
-      recordSystemFailure(dependencies.recordSystemFailure, 'shopify-webhook', error);
+      recordSystemFailure(dependencies.recordSystemFailure, 'shopify-webhook', error, store);
     return new Response(
       JSON.stringify({
         error:

@@ -8,7 +8,15 @@ import {
   type UsageProperties,
 } from '@insignia/contracts';
 import type { PostHog, PostHogOptions } from 'posthog-node';
+import {
+  createErrorLimit,
+  type ErrorReport,
+  exceptionProperties,
+  loggedErrorReport,
+  processCrashReport,
+} from './error-report.js';
 import type { RuntimeEvent, RuntimeLogDetails } from './events.js';
+import { onLoggedError } from './logged-errors.js';
 
 /** Our own IDs. They stay here: PostHog gets the store's analytics ID and a hash made with its secret. */
 export type UsageSubject = { shopId: string; staffId?: string | undefined };
@@ -26,14 +34,19 @@ export interface UsageTracking {
   track: TrackUsage;
   /** Adds one report of a shopper's page to the store's day. The worker sends the totals. */
   countDesigner(shopDomain: string, code: DesignerReport): void;
+  /** Sends an error to PostHog's error tracking, each once an hour per store. `complete` may take work, so it runs only
+   * for a report that is sent, one at a time. */
+  reportError(report: ErrorReport, complete?: () => Promise<ErrorReport>): void;
   /** Sends what is left, for at most this long. */
   stop(timeoutMs: number): Promise<void>;
 }
+type UsageIdentity = { analyticsId: string; secret: Buffer; plan: UsagePlan | null; testStore: boolean };
 export interface UsageStore {
   /** Null once the store's data is erased, or while the store has usage statistics off. */
-  identity(
-    shopId: string,
-  ): Promise<{ analyticsId: string; secret: Buffer; plan: UsagePlan | null; testStore: boolean } | null>;
+  identity(shopId: string): Promise<UsageIdentity | null>;
+  shopId(shopDomain: string): Promise<string | null>;
+  /** The store of a webhook, once that is known. */
+  inboxShopId(inboxId: string): Promise<string | null>;
   countDesigner(shopDomain: string, code: DesignerReport): Promise<void>;
 }
 
@@ -46,6 +59,7 @@ export const usageTrackingOff: UsageTracking = {
   enabled: false,
   track: () => {},
   countDesigner: () => {},
+  reportError: () => {},
   stop: async () => {},
 };
 
@@ -120,12 +134,54 @@ export function createUsageTracking(input: {
     }));
 
   let store: UsageStore | undefined;
+  const about = ({ analyticsId, plan, testStore }: UsageIdentity) => ({
+    properties: {
+      store: analyticsId,
+      is_test_store: testStore,
+      ...(plan ? { plan } : {}),
+      // The worker finds the persons of an erased store by it.
+      $set: { store: analyticsId },
+    },
+    groups: { store: analyticsId },
+  });
+  const storePerson = ({ analyticsId }: UsageIdentity) => `${analyticsId}:store`;
+  const admitError = createErrorLimit();
+  async function sendError(report: ErrorReport, timestamp: Date, complete?: () => Promise<ErrorReport>) {
+    let identity: UsageIdentity | null = null;
+    let { shopId } = report;
+    if (!shopId && report.shopDomain) {
+      store ??= input.store();
+      shopId = (await store.shopId(report.shopDomain)) ?? undefined;
+      if (!shopId) return;
+    }
+    if (!shopId && report.inboxId) {
+      store ??= input.store();
+      shopId = (await store.inboxShopId(report.inboxId)) ?? undefined;
+    }
+    if (shopId) {
+      store ??= input.store();
+      identity = await store.identity(shopId);
+      if (!identity) return;
+    }
+    const properties = { ...exceptionProperties(complete ? await complete() : report), ...context };
+    (await open()).capture({
+      event: '$exception',
+      timestamp,
+      ...(identity
+        ? {
+            distinctId: storePerson(identity),
+            ...about(identity),
+            properties: { ...properties, ...about(identity).properties },
+          }
+        : { distinctId: `insignia:${report.surface}`, properties: { ...properties, $process_person_profile: false } }),
+    });
+  }
   const remembered = new Set<string>();
   async function send(subject: UsageSubject, event: UsageEvent, timestamp: Date, once?: string) {
     store ??= input.store();
     const identity = await store.identity(subject.shopId);
     if (!identity) return;
-    const { analyticsId, secret, plan } = identity;
+    const { analyticsId, secret } = identity;
     const hash = (kind: string, value: string) => createHmac('sha256', secret).update(`${kind}:${value}`).digest('hex');
     let uuid: string | undefined;
     if (once !== undefined) {
@@ -136,18 +192,11 @@ export function createUsageTracking(input: {
       if (remembered.size > MAX_REMEMBERED) remembered.delete(remembered.values().next().value!);
     }
     (await open()).capture({
-      distinctId: `${analyticsId}:${subject.staffId === undefined ? 'store' : hash('staff', subject.staffId)}`,
+      ...about(identity),
+      distinctId:
+        subject.staffId === undefined ? storePerson(identity) : `${analyticsId}:${hash('staff', subject.staffId)}`,
       event: event.name,
-      properties: {
-        ...event.properties,
-        ...context,
-        store: analyticsId,
-        is_test_store: identity.testStore,
-        ...(plan ? { plan } : {}),
-        // The worker finds the persons of an erased store by it.
-        $set: { store: analyticsId },
-      },
-      groups: { store: analyticsId },
+      properties: { ...event.properties, ...context, ...about(identity).properties },
       timestamp,
       ...(uuid ? { uuid } : {}),
     });
@@ -183,6 +232,10 @@ export function createUsageTracking(input: {
         await store.countDesigner(shopDomain, code);
       });
     },
+    reportError(report, complete) {
+      const timestamp = new Date(now());
+      if (admitError(report, timestamp.getTime())) later(() => sendError(report, timestamp, complete));
+    },
     async stop(timeoutMs) {
       stopped = true;
       const deadline = now() + timeoutMs;
@@ -204,4 +257,26 @@ export function createUsageTracking(input: {
       }
     },
   };
+}
+
+const CRASH_REPORT_MS = 1000;
+
+/**
+ * Reports each error that this process logs, and its own crash. A crash is reported first, for at most a second, and
+ * then ends the process as it always did.
+ */
+export function reportProcessErrors(usage: UsageTracking, surface: 'server' | 'worker'): void {
+  if (!usage.enabled) return;
+  onLoggedError((event, details) => usage.reportError(loggedErrorReport(surface, event, details)));
+  process.once('uncaughtException', (error) => {
+    // This listener is gone by now, so throwing again has the default effect. So has a second crash meanwhile.
+    const crash = () =>
+      setImmediate(() => {
+        throw error;
+      });
+    try {
+      usage.reportError(processCrashReport(surface, error));
+    } catch {}
+    usage.stop(CRASH_REPORT_MS).then(crash, crash);
+  });
 }

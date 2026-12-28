@@ -1,10 +1,12 @@
 type BoundSubscription = ActiveSubscriptionSnapshot & { tenantShopId: string; installationGeneration: string };
 
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { test } from 'node:test';
 import type { EntitlementPolicyConfig } from '@insignia/application';
 import { BillingViewSchema, type StoreSwitches } from '@insignia/contracts';
+import { reportProcessErrors } from '@insignia/observability';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import { build } from 'esbuild';
 import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
@@ -663,4 +665,30 @@ test('billing shows what the switches give, under the name and price of the plan
   await view('insignia-free', products(null));
   await view('insignia-free', products(2));
   assert.deepEqual(ended, [null, 2]);
+});
+
+test('a failed read from Shopify is reported with its store, whose statistics choice decides', async () => {
+  const reports: { value: string; shopId?: string | undefined }[] = [];
+  const usage = { enabled: true, track() {}, countDesigner() {}, stop: async () => {} };
+  const before = process.listeners('uncaughtException');
+  reportProcessErrors({ ...usage, reportError: (report) => void reports.push(report) }, 'server');
+  for (const listener of process.listeners('uncaughtException'))
+    if (!before.includes(listener)) process.off('uncaughtException', listener);
+  const tenantShopId = randomUUID();
+  const billing = createMerchantBillingReader({
+    appId: 'gid://shopify/App/2',
+    appHandle: 'insignia-staging-2',
+    policy,
+    now: () => at,
+    switches: async () => byPlan,
+    current: async () => {},
+    read: async () => {
+      throw new PartnerSubscriptionError('network_or_timeout');
+    },
+  });
+  assert.equal((await billing({ ...actor, tenantShopId })).status, 'unavailable');
+  assert.deepEqual(
+    reports.map(({ value, shopId }) => [value.split(' ')[0], shopId]),
+    [['admin_request_failed', tenantShopId]],
+  );
 });

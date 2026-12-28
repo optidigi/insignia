@@ -309,9 +309,15 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
                 : 'success',
           );
           if (outcome === 'expired')
-            observability.logger.error('webhook_process_failed', { errorClass: 'TransientPayloadExpired' });
+            observability.logger.error('webhook_process_failed', {
+              inboxId: job.id,
+              errorClass: 'TransientPayloadExpired',
+            });
           else if (outcome === 'exhausted')
-            observability.logger.error('webhook_process_failed', { errorClass: 'WebhookQueueExhausted' });
+            observability.logger.error('webhook_process_failed', {
+              inboxId: job.id,
+              errorClass: 'WebhookQueueExhausted',
+            });
           else
             observability.logger.info(outcome === 'deferred' ? 'webhook_process_deferred' : 'webhook_process_ok', {
               inboxId: job.id,
@@ -381,7 +387,9 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
           } catch (error) {
             observability.metrics.refresh('transient');
             observability.metrics.queue(job.retryCount >= job.retryLimit ? 'failure' : 'retry');
+            const failedShop = (job.data as { shopId?: unknown } | null)?.shopId;
             observability.logger.error('refresh_process_failed', {
+              ...(typeof failedShop === 'string' ? { shopId: failedShop } : {}),
               attempt: job.retryCount,
               errorClass: 'RefreshError',
             });

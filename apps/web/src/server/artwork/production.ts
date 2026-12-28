@@ -53,6 +53,7 @@ export async function createProductionArtworkServices(
     authenticate: async (request, options) => (await adminServices()?.authenticate(request, options)) ?? null,
     verifyGuest: guest?.verify,
     issueGuest: guest?.issue,
+    guestShopDomain: guest?.shopDomain,
     recordAdminFailure: (failure) => adminServices()?.recordAdminFailure?.(failure),
     recordBuyerFailure: (failure) => logger.error('buyer_request_failed', failure),
     async ensureInspectionReady() {

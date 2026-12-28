@@ -159,6 +159,7 @@ export function buyerFixture(
     ...overrides,
     guest: {
       resolve: deny,
+      shopDomain: async () => null,
       resolveShop: deny,
       resolveShopProducts: deny,
       issue: deny,

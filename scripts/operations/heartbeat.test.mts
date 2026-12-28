@@ -34,11 +34,23 @@ test('rejects stale or malformed aggregate evidence instead of reporting a healt
         ? { completedAt: now + 1 }
         : kind === 'processing'
           ? { observedAt: now - 120_001, stalledCount: 0 }
-          : { observedAt: now, overdueCount: -1 },
+          : { observedAt: now, overdueCount: -1, unreachableCount: -1 },
   });
   assert.equal(payload.signals.availability.status, 'ok');
   for (const kind of ['backup', 'processing', 'deletion'] as const)
     assert.equal(payload.signals[kind].status, 'unknown');
+});
+test('the Shopify signal goes only with its file configured, and is unknown when that is missing', async () => {
+  const signal = async (readAggregate: Parameters<typeof collectHeartbeat>[0]['readAggregate']) =>
+    (await collectHeartbeat({ now, backupMaxAgeSeconds: 86_400, probeAvailability: async () => true, readAggregate }))
+      .signals.shopify;
+  assert.equal(await signal(async () => null), undefined);
+  assert.deepEqual(await signal(async () => ({ observedAt: now, unreachableCount: 7 })), {
+    status: 'problem',
+    count: 7,
+  });
+  assert.deepEqual(await signal(async () => ({ observedAt: now, unreachableCount: 0 })), { status: 'ok', count: 0 });
+  assert.deepEqual(await signal(() => Promise.reject(new Error('no file'))), { status: 'unknown', count: 0 });
 });
 test('uses only the fixed HTTPS heartbeat route and does not retry failed responses', async () => {
   let calls = 0;

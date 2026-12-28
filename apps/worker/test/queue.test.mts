@@ -255,7 +255,7 @@ test('workers pass IDs only to injected durable handlers; failed attempt retries
   assert.deepEqual(boss.calls.at(-1), ['stop', { graceful: true, timeout: 30_000 }]);
 });
 
-async function webhookWorker(process: () => Promise<'deferred' | undefined>) {
+async function webhookWorker(process: () => Promise<'deferred' | 'expired' | 'exhausted' | undefined>) {
   const lines: Record<string, unknown>[] = [];
   const observability = createObservability({
     stream: new Writable({
@@ -328,6 +328,18 @@ test('a webhook failure logs its fixed kind at warn while retries remain and at 
     { level: 50, ...failure, attempt: QUEUE_POLICY.retryLimit },
   ]);
   await stop();
+});
+
+test('a webhook that is given up names its inbox message, which leads to its store', async () => {
+  for (const [outcome, errorClass] of [
+    ['expired', 'TransientPayloadExpired'],
+    ['exhausted', 'WebhookQueueExhausted'],
+  ] as const) {
+    const { lines, inboxId, attempt, stop } = await webhookWorker(async () => outcome);
+    await attempt(0);
+    assert.deepEqual(lines, [{ level: 50, event: 'webhook_process_failed', inboxId, errorClass }]);
+    await stop();
+  }
 });
 
 test('the last queue attempt hands a receipt with attempts left to the recovery pass: the job completes and logs a warning (#794)', async () => {
