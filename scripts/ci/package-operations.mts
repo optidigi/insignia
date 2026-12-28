@@ -2,12 +2,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmod, copyFile, lstat, mkdir, readdir, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PINNED_NODE_VERSION } from '../runtime/node-runtime.mts';
 import { copyPortableWorker, validatePortableWorker } from './portable-worker.mts';
-import { jsonRecord } from './validation.mts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -20,30 +18,6 @@ const runtimeFiles = [
   'scripts/operations/guarded-migration.mts',
 ];
 const migrationsDirectory = 'packages/database/migrations';
-
-export const dbmateGoLicenses = join(root, 'deployment/alerts/dbmate-go-licenses.txt');
-
-/** The glibc (LGPL-2.1) notice for the C library the dbmate binary links statically. */
-const dbmateGlibcNotice = join(root, 'deployment/alerts/glibc-lgpl-notice.txt');
-
-export async function pinnedDbmate() {
-  const require = createRequire(import.meta.url);
-  const pinned = jsonRecord(await readFile(join(root, 'package.json'), 'utf8')).devDependencies;
-  const version = pinned && typeof pinned === 'object' && 'dbmate' in pinned ? pinned.dbmate : undefined;
-  assert.ok(typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version), 'Exact dbmate pin required');
-  const wrapperManifest = require.resolve('dbmate/package.json');
-  const platformManifest = createRequire(wrapperManifest).resolve('@dbmate/linux-x64/package.json');
-  for (const manifest of [wrapperManifest, platformManifest])
-    assert.equal(jsonRecord(await readFile(manifest, 'utf8')).version, version, 'Installed dbmate must equal its pin');
-  const binary = join(dirname(platformManifest), 'bin/dbmate');
-  assert.ok((await lstat(binary)).isFile(), 'dbmate binary required');
-  return {
-    version,
-    binary,
-    license: join(dirname(wrapperManifest), 'LICENSE'),
-    manifestSha256: hash(await readFile(platformManifest)),
-  };
-}
 
 export async function packageOperations({
   workerPackage,
@@ -79,30 +53,6 @@ export async function packageOperations({
   }
   await mkdir(join(output, 'bin'), { mode: 0o700 });
   await copyFile(process.execPath, join(output, 'bin/node'));
-  const dbmate = await pinnedDbmate();
-  await copyFile(dbmate.binary, join(output, 'bin/dbmate'));
-  await chmod(join(output, 'bin/dbmate'), 0o500);
-  const dbmateNotices = `licenses/dbmate@${dbmate.version}`;
-  await mkdir(join(output, dbmateNotices), { recursive: true, mode: 0o700 });
-  await copyFile(dbmate.license, join(output, dbmateNotices, 'LICENSE'));
-  assert.ok(
-    (await readFile(dbmateGoLicenses, 'utf8')).startsWith(`dbmate ${dbmate.version}\n`),
-    'Regenerate the dbmate Go licences: node scripts/ci/dbmate-notices.mts',
-  );
-  await copyFile(dbmateGoLicenses, join(output, dbmateNotices, 'GO-MODULES.txt'));
-  await copyFile(dbmateGlibcNotice, join(output, dbmateNotices, 'GLIBC-LGPL.txt'));
-  const notices = [
-    {
-      name: 'dbmate',
-      version: dbmate.version,
-      manifestSha256: dbmate.manifestSha256,
-      licenseFiles: [`${dbmateNotices}/LICENSE`, `${dbmateNotices}/GO-MODULES.txt`, `${dbmateNotices}/GLIBC-LGPL.txt`],
-    },
-  ];
-  await writeFile(join(output, 'THIRD-PARTY-NOTICES.json'), JSON.stringify(notices, null, 2) + '\n', {
-    mode: 0o600,
-    flag: 'wx',
-  });
   await copyFile(resolve(dirname(process.execPath), '../LICENSE'), join(output, 'NODE-LICENSE'));
   await chmod(join(output, 'bin/node'), 0o500);
   const files: Record<string, { kind: 'link'; target: string } | { kind: 'file'; mode: number; sha256: string }> = {};

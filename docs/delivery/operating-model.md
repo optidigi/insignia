@@ -49,7 +49,7 @@ when the lookup times out or fails, when the merge-group archives expired or are
 days later), or when the commit's last merge-group entry took the docs route (a batched queue merge).
 Pull requests run the packaging jobs only when they touch the
 [release path](../../scripts/ci/release-scope.mts) (pull requests from a `release/` branch always do);
-failed packaging and qualification steps keep their logs. Same-repository `release/` PRs also keep the
+failed steps show why in the job log. Same-repository `release/` PRs also keep the
 full archives for [Shopify version binding](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version).
 [Release image custody](../../.github/workflows/images.yml) publishes the archives of the marked
 merge-group run, or of the push run itself (the four app images, private, and the public marketing site

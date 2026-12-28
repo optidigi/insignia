@@ -62,7 +62,7 @@ PostHog's own alerts about [errors](../../docs/specification.md#133-usage-events
 node scripts/ci/package-operations.mts WORKER_PACKAGE NEW_BUILD_CONTEXT/operations-package
 ```
 
-This packs the built worker, the operation and privacy scripts, Node, and all migrations with the pinned `dbmate`, with a checksum manifest: the image is also the [migrator](../m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner). `Dockerfile.heartbeat` builds the image from that folder. CI does both; `heartbeat` and `snapshot` in [infra's Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) run it.
+This packs the built worker, the operation and privacy scripts, Node and all migrations, with a checksum manifest: the image is also the [migrator](../m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner). `Dockerfile.heartbeat` builds the image from that folder. CI does both; `heartbeat` and `snapshot` in [infra's Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) run it.
 
 ### Heartbeat
 

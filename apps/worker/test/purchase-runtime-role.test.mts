@@ -285,128 +285,126 @@ test('actual queue-member login reconciles signed initial and renewed offers, pa
     }
     const receipt = await deliver();
     await assert.rejects(restricted.query('SELECT 1 FROM public.purchase_orders LIMIT 1'), /permission denied/);
-    if (!process.env.M8_RUNTIME_EXPECT_RED) {
-      const grants = await Promise.all(
-        ['artwork-runtime-grants.sql', 'buyer-cleanup-grants.sql', 'purchase-runtime-grants.sql'].map((name) =>
-          readFile(new URL(`../../../scripts/database/${name}`, import.meta.url), 'utf8'),
-        ),
-      );
-      await owner.query('GRANT SELECT ON artwork_assets TO insignia_queue_consume');
-      await owner.query('GRANT SELECT(original_key), UPDATE(expires_at) ON artwork_assets TO insignia_queue_consume');
-      for (const script of grants) await owner.query(script);
-      for (const script of [required(grants[2]), required(grants[0]), required(grants[1]), required(grants[2])])
-        await owner.query(script);
-      for (const table of ['signing_keys', 'buyer_sessions']) {
-        const grant = table === 'signing_keys' ? 'SELECT(private_envelope)' : 'SELECT';
-        await owner.query(`GRANT ${grant} ON ${table} TO insignia_artwork_inspect`);
-        await assert.rejects(owner.query(required(grants[0])), /unqualified_artwork_private_access/);
-        await owner.query('ROLLBACK');
-        await owner.query(`REVOKE ${grant} ON ${table} FROM insignia_artwork_inspect`);
-      }
-      await owner.query(
-        'GRANT EXECUTE ON FUNCTION public.cleanup_purchase_payloads(integer) TO insignia_artwork_inspect',
-      );
+    const grants = await Promise.all(
+      ['artwork-runtime-grants.sql', 'buyer-cleanup-grants.sql', 'purchase-runtime-grants.sql'].map((name) =>
+        readFile(new URL(`../../../scripts/database/${name}`, import.meta.url), 'utf8'),
+      ),
+    );
+    await owner.query('GRANT SELECT ON artwork_assets TO insignia_queue_consume');
+    await owner.query('GRANT SELECT(original_key), UPDATE(expires_at) ON artwork_assets TO insignia_queue_consume');
+    for (const script of grants) await owner.query(script);
+    for (const script of [required(grants[2]), required(grants[0]), required(grants[1]), required(grants[2])])
+      await owner.query(script);
+    for (const table of ['signing_keys', 'buyer_sessions']) {
+      const grant = table === 'signing_keys' ? 'SELECT(private_envelope)' : 'SELECT';
+      await owner.query(`GRANT ${grant} ON ${table} TO insignia_artwork_inspect`);
       await assert.rejects(owner.query(required(grants[0])), /unqualified_artwork_private_access/);
       await owner.query('ROLLBACK');
-      await owner.query(
-        'REVOKE EXECUTE ON FUNCTION public.cleanup_purchase_payloads(integer) FROM insignia_artwork_inspect',
-      );
-      await owner.query('GRANT DELETE ON shops TO insignia_artwork_inspect');
-      await owner.query('GRANT UPDATE(generation) ON installation_generations TO insignia_artwork_inspect');
-      await owner.query(required(grants[0]));
-      assert.equal(
-        required(await owner.query("SELECT has_table_privilege('insignia_artwork_inspect','shops','DELETE') AS bad"))
-          .rows[0].bad,
-        false,
-      );
-      assert.equal(
-        required(
-          await owner.query(
-            "SELECT has_column_privilege('insignia_artwork_inspect','installation_generations','generation','UPDATE') AS bad",
-          ),
-        ).rows[0].bad,
-        false,
-      );
-      assert.equal(
-        required(
-          await restricted.query(
-            "SELECT has_column_privilege(current_user,'artwork_assets','original_key','SELECT') AS original",
-          ),
-        ).rows[0].original,
-        false,
-      );
-      await assert.rejects(restricted.query('SELECT original_key FROM artwork_assets LIMIT 1'), /permission denied/);
-      assert.equal(
-        required(
-          await owner.query(
-            "SELECT pg_has_role('insignia_queue_consume','insignia_artwork_inspect','MEMBER') AS inspection",
-          ),
-        ).rows[0].inspection,
-        false,
-      );
-      await owner.query(
-        `CREATE ROLE ${inspectorLogin} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT PASSWORD '${inspectorPassword}'`,
-      );
-      inspectorCreated = true;
-      await owner.query(`GRANT insignia_artwork_inspect TO ${inspectorLogin}`);
-      const inspectorUrl = new URL(ownerUrl);
-      inspectorUrl.username = inspectorLogin;
-      inspectorUrl.password = inspectorPassword;
-      inspector = new Pool({ connectionString: inspectorUrl.toString() });
-      inspectionCore = createDurableCore(new Pool({ connectionString: inspectorUrl.toString() }));
-      assert.deepEqual(required(await inspector.query('SELECT session_user,current_user')).rows[0], {
-        session_user: inspectorLogin,
-        current_user: inspectorLogin,
-      });
-      await qualifyArtworkRuntimeRole(inspector);
-      for (const grant of [
-        'EXECUTE ON FUNCTION public.cleanup_purchase_payloads(integer)',
-        'EXECUTE ON FUNCTION public.read_purchase_offer_history(text,bigint,uuid,uuid)',
-        'UPDATE(original_key) ON artwork_assets',
-        'INSERT ON artwork_assets',
-        'DELETE ON artwork_assets',
-        'DELETE ON shops',
-        'UPDATE(generation) ON installation_generations',
-      ]) {
-        await owner.query(`GRANT ${grant} TO ${inspectorLogin}`);
-        await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
-        await owner.query(`REVOKE ${grant} FROM ${inspectorLogin}`);
-      }
-      const extraRole = `m6_extra_${randomUUID().replaceAll('-', '')}`;
-      await owner.query(`CREATE ROLE ${extraRole} NOLOGIN`);
-      try {
-        await owner.query(`GRANT ${extraRole} TO ${inspectorLogin}`);
-        await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
-        await owner.query(`REVOKE ${extraRole} FROM ${inspectorLogin}`);
-        await owner.query(`GRANT ${extraRole} TO insignia_artwork_inspect`);
-        await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
-        await owner.query(`REVOKE ${extraRole} FROM insignia_artwork_inspect`);
-        await owner.query(`GRANT insignia_artwork_inspect TO ${inspectorLogin} WITH ADMIN OPTION`);
-        await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
-        await owner.query(`REVOKE ADMIN OPTION FOR insignia_artwork_inspect FROM ${inspectorLogin}`);
-      } finally {
-        await owner.query(`DROP ROLE ${extraRole}`);
-      }
-      await owner.query('ALTER ROLE insignia_artwork_inspect CREATEROLE');
-      await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
-      await owner.query('ALTER ROLE insignia_artwork_inspect NOCREATEROLE');
-      await owner.query('REVOKE UPDATE(state) ON artwork_assets FROM insignia_artwork_inspect');
-      await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
-      await owner.query(required(grants[0]));
-      await qualifyArtworkRuntimeRole(inspector);
-      await assert.rejects(inspector.query('SET ROLE insignia_queue_consume'), /permission denied/);
-      await inspector.query('SELECT original_key FROM artwork_assets LIMIT 1');
-      for (const sql of [
-        'SELECT private_envelope FROM signing_keys LIMIT 1',
-        'SELECT * FROM buyer_sessions LIMIT 1',
-        'SELECT * FROM shop_credentials LIMIT 1',
-        'DELETE FROM purchase_orders',
-        'DELETE FROM artwork_assets',
-      ])
-        await assert.rejects(inspector.query(sql), /permission denied/);
-      await qualifyInspectionLifecycle(seed, inspectionCore, inspector, other.shopId);
-      await qualifyMerchantPreviewProfile(owner, inspector, inspectorLogin);
+      await owner.query(`REVOKE ${grant} ON ${table} FROM insignia_artwork_inspect`);
     }
+    await owner.query(
+      'GRANT EXECUTE ON FUNCTION public.cleanup_purchase_payloads(integer) TO insignia_artwork_inspect',
+    );
+    await assert.rejects(owner.query(required(grants[0])), /unqualified_artwork_private_access/);
+    await owner.query('ROLLBACK');
+    await owner.query(
+      'REVOKE EXECUTE ON FUNCTION public.cleanup_purchase_payloads(integer) FROM insignia_artwork_inspect',
+    );
+    await owner.query('GRANT DELETE ON shops TO insignia_artwork_inspect');
+    await owner.query('GRANT UPDATE(generation) ON installation_generations TO insignia_artwork_inspect');
+    await owner.query(required(grants[0]));
+    assert.equal(
+      required(await owner.query("SELECT has_table_privilege('insignia_artwork_inspect','shops','DELETE') AS bad"))
+        .rows[0].bad,
+      false,
+    );
+    assert.equal(
+      required(
+        await owner.query(
+          "SELECT has_column_privilege('insignia_artwork_inspect','installation_generations','generation','UPDATE') AS bad",
+        ),
+      ).rows[0].bad,
+      false,
+    );
+    assert.equal(
+      required(
+        await restricted.query(
+          "SELECT has_column_privilege(current_user,'artwork_assets','original_key','SELECT') AS original",
+        ),
+      ).rows[0].original,
+      false,
+    );
+    await assert.rejects(restricted.query('SELECT original_key FROM artwork_assets LIMIT 1'), /permission denied/);
+    assert.equal(
+      required(
+        await owner.query(
+          "SELECT pg_has_role('insignia_queue_consume','insignia_artwork_inspect','MEMBER') AS inspection",
+        ),
+      ).rows[0].inspection,
+      false,
+    );
+    await owner.query(
+      `CREATE ROLE ${inspectorLogin} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT PASSWORD '${inspectorPassword}'`,
+    );
+    inspectorCreated = true;
+    await owner.query(`GRANT insignia_artwork_inspect TO ${inspectorLogin}`);
+    const inspectorUrl = new URL(ownerUrl);
+    inspectorUrl.username = inspectorLogin;
+    inspectorUrl.password = inspectorPassword;
+    inspector = new Pool({ connectionString: inspectorUrl.toString() });
+    inspectionCore = createDurableCore(new Pool({ connectionString: inspectorUrl.toString() }));
+    assert.deepEqual(required(await inspector.query('SELECT session_user,current_user')).rows[0], {
+      session_user: inspectorLogin,
+      current_user: inspectorLogin,
+    });
+    await qualifyArtworkRuntimeRole(inspector);
+    for (const grant of [
+      'EXECUTE ON FUNCTION public.cleanup_purchase_payloads(integer)',
+      'EXECUTE ON FUNCTION public.read_purchase_offer_history(text,bigint,uuid,uuid)',
+      'UPDATE(original_key) ON artwork_assets',
+      'INSERT ON artwork_assets',
+      'DELETE ON artwork_assets',
+      'DELETE ON shops',
+      'UPDATE(generation) ON installation_generations',
+    ]) {
+      await owner.query(`GRANT ${grant} TO ${inspectorLogin}`);
+      await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
+      await owner.query(`REVOKE ${grant} FROM ${inspectorLogin}`);
+    }
+    const extraRole = `m6_extra_${randomUUID().replaceAll('-', '')}`;
+    await owner.query(`CREATE ROLE ${extraRole} NOLOGIN`);
+    try {
+      await owner.query(`GRANT ${extraRole} TO ${inspectorLogin}`);
+      await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
+      await owner.query(`REVOKE ${extraRole} FROM ${inspectorLogin}`);
+      await owner.query(`GRANT ${extraRole} TO insignia_artwork_inspect`);
+      await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
+      await owner.query(`REVOKE ${extraRole} FROM insignia_artwork_inspect`);
+      await owner.query(`GRANT insignia_artwork_inspect TO ${inspectorLogin} WITH ADMIN OPTION`);
+      await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
+      await owner.query(`REVOKE ADMIN OPTION FOR insignia_artwork_inspect FROM ${inspectorLogin}`);
+    } finally {
+      await owner.query(`DROP ROLE ${extraRole}`);
+    }
+    await owner.query('ALTER ROLE insignia_artwork_inspect CREATEROLE');
+    await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
+    await owner.query('ALTER ROLE insignia_artwork_inspect NOCREATEROLE');
+    await owner.query('REVOKE UPDATE(state) ON artwork_assets FROM insignia_artwork_inspect');
+    await assert.rejects(qualifyArtworkRuntimeRole(inspector), /Inspection database role unavailable/);
+    await owner.query(required(grants[0]));
+    await qualifyArtworkRuntimeRole(inspector);
+    await assert.rejects(inspector.query('SET ROLE insignia_queue_consume'), /permission denied/);
+    await inspector.query('SELECT original_key FROM artwork_assets LIMIT 1');
+    for (const sql of [
+      'SELECT private_envelope FROM signing_keys LIMIT 1',
+      'SELECT * FROM buyer_sessions LIMIT 1',
+      'SELECT * FROM shop_credentials LIMIT 1',
+      'DELETE FROM purchase_orders',
+      'DELETE FROM artwork_assets',
+    ])
+      await assert.rejects(inspector.query(sql), /permission denied/);
+    await qualifyInspectionLifecycle(seed, inspectionCore, inspector, other.shopId);
+    await qualifyMerchantPreviewProfile(owner, inspector, inspectorLogin);
     const retained = required(
       await required(runtime).purchases.getOffer({
         shopId: other.shopId,

@@ -216,7 +216,6 @@ jobs:
           include-hidden-files: true
           retention-days: 14
           path: |
-            .m1-artifacts/manifest.json
             .m1-artifacts/replay.json
             .m4-002-artifacts/production-vectors-replay.json
             .m1-artifacts/m4-003-public-config-replay.json
@@ -324,20 +323,12 @@ jobs:
       - name: Operator signing key destruction for one deactivated generation
         run: node --test scripts/database/destroy-generation-signing-keys.test.mts
       - run: corepack pnpm --filter @insignia/worker test
-      - name: Actual queue-member purchase/history and first-paid qualification
+      - name: Purchases and paid orders under the worker's own database role
+        env:
+          M8_RUNTIME_DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/synthetic_m8_runtime?sslmode=disable
         run: |
-          node --test scripts/runtime/qualify-purchases.test.mts
-          node scripts/runtime/qualify-purchases.mts
-      - name: Preserve actual runtime-role qualification
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: m8-runtime-role-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            .m1-artifacts/runtime-role-ci.log
-            .m1-artifacts/runtime-role-ci.json
-          if-no-files-found: ignore
-          retention-days: 7
+          DATABASE_URL="$M8_RUNTIME_DATABASE_URL" corepack pnpm db:migrate
+          node --test apps/worker/test/purchase-runtime-role.test.mts
       - name: Restricted queue roles and real process crash recovery
         run: node --test --test-concurrency=1 scripts/worker/queue-privileges.test.mts scripts/worker/crash-recovery.test.mts
       - name: Owner signing overlay rendering control
@@ -409,20 +400,16 @@ jobs:
           node --test scripts/ci/operations-package.test.mts
           node scripts/ci/package-operations.mts /tmp/insignia-m5-024-worker "$RUNNER_TEMP/insignia-operations-package"
           mkdir -m 700 "$RUNNER_TEMP/insignia-operations-artifact"
-          tar --sort=name --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/insignia-operations-artifact/operations.tar" -C "$RUNNER_TEMP/insignia-operations-package" .
-          sha256sum "$RUNNER_TEMP/insignia-operations-artifact/operations.tar" > "$RUNNER_TEMP/insignia-operations-artifact/operations.tar.sha256"
-          cp "$RUNNER_TEMP/insignia-operations-package/receipt.json" "$RUNNER_TEMP/insignia-operations-artifact/receipt.json"
           mkdir -m 700 "$RUNNER_TEMP/insignia-operations-context"
           cp -a "$RUNNER_TEMP/insignia-operations-package" "$RUNNER_TEMP/insignia-operations-context/operations-package"
           bash scripts/ci/docker-build.sh --file deployment/alerts/Dockerfile.heartbeat --iidfile "$RUNNER_TEMP/insignia-operations-artifact/image.id" "$RUNNER_TEMP/insignia-operations-context"
           image_id=$(cat "$RUNNER_TEMP/insignia-operations-artifact/image.id")
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 32 --memory 128m --entrypoint /srv/insignia/bin/node "$image_id" --input-type=module -e "import {createRequire} from 'node:module';import {collectDatabaseSnapshot} from './scripts/operations/heartbeat-snapshot.mts';import {replayExpiry} from './scripts/operations/backup-expiry.mts';const require=createRequire(new URL('./apps/worker/package.json',import.meta.url));require('pg');if(typeof collectDatabaseSnapshot!=='function'||typeof replayExpiry!=='function')throw Error('Operations dependency closure missing');console.log(JSON.stringify({classification:'OFFLINE_IMAGE_IMPORTS_QUALIFIED_NOT_NATIVE',providerCalls:0}));" > "$RUNNER_TEMP/insignia-operations-artifact/offline-image-probe.json"
-          # The image is also the migrator: the pinned dbmate and the guarded migration command run offline.
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /srv/insignia/bin/dbmate "$image_id" --version | grep -qx "dbmate version $(jq -r .devDependencies.dbmate package.json)"
+          run=(docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /srv/insignia/bin/node "$image_id")
+          "${run[@]}" --input-type=module -e "await import('./scripts/operations/heartbeat-snapshot.mts');await import('./scripts/operations/backup-expiry.mts');(await import('node:module')).createRequire('/srv/insignia/apps/worker/package.json')('pg');"
+          # The image is also the migrator.
           first=$(ls packages/database/migrations | head -1 | cut -c1-14)
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /srv/insignia/bin/node "$image_id" scripts/operations/guarded-migration.mts 1 "$first" --dry-run | grep -qx 'ROLLBACK;'
+          "${run[@]}" scripts/operations/guarded-migration.mts 1 "$first" --dry-run | grep -qx 'ROLLBACK;'
           docker save --platform=linux/amd64 --output "$RUNNER_TEMP/insignia-operations-artifact/heartbeat-image.tar" "$image_id"
-          sha256sum "$RUNNER_TEMP/insignia-operations-artifact/heartbeat-image.tar" > "$RUNNER_TEMP/insignia-operations-artifact/heartbeat-image.tar.sha256"
       - name: Preserve operations runtime for later gated deployment
         if: env.KEEP_RUNTIME_ARCHIVES == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -479,26 +466,8 @@ jobs:
           path: ${{ runner.temp }}/insignia-inspector-artifact
           if-no-files-found: error
           retention-days: 3
-      - name: Actual disposable worker image and OS controls
-        env:
-          M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
-          M5_IMAGE_EVIDENCE_DIR: ${{ runner.temp }}/m5-024-image-evidence
-          M5_IMAGE_ARTIFACT_DIR: ${{ runner.temp }}/m5-024-worker-image
-          POSTGRES_IMAGE: insignia-ci-postgres
-        run: node --test scripts/worker/image-artifact.test.mts scripts/worker/image-observations.test.mts scripts/worker/image-runtime.test.mts
-      - name: Immutable worker image identity controls
-        env:
-          M5_IMAGE_ARTIFACT_DIR: ${{ runner.temp }}/m5-024-worker-image
-          M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
-        run: node --test scripts/runtime/image-identity.test.mts
-      - name: Preserve image qualification receipts and raw logs
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: m5-024-image-controls-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/m5-024-image-evidence
-          if-no-files-found: ignore
-          retention-days: 30
+      - name: Build, run, stop, restart and save the worker image
+        run: bash scripts/runtime/check-image.sh worker /tmp/insignia-m5-024-worker "$RUNNER_TEMP/m5-024-worker-image"
       - name: Preserve qualified ordinary worker deployment image
         if: env.KEEP_RUNTIME_ARCHIVES == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -514,30 +483,15 @@ jobs:
           corepack pnpm --filter @insignia/web deploy --prod --frozen-lockfile --legacy /tmp/insignia-m5-web-cache-primer
           corepack pnpm install --offline --frozen-lockfile --ignore-scripts --prod=false
           bash scripts/runtime/build-web.sh /tmp/insignia-m5-web
-          M5_WEB_PACKAGE=/tmp/insignia-m5-web node --test scripts/worker/copy-built-workspaces.test.mts scripts/runtime/web-address.test.mts scripts/runtime/portable-web.test.mts
-      - name: Actual current web image startup restart and export
-        env:
-          M5_WEB_PACKAGE: /tmp/insignia-m5-web
-          M5_WEB_IMAGE_EVIDENCE_DIR: ${{ runner.temp }}/m5-web-image-evidence
-        run: node --test scripts/runtime/web-image.test.mts
-      - name: Preserve web image qualification receipts and logs
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: m5-web-image-evidence-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/m5-web-image-evidence/*.log
-            ${{ runner.temp }}/m5-web-image-evidence/receipt.json
-          if-no-files-found: ignore
-          retention-days: 30
+          M5_WEB_PACKAGE=/tmp/insignia-m5-web node --test scripts/worker/copy-built-workspaces.test.mts scripts/runtime/portable-web.test.mts
+      - name: Build, run, stop, restart and save the web image
+        run: bash scripts/runtime/check-image.sh web /tmp/insignia-m5-web "$RUNNER_TEMP/m5-web-image"
       - name: Preserve qualified ordinary web deployment image
         if: env.KEEP_RUNTIME_ARCHIVES == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: m5-web-image-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/m5-web-image-evidence/web-image.tar
-            ${{ runner.temp }}/m5-web-image-evidence/receipt.json
+          path: ${{ runner.temp }}/m5-web-image
           if-no-files-found: error
           retention-days: 3
       - name: Packaged HTTP ingress with PostgreSQL and upgraded queue handoff

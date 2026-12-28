@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { after, type TestContext } from 'node:test';
 import {
   type BillingView,
@@ -525,16 +525,6 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
     return route.fulfill({ status: 202, json: { kind: 'accepted', state, revisionId: 'revision-selected-111' } });
   });
   async function open(locale = 'en') {
-    if (process.env.INSIGNIA_STRESS_BLOCK_VISUALIZER === '1') {
-      const directory = new URL('../../../dist/client/_astro/', import.meta.url);
-      const modules = [];
-      for (const name of await readdir(directory))
-        if (name.endsWith('.js') && /as createVisualizer[,}]/.test(await readFile(new URL(name, directory), 'utf8')))
-          modules.push(name);
-      assert.equal(modules.length, 1, 'Control must block exactly the actual built renderer module');
-      await page.route(`**/_astro/${modules[0]}`, (route) => route.abort('failed'));
-      t.diagnostic('STRESS_RENDERER_BLOCKED: actual built createVisualizer module');
-    }
     await page.goto(`${app.base}/admin/products/111/config?locale=${locale}&view=front&placement=chest`);
     try {
       await page.locator('.placement-editor').waitFor({ state: 'visible' });
@@ -544,14 +534,6 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
         await page.locator('.placement-canvas-status.is-ready').waitFor({ state: 'attached' });
       }
     } catch (error) {
-      if (process.env.INSIGNIA_STRESS_BLOCK_VISUALIZER === '1')
-        console.error(
-          'STRESS_RENDERER_OBSERVATION',
-          JSON.stringify({
-            canvasCount: await page.locator('.placement-canvas canvas').count(),
-            rendererReady: await page.locator('.placement-canvas-status.is-ready').count(),
-          }),
-        );
       await page.screenshot({ path: new URL('bootstrap-failure.png', artifacts).pathname });
       t.diagnostic(`Selected bootstrap body: ${await page.locator('body').innerText()}`);
       throw error;

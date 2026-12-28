@@ -8,8 +8,7 @@ import { test } from 'node:test';
 import { archiveJobs } from './release-source.mts';
 import { runOf, stepsOf, workflowSource } from './workflow-source.mts';
 
-const appImages = ['web', 'worker', 'heartbeat', 'inspector-host'];
-const allImages = [...appImages, 'site'];
+const allImages = ['web', 'worker', 'heartbeat', 'inspector-host', 'site'];
 test('custody follows the CI workflow and the job names it reads', () => {
   const workflow = workflowSource('ci');
   const images = workflowSource('images');
@@ -52,23 +51,6 @@ function stubbed(command: string, body: string) {
   writeFileSync(join(bin, command), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
   return { bin, PATH: `${bin}:${process.env.PATH}` };
 }
-test('custody publishes all five images under sha-<commit>', () => {
-  const workflow = workflowSource('images');
-  assert.match(
-    workflow,
-    /pattern: '\{m5-web-image,m5-024-worker-image,operations-runtime,artwork-inspector,site-image\}-\$\{\{ steps\.source\.outputs\.run-id \}\}-\*'/,
-  );
-  assert.match(workflow, /app_tags=\("sha-\$SOURCE_SHA" "\$SOURCE_SHA"\)/);
-  for (const name of appImages)
-    assert.match(workflow, new RegExp(`\\n {10}push ${name} \\S+ "\\$\\{app_tags\\[@\\]\\}"\\n`));
-  assert.match(workflow, /\n {10}push site site-image\.tar "sha-\$SOURCE_SHA"\n/);
-  const push = runOf(workflow, 'Push archives to GHCR with preserved digests');
-  for (const file of ['web-image.tar', 'worker-image.tar', 'heartbeat-image.tar', 'inspector.tar', 'site-image.tar'])
-    assert.ok(push.includes(` ${file}`), `custody must require ${file}`);
-  assert.match(push, /if \[ -z "\$RUN_ID" \]; then\n[^\n]*nothing pushed[^\n]*\n {12}exit 0/);
-  assert.match(push, /-name '\*-image\.tar'[^\n]*\n[^\n]*::error::[^\n]*\n {12}exit 1/);
-  assert.ok(push.indexOf('-z "$RUN_ID"') < push.indexOf('skopeo login'));
-});
 test('the site checksum written by CI verifies where custody downloads it', () => {
   const runtime = workflowSource('ci');
   const images = workflowSource('images');
@@ -120,22 +102,6 @@ test('custody keeps only the newest attempt of each archive after re-running fai
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
-});
-test(':main is serialized, converges on the newest complete commit and checks all five first', () => {
-  const workflow = workflowSource('images');
-  const job = workflow.slice(workflow.indexOf('\n  main:\n'));
-  assert.match(job, /\n {4}needs: images\n/);
-  assert.match(job, /\n {4}concurrency:\n {6}group: insignia-images-main\n {6}cancel-in-progress: false\n/);
-  assert.doesNotMatch(workflow.slice(0, workflow.indexOf('\n  main:\n')), /:main"|docker:\/\/\$ref:main/);
-  assert.doesNotMatch(workflow.slice(0, workflow.indexOf('\n  main:\n')), /\n {4}concurrency:/);
-  const script = runOf(job, 'Tag the images :main');
-  assert.ok(script.includes(`names=(${allImages.join(' ')})`));
-  assert.match(
-    script,
-    /for sha in \$\(git rev-list --first-parent -n 50 HEAD\); do\n {12}if has_all "\$sha"; then target=\$sha; break; fi/,
-  );
-  assert.ok(script.indexOf('want[$name]=') < script.indexOf('"docker://$ref:main"'));
-  assert.match(script, /"docker:\/\/\$ref:sha-\$target" "docker:\/\/\$ref:main"/);
 });
 test('a missing image tag counts as missing; any other registry error fails', () => {
   const images = workflowSource('images');

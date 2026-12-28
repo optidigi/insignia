@@ -89,10 +89,6 @@ async function verifyMigrator(artifact: string, manifest: Record<string, unknown
       .sort(),
     migrations.sort().map((name) => `packages/database/migrations/${name}`),
   );
-  const pin = object(jsonRecord(await readFile(join(repository, 'package.json'), 'utf8')).devDependencies).dbmate;
-  const version = spawnSync(join(artifact, 'bin/dbmate'), ['--version'], { cwd: '/', encoding: 'utf8' });
-  assert.equal(version.status, 0, version.stderr);
-  assert.equal(version.stdout.trim(), `dbmate version ${pin}`);
   const [first, second] = migrations.sort();
   const guarded = spawnSync(
     join(artifact, 'bin/node'),
@@ -123,33 +119,6 @@ test('operations package relocates with its complete module paths, executable No
     const manifest = jsonRecord(raw.toString('utf8'));
     assert.equal(manifest.sourceTree, identity.sourceTree);
     assert.equal(manifest.sourceHead, identity.sourceHead);
-    const notices: unknown = JSON.parse(await readFile(join(artifact, 'THIRD-PARTY-NOTICES.json'), 'utf8'));
-    assert(Array.isArray(notices));
-    assert.deepEqual(
-      notices.map((value) => object(value).name),
-      ['dbmate'],
-    );
-    const goModules = [
-      ...(await readFile(join(artifact, 'bin/dbmate'), 'latin1')).matchAll(/\ndep\t(\S+)\t(\S+)\th1:/g),
-    ].map((match) => `${match[1]}@${match[2]}`);
-    assert(goModules.some((module) => module.startsWith('github.com/lib/pq@')));
-    const dbmateFiles = object(notices[0]).licenseFiles;
-    assert(Array.isArray(dbmateFiles) && dbmateFiles.length === 3);
-    for (const file of dbmateFiles) {
-      assert((await readFile(join(artifact, String(file)), 'utf8')).length > 0);
-      assert(object(manifest.files)[String(file)], 'third-party notices must be byte-bound by the artifact');
-    }
-    assert.match(String(dbmateFiles[2]), /GLIBC-LGPL\.txt$/);
-    assert.match(
-      await readFile(join(artifact, String(dbmateFiles[2])), 'utf8'),
-      /GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1/,
-    );
-    const goNotices = await readFile(join(artifact, String(dbmateFiles[1])), 'utf8');
-    assert.deepEqual(
-      goModules.filter((module) => !goNotices.includes(`\n${module} `)),
-      [],
-      'regenerate with node scripts/ci/dbmate-notices.mts',
-    );
     for (const key of [
       'bin/node',
       'NODE-LICENSE',
@@ -158,7 +127,6 @@ test('operations package relocates with its complete module paths, executable No
       'scripts/privacy/restore-webhook-queue.mts',
       'packages/database/migrations/20261018000500_restore_validation_namespace.sql',
       'apps/worker/node_modules/pg/index.cjs',
-      'bin/dbmate',
       'scripts/operations/guarded-migration.mts',
     ]) {
       assert.equal(
