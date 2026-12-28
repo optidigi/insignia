@@ -18,7 +18,7 @@
 </div></header>
 <main><div class="wrap">
 <h1>Privacy policy</h1>
-<p class="updated">Last updated: 26 December 2026</p>
+<p class="updated">Last updated: 28 December 2026</p>
 <p class="lead">Insignia is a Shopify app that lets merchants sell customized products. Shoppers design a product in the merchant's online store, and the merchant receives the order together with the shopper's artwork. Insignia is provided by Optidigi V.O.F. (“we”, “us”).</p>
 <p>Questions or requests: <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a>.</p>
 
@@ -51,6 +51,7 @@
 <li>Product and customization settings: products, placement areas, decoration methods and prices, and product photos.</li>
 <li>The session details needed to sign staff in through Shopify. We never receive or store staff passwords.</li>
 <li>Subscription status from Shopify billing.</li>
+<li>Usage statistics, which we send to PostHog: which app features are used (including installing, setting up, publishing and plan changes), when, and whether they succeed, with the app version, the plan and whether it is a test store. This includes events that follow from an order, such as that a customized order was recorded (the result, whether it is a test order and whether artwork is still to follow) or that missing artwork arrived; none of them identifies the order or the shopper. Events are linked to a random store ID and, for what a staff member does, a pseudonymous staff ID. We never send names, email or IP addresses, shop domains, Shopify IDs, product titles, order numbers, amounts or contents, file names or artwork.</li>
 </ul>
 <h3>About shoppers (on the merchant's behalf)</h3>
 <ul>
@@ -60,6 +61,7 @@
 <li>The order note, read from the Shopify order only when the merchant opens a production sheet, and shown on that sheet. We don't keep it in our database.</li>
 <li>A technical session ID that keeps a design in progress.</li>
 <li>For abuse protection: a keyed one-way hash of the visitor's network address, kept for up to one hour. We never store, log or show the address itself.</li>
+<li>How often the designer is opened and finished, counted per store per day without any ID. Of shoppers' use of the designer, only these daily totals go to PostHog, and nothing that identifies a shopper.</li>
 </ul>
 <p>We do not collect shopper names, phone numbers or postal addresses. The designer stores a session ID and the shopper's theme and language choices in the browser; this is strictly necessary or remembers their choices. We use no analytics, tracking or advertising cookies.</p>
 <p>Insignia is not aimed at children, and we do not knowingly process children's data beyond what a merchant's store collects.</p>
@@ -73,6 +75,8 @@
 <tr><td>Recording customized orders, payments and refunds, and giving the merchant the artwork</td><td>As processor, on the merchant's instructions</td></tr>
 <tr><td>Emailing shoppers a link to upload missing artwork</td><td>As processor, on the merchant's instructions (merchants can turn this off)</td></tr>
 <tr><td>Security, abuse prevention and keeping the service running</td><td>Merchant data: legitimate interest (Art. 6(1)(f)). Shopper data: as processor, on the merchant's instructions</td></tr>
+<tr><td>Usage statistics about merchants and staff, to understand and improve how the app is used</td><td>Legitimate interest (Art. 6(1)(f))</td></tr>
+<tr><td>Daily totals per store of designer use, for the same purpose</td><td>As processor, on the merchant's instructions, limited to these totals</td></tr>
 <tr><td>Billing, accounting and legal obligations</td><td>Contract (Art. 6(1)(b)); legal obligation (Art. 6(1)(c))</td></tr>
 </tbody></table></div>
 <p>We don't sell personal data, use it for advertising, or make automated decisions with legal or similarly significant effects about anyone.</p>
@@ -85,7 +89,8 @@
 <li><strong>Records of background tasks</strong> (such as sending emails or syncing orders), which contain no artwork: at most 180 days.</li>
 <li><strong>Technical server logs</strong> (no artwork, shopper email or shopper network address): rotated automatically and overwritten as they fill, normally within a few weeks.</li>
 <li><strong>Visitor address hash:</strong> one hour.</li>
-<li><strong>Backups:</strong> encrypted, kept for at most 7 days on a separate backup server that Optidigi owns and operates in the Netherlands, so deleted data can remain in a backup for up to 7 days. When a backup is restored, earlier deletions are applied again before the service resumes.</li>
+<li><strong>Usage statistics:</strong> PostHog keeps usage events for at most two years. When we erase an uninstalled store's data at Shopify's request, we also have PostHog delete that store's usage statistics, within 30 days of the request. Deleted data can remain in PostHog's backups for about two more weeks.</li>
+<li><strong>Our backups:</strong> encrypted, kept for at most 7 days on a separate backup server that Optidigi owns and operates in the Netherlands, so deleted data can remain in a backup for up to 7 days. When a backup is restored, earlier deletions are applied again before the service resumes.</li>
 <li><strong>After uninstall:</strong> about 48 hours after a merchant uninstalls Insignia, Shopify asks us to erase the store's data, and we delete it. If the merchant reinstalls Insignia before that request arrives, we keep the store's data, because the store is using Insignia again. There are two exceptions. If the store stays uninstalled for 72 hours, we delete the designs and artwork of its orders even if no request has arrived, so they are gone after a later reinstall; the product photos in its product setups are deleted after 30 days in the same way. And if Shopify's request still arrives after the reinstall, we delete the order data from before the reinstall. Shoppers' uploads and designs that were never ordered are deleted at the uninstall, unless the design was already in a cart: then it is kept like the design of an order. We also act on shopper erasure requests that Shopify sends on the merchant's behalf.</li>
 </ul>
 
@@ -96,11 +101,12 @@
 <tr><td>Shopify</td><td>The merchant's own commerce platform, which the app runs on: the storefront, orders and billing</td><td>Ireland, Canada, United States</td></tr>
 <tr><td>Cloudflare</td><td>Network security and delivery (CDN), artwork file storage (R2, encrypted at rest), and sending artwork emails</td><td>Global network; artwork storage in Western Europe</td></tr>
 <tr><td>Hetzner Online GmbH</td><td>Hosting of the app servers and the database</td><td>European Union (Finland)</td></tr>
+<tr><td>PostHog, Inc.</td><td>Usage statistics: how merchants and staff use the app, and daily totals per store of designer use</td><td>European Union (Germany, Frankfurt); limited access from outside the EEA is possible</td></tr>
 </tbody></table></div>
 <p>We don't share personal data with anyone else unless the law requires it.</p>
 
 <h2 id="transfers">6. International transfers</h2>
-<p>Some subprocessors may process data outside the European Economic Area. Cloudflare (United States) relies on the EU–US Data Privacy Framework, and Shopify's transfers to Canada rely on the European Commission's adequacy decision for Canada. Where neither applies, the Commission's Standard Contractual Clauses are used.</p>
+<p>Some subprocessors may process data outside the European Economic Area. Cloudflare (United States) relies on the EU–US Data Privacy Framework, and Shopify's transfers to Canada rely on the European Commission's adequacy decision for Canada. Where neither applies, the Commission's Standard Contractual Clauses are used. PostHog, Inc. (United States) stores the usage statistics in Germany; limited access from outside the European Economic Area is possible and relies on the EU–US Data Privacy Framework and Standard Contractual Clauses.</p>
 
 <h2 id="security">7. Security</h2>
 <p>Data is encrypted in transit (HTTPS) and at rest. Access is limited to two Optidigi staff members, who use two-factor authentication. Each part of the service has only the database permissions it needs, and access is logged. We have a written incident response plan and handle personal data breaches as the GDPR requires: where we act as processor, we notify the merchant within 48 hours; where we are controller, we notify the Autoriteit Persoonsgegevens within 72 hours and, where the risk is high, the people affected.</p>
@@ -108,6 +114,7 @@
 <h2 id="rights">8. Your rights</h2>
 <p><strong>Shoppers:</strong> the store where you designed or ordered the product is responsible for your data. Please contact that store. We help the merchant handle requests to access, correct or delete your data, including the requests Shopify sends us.</p>
 <p><strong>Merchants and their staff:</strong> you can ask us for access, correction, deletion, restriction, portability or objection at <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a>. You can also complain to your data protection authority; in the Netherlands that is the <a href="https://autoriteitpersoonsgegevens.nl">Autoriteit Persoonsgegevens</a>.</p>
+<p><strong>Objecting to usage statistics:</strong> the store can turn usage statistics off for the whole store in Insignia's Settings. Staff can also object by emailing <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a>.</p>
 
 <h2 id="changes">9. Changes</h2>
 <p>We post changes on this page and update the date at the top. We tell merchants about material changes by email or in the app.</p>
