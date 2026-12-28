@@ -19,9 +19,6 @@ export function required<T>(value: T | null | undefined): T {
   assert(value !== null && value !== undefined);
   return value;
 }
-export function errorMessage(value: unknown): string {
-  return value instanceof Error ? value.message : String(value);
-}
 export function errorCode(value: unknown): unknown {
   return value && typeof value === 'object' && 'code' in value ? value.code : undefined;
 }

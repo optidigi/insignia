@@ -135,7 +135,7 @@ Delete this section when both environments are done.
 
 - The host runs images pinned by digest from private GHCR ([image custody](#image-custody-ghcr)). Infra removes unused images after each sync. The host holds no mutable checkout.
 - Keep CI downloads, build tools, Shopify packages, receipts and recovery material off the host. Remove a temporary file once its operation is done.
-- Release only images that CI built and checked for that exact source. To load an archive by hand, verify its checksum and source, stream it with `ssh prod docker image load < "$verified_archive"`, and compare the loaded manifest digest. CI may report the image-config digest as `imageId` while the host shows the manifest digest: compare like with like, and never substitute a mutable tag.
+- Release only images that CI built and checked for that exact source. To load an archive by hand, verify its checksum and source, stream it with `ssh prod docker image load < "$verified_archive"`, and compare the loaded manifest digest. The image check in CI prints the manifest digest, while some Docker hosts show the image-config digest: compare like with like, and never substitute a mutable tag.
 - Leave images and services outside the Insignia projects alone.
 
 ## Deploy next

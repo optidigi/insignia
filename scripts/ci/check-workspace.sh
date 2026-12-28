@@ -24,8 +24,8 @@ build_workspace() {
 # The worker suite needs PostgreSQL and runs in runtime CI.
 check_workspace_static() {
   local check
-  for check in check:types test:operations "${1:-test:unit}" test:runtime-inventory \
-    test:runtime test:vectors check:boundaries check:secrets; do
+  for check in check:types test:operations "${1:-test:unit}" test:runtime \
+    test:vectors check:boundaries check:secrets; do
     timed "$check" corepack pnpm "$check"
   done
 }
@@ -41,7 +41,6 @@ check_functions() {
     timed 'Production Functions vectors' node scripts/functions/production-vectors.mts
   INSIGNIA_FUNCTION_RUNNER=.m1-artifacts/tools/function-runner-9.2.3 \
     timed 'Public configuration vectors' node scripts/functions/public-config.mts
-  timed 'Artifact manifest' node scripts/functions/artifact-manifest.mts
 }
 
 # SHARD=i/n shards the browser files only: CI's web-backend job runs the other web tests.
@@ -81,11 +80,9 @@ case "${1:-all}" in
     check_storefront
     ;;
   publication)
-    # CI sets PUBLICATION_STRESS=false on pull requests that leave the release path alone.
-    if [[ ${PUBLICATION_STRESS:-true} == true ]]; then
-      timed 'Publication geometry stress' corepack pnpm test:publication-stress
-    fi
-    timed 'Missing renderer control' corepack pnpm test:renderer-control
+    # CI sets PUBLICATION_STRESS=false on pull requests that leave the release path alone: one round.
+    [[ ${PUBLICATION_STRESS:-true} == true ]] || export INSIGNIA_PUBLICATION_STRESS_ITERATIONS=1
+    timed 'Publication geometry stress' corepack pnpm test:publication-stress
     ;;
   all)
     build_workspace

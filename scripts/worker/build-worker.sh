@@ -9,6 +9,5 @@ corepack pnpm build
 corepack pnpm --filter @insignia/worker deploy --offline --frozen-lockfile --prod --config.inject-workspace-packages=true "$1"
 corepack pnpm install --offline --frozen-lockfile --ignore-scripts --prod=false
 node scripts/worker/copy-built-workspaces.mts "$1"
-node scripts/runtime/worker-inventory.mts --collect "$1/dist/main.js" > "$1/worker-inventory.json"
 # The worker compares the applied schema ledger with the migrations its image carries.
 cp -R packages/database/migrations "$1/migrations"
