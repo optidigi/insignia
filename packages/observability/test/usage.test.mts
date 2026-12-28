@@ -150,7 +150,7 @@ test('reports a plan change only when the store row changed', async () => {
 });
 
 test('a failing PostHog or database is only counted, in at most one line an hour', async () => {
-  const { usage, logged, pass } = setup({ store: { identity: () => Promise.reject(new Error(shopDomain)) } });
+  const { usage, sent, logged, pass } = setup({ store: { identity: () => Promise.reject(new Error(shopDomain)) } });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
   for (let i = 0; i < 5; i++) usage.track({ shopId }, 'setup_created', {});
   await settle();
@@ -159,6 +159,8 @@ test('a failing PostHog or database is only counted, in at most one line an hour
   usage.track({ shopId }, 'setup_created', {});
   await settle();
   assert.deepEqual(logged[1], ['usage_events_failed', { count: 5 }]);
+  await usage.stop(100);
+  assert.deepEqual(sent, []);
 
   const refused = setup({ answer: () => Promise.reject(new Error('offline')) });
   refused.usage.track({ shopId }, 'setup_created', {});

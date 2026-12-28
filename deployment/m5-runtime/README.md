@@ -90,6 +90,7 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 | 107 no activation evidence | Keep working. | Gives finished publishes an empty evidence mark, for the older images. |
 | 108 no release records | From before 107: **can't sign, publish or admit orders.** From 107 on: work on either schema. | Puts empty tables back, without the old verifier or its roles. That doesn't bring an image from before 107 back: fix forward. |
 | 109 usage events | Keep working, and send none. | Refuses once a store has an ID or a deletion waits: these rows are the only way to find a store in PostHog. Leave the tables in place. |
+| 110 usage statistics switch | Ignore it, and **an image with 109 sends for stores that turned it off**: clear `POSTHOG_PROJECT_KEY` in web and worker first. | Refuses while a store has it off. |
 
 ### Next production release
 
@@ -184,7 +185,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 **Product presence** (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables). Marks setups whose product was deleted in Shopify, and logs `product_presence` with a count. `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is a failed read of one shop: nothing is written, and it is tried again after an hour.
 
-**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. Apply migration 109 before the new images: without it the worker logs `ANALYTICS_DELETION_UNAVAILABLE` every minute, also without a key.
+**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. Apply migrations 109 and 110 before the new images: without 110 web can't read store preferences and no event is sent, and without 109 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` every minute, also without a key.
 
 | Setting | Where | Value |
 | --- | --- | --- |

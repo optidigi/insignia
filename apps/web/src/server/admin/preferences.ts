@@ -19,12 +19,7 @@ export interface MerchantPreferences {
   save(actor: AdminActor, input: MerchantPreferencesCommand, key: string): Promise<PreferencesOutcome>;
 }
 type Section = MerchantPreferencesCommand['action'];
-const sectionVersion = (view: MerchantPreferencesView, section: Section) =>
-  section === 'guidance'
-    ? view.guidanceVersion
-    : section === 'wording'
-      ? view.wordingVersion
-      : view.notificationsVersion;
+const sectionVersion = (view: MerchantPreferencesView, section: Section) => view[`${section}Version` as const];
 const conflict = (): PreferencesOutcome => ({
   kind: 'conflict',
   message: 'Store preferences changed. Reload before saving again.',
@@ -51,7 +46,7 @@ export function createMerchantPreferences(core: DurableCore, track?: TrackUsage)
       const { customerArtworkEmail: enabled } = command.notifications;
       if (enabled !== before.notifications.customerArtworkEmail)
         track?.(subject, 'artwork_email_setting_changed', { enabled });
-    } else {
+    } else if (command.action === 'guidance') {
       for (const step of command.guidance.completedSteps)
         if (!before.guidance.completedSteps.includes(step)) track?.(subject, 'onboarding_step_completed', { step });
       if (command.guidance.dismissed && !before.guidance.dismissed) track?.(subject, 'onboarding_dismissed', {});

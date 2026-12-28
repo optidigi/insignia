@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDurableCore } from '../src/index.js';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
+import { createMerchantPreferencesRepository } from '../src/repositories/merchant-preferences.js';
 import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createStoreAnalyticsRepository } from '../src/repositories/store-analytics.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
@@ -140,6 +141,37 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     expect(await analytics.identity(shop.shopId)).toBeNull();
   });
 
+  const setUsage = (shop: Shop, usageStatistics: boolean, expectedVersion: string) =>
+    createMerchantPreferencesRepository(db).save(shop.shopId, shop.shopDomain, {
+      action: 'usageStatistics',
+      authority: 'a'.repeat(64),
+      expectedVersion,
+      usageStatistics,
+    });
+
+  it('makes no row while the store has usage statistics off, and starts one when it is on', async () => {
+    const shop = await createShop();
+    expect((await setUsage(shop, false, '0'))?.usageStatistics).toBe(false);
+    expect(await analytics.identity(shop.shopId)).toBeNull();
+    const rows = sql`SELECT 1 FROM store_analytics WHERE shop_id=${shop.shopId}`;
+    expect((await rows.execute(db)).rows).toEqual([]);
+    expect(await setUsage(shop, true, '0')).toBeNull();
+    expect((await setUsage(shop, true, '1'))?.usageStatisticsVersion).toBe('2');
+    expect(await idOf(shop)).toBeTruthy();
+  });
+
+  it('gives the same ID when it is on again, and never reports a plan change from in between', async () => {
+    const shop = await createShop();
+    const id = await idOf(shop);
+    await analytics.changePlan(shop.shopId, 'free');
+    await setUsage(shop, false, '0');
+    expect(await analytics.identity(shop.shopId)).toBeNull();
+    await setUsage(shop, true, '1');
+    expect(await idOf(shop)).toBe(id);
+    expect(await analytics.changePlan(shop.shopId, 'pro')).toBeNull();
+    expect(await analytics.changePlan(shop.shopId, 'free')).toBe('pro');
+  });
+
   it('keeps the ID of a store that came back before its erasure', async () => {
     const shop = await createShop();
     const id = await idOf(shop);
@@ -194,8 +226,15 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
         'DELETE FROM store_analytics',
         "UPDATE store_analytics SET plan='pro'",
         'INSERT INTO analytics_deletions VALUES (gen_random_uuid())',
+        'SELECT overlays FROM merchant_preferences',
+        'UPDATE merchant_preferences SET usage_statistics=true',
       ])
         await expect(pool.query(refused)).rejects.toMatchObject({ code: '42501' });
+      await setUsage(shop, false, '0');
+      expect(await worker.storeAnalytics.identity(shop.shopId)).toBeNull();
+      await setUsage(shop, true, '1');
+      await owner.query(`REVOKE SELECT(shop_id, usage_statistics) ON merchant_preferences FROM ${role}`);
+      await expect(worker.storeAnalytics.identity(shop.shopId)).rejects.toMatchObject({ code: '42501' });
       await uninstall(shop);
       await erase(shop);
       await makeDue();

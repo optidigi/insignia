@@ -10,9 +10,11 @@ const initial = (): MerchantPreferencesView => ({
   guidanceVersion: '0',
   wordingVersion: '0',
   notificationsVersion: '0',
+  usageStatisticsVersion: '0',
   guidance: { dismissed: false, completedSteps: [] },
   overlays: { en: { locale: 'en', messages: {} } },
   notifications: { customerArtworkEmail: true },
+  usageStatistics: true,
 });
 function journal() {
   const values = new Map<string, string>();

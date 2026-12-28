@@ -520,6 +520,8 @@ After a temporary failure the card asks once more, then shows its error; a refus
 
 **Billing and settings.** The current contract, its dates and the technical limits, with a button to Shopify's own plan page. There is no usage screen.
 
+**Settings** has two switches for the whole store, saved at once: emails to customers about missing artwork, and [usage statistics](#133-usage-events). Staff who can't edit see them but can't change them.
+
 **Narrow screens.** Where the Orders or Products table is at most 760 px wide, each order or product is a block that never scrolls sideways, and an order's artwork status is its first label.
 
 ### 7.3 Admin behavior that spans screens
@@ -1010,6 +1012,7 @@ Insignia reports to PostHog (EU) which steps stores take, to see where they stop
 - **No effect on the work.** An event never delays, fails or changes a request or a job. Events wait in limited memory and may be lost; losses are logged at most once an hour. Without a project key nothing is sent.
 - **Once.** An event is reported when the change is stored. A repeated request or an order that is read again doesn't count.
 - **From an admin page** the server accepts only the page's own events, one per request, and takes the store and staff member from the session. The answer is always the same and empty. The page waits for nothing, tries nothing again and stores nothing. While the server doesn't track, it sends nothing.
+- **Off.** A store can turn it off in Settings; it is on by default. The sender reads that choice (`merchant_preferences.usage_statistics`) together with the store's ID, for every event from web and worker. So nothing is sent and no row is made while it is off or can't be read, also not for an event that was still waiting there. Events already handed to the PostHog client can still leave in the next seconds. On again uses the same ID, and what happened in between is never reported. Earlier events stay until their normal end or the store's erasure.
 - **Erasure.** [Shop erasure](architecture/shop-erasure-reinstalled-shops.md) deletes the row and records the random ID for deletion in the same transaction. A day later, when no event is on its way any more, the worker has PostHog delete the store's persons and their events. The job ends when PostHog lists no person of the store and reports no deletion of events as pending. It doesn't search for the events itself. An event that arrives after the request, because a process couldn't reach PostHog for over a day, stays there without a person; that small risk is accepted. The monitor reports a job that takes over 20 days. A store that returns before its erasure keeps its ID; after it, it gets a new one.
 
 ## 14. What must be proven

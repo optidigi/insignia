@@ -254,15 +254,43 @@ rehearse('the carry refuses a database that is not a separate copy', () => {
   expect(() => file(saved, 'carry-forward.sql')).toThrow('run on an insignia_recovery_ database');
 });
 
+rehearse('a store that turned usage statistics off stays off, also without the config group', async () => {
+  const other = `${copy}_usage`;
+  try {
+    await admin.query(`CREATE DATABASE ${other} TEMPLATE ${saved}`);
+    await value(
+      saved,
+      `INSERT INTO merchant_preferences(shop_id,usage_statistics) VALUES($1,false)
+       ON CONFLICT(shop_id) DO UPDATE SET usage_statistics=false`,
+      [state.sale.shopId],
+    );
+    file(other, 'carry-forward.sql', (text) => text, 'config');
+    expect(
+      await value(other, 'SELECT usage_statistics FROM merchant_preferences WHERE shop_id=$1', [state.sale.shopId]),
+    ).toBe(false);
+    const down = migrations.find(({ source }) => source.includes('ADD COLUMN usage_statistics'))!;
+    await expect(on(other, (pool) => pool.query(down.source.split('-- migrate:down')[1]!))).rejects.toThrow(
+      'turned usage statistics off',
+    );
+  } finally {
+    await admin.query(`DROP DATABASE IF EXISTS ${other} WITH (FORCE)`);
+  }
+});
+
 rehearse('the carry also works on databases from before migration 109', async () => {
   const [oldSaved, oldCopy] = [`${saved}_108`, `${copy}_108`];
-  const down = migrations.find(({ source }) => source.includes('CREATE TABLE public.store_analytics'))!;
+  const downs = ['ADD COLUMN usage_statistics', 'CREATE TABLE public.store_analytics'].map(
+    (made) => migrations.find(({ source }) => source.includes(made))!,
+  );
   try {
     await admin.query(`CREATE DATABASE ${oldSaved} TEMPLATE ${saved}`);
     await on(oldSaved, async (pool) => {
-      await pool.query('DELETE FROM analytics_deletions; DELETE FROM store_analytics');
-      await pool.query(down.source.split('-- migrate:down')[1]!);
-      await pool.query('DELETE FROM schema_migrations WHERE version=$1', [down.version]);
+      await pool.query(`DELETE FROM analytics_deletions; DELETE FROM store_analytics;
+        UPDATE merchant_preferences SET usage_statistics=true`);
+      for (const { source, version } of downs) {
+        await pool.query(source.split('-- migrate:down')[1]!);
+        await pool.query('DELETE FROM schema_migrations WHERE version=$1', [version]);
+      }
     });
     await admin.query(`CREATE DATABASE ${oldCopy} TEMPLATE ${oldSaved}`);
     expect(file(oldCopy, 'carry-forward.sql', (text) => text, 'none', oldSaved).at(-1)).toMatch(

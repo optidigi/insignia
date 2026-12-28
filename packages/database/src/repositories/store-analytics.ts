@@ -6,21 +6,30 @@ import type { Database } from '../client/database.js';
 export type StoreAnalytics = { analyticsId: string; secret: Buffer; plan: UsagePlan | null; shopDomain: string };
 
 export function createStoreAnalyticsRepository(db: Kysely<Database>) {
-  async function read(shopId: string): Promise<StoreAnalytics | null> {
+  /** `off` when the store turned usage statistics off, null without a row. */
+  async function read(shopId: string): Promise<StoreAnalytics | 'off' | null> {
     const row = (
-      await sql<{ analytics_id: string; secret: Buffer; plan: UsagePlan | null; shop_domain: string }>`
-        SELECT a.analytics_id::text, a.secret, a.plan, s.shop_domain
-        FROM store_analytics a JOIN shops s USING (shop_id) WHERE a.shop_id=${shopId}`.execute(db)
+      await sql<{
+        on: boolean;
+        analytics_id: string | null;
+        secret: Buffer;
+        plan: UsagePlan | null;
+        shop_domain: string;
+      }>`
+        SELECT coalesce(p.usage_statistics, true) AS on, a.analytics_id::text, a.secret, a.plan, s.shop_domain
+        FROM shops s LEFT JOIN merchant_preferences p USING (shop_id) LEFT JOIN store_analytics a USING (shop_id)
+        WHERE s.shop_id=${shopId}`.execute(db)
     ).rows[0];
-    return row
+    if (row && !row.on) return 'off';
+    return row?.analytics_id
       ? { analyticsId: row.analytics_id, secret: row.secret, plan: row.plan, shopDomain: row.shop_domain }
       : null;
   }
   return {
-    /** Null once the store's data is erased, until it installs again. */
+    /** Null while the store has usage statistics off, and once its data is erased until it installs again. */
     async identity(shopId: string): Promise<StoreAnalytics | null> {
       const known = await read(shopId);
-      if (known) return known;
+      if (known) return known === 'off' ? null : known;
       await db.transaction().execute(async (tx) => {
         // The worker has only two connections; losing an event is better than holding one.
         await sql`SET LOCAL lock_timeout='200ms'`.execute(tx);
@@ -30,9 +39,11 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
           SELECT s.shop_id, ${randomBytes(32)} FROM shops s WHERE s.shop_id=${shopId} AND NOT EXISTS (
             SELECT 1 FROM shop_privacy_fences f
             WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation)
+            AND NOT EXISTS (SELECT 1 FROM merchant_preferences p WHERE p.shop_id=s.shop_id AND NOT p.usage_statistics)
           ON CONFLICT (shop_id) DO NOTHING`.execute(tx);
       });
-      return read(shopId);
+      const made = await read(shopId);
+      return made === 'off' ? null : made;
     },
     /** The plan it replaces, once per change; null for the first plan seen, or when nothing changed. */
     async changePlan(shopId: string, plan: UsagePlan): Promise<UsagePlan | null> {

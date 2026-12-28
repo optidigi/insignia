@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { createDurableCore } from '@insignia/database';
-import type { TrackUsage } from '@insignia/observability';
+import { gunzipSync } from 'node:zlib';
+import { createDurableCore, type DurableCore } from '@insignia/database';
+import { createUsageTracking, type TrackUsage } from '@insignia/observability';
 import { Pool } from 'pg';
 import { createMerchantPreferences } from '../../src/server/admin/preferences.ts';
 import { adminActor } from './support/fixtures.mts';
@@ -41,11 +42,9 @@ test(
   },
 );
 
-test('a store setting counts only what changed, and a repeated save not again', needsDatabase, async () => {
-  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
-  const { track, take } = recorder();
+function storeActor() {
   const id = randomUUID();
-  const actor = adminActor({
+  return adminActor({
     tenantShopId: id,
     shop: `usage-${id}.myshopify.com`,
     shopId: `gid://shopify/Shop/${BigInt(`0x${id.replaceAll('-', '').slice(0, 12)}`)}`,
@@ -53,15 +52,23 @@ test('a store setting counts only what changed, and a repeated save not again', 
     canRead: true,
     canEdit: true,
   });
+}
+const createShop = (core: DurableCore, actor: ReturnType<typeof storeActor>) =>
+  core.transactions.run((tx) =>
+    core.tenants.createShop(tx, {
+      shopId: actor.tenantShopId,
+      shopDomain: actor.shop,
+      shopifyShopId: actor.shopId.split('/').at(-1)!,
+    }),
+  );
+
+test('a store setting counts only what changed, and a repeated save not again', needsDatabase, async () => {
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+  const { track, take } = recorder();
+  const actor = storeActor();
   const service = createMerchantPreferences(core, track);
   try {
-    await core.transactions.run((tx) =>
-      core.tenants.createShop(tx, {
-        shopId: id,
-        shopDomain: actor.shop,
-        shopifyShopId: actor.shopId.split('/').at(-1),
-      }),
-    );
+    await createShop(core, actor);
     const { authority } = await service.read(actor);
     const save = (expectedVersion: string, dismissed: boolean, completedSteps: ('product' | 'test')[]) =>
       service.save(
@@ -80,5 +87,63 @@ test('a store setting counts only what changed, and a repeated save not again', 
     ]);
   } finally {
     await core.close();
+  }
+});
+
+test('off stops web and worker at once, also what waits there; on again uses the same ID', needsDatabase, async () => {
+  const cores = [0, 1].map(() => createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL })));
+  const [web, worker] = cores as [DurableCore, DurableCore];
+  const actor = storeActor();
+  const shopId = actor.tenantShopId;
+  try {
+    await createShop(web, actor);
+    /** Two processes, each with its own sender. `during` runs while their events wait for the store's identity. */
+    const sentBy = async (during: () => Promise<unknown>) => {
+      const sent: { event: string; properties: { store: string } }[] = [];
+      let release = () => {};
+      const waiting = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const senders = cores.map(({ storeAnalytics }) =>
+        createUsageTracking({
+          env: { POSTHOG_PROJECT_KEY: 'phc_test' },
+          store: () => ({ ...storeAnalytics, identity: (id) => waiting.then(() => storeAnalytics.identity(id)) }),
+          logger: { warn: () => assert.fail('nothing may be lost') },
+          fetch: async (_url, request) => {
+            const { batch } = JSON.parse(gunzipSync(request.body as unknown as Uint8Array).toString('utf8'));
+            sent.push(...batch);
+            return Response.json({});
+          },
+        }),
+      );
+      senders[0]?.track({ shopId, staffId: '1' }, 'setup_created', {});
+      senders[1]?.track({ shopId }, 'store_uninstalled', {});
+      senders[1]?.planSeen(shopId, 'pro');
+      await during();
+      release();
+      await Promise.all(senders.map((sender) => sender.stop(5000)));
+      return sent;
+    };
+    const { track, take } = recorder();
+    const service = createMerchantPreferences(web, track);
+    const { authority } = await service.read(actor);
+    const choose = (usageStatistics: boolean, expectedVersion: string) =>
+      service.save(
+        actor,
+        { action: 'usageStatistics', authority, expectedVersion, usageStatistics },
+        `usage-statistics-${expectedVersion}`,
+      );
+    const before = await sentBy(async () => {});
+    assert.deepEqual(before.map(({ event }) => event).sort(), ['setup_created', 'store_uninstalled']);
+    await worker.storeAnalytics.changePlan(shopId, 'free');
+    assert.deepEqual(await sentBy(() => choose(false, '0')), []);
+    assert.deepEqual(await sentBy(async () => {}), []);
+    await choose(true, '1');
+    const after = await sentBy(async () => {});
+    assert.deepEqual(after.map(({ event }) => event).sort(), ['setup_created', 'store_uninstalled']);
+    assert.equal(new Set([...before, ...after].map(({ properties }) => properties.store)).size, 1);
+    assert.deepEqual(take(), [], 'the switch itself is no event');
+  } finally {
+    await Promise.all(cores.map((core) => core.close()));
   }
 });

@@ -142,7 +142,7 @@ sed 's/^COMMIT;$/ROLLBACK;/' "$SQL/carry-forward.sql" | docker exec -i "$DB" psq
 - **`only in copy`** in a carried table: these rows were deleted since the copy, and the copy brings them back. That is the repair if the damage was a deletion. A few are normal where the app itself deletes: expired receipts, and what an erasure removed (step 6 removes it again).
 - **`only in saved`** should fit what happened since the copy.
 - **`not carried`** tables stay as they are in the copy: step 6 repeats the erasure records, and the rest is what [gets lost](#what-is-lost-for-good).
-- **Wrong values instead of missing rows**: the report cannot show them, and the carry copies them too. If the damage is in `config` or `orders`, skip that group: `skip=config`, `skip=orders` or `skip=config,orders`. Skipped setups go back to the copy, and every product published since must be published again. Skipped orders are read again from Shopify ([step 10](#10-after)).
+- **Wrong values instead of missing rows**: the report cannot show them, and the carry copies them too. If the damage is in `config` or `orders`, skip that group: `skip=config`, `skip=orders` or `skip=config,orders`. Skipped setups go back to the copy, and every product published since must be published again. A store that turned usage statistics off stays off. Skipped orders are read again from Shopify ([step 10](#10-after)).
 - **Wrong values in another group**: stop and ask the owner. Repairing those rows in the present database is then the better way.
 
 Then run it for real, with the same `skip`:

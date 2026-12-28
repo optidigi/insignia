@@ -597,7 +597,15 @@
     "heading": "E-mails aan klanten",
     "label": "Klanten mailen als er een ontwerp ontbreekt",
     "details": "Als er voor een betaalde bestelling nog een ontwerp ontbreekt, mailt Insignia de klant een beveiligde uploadlink. Zet dit uit als je klanten liever zelf benadert: open de bestelling en kopieer de uploadlink voor de klant.",
-    "readOnly": "Als er voor een betaalde bestelling nog een ontwerp ontbreekt, mailt Insignia de klant een beveiligde uploadlink. Alleen medewerkers die Insignia mogen bewerken, kunnen dit wijzigen.",
+    "readOnly": "Als er voor een betaalde bestelling nog een ontwerp ontbreekt, mailt Insignia de klant een beveiligde uploadlink. Alleen medewerkers die Insignia mogen bewerken, kunnen dit wijzigen."
+  },
+  "usageStatistics": {
+    "heading": "Gebruiksstatistieken",
+    "label": "Gebruiksstatistieken van deze winkel delen",
+    "details": "Insignia gebruikt deze statistieken om de app te verbeteren. Er staan geen namen in, geen inhoud van bestellingen en niets waaraan je klanten te herkennen zijn.",
+    "readOnly": "Insignia gebruikt deze statistieken om de app te verbeteren, zonder namen, inhoud van bestellingen of iets waaraan je klanten te herkennen zijn. Alleen medewerkers die Insignia mogen bewerken, kunnen dit wijzigen."
+  },
+  "storeSwitch": {
     "unavailable": "Deze instelling kon niet worden geladen. Laad de pagina opnieuw om het nog eens te proberen.",
     "saving": "Opslaan…",
     "retry": "Opnieuw proberen",

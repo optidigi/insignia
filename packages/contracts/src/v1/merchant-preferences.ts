@@ -46,9 +46,11 @@ export const MerchantPreferencesViewSchema = z
     guidanceVersion: version,
     wordingVersion: version,
     notificationsVersion: version,
+    usageStatisticsVersion: version,
     guidance: MerchantGuidanceSchema,
     overlays: MerchantCustomerWordingOverlaysSchema,
     notifications: MerchantNotificationsSchema,
+    usageStatistics: z.boolean(),
   })
   .strict();
 export const MerchantPreferencesCommandSchema = z.discriminatedUnion('action', [
@@ -74,6 +76,14 @@ export const MerchantPreferencesCommandSchema = z.discriminatedUnion('action', [
       authority: z.string().regex(/^[a-f0-9]{64}$/),
       expectedVersion: version,
       notifications: MerchantNotificationsSchema,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('usageStatistics'),
+      authority: z.string().regex(/^[a-f0-9]{64}$/),
+      expectedVersion: version,
+      usageStatistics: z.boolean(),
     })
     .strict(),
 ]);

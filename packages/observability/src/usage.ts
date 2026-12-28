@@ -28,7 +28,7 @@ export interface UsageTracking {
   stop(timeoutMs: number): Promise<void>;
 }
 export interface UsageStore {
-  /** Null once the store's data is erased. */
+  /** Null once the store's data is erased, or while the store has usage statistics off. */
   identity(
     shopId: string,
   ): Promise<{ analyticsId: string; secret: Buffer; plan: UsagePlan | null; shopDomain: string } | null>;

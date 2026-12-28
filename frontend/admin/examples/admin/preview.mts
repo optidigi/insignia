@@ -208,8 +208,10 @@ fixtures['/api/admin/preferences'] = {
   guidanceVersion: '0',
   wordingVersion: '0',
   notificationsVersion: '0',
+  usageStatisticsVersion: '0',
   guidance: { dismissed: false, completedSteps: [] },
   notifications: { customerArtworkEmail: true },
+  usageStatistics: true,
   overlays: { en: { locale: 'en', messages: {} } },
 };
 fixtures['/api/admin/methods'] = { ...selectedContext, currency: 'USD', methods: [] };

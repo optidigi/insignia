@@ -165,6 +165,15 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       WHERE shop_id IN (SELECT shop_id FROM erased_shop) AND %3$s ON CONFLICT DO NOTHING', t.tbl, names, t.wanted);
   END LOOP;
 END $$;
+-- A store that turned usage statistics off stays off, also without the config group. Absent before migration 110.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.merchant_preferences'::regclass
+      AND attname = 'usage_statistics' AND NOT attisdropped) THEN
+    INSERT INTO public.merchant_preferences (shop_id, usage_statistics)
+      SELECT shop_id, false FROM carry.merchant_preferences JOIN live_shop USING (shop_id) WHERE NOT usage_statistics
+      ON CONFLICT (shop_id) DO UPDATE SET usage_statistics = false;
+  END IF;
+END $$;
 UPDATE public.shops c SET current_generation = s.current_generation
   FROM carry.shops s JOIN erased_shop USING (shop_id) WHERE c.shop_id = s.shop_id AND c.current_generation < s.current_generation;
 -- Without the orders, nothing in the copy refers to artwork uploaded since, so a later customer erasure could not

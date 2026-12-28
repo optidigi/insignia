@@ -1,7 +1,7 @@
 /** The server is the only authority: the requested value shows only while being saved. */
-type CustomerEmailNotice = 'saved' | 'save-failed' | 'busy' | 'changed-elsewhere';
-export type CustomerEmailSettingState =
-  | { phase: 'loading'; generation: number; operation: number; notice: CustomerEmailNotice | null }
+type StoreSwitchNotice = 'saved' | 'save-failed' | 'busy' | 'changed-elsewhere';
+export type StoreSwitchState =
+  | { phase: 'loading'; generation: number; operation: number; notice: StoreSwitchNotice | null }
   | { phase: 'unavailable'; generation: number; operation: number }
   | {
       phase: 'ready';
@@ -9,11 +9,11 @@ export type CustomerEmailSettingState =
       operation: number;
       enabled: boolean;
       canEdit: boolean;
-      notice: CustomerEmailNotice | null;
+      notice: StoreSwitchNotice | null;
     }
   | { phase: 'saving'; generation: number; operation: number; enabled: boolean; requested: boolean };
 
-export type CustomerEmailSettingEvent =
+export type StoreSwitchEvent =
   | { type: 'load-started'; generation: number }
   | { type: 'loaded'; generation: number; enabled: boolean; canEdit: boolean }
   | { type: 'load-failed'; generation: number }
@@ -22,14 +22,11 @@ export type CustomerEmailSettingEvent =
   | { type: 'save-failed'; operation: number; reason: 'failed' | 'busy' }
   | { type: 'save-conflicted'; operation: number };
 
-export function initialCustomerEmailSettingState(): CustomerEmailSettingState {
+export function initialStoreSwitchState(): StoreSwitchState {
   return { phase: 'loading', generation: 0, operation: 0, notice: null };
 }
 
-export function customerEmailSettingReducer(
-  state: CustomerEmailSettingState,
-  event: CustomerEmailSettingEvent,
-): CustomerEmailSettingState {
+export function storeSwitchReducer(state: StoreSwitchState, event: StoreSwitchEvent): StoreSwitchState {
   switch (event.type) {
     case 'load-started':
       // A reload never interrupts a save; the save's own outcome settles first.
@@ -103,13 +100,13 @@ export function customerEmailSettingReducer(
 }
 
 /** The switch still shows the confirmed value, so retry asks for the other one. */
-export function customerEmailSettingRetry(state: CustomerEmailSettingState): boolean | null {
+export function storeSwitchRetry(state: StoreSwitchState): boolean | null {
   return state.phase === 'ready' && state.canEdit && (state.notice === 'save-failed' || state.notice === 'busy')
     ? !state.enabled
     : null;
 }
 
-export function customerEmailSettingChecked(state: CustomerEmailSettingState): boolean | null {
+export function storeSwitchChecked(state: StoreSwitchState): boolean | null {
   if (state.phase === 'saving') return state.requested;
   return state.phase === 'ready' ? state.enabled : null;
 }

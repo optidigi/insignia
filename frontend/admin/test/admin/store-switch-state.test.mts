@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  type CustomerEmailSettingEvent,
-  type CustomerEmailSettingState,
-  customerEmailSettingChecked,
-  customerEmailSettingReducer,
-  customerEmailSettingRetry,
-  initialCustomerEmailSettingState,
-} from '../../src/shared/customer-email-setting-state.ts';
+  initialStoreSwitchState,
+  type StoreSwitchEvent,
+  type StoreSwitchState,
+  storeSwitchChecked,
+  storeSwitchReducer,
+  storeSwitchRetry,
+} from '../../src/shared/store-switch-state.ts';
 
-const run = (events: CustomerEmailSettingEvent[], from = initialCustomerEmailSettingState()) =>
-  events.reduce<CustomerEmailSettingState>(customerEmailSettingReducer, from);
+const run = (events: StoreSwitchEvent[], from = initialStoreSwitchState()) =>
+  events.reduce<StoreSwitchState>(storeSwitchReducer, from);
 const ready = (enabled = true, canEdit = true) =>
   run([
     { type: 'load-started', generation: 1 },
@@ -18,9 +18,9 @@ const ready = (enabled = true, canEdit = true) =>
   ]);
 
 test('the switch shows nothing until the store choice is read, then the server value', () => {
-  assert.equal(customerEmailSettingChecked(initialCustomerEmailSettingState()), null);
-  assert.equal(customerEmailSettingChecked(ready(true)), true);
-  assert.equal(customerEmailSettingChecked(ready(false)), false);
+  assert.equal(storeSwitchChecked(initialStoreSwitchState()), null);
+  assert.equal(storeSwitchChecked(ready(true)), true);
+  assert.equal(storeSwitchChecked(ready(false)), false);
   assert.equal(
     run([{ type: 'load-failed', generation: 1 }], run([{ type: 'load-started', generation: 1 }])).phase,
     'unavailable',
@@ -30,7 +30,7 @@ test('the switch shows nothing until the store choice is read, then the server v
 test('a change shows the requested value only while it is saved, then the confirmed value', () => {
   const saving = run([{ type: 'change-requested', operation: 1, enabled: false }], ready(true));
   assert.equal(saving.phase, 'saving');
-  assert.equal(customerEmailSettingChecked(saving), false);
+  assert.equal(storeSwitchChecked(saving), false);
   const saved = run([{ type: 'save-succeeded', operation: 1, enabled: false }], saving);
   assert.deepEqual(saved, {
     phase: 'ready',
@@ -40,21 +40,18 @@ test('a change shows the requested value only while it is saved, then the confir
     canEdit: true,
     notice: 'saved',
   });
-  assert.equal(customerEmailSettingRetry(saved), null, 'nothing to retry after a save');
+  assert.equal(storeSwitchRetry(saved), null, 'nothing to retry after a save');
   const next = run([{ type: 'change-requested', operation: 2, enabled: true }], saved);
   assert.equal(next.phase, 'saving', 'the next change replaces the saved confirmation');
 });
 
 test('a failed or busy save can be retried with the value that was not saved; a conflict cannot', () => {
   const saving = run([{ type: 'change-requested', operation: 1, enabled: false }], ready(true));
-  assert.equal(customerEmailSettingRetry(saving), null, 'nothing to retry while saving');
-  assert.equal(
-    customerEmailSettingRetry(run([{ type: 'save-failed', operation: 1, reason: 'failed' }], saving)),
-    false,
-  );
-  assert.equal(customerEmailSettingRetry(run([{ type: 'save-failed', operation: 1, reason: 'busy' }], saving)), false);
-  assert.equal(customerEmailSettingRetry(run([{ type: 'save-conflicted', operation: 1 }], saving)), null);
-  assert.equal(customerEmailSettingRetry(ready(true)), null);
+  assert.equal(storeSwitchRetry(saving), null, 'nothing to retry while saving');
+  assert.equal(storeSwitchRetry(run([{ type: 'save-failed', operation: 1, reason: 'failed' }], saving)), false);
+  assert.equal(storeSwitchRetry(run([{ type: 'save-failed', operation: 1, reason: 'busy' }], saving)), false);
+  assert.equal(storeSwitchRetry(run([{ type: 'save-conflicted', operation: 1 }], saving)), null);
+  assert.equal(storeSwitchRetry(ready(true)), null);
 });
 
 test('a failed, busy or conflicting save settles back to the last confirmed value with its own notice', () => {
@@ -65,7 +62,7 @@ test('a failed, busy or conflicting save settles back to the last confirmed valu
     [{ type: 'save-conflicted', operation: 1 }, 'changed-elsewhere'],
   ] as const) {
     const after = run([event], saving);
-    assert.equal(customerEmailSettingChecked(after), true, notice);
+    assert.equal(storeSwitchChecked(after), true, notice);
     assert.equal(after.phase === 'ready' && after.notice, notice);
   }
   const reread = run(

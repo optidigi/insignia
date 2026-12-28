@@ -598,7 +598,15 @@
     "heading": "Correos a clientes",
     "label": "Enviar un correo a los clientes cuando falte el diseño",
     "details": "Cuando a un pedido pagado aún le falta el diseño, Insignia envía al cliente un enlace de carga seguro por correo. Desactívalo si prefieres contactar tú con los clientes: abre el pedido y copia el enlace de carga del cliente.",
-    "readOnly": "Cuando a un pedido pagado aún le falta el diseño, Insignia envía al cliente un enlace de carga seguro por correo. Solo el personal que puede editar Insignia puede cambiarlo.",
+    "readOnly": "Cuando a un pedido pagado aún le falta el diseño, Insignia envía al cliente un enlace de carga seguro por correo. Solo el personal que puede editar Insignia puede cambiarlo."
+  },
+  "usageStatistics": {
+    "heading": "Estadísticas de uso",
+    "label": "Compartir las estadísticas de uso de esta tienda",
+    "details": "Insignia usa estas estadísticas para mejorar la aplicación. No contienen nombres, contenido de pedidos ni nada que identifique a tus clientes.",
+    "readOnly": "Insignia usa estas estadísticas para mejorar la aplicación, sin nombres, contenido de pedidos ni nada que identifique a tus clientes. Solo el personal que puede editar Insignia puede cambiarlo."
+  },
+  "storeSwitch": {
     "unavailable": "No se ha podido cargar este ajuste. Vuelve a cargar la página para intentarlo de nuevo.",
     "saving": "Guardando…",
     "retry": "Intentar de nuevo",

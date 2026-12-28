@@ -1744,14 +1744,7 @@ export interface AdminMessageTable {
   'settings:customerEmail.details': object;
   'settings:customerEmail.heading': object;
   'settings:customerEmail.label': object;
-  'settings:customerEmail.notice.busy': object;
-  'settings:customerEmail.notice.changed-elsewhere': object;
-  'settings:customerEmail.notice.save-failed': object;
-  'settings:customerEmail.notice.saved': object;
   'settings:customerEmail.readOnly': object;
-  'settings:customerEmail.retry': object;
-  'settings:customerEmail.saving': object;
-  'settings:customerEmail.unavailable': object;
   'settings:destinations.billing.description': object;
   'settings:destinations.billing.title': object;
   'settings:destinations.privacy.description': object;
@@ -1889,6 +1882,13 @@ export interface AdminMessageTable {
   'settings:storefrontSetup.unpublishedThemesGuidance': object;
   'settings:storefrontSetup.unsupportedAnnouncement': object;
   'settings:storefrontSetup.youCanStillUseTheThemeEditorOrTryCheckingAgain': object;
+  'settings:storeSwitch.notice.busy': object;
+  'settings:storeSwitch.notice.changed-elsewhere': object;
+  'settings:storeSwitch.notice.save-failed': object;
+  'settings:storeSwitch.notice.saved': object;
+  'settings:storeSwitch.retry': object;
+  'settings:storeSwitch.saving': object;
+  'settings:storeSwitch.unavailable': object;
   'settings:themeTask.accessible': { action: string };
   'settings:themeTask.active': object;
   'settings:themeTask.available': object;
@@ -2311,6 +2311,10 @@ export interface AdminMessageTable {
   'settings:translations.two': object;
   'settings:translations.variables': { variables: string };
   'settings:translations.zero': object;
+  'settings:usageStatistics.details': object;
+  'settings:usageStatistics.heading': object;
+  'settings:usageStatistics.label': object;
+  'settings:usageStatistics.readOnly': object;
 }
 export interface CustomerMessageTable {
   'common:actions.action': object;

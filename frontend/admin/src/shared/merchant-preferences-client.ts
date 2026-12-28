@@ -13,15 +13,11 @@ type Request = (path: string, init?: RequestInit) => Promise<unknown>;
 type Journal = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 type Pending = { key: string; command: MerchantPreferencesCommand };
 type Section = MerchantPreferencesCommand['action'];
-const sections = ['guidance', 'wording', 'notifications'] as const satisfies readonly Section[];
+type SectionValue = MerchantGuidance | MerchantCustomerWordingOverlays | MerchantNotifications | boolean;
+const sections = ['guidance', 'wording', 'notifications', 'usageStatistics'] as const satisfies readonly Section[];
 const endpoint = '/api/admin/preferences';
 const journalKey = (shop: string, section: Section) => `insignia:pending-preferences:v1:${shop}:${section}`;
-const sectionVersion = (view: MerchantPreferencesView, section: Section) =>
-  section === 'guidance'
-    ? view.guidanceVersion
-    : section === 'wording'
-      ? view.wordingVersion
-      : view.notificationsVersion;
+const sectionVersion = (view: MerchantPreferencesView, section: Section) => view[`${section}Version` as const];
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -114,7 +110,7 @@ export function createMerchantPreferencesClient(
   }
   async function save(
     section: Section,
-    value: MerchantGuidance | MerchantCustomerWordingOverlays | MerchantNotifications,
+    value: SectionValue,
     observedVersion: string | undefined,
   ): Promise<MerchantPreferencesView> {
     if (!current) await load();
@@ -124,7 +120,7 @@ export function createMerchantPreferencesClient(
       await send(prior);
       observedVersion = current ? sectionVersion(current, section) : undefined;
     }
-    const field = section === 'guidance' ? 'guidance' : section === 'wording' ? 'overlays' : 'notifications';
+    const field = section === 'wording' ? 'overlays' : section;
     const command = MerchantPreferencesCommandSchema.parse({
       action: section,
       authority: current.authority,
@@ -141,7 +137,7 @@ export function createMerchantPreferencesClient(
   /** An unresolved write is resent alone with its original key, rather than racing a new one. */
   async function retry(
     section: Section,
-    value: MerchantGuidance | MerchantCustomerWordingOverlays | MerchantNotifications,
+    value: SectionValue,
     observedVersion: string | undefined,
   ): Promise<MerchantPreferencesView> {
     const prior = pending[section];
@@ -164,6 +160,14 @@ export function createMerchantPreferencesClient(
     retryNotifications: (notifications: MerchantNotifications) => {
       const observedVersion = current?.notificationsVersion;
       return queued(() => retry('notifications', notifications, observedVersion));
+    },
+    saveUsageStatistics: (enabled: boolean) => {
+      const observedVersion = current?.usageStatisticsVersion;
+      return queued(() => save('usageStatistics', enabled, observedVersion));
+    },
+    retryUsageStatistics: (enabled: boolean) => {
+      const observedVersion = current?.usageStatisticsVersion;
+      return queued(() => retry('usageStatistics', enabled, observedVersion));
     },
   };
 }

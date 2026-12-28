@@ -598,7 +598,15 @@
     "heading": "Email ai clienti",
     "label": "Invia un’email ai clienti quando manca la grafica",
     "details": "Quando a un ordine pagato manca ancora la grafica, Insignia invia al cliente via email un link di caricamento sicuro. Disattiva l’opzione se preferisci contattare tu i clienti: apri l’ordine e copia il link di caricamento cliente.",
-    "readOnly": "Quando a un ordine pagato manca ancora la grafica, Insignia invia al cliente via email un link di caricamento sicuro. Solo il personale che può modificare Insignia può cambiare questa opzione.",
+    "readOnly": "Quando a un ordine pagato manca ancora la grafica, Insignia invia al cliente via email un link di caricamento sicuro. Solo il personale che può modificare Insignia può cambiare questa opzione."
+  },
+  "usageStatistics": {
+    "heading": "Statistiche di utilizzo",
+    "label": "Condividi le statistiche di utilizzo di questo negozio",
+    "details": "Insignia usa queste statistiche per migliorare l’app. Non contengono nomi, contenuti degli ordini né nulla che identifichi i tuoi clienti.",
+    "readOnly": "Insignia usa queste statistiche per migliorare l’app, senza nomi, contenuti degli ordini né nulla che identifichi i tuoi clienti. Solo il personale che può modificare Insignia può cambiare questa opzione."
+  },
+  "storeSwitch": {
     "unavailable": "Non è stato possibile caricare questa impostazione. Ricarica la pagina per riprovare.",
     "saving": "Salvataggio…",
     "retry": "Riprova",

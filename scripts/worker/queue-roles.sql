@@ -84,6 +84,13 @@ DO $$ BEGIN
   GRANT SELECT(shop_id, installation_generation) ON public.shop_privacy_fences TO insignia_queue_consume;
  END IF;
 END $$;
+-- And whether the store has them on.
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.merchant_preferences'::regclass
+   AND attname='usage_statistics' AND NOT attisdropped) THEN
+  GRANT SELECT(shop_id, usage_statistics) ON public.merchant_preferences TO insignia_queue_consume;
+ END IF;
+END $$;
 -- A waiting method price goes live as a new product version, copied from the live one.
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.product_configs'::regclass
