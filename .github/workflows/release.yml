@@ -129,6 +129,6 @@ jobs:
           # GitHub refuses this token a tag on a commit whose workflow files differ from main's, so a
           # release of an older commit can end here with the images already released.
           git push -fq origin "refs/tags/$STABLE_GIT_TAG" ||
-            say "Released, but GitHub did not let this job move the git tag $STABLE_GIT_TAG. Move it by hand: git push -f origin $commit:refs/tags/$STABLE_GIT_TAG"
+            say "::warning::Released, but GitHub did not let this job move the git tag $STABLE_GIT_TAG. Move it by hand: git push -f origin $commit:refs/tags/$STABLE_GIT_TAG"
           say "Released ${commit:0:7} (images of ${found:0:7}) as :stable. Prod follows :stable through its infra tracker:"
           sed 's/^/- /' released >> "$GITHUB_STEP_SUMMARY"
