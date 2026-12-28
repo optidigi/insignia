@@ -9,7 +9,7 @@ Renovate opens dependency PRs daily (lock file maintenance weekly) under the [sh
 - PRs that pass CI merge automatically, majors after a 14-day wait. Database engine majors are not proposed.
 - Node majors, the Shopify Function build (Rust toolchain and crates) and pg-boss wait for approval on the [Dependency Dashboard](https://github.com/Optidigi/insignia/issues/728) and never merge automatically.
 - A security update for the Function build or pg-boss opens at once, without that approval. A person still merges it. pg-boss first needs its [queue schema step](../../deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49).
-- Merged updates don't deploy by themselves: staging is [pinned by hand](../../deployment/m5-runtime/README.md#release-channels), and production gets them with the next [release by hand](../../deployment/m5-runtime/README.md#promote-to-production).
+- Merged updates don't deploy by themselves: staging is [pinned by hand](../../deployment/m5-runtime/README.md#release-channels), and production gets them with the next [release](../../deployment/m5-runtime/README.md#release-channels).
 
 ## Server refactor input (Insignia)
 
