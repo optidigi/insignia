@@ -33,10 +33,11 @@ WHERE p.in_effect OR c.draft_value ? 'selectedSetup'
   OR c.draft_value->'methods' IS DISTINCT FROM '[]'::jsonb OR c.draft_value->'placements' IS DISTINCT FROM '[]'::jsonb;
 
 -- A staff member or a store objects by email. The dashboard may not read or write the preferences and the IDs in
--- PostHog themselves. False when there is no such store, or its data is erased.
+-- PostHog themselves. False when nothing changed, also when there is no such store or its data is erased.
 --   * erase: PostHog also deletes what it already has.
 CREATE FUNCTION public.turn_statistics_off(store text, erase boolean) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE changed boolean;
 BEGIN
   PERFORM 1 FROM public.shops s WHERE s.shop_id = store FOR KEY SHARE;
   -- Only a new statement sees an erasure that the first one waited for.
@@ -47,15 +48,18 @@ BEGIN
   INSERT INTO public.merchant_preferences AS p (shop_id, usage_statistics, usage_statistics_version)
     VALUES (store, false, 1)
     ON CONFLICT (shop_id) DO UPDATE SET usage_statistics = false,
-      usage_statistics_version = p.usage_statistics_version + 1, updated_at = clock_timestamp();
+      usage_statistics_version = p.usage_statistics_version + 1, updated_at = clock_timestamp()
+      WHERE p.usage_statistics;
+  changed := FOUND;
   -- The same lock as a count that is being written (store-analytics.ts), so none can follow the removal.
   PERFORM pg_advisory_xact_lock(hashtextextended('designer-days:' || store, 0));
   DELETE FROM public.designer_days WHERE shop_id = store;
   IF erase THEN
     WITH erased AS (DELETE FROM public.store_analytics WHERE shop_id = store RETURNING analytics_id)
       INSERT INTO public.analytics_deletions (analytics_id) SELECT analytics_id FROM erased;
+    changed := changed OR FOUND;
   END IF;
-  RETURN true;
+  RETURN changed;
 END $$;
 REVOKE ALL ON public.dashboard_products FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.turn_statistics_off(text, boolean) FROM PUBLIC;

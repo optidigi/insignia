@@ -310,7 +310,9 @@ export function createDashboardRepository(db: Kysely<Database>) {
         const { rows: now } = await sql<{ statistics: boolean }>`
           SELECT usage_statistics AS statistics FROM merchant_preferences WHERE shop_id=${shopId}`.execute(tx);
         if ((now[0]?.statistics ?? true) !== from) return 'changed-meanwhile';
-        await sql`SELECT turn_statistics_off(${shopId}, ${erase})`.execute(tx);
+        const { rows: done } = await sql<{ changed: boolean }>`
+          SELECT turn_statistics_off(${shopId}, ${erase}) AS changed`.execute(tx);
+        if (!done[0]?.changed) return 'unchanged';
         await recordChange(tx, by, { shopId, action: 'statistics_off', to: { erase } });
         return 'changed';
       });

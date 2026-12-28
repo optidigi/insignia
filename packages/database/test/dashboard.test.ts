@@ -303,12 +303,22 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
         )
       ).rows[0];
     const off = (from: boolean, erase: boolean) => facts.turnStatisticsOff(by, shopId, { from, erase });
-    expect((await Promise.all([off(true, false), off(true, false)])).sort()).toEqual(['changed', 'changed-meanwhile']);
+    // The app may be at work on the store, such as an email about artwork.
+    const work = await owner.connect();
+    await work.query('BEGIN');
+    await work.query('SELECT 1 FROM shops WHERE shop_id=$1 FOR SHARE', [shopId]);
+    const both = await Promise.all([off(true, false), off(true, false)]).finally(async () => {
+      await work.query('ROLLBACK');
+      work.release();
+    });
+    expect(both.sort()).toEqual(['changed', 'changed-meanwhile']);
     expect(await left()).toEqual({ ids: 1, days: 0, deletions: 0, on: false });
     expect(await off(false, true)).toBe('changed');
     expect(await left()).toEqual({ ids: 0, days: 0, deletions: 1, on: false });
-    expect(await facts.changes({ shopId, atMost: 1 })).toMatchObject([
+    expect(await off(false, true)).toBe('unchanged');
+    expect(await facts.changes({ shopId, atMost: 2 })).toMatchObject([
       { action: 'statistics_off', to: { erase: true }, by: by.operator, reason: by.reason },
+      { action: 'statistics_off', to: { erase: false } },
     ]);
     expect(await facts.turnStatisticsOff(by, randomUUID(), { from: true, erase: true })).toBe('gone');
   });

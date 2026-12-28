@@ -43,14 +43,15 @@ export async function recordChange(
     VALUES (${operator}, ${reason?.trim() || null}, ${entry.shopId ?? null}, ${entry.action},
       ${entry.subject ?? null}, ${json(entry.from)}, ${json(entry.to)})`.execute(tx);
 }
-/** Changes of one store wait for each other, so `write` reads what the one before it left. */
+/** Changes of one store wait for each other, so `write` reads what the one before it left. The app's own work doesn't
+ * wait for them. */
 export async function changeLiveStore(
   db: Kysely<Database>,
   shopId: string,
   write: (tx: DatabaseExecutor) => Promise<OperatorChange>,
 ): Promise<OperatorChange> {
   return withTransaction(db, async (tx) => {
-    await sql`SELECT 1 FROM shops WHERE shop_id=${shopId} FOR NO KEY UPDATE`.execute(tx);
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`store-change:${shopId}`}, 0))`.execute(tx);
     return (await holdLiveShop(tx, shopId)) ? write(tx) : 'gone';
   });
 }
