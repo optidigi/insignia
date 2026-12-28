@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BROWSER_ERROR_TYPES } from './browser-error.js';
 import { CONFIG_REJECTION_CODES } from './config-rejection.js';
 import { GUIDANCE_STEPS } from './merchant-preferences.js';
 
@@ -112,6 +113,8 @@ const DESIGNER_FAILURES = [
   'error_cart_rejected_stock',
   'error_cart_undone_stock',
   'error_cart_unconfirmed',
+  /** A crash of our own code, counted once per page and place. */
+  'error_crashed',
 ] as const;
 /** All that a shopper's page may report: one code, without any ID. `left_`: closed there, the furthest step reached. */
 const DESIGNER_REPORTS = [
@@ -122,8 +125,23 @@ const DESIGNER_REPORTS = [
   'added_to_cart',
   ...DESIGNER_FAILURES,
 ] as const;
-export const DesignerReportSchema = z.strictObject({ code: z.enum(DESIGNER_REPORTS) });
-export type DesignerReport = z.infer<typeof DesignerReportSchema>['code'];
+const DesignerCodeSchema = z.strictObject({ code: z.enum(DESIGNER_REPORTS) });
+export type DesignerReport = z.infer<typeof DesignerCodeSchema>['code'];
+
+/** A crash that a page reports. No text can pass: only a listed name and a place in a built file. */
+export const BrowserErrorReportSchema = z.strictObject({
+  error: z.strictObject({
+    type: z.enum(BROWSER_ERROR_TYPES),
+    file: z.string().regex(/^[\w.-]{1,120}\.js$/),
+    line: z.number().int().min(1).max(10_000_000),
+    column: z.number().int().min(1).max(10_000_000),
+    release: z
+      .string()
+      .regex(/^[\w.-]{1,64}$/)
+      .optional(),
+  }),
+});
+export const DesignerReportSchema = z.union([DesignerCodeSchema, BrowserErrorReportSchema]);
 
 const count = z.number().int().min(0).max(100_000);
 const total = z.number().int().min(0);

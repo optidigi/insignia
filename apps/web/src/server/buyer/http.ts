@@ -25,7 +25,12 @@ import {
   parseBuyerResponse,
 } from '@insignia/contracts';
 import { BuyerStateError } from '@insignia/database';
-import { type BuyerFailureDiagnostic, type BuyerTimingDiagnostic, createObservability } from '@insignia/observability';
+import {
+  type BuyerFailureDiagnostic,
+  type BuyerTimingDiagnostic,
+  createObservability,
+  describeErrorSite,
+} from '@insignia/observability';
 import {
   CatalogReadError,
   ContextualPricingError,
@@ -391,6 +396,7 @@ async function handleRequest(
             errorClass: failure.errorClass,
             ...(proposalStage === undefined ? {} : { proposalStage }),
             ...(kind === undefined ? {} : { providerKind: kind }),
+            ...(failure.code === 'UNAVAILABLE' ? describeErrorSite(error) : {}),
             ...(error instanceof BuyerRejectedError && error.market
               ? {
                   refusalReason: error.market.reason,

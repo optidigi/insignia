@@ -52,6 +52,8 @@ export default defineConfig({
     build: { assetsInlineLimit: (filePath) => (filePath.endsWith('.js') ? false : undefined) },
     environments: {
       client: {
+        // Readable places for reported crashes (server/admin/source-place.ts). The source is public.
+        build: { sourcemap: 'hidden' },
         // Only this client build loads catalogs asynchronously; SSR uses the synchronous entry.
         resolve: { conditions: ['insignia-lazy-admin-locales', 'module', 'browser', 'development|production'] },
       },

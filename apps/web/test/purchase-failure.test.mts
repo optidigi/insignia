@@ -64,6 +64,7 @@ test('an unexpected purchase failure records one admin failure by safe fields an
     'correlationId',
     'errorClass',
     'errorCode',
+    'errorFunction',
     'errorSite',
     'httpMethod',
   ]);

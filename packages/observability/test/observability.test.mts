@@ -1067,6 +1067,7 @@ test('an unexpected error is reduced to its class, short code and first own-code
     errorClass: 'TypeError',
     errorCode: 'ERR_SECRET_THING',
     errorSite: 'dist/server/chunks/merchant-config_Ab1-c.mjs:120',
+    errorFunction: 'read',
   });
   const workspace = new Error('x');
   workspace.stack =
@@ -1074,6 +1075,7 @@ test('an unexpected error is reduced to its class, short code and first own-code
   assert.deepEqual(describeUnexpectedError(workspace), {
     errorClass: 'Error',
     errorSite: '@insignia/database/dist/core.js:44',
+    errorFunction: 'Object.<anonymous>',
   });
   const source = new Error('x');
   source.stack = 'Error: x\n    at /home/someone/insignia/apps/web/src/server/admin/http.ts:451:11';
@@ -1522,6 +1524,7 @@ test('products left out of a batched eligibility answer log only the error class
     event: 'buyer_eligibility_products_failed',
     errorClass: 'TypeError',
     ...(entry.errorSite === undefined ? {} : { errorSite: entry.errorSite }),
+    ...(entry.errorFunction === undefined ? {} : { errorFunction: entry.errorFunction }),
     failedProducts: 2,
     products: 24,
   });

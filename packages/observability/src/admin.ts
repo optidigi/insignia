@@ -101,7 +101,8 @@ export const ADMIN_FAILURE_ROUTES = [
   'artwork-link',
   'purchases',
 ] as const;
-export const SYSTEM_FAILURE_ROUTES = ['shopify-webhook', 'shopify-webhook-setup', 'internal-metrics'] as const;
+/** `page`: a page or endpoint that threw. */
+export const SYSTEM_FAILURE_ROUTES = ['shopify-webhook', 'shopify-webhook-setup', 'internal-metrics', 'page'] as const;
 export type AdminFailureDiagnostic = UnexpectedErrorDiagnostic & {
   adminRoute: (typeof ADMIN_FAILURE_ROUTES)[number];
   httpMethod: (typeof HTTP_METHODS)[number];

@@ -399,6 +399,7 @@ test('an unexpected merchant artwork failure is recorded by safe fields only and
     'correlationId',
     'errorClass',
     'errorCode',
+    'errorFunction',
     'errorSite',
     'httpMethod',
   ]);
@@ -415,12 +416,13 @@ test('an unexpected merchant artwork failure is recorded by safe fields only and
   assert.equal(begun.status, 503);
   assert.deepEqual(await begun.json(), { code: 'UNAVAILABLE', error: 'Artwork unavailable' });
   assert.deepEqual(
-    { ...(admin[1] as object), errorSite: undefined, correlationId: undefined },
+    { ...(admin[1] as object), errorSite: undefined, errorFunction: undefined, correlationId: undefined },
     {
       adminRoute: 'merchant-artwork',
       httpMethod: 'POST',
       errorClass: 'Error',
       errorSite: undefined,
+      errorFunction: undefined,
       correlationId: undefined,
     },
   );
@@ -474,7 +476,13 @@ test('an unexpected guest artwork failure is recorded as a buyer failure and kee
   assert.deepEqual(await status.json(), { code: 'UNAVAILABLE', error: 'Artwork unavailable' });
   assert.equal(buyer.length, 2);
   for (const failure of buyer as Record<string, unknown>[]) {
-    assert.deepEqual(Object.keys(failure).sort(), ['buyerStage', 'correlationId', 'errorClass']);
+    assert.deepEqual(Object.keys(failure).sort(), [
+      'buyerStage',
+      'correlationId',
+      'errorClass',
+      'errorFunction',
+      'errorSite',
+    ]);
     assert.equal(failure.buyerStage, 'artwork');
     assert.match(String(failure.correlationId), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   }

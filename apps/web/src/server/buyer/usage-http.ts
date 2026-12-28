@@ -1,10 +1,10 @@
 import { DesignerReportSchema } from '@insignia/contracts';
-import type { UsageTracking } from '@insignia/observability';
+import { browserErrorReport, type UsageTracking } from '@insignia/observability';
 import { createAppProxyVerifier } from '@insignia/shopify';
 import { readRequestJsonObject } from '../request-body.ts';
 import { createVisitorKey } from './visitor-address.ts';
 
-const MAX_BYTES = 128;
+const MAX_BYTES = 512;
 const MINUTE_MS = 60_000;
 /** One opening makes a handful of reports. */
 const PER_VISITOR = 30;
@@ -13,10 +13,10 @@ const MAX_VISITORS = 10_000;
 
 /**
  * What only a shopper's page knows about its use of the Designer (specification §13.3): one code, added to the store's
- * day. The answer is always 204 and empty. It stays off the buyer's session, limits and database connections.
+ * day, or the place of a crash. The answer is always 204 and empty. It stays off the buyer's session, limits and database connections.
  */
 export function createDesignerReports(input: {
-  usage: Pick<UsageTracking, 'enabled' | 'countDesigner'>;
+  usage: Pick<UsageTracking, 'enabled' | 'countDesigner' | 'reportError'>;
   verifyProxy(url: URL): Promise<{ shop: string } | null>;
   visitorKey(request: Request): Uint8Array | null;
   now?: () => number;
@@ -50,7 +50,10 @@ export function createDesignerReports(input: {
     const proxy = await input.verifyProxy(new URL(request.url));
     if (!proxy || !admitted(request, proxy.shop)) return;
     const body = DesignerReportSchema.safeParse(await readRequestJsonObject(request, MAX_BYTES));
-    if (body.success) usage.countDesigner(proxy.shop, body.data.code);
+    if (!body.success) return;
+    if ('code' in body.data) return usage.countDesigner(proxy.shop, body.data.code);
+    usage.countDesigner(proxy.shop, 'error_crashed');
+    usage.reportError(browserErrorReport('designer', body.data.error, { shopDomain: proxy.shop }));
   }
   return async (request: Request): Promise<Response> => {
     await report(request).catch(() => {});

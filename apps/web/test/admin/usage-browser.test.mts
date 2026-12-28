@@ -80,6 +80,29 @@ test('an ended session, a refusing endpoint and a server without tracking change
   assert.deepEqual(silent.events, []);
 });
 
+test('a crash of ours is reported once with only its place, and one of another script isn’t', {
+  timeout: 40_000,
+}, async (t) => {
+  const f = await fixture(t, { usage: true });
+  const { events, crashes } = await usageReports(f.page);
+  await f.open();
+  await until(() => events.length === 1);
+  await f.page.evaluate(() => {
+    // The fixture refuses uncaught errors; these are meant.
+    window.addEventListener('error', (event) => event.preventDefault());
+    const crash = (file: string) =>
+      setTimeout(() => {
+        const error = new TypeError('Shirt for Jan');
+        error.stack = `TypeError: Shirt for Jan\n    at draw (${new URL(file, location.origin)}:3:14)`;
+        throw error;
+      });
+    for (const file of ['/_astro/Gone.AbCdEf12.js', '/_astro/Gone.AbCdEf12.js', '/elsewhere/other.js']) crash(file);
+  });
+  await until(() => crashes.length === 1);
+  await settle(f.page);
+  assert.deepEqual(crashes, [{ type: 'TypeError', file: 'Gone.AbCdEf12.js', line: 3, column: 14 }]);
+});
+
 test('a search on Products counts once per visit, never with its text', { timeout: 40_000 }, async (t) => {
   const f = await fixture(t, { usage: true });
   const { events, named } = await usageReports(f.page);

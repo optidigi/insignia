@@ -1,0 +1,174 @@
+import { createHash } from 'node:crypto';
+import type { BrowserError } from '@insignia/contracts';
+import { describeUnexpectedError } from './errors.js';
+import type { RuntimeEvent } from './events.js';
+
+/** `designer`: a shopper's page. */
+type Surface = 'server' | 'worker' | 'admin' | 'designer';
+export type ErrorPlace = {
+  file: string;
+  line: number;
+  column?: number | undefined;
+  /** In a merchant page: the line of source itself, because the built file has no names. */
+  function?: string | undefined;
+};
+/** An error as PostHog may know it: fixed codes and a place in our code. Never a message, an address or an ID. */
+export type ErrorReport = {
+  surface: Surface;
+  type: string;
+  /** What else is known of it, in fixed codes. */
+  value: string;
+  /** The same for each occurrence of one fault, also in a later build. */
+  fingerprint: string;
+  place?: ErrorPlace | undefined;
+  crashed: boolean;
+  release?: string | undefined;
+  /** These two stay here and lead to the store's analytics ID. */
+  shopId?: string | undefined;
+  shopDomain?: string | undefined;
+};
+
+/** Of a log line, only these fields. Its IDs stay out. */
+const CODES = ['errorCode', 'failureKind', 'providerCode', 'errorKind', 'providerKind', 'refusalReason'] as const;
+const CONTEXT = [
+  'adminRoute',
+  'systemRoute',
+  'buyerStage',
+  'proposalStage',
+  'unpersistedStage',
+  'databasePool',
+  'httpStatus',
+] as const;
+
+/** A build gives a file another hash. */
+const stableFile = (file: string) => file.replace(/[._-][\w-]{8}(?=\.m?js$)/, '');
+const fingerprint = (...parts: (string | undefined)[]) =>
+  createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+/** Without the line, which moves with every change above it. */
+const stablePlace = (place: ErrorPlace) => `${stableFile(place.file)} ${place.function ?? ''}`;
+
+function sitePlace(site: unknown, name: unknown): ErrorPlace | undefined {
+  const [, file, line] = (typeof site === 'string' && /^(.+):(\d+)$/.exec(site)) || [];
+  return file ? { file, line: Number(line), ...(typeof name === 'string' ? { function: name } : {}) } : undefined;
+}
+
+/** `details` are those of the log line, already checked against their lists. */
+export function loggedErrorReport(
+  surface: Surface,
+  event: RuntimeEvent,
+  details: Readonly<Record<string, unknown>>,
+): ErrorReport {
+  const pick = (keys: readonly string[]) => keys.flatMap((key) => (details[key] === undefined ? [] : [details[key]]));
+  const type = String(details.errorClass ?? event);
+  const place = sitePlace(details.errorSite, details.errorFunction);
+  const codes = pick(CODES).join(' ');
+  return {
+    surface,
+    type,
+    value: [event, codes, ...pick(CONTEXT)].filter(Boolean).join(' '),
+    // One fault can show on many routes; its place tells it apart better.
+    fingerprint: fingerprint(surface, event, type, codes, place ? stablePlace(place) : pick(CONTEXT).join(' ')),
+    place,
+    crashed: false,
+    ...(typeof details.shopId === 'string' ? { shopId: details.shopId } : {}),
+  };
+}
+
+export function processCrashReport(surface: Surface, error: unknown): ErrorReport {
+  const { errorClass, errorCode, errorSite, errorFunction } = describeUnexpectedError(error);
+  const place = sitePlace(errorSite, errorFunction);
+  return {
+    surface,
+    type: errorClass,
+    value: ['process_crashed', errorCode].filter(Boolean).join(' '),
+    fingerprint: fingerprint(surface, 'process_crashed', errorClass, errorCode, place && stablePlace(place)),
+    place,
+    crashed: true,
+  };
+}
+
+/** `source`: the place in our source, where it could be found. */
+export function browserErrorReport(
+  surface: Surface,
+  { type, file, line, column, release }: BrowserError,
+  store: Pick<ErrorReport, 'shopId' | 'shopDomain'>,
+  source?: ErrorPlace | null,
+): ErrorReport {
+  return {
+    surface,
+    type,
+    value: 'page_crashed',
+    fingerprint: fingerprint(surface, type, source ? stablePlace(source) : `${file} ${line} ${column}`),
+    place: source ?? { file, line, column },
+    crashed: true,
+    release,
+    ...store,
+  };
+}
+
+const HOUR_MS = 60 * 60_000;
+/** Different errors of one store. A forged report of a shopper's page can't make more than these. */
+const PER_STORE = 10;
+const PER_SURFACE = 100;
+
+/** Each error once an hour per store, so that an outage makes no flood. */
+export function createErrorLimit() {
+  let hour = 0;
+  const seen = new Set<string>();
+  const counts = new Map<string, number>();
+  return ({ surface, fingerprint, shopId, shopDomain }: ErrorReport, now: number): boolean => {
+    const current = Math.floor(now / HOUR_MS);
+    if (current !== hour) {
+      hour = current;
+      seen.clear();
+      counts.clear();
+    }
+    const store = shopId ?? shopDomain;
+    const key = `${fingerprint} ${store ?? ''}`;
+    if (seen.has(key)) return false;
+    const limits: [string, number][] = [
+      [surface, PER_SURFACE],
+      ...(store ? [[`${surface} ${store}`, PER_STORE] as [string, number]] : []),
+    ];
+    if (limits.some(([name, limit]) => (counts.get(name) ?? 0) >= limit)) return false;
+    seen.add(key);
+    for (const [name] of limits) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return true;
+  };
+}
+
+/** The properties of PostHog's `$exception` event (posthog.com/docs/error-tracking/installation/manual). */
+export function exceptionProperties({ surface, type, value, fingerprint, place, crashed, release }: ErrorReport) {
+  return {
+    $exception_list: [
+      {
+        type,
+        value,
+        mechanism: { type: 'generic', handled: !crashed, synthetic: false },
+        ...(place
+          ? {
+              stacktrace: {
+                type: 'raw',
+                frames: [
+                  {
+                    platform: 'custom',
+                    lang: 'javascript',
+                    function: place.function ?? '?',
+                    filename: place.file,
+                    lineno: place.line,
+                    ...(place.column === undefined ? {} : { colno: place.column }),
+                    resolved: true,
+                    in_app: true,
+                  },
+                ],
+              },
+            }
+          : {}),
+      },
+    ],
+    $exception_fingerprint: fingerprint,
+    $exception_level: crashed ? 'fatal' : 'error',
+    surface,
+    ...(release ? { shopify_release: release } : {}),
+  };
+}

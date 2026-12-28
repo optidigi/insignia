@@ -120,6 +120,7 @@ export interface RuntimeLogDetails {
   failureKind?: WorkerFailureKind;
   httpStatus?: number;
   errorSite?: string;
+  errorFunction?: string;
   credentialVersion?: string;
   credentialState?: CredentialStateDiagnostic;
   credentialAccessExpired?: boolean;

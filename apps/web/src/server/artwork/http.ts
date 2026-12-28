@@ -5,6 +5,7 @@ import {
   type ArtworkTimingDiagnostic,
   type BuyerFailureDiagnostic,
   createObservability,
+  describeErrorSite,
 } from '@insignia/observability';
 import { AdminOnlineIdentityError } from '@insignia/shopify';
 import type { AdminActor } from '../admin/contracts.js';
@@ -227,6 +228,11 @@ export function recordBuyerUnexpected(
   correlationId: string = randomUUID(),
 ): void {
   try {
-    record?.({ buyerStage, correlationId, errorClass: error instanceof TypeError ? 'TypeError' : 'UnexpectedFailure' });
+    record?.({
+      buyerStage,
+      correlationId,
+      errorClass: error instanceof TypeError ? 'TypeError' : 'UnexpectedFailure',
+      ...describeErrorSite(error),
+    });
   } catch {}
 }

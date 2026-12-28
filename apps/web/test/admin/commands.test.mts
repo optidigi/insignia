@@ -441,6 +441,7 @@ test('an unexpected admin failure is recorded by safe fields only and keeps the 
     'correlationId',
     'errorClass',
     'errorCode',
+    'errorFunction',
     'errorSite',
     'httpMethod',
   ]);
@@ -472,12 +473,13 @@ test('an unexpected admin failure is recorded by safe fields only and keeps the 
   assert.equal(failed.status, 503);
   assert.deepEqual(await failed.json(), { error: 'Admin service unavailable' });
   assert.deepEqual(
-    { ...(recorded[1] as object), errorSite: undefined, correlationId: undefined },
+    { ...(recorded[1] as object), errorSite: undefined, errorFunction: undefined, correlationId: undefined },
     {
       adminRoute: 'product-config-command',
       httpMethod: 'POST',
       errorClass: 'Error',
       errorSite: undefined,
+      errorFunction: undefined,
       correlationId: undefined,
     },
   );
@@ -541,12 +543,13 @@ test('an admin failure names its provider answer, internal tenant and the correl
   assert.equal(response.status, 503);
   assert.equal(recorded.length, 1);
   assert.deepEqual(
-    { ...recorded[0], errorSite: undefined },
+    { ...recorded[0], errorSite: undefined, errorFunction: undefined },
     {
       adminRoute: 'catalog',
       httpMethod: 'GET',
       errorClass: 'CatalogReadError',
       errorSite: undefined,
+      errorFunction: undefined,
       providerCode: 'HTTP_403',
       errorKind: 'http_error',
       correlationId: correlations[0],

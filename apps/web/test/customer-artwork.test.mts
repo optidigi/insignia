@@ -195,6 +195,7 @@ test('an unexpected artwork-link failure is recorded by safe fields only and kee
     'correlationId',
     'errorClass',
     'errorCode',
+    'errorFunction',
     'errorSite',
     'httpMethod',
   ]);
@@ -299,7 +300,13 @@ test('an unexpected customer-artwork failure records one buyer failure and keeps
   );
   assert.equal(recorded.length, 2);
   for (const failure of recorded as Record<string, unknown>[]) {
-    assert.deepEqual(Object.keys(failure).sort(), ['buyerStage', 'correlationId', 'errorClass']);
+    assert.deepEqual(Object.keys(failure).sort(), [
+      'buyerStage',
+      'correlationId',
+      'errorClass',
+      'errorFunction',
+      'errorSite',
+    ]);
     assert.equal(failure.buyerStage, 'customer-artwork');
     assert.match(String(failure.correlationId), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   }

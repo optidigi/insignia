@@ -67,7 +67,7 @@ test('an unexpected webhook handoff failure records one system failure and keeps
   );
   assert.deepEqual(outcomes, ['rejected', 'rejected']);
   assert.equal(recorded.length, 2);
-  assert.deepEqual(keys(recorded[0]), ['errorClass', 'errorCode', 'errorSite', 'systemRoute']);
+  assert.deepEqual(keys(recorded[0]), ['errorClass', 'errorCode', 'errorFunction', 'errorSite', 'systemRoute']);
   const first = recorded[0] as Record<string, unknown>;
   assert.equal(first.systemRoute, 'shopify-webhook');
   assert.equal(first.errorClass, 'RangeError');
@@ -124,7 +124,7 @@ test('a failing webhook route setup records one system failure and keeps the exa
   const response = await handleShopifyWebhookRoute(webhookRequest(), setupFailure, (failure) => recorded.push(failure));
   assert.deepEqual(await snapshot(response), unavailable);
   assert.equal(recorded.length, 1);
-  assert.deepEqual(keys(recorded[0]), ['errorClass', 'errorSite', 'systemRoute']);
+  assert.deepEqual(keys(recorded[0]), ['errorClass', 'errorFunction', 'errorSite', 'systemRoute']);
   assert.equal((recorded[0] as Record<string, unknown>).systemRoute, 'shopify-webhook-setup');
   assert.equal((recorded[0] as Record<string, unknown>).errorClass, 'Error');
   assert.doesNotMatch(JSON.stringify(recorded), leaked);
@@ -167,7 +167,7 @@ test('an unexpected metrics scrape failure records one system failure and keeps 
   );
   assert.equal(recorded.length, 2);
   for (const value of recorded as Record<string, unknown>[]) {
-    assert.deepEqual(keys(value), ['errorClass', 'errorSite', 'systemRoute']);
+    assert.deepEqual(keys(value), ['errorClass', 'errorFunction', 'errorSite', 'systemRoute']);
     assert.equal(value.systemRoute, 'internal-metrics');
     assert.equal(value.errorClass, 'Error');
   }

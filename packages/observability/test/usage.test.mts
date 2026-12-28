@@ -1,14 +1,24 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { createUsageTracking, type UsageStore } from '../dist/index.js';
+import {
+  browserErrorReport,
+  createObservability,
+  createUsageTracking,
+  reportProcessErrors,
+  type UsageStore,
+} from '../dist/index.js';
 
 type Sent = {
   event: string;
   distinct_id: string;
   uuid: string;
   timestamp: string;
+  options?: Record<string, unknown>;
   properties: Record<string, unknown>;
 };
 const shopId = randomUUID();
@@ -38,6 +48,7 @@ function setup(
     store: () => ({
       identity: async () => ({ analyticsId, secret: Buffer.alloc(32, 7), plan: 'free', testStore: false }),
       countDesigner: async () => {},
+      shopId: async (domain) => (domain === shopDomain ? shopId : null),
       ...options.store,
     }),
     logger: { warn: (event, details) => logged.push([event, details]) },
@@ -203,4 +214,176 @@ test('a full waiting list drops new events instead of growing', async () => {
   open();
   await usage.stop(5000);
   assert.equal(sent.length, 200);
+});
+
+/** The error log of this process, reported by `usage`. */
+function errorLog(usage: Parameters<typeof reportProcessErrors>[0]) {
+  const before = process.listeners('uncaughtException');
+  reportProcessErrors(usage, 'worker');
+  for (const listener of process.listeners('uncaughtException'))
+    if (!before.includes(listener)) process.off('uncaughtException', listener);
+  return createObservability({ stream: new Writable({ write: (_chunk, _encoding, done) => done() }) }).logger;
+}
+const exception = (sent: Sent | undefined) => {
+  const list = sent?.properties.$exception_list as {
+    type: string;
+    value: string;
+    mechanism: unknown;
+    stacktrace?: { type: string; frames: Record<string, unknown>[] };
+  }[];
+  assert.equal(list.length, 1);
+  return list[0]!;
+};
+
+test('a logged error becomes an exception of its store with only fixed codes and a place', async () => {
+  const { usage, sent, raw } = setup({
+    store: {
+      identity: async () => ({ analyticsId, secret: Buffer.alloc(32, 7), plan: 'pro', testStore: true }),
+    },
+  });
+  const logger = errorLog(usage);
+  const inboxId = randomUUID();
+  const failed = {
+    shopId,
+    inboxId,
+    errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE',
+    failureKind: 'unexpected.error',
+    errorSite: 'apps/worker/dist/purchase-runner.js:120',
+    errorFunction: 'discoverOrder',
+    httpStatus: 503,
+  } as const;
+  logger.error('queue_job_rejected', failed);
+  logger.warn('queue_job_rejected', failed);
+  logger.info('worker_started');
+  await usage.stop(2000);
+
+  assert.equal(sent.length, 1);
+  const [event] = sent;
+  assert.equal(event?.event, '$exception');
+  assert.equal(event?.distinct_id, `${analyticsId}:store`);
+  assert.deepEqual(event?.properties.$exception_list, [
+    {
+      type: 'PURCHASE_DISCOVERY_UNAVAILABLE',
+      value: 'queue_job_rejected unexpected.error 503',
+      mechanism: { type: 'generic', handled: true, synthetic: false },
+      stacktrace: {
+        type: 'raw',
+        frames: [
+          {
+            platform: 'custom',
+            lang: 'javascript',
+            function: 'discoverOrder',
+            filename: 'apps/worker/dist/purchase-runner.js',
+            lineno: 120,
+            resolved: true,
+            in_app: true,
+          },
+        ],
+      },
+    },
+  ]);
+  assert.match(String(event?.properties.$exception_fingerprint), /^[a-f0-9]{64}$/);
+  const { surface, store, plan, is_test_store, app_version, environment, $groups, $set, $geoip_disable } =
+    event?.properties ?? {};
+  assert.deepEqual(
+    { surface, store, plan, is_test_store, app_version, environment, $groups, $set, $geoip_disable },
+    {
+      surface: 'worker',
+      store: analyticsId,
+      plan: 'pro',
+      is_test_store: true,
+      app_version: 'abc123',
+      environment: 'staging',
+      $groups: { store: analyticsId },
+      $set: { store: analyticsId },
+      $geoip_disable: true,
+    },
+  );
+  for (const secret of [shopId, inboxId, 'fancy-shirts']) assert.ok(!raw.join().includes(secret));
+});
+
+test('an error of no store has no person, and one of a store without statistics is not sent', async () => {
+  const { usage, sent } = setup({ store: { identity: async () => null } });
+  const logger = errorLog(usage);
+  logger.error('queue_job_rejected', { shopId, errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE' });
+  usage.reportError(
+    browserErrorReport(
+      'designer',
+      { type: 'Error', file: 'a.js', line: 1, column: 1 },
+      { shopDomain: 'gone.myshopify.com' },
+    ),
+  );
+  logger.error('worker_queue_fault', { errorClass: 'QueueRuntimeError' });
+  await usage.stop(2000);
+  assert.deepEqual(
+    sent.map(({ distinct_id, options, properties }) => [distinct_id, options, properties.store]),
+    [['insignia:worker', { process_person_profile: false }, undefined]],
+  );
+  assert.equal(exception(sent[0]).stacktrace, undefined);
+});
+
+test('one fault keeps its fingerprint when the build moves it, and another fault has its own', async () => {
+  const prints = async (details: object) => {
+    const { usage, sent } = setup();
+    errorLog(usage).error('system_request_failed', {
+      systemFailure: { systemRoute: 'page', errorClass: 'TypeError', ...details },
+    });
+    await usage.stop(2000);
+    return sent[0]?.properties.$exception_fingerprint;
+  };
+  const place = { errorSite: 'dist/server/chunks/billing_SqipQjME.mjs:13', errorFunction: 'readPlan' };
+  const first = await prints(place);
+  assert.equal(await prints({ ...place, errorSite: 'dist/server/chunks/billing_YsNYgPZ5.mjs:99' }), first);
+  assert.equal(await prints({ ...place, systemRoute: 'internal-metrics' }), first);
+  assert.notEqual(await prints({ ...place, errorFunction: 'writePlan' }), first);
+  assert.notEqual(await prints({ ...place, errorClass: 'RangeError' }), first);
+});
+
+test('an outage reports each error once an hour per store, and forged crashes reach a limit', async () => {
+  const { usage, sent, pass } = setup();
+  const logger = errorLog(usage);
+  const rejected = (shop: string) =>
+    logger.error('queue_job_rejected', { shopId: shop, errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE' });
+  const other = randomUUID();
+  for (let index = 0; index < 50; index++) for (const shop of [shopId, other]) rejected(shop);
+  pass(60 * 60_000);
+  rejected(shopId);
+  for (let line = 1; line <= 50; line++)
+    usage.reportError(browserErrorReport('designer', { type: 'Error', file: 'a.js', line, column: 1 }, { shopDomain }));
+  await usage.stop(5000);
+  const from = (surface: string) => sent.filter(({ properties }) => properties.surface === surface).length;
+  assert.deepEqual([from('worker'), from('designer')], [3, 10]);
+});
+
+test('a crash is reported without its message, and ends the process as before', async () => {
+  const run = async (...args: string[]) => {
+    const startedAt = performance.now();
+    const child = spawn(process.execPath, [new URL('./fixtures/crash.mts', import.meta.url).pathname, ...args]);
+    let output = '';
+    let printed = '';
+    child.stdout.on('data', (chunk) => (output += chunk));
+    child.stderr.on('data', (chunk) => (printed += chunk));
+    const [code] = await once(child, 'close');
+    assert.equal(code, 1);
+    assert.match(printed, /OrderFault.*: jan@example\.com/, 'our own log still has the whole error');
+    return { output, ms: performance.now() - startedAt };
+  };
+  const [thrown, rejected, off, slow] = await Promise.all([
+    run('throw'),
+    run('rejection'),
+    run('off'),
+    run('throw', 'never'),
+  ]);
+  for (const { output } of [thrown, rejected]) {
+    const { batch } = JSON.parse(output) as { batch: Sent[] };
+    assert.equal(batch.length, 1);
+    const { type, value, mechanism } = exception(batch[0]);
+    assert.deepEqual([type, value], ['OrderFault', 'process_crashed']);
+    assert.deepEqual(mechanism, { type: 'generic', handled: false, synthetic: false });
+    assert.equal(batch[0]?.properties.$exception_level, 'fatal');
+    assert.ok(!output.includes('jan@'));
+  }
+  assert.equal(off.output, '');
+  assert.equal(slow.output, '');
+  assert.ok(slow.ms < 5000);
 });

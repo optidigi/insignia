@@ -11,6 +11,7 @@ import {
 import { buyerFailureDetails, buyerTimingDetails, eligibilityFailureDetails } from './buyer.js';
 import { databasePoolErrorDetails } from './database-pool.js';
 import { RUNTIME_EVENTS, type RuntimeEvent, type RuntimeLogDetails } from './events.js';
+import { errorLogged } from './logged-errors.js';
 import { drainDetails, functionBlockingDetails, preparationStoppedDetails } from './publication.js';
 import { artworkTimingDetails, configTimingDetails, publicationTimingDetails } from './request-timing.js';
 import { safeDetails, schemaLedgerDetails, unpersistedRefreshDetails } from './worker.js';
@@ -41,7 +42,8 @@ export {
   STOREFRONT_TOKEN_OUTCOMES,
 } from './buyer.js';
 export { DATABASE_POOLS, type DatabasePoolErrorDiagnostic, databasePoolErrorReporter } from './database-pool.js';
-export { describeUnexpectedError, type UnexpectedErrorDiagnostic } from './errors.js';
+export { browserErrorReport, type ErrorPlace, type ErrorReport } from './error-report.js';
+export { describeErrorSite, describeUnexpectedError, type UnexpectedErrorDiagnostic } from './errors.js';
 export type { RuntimeEvent, RuntimeLogDetails } from './events.js';
 export {
   FUNCTION_BLOCKING_STAGES,
@@ -66,6 +68,7 @@ export {
 export {
   createUsageTracking,
   posthogHost,
+  reportProcessErrors,
   type TrackUsage,
   type UsageStore,
   type UsageSubject,
@@ -150,7 +153,9 @@ export function createObservability(options: { stream?: Writable; level?: 'debug
     },
     error(event: RuntimeEvent, details: RuntimeLogDetails = {}) {
       if (!EVENTS.has(event)) throw new Error('Invalid runtime event');
-      rawLogger.error({ event, ...eventDetails(event, details) });
+      const checked = eventDetails(event, details);
+      rawLogger.error({ event, ...checked });
+      errorLogged(event, { ...checked });
     },
   };
 
