@@ -200,7 +200,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 | `INSIGNIA_DASHBOARD_OPERATORS` | The owners' addresses, separated by commas |
 | `INSIGNIA_DASHBOARD_ORIGIN` | `https://<host>`, the only page that changes are accepted from. It also decides whether the pages say production or staging |
 | `DATABASE_URL` | The role above |
-| `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: a personal API key for this one project with only `error_tracking:read` |
+| `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: the [key for PostHog](#worker-switches-and-triage) and the project's number, for the crash list |
 | `INSIGNIA_DASHBOARD_MONITOR_DIR` | Optional: the monitor's `aggregates` directory, read-only, for the last backup and overdue deletions |
 
 - **503 on every page:** a required setting is missing or wrong. The log line `dashboard_not_set_up` names it, without its value.
@@ -233,18 +233,18 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 1. The privacy texts are live, and the owner has checked again whether merchants need 30 days' notice.
 2. A PostHog project in the EU for this environment only, with **Discard client IP data** on; otherwise it stores our server's address with each event. Turn error tracking on there, with a monthly spending limit for it.
 3. Migrations 109 to 113, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences, and without 112 no Designer opens and nothing can be bought or published. Mark our own stores as test stores in the dashboard. 113 is only for the [monitor's signal about Shopify](../alerts/README.md#aggregate-sources), which works without PostHog.
-4. The settings below. The two keys go into infra's encrypted secrets, the rest into `compose.yaml`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
+4. The settings below. The API key goes into infra's encrypted secrets as `POSTHOG_API_KEY`, the rest into its `apps/insignia/<environment>.env`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
 5. On staging, with a test store on the app version whose Designer reports use:
    - Open the Designer on a product page. Shopify's proxy must pass `X-Insignia-Usage: 1` on the configuration answer, and an empty 204 on `POST …/v1/usage`.
    - Turn its statistics off on its page in the dashboard, with the deletion in PostHog, then `UPDATE analytics_deletions SET next_attempt_at=now()`. Its persons disappear from PostHog, and days later its events and the row.
 
 | Setting | Where | Value |
 | --- | --- | --- |
-| `POSTHOG_PROJECT_KEY` | web, worker | The project's key for sending events |
+| `POSTHOG_PROJECT_KEY` | web, worker | The project's key for sending events. It can't read, so it is no secret |
 | `POSTHOG_HOST` | web, worker | Only when it isn't `https://eu.i.posthog.com` |
 | `INSIGNIA_COMMIT` | web, worker | Don't set it: each image carries its own commit, which events report as the app version. `unknown` means it was built without one |
 | `POSTHOG_PROJECT_ID` | worker | The project's number |
-| `POSTHOG_DELETION_KEY` | worker | A personal API key for this one project, with only `person:read` and `person:write`. Never in web |
+| `POSTHOG_DELETION_KEY` | worker | An API key for this one project, with only `person:read`, `person:write` and `error_tracking:read`; the dashboard reads the crash list with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
 
 - `store_plan_not_saved` (warn): the last known plan of a store wasn't stored, usually because migration 112 or a grant is missing. The next answer from Shopify tries again. Nothing else is affected.
 - `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.
