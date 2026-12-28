@@ -1,0 +1,11 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+Astro.response.status = 404;
+---
+
+<Layout title="Not found">
+  <h1>Nothing here</h1>
+  <p>The page doesn’t exist, or what it was about is already solved or deleted.</p>
+  <p><a class="button" href="/">To the overview</a></p>
+</Layout>

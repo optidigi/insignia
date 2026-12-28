@@ -1,0 +1,115 @@
+---
+import Changes from '../components/Changes.astro';
+import Icon from '../components/Icon.astro';
+import StoreLink from '../components/StoreLink.astro';
+import Layout from '../layouts/Layout.astro';
+import { count, formatMoment, since } from '../lib/format.ts';
+import { groupProblems, problemPlace } from '../lib/problems.ts';
+import { systemProblems } from '../lib/system.ts';
+import { problemWait, problemWords } from '../lib/words.ts';
+
+const SHOWN = 10;
+const { data } = Astro.locals;
+const { problems, newStores, counts, changes } = await data.overview();
+const now = data.now();
+const broken = systemProblems(await data.system(), now);
+const ours = groupProblems(problems.filter(({ needsUs }) => needsUs));
+const open = broken.length + ours.length;
+const waiting = groupProblems(problems.filter(({ needsUs }) => !needsUs));
+---
+
+<Layout title="Overview">
+  <div class="verdict">
+    <Icon kind={open ? 'bad' : 'good'} />
+    <div>
+      <h1>{open ? `${count(open, 'thing')} need${open === 1 ? 's' : ''} you` : 'Everything is fine'}</h1>
+      <p class="muted">
+        {open ? 'Most urgent first.' : 'Nothing needs you today.'} Checked {formatMoment(now)}.
+      </p>
+    </div>
+  </div>
+
+  {
+    open > 0 && (
+      <section aria-label="What needs you">
+        <ul class="rows">
+          {broken.map(({ name, says, todo }) => (
+            <li>
+              <span class="grow">
+                <a class="strong" href="/system">{name}: {says.toLowerCase()}</a>
+                <span class="line">{todo}</span>
+              </span>
+            </li>
+          ))}
+          {ours.slice(0, SHOWN).map(({ first, all }) => (
+            <li>
+              <span class="grow">
+                <a class="strong" href={`${problemPlace(first)}#${first.id}`}>{problemWords[first.kind].title(first.subject, all.length)}</a>
+                <span class="line muted">
+                  {first.store && <Fragment><StoreLink store={first.store} />,{' '}</Fragment>}{since(first.since, now)}
+                </span>
+                <span class="line">{problemWords[first.kind].todo}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        {ours.length > SHOWN && <p><a class="button" href="/errors">The other {ours.length - SHOWN}</a></p>}
+      </section>
+    )
+  }
+  {
+    waiting.length > 0 && (
+      <section>
+        <h2>Solves itself</h2>
+        <ul class="rows">
+          {waiting.map(({ first, all }) => (
+            <li>
+              <Icon kind="wait" />
+              <span class="grow">
+                {problemWords[first.kind].title(first.subject, all.length)}{' '}
+                <span class="muted">
+                  {first.kind === 'shopify-unreachable' ? `at ${count(all.length, 'store')}, ` : ''}for {since(first.since, now)}
+                </span>
+                <span class="line muted">{problemWait(first)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+
+  <section>
+    <h2>Now</h2>
+    <dl class="facts">
+      <div><dt>Stores with Insignia</dt><dd>{counts.installed}</dd></div>
+      <div><dt>Sold in the last 30 days</dt><dd>{count(counts.selling, 'store')}</dd></div>
+      <div><dt>Orders, last 24 hours</dt><dd>{counts.ordersLastDay}</dd></div>
+      <div><dt>The 24 hours before</dt><dd>{counts.ordersDayBefore}</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h2>New stores this week</h2>
+    {
+      newStores.length ? (
+        <ul class="rows">
+          {newStores.map((store) => (
+            <li>
+              <span class="grow whole"><StoreLink store={store} /></span>
+              <span class="muted">{since(store.installedAt, now)} ago</span>
+              <span>{store.stepsDone} of 4 steps</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="muted">No new stores this week.</p>
+      )
+    }
+  </section>
+
+  <section>
+    <h2>Last changes by us</h2>
+    {changes.length ? <Changes changes={changes} /> : <p class="muted">Nobody changed anything yet.</p>}
+  </section>
+</Layout>

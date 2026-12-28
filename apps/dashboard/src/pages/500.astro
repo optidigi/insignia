@@ -1,0 +1,20 @@
+---
+import Icon from '../components/Icon.astro';
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout title="No answer" bare>
+  <div class="verdict">
+    <Icon kind="bad" />
+    <div>
+      <h1>The dashboard can’t show anything now</h1>
+      <p class="muted">It gets no answer from the database.</p>
+    </div>
+  </div>
+  <p>The app may have the same trouble. Open Insignia in a test store to see whether it works.</p>
+  <ul>
+    <li><strong>It works there:</strong> only the dashboard has a problem. Try again in a few minutes.</li>
+    <li><strong>It doesn’t:</strong> tell a developer now. You also get a mail about it.</li>
+  </ul>
+  <p><a class="button" href={Astro.url.pathname}>Try again</a></p>
+</Layout>

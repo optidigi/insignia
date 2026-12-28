@@ -225,6 +225,25 @@ importers:
         specifier: 7.1.2
         version: 7.1.2
 
+  apps/dashboard:
+    dependencies:
+      '@astrojs/node':
+        specifier: 11.2.2
+        version: 11.2.2(astro@7.5.3(@types/node@26.6.12)(aws4fetch@1.0.20)(esbuild@0.28.2)(yaml@2.9.1))(supports-color@7.2.0)
+      astro:
+        specifier: 7.5.3
+        version: 7.5.3(@types/node@26.6.12)(aws4fetch@1.0.20)(esbuild@0.28.2)(yaml@2.9.1)
+    devDependencies:
+      '@astrojs/check':
+        specifier: 0.9.12
+        version: 0.9.12(prettier@3.10.3)(typescript@6.0.3)
+      '@types/node':
+        specifier: 26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
   apps/storefront:
     dependencies:
       '@insignia/contracts':

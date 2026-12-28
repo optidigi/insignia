@@ -1,0 +1,27 @@
+---
+import type { LoggedChange } from '../data/types.ts';
+import { formatMoment, personName } from '../lib/format.ts';
+import { changeText } from '../lib/words.ts';
+import StoreLink from './StoreLink.astro';
+
+interface Props {
+  changes: readonly LoggedChange[];
+  hideStore?: boolean;
+}
+const { changes, hideStore = false } = Astro.props;
+---
+
+<ul class="log">
+  {
+    changes.map((entry) => (
+      <li>
+        <span class="muted when">{formatMoment(entry.at)}</span>
+        <span>
+          {personName(entry.by)} {changeText(entry)}
+          {entry.store && !hideStore && <Fragment>{' '}for <StoreLink store={entry.store} /></Fragment>}.{' '}
+          <span class="muted">“{entry.reason}”</span>
+        </span>
+      </li>
+    ))
+  }
+</ul>

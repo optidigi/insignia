@@ -1,0 +1,44 @@
+---
+import Icon from '../components/Icon.astro';
+import Layout from '../layouts/Layout.astro';
+import { count } from '../lib/format.ts';
+import { systemChecks } from '../lib/system.ts';
+
+const { data } = Astro.locals;
+const system = await data.system();
+const checks = systemChecks(system, data.now());
+const bad = checks.filter(({ state }) => state === 'bad').length;
+const slow = checks.some(({ state }) => state === 'wait');
+const words = { good: 'Fine', wait: 'Being tried again', bad: 'Needs you', none: 'Nothing to check' };
+---
+
+<Layout title="System">
+  <h1>System</h1>
+  <p class="state">
+    <Icon kind={bad ? 'bad' : slow ? 'wait' : 'good'} />
+    {bad ? `${count(bad, 'part')} need${bad === 1 ? 's' : ''} you` : slow ? 'Running, one part solves itself' : 'Everything runs'}
+  </p>
+  <ul class="rows checks">
+    {
+      checks.map(({ name, state, says, todo }) => (
+        <li>
+          <Icon kind={state} />
+          <span class="grow">
+            <strong>{name}</strong><span class="hidden">: {words[state]}.</span>
+            <span class="line">{says}</span>
+            {todo && <span class="line"><strong>{todo}</strong></span>}
+          </span>
+        </li>
+      ))
+    }
+  </ul>
+  <section>
+    <h2>Not visible here</h2>
+    <ul class="rows">
+      <li><span class="grow">Backups<span class="line muted">The server mails when the last good one is older than a day.</span></span></li>
+      <li><span class="grow">Alerts that were sent<span class="line muted">They are in the mailbox insignia@optidigi.nl.</span></span></li>
+      <li><span class="grow">The shop pages themselves<span class="line muted">Fine here means that our side works. Open a test store to be sure.</span></span></li>
+    </ul>
+  </section>
+  <p class="muted small">Version of this dashboard: {system.commit ?? 'not known'}</p>
+</Layout>

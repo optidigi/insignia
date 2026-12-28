@@ -1,0 +1,43 @@
+---
+import Icon from '../components/Icon.astro';
+import Problems from '../components/Problems.astro';
+import Layout from '../layouts/Layout.astro';
+import { count } from '../lib/format.ts';
+import { groupProblems, problemPlace } from '../lib/problems.ts';
+
+const all = (await Astro.locals.data.problems()).filter((problem) => problemPlace(problem) === '/errors');
+const ours = all.filter(({ needsUs }) => needsUs);
+const waiting = all.filter(({ needsUs }) => !needsUs);
+const open = groupProblems(ours).length;
+---
+
+<Layout title="Errors">
+  <h1>Errors</h1>
+  <p class="state">
+    <Icon kind={open ? 'bad' : 'good'} />
+    {open ? `${count(open, 'problem')} need${open === 1 ? 's' : ''} you, most urgent first` : 'No problems need you'}
+  </p>
+  {
+    ours.length > 0 && (
+      <section>
+        <h2>Needs you</h2>
+        <Problems problems={ours} />
+      </section>
+    )
+  }
+  {
+    waiting.length > 0 && (
+      <section>
+        <h2>Solves itself</h2>
+        <Problems problems={waiting} />
+      </section>
+    )
+  }
+  <section>
+    <h2>Crashes in our own code</h2>
+    <p>
+      New and frequent ones are in <a href="https://eu.posthog.com/error_tracking" rel="noreferrer">PostHog</a>, which mails about a new one. They aren’t in our database, so they don’t count here.
+    </p>
+  </section>
+  <p class="muted small">To reach a store, look up its contact address in <a href="https://partners.shopify.com" rel="noreferrer">Shopify Partners</a>. We don’t store it.</p>
+</Layout>

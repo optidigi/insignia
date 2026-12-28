@@ -1,0 +1,106 @@
+---
+import Icon from '../components/Icon.astro';
+import Problems from '../components/Problems.astro';
+import StoreLink from '../components/StoreLink.astro';
+import type { DeletionRequest } from '../data/types.ts';
+import Layout from '../layouts/Layout.astro';
+import { count, formatDay, since } from '../lib/format.ts';
+
+const { data } = Astro.locals;
+const { requests, posthog, problems, statisticsOff } = await data.data();
+const now = data.now();
+const kinds: Record<DeletionRequest['kind'], string> = {
+  store: 'Delete a store',
+  shopper: 'Delete a customer',
+  copy: 'Copy of a customer’s data',
+};
+const progress = (request: DeletionRequest) => {
+  if (request.kind === 'copy') return 'The store can download it in Insignia';
+  if (request.state === 'done') return `Deleted${request.finishedAt ? ` on ${formatDay(request.finishedAt)}` : ''}`;
+  if (request.state === 'held') return 'Can’t start yet';
+  return request.state === 'running' ? 'Deleting now' : 'Starts within a minute';
+};
+const icon = ({ state }: DeletionRequest) => (state === 'done' ? 'good' : state === 'held' ? 'bad' : 'wait');
+const deadline = (request: DeletionRequest) => new Date(Date.parse(request.askedAt) + 30 * 24 * 60 * 60_000);
+const search = Astro.url.searchParams.get('missing');
+---
+
+<Layout title="Data">
+  <h1>Data</h1>
+  <p class="state">
+    <Icon kind={problems.length ? 'bad' : 'good'} />
+    {problems.length ? `${count(problems.length, 'deletion')} need${problems.length === 1 ? 's' : ''} you` : 'All deletions are on time'}
+  </p>
+  {
+    problems.length > 0 && (
+      <section>
+        <h2>Needs you</h2>
+        <Problems problems={problems} />
+      </section>
+    )
+  }
+
+  <section>
+    <h2>Requests from Shopify</h2>
+    <p class="muted">They come in and are handled by themselves. This is the last 90 days.</p>
+    {
+      requests.length ? (
+        <table class="cards">
+          <thead><tr><th>Request</th><th>Store</th><th>Asked</th><th>Progress</th></tr></thead>
+          <tbody>
+            {requests.map((request) => (
+              <tr>
+                <td>
+                  {kinds[request.kind]}
+                  {request.orders !== null && <span class="note">{count(request.orders, 'order')}</span>}
+                </td>
+                <td data-label="Store">{request.store ? <StoreLink store={request.store} /> : <span class="muted">Address deleted too</span>}</td>
+                <td data-label="Asked" class="nowrap">{formatDay(request.askedAt)}</td>
+                <td data-label="Progress">
+                  <span class="with-icon"><Icon kind={icon(request)} /><span>
+                    {progress(request)}
+                    {request.state !== 'done' && <span class="muted">must be done by {formatDay(deadline(request))}</span>}
+                  </span></span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p class="empty">No requests.</p>
+      )
+    }
+    <p class="small muted">
+      {posthog.waiting && posthog.oldestAt
+        ? `PostHog is still deleting the statistics of ${count(posthog.waiting, 'store')}, already for ${since(posthog.oldestAt, now)}. That normally takes 10 to 12 days.`
+        : 'PostHog has nothing left to delete.'}
+    </p>
+  </section>
+
+  <section>
+    <h2>A request by email</h2>
+    <h3>A store or its staff doesn’t want to be measured</h3>
+    <form class="search" action="/change">
+      <input type="hidden" name="action" value="statistics" />
+      <label for="domain">Store address</label>
+      <input id="domain" name="domain" required maxlength="100" placeholder="name.myshopify.com" value={search ?? ''} autocomplete="off" aria-describedby={search === null ? undefined : 'missing'} aria-invalid={search === null ? undefined : 'true'} />
+      <button>Continue</button>
+      {search !== null && <p id="missing" class="error" role="alert">We have no store with this address. Check the spelling.</p>}
+    </form>
+    <h3>A shopper wants their data deleted</h3>
+    <p>Send them to the shop where they ordered. The shop erases the customer in Shopify, and Shopify then tells us.</p>
+    <h3>A store wants everything deleted</h3>
+    <p>The store removes Insignia in Shopify. Shopify asks us to delete everything about two days later.</p>
+  </section>
+
+  <section>
+    <h2>Statistics are off</h2>
+    {
+      statisticsOff.length ? (
+        <ul class="rows">{statisticsOff.map((store) => <li><StoreLink store={store} /></li>)}</ul>
+      ) : (
+        <p class="muted">For no store.</p>
+      )
+    }
+  </section>
+</Layout>

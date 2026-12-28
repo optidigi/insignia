@@ -1,0 +1,87 @@
+---
+import Icon from '../components/Icon.astro';
+import { SAMPLES } from '../data/sample.ts';
+import { personName } from '../lib/format.ts';
+import { groupProblems, problemPlace } from '../lib/problems.ts';
+import { systemProblems } from '../lib/system.ts';
+import { changeText } from '../lib/words.ts';
+import '../styles/dashboard.css';
+
+interface Props {
+  title: string;
+  /** Without anything from the database, for when that doesn't answer. */
+  bare?: boolean;
+}
+const { title, bare = false } = Astro.props;
+const { data, operator, sample } = Astro.locals;
+const path = Astro.url.pathname;
+const problems = bare ? [] : (await data.problems()).filter(({ needsUs }) => needsUs);
+const open = (place: string) => groupProblems(problems.filter((problem) => problemPlace(problem) === place)).length;
+const broken = bare ? 0 : systemProblems(await data.system(), data.now()).length;
+const screens = [
+  { href: '/', name: 'Overview', open: 0 },
+  { href: '/merchants', name: 'Merchants', open: 0 },
+  { href: '/features', name: 'Features', open: 0 },
+  { href: '/errors', name: 'Errors', open: open('/errors') },
+  { href: '/data', name: 'Data', open: open('/data') },
+  { href: '/system', name: 'System', open: broken },
+];
+const savedId = Astro.url.searchParams.get('saved');
+const saved = savedId && !bare ? await data.change(savedId) : null;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>{title} · Insignia dashboard</title>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <header>
+      <p class="brand">Insignia</p>
+      <nav aria-label="Screens">
+        <ul>
+          {
+            screens.map(({ href, name, open: waiting }) => {
+              const here = href === '/' ? path === '/' : path.startsWith(href);
+              return (
+                <li>
+                  <a href={href} aria-current={here ? 'page' : undefined}>
+                    {name}
+                    {waiting > 0 && <span class="badge">{waiting}<span class="hidden"> open</span></span>}
+                  </a>
+                </li>
+              );
+            })
+          }
+        </ul>
+      </nav>
+      <p class="who muted">{personName(operator)}</p>
+    </header>
+    <main id="main">
+      {
+        sample && (
+          <p class="sample">
+            <strong>Made-up data.</strong> Show:{' '}
+            {Object.entries(SAMPLES).map(([name, label]) => (
+              <a href={`/?sample=${name}`} aria-current={name === sample ? 'true' : undefined}>{label}</a>
+            ))}
+          </p>
+        )
+      }
+      {
+        saved && (
+          <p class="saved" role="status">
+            <Icon kind="good" /> Saved: you {changeText(saved)}.
+          </p>
+        )
+      }
+      <slot />
+    </main>
+  </body>
+</html>

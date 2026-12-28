@@ -12,6 +12,7 @@ background jobs, and Rust implements the Shopify Functions.
 ```text
 apps/
   web/          Embedded merchant app and buyer API
+  dashboard/    Our own dashboard, not for merchants
   storefront/   Theme integration, Designer host, and cart operations
   worker/       Webhook processing, recovery, and background jobs
 frontend/       Merchant UI, buyer Designer, and translations
@@ -35,6 +36,9 @@ corepack pnpm dev:admin
 Open the URL printed by `dev:admin`. It serves the merchant app on loopback with read-only fixture
 data. For the buyer Designer demo, run `corepack pnpm dev:ui:customer` and open `/scenarios` on the
 printed URL. See the [frontend guide](frontend/README.md) for UI ownership and preview options.
+
+`corepack pnpm dev:dashboard` builds our own dashboard and serves it with made-up data on
+http://127.0.0.1:4680.
 
 ## Quick commands
 

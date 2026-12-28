@@ -1,0 +1,87 @@
+---
+import Icon from '../../components/Icon.astro';
+import StoreLink from '../../components/StoreLink.astro';
+import { STORE_FILTERS, type StoreFilter } from '../../data/types.ts';
+import Layout from '../../layouts/Layout.astro';
+import { count, formatDay, since } from '../../lib/format.ts';
+import { planText } from '../../lib/words.ts';
+
+const { data } = Astro.locals;
+const input = Astro.url.searchParams;
+const search = (input.get('search') ?? '').slice(0, 100);
+const filter = STORE_FILTERS.find((name) => name === input.get('show')) ?? 'installed';
+const result = await data.stores({ search, filter, page: Number.parseInt(input.get('page') ?? '1', 10) || 1 });
+const now = data.now();
+const names: Record<StoreFilter, string> = {
+  installed: 'All',
+  attention: 'Needs us',
+  new: 'New this week',
+  'no-product': 'No live product',
+  test: 'Test stores',
+  uninstalled: 'Left',
+};
+const link = (show: StoreFilter, page = 1) => {
+  const query = new URLSearchParams();
+  if (search) query.set('search', search);
+  if (show !== 'installed') query.set('show', show);
+  if (page > 1) query.set('page', String(page));
+  return `/merchants${query.size ? `?${query}` : ''}`;
+};
+---
+
+<Layout title="Merchants">
+  <h1>Merchants</h1>
+  <form class="search" action="/merchants" role="search">
+    <label class="hidden" for="search">Store address</label>
+    <input id="search" type="search" name="search" value={search} maxlength="100" placeholder="Part of the store’s address" autocomplete="off" />
+    {filter !== 'installed' && <input type="hidden" name="show" value={filter} />}
+    <button>Find</button>
+  </form>
+  <ul class="filters" aria-label="Show">
+    {
+      STORE_FILTERS.map((name) => (
+        <li><a href={link(name)} aria-current={name === filter ? 'true' : undefined}>{names[name]}{' '}<span class="muted">{result.counts[name]}</span></a></li>
+      ))
+    }
+  </ul>
+  {
+    result.stores.length === 0 ? (
+      <p class="empty">
+        {search ? `No store has “${search}” in its address${filter === 'installed' ? '' : ' in this list'}.` : 'No stores in this list.'}{' '}
+        {(search || filter !== 'installed') && <a href="/merchants">Show all stores</a>}
+      </p>
+    ) : (
+      <table class="cards compact">
+        <thead>
+          <tr><th>Store</th><th>Plan</th><th>Live products</th><th>Last order</th><th>{filter === 'uninstalled' ? 'Left' : 'Installed'}</th></tr>
+        </thead>
+        <tbody>
+          {result.stores.map((store) => (
+            <tr>
+              <td>
+                <StoreLink store={store} />
+                {store.test && <span class="tag">Test</span>}
+                {store.problems > 0 && (
+                  <span class="needs"><Icon kind="bad" />{count(store.problems, 'problem')}</span>
+                )}
+              </td>
+              <td data-label="Plan">{planText(store.plan).name}</td>
+              <td data-label="Live products">{store.liveProducts || 'None'}</td>
+              <td data-label="Last order">{store.lastOrderAt ? `${since(store.lastOrderAt, now)} ago` : 'None yet'}</td>
+              <td data-label={store.uninstalledAt ? 'Left' : 'Installed'}>{formatDay(store.uninstalledAt ?? store.installedAt)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )
+  }
+  {
+    result.pages > 1 && (
+      <nav class="pages" aria-label="Pages">
+        {result.page > 1 ? <a class="button" href={link(filter, result.page - 1)}>Previous</a> : <span />}
+        <span class="muted">Page {result.page} of {result.pages}</span>
+        {result.page < result.pages ? <a class="button" href={link(filter, result.page + 1)}>Next</a> : <span />}
+      </nav>
+    )
+  }
+</Layout>

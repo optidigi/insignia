@@ -1,0 +1,120 @@
+---
+import Icon from '../components/Icon.astro';
+import Layout from '../layouts/Layout.astro';
+import { changeUrl, MAX_PRODUCTS, MAX_REASON, readChange, readEndDate, readReason, returnPath } from '../lib/change.ts';
+import { personName, shortDomain } from '../lib/format.ts';
+import { explainChange } from '../lib/words.ts';
+
+const { data, operator } = Astro.locals;
+const saving = Astro.request.method === 'POST';
+const input = new URLSearchParams(Astro.url.searchParams);
+if (saving)
+  for (const [name, value] of await Astro.request.formData()) if (typeof value === 'string') input.set(name, value);
+
+// The form on Data asks for an address instead of a store.
+const domain = input.get('domain');
+if (domain !== null) {
+  const name = domain
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '');
+  const found = await data.findStore(name.includes('.') ? name : `${name}.myshopify.com`);
+  if (!found) return Astro.redirect(`/data?missing=${encodeURIComponent(domain.slice(0, 100))}`);
+  input.set('store', found.id);
+}
+const choosing = input.get('action') === 'products' && input.get('to') !== 'default';
+// Without a number yet, explain what a limit does.
+if (choosing && saving) input.set('to', input.get('limit') === 'none' ? 'unlimited' : (input.get('places') ?? ''));
+else if (choosing && !input.get('to')) input.set('to', '1');
+const parsed = readChange(input);
+const wrongNumber = choosing && !parsed;
+if (wrongNumber) input.set('to', '1');
+const change = parsed ?? (wrongNumber ? readChange(input) : null);
+const context = change && (await data.changeContext(change));
+if (!change || !context) return Astro.rewrite('/404');
+
+const reasonText = input.get('reason') ?? '';
+const reason = readReason(reasonText);
+const withEnd = change.action === 'feature' && change.to !== 'default';
+const end = withEnd ? readEndDate(input.get('until'), data.now()) : null;
+const problems = {
+  number: saving && wrongNumber,
+  end: saving && end === 'invalid',
+  reason: saving && !reason,
+};
+let meanwhile = false;
+if (saving && !wrongNumber && end !== 'invalid' && reason) {
+  const complete = change.action === 'feature' ? { ...change, until: end } : change;
+  const saved = await data.apply(complete, input.get('version') ?? '', operator, reason);
+  if (saved !== 'changed-meanwhile') return Astro.redirect(`${returnPath(change)}?saved=${saved.id}`, 303);
+  meanwhile = true;
+}
+const failed = meanwhile || problems.number || problems.end || problems.reason;
+if (failed) Astro.response.status = meanwhile ? 409 : 422;
+const text = explainChange(change, context);
+const store = context.store ?? context.problem?.store ?? null;
+const back = returnPath(change);
+const tomorrow = new Date(data.now().getTime() + 24 * 60 * 60_000).toISOString().slice(0, 10);
+---
+
+<Layout title={text.title}>
+  <form class="change" method="post" action={changeUrl(change)}>
+    <h1>{text.title}</h1>
+    {store && <p class="address muted">{shortDomain(store.domain)}</p>}
+    {
+      failed && (
+        <p class="error" role="alert">
+          <Icon kind="bad" />
+          {meanwhile
+            ? 'Not saved: someone changed this in the meantime. Look at what it is now and save again.'
+            : 'Not saved yet. Look at the marked field.'}
+        </p>
+      )
+    }
+    <dl class="compare">
+      <div><dt>Now</dt><dd>{text.now}</dd></div>
+      {!choosing && <div><dt>After</dt><dd>{text.after}</dd></div>}
+    </dl>
+    {
+      choosing && (
+        <fieldset>
+          <legend>New limit</legend>
+          <label class="option"><input type="radio" name="limit" value="places" checked={change.action === 'products' && change.to !== 'unlimited'} /> At most{' '}
+            <input class="number" name="places" type="number" min="1" max={MAX_PRODUCTS} value={input.get('places') ?? ''} aria-label="Number of products" aria-invalid={problems.number ? 'true' : undefined} aria-describedby={problems.number ? 'number-error' : undefined} />{' '}products</label>
+          <label class="option"><input type="radio" name="limit" value="none" checked={change.action === 'products' && change.to === 'unlimited'} /> No limit</label>
+          {problems.number && <p id="number-error" class="error">Fill in a number from 1 to {MAX_PRODUCTS}.</p>}
+        </fieldset>
+      )
+    }
+    <h2>What will happen</h2>
+    <ul class="happens">{text.happens.map((line) => <li>{line}</li>)}</ul>
+    {
+      withEnd && (
+        <div class="field">
+          <label for="until">Last day <span class="muted">(leave empty for no end)</span></label>
+          <input id="until" name="until" type="date" min={tomorrow} value={input.get('until') ?? ''} aria-invalid={problems.end ? 'true' : undefined} aria-describedby={problems.end ? 'until-error' : undefined} />
+          {problems.end && <p id="until-error" class="error">Choose a day after today, at most two years ahead.</p>}
+        </div>
+      )
+    }
+    {
+      change.action === 'statistics' && (
+        <div class="field">
+          <label class="option"><input type="checkbox" name="erase" value="yes" checked={change.erase} /> <span>Also delete what we already measured. This takes up to 12 days and can’t be undone.</span></label>
+        </div>
+      )
+    }
+    <div class="field">
+      <label for="reason">Why? <span class="muted">(short, for the history; no customer names)</span></label>
+      <input id="reason" name="reason" type="text" required minlength="3" maxlength={MAX_REASON} value={reasonText} autocomplete="off" aria-invalid={problems.reason ? 'true' : undefined} aria-describedby={problems.reason ? 'reason-error' : undefined} />
+      {problems.reason && <p id="reason-error" class="error">Say in a few words why.</p>}
+    </div>
+    <input type="hidden" name="version" value={context.version} />
+    <p class="buttons">
+      <button class="primary">{text.button}</button>
+      <a class="button" href={back}>Cancel</a>
+    </p>
+    <p class="muted small">Saved with your name, {personName(operator)}.</p>
+  </form>
+</Layout>
