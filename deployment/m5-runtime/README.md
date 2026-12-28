@@ -18,7 +18,7 @@
 
 ## Live layout
 
-- **Configuration.** `/srv/stacks` on the host is a read-only checkout of infra; local edits are thrown away. The app is `/srv/stacks/apps/insignia/compose.yaml` with `prod.env` and `staging.env` beside it. `infra-sync` runs every minute and calls `bin/deploy` for what changed.
+- **Configuration.** `/srv/stacks` on the host is a read-only checkout of infra's `validated` branch, which CI moves once `validate` passes on `main`; local edits are thrown away. The app is `/srv/stacks/apps/insignia/compose.yaml` with `prod.env` and `staging.env` beside it. `infra-sync` runs every minute and calls `bin/deploy` for what changed.
 - **Projects.** `insignia-prod` runs `db`, `signer`, `web`, `worker`, `heartbeat` and `snapshot`. `insignia-staging` has no `heartbeat` and `snapshot`. Containers are named `insignia-<env>-<service>-1`.
 - **Data.** `/srv/data/insignia/<env>` with `postgres/`, `runtime-state/`, `monitor/` and `artwork-inspector/`. Production's is the LUKS2 volume `/dev/mapper/insignia`. Every bind uses `create_host_path: false`, so an unmounted volume stops container creation instead of creating empty folders.
 - **Secrets.** `/srv/secrets/insignia/<env>`: `app.env`, and `files/` for the profiles and keys. Infra keeps them encrypted under `secrets/insignia/`. Do not create substitute credentials.
@@ -116,7 +116,7 @@ Do it in one session:
    SELECT count(*) FROM m5_activation_state WHERE hold IS NOT NULL AND kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED');
    ```
 3. **The images.** In the [promote check](#promote-to-production) only the line `production ledger` may fail, with exactly 105 to 108 as not applied.
-4. **At once after the images:** first check that infra's deploy is finished and good, because it may still put `3ee3ab1d` back, which can't sign after 105: `/var/lib/infra/last-sync.json` names the tracker's commit with an empty `failed`, and the new images run. The second count must be 0 again, or 106 refuses; the first may not be, because a new publish can't finish before 107. If the second isn't 0, release `3ee3ab1d` again and finish that publish there. Then 105, 106 and 107. Until 107 no publish can finish, and a method price that live products inherit can't be saved. The monitor's snapshot needs 106. Then check signing, a publish and an order. Next, merge the infra pull request that takes out the `verifier` service and its two settings in both env files, and check that its container is gone: it doesn't know the new profile, so it would fail the deploy of step 5 and infra would put the old profile back. Then apply 108. After 105 there is no way back to `3ee3ab1d` without migrating down and, once the verifier is out, putting it back first; after 108 none at all.
+4. **At once after the images:** first check that infra's deploy is finished and good (it starts only after infra's `validate` passes on the tracker's commit, and is normally done about 10 minutes after `:stable` moves), because it may still put `3ee3ab1d` back, which can't sign after 105: `/var/lib/infra/last-sync.json` names the tracker's commit with an empty `failed`, and the new images run. The second count must be 0 again, or 106 refuses; the first may not be, because a new publish can't finish before 107. If the second isn't 0, release `3ee3ab1d` again and finish that publish there. Then 105, 106 and 107. Until 107 no publish can finish, and a method price that live products inherit can't be saved. The monitor's snapshot needs 106. Then check signing, a publish and an order. Next, merge the infra pull request that takes out the `verifier` service and its two settings in both env files, and check that its container is gone: it doesn't know the new profile, so it would fail the deploy of step 5 and infra would put the old profile back. Then apply 108. After 105 there is no way back to `3ee3ab1d` without migrating down and, once the verifier is out, putting it back first; after 108 none at all.
 5. **The Shopify version**, then the profile ([step 5](#deploy-next)). Until both are live, don't publish a product with more than 100 variant photos and don't take customization off: the old storefront file can't open such a product, and the old Functions don't refuse a taken-off one.
 6. **Clean up** once no older image is needed. Remove what is left of the verifier, and the publish hold's settings, scripts and secrets, from infra. Then drop the five unused roles. Migrations can't, because roles belong to the whole server. As the schema owner, in each database of that server:
    ```sql
@@ -140,7 +140,7 @@ Delete this section when both environments are done.
 
 ## Deploy next
 
-**Server images** require host approval. Staging uses reviewed pins and production tracks `:stable` ([release channels](#release-channels)).
+**Server images:** staging is pinned by hand in infra and production follows `:stable` ([release channels](#release-channels)).
 
 **Theme or other app-version change.** Release the server images first under the current profile, unless [delivery state](../../docs/delivery/state.md) gives another order. Then:
 
@@ -530,8 +530,8 @@ docker logout ghcr.io
 
 App and marketing site are one product with one release and one Git tag.
 
-- **Staging (`:main`).** Image custody moves `:main` to the newest commit whose five images all exist. The tracker now checks production only. Update the app staging pins and matching release profile in a reviewed infra change. Verify the five-image build, the inspector manifest and migrations, obtain [host approval](https://github.com/optidigi/infra/blob/main/docs/host-approval.md) and confirm the deployed digests before testing. Preview the static site locally.
-- **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) tags the five images of one commit as `:stable`, without a rebuild, and moves the Git tag `stable`. For a commit without a full set it takes the newest earlier one that has all five. It runs only when started by hand or by a `v*` tag.
+- **Staging (`:main`).** Image custody moves `:main` to the newest commit whose five images all exist. The app staging stack does not follow it: it is pinned by hand in infra, until its cart check on 2 January 2027. Verify the five-image build, the inspector manifest and migrations, then change the staging pins and matching release profile in a reviewed infra change. It deploys once `validate` passes on infra `main`; confirm the deployed digests before testing. Preview the static site locally.
+- **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) tags the five images of one commit as `:stable`, without a rebuild, and moves the Git tag `stable`. For a commit without a full set it takes the newest earlier one that has all five. It runs only when started by hand or by a `v*` tag. A tag is for a new release only, because it runs the `release.yml` of the tagged commit; release an older commit through Actions. The infra tracker then pins the new digests, and once infra's `validate` passes the server deploys them: about 10 minutes.
 - **Rollback.** Release an older commit (Actions → release, `commit=<sha>`); app and site go back together and stay there until someone releases again. First check the [rollback limits](#rollback-limits) and run the [promote check for a rollback](#promote-check-for-a-rollback).
 
 **Migrations** are separate from the images. Write them by the [migration rules](../../packages/database/README.md#writing-a-migration).
@@ -566,7 +566,7 @@ Every release needs this check, Renovate-only ones included. [promote-check.mts]
      --ledger ~/prod-ledger.txt --queue-version ~/prod-queue-version.txt
    ```
 3. Apply the missing migrations that go before the images [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner), in the order printed, and repeat steps 1 and 2. A migration that goes after the images stays listed as `not applied`; then the check still exits 1 and prints no pins. That is right only when nothing else fails. The digests are in its `images` line.
-4. Release: `gh workflow run release.yml -f commit=<commit>`. Within minutes the infra tracker writes the pins and production restarts on them. Don't edit the pins by hand.
+4. Release: `gh workflow run release.yml -f commit=<commit>`. The infra tracker writes the pins, and once infra's `validate` passes on that commit the server restarts production on them: about 10 minutes. Don't edit the pins by hand.
 5. Apply the migrations that go after the images.
 6. Verify: compare the pins the tracker wrote with the checked digests, read back the running images and the Shopify Active version, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
@@ -596,7 +596,7 @@ To read the rollback to Staging 15 back: `maxLineFlags` 0, `moduleHash` `912c95a
    shopify app release --config shopify.app.prod.toml --version "$CANDIDATE_VERSION_TAG" --allow-updates
    ```
 2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, and the Active module config matches the candidate's `moduleHash`. If this fails, don't merge the infra PR; roll back.
-3. Merge the infra PR at once. infra-sync recreates web with the new profile. [Signing pauses](#signing-pause) only when the versions differ in something the store check compares.
+3. Merge the infra PR at once. Once infra's `validate` passes, infra-sync recreates web with the new profile. [Signing pauses](#signing-pause) only when the versions differ in something the store check compares.
 
 `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in infra's `prod.env` pauses signing and purchase processing around a switch, when you need that. Infra's [README](https://github.com/Optidigi/infra#readme) says how to set and clear it.
 

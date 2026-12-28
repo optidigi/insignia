@@ -11,9 +11,10 @@ name: Release image custody
 # docs-route push publishes nothing. Each gets the tag sha-<commit>; the app images also keep the
 # plain <commit> tag. Manifest digests must match their qualified archives. The inspector's
 # qualified host tar is wrapped without changing its bytes. Runs only from the default branch's
-# workflow file. The main job then points :main (staging follows it) at the newest main commit that has
+# workflow file. The main job then points :main at the newest main commit that has
 # all five images; it is serialized and converges, so overlapping runs cannot split or rewind :main.
-# release.yml later tags the same digests :stable (prod follows it); nothing is rebuilt.
+# release.yml later tags the same digests :stable (prod follows it); nothing is rebuilt. Staging is
+# pinned by hand in infra.
 on:
   workflow_run:
     workflows: [CI]
