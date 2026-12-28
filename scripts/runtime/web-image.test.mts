@@ -19,6 +19,7 @@ test('actual disposable web image serves HTTP, stops, restarts and exports exact
   assert.equal(process.env.CI, 'true', 'Actual image control is CI only');
   assert.ok(process.env.M5_WEB_PACKAGE, 'M5_WEB_PACKAGE required');
   assert.ok(process.env.M5_WEB_IMAGE_EVIDENCE_DIR, 'M5_WEB_IMAGE_EVIDENCE_DIR required');
+  const commit = required(process.env.INSIGNIA_COMMIT);
   const evidence = resolve(process.env.M5_WEB_IMAGE_EVIDENCE_DIR);
   await mkdir(evidence);
   const signal = AbortSignal.any([t.signal, AbortSignal.timeout(280_000)]);
@@ -86,9 +87,18 @@ test('actual disposable web image serves HTTP, stops, restarts and exports exact
     });
     await cp(join(root, 'scripts/runtime/Dockerfile.web'), join(context, 'Dockerfile'));
     cleanup.push(['image', 'rm', '--force', imageTag]);
-    await run('bash', ['scripts/ci/docker-build.sh', '--network=none', '--tag', imageTag, context], {
-      timeout: 180_000,
-    });
+    await run(
+      'bash',
+      [
+        'scripts/ci/docker-build.sh',
+        '--network=none',
+        `--build-arg=INSIGNIA_COMMIT=${commit}`,
+        '--tag',
+        imageTag,
+        context,
+      ],
+      { timeout: 180_000 },
+    );
     const image = object(required(array(JSON.parse(await docker(['image', 'inspect', imageTag])))[0]));
     receipt.imageId = text(image.Id);
     assert.equal(object(image.Config).User, 'node');
@@ -125,6 +135,7 @@ test('actual disposable web image serves HTTP, stops, restarts and exports exact
       imageTag,
     ]);
     const running = await healthy();
+    assert.ok(array(object(running.Config).Env).includes(`INSIGNIA_COMMIT=${commit}`));
     assert.equal(object(running.HostConfig).ReadonlyRootfs, true);
     assert.deepEqual(running.Mounts, [], 'no executable or writable mounts');
     assert.equal(object(running.HostConfig).Init, true, 'Container init must forward termination to Node');

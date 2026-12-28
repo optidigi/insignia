@@ -444,6 +444,8 @@ jobs:
       KEEP_RUNTIME_ARCHIVES: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/')) }}
       DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_test?sslmode=disable
       INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
+      # Built into the web and worker images: the commit images.yml tags them with.
+      INSIGNIA_COMMIT: ${{ github.event_name == 'pull_request' && 'unknown' || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/postgres
