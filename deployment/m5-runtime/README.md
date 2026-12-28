@@ -210,7 +210,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 | --- | --- | --- |
 | `POSTHOG_PROJECT_KEY` | web, worker | The project's key for sending events |
 | `POSTHOG_HOST` | web, worker | Only when it isn't `https://eu.i.posthog.com` |
-| `POSTHOG_APP_VERSION` | web, worker | The commit of the images; change it with the image pins. Without it events say `unknown` |
+| `INSIGNIA_COMMIT` | web, worker | Don't set it: each image carries its own commit, which events report as the app version. `unknown` means it was built without one |
 | `POSTHOG_PROJECT_ID` | worker | The project's number |
 | `POSTHOG_DELETION_KEY` | worker | A personal API key for this one project, with only `person:read` and `person:write`. Never in web |
 

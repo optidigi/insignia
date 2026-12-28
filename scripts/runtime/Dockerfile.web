@@ -2,7 +2,8 @@ FROM public.ecr.aws/docker/library/node:26.15.1-bookworm-slim@sha256:91800df0069
 WORKDIR /srv/insignia/web
 COPY --chown=node:node web-package/ ./
 USER node
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+ARG INSIGNIA_COMMIT
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 INSIGNIA_COMMIT=$INSIGNIA_COMMIT
 EXPOSE 3000
 ENTRYPOINT []
 CMD ["/usr/local/bin/node", "/srv/insignia/web/dist/server/entry.mjs"]

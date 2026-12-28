@@ -2,6 +2,7 @@ FROM public.ecr.aws/docker/library/node:26.15.1-bookworm-slim@sha256:91800df0069
 WORKDIR /srv/insignia/worker
 COPY --chown=node:node worker-package/ ./
 USER node
-ENV NODE_ENV=production
+ARG INSIGNIA_COMMIT
+ENV NODE_ENV=production INSIGNIA_COMMIT=$INSIGNIA_COMMIT
 ENTRYPOINT []
 CMD ["/usr/local/bin/node", "/srv/insignia/worker/dist/main.js"]

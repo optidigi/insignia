@@ -110,7 +110,7 @@ export function createUsageTracking(input: {
     lose();
     return usageTrackingOff;
   }
-  const version = env.POSTHOG_APP_VERSION ?? '';
+  const version = env.INSIGNIA_COMMIT ?? '';
   const context = {
     environment: APP_ORIGINS[env.APP_URL?.replace(/\/$/, '') ?? ''] ?? 'other',
     app_version: /^[A-Za-z0-9._-]{1,64}$/.test(version) ? version : 'unknown',
