@@ -297,6 +297,10 @@ export function createDesignerFrame(input: {
       designerUsage.failed(data.code);
       return;
     }
+    if (data.type === 'insignia:designer:crashed') {
+      designerUsage.crashed(data.error);
+      return;
+    }
     if (data.type === 'insignia:designer:close-acknowledged') {
       if (typeof data.id === 'string' && data.id === closeRequest?.id) settleCloseRequest();
       return;

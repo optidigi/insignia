@@ -1,4 +1,5 @@
 import type { DesignerReport, MerchantCustomerWordingView } from '@insignia/contracts';
+import { onOwnBrowserError } from '@insignia/contracts/browser-error';
 import { render } from 'preact';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from '../../../../frontend/designer/src/config';
@@ -36,6 +37,7 @@ const pending = new Map<string, Pending>();
 function send(type: string, data: Record<string, unknown> = {}) {
   window.parent.postMessage({ type, channel, ...data }, parentOrigin);
 }
+onOwnBrowserError(import.meta.url, (error) => send('insignia:designer:crashed', { error }));
 function invoke<T>(
   action: 'upload' | 'renew' | 'prepare' | 'commit' | 'other-lines',
   request: CartRequest | UploadRequest | Pick<CartRequest, 'requestId' | 'signal'>,

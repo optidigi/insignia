@@ -4,8 +4,9 @@ import { lstat, open } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import type { Heartbeat, Signal, Signals } from '../../deployment/alerts/worker.mts';
 
-const aggregateKinds = ['backup', 'processing', 'deletion'] as const;
+const aggregateKinds = ['backup', 'processing', 'deletion', 'shopify'] as const;
 type AggregateKind = (typeof aggregateKinds)[number];
+const COUNTS = { processing: 'stalledCount', deletion: 'overdueCount', shopify: 'unreachableCount' } as const;
 function configFrom(value: unknown) {
   assert(value && typeof value === 'object' && !Array.isArray(value));
   const record = Object.fromEntries(Object.entries(value));
@@ -50,6 +51,7 @@ export async function collectHeartbeat({
   eventId?: string;
   backupMaxAgeSeconds: number;
   probeAvailability(): Promise<unknown>;
+  /** Null without a configured file. */
   readAggregate(kind: AggregateKind): Promise<unknown>;
 }): Promise<Heartbeat> {
   if (!Number.isSafeInteger(backupMaxAgeSeconds) || backupMaxAgeSeconds < 60 || backupMaxAgeSeconds > 604_800)
@@ -63,7 +65,10 @@ export async function collectHeartbeat({
   }
   for (const kind of aggregateKinds) {
     try {
+      // The Worker must know this signal before it is sent, so it goes only with its file configured.
+      if (kind === 'shopify') signals.shopify = unknown();
       const snapshot = await readAggregate(kind);
+      if (kind === 'shopify' && snapshot === null) delete signals.shopify;
       if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) continue;
       const value = Object.fromEntries(Object.entries(snapshot));
       if (kind === 'backup') {
@@ -78,7 +83,7 @@ export async function collectHeartbeat({
         value.observedAt <= now &&
         now - value.observedAt <= 120_000
       ) {
-        const count = value[kind === 'processing' ? 'stalledCount' : 'overdueCount'];
+        const count = value[COUNTS[kind]];
         if (knownCount(count)) signals[kind] = { status: count ? 'problem' : 'ok', count };
       }
     } catch {

@@ -3,6 +3,7 @@ import test from 'node:test';
 import worker, { AlertMonitor, type EmailMessage, type Environment, type MonitorStorage } from './worker.mts';
 
 const secret = 'test-only-relay-key-that-is-at-least-32-characters';
+const issuesSecret = 'test-only-issues-key-that-is-at-least-32-characters';
 const at = Date.parse('2026-10-18T12:00:00Z');
 const signals = {
   availability: { status: 'ok', count: 0 },
@@ -72,6 +73,7 @@ function fixture(
   let monitor: AlertMonitor;
   const env: Environment = {
     RELAY_SECRET: secret,
+    ISSUES_SECRET: issuesSecret,
     MONITOR: { getByName: () => monitor },
     ALERT_EMAIL: {
       async send(message) {
@@ -316,4 +318,86 @@ test('scheduled dispatch waits for the internal watchdog and propagates its fail
   });
   assert(pending);
   await assert.rejects(pending, /Alert watchdog failed/);
+});
+
+const issue = (eventId = 'issue-1') => ({
+  event: '$error_tracking_issue_created',
+  eventId,
+  environment: 'production',
+  project: 4711,
+  fingerprint: 'a1'.repeat(32),
+  name: 'PURCHASE_DISCOVERY_UNAVAILABLE',
+  description: 'queue_job_rejected credential.refresh_network_or_timeout',
+});
+test('a new or returned error is mailed once, with its codes and a link', async () => {
+  const f = fixture();
+  for (let index = 0; index < 2; index++)
+    assert.equal((await f.request('/v1/issues', issue(), issuesSecret)).status, 200);
+  assert.equal(f.messages.length, 1);
+  assert.deepEqual(f.messages[0], {
+    from: { email: 'alerts@insigniacustomizer.com', name: 'Insignia Alerts' },
+    to: 'insignia@optidigi.nl',
+    subject: '[Insignia production] New error: PURCHASE_DISCOVERY_UNAVAILABLE',
+    text: `New error in Insignia production.\nError: PURCHASE_DISCOVERY_UNAVAILABLE\nDetails: queue_job_rejected credential.refresh_network_or_timeout\nhttps://eu.posthog.com/project/4711/error-tracking/fingerprint/${'a1'.repeat(32)}`,
+  });
+  const returned = { ...issue('issue-2'), event: '$error_tracking_issue_reopened', project: '4711' };
+  await f.request('/v1/issues', returned, issuesSecret);
+  assert.match(messageAt(f.messages, 1).subject, /Returned error/);
+});
+test('PostHog’s key opens nothing else, and anything but our codes is refused', async () => {
+  const f = fixture();
+  assert.equal((await f.request('/v1/issues', issue(), secret)).status, 401);
+  assert.equal((await f.request('/v1/alerts', alert(), issuesSecret)).status, 401);
+  assert.equal((await f.request('/v1/heartbeat', heartbeat(), issuesSecret)).status, 401);
+  for (const change of [
+    { name: 'See https://evil.example' },
+    { description: 'jan@example.com' },
+    { event: '$exception' },
+    { project: '../1' },
+    { environment: 'elsewhere' },
+    { fingerprint: 'x' },
+    { to: 'other@example.com' },
+  ])
+    assert.equal((await f.request('/v1/issues', { ...issue(), ...change }, issuesSecret)).status, 400);
+  delete f.env.ISSUES_SECRET;
+  assert.equal((await f.request('/v1/issues', issue(), issuesSecret)).status, 503);
+  assert.equal(f.messages.length, 0);
+});
+test('crashes, errors and outages, and staging and production, use up only their own mails', async () => {
+  const f = fixture();
+  const mails = async (prefix: string, change: object) => {
+    const before = f.messages.length;
+    for (let index = 0; index < 15; index++)
+      await f.request('/v1/issues', { ...issue(`${prefix}-${index}`), ...change }, issuesSecret);
+    return f.messages.length - before;
+  };
+  const crash = { name: 'TypeError', description: 'page_crashed' };
+  assert.equal(await mails('crash', crash), 3);
+  assert.equal(await mails('error', {}), 10);
+  assert.equal(await mails('staging-crash', { ...crash, environment: 'staging' }), 3);
+  assert.equal(await mails('staging-error', { environment: 'staging' }), 10);
+  const before = f.messages.length;
+  await f.request('/v1/alerts', alert());
+  assert.equal(f.messages.length, before + 1);
+  f.advance(24 * 60 * 60_000);
+  assert.equal(await mails('next-day', crash), 3);
+});
+test('a server with the Shopify signal gets its own incident, and one without it still counts', async () => {
+  const f = fixture();
+  const sent = (id: string, shopify?: object) => ({
+    ...heartbeat(id),
+    signals: { ...signals, backup: { status: 'ok', count: 0 }, ...(shopify ? { shopify } : {}) },
+  });
+  assert.equal((await f.request('/v1/heartbeat', sent('h1'))).status, 200);
+  await f.tick();
+  assert.equal(f.messages.length, 0);
+  f.advance(60_000);
+  const problem = { ...sent('h2', { status: 'problem', count: 14 }), timestamp: at + 60_000 };
+  assert.equal((await f.request('/v1/heartbeat', problem)).status, 200);
+  await f.tick();
+  assert.deepEqual(
+    f.messages.map(({ subject }) => subject),
+    ['[Insignia production] shopify problem'],
+  );
+  assert.match(messageAt(f.messages, 0).text, /Aggregate count: 14/);
 });

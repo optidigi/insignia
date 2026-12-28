@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/v1/index.d.ts",
       "default": "./dist/v1/index.js"
+    },
+    "./browser-error": {
+      "types": "./dist/v1/browser-error.d.ts",
+      "default": "./dist/v1/browser-error.js"
     }
   },
   "scripts": {

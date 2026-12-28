@@ -23,10 +23,12 @@ function address(shop: string, key = secret) {
 }
 function setup(enabled = true) {
   const counted: string[] = [];
+  const errors: unknown[] = [];
   const usage: UsageTracking = {
     ...usageTrackingOff,
     enabled,
     countDesigner: (shop, code) => void counted.push(`${shop.split('.')[0]} ${code}`),
+    reportError: (error) => void errors.push(error),
   };
   const report = createProductionDesignerReports(usage, env);
   async function send(
@@ -42,7 +44,7 @@ function setup(enabled = true) {
     );
     assert.deepEqual([response.status, await response.text()], [204, ''], 'the answer never tells anything');
   }
-  return { send, report, take: () => counted.splice(0) };
+  return { send, report, errors, take: () => counted.splice(0) };
 }
 
 test('one signed, listed code is counted for the store that Shopify names', async () => {
@@ -59,10 +61,37 @@ test('a bad signature, another code, an extra field, a large body and another me
   await send({ code: 'opened', visit: '1' });
   await send([{ code: 'opened' }]);
   await send('{"code":');
-  await send(`{"code":"opened"${' '.repeat(200)}}`);
+  await send(`{"code":"opened"${' '.repeat(600)}}`);
   await send({ code: 'opened' }, { type: 'text/plain' });
   assert.equal((await report(new Request(address('shirts.myshopify.com')))).status, 204);
   assert.deepEqual(take(), []);
+});
+
+test('a crash counts for the store and is reported with its place and nothing else', async () => {
+  const { send, errors, take } = setup();
+  const error = {
+    type: 'TypeError',
+    file: 'insignia-designer-frame.js',
+    line: 2,
+    column: 900,
+    release: '0199aaaa-1111-7222-8333-444455556666',
+  };
+  await send({ error });
+  await send({ error: { ...error, message: 'Jan' } });
+  await send({ error }, { key: 'other-secret' });
+  assert.deepEqual(take(), ['shirts error_crashed']);
+  assert.equal(errors.length, 1);
+  const { fingerprint, ...report } = errors[0] as Record<string, unknown>;
+  assert.match(String(fingerprint), /^[a-f0-9]{64}$/);
+  assert.deepEqual(report, {
+    surface: 'designer',
+    type: 'TypeError',
+    value: 'page_crashed',
+    place: { file: 'insignia-designer-frame.js', line: 2, column: 900 },
+    crashed: true,
+    release: '0199aaaa-1111-7222-8333-444455556666',
+    shopDomain: 'shirts.myshopify.com',
+  });
 });
 
 test('nothing is counted, and no page is asked to report, while there is no project key', async () => {

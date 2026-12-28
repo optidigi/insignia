@@ -39,7 +39,7 @@ import type {
 } from './contracts.js';
 import { MethodAuthorizationError, MethodCurrencyConflictError } from './methods.ts';
 import { publicationStage, timePublication } from './publication-timing.ts';
-import { requestCorrelationId } from './request-context.ts';
+import { requestCorrelationId, requestStore, tenantOf } from './request-context.ts';
 
 export type AdminRoute =
   | { kind: 'list' }
@@ -373,7 +373,6 @@ const FAILURE_ROUTES = {
 } as const satisfies Record<Exclude<AdminRoute['kind'], 'config'>, AdminFailureDiagnostic['adminRoute']>;
 const FAILURE_METHODS: readonly string[] = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
-const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function recordAdminFailure(
   services: Pick<AdminServices, 'recordAdminFailure'>,
   request: Request,
@@ -383,14 +382,15 @@ export function recordAdminFailure(
 ): void {
   if (!services.recordAdminFailure || !FAILURE_METHODS.includes(request.method)) return;
   try {
-    const tenant = context.actor?.tenantShopId;
+    const store = requestStore(request);
     services.recordAdminFailure({
       adminRoute,
       httpMethod: request.method as AdminFailureDiagnostic['httpMethod'],
       ...describeUnexpectedError(error),
       ...describeAdminFailureCause(error),
       correlationId: requestCorrelationId(request),
-      ...(tenant && TENANT_ID.test(tenant) ? { shopId: tenant } : {}),
+      ...tenantOf(context.actor),
+      ...(store ? { store } : {}),
       ...(context.httpStatus === undefined ? {} : { httpStatus: context.httpStatus }),
     });
   } catch {}

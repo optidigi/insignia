@@ -1,7 +1,7 @@
 import type { CredentialUnavailableCause } from '@insignia/application';
 import { type DurableCore, PurchaseStateError } from '@insignia/database';
 import {
-  describeUnexpectedError,
+  describeErrorSite,
   type Observability,
   type RuntimeErrorClass,
   type RuntimeLogDetails,
@@ -116,7 +116,7 @@ export async function withCredentialCause<T>(
 
 function failureCodes(
   error: unknown,
-): Pick<RuntimeLogDetails, 'failureKind' | 'providerCode' | 'httpStatus' | 'errorSite'> {
+): Pick<RuntimeLogDetails, 'failureKind' | 'providerCode' | 'httpStatus' | 'errorSite' | 'errorFunction'> {
   if (error instanceof WorkerCredentialError) return { failureKind: `credential.${error.kind}` };
   if (error instanceof Error && error.name === 'ShopifyOrderReadError' && 'kind' in error)
     return {
@@ -131,8 +131,7 @@ function failureCodes(
     const providerCode = (error as { providerCode?: RuntimeLogDetails['providerCode'] }).providerCode;
     return { failureKind: 'uninstall_subscription.unavailable', ...(providerCode ? { providerCode } : {}) };
   }
-  const { errorSite } = describeUnexpectedError(error);
-  return { failureKind: 'unexpected.error', ...(errorSite ? { errorSite } : {}) };
+  return { failureKind: 'unexpected.error', ...describeErrorSite(error) };
 }
 
 /** Never the error's message or the shop domain. */
@@ -140,7 +139,7 @@ export function describeWorkerFailure(
   error: unknown,
 ): Pick<
   RuntimeLogDetails,
-  'shopId' | 'installationGeneration' | 'failureKind' | 'providerCode' | 'httpStatus' | 'errorSite'
+  'shopId' | 'installationGeneration' | 'failureKind' | 'providerCode' | 'httpStatus' | 'errorSite' | 'errorFunction'
 > {
   if (!(error instanceof WorkerTargetFailure)) return failureCodes(error);
   const { shopId, installationGeneration } = error.target;

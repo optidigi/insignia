@@ -9,6 +9,7 @@ import { createObservability } from '@insignia/observability';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import type { BillingView } from '../../shared/billing-view.js';
 import type { AdminActor } from './contracts.js';
+import { tenantOf } from './request-context.ts';
 
 /** No provider credential or app/client identity belongs in this display adapter. */
 function managementUrl(shop: string, appHandle: string): string | null {
@@ -99,6 +100,7 @@ export function createMerchantBillingReader(ports: {
           httpMethod: 'GET',
           errorClass: error.name,
           errorCode: error.kind.toUpperCase(),
+          ...tenantOf(actor),
         },
       });
     }

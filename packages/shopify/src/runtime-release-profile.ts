@@ -60,13 +60,19 @@ interface ReleaseProfileEntry {
   readonly activeVersionRef: string;
   readonly functions: FunctionBuild;
   readonly app: ShopifyAppIdentity;
-  /** Highest header flags its Functions read, so the server may sign them; older Functions refuse such a cart.
-   * Not 3 in production before the live draft-order check passed (specification §5.3, "Company buyers"). */
+  /** Highest header flags its Functions read, so the server may sign them; older Functions refuse such a cart. */
   readonly maxLineFlags: 1 | 3;
 }
 /** The running release of each environment, and its rollback if this server can sign for it. To add one, follow
  * deployment/m5-runtime/README.md, "Adding a release profile". */
 const entries = [
+  {
+    name: 'prod-staging30-ad59f28f-20261228',
+    activeVersionRef: '1314793881601',
+    functions: NO_MARKET_BUILD,
+    app: SHOPIFY_APPS.production,
+    maxLineFlags: 3,
+  },
   {
     name: 'prod-staging21b-6dab481b-20261223',
     activeVersionRef: '1308188803073',

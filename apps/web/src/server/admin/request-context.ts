@@ -13,6 +13,17 @@ export function requestCorrelationId(request: Request): string {
   return correlationId;
 }
 
+const STORE = Symbol.for('insignia.admin.store');
+/** The store of a verified session token, for the report of an error before or after the rest is known. */
+export function rememberStore(request: Request, shopDomain: string): void {
+  if (!requestStore(request)) Object.defineProperty(request, STORE, { value: { shopDomain }, enumerable: false });
+}
+export const requestStore = (request: Request) => (request as unknown as { [STORE]?: { shopDomain: string } })[STORE];
+
+const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const tenantOf = (actor: { tenantShopId: string } | null | undefined): { shopId?: string } =>
+  actor && TENANT_ID.test(actor.tenantShopId) ? { shopId: actor.tenantShopId } : {};
+
 const ROUTES: [
   RegExp,
   AdminFailureDiagnostic['adminRoute'] | ((method: string) => AdminFailureDiagnostic['adminRoute']),

@@ -63,6 +63,16 @@ SELECT (SELECT sum(n)::text FROM stalled) AS stalled_count,
 const usageDeletionSql =
   "SELECT count(requested_at)::text AS late FROM public.analytics_deletions WHERE requested_at<statement_timestamp()-interval '14 days'";
 
+// The worker reads each store's changed orders every 5 minutes. `window_until` stays at the first failed reading until one
+// succeeds. A store that is no longer read, such as one without a valid login, counts on neither side.
+const UNREACHABLE_STORES = 3;
+const unreachableSql = `SELECT count(*)::text AS stores,
+ (count(*) FILTER (WHERE last_error_class IS NOT NULL AND window_until<statement_timestamp()-interval '10 minutes'))::text AS failing
+ FROM public.purchase_reconciliation_cursors p
+ JOIN public.shops s ON s.shop_id=p.shop_id AND s.current_generation=p.installation_generation
+ JOIN public.installation_generations i ON i.shop_id=p.shop_id AND i.generation=p.installation_generation
+ WHERE i.deactivated_at IS NULL AND next_attempt_at>statement_timestamp()-interval '30 minutes'`;
+
 const boundedCount = (value: unknown) => {
   if (!/^\d{1,10}$/.test(String(value)) || Number(value) > 1_000_000_000) throw new Error('Invalid aggregate result');
   return Number(value);
@@ -83,10 +93,21 @@ export async function collectDatabaseSnapshot(client: AggregateDatabase, now = D
     // Absent before migration 109.
     const found = await client.query("SELECT to_regclass('public.analytics_deletions') IS NOT NULL AS exists");
     const late = found.rows[0]?.exists ? boundedCount((await client.query(usageDeletionSql)).rows[0]?.late) : 0;
+    // Not granted before migration 20261231000100.
+    const readable = await client.query(
+      "SELECT has_column_privilege('public.purchase_reconciliation_cursors','last_error_class','SELECT') AS granted",
+    );
+    let unreachableCount: number | null = null;
+    if (readable.rows[0]?.granted) {
+      const row = (await client.query(unreachableSql)).rows[0];
+      const failing = boundedCount(row?.failing);
+      // Many stores at once: a few can fail for a reason of their own.
+      unreachableCount = failing >= UNREACHABLE_STORES && failing * 4 >= boundedCount(row?.stores) ? failing : 0;
+    }
     const processing = { observedAt, stalledCount: boundedCount(row?.stalled_count) };
     const deletion = { observedAt, overdueCount: boundedCount(row?.overdue_count) + late };
     await client.query('COMMIT');
-    return { processing, deletion };
+    return { processing, deletion, shopify: { observedAt, unreachableCount } };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
@@ -195,6 +216,11 @@ async function run() {
       config.outputDirectory,
       'deletion',
       database?.deletion ?? { observedAt: now, overdueCount: null },
+    );
+    await writeSnapshot(
+      config.outputDirectory,
+      'shopify',
+      database?.shopify ?? { observedAt: now, unreachableCount: null },
     );
     process.stdout.write(
       database && backupCompletedAt !== null ? 'heartbeat_snapshot_collected\n' : 'heartbeat_snapshot_incomplete\n',
