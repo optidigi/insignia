@@ -89,16 +89,22 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
       return row ? { shopId: row.shop_id, day: row.day, counts: row.counts } : null;
     },
     /** Claims it until its next attempt, which waits longer each time. */
-    async claimDeletion(): Promise<string | null> {
-      const claimed = await sql<{ analytics_id: string }>`
+    async claimDeletion(): Promise<{ analyticsId: string; personUuid: string | null } | null> {
+      const claimed = await sql<{ analytics_id: string; person_uuid: string | null }>`
         UPDATE analytics_deletions SET attempts=attempts+1,
           next_attempt_at=clock_timestamp()+least(interval '5 minutes'*power(2,least(attempts,9)),interval '1 day')
         WHERE analytics_id=(SELECT analytics_id FROM analytics_deletions WHERE next_attempt_at<=clock_timestamp()
           ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-        RETURNING analytics_id::text`.execute(db);
-      return claimed.rows[0]?.analytics_id ?? null;
+        RETURNING analytics_id::text, person_uuid::text`.execute(db);
+      const row = claimed.rows[0];
+      return row ? { analyticsId: row.analytics_id, personUuid: row.person_uuid } : null;
     },
-    /** `deleting`: looked at again a day later. `gone`: PostHog has no person left and no deletion of events pending, which ends the job. */
+    /** Before the request, so that a worker that stops right after it still knows whom to ask about. */
+    async rememberDeletedPerson(analyticsId: string, personUuid: string): Promise<void> {
+      await sql`UPDATE analytics_deletions SET person_uuid=${personUuid}::uuid
+        WHERE analytics_id=${analyticsId}::uuid`.execute(db);
+    },
+    /** `deleting`: looked at again a day later. `gone`: ends the job. */
     async settleDeletion(analyticsId: string, state: 'deleting' | 'gone'): Promise<void> {
       if (state === 'gone')
         await sql`DELETE FROM analytics_deletions WHERE analytics_id=${analyticsId}::uuid`.execute(db);

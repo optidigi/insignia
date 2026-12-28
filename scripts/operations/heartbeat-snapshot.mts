@@ -59,9 +59,9 @@ stalled AS (
 SELECT (SELECT sum(n)::text FROM stalled) AS stalled_count,
        (SELECT sum(n)::text FROM overdue) AS overdue_count, at AS observed_at FROM clock`;
 
-// PostHog needs about 9 days to delete the events of an erased store.
+// Early enough to help before the 30 days that Shopify gives for an erasure are over.
 const usageDeletionSql =
-  "SELECT count(requested_at)::text AS late FROM public.analytics_deletions WHERE requested_at<statement_timestamp()-interval '20 days'";
+  "SELECT count(requested_at)::text AS late FROM public.analytics_deletions WHERE requested_at<statement_timestamp()-interval '14 days'";
 
 const boundedCount = (value: unknown) => {
   if (!/^\d{1,10}$/.test(String(value)) || Number(value) > 1_000_000_000) throw new Error('Invalid aggregate result');

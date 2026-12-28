@@ -11,13 +11,13 @@ CREATE TABLE public.store_analytics (
   plan text CHECK (plan IN ('none', 'free', 'standard', 'pro'))
 );
 -- What PostHog still has to delete. It names no store.
---   * next_attempt_at: the first is a day later, because PostHog deletes only events that arrived before the request.
---   * requested_at: the monitor reports a deletion that takes too long.
+--   * person_uuid: a person of the last request to PostHog, which reports per person whether the events are gone.
 CREATE TABLE public.analytics_deletions (
   analytics_id uuid PRIMARY KEY,
   requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '1 day',
-  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0)
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  person_uuid uuid
 );
 REVOKE ALL ON public.store_analytics, public.analytics_deletions FROM PUBLIC;
 
@@ -42,7 +42,7 @@ DO $$ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_queue_consume') THEN
     GRANT SELECT, INSERT(shop_id, secret) ON public.store_analytics TO insignia_queue_consume;
-    GRANT SELECT, UPDATE(next_attempt_at, attempts), DELETE ON public.analytics_deletions TO insignia_queue_consume;
+    GRANT SELECT, UPDATE(next_attempt_at, attempts, person_uuid), DELETE ON public.analytics_deletions TO insignia_queue_consume;
     GRANT SELECT(shop_id, installation_generation) ON public.shop_privacy_fences TO insignia_queue_consume;
   END IF;
   -- Same grant as deployment/alerts/monitor-grants.sql.

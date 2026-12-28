@@ -76,7 +76,7 @@ A missing, damaged or future file, and a count older than 2 minutes, is `unknown
 
 `outbox_events` don't count: nothing sends them.
 
-**`overdueCount`** adds up everything that is past its deletion deadline: webhooks, outbox events, artwork, previews, designs, quotes, sessions, drafts, customer links, data of uninstalled shops, and erased stores that PostHog still has after 20 days ([usage events](../m5-runtime/README.md#worker-switches-and-triage)). Order data that is kept after an uninstall counts once it must go. These are pieces of work, not customers: one customer can count several times.
+**`overdueCount`** adds up everything that is past its deletion deadline: webhooks, outbox events, artwork, previews, designs, quotes, sessions, drafts, customer links, data of uninstalled shops, and erased stores that PostHog still has after 14 days ([usage events](../m5-runtime/README.md#worker-switches-and-triage)). Order data that is kept after an uninstall counts once it must go. These are pieces of work, not customers: one customer can count several times.
 
 ### Backup marker
 

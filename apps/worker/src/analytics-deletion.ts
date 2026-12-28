@@ -8,13 +8,9 @@ const MAX_PERSONS = 1000;
 const PASS_MS = 15_000;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-/**
- * Deletes an erased store's persons, with their events, from PostHog (specification §13.3). PostHog deletes the persons
- * soon and their events days later. It takes one request per person, for the events that arrived before it, so the
- * job starts only when no event is on its way any more.
- */
+/** Deletes an erased store's persons, with their events, from PostHog (specification §13.3). */
 export function createAnalyticsDeletion(input: {
-  store: Pick<StoreAnalyticsRepository, 'claimDeletion' | 'settleDeletion'>;
+  store: Pick<StoreAnalyticsRepository, 'claimDeletion' | 'rememberDeletedPerson' | 'settleDeletion'>;
   env: NodeJS.ProcessEnv;
   fetch?: typeof fetch;
 }) {
@@ -60,21 +56,28 @@ export function createAnalyticsDeletion(input: {
     }
     return ids;
   }
-  /** PostHog names persons here, not stores: another store's deletion can delay the end of this job, never cause it. */
-  async function eventsLeft(call: ReturnType<typeof api>) {
-    const page = (await call('deletion_status/?status=pending&limit=1')) as { results?: unknown[] } | null;
+  async function eventsLeft(call: ReturnType<typeof api>, personUuid: string) {
+    const page = (await call(`deletion_status/?status=pending&person_uuid=${personUuid}`)) as {
+      results?: unknown[];
+    } | null;
     if (!Array.isArray(page?.results)) throw new Error('PostHog answered without deletions');
     return page.results.length > 0;
   }
   return {
     async runOnce(): Promise<void> {
-      const analyticsId = await store.claimDeletion();
-      if (!analyticsId) return;
+      const claimed = await store.claimDeletion();
+      if (!claimed) return;
+      const { analyticsId, personUuid } = claimed;
       const call = api();
       const ids = await personsOf(call, analyticsId);
-      if (ids.length)
+      const last = ids.at(-1);
+      if (last) {
+        // The last request is the newest, so the events of its persons are the last to go.
+        await store.rememberDeletedPerson(analyticsId, last);
         await call('bulk_delete/', { method: 'POST', body: JSON.stringify({ ids, delete_events: true }) });
-      await store.settleDeletion(analyticsId, ids.length || (await eventsLeft(call)) ? 'deleting' : 'gone');
+      }
+      const left = last || (personUuid && (await eventsLeft(call, personUuid)));
+      await store.settleDeletion(analyticsId, left ? 'deleting' : 'gone');
     },
   };
 }

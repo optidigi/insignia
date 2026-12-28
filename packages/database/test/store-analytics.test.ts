@@ -199,13 +199,53 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     for (const minutes of [5, 10, 20]) {
       await makeDue();
       const claims = await Promise.all([analytics.claimDeletion(), analytics.claimDeletion()]);
-      expect(claims.filter(Boolean)).toEqual([id]);
+      expect(claims.filter(Boolean)).toEqual([{ analyticsId: id, personUuid: null }]);
       expect(await wait()).toBe(minutes);
     }
+    const personUuid = randomUUID();
+    await analytics.rememberDeletedPerson(id!, personUuid);
     await analytics.settleDeletion(id!, 'deleting');
     expect(await wait()).toBe(24 * 60);
+    await makeDue();
+    expect(await analytics.claimDeletion()).toEqual({ analyticsId: id, personUuid });
     await analytics.settleDeletion(id!, 'gone');
     expect(await deletions()).toEqual([]);
+  });
+
+  it('the runbook turns statistics off for one store, and deletes its data only when asked', async () => {
+    const runbook = await readFile(new URL('../../../deployment/m5-runtime/README.md', import.meta.url), 'utf8');
+    const block = /```sql\n(BEGIN;\nINSERT INTO merchant_preferences[\s\S]*?COMMIT;)\n```/.exec(runbook)![1]!;
+    const deletion = /-- Only when[\s\S]*(?=COMMIT;)/.exec(block)![0];
+    const [shop, other] = [await createShop(), await createShop()];
+    const [id, otherId] = [await idOf(shop), await idOf(other)];
+    const owner = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+    const run = (text: string) => owner.query(text.replaceAll('<shopId>', shop.shopId));
+    const choice = async () =>
+      (
+        await sql`SELECT usage_statistics AS on, usage_statistics_version::int AS version FROM merchant_preferences
+          WHERE shop_id=${shop.shopId}`.execute(db)
+      ).rows;
+    try {
+      await analytics.changePlan(shop.shopId, 'pro');
+      for (const each of [shop, other]) await analytics.countDesigner(each.shopDomain, 'opened');
+      await run(block.replace(deletion, ''));
+      expect(await choice()).toEqual([{ on: false, version: 1 }]);
+      expect(await analytics.identity(shop.shopId)).toBeNull();
+      expect(await days(shop)).toEqual([]);
+      expect(
+        (await sql`SELECT analytics_id::text, plan FROM store_analytics WHERE shop_id=${shop.shopId}`.execute(db)).rows,
+      ).toEqual([{ analytics_id: id, plan: null }]);
+      expect(await deletions()).toEqual([]);
+
+      await run(block);
+      expect(await choice()).toEqual([{ on: false, version: 2 }]);
+      expect(await deletions()).toEqual([id]);
+      expect(await analytics.identity(shop.shopId)).toBeNull();
+      expect(await idOf(other)).toBe(otherId);
+      expect(await days(other)).toHaveLength(1);
+    } finally {
+      await owner.end();
+    }
   });
 
   const days = async (shop: Shop) =>
@@ -308,7 +348,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
       await uninstall(shop);
       await erase(shop);
       await makeDue();
-      expect(await worker.storeAnalytics.claimDeletion()).toBe(id);
+      expect(await worker.storeAnalytics.claimDeletion()).toEqual({ analyticsId: id, personUuid: null });
+      await worker.storeAnalytics.rememberDeletedPerson(id!, randomUUID());
       await worker.storeAnalytics.settleDeletion(id!, 'deleting');
       await worker.storeAnalytics.settleDeletion(id!, 'gone');
       expect(await deletions()).toEqual([]);

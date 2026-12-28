@@ -86,7 +86,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production monitor counts', (
 
     await client.query(
       `INSERT INTO analytics_deletions(analytics_id,requested_at)
-       VALUES(gen_random_uuid(),clock_timestamp()-interval '19 days'),(gen_random_uuid(),clock_timestamp()-interval '21 days')`,
+       VALUES(gen_random_uuid(),clock_timestamp()-interval '13 days'),(gen_random_uuid(),clock_timestamp()-interval '15 days')`,
     );
     expect(await counts()).toEqual({ stalled: 2, overdue: 7 });
 

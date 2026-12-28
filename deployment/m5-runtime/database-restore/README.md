@@ -11,7 +11,7 @@ This replaces the live database with an older copy and then brings that copy up 
 | A release misbehaves | No restore. [Roll the images back](../README.md#rollback-limits) or fix forward |
 | Some rows or one table are wrong, and you can name them | No restore. Build the copy with steps 1 and 4 beside the live database (nothing stops), compare, and repair those rows in a reviewed transaction |
 | Much of the database is wrong and it can still be read | **This procedure** |
-| The database cannot be read at all | **Stop and ask the owner.** This procedure needs to read it: erasures, access tokens and signing keys made after the copy exist nowhere else. Without them, every shop has to open the app again before it sells, and shops or customers erased since the copy would come back |
+| The database cannot be read at all | **Stop and ask the owner.** This procedure needs to read it: erasures, access tokens and signing keys made after the copy exist nowhere else. Without them, every shop has to open the app again before it sells, and shops or customers erased since the copy would come back. Stores that turned usage statistics off since, and deletions that PostHog still has to do, are lost too: clear `POSTHOG_PROJECT_KEY` in web and worker before starting them, until the owner decides |
 | The disk or the LUKS volume is lost | The deploy snapshots are on the same volume, so they are lost too. Only a backup on another server helps, and [none exists yet](../../../docs/delivery/state.md#what-the-shared-backup-must-do) |
 
 Two limits decide whether to continue:

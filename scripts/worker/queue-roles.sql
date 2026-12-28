@@ -80,7 +80,7 @@ END $$;
 DO $$ BEGIN
  IF to_regclass('public.store_analytics') IS NOT NULL THEN
   GRANT SELECT, INSERT(shop_id, secret) ON public.store_analytics TO insignia_queue_consume;
-  GRANT SELECT, UPDATE(next_attempt_at, attempts), DELETE ON public.analytics_deletions TO insignia_queue_consume;
+  GRANT SELECT, UPDATE(next_attempt_at, attempts, person_uuid), DELETE ON public.analytics_deletions TO insignia_queue_consume;
   GRANT SELECT(shop_id, installation_generation) ON public.shop_privacy_fences TO insignia_queue_consume;
  END IF;
 END $$;

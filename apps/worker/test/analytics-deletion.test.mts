@@ -9,13 +9,21 @@ const person = (index: number, owner = store) => ({
 });
 const configured = { POSTHOG_DELETION_KEY: 'phx_synthetic', POSTHOG_PROJECT_ID: '7' };
 
-function deletion(env: NodeJS.ProcessEnv, persons: ReturnType<typeof person>[], status = 200, pending: unknown[] = []) {
+function deletion(
+  env: NodeJS.ProcessEnv,
+  persons: ReturnType<typeof person>[],
+  { status = 200, pending = [] as string[], personUuid = null as string | null } = {},
+) {
   const settled: string[] = [];
   const requests: { url: URL; init: RequestInit }[] = [];
   const pass = createAnalyticsDeletion({
     env,
     store: {
-      claimDeletion: async () => store,
+      claimDeletion: async () => ({ analyticsId: store, personUuid }),
+      rememberDeletedPerson: async (_id, uuid) => {
+        assert.ok(requests.every(({ init }) => init.method !== 'POST'));
+        settled.push(uuid);
+      },
       settleDeletion: async (_id, state) => void settled.push(state),
     },
     fetch: async (input, init = {}) => {
@@ -23,7 +31,8 @@ function deletion(env: NodeJS.ProcessEnv, persons: ReturnType<typeof person>[], 
       requests.push({ url, init });
       if (url.pathname.endsWith('/deletion_status/')) {
         assert.equal(url.searchParams.get('status'), 'pending');
-        return Response.json({ results: pending }, { status });
+        const asked = url.searchParams.get('person_uuid');
+        return Response.json({ results: pending.filter((uuid) => uuid === asked) }, { status });
       }
       const offset = Number(url.searchParams.get('offset'));
       return Response.json(init.method === 'POST' ? {} : { results: persons.slice(offset, offset + 100) }, { status });
@@ -39,22 +48,26 @@ test('every person of an erased store is deleted with their events, and the job 
   const last = requests.at(-1);
   assert.equal(last?.url.href, 'https://eu.posthog.com/api/projects/7/persons/bulk_delete/');
   assert.deepEqual(JSON.parse(String(last?.init.body)), { ids: persons.map(({ uuid }) => uuid), delete_events: true });
-  assert.deepEqual(settled, ['deleting']);
+  assert.deepEqual(settled, [persons.at(-1)?.uuid, 'deleting']);
 });
 
-test('the job ends only without a person of the store and without a pending deletion of events', async () => {
-  const waiting = deletion(configured, [], 200, [{ status: 'pending' }]);
-  await waiting.pass.runOnce();
-  assert.deepEqual(waiting.settled, ['deleting']);
-  const done = deletion(configured, []);
-  await done.pass.runOnce();
-  assert.deepEqual(done.settled, ['gone']);
+test('the job ends when the events of its own last request are gone, whatever other stores still wait for', async () => {
+  const [own, other] = [person(1).uuid, person(2).uuid];
+  for (const [personUuid, pending, state] of [
+    [own, [own, other], 'deleting'],
+    [own, [other], 'gone'],
+    [null, [other], 'gone'],
+  ] as const) {
+    const { pass, settled } = deletion(configured, [], { pending: [...pending], personUuid });
+    await pass.runOnce();
+    assert.deepEqual(settled, [state]);
+  }
 });
 
 test('the job stays, and nothing is deleted, without a key, on an error, or when another store is answered', async () => {
   for (const { pass, settled, requests } of [
     deletion({}, []),
-    deletion(configured, [], 503),
+    deletion(configured, [], { status: 503 }),
     deletion(configured, [person(1), person(2, 'another-store')]),
   ]) {
     await assert.rejects(pass.runOnce());

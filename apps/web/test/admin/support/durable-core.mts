@@ -69,6 +69,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       countDesigner: unexpected,
       takeDesignerDay: unexpected,
       claimDeletion: unexpected,
+      rememberDeletedPerson: unexpected,
       settleDeletion: unexpected,
       ...overrides.storeAnalytics,
     },

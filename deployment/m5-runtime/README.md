@@ -186,7 +186,15 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 **Product presence** (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables). Marks setups whose product was deleted in Shopify, and logs `product_presence` with a count. `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is a failed read of one shop: nothing is written, and it is tried again after an hour.
 
-**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. Apply migrations 109 to 111 before the new images: without 110 web can't read store preferences and no event is sent, and without 109 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` every minute, also without a key; without 111 it logs `DESIGNER_DAYS_UNAVAILABLE`. Shoppers' use of the Designer needs the key in web and worker, and a Shopify version with the reporting Designer. A worker without the key deletes finished days unsent.
+**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. To switch on, staging first:
+
+1. The privacy texts are live, and the owner has checked again whether merchants need 30 days' notice.
+2. A PostHog project in the EU for this environment only, with **Discard client IP data** on; otherwise it stores our server's address with each event.
+3. Migrations 109 to 111, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences.
+4. The settings below. The two keys go into infra's encrypted secrets, the rest into `compose.yaml`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
+5. On staging, with a test store on the app version whose Designer reports use:
+   - Open the Designer on a product page. Shopify's proxy must pass `X-Insignia-Usage: 1` on the configuration answer, and an empty 204 on `POST …/v1/usage`.
+   - Run the block below with its deletion for that store, then `UPDATE analytics_deletions SET next_attempt_at=now()`. Its persons disappear from PostHog, and days later its events and the row.
 
 | Setting | Where | Value |
 | --- | --- | --- |
@@ -197,9 +205,22 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 | `POSTHOG_PROJECT_ID` | worker | The project's number |
 | `POSTHOG_DELETION_KEY` | worker | A personal API key for this one project, with only `person:read` and `person:write`. Never in web |
 
-- Turn on **Discard client IP data** in the PostHog project, or it stores our server's address with each event. Use separate projects for staging and production.
 - `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.
-- `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. The setting is missing, the key was refused, PostHog is down or migration 109 is not applied. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. The first attempt is a day after the erasure. PostHog deletes the events about 9 days later, and the job ends after that. After 20 days it counts in the monitor's [`overdueCount`](../alerts/README.md#aggregate-sources), which sends a mail.
+- `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. A setting is missing, the key was refused, PostHog is down or migration 109 is not applied. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. A job normally takes 10 to 12 days. After 14 it counts in the monitor's [`overdueCount`](../alerts/README.md#aggregate-sources), which sends a mail.
+- **A staff member or store objects by email.** Statistics go off for the whole store, as in its Settings; tell the store, because it can turn them on again there. Find it with `SELECT shop_id FROM shops WHERE shop_domain='<shop>.myshopify.com'`.
+
+```sql
+BEGIN;
+INSERT INTO merchant_preferences AS p (shop_id, usage_statistics, usage_statistics_version) VALUES ('<shopId>', false, 1)
+  ON CONFLICT (shop_id) DO UPDATE SET usage_statistics=false,
+    usage_statistics_version=p.usage_statistics_version+1, updated_at=clock_timestamp();
+UPDATE store_analytics SET plan=NULL WHERE shop_id='<shopId>';
+DELETE FROM designer_days WHERE shop_id='<shopId>';
+-- Only when what was already sent must go too: PostHog then deletes everything of this store.
+WITH erased AS (DELETE FROM store_analytics WHERE shop_id='<shopId>' RETURNING analytics_id)
+  INSERT INTO analytics_deletions (analytics_id) SELECT analytics_id FROM erased;
+COMMIT;
+```
 
 **Leftover product fields** (`INSIGNIA_LEFTOVER_PRODUCT_FIELDS`, on by default, `off` disables). Removes fields that an earlier installation or Shopify's Duplicate left, which keep a product from being bought ([publication flow](../../docs/architecture/publication-flow.md#after-a-reinstall)).
 - `leftover_product_fields` has the number of products cleaned.
