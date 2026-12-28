@@ -84,13 +84,17 @@ export function qualify({ repository, sha, workflow, images, released, runs, run
   assert.equal(receipt.attempt, String(ci.run_attempt));
   assert.equal(receipt.publication, String(pub.id));
   assert.equal(receipt.publicationAttempt, String(pub.run_attempt));
+  const verified = [ci, pub];
   {
     assert.match(receipt.source, /^[1-9][0-9]*$/);
     const source = receipt.source === receipt.ci ? ci : run(receipt.source);
     assert.equal(String(source.id), receipt.source);
     assert.equal(source.head_sha, sha);
     assert.equal(String(source.run_attempt), receipt.sourceAttempt);
-    if (source !== ci) assert.equal(source.event, 'merge_group');
+    if (source !== ci) {
+      assert.equal(source.event, 'merge_group');
+      verified.push(source);
+    }
     verify(source, 'ci.yml', ['ci', ...archiveJobs]);
   }
   assert.ok(images.length && new Set(images).size === images.length);
@@ -98,7 +102,7 @@ export function qualify({ repository, sha, workflow, images, released, runs, run
   for (const line of released) assert.match(line, /^[^@]+@sha256:[a-f0-9]{64}$/);
   assert.deepEqual([...receipt.digests].sort(), [...released].sort(), 'Published image set changed');
   // Reject a retry that started while the proof was being downloaded.
-  for (const original of [ci, pub]) {
+  for (const original of verified) {
     const current = run(original.id);
     assert.equal(current.run_attempt, original.run_attempt);
     assert.equal(current.status, 'completed');
