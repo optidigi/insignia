@@ -145,7 +145,8 @@ test('a reused push must still have successful archives from the exact merge gro
   data.receipt.source = '20';
   assert.equal(qualify(data).source, '20');
   let reads = 0;
-  data.run = (id) => (Number(id) === 20 && ++reads > 1 ? { ...group, run_attempt: 3 } : Number(id) === 20 ? group : lookup(id));
+  data.run = (id) =>
+    Number(id) === 20 && ++reads > 1 ? { ...group, run_attempt: 3 } : Number(id) === 20 ? group : lookup(id);
   assert.throws(() => qualify(data));
   group.run_attempt++;
   assert.throws(() => qualify(data));
