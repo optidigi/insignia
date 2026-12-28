@@ -128,20 +128,35 @@ const DESIGNER_REPORTS = [
 const DesignerCodeSchema = z.strictObject({ code: z.enum(DESIGNER_REPORTS) });
 export type DesignerReport = z.infer<typeof DesignerCodeSchema>['code'];
 
-/** A crash that a page reports. No text can pass: only a listed name and a place in a built file. */
+/** A crash that a page reports: a listed name and a place in a file that is called as our builds call theirs. Anyone can
+ * forge one, so a short made-up file name can still pass. */
+const crash = {
+  type: z.enum(BROWSER_ERROR_TYPES),
+  line: z.number().int().min(1).max(10_000_000),
+  column: z.number().int().min(1).max(10_000_000),
+};
+/** Of an admin page: `Orders.BX-m_w1a.js`, or `layout.astro_astro_type_script_index_0_lang.BX-m_w1a.js`. */
 export const BrowserErrorReportSchema = z.strictObject({
   error: z.strictObject({
-    type: z.enum(BROWSER_ERROR_TYPES),
-    file: z.string().regex(/^[\w.-]{1,120}\.js$/),
-    line: z.number().int().min(1).max(10_000_000),
-    column: z.number().int().min(1).max(10_000_000),
-    release: z
+    ...crash,
+    file: z
       .string()
-      .regex(/^[\w.-]{1,64}$/)
-      .optional(),
+      .regex(/^[A-Za-z][\w-]{0,39}(?:\.module|\.astro_astro_type_script_index_\d{1,2}_lang)?\.[\w-]{8}\.js$/),
   }),
 });
-export const DesignerReportSchema = z.union([DesignerCodeSchema, BrowserErrorReportSchema]);
+export const DesignerReportSchema = z.union([
+  DesignerCodeSchema,
+  z.strictObject({
+    error: z.strictObject({
+      ...crash,
+      file: z.string().regex(/^insignia-[a-z0-9-]{1,30}(?:-[\w-]{8})?\.js$/),
+      release: z
+        .string()
+        .regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+        .optional(),
+    }),
+  }),
+]);
 
 const count = z.number().int().min(0).max(100_000);
 const total = z.number().int().min(0);

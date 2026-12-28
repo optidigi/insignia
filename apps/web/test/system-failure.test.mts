@@ -57,7 +57,11 @@ test('an unexpected webhook handoff failure records one system failure and keeps
       recordSystemFailure,
       ...extra,
     }) satisfies Dependencies;
-  const record = (failure: unknown) => recorded.push(failure);
+  const stores: unknown[] = [];
+  const record: Dependencies['recordSystemFailure'] = ({ store, ...failure }) => {
+    stores.push(store);
+    recorded.push(failure);
+  };
   assert.deepEqual(await snapshot(await handleShopifyWebhook(webhookRequest(), failing(record))), unavailable);
   assert.deepEqual(
     await snapshot(
@@ -67,6 +71,7 @@ test('an unexpected webhook handoff failure records one system failure and keeps
   );
   assert.deepEqual(outcomes, ['rejected', 'rejected']);
   assert.equal(recorded.length, 2);
+  assert.deepEqual(stores, [{ shopDomain: domain }, { shopDomain: domain }]);
   assert.deepEqual(keys(recorded[0]), ['errorClass', 'errorCode', 'errorFunction', 'errorSite', 'systemRoute']);
   const first = recorded[0] as Record<string, unknown>;
   assert.equal(first.systemRoute, 'shopify-webhook');

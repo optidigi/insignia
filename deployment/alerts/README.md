@@ -27,7 +27,7 @@ JSON is at most 4,096 bytes and has exactly these fields:
 
 - 5 minutes without a heartbeat: one mail, a reminder every 6 hours, and one when it returns. Before the first heartbeat ever, this watch is off.
 - A signal that is `problem` or `unknown`: the same rhythm per component. `unknown` never counts as recovered.
-- At most 20 mails per UTC day, of which 10 about errors. What goes over is recorded, not sent later.
+- At most 20 mails per UTC day about signals. Apart from those, per environment at most 10 about errors and 3 about crashed pages, because anyone can forge a crash of a shopper's page. What goes over is recorded, not sent later.
 
 **It never sends the same mail twice.** The decision is stored before the mail goes out. If the provider gives no clear answer, the result is `unknown`: check the provider's log before you act. A later reminder can repeat such a mail. "Submitted" means that the provider took it, not that it arrived.
 
@@ -44,6 +44,7 @@ PostHog's own alerts about [errors](../../docs/specification.md#133-usage-events
   {
     "event": "{event.event}",
     "eventId": "{event.uuid}",
+    "environment": "production",
     "project": "{project.id}",
     "fingerprint": "{event.properties.fingerprint}",
     "name": "{event.properties.name}",
@@ -51,7 +52,7 @@ PostHog's own alerts about [errors](../../docs/specification.md#133-usage-events
   }
   ```
 
-The Worker refuses any other field and any text that isn't one of our codes. The mail has the error's codes and a link to it in PostHog.
+`environment` is `production` or `staging`, that of the project. The Worker refuses any other field and any text that isn't one of our codes. The mail has the environment, the error's codes and a link to it in PostHog.
 
 ## VPS producer and aggregate sources
 
@@ -71,7 +72,7 @@ This packs the built worker, the operation and privacy scripts, Node, and all mi
 - **`secretFile`:** a regular file with the relay secret, UID 1000, mode 0600, at most 128 bytes, no newline, mounted read-only.
 - **`backupMaxAgeSeconds`:** 1 minute to 7 days. Set it to the real backup schedule; the example has 24 hours.
 - **`availabilityProbe`:** the worker's `/ready` on the host's loopback. Run the worker with `INSIGNIA_WORKER_HEALTH_HOST=0.0.0.0` and publish the port there only (`ports: ["127.0.0.1:9464:4301"]`); the probe is then `http://127.0.0.1:9464/ready`. Never publish it on a public interface. Without a probe, availability is unknown.
-- **`aggregateFiles`:** the files that `snapshot` writes. `shopify` is optional: add it only after the Worker that knows this signal is deployed, because an older one refuses the whole heartbeat.
+- **`aggregateFiles`:** the files that `snapshot` writes. `shopify` is optional: add it only after the Worker that knows this signal is deployed, because an older one refuses the whole heartbeat. After the first heartbeat with it, don't put an older Worker back: it can't read the stored state and mails nothing any more. From then on only fix forward.
 
 It never repeats a failed request: the next minute has a new event. It logs fixed codes only, and has no database or provider access.
 

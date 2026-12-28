@@ -6,6 +6,7 @@ import {
   type BuyerFailureDiagnostic,
   createObservability,
   describeErrorSite,
+  type ErrorStore,
 } from '@insignia/observability';
 import { AdminOnlineIdentityError } from '@insignia/shopify';
 import type { AdminActor } from '../admin/contracts.js';
@@ -21,6 +22,8 @@ export interface ArtworkHttpServices {
   artwork: ReturnType<typeof createArtworkService>;
   authenticate(request: Request, options?: { fresh?: boolean }): Promise<AdminActor | null>;
   verifyGuest?(request: Request): Promise<ArtworkScope | null>;
+  /** The verified shop of a signed guest request, also when its session fails. */
+  guestShopDomain?(request: Request): Promise<string | null>;
   issueGuest?(request: Request): Promise<{ token: string; expiresAt: string } | null>;
   /** No upload admission without a qualified, available isolated worker. */
   ensureInspectionReady?(): Promise<void>;
@@ -183,7 +186,7 @@ async function respondArtwork(
   } catch (error) {
     const code = error instanceof ArtworkError ? error.code : 'UNAVAILABLE';
     note.failure ??= code;
-    if (!(error instanceof ArtworkError)) recordUnexpected(request, services, route, error, correlationId);
+    if (!(error instanceof ArtworkError)) recordUnexpected(request, services, route, error, correlationId, scope);
     const status = {
       INVALID_INPUT: 422,
       NOT_FOUND: 404,
@@ -213,19 +216,20 @@ function recordUnexpected(
   route: ArtworkRoute,
   error: unknown,
   correlationId: string,
+  { shopId }: ArtworkScope,
 ): void {
   if (route.audience === 'merchant') {
     recordAdminFailure(services, request, 'merchant-artwork', error);
     return;
   }
-  recordBuyerUnexpected(services.recordBuyerFailure, 'artwork', error, correlationId);
+  recordBuyerUnexpected(services.recordBuyerFailure, 'artwork', error, { correlationId, store: { shopId } });
 }
 
 export function recordBuyerUnexpected(
   record: ((failure: BuyerFailureDiagnostic) => void) | undefined,
   buyerStage: BuyerFailureDiagnostic['buyerStage'],
   error: unknown,
-  correlationId: string = randomUUID(),
+  { correlationId = randomUUID(), store }: { correlationId?: string; store?: ErrorStore | undefined } = {},
 ): void {
   try {
     record?.({
@@ -233,6 +237,7 @@ export function recordBuyerUnexpected(
       correlationId,
       errorClass: error instanceof TypeError ? 'TypeError' : 'UnexpectedFailure',
       ...describeErrorSite(error),
+      ...(store ? { store } : {}),
     });
   } catch {}
 }

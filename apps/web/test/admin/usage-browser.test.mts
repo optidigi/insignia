@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
 import { test } from 'node:test';
+import { BrowserErrorReportSchema } from '@insignia/contracts';
 import type { Page } from 'playwright';
 import { fixture, product } from './support/selected-browser.mts';
 import { until, usageReports } from './support/usage-reports.mts';
@@ -101,6 +103,18 @@ test('a crash of ours is reported once with only its place, and one of another s
   await until(() => crashes.length === 1);
   await settle(f.page);
   assert.deepEqual(crashes, [{ type: 'TypeError', file: 'Gone.AbCdEf12.js', line: 3, column: 14 }]);
+});
+
+test('a crash in any of our built files is accepted', async () => {
+  const files = (await readdir(new URL('../../dist/client/_astro', import.meta.url))).filter((file) =>
+    file.endsWith('.js'),
+  );
+  assert.ok(files.length > 10);
+  const place = { type: 'Error', line: 1, column: 1 };
+  assert.deepEqual(
+    files.filter((file) => !BrowserErrorReportSchema.safeParse({ error: { ...place, file } }).success),
+    [],
+  );
 });
 
 test('a search on Products counts once per visit, never with its text', { timeout: 40_000 }, async (t) => {

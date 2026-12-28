@@ -1,4 +1,5 @@
 import {
+  type ErrorStore,
   providerKinds,
   type UnexpectedErrorDiagnostic,
   UUID,
@@ -153,6 +154,8 @@ export type BuyerFailureDiagnostic = {
   refusalReason?: (typeof MARKET_REFUSAL_REASONS)[number];
   storefrontMarketId?: string;
   providerKind?: BuyerProviderKind;
+  /** Never logged. */
+  store?: ErrorStore | undefined;
 } & Pick<UnexpectedErrorDiagnostic, 'errorSite' | 'errorFunction'>;
 
 // At most 64 spans, under 12 KiB. Spans overlap: never sum them.

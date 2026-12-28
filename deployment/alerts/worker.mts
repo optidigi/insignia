@@ -20,6 +20,7 @@ type Payload = Heartbeat | Alert;
 type Issue = {
   event: string;
   eventId: string;
+  environment: string;
   project: string;
   fingerprint: string;
   name: string;
@@ -33,8 +34,8 @@ type MonitorState = {
   incidents: Partial<Record<Component | 'watchdog', { id: string; lastNotice: number }>>;
   day: string;
   sent: number;
-  /** Mails about errors, of those in `sent`. */
-  issuesSent?: number;
+  /** Mails about errors, apart from `sent`: per environment, with crashed pages counted on their own. */
+  issuesSent?: Record<string, number>;
   suppressed: number;
   duplicates: number;
   lastSubmission?: { messageId: string; submittedAt: number };
@@ -72,8 +73,10 @@ const SIX_HOURS = 21_600_000;
 const SEVEN_DAYS = 604_800_000;
 const MAX_EVENTS = 20_000;
 const MAILS_A_DAY = 20;
-/** Errors leave room for the mails about an outage. */
+/** Per environment. Errors have their own number, so they leave the mails about an outage alone. */
 const ISSUE_MAILS_A_DAY = 10;
+/** Anyone can forge a crash of a shopper's page, so these can't use up the mails about other errors. */
+const CRASH_MAILS_A_DAY = 3;
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { 'cache-control': 'no-store' } });
 const keys = (object: unknown, expected: readonly string[]): object is Record<string, unknown> =>
@@ -119,7 +122,7 @@ function isState(value: unknown): value is MonitorState {
     ) &&
     typeof value.day === 'string' &&
     finite(value.sent) &&
-    (value.issuesSent === undefined || finite(value.issuesSent)) &&
+    (value.issuesSent === undefined || (isRecord(value.issuesSent) && Object.values(value.issuesSent).every(finite))) &&
     finite(value.suppressed) &&
     finite(value.duplicates) &&
     (value.lastSubmission === undefined ||
@@ -150,9 +153,10 @@ const ISSUE_EVENTS = { $error_tracking_issue_created: 'New', $error_tracking_iss
 /** Our own codes only: anything else that PostHog sends never reaches a mail. */
 function validIssue(value: unknown): value is Issue {
   return (
-    keys(value, ['event', 'eventId', 'project', 'fingerprint', 'name', 'description']) &&
+    keys(value, ['event', 'eventId', 'environment', 'project', 'fingerprint', 'name', 'description']) &&
     member(value.event, ['$error_tracking_issue_created', '$error_tracking_issue_reopened']) &&
     opaque(value.eventId) &&
+    member(value.environment, ['production', 'staging']) &&
     /^[1-9]\d{0,11}$/.test(String(value.project)) &&
     typeof value.fingerprint === 'string' &&
     /^[a-f0-9]{64}$/.test(value.fingerprint) &&
@@ -162,8 +166,8 @@ function validIssue(value: unknown): value is Issue {
 const issueMail = (issue: Issue): Mail => {
   const state = ISSUE_EVENTS[issue.event as keyof typeof ISSUE_EVENTS];
   return {
-    subject: `[Insignia] ${state} error: ${issue.name}`,
-    text: `${state} error in Insignia.\nError: ${issue.name}\nDetails: ${issue.description}\nhttps://eu.posthog.com/project/${issue.project}/error-tracking/fingerprint/${issue.fingerprint}`,
+    subject: `[Insignia ${issue.environment}] ${state} error: ${issue.name}`,
+    text: `${state} error in Insignia ${issue.environment}.\nError: ${issue.name}\nDetails: ${issue.description}\nhttps://eu.posthog.com/project/${issue.project}/error-tracking/fingerprint/${issue.fingerprint}`,
   };
 };
 const noticeMail = (details: Details, now: number): Mail => ({
@@ -356,18 +360,18 @@ export class AlertMonitor {
         });
       }
       if (eventKey && state.eventCount >= MAX_EVENTS - 32) return persist({ error: 'dedup_capacity' }, 429);
-      const claim = async (id: string, mail: Mail, allowed = true): Promise<EventState> => {
+      const claim = async (id: string, mail: Mail, allowed: boolean, spend: () => void): Promise<EventState> => {
         const previous = decodeEvent(await tx.get(`event:${id}`));
         if (previous) return previous.state;
         const record: EventRecord = {
           at: now,
           digest: id === eventKey ? digest : null,
-          state: allowed && state.sent < MAILS_A_DAY ? 'claimed' : 'capped',
+          state: allowed ? 'claimed' : 'capped',
         };
         await putEvent(id, record);
         if (record.state === 'capped') state.suppressed++;
         else {
-          state.sent++;
+          spend();
           claims.push({ id, mail });
         }
         return record.state;
@@ -402,14 +406,20 @@ export class AlertMonitor {
             },
             now,
           ),
+          state.sent < MAILS_A_DAY,
+          () => state.sent++,
         );
       };
       if (path === '/issues') {
         if (!validIssue(raw)) return persist({ error: 'invalid_payload' }, 400);
         if (state.eventCount >= MAX_EVENTS - 32) return persist({ error: 'dedup_capacity' }, 429);
-        const sent = state.issuesSent ?? 0;
-        const outcome = await claim(`issue:${raw.eventId}`, issueMail(raw), sent < ISSUE_MAILS_A_DAY);
-        if (claims.length) state.issuesSent = sent + 1;
+        const crash = raw.description.startsWith('page_crashed');
+        const budget = `${raw.environment} ${crash ? 'crashes' : 'errors'}`;
+        const sent = state.issuesSent?.[budget] ?? 0;
+        const allowed = sent < (crash ? CRASH_MAILS_A_DAY : ISSUE_MAILS_A_DAY);
+        const outcome = await claim(`issue:${raw.eventId}`, issueMail(raw), allowed, () => {
+          state.issuesSent = { ...state.issuesSent, [budget]: sent + 1 };
+        });
         return persist({ state: outcome === 'claimed' ? 'recorded' : outcome });
       }
       if (path === '/status')

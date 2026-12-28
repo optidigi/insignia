@@ -27,7 +27,7 @@ export type BrowserError = {
   file: string;
   line: number;
   column: number;
-  /** The Shopify app version that a storefront file belongs to. */
+  /** Shopify's ID of the theme asset version that a storefront file belongs to. */
   release?: string | undefined;
 };
 
@@ -42,7 +42,7 @@ export function ownBrowserError(reason: unknown, directory: string): BrowserErro
     const at = line.indexOf(directory);
     const place = at < 0 ? null : /^([\w.-]+\.js)(?:\?[^:\s]*)?:(\d+):(\d+)/.exec(line.slice(at + directory.length));
     if (!place?.[1]) continue;
-    const release = /\/extensions\/[^/]+\/([\w.-]+)\/assets\/$/.exec(directory)?.[1];
+    const release = /\/extensions\/([0-9a-f-]{36})\/[^/]+\/assets\/$/.exec(directory)?.[1];
     return {
       type: BROWSER_ERROR_TYPES.find((type) => type === name) ?? 'Error',
       file: place[1],
@@ -58,7 +58,9 @@ type ErrorEvents = {
   addEventListener(name: string, listener: (event: { error?: unknown; reason?: unknown }) => void): void;
 };
 /** Reports each place once, and only a few per page. `moduleUrl`: any built file of ours; the others are beside it. */
-export function onOwnBrowserError(moduleUrl: string, report: (error: BrowserError) => void): void {
+export function onOwnBrowserError(moduleUrl: string | undefined, report: (error: BrowserError) => void): void {
+  // Undefined in a classic script.
+  if (!moduleUrl) return;
   const directory = moduleUrl.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
   const reported = new Set<string>();
   const listen = (reason: unknown) => {

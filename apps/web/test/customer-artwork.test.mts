@@ -275,7 +275,11 @@ test('an unexpected customer-artwork failure records one buyer failure and keeps
   const recorded: unknown[] = [];
   const { services, links } = fixture();
   const capability = await customerCapability(links);
-  services.recordBuyerFailure = (failure) => recorded.push(failure);
+  const stores: unknown[] = [];
+  services.recordBuyerFailure = ({ store, ...failure }) => {
+    stores.push(store);
+    recorded.push(failure);
+  };
   services.view = async () => {
     throw Object.assign(new RangeError(linkSecret), { code: 'ERR_INJECTED_FAILURE' });
   };
@@ -299,6 +303,7 @@ test('an unexpected customer-artwork failure records one buyer failure and keeps
     expected,
   );
   assert.equal(recorded.length, 2);
+  assert.deepEqual(stores, [{ shopId: 'shop-one' }, { shopId: 'shop-one' }]);
   for (const failure of recorded as Record<string, unknown>[]) {
     assert.deepEqual(Object.keys(failure).sort(), [
       'buyerStage',

@@ -55,6 +55,11 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
   return {
     identity,
     shopId: shopIdOf,
+    async inboxShopId(inboxId: string): Promise<string | null> {
+      const inbox = await sql<{ shop_id: string | null }>`
+        SELECT shop_id FROM inbox_messages WHERE id=${inboxId}`.execute(db);
+      return inbox.rows[0]?.shop_id ?? null;
+    },
     /** Adds one to the store's day of now, in UTC. */
     async countDesigner(shopDomain: string, code: DesignerReport): Promise<void> {
       const shopId = await shopIdOf(shopDomain);

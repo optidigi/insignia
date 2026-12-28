@@ -34,8 +34,9 @@ export interface UsageTracking {
   track: TrackUsage;
   /** Adds one report of a shopper's page to the store's day. The worker sends the totals. */
   countDesigner(shopDomain: string, code: DesignerReport): void;
-  /** Sends an error to PostHog's error tracking, each once an hour per store. */
-  reportError(report: ErrorReport): void;
+  /** Sends an error to PostHog's error tracking, each once an hour per store. `complete` may take work, so it runs only
+   * for a report that is sent, one at a time. */
+  reportError(report: ErrorReport, complete?: () => Promise<ErrorReport>): void;
   /** Sends what is left, for at most this long. */
   stop(timeoutMs: number): Promise<void>;
 }
@@ -44,6 +45,8 @@ export interface UsageStore {
   /** Null once the store's data is erased, or while the store has usage statistics off. */
   identity(shopId: string): Promise<UsageIdentity | null>;
   shopId(shopDomain: string): Promise<string | null>;
+  /** The store of a webhook, once that is known. */
+  inboxShopId(inboxId: string): Promise<string | null>;
   countDesigner(shopDomain: string, code: DesignerReport): Promise<void>;
 }
 
@@ -143,15 +146,24 @@ export function createUsageTracking(input: {
   });
   const storePerson = ({ analyticsId }: UsageIdentity) => `${analyticsId}:store`;
   const admitError = createErrorLimit();
-  async function sendError(report: ErrorReport, timestamp: Date) {
+  async function sendError(report: ErrorReport, timestamp: Date, complete?: () => Promise<ErrorReport>) {
     let identity: UsageIdentity | null = null;
-    if (report.shopId || report.shopDomain) {
+    let { shopId } = report;
+    if (!shopId && report.shopDomain) {
       store ??= input.store();
-      const shopId = report.shopId ?? (await store.shopId(report.shopDomain!));
-      identity = shopId ? await store.identity(shopId) : null;
+      shopId = (await store.shopId(report.shopDomain)) ?? undefined;
+      if (!shopId) return;
+    }
+    if (!shopId && report.inboxId) {
+      store ??= input.store();
+      shopId = (await store.inboxShopId(report.inboxId)) ?? undefined;
+    }
+    if (shopId) {
+      store ??= input.store();
+      identity = await store.identity(shopId);
       if (!identity) return;
     }
-    const properties = { ...exceptionProperties(report), ...context };
+    const properties = { ...exceptionProperties(complete ? await complete() : report), ...context };
     (await open()).capture({
       event: '$exception',
       timestamp,
@@ -220,9 +232,9 @@ export function createUsageTracking(input: {
         await store.countDesigner(shopDomain, code);
       });
     },
-    reportError(report) {
+    reportError(report, complete) {
       const timestamp = new Date(now());
-      if (admitError(report, timestamp.getTime())) later(() => sendError(report, timestamp));
+      if (admitError(report, timestamp.getTime())) later(() => sendError(report, timestamp, complete));
     },
     async stop(timeoutMs) {
       stopped = true;

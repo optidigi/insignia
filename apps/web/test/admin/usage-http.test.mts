@@ -25,7 +25,7 @@ async function send(
   const response = await handleUsageEvent(request, adminServices({ authenticate }), {
     enabled,
     track,
-    reportError: (error) => void tracked.push([error]),
+    reportError: (error, complete) => void tracked.push([error, complete]),
   });
   assert.equal(response.status, 204, 'every answer is the same');
   assert.equal(await response.text(), '');
@@ -55,6 +55,8 @@ test('a crash belongs to the store of the session, never to the staff member', a
     release: undefined,
     shopId: 'tenant',
   });
+  const complete = sent?.[1] as () => Promise<ErrorReport>;
+  assert.deepEqual(await complete(), sent?.[0], 'without a source map the place stays as it was');
   assert.deepEqual(await send({ error: { ...error, file: '../../server/entry.js' } }), []);
   assert.deepEqual(await send({ error }, { authenticate: async () => null }), []);
 });

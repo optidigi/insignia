@@ -13,6 +13,7 @@ import {
   createAdminAuthenticationCache,
   createAdminGrantAuthenticator,
 } from '../../src/server/admin/auth.ts';
+import { requestStore } from '../../src/server/admin/request-context.ts';
 import { createAdminAuthenticator, required } from './support/fixtures.mts';
 
 const now = Date.now();
@@ -183,6 +184,21 @@ test('downstream failures preserve only their safe stage and refresh type after 
     });
     assert.equal(events.at(-1), stage);
   }
+});
+
+test('the store of a verified session token stays known when the rest fails', async () => {
+  const known = async (options: Parameters<typeof setup>[0]) => {
+    const fresh = new Request(request);
+    await setup(options)
+      .auth(fresh)
+      .catch(() => null);
+    return requestStore(fresh);
+  };
+  const fails = async (): Promise<never> => {
+    throw new Error('database down');
+  };
+  assert.deepEqual(await known({ readInstallation: fails }), { shopDomain: identity.shop });
+  assert.equal(await known({ verifySessionToken: fails }), undefined);
 });
 
 test('early authentication rejection emits one bounded stage without downstream access', async () => {

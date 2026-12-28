@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ownBrowserError } from './browser-error.js';
-import { BrowserErrorReportSchema } from './usage-events.js';
+import { BrowserErrorReportSchema, DesignerReportSchema } from './usage-events.js';
 
 const admin = 'https://app.insigniacustomizer.com/_astro/';
-const cdn = 'https://cdn.shopify.com/extensions/0199-ab/insignia-31/assets/';
+const cdn = 'https://cdn.shopify.com/extensions/0199aaaa-1111-7222-8333-444455556666/insignia-31/assets/';
 const failure = (stack: string, name = 'TypeError') => Object.assign(new Error('Jan de Vries'), { name, stack });
 
 describe('a crash in the browser', () => {
@@ -24,9 +24,9 @@ describe('a crash in the browser', () => {
       file: 'insignia-designer-frame.js',
       line: 2,
       column: 900,
-      release: 'insignia-31',
+      release: '0199aaaa-1111-7222-8333-444455556666',
     });
-    expect(BrowserErrorReportSchema.safeParse({ error: found }).success).toBe(true);
+    expect(DesignerReportSchema.safeParse({ error: found }).success).toBe(true);
   });
 
   it('is nothing of ours without a file of ours, or when a request was aborted', () => {
@@ -41,16 +41,25 @@ describe('a crash in the browser', () => {
   });
 
   it('can carry no text, address or path to the server', () => {
-    const error = { type: 'TypeError', file: 'a.js', line: 1, column: 1 };
+    const place = { type: 'TypeError', line: 1, column: 1 };
+    const admin = { ...place, file: 'Orders.BX-m_w1a.js' };
+    const designer = { ...place, file: 'insignia-designer-frame.js', release: '0199aaaa-1111-7222-8333-444455556666' };
+    const accepts = (schema: typeof BrowserErrorReportSchema | typeof DesignerReportSchema, error: object) =>
+      schema.safeParse({ error }).success;
+    expect([accepts(BrowserErrorReportSchema, admin), accepts(DesignerReportSchema, designer)]).toEqual([true, true]);
     for (const change of [
       { type: 'Jan de Vries' },
       { file: '../secret.js' },
       { file: 'https://shop.example/a.js' },
+      { file: 'jan.de.vries.gmail.com.js' },
+      { file: 'Jan_de_Vries_Kerkstraat_12_Amsterdam.js' },
       { line: 0 },
-      { release: 'a b' },
+      { release: 'jan.de.vries-gmail.com' },
       { message: 'x' },
-    ])
-      expect(BrowserErrorReportSchema.safeParse({ error: { ...error, ...change } }).success).toBe(false);
-    expect(BrowserErrorReportSchema.safeParse({ error, code: 'opened' }).success).toBe(false);
+    ]) {
+      expect(accepts(BrowserErrorReportSchema, { ...admin, ...change })).toBe(false);
+      expect(accepts(DesignerReportSchema, { ...designer, ...change })).toBe(false);
+    }
+    expect(BrowserErrorReportSchema.safeParse({ error: admin, code: 'opened' }).success).toBe(false);
   });
 });

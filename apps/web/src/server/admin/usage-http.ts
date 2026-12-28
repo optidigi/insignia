@@ -18,8 +18,11 @@ async function report(request: Request, services: AdminServices, usage: Usage): 
   if (!validActor(actor, Date.now())) return;
   if (crash.success) {
     const { error } = crash.data;
-    const source = await adminSourcePlace(error);
-    usage.reportError(browserErrorReport('admin', error, { shopId: actor.tenantShopId }, source));
+    const store = { shopId: actor.tenantShopId };
+    // A source map can be over a megabyte.
+    usage.reportError(browserErrorReport('admin', error, store), async () =>
+      browserErrorReport('admin', error, store, await adminSourcePlace(error)),
+    );
   }
   if (event.success)
     usage.track({ shopId: actor.tenantShopId, staffId: actor.staffId }, event.data.name, event.data.properties);

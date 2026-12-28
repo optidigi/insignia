@@ -95,3 +95,6 @@ export function providerKinds<Reader extends string, Kind extends string>(
 ): `${Reader}.${Kind}`[] {
   return kinds.map((kind): `${Reader}.${Kind}` => `${reader}.${kind}`);
 }
+
+/** Whose error it is: that store's choice about usage statistics counts. Neither is sent. */
+export type ErrorStore = { shopId?: string | undefined; shopDomain?: string | undefined };

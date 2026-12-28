@@ -43,7 +43,12 @@ export {
 } from './buyer.js';
 export { DATABASE_POOLS, type DatabasePoolErrorDiagnostic, databasePoolErrorReporter } from './database-pool.js';
 export { browserErrorReport, type ErrorPlace, type ErrorReport } from './error-report.js';
-export { describeErrorSite, describeUnexpectedError, type UnexpectedErrorDiagnostic } from './errors.js';
+export {
+  describeErrorSite,
+  describeUnexpectedError,
+  type ErrorStore,
+  type UnexpectedErrorDiagnostic,
+} from './errors.js';
 export type { RuntimeEvent, RuntimeLogDetails } from './events.js';
 export {
   FUNCTION_BLOCKING_STAGES,
@@ -155,7 +160,8 @@ export function createObservability(options: { stream?: Writable; level?: 'debug
       if (!EVENTS.has(event)) throw new Error('Invalid runtime event');
       const checked = eventDetails(event, details);
       rawLogger.error({ event, ...checked });
-      errorLogged(event, { ...checked });
+      const store = details.store ?? details.adminFailure?.store ?? details.systemFailure?.store;
+      errorLogged(event, { ...checked, store });
     },
   };
 

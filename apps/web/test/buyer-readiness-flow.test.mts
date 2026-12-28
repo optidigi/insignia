@@ -362,7 +362,12 @@ for (const stage of ['persistence', 'owned-history'] as const) {
   }, async (t) => {
     const seen: BuyerFailureDiagnostic[] = [];
     const error = Object.assign(new Error('SECRET-provider-body'), { cause: new Error('SECRET-capability') });
-    const f = await fixture(t, { diagnostic: (value) => seen.push(value) });
+    const f = await fixture(t, {
+      diagnostic: ({ errorSite, errorFunction, ...value }) => {
+        assert.ok(errorSite && errorFunction);
+        seen.push(value);
+      },
+    });
     if (stage === 'persistence')
       f.core.buyers.putProposal = async () => {
         throw error;
@@ -382,6 +387,7 @@ for (const stage of ['persistence', 'owned-history'] as const) {
         buyerStage: 'quote-proposals',
         errorClass: 'UnexpectedFailure',
         proposalStage: stage,
+        store: { shopId: f.shopId },
       },
     ]);
     assert.doesNotMatch(JSON.stringify({ body, seen }), /SECRET|cause|stack/);
@@ -401,6 +407,7 @@ for (const stage of ['persistence', 'owned-history'] as const) {
       buyerStage: 'quote-proposals',
       errorClass: 'UnexpectedFailure',
       proposalStage: 'request-setup',
+      store: { shopId: f.shopId },
     });
   });
 }

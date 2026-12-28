@@ -323,6 +323,7 @@ test('scheduled dispatch waits for the internal watchdog and propagates its fail
 const issue = (eventId = 'issue-1') => ({
   event: '$error_tracking_issue_created',
   eventId,
+  environment: 'production',
   project: 4711,
   fingerprint: 'a1'.repeat(32),
   name: 'PURCHASE_DISCOVERY_UNAVAILABLE',
@@ -336,8 +337,8 @@ test('a new or returned error is mailed once, with its codes and a link', async 
   assert.deepEqual(f.messages[0], {
     from: { email: 'alerts@insigniacustomizer.com', name: 'Insignia Alerts' },
     to: 'insignia@optidigi.nl',
-    subject: '[Insignia] New error: PURCHASE_DISCOVERY_UNAVAILABLE',
-    text: `New error in Insignia.\nError: PURCHASE_DISCOVERY_UNAVAILABLE\nDetails: queue_job_rejected credential.refresh_network_or_timeout\nhttps://eu.posthog.com/project/4711/error-tracking/fingerprint/${'a1'.repeat(32)}`,
+    subject: '[Insignia production] New error: PURCHASE_DISCOVERY_UNAVAILABLE',
+    text: `New error in Insignia production.\nError: PURCHASE_DISCOVERY_UNAVAILABLE\nDetails: queue_job_rejected credential.refresh_network_or_timeout\nhttps://eu.posthog.com/project/4711/error-tracking/fingerprint/${'a1'.repeat(32)}`,
   });
   const returned = { ...issue('issue-2'), event: '$error_tracking_issue_reopened', project: '4711' };
   await f.request('/v1/issues', returned, issuesSecret);
@@ -353,6 +354,7 @@ test('PostHog’s key opens nothing else, and anything but our codes is refused'
     { description: 'jan@example.com' },
     { event: '$exception' },
     { project: '../1' },
+    { environment: 'elsewhere' },
     { fingerprint: 'x' },
     { to: 'other@example.com' },
   ])
@@ -361,12 +363,24 @@ test('PostHog’s key opens nothing else, and anything but our codes is refused'
   assert.equal((await f.request('/v1/issues', issue(), issuesSecret)).status, 503);
   assert.equal(f.messages.length, 0);
 });
-test('errors leave room for the mails about an outage', async () => {
+test('crashes, errors and outages, and staging and production, use up only their own mails', async () => {
   const f = fixture();
-  for (let index = 0; index < 15; index++) await f.request('/v1/issues', issue(`issue-${index}`), issuesSecret);
-  assert.equal(f.messages.length, 10);
+  const mails = async (prefix: string, change: object) => {
+    const before = f.messages.length;
+    for (let index = 0; index < 15; index++)
+      await f.request('/v1/issues', { ...issue(`${prefix}-${index}`), ...change }, issuesSecret);
+    return f.messages.length - before;
+  };
+  const crash = { name: 'TypeError', description: 'page_crashed' };
+  assert.equal(await mails('crash', crash), 3);
+  assert.equal(await mails('error', {}), 10);
+  assert.equal(await mails('staging-crash', { ...crash, environment: 'staging' }), 3);
+  assert.equal(await mails('staging-error', { environment: 'staging' }), 10);
+  const before = f.messages.length;
   await f.request('/v1/alerts', alert());
-  assert.equal(f.messages.length, 11);
+  assert.equal(f.messages.length, before + 1);
+  f.advance(24 * 60 * 60_000);
+  assert.equal(await mails('next-day', crash), 3);
 });
 test('a server with the Shopify signal gets its own incident, and one without it still counts', async () => {
   const f = fixture();

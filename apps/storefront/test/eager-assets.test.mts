@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
+import { DesignerReportSchema } from '@insignia/contracts';
 import { build, type Rollup } from 'vite';
 import config from '../vite.config.ts';
 
@@ -17,6 +18,12 @@ test('the theme embed entry statically loads no Designer modal, theme preference
       .flatMap((output) => output.output)
       .filter((item): item is Rollup.OutputChunk => item.type === 'chunk')
       .map((chunk) => [chunk.fileName, chunk]),
+  );
+  const place = { type: 'Error', line: 1, column: 1 };
+  assert.deepEqual(
+    [...chunks.keys()].filter((file) => !DesignerReportSchema.safeParse({ error: { ...place, file } }).success),
+    [],
+    'a crash in any of our files is accepted',
   );
   const eager = new Set<string>();
   const visit = (fileName: string) => {

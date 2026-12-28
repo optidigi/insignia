@@ -49,6 +49,7 @@ function setup(
       identity: async () => ({ analyticsId, secret: Buffer.alloc(32, 7), plan: 'free', testStore: false }),
       countDesigner: async () => {},
       shopId: async (domain) => (domain === shopDomain ? shopId : null),
+      inboxShopId: async () => null,
       ...options.store,
     }),
     logger: { warn: (event, details) => logged.push([event, details]) },
@@ -303,7 +304,7 @@ test('a logged error becomes an exception of its store with only fixed codes and
 });
 
 test('an error of no store has no person, and one of a store without statistics is not sent', async () => {
-  const { usage, sent } = setup({ store: { identity: async () => null } });
+  const { usage, sent } = setup({ store: { identity: async () => null, inboxShopId: async () => shopId } });
   const logger = errorLog(usage);
   logger.error('queue_job_rejected', { shopId, errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE' });
   usage.reportError(
@@ -313,6 +314,9 @@ test('an error of no store has no person, and one of a store without statistics 
       { shopDomain: 'gone.myshopify.com' },
     ),
   );
+  const buyerFailure = { correlationId: randomUUID(), buyerStage: 'config', errorClass: 'UnexpectedFailure' } as const;
+  for (const store of [{ shopId }, { shopDomain }]) logger.error('buyer_request_failed', { ...buyerFailure, store });
+  logger.error('webhook_process_failed', { inboxId: randomUUID(), errorClass: 'WebhookQueueExhausted' });
   logger.error('worker_queue_fault', { errorClass: 'QueueRuntimeError' });
   await usage.stop(2000);
   assert.deepEqual(
@@ -337,6 +341,31 @@ test('one fault keeps its fingerprint when the build moves it, and another fault
   assert.equal(await prints({ ...place, systemRoute: 'internal-metrics' }), first);
   assert.notEqual(await prints({ ...place, errorFunction: 'writePlan' }), first);
   assert.notEqual(await prints({ ...place, errorClass: 'RangeError' }), first);
+  const { errorSite } = place;
+  assert.notEqual(await prints({ errorSite }), await prints({ errorSite, systemRoute: 'internal-metrics' }));
+});
+
+test('the work for a report is done only for one that is sent, one at a time', async () => {
+  let [running, most, done] = [0, 0, 0];
+  const crash = (line: number) =>
+    browserErrorReport('admin', { type: 'Error', file: 'a.js', line, column: 1 }, { shopId });
+  const complete = (line: number) => async () => {
+    most = Math.max(most, ++running);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    running--;
+    done++;
+    return { ...crash(line), value: 'page_crashed completed' };
+  };
+  const { usage, sent } = setup();
+  for (let line = 1; line <= 50; line++) usage.reportError(crash(line), complete(line));
+  await usage.stop(5000);
+  assert.deepEqual([most, done, sent.length], [1, 10, 10]);
+  assert.equal(exception(sent[0]).value, 'page_crashed completed');
+
+  const off = setup({ store: { identity: async () => null } });
+  off.usage.reportError(crash(1), complete(1));
+  await off.usage.stop(2000);
+  assert.deepEqual([done, off.sent.length], [10, 0]);
 });
 
 test('an outage reports each error once an hour per store, and forged crashes reach a limit', async () => {

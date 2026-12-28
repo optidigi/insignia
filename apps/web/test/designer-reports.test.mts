@@ -69,7 +69,13 @@ test('a bad signature, another code, an extra field, a large body and another me
 
 test('a crash counts for the store and is reported with its place and nothing else', async () => {
   const { send, errors, take } = setup();
-  const error = { type: 'TypeError', file: 'insignia-designer-frame.js', line: 2, column: 900, release: 'insignia-31' };
+  const error = {
+    type: 'TypeError',
+    file: 'insignia-designer-frame.js',
+    line: 2,
+    column: 900,
+    release: '0199aaaa-1111-7222-8333-444455556666',
+  };
   await send({ error });
   await send({ error: { ...error, message: 'Jan' } });
   await send({ error }, { key: 'other-secret' });
@@ -83,7 +89,7 @@ test('a crash counts for the store and is reported with its place and nothing el
     value: 'page_crashed',
     place: { file: 'insignia-designer-frame.js', line: 2, column: 900 },
     crashed: true,
-    release: 'insignia-31',
+    release: '0199aaaa-1111-7222-8333-444455556666',
     shopDomain: 'shirts.myshopify.com',
   });
 });

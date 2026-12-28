@@ -1,5 +1,6 @@
 import {
   ERROR_KIND,
+  type ErrorStore,
   HTTP_METHODS,
   isHttpErrorStatus,
   type UnexpectedErrorDiagnostic,
@@ -115,10 +116,14 @@ export type AdminFailureDiagnostic = UnexpectedErrorDiagnostic & {
   httpStatus?: number;
   /** Internal tenant UUID; logs never carry the shop domain. */
   shopId?: string;
+  /** Never logged: the store when it has no known tenant yet. */
+  store?: ErrorStore | undefined;
 };
 /** No method, correlation, shop, topic or payload. */
 export type SystemFailureDiagnostic = UnexpectedErrorDiagnostic & {
   systemRoute: (typeof SYSTEM_FAILURE_ROUTES)[number];
+  /** Never logged. */
+  store?: ErrorStore | undefined;
 };
 /** `none`: no Origin header; `invalid`: unparseable. Never headers, cookies or tokens. */
 export interface OriginDenialDiagnostic {

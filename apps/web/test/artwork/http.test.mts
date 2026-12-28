@@ -444,7 +444,9 @@ test('an unexpected guest artwork failure is recorded as a buyer failure and kee
   const admin: unknown[] = [];
   const buyer: unknown[] = [];
   const lines: Record<string, unknown>[] = [];
-  const failing = (recordBuyerFailure: (failure: unknown) => void): ArtworkHttpServices => ({
+  const failing = (
+    recordBuyerFailure: NonNullable<ArtworkHttpServices['recordBuyerFailure']>,
+  ): ArtworkHttpServices => ({
     ...services,
     verifyGuest,
     recordAdminFailure: (failure) => admin.push(failure),
@@ -458,7 +460,11 @@ test('an unexpected guest artwork failure is recorded as a buyer failure and kee
       },
     }),
   });
-  const recording = failing((failure) => buyer.push(failure));
+  const stores: unknown[] = [];
+  const recording = failing(({ store, ...failure }) => {
+    stores.push(store);
+    buyer.push(failure);
+  });
   const preview = await handleArtworkRequest(guestRead(), recording, {
     kind: 'preview',
     audience: 'guest',
@@ -475,6 +481,7 @@ test('an unexpected guest artwork failure is recorded as a buyer failure and kee
   assert.equal(status.status, 503);
   assert.deepEqual(await status.json(), { code: 'UNAVAILABLE', error: 'Artwork unavailable' });
   assert.equal(buyer.length, 2);
+  assert.deepEqual(stores, [{ shopId: 'tenant-2' }, { shopId: 'tenant-2' }]);
   for (const failure of buyer as Record<string, unknown>[]) {
     assert.deepEqual(Object.keys(failure).sort(), [
       'buyerStage',

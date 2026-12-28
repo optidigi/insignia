@@ -474,6 +474,7 @@ test('buyer review-required logging retains only its finite diagnostic and corre
     correlationId: '01234567-89ab-4cde-8123-456789abcdef',
     buyerStage: 'cart-state',
     errorClass: 'ReviewRequired',
+    store: { shopDomain: 'store-SECRET.myshopify.com' },
     // @ts-expect-error Private payloads must be omitted at runtime too.
     capability: 'private-capability-SECRET',
     properties: { carrier: 'signed-carrier-SECRET' },
@@ -483,7 +484,7 @@ test('buyer review-required logging retains only its finite diagnostic and corre
   assert.equal(entry.errorClass, 'ReviewRequired');
   assert.equal(entry.buyerStage, 'cart-state');
   assert.equal(entry.correlationId, '01234567-89ab-4cde-8123-456789abcdef');
-  assert.doesNotMatch(output, /SECRET|capability|carrier|properties|message/);
+  assert.doesNotMatch(output, /SECRET|capability|carrier|properties|message|store/);
 });
 
 test('an unexpected guest artwork failure logs as a buyer failure at the artwork stage', () => {

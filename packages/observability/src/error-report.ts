@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { BrowserError } from '@insignia/contracts';
-import { describeUnexpectedError } from './errors.js';
+import { describeUnexpectedError, type ErrorStore } from './errors.js';
 import type { RuntimeEvent } from './events.js';
 
 /** `designer`: a shopper's page. */
@@ -18,15 +18,15 @@ export type ErrorReport = {
   type: string;
   /** What else is known of it, in fixed codes. */
   value: string;
-  /** The same for each occurrence of one fault, also in a later build. */
+  /** The same for each occurrence of one fault. Also in a later build, except for a crash of the Designer: its place is
+   * in a built file, so each storefront release gives a new one. */
   fingerprint: string;
   place?: ErrorPlace | undefined;
   crashed: boolean;
   release?: string | undefined;
-  /** These two stay here and lead to the store's analytics ID. */
-  shopId?: string | undefined;
-  shopDomain?: string | undefined;
-};
+  /** This stays here. It leads to the store's analytics ID, through its order or uninstall message if need be. */
+  inboxId?: string | undefined;
+} & ErrorStore;
 
 /** Of a log line, only these fields. Its IDs stay out. */
 const CODES = ['errorCode', 'failureKind', 'providerCode', 'errorKind', 'providerKind', 'refusalReason'] as const;
@@ -44,8 +44,9 @@ const CONTEXT = [
 const stableFile = (file: string) => file.replace(/[._-][\w-]{8}(?=\.m?js$)/, '');
 const fingerprint = (...parts: (string | undefined)[]) =>
   createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-/** Without the line, which moves with every change above it. */
-const stablePlace = (place: ErrorPlace) => `${stableFile(place.file)} ${place.function ?? ''}`;
+/** Without the line, which moves with every change above it. Without a function the context has to tell faults apart. */
+const stablePlace = (place: ErrorPlace | undefined, context = '') =>
+  place ? `${stableFile(place.file)} ${place.function ?? context}` : context;
 
 function sitePlace(site: unknown, name: unknown): ErrorPlace | undefined {
   const [, file, line] = (typeof site === 'string' && /^(.+):(\d+)$/.exec(site)) || [];
@@ -66,10 +67,12 @@ export function loggedErrorReport(
     surface,
     type,
     value: [event, codes, ...pick(CONTEXT)].filter(Boolean).join(' '),
-    // One fault can show on many routes; its place tells it apart better.
-    fingerprint: fingerprint(surface, event, type, codes, place ? stablePlace(place) : pick(CONTEXT).join(' ')),
+    // One fault can show on many routes; its function tells it apart better.
+    fingerprint: fingerprint(surface, event, type, codes, stablePlace(place, pick(CONTEXT).join(' '))),
     place,
     crashed: false,
+    ...(typeof details.inboxId === 'string' ? { inboxId: details.inboxId } : {}),
+    ...(details.store as ErrorStore | undefined),
     ...(typeof details.shopId === 'string' ? { shopId: details.shopId } : {}),
   };
 }
@@ -81,7 +84,7 @@ export function processCrashReport(surface: Surface, error: unknown): ErrorRepor
     surface,
     type: errorClass,
     value: ['process_crashed', errorCode].filter(Boolean).join(' '),
-    fingerprint: fingerprint(surface, 'process_crashed', errorClass, errorCode, place && stablePlace(place)),
+    fingerprint: fingerprint(surface, 'process_crashed', errorClass, errorCode, stablePlace(place)),
     place,
     crashed: true,
   };
