@@ -2,13 +2,11 @@
 -- Usage tracking (specification §13.3). PostHog knows a store only by a random ID that exists nowhere else, so deleting
 -- this row cuts the link for good.
 --   * secret: turns a staff member into a random-looking person ID.
---   * plan: the last plan seen, so that a change is reported once.
 -- Additive: images before this migration never read or write either table.
 CREATE TABLE public.store_analytics (
   shop_id text PRIMARY KEY REFERENCES public.shops(shop_id),
   analytics_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
-  secret bytea NOT NULL CHECK (octet_length(secret) = 32),
-  plan text CHECK (plan IN ('none', 'free', 'standard', 'pro'))
+  secret bytea NOT NULL CHECK (octet_length(secret) = 32)
 );
 -- What PostHog still has to delete. It names no store.
 --   * person_uuid: a person of the last request to PostHog, which reports per person whether the events are gone.
@@ -38,7 +36,7 @@ CREATE TRIGGER erase_store_analytics_shop_privacy AFTER INSERT ON public.shop_pr
 
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_runtime') THEN
-    GRANT SELECT, INSERT(shop_id, secret), UPDATE(plan) ON public.store_analytics TO insignia_runtime;
+    GRANT SELECT, INSERT(shop_id, secret) ON public.store_analytics TO insignia_runtime;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_queue_consume') THEN
     GRANT SELECT, INSERT(shop_id, secret) ON public.store_analytics TO insignia_queue_consume;

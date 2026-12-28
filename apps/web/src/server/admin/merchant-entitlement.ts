@@ -9,6 +9,7 @@ import type { DurableCore } from '@insignia/database';
 import type { UsageTracking } from '@insignia/observability';
 import type { createActiveSubscriptionClient } from '@insignia/shopify';
 import type { Eligibility } from '../merchant-config.js';
+import { keepStorePlan } from '../store-plan.ts';
 import { createMerchantBillingReader } from './billing.ts';
 import type { AdminActor, AdminServices } from './contracts.ts';
 import type { MerchantCatalog } from './merchant-catalog.ts';
@@ -51,14 +52,13 @@ export function createMerchantEntitlement({
   commerce: configured,
   now,
   track,
-  planSeen,
 }: {
   core: DurableCore;
   sessions: Pick<StaffSessions, 'active' | 'grant' | 'timeZone'>;
   catalog: Pick<MerchantCatalog, 'presence' | 'rows' | 'matching'>;
   commerce: Commerce | null;
   now: () => Date;
-} & Partial<Pick<UsageTracking, 'track' | 'planSeen'>>) {
+} & Partial<Pick<UsageTracking, 'track'>>) {
   const shopScope = (actor: AdminActor) => ({
     shopId: actor.tenantShopId,
     installationGeneration: actor.installationGeneration,
@@ -75,6 +75,7 @@ export function createMerchantEntitlement({
       },
       core.tenants,
     );
+    void keepStorePlan(core, track, tenantShopId, raw);
     return { ...raw, tenantShopId, installationGeneration };
   }
   const billing = configured
@@ -98,7 +99,7 @@ export function createMerchantEntitlement({
           grant(actor);
         },
         read: (actor) => subscription(actor, configured),
-        planSeen: (actor, plan) => planSeen?.(actor.tenantShopId, plan),
+        switches: (actor) => core.storeSwitches.read(actor.tenantShopId),
       })
     : undefined;
   async function readEligibility(
@@ -115,6 +116,7 @@ export function createMerchantEntitlement({
         tenantShopId: actor.tenantShopId,
         installationGeneration: actor.installationGeneration,
         now: now(),
+        switches: await core.storeSwitches.read(actor.tenantShopId),
       });
       return publicationEligibility({
         entitlement,

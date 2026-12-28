@@ -12,5 +12,6 @@ export * from './method-catalog.js';
 export * from './pricing-config.js';
 export * from './purchase.js';
 export * from './selected-product.js';
+export * from './store-switches.js';
 export * from './usage-events.js';
 export * from './variant-photo-resolution.js';

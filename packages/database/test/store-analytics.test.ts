@@ -4,11 +4,15 @@ import { sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDurableCore } from '../src/index.js';
-import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
 import { createMerchantPreferencesRepository } from '../src/repositories/merchant-preferences.js';
-import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createStoreAnalyticsRepository } from '../src/repositories/store-analytics.js';
-import { createTenantRepository } from '../src/repositories/tenant.js';
+import {
+  createErasableShop,
+  type ErasableShop,
+  eraseShop,
+  reinstallShop,
+  uninstallShop,
+} from './support/erasable-shop.js';
 import { openTestDatabase } from './support/postgres.js';
 
 describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 30_000 }, () => {
@@ -21,36 +25,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
   afterAll(async () => db?.destroy());
   beforeEach(() => sql`DELETE FROM analytics_deletions`.execute(db));
 
-  const tenants = () => createTenantRepository(db);
-  async function createShop() {
-    const shopId = randomUUID();
-    const shopDomain = `s${shopId.replaceAll('-', '')}.myshopify.com`;
-    const shopifyShopId = BigInt(`0x${shopId.replaceAll('-', '').slice(0, 12)}`).toString();
-    await db
-      .transaction()
-      .execute((tx) =>
-        tenants().createShop(tx, { shopId, shopDomain, shopifyShopId, externalInstallationId: 'installation-1' }),
-      );
-    return { shopId, shopDomain, shopifyShopId };
-  }
-  type Shop = Awaited<ReturnType<typeof createShop>>;
-  const uninstall = (shop: Shop, generation = '1') =>
-    db.transaction().execute((tx) => tenants().deactivateCurrent(tx, shop.shopId, generation));
-  const reinstall = (shop: Shop, generation = '2') =>
-    db.transaction().execute((tx) => tenants().startInstallation(tx, shop.shopId, `installation-${generation}`));
-  async function erase(shop: Shop) {
-    const inbox = await createShopifyWebhookRepository(db).receive({
-      shopDomain: shop.shopDomain,
-      topic: 'shop/redact',
-      apiVersion: '2026-07',
-      deliveryId: randomUUID(),
-      triggeredAt: new Date(),
-      eventId: null,
-      name: null,
-      rawBody: Buffer.from(JSON.stringify({ shop_id: shop.shopifyShopId, shop_domain: shop.shopDomain })),
-    });
-    return createCustomerPrivacyRepository(db).processInbox(inbox.id);
-  }
+  const createShop = () => createErasableShop(db);
+  type Shop = ErasableShop;
+  const uninstall = (shop: Shop) => uninstallShop(db, shop);
+  const reinstall = (shop: Shop) => reinstallShop(db, shop);
+  const erase = (shop: Shop) => eraseShop(db, shop);
   const idOf = async (shop: Shop) => (await analytics.identity(shop.shopId))?.analyticsId;
   const deletions = async () =>
     (await sql<{ analytics_id: string }>`SELECT analytics_id::text FROM analytics_deletions`.execute(db)).rows.map(
@@ -63,17 +42,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     const all = await Promise.all(Array.from({ length: 8 }, () => analytics.identity(shop.shopId)));
     expect(new Set(all.map((entry) => `${entry?.analyticsId}:${entry?.secret.toString('hex')}`)).size).toBe(1);
     expect(all[0]?.secret).toHaveLength(32);
-    expect(all[0]).toMatchObject({ plan: null, shopDomain: shop.shopDomain });
+    expect(all[0]).toMatchObject({ plan: null, testStore: false });
     expect(await idOf(await createShop())).not.toBe(all[0]?.analyticsId);
-  });
-
-  it('reports a plan change once, and never the first plan', async () => {
-    const { shopId } = await createShop();
-    await analytics.identity(shopId);
-    expect(await analytics.changePlan(shopId, 'free')).toBeNull();
-    const changes = await Promise.all(Array.from({ length: 5 }, () => analytics.changePlan(shopId, 'pro')));
-    expect(changes.filter(Boolean)).toEqual(['free']);
-    expect(await analytics.identity(shopId)).toMatchObject({ plan: 'pro' });
   });
 
   it('erases the row and leaves a deletion that names only the analytics ID', async () => {
@@ -160,16 +130,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     expect(await idOf(shop)).toBeTruthy();
   });
 
-  it('gives the same ID when it is on again, and never reports a plan change from in between', async () => {
+  it('gives the same ID when it is on again', async () => {
     const shop = await createShop();
     const id = await idOf(shop);
-    await analytics.changePlan(shop.shopId, 'free');
     await setUsage(shop, false, '0');
     expect(await analytics.identity(shop.shopId)).toBeNull();
     await setUsage(shop, true, '1');
     expect(await idOf(shop)).toBe(id);
-    expect(await analytics.changePlan(shop.shopId, 'pro')).toBeNull();
-    expect(await analytics.changePlan(shop.shopId, 'free')).toBe('pro');
   });
 
   it('keeps the ID of a store that came back before its erasure', async () => {
@@ -226,15 +193,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
           WHERE shop_id=${shop.shopId}`.execute(db)
       ).rows;
     try {
-      await analytics.changePlan(shop.shopId, 'pro');
       for (const each of [shop, other]) await analytics.countDesigner(each.shopDomain, 'opened');
       await run(block.replace(deletion, ''));
       expect(await choice()).toEqual([{ on: false, version: 1 }]);
       expect(await analytics.identity(shop.shopId)).toBeNull();
       expect(await days(shop)).toEqual([]);
       expect(
-        (await sql`SELECT analytics_id::text, plan FROM store_analytics WHERE shop_id=${shop.shopId}`.execute(db)).rows,
-      ).toEqual([{ analytics_id: id, plan: null }]);
+        (await sql`SELECT analytics_id::text FROM store_analytics WHERE shop_id=${shop.shopId}`.execute(db)).rows,
+      ).toEqual([{ analytics_id: id }]);
       expect(await deletions()).toEqual([]);
 
       await run(block);
@@ -329,11 +295,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
       const id = (await worker.storeAnalytics.identity(shop.shopId))?.analyticsId;
       for (const refused of [
         'DELETE FROM store_analytics',
-        "UPDATE store_analytics SET plan='pro'",
+        "UPDATE store_plans SET plan='pro'",
         'INSERT INTO analytics_deletions VALUES (gen_random_uuid())',
         'SELECT overlays FROM merchant_preferences',
         'UPDATE merchant_preferences SET usage_statistics=true',
         "UPDATE designer_days SET counts='{}'",
+        "INSERT INTO test_stores VALUES ('any')",
       ])
         await expect(pool.query(refused)).rejects.toMatchObject({ code: '42501' });
       await analytics.countDesigner(shop.shopDomain, 'opened');

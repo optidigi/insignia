@@ -23,7 +23,15 @@ import { runSigningFence } from '../src/server/buyer/signing-fence.ts';
 import { createSubscriptionCache } from '../src/server/buyer/subscription-cache.ts';
 import { createQuoteAuthorityPorts } from '../src/server/quote-composition.ts';
 import { fixtureTransaction } from './admin/support/fixtures.mts';
-import { coreFixture, effectiveRevision, type MutableCore, record, required, text } from './http-fixtures.mts';
+import {
+  coreFixture,
+  effectiveRevision,
+  type MutableCore,
+  paidPlan,
+  record,
+  required,
+  text,
+} from './http-fixtures.mts';
 
 const secret = 'synthetic-m7-private-capability';
 const signerSeed = Buffer.alloc(32, 2);
@@ -89,6 +97,10 @@ function fixture(authority?: {
     shopDomain: 'buyer.myshopify.com',
     ...authority,
   };
+  const active = async (input: { shopId: string; installationGeneration: string }) =>
+    input.shopId === scope.shopId && input.installationGeneration === generation
+      ? { ...scope, installationGeneration: generation }
+      : null;
   const core = coreFixture({
     buyers: {},
     artwork: {},
@@ -100,10 +112,11 @@ function fixture(authority?: {
         currentGeneration: generation,
       }),
       getCurrentAdminInstallation: async () => ({ active: true, generation, externalInstallationId: null }),
-      getActiveAuthorizationScope: async (input) =>
-        input.shopId === scope.shopId && input.installationGeneration === generation
-          ? { ...scope, installationGeneration: generation }
-          : null,
+      getActiveAuthorizationScope: active,
+      getActiveProviderScope: async (input) => {
+        const found = await active(input);
+        return found && { ...found, externalInstallationId: null };
+      },
     },
     acceptedQuotes: {
       getEffective: async (_shop, product) => (product === '111' ? effectiveRevision() : null),
@@ -121,11 +134,8 @@ function fixture(authority?: {
       INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
     },
     signer: testSigner(),
-    entitlementPolicy: { policyVersion: 'synthetic', maxAgeMs: 300000, plans: [] },
+    ...paidPlan(() => new Date(clock)),
     credentials: { acquire: async () => ({ kind: 'missing' }) },
-    readSubscription: async () => {
-      throw new Error('provider unavailable');
-    },
     readVariantAvailability: async () => {
       throw new Error('inventory unavailable');
     },
@@ -293,7 +303,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     input.entitlementPolicy = {
       policyVersion: 'synthetic-flat',
       maxAgeMs: 300000,
-      plans: [{ billing: 'recurring-only', planHandle: 'flat', policyId: 'lean', features: [] }],
+      plans: [{ billing: 'recurring-only', planHandle: 'flat', policyId: 'lean', features: ['m5.logo-later'] }],
     };
     input.readSubscription = async () => {
       subscriptionReads++;
@@ -2464,8 +2474,4 @@ test('#1332: the Designer and the price check ask for the same included products
     assert.equal(await opens(), outcome);
     assert.deepEqual(await price(), productIds);
   }
-  input.readSubscription = answered;
-  input.entitlementPolicy = { ...input.entitlementPolicy, plans: [plan('three')] };
-  subscription = null;
-  assert.equal(await opens(), 'opens');
 });

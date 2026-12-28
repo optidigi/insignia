@@ -6,6 +6,7 @@ import {
 } from '@insignia/contracts';
 import { sql } from 'kysely';
 import type { DatabaseExecutor } from '../client/database.js';
+import { lockDesignerDays } from './store-analytics.js';
 
 type Row = {
   guidance_version: string;
@@ -84,8 +85,7 @@ export function createMerchantPreferencesRepository(db: DatabaseExecutor) {
                   db,
                 );
       if (result.rows.length && command.action === 'usageStatistics' && !command.usageStatistics) {
-        // Otherwise a plan change made while it is off would be reported once it is on again.
-        await sql`UPDATE store_analytics SET plan=NULL WHERE shop_id=${shopId}`.execute(db);
+        await lockDesignerDays(db, shopId);
         await sql`DELETE FROM designer_days WHERE shop_id=${shopId}`.execute(db);
       }
       return result.rows.length ? read(shopId, shop, command.authority) : null;

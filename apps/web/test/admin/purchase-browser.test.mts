@@ -3220,7 +3220,7 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
       observer.disconnect();
     }).observe(document, { childList: true });
   });
-  let billing: { productionTools: boolean; logoLater?: boolean } = { productionTools: false, logoLater: false };
+  let billing: { setupCopy: boolean; logoLater?: boolean } = { setupCopy: false, logoLater: false };
   await page.route(`${base}/api/admin/billing`, (route) => route.fulfill({ json: billing }));
   await page.route(`${base}/api/admin/products?**`, (route) =>
     route.fulfill({
@@ -3270,14 +3270,14 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
   assert.deepEqual(items.slice(0, 1), [{ text: 'Copy setup to products (Insignia Pro)', disabled: true, href: null }]);
 
   // A stale or unrecognized plan leaves `logoLater` out: the action stays hidden, with no Pro hint.
-  billing = { productionTools: false };
+  billing = { setupCopy: false };
   await open();
   assert.equal(await copy.count(), 0);
   assert.equal(await link.count(), 0);
   assert.equal(await mobile.filter({ hasText: 'Copy setup' }).count(), 0);
 
   // Pro: the action is enabled and there is no hint.
-  billing = { productionTools: true, logoLater: true };
+  billing = { setupCopy: true, logoLater: true };
   await open();
   assert.equal(await copy.isEnabled(), true);
   assert.equal(await copy.getAttribute('aria-label'), 'Copy setup to products');

@@ -58,7 +58,14 @@ describe('cross-package provider composition', () => {
           },
         ],
       },
-      { appId, shopId, tenantShopId, installationGeneration, now },
+      {
+        appId,
+        shopId,
+        tenantShopId,
+        installationGeneration,
+        now,
+        switches: { testStore: false, audiences: {}, exceptions: {} },
+      },
     );
     expect(result).toMatchObject({
       features: ['quote'],

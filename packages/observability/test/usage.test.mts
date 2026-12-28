@@ -36,8 +36,7 @@ function setup(
       ...options.env,
     },
     store: () => ({
-      identity: async () => ({ analyticsId, secret: Buffer.alloc(32, 7), plan: 'free', shopDomain }),
-      changePlan: async () => null,
+      identity: async () => ({ analyticsId, secret: Buffer.alloc(32, 7), plan: 'free', testStore: false }),
       countDesigner: async () => {},
       ...options.store,
     }),
@@ -114,8 +113,9 @@ test('gives an event the time it is about', async () => {
   assert.equal(sent[0]?.timestamp, '2026-12-27T12:00:00.000Z');
 });
 
-test('marks our own test stores by their domain', async () => {
-  const { usage, sent } = setup({ env: { POSTHOG_TEST_SHOPS: `other.myshopify.com, ${shopDomain}` } });
+test('marks our own test stores', async () => {
+  const identity = async () => ({ analyticsId, secret: Buffer.alloc(32, 7), plan: null, testStore: true });
+  const { usage, sent } = setup({ store: { identity } });
   usage.track({ shopId }, 'setup_created', {});
   await usage.stop(2000);
   assert.equal(sent[0]?.properties.is_test_store, true);
@@ -147,27 +147,6 @@ test('counts the same fact once', async () => {
   other.usage.track({ shopId }, 'product_published', {}, { once: 'revision-1' });
   await other.usage.stop(2000);
   assert.equal(other.sent[0]?.uuid, sent[0]?.uuid);
-});
-
-test('reports a plan change only when the store row changed', async () => {
-  const changes: string[] = [];
-  const { usage, sent } = setup({
-    store: {
-      changePlan: async (_shop, plan) => {
-        changes.push(plan);
-        return changes.length === 1 ? 'free' : null;
-      },
-    },
-  });
-  usage.planSeen(shopId, 'free');
-  usage.planSeen(shopId, 'pro');
-  usage.planSeen(shopId, 'pro');
-  await usage.stop(2000);
-  assert.deepEqual(changes, ['pro', 'pro']);
-  assert.deepEqual(
-    sent.map(({ event, properties: { from, to } }) => ({ event, from, to })),
-    [{ event: 'plan_changed', from: 'free', to: 'pro' }],
-  );
 });
 
 test('a failing PostHog or database is only counted, in at most one line an hour', async () => {
@@ -214,7 +193,7 @@ test('a full waiting list drops new events instead of growing', async () => {
       identity: async () => {
         reads++;
         await gate;
-        return { analyticsId, secret: randomBytes(32), plan: null, shopDomain };
+        return { analyticsId, secret: randomBytes(32), plan: null, testStore: false };
       },
     },
   });

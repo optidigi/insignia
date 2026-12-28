@@ -54,7 +54,7 @@ Check before you stop anything:
 
 ```sh
 docker exec -i "$DB" pg_restore -l < "$DUMP" | grep -E 'Archive created|Dumped from|Dumped by'  # its time; 18.x twice
-docker exec -i "$DB" pg_restore -l < "$DUMP" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # 87 since migration 111, 86 since 109, 84 since 108, 86 since 106, 90 since 95, 89 before
+docker exec -i "$DB" pg_restore -l < "$DUMP" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # 92 since migration 112, 87 since 111, 86 since 109, 84 since 108, 86 since 106, 90 since 95, 89 before
 docker exec "$DB" psql -X -At -w -h 127.0.0.1 -U insignia -d insignia -c 'SELECT 1'           # 1, without a password
 sql -d insignia < "$SQL/checks.sql" > "$W/checks-live.txt" && head -2 "$W/checks-live.txt"    # ledger|<rows>|<last version> and queue|49
 du -sh "$DATA/postgres"                                                                       # free space: at least 3 times this
@@ -124,7 +124,7 @@ Then run the last two lines again until they print `same`. Any other difference:
 
 | Group | What | Why |
 | --- | --- | --- |
-| `authority` | Shops, installations, access tokens, signing keys and epochs, uninstall addresses | Shopify replaces a token about every hour, so the copy's tokens no longer work. The cart Functions at Shopify know only the present keys and epoch |
+| `authority` | Shops, installations, access tokens, signing keys and epochs, uninstall addresses, features given or taken per store | Shopify replaces a token about every hour, so the copy's tokens no longer work. The cart Functions at Shopify know only the present keys and epoch |
 | `artwork` | Which files are in the bucket | A file without a row would never be deleted |
 | `quotes` | Accepted quotes and what they authorize | Carts signed after the copy stay valid for up to 3 days, and their orders need the quote |
 | `orders` (can be skipped) | Orders, designs, artwork added to them | Shopify has the order, but not the design: nobody else can tell the merchant what to print |

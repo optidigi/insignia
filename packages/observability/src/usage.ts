@@ -24,7 +24,6 @@ export interface UsageTracking {
   enabled: boolean;
   /** Returns at once and never throws. */
   track: TrackUsage;
-  planSeen(shopId: string, plan: UsagePlan): void;
   /** Adds one report of a shopper's page to the store's day. The worker sends the totals. */
   countDesigner(shopDomain: string, code: DesignerReport): void;
   /** Sends what is left, for at most this long. */
@@ -34,8 +33,7 @@ export interface UsageStore {
   /** Null once the store's data is erased, or while the store has usage statistics off. */
   identity(
     shopId: string,
-  ): Promise<{ analyticsId: string; secret: Buffer; plan: UsagePlan | null; shopDomain: string } | null>;
-  changePlan(shopId: string, plan: UsagePlan): Promise<UsagePlan | null>;
+  ): Promise<{ analyticsId: string; secret: Buffer; plan: UsagePlan | null; testStore: boolean } | null>;
   countDesigner(shopDomain: string, code: DesignerReport): Promise<void>;
 }
 
@@ -47,7 +45,6 @@ const LOSS_LOG_MS = 60 * 60_000;
 export const usageTrackingOff: UsageTracking = {
   enabled: false,
   track: () => {},
-  planSeen: () => {},
   countDesigner: () => {},
   stop: async () => {},
 };
@@ -63,7 +60,6 @@ const APP_ORIGINS: Readonly<Record<string, string>> = {
   'https://app.insigniacustomizer.com': 'production',
   'https://app-staging.insigniacustomizer.com': 'staging',
 };
-const words = (value: string | undefined) => (value ?? '').split(/[\s,]+/).filter(Boolean);
 
 /** Usage events for PostHog (specification §13.3). Without `POSTHOG_PROJECT_KEY` it does nothing. */
 export function createUsageTracking(input: {
@@ -100,7 +96,6 @@ export function createUsageTracking(input: {
     lose();
     return usageTrackingOff;
   }
-  const testShops = new Set(words(env.POSTHOG_TEST_SHOPS));
   const version = env.POSTHOG_APP_VERSION ?? '';
   const context = {
     environment: APP_ORIGINS[env.APP_URL?.replace(/\/$/, '') ?? ''] ?? 'other',
@@ -147,7 +142,7 @@ export function createUsageTracking(input: {
         ...event.properties,
         ...context,
         store: analyticsId,
-        is_test_store: testShops.has(identity.shopDomain),
+        is_test_store: identity.testStore,
         ...(plan ? { plan } : {}),
         // The worker finds the persons of an erased store by it.
         $set: { store: analyticsId },
@@ -182,15 +177,6 @@ export function createUsageTracking(input: {
   return {
     enabled: true,
     track,
-    planSeen(shopId, plan) {
-      later(async () => {
-        store ??= input.store();
-        const identity = await store.identity(shopId);
-        if (!identity || identity.plan === plan) return;
-        const from = await store.changePlan(shopId, plan);
-        if (from) await send({ shopId }, { name: 'plan_changed', properties: { from, to: plan } }, new Date(now()));
-      });
-    },
     countDesigner(shopDomain, code) {
       later(async () => {
         store ??= input.store();

@@ -1,7 +1,9 @@
+import type { StoreSwitches } from '@insignia/contracts';
 import { expect, test } from 'vitest';
 import {
   bindProviderSubscription,
   type EntitlementPolicyConfig,
+  grantedAccess,
   projectEntitlement,
 } from '../src/entitlement/provider-policy.js';
 
@@ -45,7 +47,9 @@ const snapshot = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 const at = new Date('2026-09-29T12:00:30Z');
-const context = (now: Date) => ({
+const byPlan: StoreSwitches = { testStore: false, audiences: {}, exceptions: {} };
+const context = (now: Date, switches = byPlan) => ({
+  switches,
   appId: 'gid://shopify/App/123',
   shopId: 'gid://shopify/Shop/456',
   tenantShopId: 'tenant-shop-1',
@@ -362,4 +366,112 @@ test('#1332: the number of products comes from the plan setting, and an older se
     expect(() => project(fields as unknown as Partial<typeof plan>), JSON.stringify(fields)).toThrow(
       'Invalid entitlement policy configuration',
     );
+});
+
+const plans = (['free', 'standard', 'pro'] as const).map((name) => ({
+  billing: 'recurring-only' as const,
+  planHandle: name,
+  policyId: name,
+  features: [
+    'm5.configure',
+    ...(name === 'free' ? ['m5.one-product'] : []),
+    ...(name === 'pro' ? ['m5.logo-later', 'm5.production-tools'] : []),
+  ],
+}));
+const policy: EntitlementPolicyConfig = { ...recurring, plans };
+const exception = (allowed: boolean, endsAt: string | null = null) => ({ allowed, places: null, endsAt });
+const access = (plan: (typeof plans)[number]['planHandle'], switches: Partial<StoreSwitches>, overrides = {}) =>
+  projectEntitlement(snapshot({ items: [flat(plan)], ...overrides }), policy, context(at, { ...byPlan, ...switches }));
+const has = (feature: string, ...input: Parameters<typeof access>) => access(...input).features.includes(feature);
+
+test('without a switch the plan decides, and copying a setup goes with the batch tools', () => {
+  expect([...access('pro', {}).features].sort()).toEqual([
+    'm5.configure',
+    'm5.copy-setup',
+    'm5.logo-later',
+    'm5.production-tools',
+  ]);
+  expect(access('free', {}).features).toEqual(['m5.configure', 'm5.one-product']);
+});
+
+test.each([
+  // plan, who gets it, test store, the store's exception, result
+  ['standard', undefined, false, undefined, false],
+  ['standard', 'plan', true, undefined, false],
+  ['standard', 'test_stores', false, undefined, false],
+  ['standard', 'test_stores', true, undefined, true],
+  ['pro', 'test_stores', false, undefined, true],
+  ['standard', 'everyone', false, undefined, true],
+  ['standard', undefined, false, true, true],
+  ['pro', undefined, false, false, false],
+  ['pro', 'everyone', true, false, false],
+  ['standard', 'test_stores', false, true, true],
+] as const)('%s, setting %s, test store %s, exception %s: %s', (plan, audience, testStore, allowed, result) => {
+  for (const feature of ['m5.logo-later', 'm5.copy-setup', 'm5.production-tools'] as const) {
+    const switches: StoreSwitches = {
+      testStore,
+      audiences: audience ? { [feature]: audience } : {},
+      exceptions: allowed === undefined ? {} : { [feature]: exception(allowed) },
+    };
+    expect(has(feature, plan, switches), feature).toBe(result);
+  }
+});
+
+test('an exception for one feature leaves the others and the plan itself alone', () => {
+  const given = access('free', { exceptions: { 'm5.logo-later': exception(true) } });
+  expect(given).toMatchObject({ recognizedPolicyId: 'free', includedProducts: 1 });
+  expect([...given.features].sort()).toEqual(['m5.configure', 'm5.logo-later', 'm5.one-product']);
+  const taken = access('pro', { exceptions: { 'm5.production-tools': exception(false) } });
+  expect([...taken.features].sort()).toEqual(['m5.configure', 'm5.copy-setup', 'm5.logo-later']);
+});
+
+test('an exception counts until its end, and then the setting and the plan decide again', () => {
+  const until = (allowed: boolean, endsAt: string) => ({ exceptions: { 'm5.logo-later': exception(allowed, endsAt) } });
+  expect(has('m5.logo-later', 'free', until(true, new Date(+at + 1).toISOString()))).toBe(true);
+  expect(has('m5.logo-later', 'free', until(true, at.toISOString()))).toBe(false);
+  expect(has('m5.logo-later', 'pro', until(false, new Date(+at + 1).toISOString()))).toBe(false);
+  expect(has('m5.logo-later', 'pro', until(false, at.toISOString()))).toBe(true);
+});
+
+test("a store's own number of products replaces the plan's, up or down, until its end", () => {
+  const places = (plan: Parameters<typeof access>[0], value: number | null, endsAt: string | null = null) =>
+    access(plan, { exceptions: { 'included-products': { allowed: true, places: value, endsAt } } }).includedProducts;
+  expect(places('free', 5)).toBe(5);
+  expect(places('free', null)).toBeNull();
+  expect(places('standard', 2)).toBe(2);
+  expect(places('free', 5, at.toISOString())).toBe(1);
+  expect(places('standard', 2, at.toISOString())).toBeNull();
+});
+
+test('no switch gives anything without a current, recognized subscription', () => {
+  const everything: Partial<StoreSwitches> = {
+    testStore: true,
+    audiences: { 'm5.logo-later': 'everyone', 'm5.copy-setup': 'test_stores' },
+    exceptions: {
+      'm5.production-tools': exception(true),
+      'included-products': { allowed: true, places: 50, endsAt: null },
+    },
+  };
+  for (const overrides of [
+    { active: false },
+    { items: [flat('unknown')] },
+    { observedAt: '2026-09-29T11:58:00.000Z' },
+    { currentBillingCycle: { startTime: '2026-08-01T00:00:00.000Z', endTime: '2026-09-01T00:00:00.000Z' } },
+    { installationGeneration: '8' },
+  ])
+    expect(access('pro', everything, overrides)).toMatchObject({
+      features: [],
+      includedProducts: null,
+      qualifyingUsageDisposition: 'DENY',
+    });
+});
+
+test('what a coming plan will give follows the same switches at the day it starts', () => {
+  const free = plans[0]!;
+  const switches: StoreSwitches = {
+    ...byPlan,
+    exceptions: { 'included-products': { allowed: true, places: 5, endsAt: '2026-10-01T00:00:00.000Z' } },
+  };
+  expect(grantedAccess(free, switches, at).includedProducts).toBe(5);
+  expect(grantedAccess(free, switches, new Date('2026-10-01T00:00:00.000Z')).includedProducts).toBe(1);
 });
