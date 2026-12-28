@@ -1,6 +1,8 @@
 import { startServer } from '@astrojs/node/server.js';
+import { reportProcessErrors } from '@insignia/observability';
 import { assertSelectedRuntimeAppIdentity } from '@insignia/shopify';
 import { finishPublicationsOnStop } from './publication-drain.js';
+import { webUsage } from './usage.js';
 
 /**
  * The adapter's autostart drops listen failures, so an occupied port exited 0: this starts the
@@ -8,6 +10,7 @@ import { finishPublicationsOnStop } from './publication-drain.js';
  */
 const LISTEN_ERRORS = ['EADDRINUSE', 'EADDRNOTAVAIL', 'EACCES'] as const;
 
+reportProcessErrors(webUsage, 'server');
 assertSelectedRuntimeAppIdentity(process.env);
 const { server, done } = startServer();
 finishPublicationsOnStop(server.server);
@@ -22,5 +25,6 @@ done.catch(async (error: unknown) => {
   try {
     const { webObservability } = await import('./observability.js');
     webObservability.logger.error('web_listen_failed', { errorClass });
+    await webUsage.stop(1000);
   } catch {}
 });

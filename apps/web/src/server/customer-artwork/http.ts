@@ -125,7 +125,10 @@ export async function handleCustomerArtworkRequest(
       (error instanceof Error && error.message === 'CUSTOMER_ARTWORK_UNAVAILABLE')
     )
       return json({ error: 'Customer artwork link or slot unavailable' }, 409);
-    recordBuyerUnexpected(services.recordBuyerFailure, 'customer-artwork', error);
+    const scope = await services.links.scope(token).catch(() => null);
+    recordBuyerUnexpected(services.recordBuyerFailure, 'customer-artwork', error, {
+      store: scope ? { shopId: scope.shopId } : undefined,
+    });
     return json({ error: 'Customer artwork temporarily unavailable' }, 503);
   }
 }

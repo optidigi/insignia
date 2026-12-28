@@ -1,5 +1,6 @@
 import {
   ERROR_KIND,
+  type ErrorStore,
   HTTP_METHODS,
   isHttpErrorStatus,
   type UnexpectedErrorDiagnostic,
@@ -101,7 +102,8 @@ export const ADMIN_FAILURE_ROUTES = [
   'artwork-link',
   'purchases',
 ] as const;
-export const SYSTEM_FAILURE_ROUTES = ['shopify-webhook', 'shopify-webhook-setup', 'internal-metrics'] as const;
+/** `page`: a page or endpoint that threw. */
+export const SYSTEM_FAILURE_ROUTES = ['shopify-webhook', 'shopify-webhook-setup', 'internal-metrics', 'page'] as const;
 export type AdminFailureDiagnostic = UnexpectedErrorDiagnostic & {
   adminRoute: (typeof ADMIN_FAILURE_ROUTES)[number];
   httpMethod: (typeof HTTP_METHODS)[number];
@@ -114,10 +116,14 @@ export type AdminFailureDiagnostic = UnexpectedErrorDiagnostic & {
   httpStatus?: number;
   /** Internal tenant UUID; logs never carry the shop domain. */
   shopId?: string;
+  /** Never logged: the store when it has no known tenant yet. */
+  store?: ErrorStore | undefined;
 };
 /** No method, correlation, shop, topic or payload. */
 export type SystemFailureDiagnostic = UnexpectedErrorDiagnostic & {
   systemRoute: (typeof SYSTEM_FAILURE_ROUTES)[number];
+  /** Never logged. */
+  store?: ErrorStore | undefined;
 };
 /** `none`: no Origin header; `invalid`: unparseable. Never headers, cookies or tokens. */
 export interface OriginDenialDiagnostic {

@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDurableCore } from '../src/index.js';
 import { createMerchantPreferencesRepository } from '../src/repositories/merchant-preferences.js';
+import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createStoreAnalyticsRepository } from '../src/repositories/store-analytics.js';
 import {
   createErasableShop,
@@ -44,6 +45,22 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     expect(all[0]?.secret).toHaveLength(32);
     expect(all[0]).toMatchObject({ plan: null, testStore: false });
     expect(await idOf(await createShop())).not.toBe(all[0]?.analyticsId);
+  });
+
+  it('finds the store of a webhook, and none for an unknown one', async () => {
+    const shop = await createShop();
+    const { id } = await createShopifyWebhookRepository(db).receive({
+      shopDomain: shop.shopDomain,
+      topic: 'orders/create',
+      apiVersion: '2026-07',
+      deliveryId: randomUUID(),
+      triggeredAt: new Date(),
+      eventId: null,
+      name: null,
+      rawBody: Buffer.from('{}'),
+    });
+    expect(await analytics.inboxShopId(id)).toBe(shop.shopId);
+    expect(await analytics.inboxShopId(randomUUID())).toBeNull();
   });
 
   it('erases the row and leaves a deletion that names only the analytics ID', async () => {

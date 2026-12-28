@@ -377,6 +377,7 @@ test('an unexpected media failure is recorded by safe fields only and keeps the 
     'correlationId',
     'errorClass',
     'errorCode',
+    'errorFunction',
     'errorSite',
     'httpMethod',
   ]);
@@ -390,12 +391,13 @@ test('an unexpected media failure is recorded by safe fields only and keeps the 
   assert.equal(uploaded.status, 503);
   assert.deepEqual(await uploaded.json(), { error: 'Product media unavailable' });
   assert.deepEqual(
-    { ...(recorded[1] as object), errorSite: undefined, correlationId: undefined },
+    { ...(recorded[1] as object), errorSite: undefined, errorFunction: undefined, correlationId: undefined },
     {
       adminRoute: 'merchant-media',
       httpMethod: 'POST',
       errorClass: 'Error',
       errorSite: undefined,
+      errorFunction: undefined,
       correlationId: undefined,
     },
   );

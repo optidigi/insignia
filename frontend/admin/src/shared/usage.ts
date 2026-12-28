@@ -1,4 +1,5 @@
 import type { BrowserUsageEvent } from '@insignia/contracts';
+import { type BrowserError, onOwnBrowserError } from '@insignia/contracts/browser-error';
 import { planPageUrl } from './plan-prompt.ts';
 
 type Name = BrowserUsageEvent['name'];
@@ -8,14 +9,14 @@ type Screen = Properties<'screen_opened'>['screen'];
 /** The server names the screen in the page only while it tracks. */
 const currentScreen = () => globalThis.document?.documentElement?.dataset.usageScreen as Screen | undefined;
 
-async function send(event: { name: Name; properties: object }): Promise<void> {
+async function send(report: { name: Name; properties: object } | { error: BrowserError }): Promise<void> {
   const { shopify } = window as unknown as { shopify?: { idToken?: () => Promise<string> } };
   const token = await shopify?.idToken?.();
   if (!token) return;
   await fetch('/api/admin/events', {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(event),
+    body: JSON.stringify(report),
     credentials: 'omit',
     redirect: 'error',
     // The click that is reported may leave the page.
@@ -41,6 +42,7 @@ export function reportUsageOnce<Event extends Name>(name: Event, properties: Pro
 export function installUsage(): void {
   const screen = currentScreen();
   if (!screen) return;
+  onOwnBrowserError(import.meta.url, (error) => void send({ error }).catch(() => {}));
   document.addEventListener('insignia:admin-revealed', () => reportUsage('screen_opened', { screen }));
   document.addEventListener(
     'click',

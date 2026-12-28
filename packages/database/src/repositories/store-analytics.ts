@@ -48,14 +48,21 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
     const made = await read(shopId);
     return made === 'off' ? null : made;
   }
+  async function shopIdOf(shopDomain: string): Promise<string | null> {
+    const shop = await sql<{ shop_id: string }>`SELECT shop_id FROM shops WHERE shop_domain=${shopDomain}`.execute(db);
+    return shop.rows[0]?.shop_id ?? null;
+  }
   return {
     identity,
+    shopId: shopIdOf,
+    async inboxShopId(inboxId: string): Promise<string | null> {
+      const inbox = await sql<{ shop_id: string | null }>`
+        SELECT shop_id FROM inbox_messages WHERE id=${inboxId}`.execute(db);
+      return inbox.rows[0]?.shop_id ?? null;
+    },
     /** Adds one to the store's day of now, in UTC. */
     async countDesigner(shopDomain: string, code: DesignerReport): Promise<void> {
-      const shop = await sql<{ shop_id: string }>`SELECT shop_id FROM shops WHERE shop_domain=${shopDomain}`.execute(
-        db,
-      );
-      const shopId = shop.rows[0]?.shop_id;
+      const shopId = await shopIdOf(shopDomain);
       if (!shopId || !(await identity(shopId))) return;
       await db.transaction().execute(async (tx) => {
         // Turning statistics off takes this lock before it removes the counts, so no count can follow the removal.

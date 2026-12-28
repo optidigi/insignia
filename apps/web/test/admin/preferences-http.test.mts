@@ -144,7 +144,7 @@ test('an unexpected preferences failure is recorded by safe fields only and keep
     Object.keys(failure)
       .filter((key) => key !== 'shopId')
       .sort(),
-    ['adminRoute', 'correlationId', 'errorClass', 'errorCode', 'errorSite', 'httpMethod'],
+    ['adminRoute', 'correlationId', 'errorClass', 'errorCode', 'errorFunction', 'errorSite', 'httpMethod'],
   );
   assert.equal(failure.adminRoute, 'preferences');
   assert.equal(failure.httpMethod, 'GET');

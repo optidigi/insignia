@@ -1,5 +1,5 @@
 import { ADMIN_PROVIDER_CODES } from './admin.js';
-import { ERROR_SITE, isHttpErrorStatus, providerKinds, UUID } from './errors.js';
+import { ERROR_SITE, isHttpErrorStatus, providerKinds, UUID, validErrorFunction } from './errors.js';
 import type { RuntimeLogDetails } from './events.js';
 
 /** RuntimeLogDetails types errorClass against this list, so no emitter can add a class the log would drop. */
@@ -171,6 +171,7 @@ export function safeDetails(input: RuntimeLogDetails): RuntimeLogDetails {
   if (isHttpErrorStatus(input.httpStatus)) result.httpStatus = input.httpStatus;
   if (typeof input.errorSite === 'string' && input.errorSite.length <= 200 && ERROR_SITE.test(input.errorSite))
     result.errorSite = input.errorSite;
+  if (validErrorFunction(input.errorFunction)) result.errorFunction = input.errorFunction;
   if (input.credentialState !== undefined && CREDENTIAL_STATES.includes(input.credentialState))
     result.credentialState = input.credentialState;
   if (typeof input.credentialAccessExpired === 'boolean')

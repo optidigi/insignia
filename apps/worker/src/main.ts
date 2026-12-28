@@ -1,6 +1,6 @@
 import { createAdminReadCredentialSource } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
-import { createUsageTracking } from '@insignia/observability';
+import { createUsageTracking, reportProcessErrors } from '@insignia/observability';
 import { createShopifyOfflineRefreshTransport, readShopifyOrder, readShopifyOrderChanges } from '@insignia/shopify';
 import { createAnalyticsDeletion } from './analytics-deletion.js';
 import { loadCredentialKeys, resolveWorkerHealthHost } from './config.js';
@@ -66,6 +66,7 @@ if (process.argv.includes('--diagnostic')) {
     store: () => core.storeAnalytics,
     logger: queue.observability.logger,
   });
+  reportProcessErrors(usage, 'worker');
   const track = usage.enabled ? usage.track : undefined;
   const productPresence = createWorkerProductPresence({
     core,
@@ -115,7 +116,9 @@ if (process.argv.includes('--diagnostic')) {
     port,
     host: healthHost,
     queueFault: { cleanup: resources.release },
-  }).catch((error: unknown) => exitAfterFailedStart(error, { cleanup: () => core.close() }));
+  }).catch((error: unknown) =>
+    exitAfterFailedStart(error, { cleanup: () => usage.stop(USAGE_STOP_MS).finally(() => core.close()) }),
+  );
   console.log(JSON.stringify({ url: running.url, durableReady: running.durableReady }));
   const lifecycle = createUninstallEnrollmentReconciliation({
     core,

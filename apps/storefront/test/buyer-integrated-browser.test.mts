@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { chromium } from 'playwright';
+import { chromium, type Frame, type Page } from 'playwright';
 import type { Connect } from 'vite';
 import { handleBuyerRequest } from '../../web/src/server/buyer/http.ts';
 import { withDesignerUsage } from '../../web/src/server/buyer/usage-http.ts';
@@ -454,6 +454,41 @@ test('usage: an error that stays is reported once per opening', needsDatabase, a
   await frame.getByRole('button', { name: 'Quantities', exact: true }).click();
   await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
   await reported('opened', 'error_unsupported_market');
+});
+
+/** Lets a page or frame throw. `file`: the URL of the last file on the stack. */
+const crash = (where: Page | Frame, file: string) =>
+  where.evaluate((file) => {
+    const error = new TypeError('Shirt for Jan');
+    error.stack = `TypeError: Shirt for Jan\n    at draw (${file}:3:14)`;
+    setTimeout(() => {
+      throw error;
+    });
+  }, file);
+
+test('usage: a crash of ours is reported once with only its place, and a theme’s isn’t', needsDatabase, async (t) => {
+  // The fake clock catches what a timer throws.
+  const { state, page, visit, open } = await openStore(t, { fakeClock: false });
+  state.usage = 'counts';
+  const urls: string[] = [];
+  page.on('request', (request) => urls.push(request.url()));
+  const loaded = (file: RegExp) => required(urls.find((url) => file.test(url)));
+  await visit('insignia-buyer', 'NL');
+  await open();
+  const inside = required(await (await page.locator('dialog[open] iframe').elementHandle())?.contentFrame());
+  const built = loaded(/\/insignia-[^/]+\.js/);
+  const own = loaded(/\/designer\/usage\.ts/);
+  const beside = (file: string) => new URL('insignia-crash.js', file).href;
+  for (let times = 0; times < 2; times++) await crash(inside, beside(built));
+  await crash(page, beside(own));
+  await crash(page, new URL('/theme.js', own).href);
+  await delay(500);
+  const place = { type: 'TypeError', file: 'insignia-crash.js', line: 3, column: 14 };
+  assert.deepEqual(
+    state.reports.map(({ body }) => JSON.parse(body)),
+    [{ code: 'opened' }, { error: place }, { error: place }],
+    'one of the frame and one of the page',
+  );
 });
 
 test('usage: an older server, a merchant’s preview and the theme editor get no report', needsDatabase, async (t) => {

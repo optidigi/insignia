@@ -176,18 +176,28 @@ test('a stale or missing entitlement observation is a retryable 503 with its own
   const result = await handleBuyerRequest(
     new Request('https://app.invalid/v1/config'),
     buyerFixture({
+      guest: { shopDomain: async () => 'alpha.myshopify.com' },
       config: async () => {
         throw new EntitlementObservationUnavailableError();
       },
     }),
     'config',
-    (value) => seen.push(value),
+    ({ errorSite, errorFunction, ...value }) => {
+      assert.match(String(errorSite), /buyer-http\.test\.mts/);
+      assert.ok(errorFunction);
+      seen.push(value);
+    },
   );
   const body = record(await result.json());
   assert.equal(result.status, 503);
   assert.equal(body.code, 'UNAVAILABLE');
   assert.deepEqual(seen, [
-    { correlationId: body.requestId, buyerStage: 'config', errorClass: 'EntitlementObservationUnavailable' },
+    {
+      correlationId: body.requestId,
+      buyerStage: 'config',
+      errorClass: 'EntitlementObservationUnavailable',
+      store: { shopDomain: 'alpha.myshopify.com' },
+    },
   ]);
 });
 test('required cart review is diagnosed as a finite expected class without leaking exception details', async () => {
@@ -328,6 +338,7 @@ test('proposal response validation preserves a completed write and reports only 
       buyerStage: 'quote-proposals',
       errorClass: 'UnexpectedFailure',
       proposalStage: 'response-validation',
+      store: { shopId: 'tenant' },
     },
   ]);
   assert.doesNotMatch(JSON.stringify({ body, seen }), /SECRET|private-carrier|persisted-identity/);

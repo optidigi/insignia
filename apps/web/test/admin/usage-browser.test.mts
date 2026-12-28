@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
 import { test } from 'node:test';
+import { BrowserErrorReportSchema } from '@insignia/contracts';
 import type { Page } from 'playwright';
 import { fixture, product } from './support/selected-browser.mts';
 import { until, usageReports } from './support/usage-reports.mts';
@@ -78,6 +80,41 @@ test('an ended session, a refusing endpoint and a server without tracking change
   await off.open();
   await preview(off.page);
   assert.deepEqual(silent.events, []);
+});
+
+test('a crash of ours is reported once with only its place, and one of another script isn’t', {
+  timeout: 40_000,
+}, async (t) => {
+  const f = await fixture(t, { usage: true });
+  const { events, crashes } = await usageReports(f.page);
+  await f.open();
+  await until(() => events.length === 1);
+  await f.page.evaluate(() => {
+    // The fixture refuses uncaught errors; these are meant.
+    window.addEventListener('error', (event) => event.preventDefault());
+    const crash = (file: string) =>
+      setTimeout(() => {
+        const error = new TypeError('Shirt for Jan');
+        error.stack = `TypeError: Shirt for Jan\n    at draw (${new URL(file, location.origin)}:3:14)`;
+        throw error;
+      });
+    for (const file of ['/_astro/Gone.AbCdEf12.js', '/_astro/Gone.AbCdEf12.js', '/elsewhere/other.js']) crash(file);
+  });
+  await until(() => crashes.length === 1);
+  await settle(f.page);
+  assert.deepEqual(crashes, [{ type: 'TypeError', file: 'Gone.AbCdEf12.js', line: 3, column: 14 }]);
+});
+
+test('a crash in any of our built files is accepted', async () => {
+  const files = (await readdir(new URL('../../dist/client/_astro', import.meta.url))).filter((file) =>
+    file.endsWith('.js'),
+  );
+  assert.ok(files.length > 10);
+  const place = { type: 'Error', line: 1, column: 1 };
+  assert.deepEqual(
+    files.filter((file) => !BrowserErrorReportSchema.safeParse({ error: { ...place, file } }).success),
+    [],
+  );
 });
 
 test('a search on Products counts once per visit, never with its text', { timeout: 40_000 }, async (t) => {

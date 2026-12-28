@@ -1,4 +1,9 @@
-import { type BrowserUsageEvent, BrowserUsageEventSchema } from '@insignia/contracts';
+import {
+  type BrowserError,
+  BrowserErrorReportSchema,
+  type BrowserUsageEvent,
+  BrowserUsageEventSchema,
+} from '@insignia/contracts';
 import type { Page, Route } from 'playwright';
 
 /** Collects what a page reports. The real endpoint always answers 204. */
@@ -7,12 +12,16 @@ export async function usageReports(
   answer: (route: Route) => Promise<void> | void = (route) => route.fulfill({ status: 204 }),
 ) {
   const events: BrowserUsageEvent[] = [];
+  const crashes: BrowserError[] = [];
   await page.route('**/api/admin/events', (route) => {
-    events.push(BrowserUsageEventSchema.parse(route.request().postDataJSON()));
+    const body = route.request().postDataJSON();
+    if ('error' in body) crashes.push(BrowserErrorReportSchema.parse(body).error);
+    else events.push(BrowserUsageEventSchema.parse(body));
     return answer(route);
   });
   return {
     events,
+    crashes,
     named: (name: BrowserUsageEvent['name']) =>
       events.filter((event) => event.name === name).map(({ properties }) => properties),
     /** For a page of a server that doesn't track: makes it report from now on. */

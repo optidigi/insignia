@@ -8,6 +8,7 @@ import type {
 } from './admin.js';
 import type { BuyerFailureDiagnostic, BuyerTimingDiagnostic, EligibilityFailureDiagnostic } from './buyer.js';
 import type { DatabasePoolErrorDiagnostic } from './database-pool.js';
+import type { ErrorStore } from './errors.js';
 import type { FunctionBlockingStage, PublicationDrainDiagnostic } from './publication.js';
 import type { ArtworkTimingDiagnostic, ConfigTimingDiagnostic, PublicationTimingDiagnostic } from './request-timing.js';
 import type {
@@ -108,6 +109,8 @@ export interface RuntimeLogDetails {
   databasePoolError?: DatabasePoolErrorDiagnostic;
   eligibilityFailure?: EligibilityFailureDiagnostic;
   correlationId?: string;
+  /** Never logged: only for the report of the error. */
+  store?: ErrorStore | undefined;
   inboxId?: string;
   shopId?: string;
   jobId?: string;
@@ -120,6 +123,7 @@ export interface RuntimeLogDetails {
   failureKind?: WorkerFailureKind;
   httpStatus?: number;
   errorSite?: string;
+  errorFunction?: string;
   credentialVersion?: string;
   credentialState?: CredentialStateDiagnostic;
   credentialAccessExpired?: boolean;
