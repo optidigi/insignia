@@ -179,6 +179,23 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     expect(await deletions()).toEqual([]);
   });
 
+  it('the dashboard turns statistics off for one store only, and deletes its history only when asked', async () => {
+    const [shop, other] = [await createShop(), await createShop()];
+    const [id, otherId] = [await idOf(shop), await idOf(other)];
+    const turnOff = (erase: boolean) => sql`SELECT turn_statistics_off(${shop.shopId}, ${erase})`.execute(db);
+    for (const each of [shop, other]) await analytics.countDesigner(each.shopDomain, 'opened');
+
+    await turnOff(false);
+    expect(await analytics.identity(shop.shopId)).toBeNull();
+    expect(await days(shop)).toEqual([]);
+    expect(await deletions()).toEqual([]);
+
+    await turnOff(true);
+    expect(await deletions()).toEqual([id]);
+    expect(await idOf(other)).toBe(otherId);
+    expect(await days(other)).toHaveLength(1);
+  });
+
   const days = async (shop: Shop) =>
     (
       await sql<{ today: boolean; counts: unknown }>`
