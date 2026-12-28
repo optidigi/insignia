@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import { createDurableCore, reportPoolClientErrors, sha256CanonicalJson } from '@insignia/database';
-import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
+import { createObservability, databasePoolErrorReporter, type UsageTracking } from '@insignia/observability';
 import {
   createActiveSubscriptionClient,
   createAdminOnlineIdentity,
@@ -18,6 +18,7 @@ import { loadCredentialKeys } from '../../../../worker/src/config.ts';
 import { WEB_LOCKING_POOL_TIMEOUTS } from '../database-pool.ts';
 import { createMerchantConfigService } from '../merchant-config.js';
 import { createSignerClient, type SignerClient } from '../signer-client.ts';
+import { webUsage } from '../usage.ts';
 import type { AdminActor, AdminServices } from './contracts.js';
 import { createInspectionGate } from './inspection-gate.js';
 import { createMerchantCatalog } from './merchant-catalog.ts';
@@ -51,6 +52,7 @@ export function createProductionAdminServices(
   observeStore?: ReturnType<typeof createStoreObserver>,
   signingOwnerConfiguration?: SigningOwnerConfiguration,
   signerClient: Pick<SignerClient, 'provision'> = createSignerClient(),
+  { track, planSeen }: Pick<UsageTracking, 'track' | 'planSeen'> = webUsage,
 ): AdminServices {
   const releaseProfile = resolveRuntimeReleaseProfile(env.INSIGNIA_RELEASE_PROFILE);
   const databaseUrl = required(env, 'DATABASE_URL');
@@ -95,7 +97,7 @@ export function createProductionAdminServices(
           }),
         })
       : null;
-  const sessions = createStaffSessions({ core, shopify, enrollUninstall, offlineBootstrap, logger });
+  const sessions = createStaffSessions({ core, shopify, enrollUninstall, offlineBootstrap, logger, track });
   const { active, grant } = sessions;
   const { functions } = releaseProfile;
   const observe = observeStore ?? createStoreObserver({ appId, appClientId: apiKey, functions, sessions });
@@ -115,6 +117,8 @@ export function createProductionAdminServices(
     commerce:
       partner && policy && appGid ? { appId: appGid, appHandle: releaseProfile.app.appHandle, policy, partner } : null,
     now: entitlementClock,
+    track,
+    planSeen,
   });
   const inspection = createInspectionGate((bytes) =>
     inspectArtworkPrivately(required(env, 'ARTWORK_WORKER_READY_SOCKET'), bytes),
@@ -132,6 +136,7 @@ export function createProductionAdminServices(
           store: core.merchantPreviews,
           storage: previewStorage,
           inspect: inspection.inspect,
+          track,
           current: async (actor, expectedAuthority) => {
             await active(actor);
             grant(actor);
@@ -205,6 +210,7 @@ export function createProductionAdminServices(
       : null;
   const service = createMerchantConfigService({
     core,
+    track,
     catalog,
     capturePublicationPreviews: publicationPreviews?.capture,
     prefetchPublicationPreviews: publicationPreviews?.prefetch,
@@ -242,7 +248,7 @@ export function createProductionAdminServices(
     },
     appOrigin,
     media,
-    preferences: createMerchantPreferences(core),
+    preferences: createMerchantPreferences(core, track),
     async assertPurchaseAccess(actor) {
       await active(actor);
       grant(actor);
@@ -306,6 +312,7 @@ export function createProductionAdminServices(
     catalog: { list: catalog.list, get: catalog.get, identity: catalog.identity },
     configs: service,
     methods: createMethodLibrary(core, {
+      track,
       currency: async (actor) => {
         await active(actor);
         const online = grant(actor);

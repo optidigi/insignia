@@ -205,6 +205,17 @@ export function purchaseDesigns(record: Pick<PurchaseRecord, 'bindings'>) {
     }));
   });
 }
+/** Ordered placements whose artwork the shopper chose to send later. */
+export function deferredPlacements(record: Pick<PurchaseRecord, 'bindings'>) {
+  return purchaseDesigns(record).flatMap(({ group, ordered }, groupIndex) =>
+    ordered
+      ? group.design.placements
+          .filter((placement) => placement.artwork.kind === 'deferred')
+          .map((placement) => ({ groupIndex, group, placement }))
+      : [],
+  );
+}
+export type PurchaseResult = { exception: string | null; test: boolean; artworkToFollow: boolean };
 export function newestAttachment(
   record: Pick<PurchaseRecord, 'artworkEvents'>,
   groupIndex: number,
@@ -561,7 +572,12 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         AND COALESCE(p.next_attempt_at,i.activated_at)<i.activated_at+interval '5 minutes'`.execute(db);
       return result.rows.length > 0;
     },
-    async reconcile(input: PurchaseObservation & { inboxId?: string; claimToken?: string }) {
+    /** `changed` hears of an order's first record and of each new result, never of the same order read again. */
+    async reconcile(
+      input: PurchaseObservation & { inboxId?: string; claimToken?: string },
+      changed?: (result: PurchaseResult) => void,
+    ) {
+      let result = null as Pick<PurchaseResult, 'exception'> | null;
       const order = input.order;
       bounded(input);
       scopeValid(order);
@@ -750,9 +766,15 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           lines: source.lines.map(({ attributes: _attributes, ...line }) => line),
           exception,
         });
-        await sql`INSERT INTO purchase_observations VALUES(${randomUUID()}::uuid,${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${new Date(order.updatedAt)},${new Date(order.observedAt)},${digest},${order.financialStatus},${order.cancelledAt ? new Date(order.cancelledAt) : null},${exception},${quantities}::jsonb) ON CONFLICT(purchase_id,digest) DO NOTHING`.execute(
-          tx,
-        );
+        const observed = (
+          await sql<{
+            before: string | null;
+          }>`INSERT INTO purchase_observations VALUES(${randomUUID()}::uuid,${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${new Date(order.updatedAt)},${new Date(order.observedAt)},${digest},${order.financialStatus},${order.cancelledAt ? new Date(order.cancelledAt) : null},${exception},${quantities}::jsonb) ON CONFLICT(purchase_id,digest) DO NOTHING RETURNING (SELECT o.exception FROM purchase_observations o WHERE o.purchase_id=${purchaseId}::uuid ORDER BY o.source_updated_at DESC,o.observed_at DESC,o.observation_id DESC LIMIT 1) AS before`.execute(
+            tx,
+          )
+        ).rows[0];
+        // RETURNING does not see the new row. A row seen before is no news, even with a different one in between.
+        if (observed && (!previous || observed.before !== exception)) result = { exception };
         if (firstPaidAt && !paidBefore)
           await sql`INSERT INTO purchase_paid_facts(purchase_id,shop_id,installation_generation,occurred_at) VALUES(${purchaseId}::uuid,${order.shopId},${originalGeneration}::bigint,${new Date(firstPaidAt)}) ON CONFLICT DO NOTHING`.execute(
             tx,
@@ -789,7 +811,10 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         await completeDelivery();
         return purchaseId;
       });
-      return id === null ? { kind: 'not_customized' as const } : ((await get(order, id)) ?? fail('NOT_FOUND'));
+      if (id === null) return { kind: 'not_customized' as const };
+      const record = (await get(order, id)) ?? fail('NOT_FOUND');
+      if (result) changed?.({ ...result, test: order.test, artworkToFollow: deferredPlacements(record).length > 0 });
+      return record;
     },
     async selectPurchaseRecoveryHints(limit = 100) {
       if (!Number.isInteger(limit) || limit < 1 || limit > 1000) fail('INVALID');
@@ -1029,6 +1054,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         assetId: string;
         ownerHash: string;
       },
+      /** The first file of a placement whose artwork the shopper would send later. */
+      onMissingReceived?: () => void,
     ) {
       if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 0) fail('INVALID');
       // The merchant response holds at most 1,000 events; the last is kept for a lock, which old orders can have.
@@ -1040,7 +1067,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         input.groupIndex < 0
       )
         fail('INVALID');
-      await db.transaction().execute(async (tx) => {
+      const missing = await db.transaction().execute(async (tx) => {
         await active(tx, scope, true);
         const order = (
           await sql<{
@@ -1072,7 +1099,15 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         await sql`INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind,group_index,placement_id,asset_id,expires_at) VALUES(${randomUUID()}::uuid,${scope.shopId},${order.installation_generation}::bigint,${input.purchaseId}::uuid,${input.expectedVersion + 1},'ATTACH',${input.groupIndex},${input.placementId},${input.assetId}::uuid,${asset.expires_at})`.execute(
           tx,
         );
+        return (
+          !newestAttachment(record, input.groupIndex, input.placementId) &&
+          deferredPlacements(record).some(
+            ({ groupIndex, placement }) =>
+              groupIndex === input.groupIndex && placement.placementId === input.placementId,
+          )
+        );
       });
+      if (missing) onMissingReceived?.();
       return (await get(scope, input.purchaseId)) ?? fail('NOT_FOUND');
     },
     /** `take` records that the store has the file. `place`: it must be current there; `history`: any file of the order.

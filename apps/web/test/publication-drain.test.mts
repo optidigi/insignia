@@ -147,7 +147,7 @@ async function stopped(server: BuiltProcess, ms: number) {
   };
 }
 
-async function publishingServer(t: TestContext, shortLimitMs?: number) {
+async function publishingServer(t: TestContext, shortLimitMs?: number, env: NodeJS.ProcessEnv = {}) {
   const store = await shopify(t);
   const server = await startBuilt(
     'web',
@@ -161,6 +161,7 @@ async function publishingServer(t: TestContext, shortLimitMs?: number) {
       SHOPIFY_CLIENT_SECRET: secret,
       INSIGNIA_SHOPIFY_APP_ID: PRODUCTION.app.appId,
       INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
+      ...env,
     },
     { webPackage: process.env.M5_WEB_PACKAGE, outputTail: 65_536 },
   );
@@ -278,6 +279,18 @@ test(
     );
   },
 );
+
+test('usage events still waiting are sent before web ends, with no publish running', needsDatabase, async (t) => {
+  const { server, store, publish } = await publishingServer(t, undefined, { POSTHOG_PROJECT_KEY: 'phc_synthetic' });
+  const running = publish('synthetic-usage');
+  await within(Promise.race([store.publishing, running]), 20_000, 'the publish');
+  store.release();
+  await running;
+  const sent = () => (server.output().match(/"synthetic_usage","name":"store_installed"/g) ?? []).length;
+  assert.equal(sent(), 0, 'web sends every ten seconds');
+  assert.equal((await stopped(server, 5_000)).signal, 'SIGTERM');
+  assert.equal(sent(), 1);
+});
 
 for (const by of ['the limit', 'a second signal'] as const)
   test(`a publish that does not finish is cut off by ${by}`, needsDatabase, async (t) => {

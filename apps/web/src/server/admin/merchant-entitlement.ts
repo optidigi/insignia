@@ -6,6 +6,7 @@ import {
 } from '@insignia/application';
 import type { MerchantDraft } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
+import type { UsageTracking } from '@insignia/observability';
 import type { createActiveSubscriptionClient } from '@insignia/shopify';
 import type { Eligibility } from '../merchant-config.js';
 import { createMerchantBillingReader } from './billing.ts';
@@ -49,13 +50,15 @@ export function createMerchantEntitlement({
   catalog,
   commerce: configured,
   now,
+  track,
+  planSeen,
 }: {
   core: DurableCore;
   sessions: Pick<StaffSessions, 'active' | 'grant' | 'timeZone'>;
   catalog: Pick<MerchantCatalog, 'presence' | 'rows' | 'matching'>;
   commerce: Commerce | null;
   now: () => Date;
-}) {
+} & Partial<Pick<UsageTracking, 'track' | 'planSeen'>>) {
   const shopScope = (actor: AdminActor) => ({
     shopId: actor.tenantShopId,
     installationGeneration: actor.installationGeneration,
@@ -95,6 +98,7 @@ export function createMerchantEntitlement({
           grant(actor);
         },
         read: (actor) => subscription(actor, configured),
+        planSeen: (actor, plan) => planSeen?.(actor.tenantShopId, plan),
       })
     : undefined;
   async function readEligibility(
@@ -163,7 +167,7 @@ export function createMerchantEntitlement({
     const { current, next } = view.includedProducts ?? {};
     if (!view.newActionsAllowed) return 'denied';
     if (current?.places !== places && next?.places !== places) return 'changed';
-    return core.transactions.run(async (tx) => {
+    const outcome = await core.transactions.run(async (tx) => {
       const scope = await core.tenants.lockActiveAuthorizationScope(tx, shopScope(actor));
       if (
         !scope ||
@@ -174,6 +178,12 @@ export function createMerchantEntitlement({
         return 'denied';
       return core.includedProducts.choose(tx, shopScope(actor), places, productIds, version);
     });
+    if (outcome === 'chosen')
+      track?.({ shopId: actor.tenantShopId, staffId: actor.staffId }, 'included_products_chosen', {
+        products: productIds.length,
+        places,
+      });
+    return outcome;
   };
   return { billing, readEligibility, includedProducts: { list: listIncluded, choose: chooseIncluded } };
 }

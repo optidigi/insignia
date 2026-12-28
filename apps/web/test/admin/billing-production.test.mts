@@ -128,6 +128,29 @@ test('lifecycle display follows current provider boundaries without resetting tr
   assert.equal(inactive.status, 'inactive');
   assert.equal(inactive.newActionsAllowed, false);
 });
+test('the plan is reported only from a fresh answer that names one of our plans, or none', async () => {
+  const seen: string[] = [];
+  const planFor = (source: BoundSubscription) =>
+    createMerchantBillingReader({
+      appId: 'gid://shopify/App/2',
+      appHandle: 'insignia-staging-2',
+      policy: {
+        ...policy,
+        plans: policy.plans.map((plan) => ({ ...plan, planHandle: 'insignia-pro', policyId: 'insignia-pro' })),
+      },
+      now: () => at,
+      current: async () => {},
+      read: async () => source,
+      planSeen: (_actor, plan) => seen.push(plan),
+    })(actor);
+  const pro = snapshot().items.map((item) => ({ ...item, handle: 'insignia-pro' }));
+  await planFor(snapshot({ items: pro }));
+  await planFor(snapshot({ active: false, trialEndsAt: null, items: [] }));
+  assert.deepEqual(seen, ['pro', 'none']);
+  await planFor(snapshot({ items: pro, observedAt: '2026-10-17T09:00:00.000Z' }));
+  await planFor(snapshot());
+  assert.deepEqual(seen, ['pro', 'none']);
+});
 test('annual development terms show the provider zero without a nominal plan price', async () => {
   const result = await reader(snapshot({ billingPeriod: 'ANNUAL' }))(actor);
   assert.equal(result.status, 'trial');

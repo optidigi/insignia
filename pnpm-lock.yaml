@@ -352,6 +352,9 @@ importers:
       '@insignia/cart-authorization':
         specifier: workspace:*
         version: link:../../packages/cart-authorization
+      '@insignia/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@insignia/database':
         specifier: workspace:*
         version: link:../../packages/database

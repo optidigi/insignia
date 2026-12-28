@@ -4,6 +4,7 @@ import {
   planIncludedProducts,
   projectEntitlement,
 } from '@insignia/application';
+import type { UsagePlan } from '@insignia/contracts';
 import { createObservability } from '@insignia/observability';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import type { BillingView } from '../../shared/billing-view.js';
@@ -22,6 +23,11 @@ const monthlyPlans: ReadonlyMap<string, NonNullable<BillingView['plan']>> = new 
   ['insignia-free', { name: 'Insignia Free', monthlyAmount: '0.00' }],
   ['insignia-standard', { name: 'Insignia Standard', monthlyAmount: STANDARD_MONTHLY_AMOUNT }],
   ['insignia-pro', { name: 'Insignia Pro', monthlyAmount: '69.99' }],
+]);
+const usagePlans: ReadonlyMap<string, UsagePlan> = new Map([
+  ['insignia-free', 'free'],
+  ['insignia-standard', 'standard'],
+  ['insignia-pro', 'pro'],
 ]);
 function displayPlan(plan: PlanFeaturePolicy | undefined): BillingView['plan'] {
   if (!plan) return null;
@@ -48,6 +54,8 @@ export function createMerchantBillingReader(ports: {
     published(actor: AdminActor): Promise<readonly string[]>;
   };
   timeZone?(actor: AdminActor): string | null;
+  /** Only a fresh answer from Shopify that names one of our plans, or none. */
+  planSeen?(actor: AdminActor, plan: UsagePlan): void;
 }): (actor: AdminActor) => Promise<BillingView> {
   async function includedView(
     actor: AdminActor,
@@ -112,6 +120,8 @@ export function createMerchantBillingReader(ports: {
     const item = recognized ? snapshot?.items[0] : null;
     const policyFor = (handle: string | undefined) => ports.policy.plans.find((entry) => entry.planHandle === handle);
     const plan = displayPlan(policyFor(item?.handle));
+    const seen = fresh && !projection.active ? 'none' : usagePlans.get(item?.handle ?? '');
+    if (seen) ports.planSeen?.(actor, seen);
     const pending = fresh ? projection.pendingProviderUpdate : null;
     const pendingHandle =
       pending?.billingPeriod === 'EVERY_30_DAYS' && pending.itemHandles.length === 1

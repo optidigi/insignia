@@ -112,22 +112,28 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     for (const each of [shop, erased]) await uninstall(each);
     // A fence needs an erasure request; this one is borrowed.
     await erase(erased);
-    const erasing = Promise.withResolvers<void>();
-    const locked = Promise.withResolvers<void>();
+    let finish = () => {};
+    const erasing = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let started = () => {};
+    const locked = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     const erasure = db.transaction().execute(async (tx) => {
       await sql`SELECT 1 FROM shops WHERE shop_id=${shop.shopId} FOR UPDATE`.execute(tx);
-      locked.resolve();
-      await erasing.promise;
+      started();
+      await erasing;
       await sql`ALTER TABLE shop_privacy_fences DISABLE TRIGGER USER`.execute(tx);
       await sql`INSERT INTO shop_privacy_fences (shop_id, installation_generation, source_inbox_id)
         SELECT ${shop.shopId}, 1, source_inbox_id FROM shop_privacy_fences
         WHERE shop_id=${erased.shopId}`.execute(tx);
       await sql`ALTER TABLE shop_privacy_fences ENABLE TRIGGER USER`.execute(tx);
     });
-    await locked.promise;
+    await locked;
     const late = analytics.identity(shop.shopId);
     await new Promise((resolve) => setTimeout(resolve, 200));
-    erasing.resolve();
+    finish();
     await erasure;
     expect(await late).toBeNull();
   });

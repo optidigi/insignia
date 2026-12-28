@@ -1,11 +1,14 @@
 import { type PurchasePorts, reconcilePurchase, type VerifiedOrder } from '@insignia/application';
+import { orderUsageResult } from '@insignia/contracts';
 import {
   assertPurchaseDiscoveryBudget,
   type DurableCore,
   PURCHASE_RECEIPT_ATTEMPTS,
   type PurchaseDiscoverySkip,
+  type PurchaseResult,
   webhookIdParsingSupported,
 } from '@insignia/database';
+import type { TrackUsage } from '@insignia/observability';
 import type { ShopifyOrderChangesPage, ShopifyOrderChangesTarget } from '@insignia/shopify';
 import { PurchaseReceiptFailure, WorkerTargetFailure } from './failure-detail.js';
 
@@ -44,19 +47,28 @@ export function createPurchaseRunner(input: {
       | 'PURCHASE_RECONCILIATION_UNAVAILABLE',
     failure?: WorkerTargetFailure,
   ) => void;
+  track?: TrackUsage;
 }) {
   // Without exact 64-bit ids, receipts could be closed wrongly.
   if (!webhookIdParsingSupported()) throw new Error('PURCHASE_RUNNER_JSON_SOURCE_UNSUPPORTED');
   const offers: PurchasePorts['offers'] = { get: (target) => input.core.purchases.getOffer(target) };
   const reconcile = (target: OrderTarget, store: PurchasePorts['store']) =>
     reconcilePurchase(target, { orders: input.orders, offers, store });
+  const recorded = ({ shopId }: OrderTarget) => {
+    return ({ exception, test, artworkToFollow }: PurchaseResult) =>
+      input.track?.({ shopId }, 'order_recorded', {
+        result: orderUsageResult(exception),
+        test_order: test,
+        artwork_to_follow: artworkToFollow,
+      });
+  };
   async function processInbox(inboxId: string) {
     const hint = await input.core.purchases.claimPurchaseReconciliationHint(inboxId);
     if (!hint) return 'deferred' as const;
     try {
       await reconcile(hint, {
         reconcile: (observation) =>
-          input.core.purchases.reconcile({ ...observation, inboxId, claimToken: hint.claimToken }),
+          input.core.purchases.reconcile({ ...observation, inboxId, claimToken: hint.claimToken }, recorded(hint)),
       });
     } catch (error) {
       await input.core.purchases.failPurchaseReconciliation({
@@ -70,7 +82,7 @@ export function createPurchaseRunner(input: {
   }
   const unreadable = new Map<string, { kind: PurchaseDiscoverySkip['failureKind']; attempts: number }>();
   const reconcileDiscovered = (target: OrderTarget) =>
-    reconcile(target, { reconcile: (observation) => input.core.purchases.reconcile(observation) });
+    reconcile(target, { reconcile: (observation) => input.core.purchases.reconcile(observation, recorded(target)) });
   async function discoverOrder(
     target: OrderTarget,
     updatedAt: string,

@@ -5,7 +5,7 @@ import { type PurchaseObservation, type PurchasePorts, reconcilePurchase } from 
 import { canonicalDesignIdentity } from '@insignia/domain';
 import { sql } from 'kysely';
 import { Pool } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase } from '../src/client/database.js';
 import { sha256CanonicalJson } from '../src/hash/canonical.js';
 import { createDurableCore } from '../src/index.js';
@@ -14,6 +14,7 @@ import { createArtworkRepository } from '../src/repositories/artwork.js';
 import {
   createPurchaseRepository,
   PURCHASE_RECEIPT_ATTEMPTS,
+  type PurchaseResult,
   webhookIdParsingSupported,
 } from '../src/repositories/purchase.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
@@ -308,30 +309,40 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(await repo.getAuthorizedArtwork(scope, { purchaseId: purchase.purchaseId, assetId: guest })).toBeNull();
+    const received = vi.fn();
     const changes = await Promise.allSettled(
       [first, second].map((assetId) =>
-        repo.appendArtwork(scope, {
-          purchaseId: purchase.purchaseId,
-          expectedVersion: 0,
-          groupIndex: 0,
-          placementId: 'front',
-          assetId,
-          ownerHash: 'b'.repeat(64),
-        }),
+        repo.appendArtwork(
+          scope,
+          {
+            purchaseId: purchase.purchaseId,
+            expectedVersion: 0,
+            groupIndex: 0,
+            placementId: 'front',
+            assetId,
+            ownerHash: 'b'.repeat(64),
+          },
+          received,
+        ),
       ),
     );
     expect(changes.filter((c) => c.status === 'fulfilled')).toHaveLength(1);
     const ready = await repo.get(scope, purchase.purchaseId);
     expect(ready?.artworkState).toBe('READY');
     expect(ready?.artworkVersion).toBe(1);
-    const replacement = await repo.appendArtwork(scope, {
-      purchaseId: purchase.purchaseId,
-      expectedVersion: 1,
-      groupIndex: 0,
-      placementId: 'front',
-      assetId: second,
-      ownerHash: 'b'.repeat(64),
-    });
+    const replacement = await repo.appendArtwork(
+      scope,
+      {
+        purchaseId: purchase.purchaseId,
+        expectedVersion: 1,
+        groupIndex: 0,
+        placementId: 'front',
+        assetId: second,
+        ownerHash: 'b'.repeat(64),
+      },
+      received,
+    );
+    expect(received).toHaveBeenCalledTimes(1);
     expect(replacement.artworkEvents).toHaveLength(2);
     expect(replacement.bindings[0]?.designPayload).toEqual(purchase.bindings[0]?.designPayload);
     expect(
@@ -2633,6 +2644,31 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     'select purchase_artwork_events',
   ];
   const LOCKED = ['begin', 'select shops for share', 'lock order', 'select purchase_orders for update'];
+  it('reports an order when it is first recorded and when its result changes, not when it is read again', async () => {
+    const { input } = await bound();
+    const repo = createPurchaseRepository(db);
+    const reported: PurchaseResult[] = [];
+    const read = (minute: number, change: Partial<PurchaseObservation['order']> = {}) =>
+      repo.reconcile(
+        { ...input, order: { ...input.order, updatedAt: `2026-10-14T10:0${minute}:00.000Z`, ...change } },
+        (result) => reported.push(result),
+      );
+    await read(1);
+    const matched = { exception: null, test: input.order.test, artworkToFollow: true };
+    expect(reported).toEqual([matched]);
+    await read(1);
+    await read(2);
+    expect(reported).toHaveLength(1);
+    await read(3, { totalPriceMinor: '9200' });
+    const changed = reported[1]!;
+    expect(reported).toHaveLength(2);
+    expect(changed.exception).not.toBeNull();
+    await read(3, { totalPriceMinor: '9200' });
+    await read(4, { totalPriceMinor: '9200' });
+    expect(reported).toHaveLength(2);
+    await read(5);
+    expect(reported).toEqual([matched, changed, matched]);
+  });
   it('reconcile sends the same statements in the same lock order for every outcome', async () => {
     const { input, fixture } = await bound();
     await installedSince(fixture.shopId, '2026-09-01T00:00:00Z');

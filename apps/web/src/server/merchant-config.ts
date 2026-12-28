@@ -19,6 +19,7 @@ import {
   sha256CanonicalJson,
 } from '@insignia/database';
 import { parseSignedMinor, validateLeanConfig, validatePublishedConfig } from '@insignia/domain';
+import type { TrackUsage } from '@insignia/observability';
 import type { CatalogProductIdentity } from '@insignia/shopify';
 import { GEOMETRY_VERSION, type GeometryV1, validateGeometryBridge } from '@insignia/visualizer/geometry';
 import type { ConfigRejectionCode, PublicationProblem, PublishEligibilityCode } from '../shared/config-rejection.ts';
@@ -385,6 +386,7 @@ type AdmittedPublish = {
 const NOT_PUBLISHED: Outcome = { kind: 'conflict', noEffect: true, message: 'This product has no live customization.' };
 const SETUP_INCOMPLETE = 'At least one view, placement and method is required';
 const UPLOAD_UNAVAILABLE = 'An uploaded product photo is no longer available. Choose another photo before publication.';
+const subject = (actor: Actor) => ({ shopId: actor.tenantShopId, staffId: actor.staffId });
 const REFUSED_PUBLISH: Record<string, Outcome | undefined> = {
   conflict: { kind: 'conflict', message: 'Draft changed. Reload before publication.' },
   open: { kind: 'conflict', message: 'A publication request is already in progress' },
@@ -410,6 +412,7 @@ const REFUSED_PUBLISH: Record<string, Outcome | undefined> = {
 
 export function createMerchantConfigService(input: {
   core: DurableCore;
+  track?: TrackUsage;
   catalog: {
     get(actor: Actor, productId: string): Promise<CatalogProduct | null>;
     shopCurrency(actor: Actor): Promise<string>;
@@ -1229,6 +1232,7 @@ export function createMerchantConfigService(input: {
       }
       if (result.resultRef === 'occupied') return { kind: 'conflict', message: 'Product already has a configuration' };
       draftWritten(actor);
+      if (result.kind === 'executed') input.track?.(subject(actor), 'setup_created', {});
       return createdOutcome(result.resultRef, actor);
     },
     async preparingUntil(actor: Actor, productId: string): Promise<string | null> {
@@ -1356,7 +1360,8 @@ export function createMerchantConfigService(input: {
       source?: CatalogProductIdentity,
     ): Promise<'removed' | 'live' | 'changed'> {
       const currency = await productCurrency(actor, productId, source);
-      const { resultRef } = await configStage('transaction', () =>
+      let removed = false;
+      const { kind, resultRef } = await configStage('transaction', () =>
         executeCommand(
           commandTransactions(actor),
           core.commands,
@@ -1378,10 +1383,12 @@ export function createMerchantConfigService(input: {
               draftValue: initialDraft(currency),
             });
             if (updated.kind !== 'updated') throw new Error('Locked draft changed');
+            removed = true;
             return 'removed';
           },
         ),
       );
+      if (removed && kind === 'executed') input.track?.(subject(actor), 'setup_removed', {});
       return resultRef === 'live' || resultRef === 'changed' ? resultRef : 'removed';
     },
     readAhead(
@@ -1558,6 +1565,14 @@ export function createMerchantConfigService(input: {
         if (!(error instanceof StoreNotVerifiedError)) throw error;
         return (await prepareStore(actor, true)) ?? advance();
       });
+      if (outcome.kind === 'accepted' && outcome.state === 'ACTIVE')
+        // Answers above this line only repeat a publish that was live before. `once` covers two requests at once.
+        input.track?.(
+          subject(actor),
+          mode === 'required' ? 'product_published' : 'product_taken_off',
+          {},
+          { once: revisionId },
+        );
       // When this fails, the worker does it within a minute.
       if (outcome.kind === 'accepted' && outcome.state === 'ACTIVE')
         await core.livePrices.settle(actor.tenantShopId, data.configId).catch(() => {});
@@ -1566,36 +1581,48 @@ export function createMerchantConfigService(input: {
   };
   return {
     ...service,
-    /**
-     * A step the ending session cut short dispatched nothing new: resend. A genuine denial is
-     * reported after re-authentication.
-     */
-    async publish(actor: Actor, productId: string, data: Parameters<typeof service.publish>[2]): Promise<Outcome> {
-      try {
-        return await service.publish(actor, productId, data);
-      } catch (error) {
-        if (error instanceof ProductFieldsFencedError)
-          return {
-            kind: 'invalid',
-            code: 'STORE_PREPARING',
-            readyAt: error.until.toISOString(),
-            noEffect: true,
-            message: 'Insignia is still preparing this product. Publish again shortly.',
-          };
-        const resend = resendWhenSessionEnds(actor);
-        if (!resend && error instanceof StoreNotVerifiedError)
-          return { kind: 'invalid', code: 'PUBLICATION_UNAVAILABLE', message: `${error.message}. Contact support.` };
-        if (!resend) throw error;
-        const receipt = await core.commands.lookup(publishCommand(actor, productId, data)).catch(() => null);
-        const committed =
-          receipt?.status === 'completed'
-            ? /^([a-f0-9-]{36}):(?:required|optional)$/.exec(receipt.resultRef ?? '')
-            : null;
-        return committed?.[1] ? { ...resend, revisionId: committed[1] } : resend;
-      } finally {
-        data.readAhead?.abort();
-        await data.readAhead?.settled;
-      }
+    async publish(actor: Actor, productId: string, data: PublishRequest): Promise<Outcome> {
+      const outcome = await publishOrResend(actor, productId, data);
+      // The admin page repeats STORE_PREPARING by itself until the store is ready.
+      if (outcome.kind === 'invalid' && !data.takeOff && outcome.code !== 'STORE_PREPARING')
+        input.track?.(
+          subject(actor),
+          'publish_refused',
+          { code: outcome.code },
+          { once: `${data.idempotencyKey}:${outcome.code}` },
+        );
+      return outcome;
     },
   };
+  /**
+   * A step the ending session cut short dispatched nothing new: resend. A genuine denial is
+   * reported after re-authentication.
+   */
+  async function publishOrResend(actor: Actor, productId: string, data: PublishRequest): Promise<Outcome> {
+    try {
+      return await service.publish(actor, productId, data);
+    } catch (error) {
+      if (error instanceof ProductFieldsFencedError)
+        return {
+          kind: 'invalid',
+          code: 'STORE_PREPARING',
+          readyAt: error.until.toISOString(),
+          noEffect: true,
+          message: 'Insignia is still preparing this product. Publish again shortly.',
+        };
+      const resend = resendWhenSessionEnds(actor);
+      if (!resend && error instanceof StoreNotVerifiedError)
+        return { kind: 'invalid', code: 'PUBLICATION_UNAVAILABLE', message: `${error.message}. Contact support.` };
+      if (!resend) throw error;
+      const receipt = await core.commands.lookup(publishCommand(actor, productId, data)).catch(() => null);
+      const committed =
+        receipt?.status === 'completed'
+          ? /^([a-f0-9-]{36}):(?:required|optional)$/.exec(receipt.resultRef ?? '')
+          : null;
+      return committed?.[1] ? { ...resend, revisionId: committed[1] } : resend;
+    } finally {
+      data.readAhead?.abort();
+      await data.readAhead?.settled;
+    }
+  }
 }

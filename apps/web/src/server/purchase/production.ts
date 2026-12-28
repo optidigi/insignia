@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 import { adminServices } from '../admin/runtime.ts';
 import { createFrozenPreviewReader } from '../merchant-preview/read.ts';
 import { webObservability } from '../observability.ts';
+import { webUsage } from '../usage.ts';
 import type { PurchaseHttpServices } from './http.ts';
 import { createPurchaseServices } from './service.ts';
 export async function createProductionPurchaseServices(
@@ -43,6 +44,7 @@ export async function createProductionPurchaseServices(
       : undefined;
     const services = createPurchaseServices({
       core,
+      track: webUsage.track,
       appOrigin,
       authenticate: async (request, options) => (await adminServices()?.authenticate(request, options)) ?? null,
       assertCurrentAccess: async (actor) => {

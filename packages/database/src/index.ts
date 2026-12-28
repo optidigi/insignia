@@ -33,6 +33,7 @@ export {
   type PurchaseDesignPayload,
   type PurchaseRecord,
   type PurchaseRepository,
+  type PurchaseResult,
   type PurchaseScope,
   PurchaseStateError,
   webhookIdParsingSupported,

@@ -27,6 +27,7 @@ type Overrides = {
   merchantPreviews?: Partial<DurableCore['merchantPreviews']>;
   tenants?: Partial<DurableCore['tenants']>;
   webhooks?: Partial<DurableCore['webhooks']>;
+  storeAnalytics?: Partial<DurableCore['storeAnalytics']>;
   credentials?: Partial<DurableCore['credentials']>;
   close?: DurableCore['close'];
 };
@@ -61,6 +62,13 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       readWording: unexpected,
       save: unexpected,
       ...overrides.preferences,
+    },
+    storeAnalytics: {
+      identity: unexpected,
+      changePlan: unexpected,
+      claimDeletion: unexpected,
+      settleDeletion: unexpected,
+      ...overrides.storeAnalytics,
     },
     includedProducts: {
       read: unexpected,

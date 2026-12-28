@@ -8,6 +8,7 @@ import {
   type MerchantPreviewStore,
 } from '@insignia/application';
 import { MERCHANT_PHOTO_MAX_BYTES, type MerchantMediaDescriptor } from '@insignia/contracts';
+import type { TrackUsage } from '@insignia/observability';
 import type { AdminActor } from './contracts.js';
 
 export class MerchantMediaError extends Error {
@@ -30,6 +31,7 @@ export function createMerchantMediaService(input: {
   product(actor: AdminActor, productId: string): Promise<{ id: string } | null>;
   draftImages(actor: AdminActor, productId: string): Promise<readonly string[]>;
   now?: () => Date;
+  track?: TrackUsage;
 }) {
   const now = input.now ?? (() => new Date());
   const configured = new URL(input.appOrigin);
@@ -187,6 +189,13 @@ export function createMerchantMediaService(input: {
           imageRevisionId: id,
         });
         if (!row) throw new MerchantMediaError('UNAVAILABLE');
+        if (!prior?.manifest)
+          input.track?.(
+            { shopId: actor.tenantShopId, staffId: actor.staffId },
+            'preview_photo_uploaded',
+            {},
+            { once: id },
+          );
         await current(actor, expectedAuthority);
         const referenced = new Set(await input.draftImages(actor, productId));
         const stored = (await owned(actor, productId, [id], referenced)).get(id);

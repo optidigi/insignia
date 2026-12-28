@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { bootstrapExpiringOfflineCredentials, CREDENTIAL_MARGIN_MS } from '@insignia/application';
 import { type DurableCore, ManagedInstallationError, type ManagedInstallationIdentity } from '@insignia/database';
-import type { Observability } from '@insignia/observability';
+import type { Observability, TrackUsage } from '@insignia/observability';
 import {
   canonicalAdminAccessScopes,
   type createAdminOnlineIdentity,
@@ -40,12 +40,14 @@ export function createStaffSessions({
   enrollUninstall,
   offlineBootstrap,
   logger,
+  track,
 }: {
   core: DurableCore;
   shopify: OnlineIdentity;
   enrollUninstall: ReturnType<typeof createAutomaticUninstallEnrollment>;
   offlineBootstrap: boolean;
   logger: Observability['logger'];
+  track?: TrackUsage;
 }) {
   const authenticationCache = createAdminAuthenticationCache<OnlineStaffGrant>();
   const sessions = new WeakMap<AdminActor, StaffSession>();
@@ -170,6 +172,12 @@ export function createStaffSessions({
       REINSTALLED: 'INSTALLATION_BOOTSTRAP_REINSTALLED_SUCCEEDED',
     } as const;
     succeeded(outcomes[installed.outcome]);
+    if (installed.outcome !== 'REUSED')
+      track?.(
+        { shopId: installed.state.shopId, staffId: online.staffId },
+        installed.outcome === 'CREATED' ? 'store_installed' : 'store_reinstalled',
+        {},
+      );
     await enrollUninstall(online, {
       shopId: installed.state.shopId,
       installationGeneration: installed.state.currentGeneration,

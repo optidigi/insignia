@@ -1,5 +1,5 @@
 import { ArtworkError, type createArtworkService, type createCustomerArtworkLinks } from '@insignia/application';
-import type { AdminFailureDiagnostic, BuyerFailureDiagnostic } from '@insignia/observability';
+import type { AdminFailureDiagnostic, BuyerFailureDiagnostic, TrackUsage } from '@insignia/observability';
 import { AdminOnlineIdentityError } from '@insignia/shopify';
 import type { AdminActor } from '../admin/contracts.js';
 import {
@@ -23,6 +23,7 @@ export type CustomerArtworkHttpServices = {
   ensureInspectionReady(): Promise<void>;
   recordAdminFailure?(failure: AdminFailureDiagnostic): void;
   recordBuyerFailure?(failure: BuyerFailureDiagnostic): void;
+  track?: TrackUsage;
 };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 function json(data: unknown, status = 200) {
@@ -77,13 +78,17 @@ export async function handleCustomerArtworkRequest(
       )
         return json({ error: 'Invalid request' }, 422);
       return json(
-        await services.links.attach(token, {
-          assetId: body.assetId,
-          placementId: body.placementId,
-          groupIndex: body.groupIndex,
-          expectedVersion: body.expectedVersion,
-          requestId: body.requestId,
-        }),
+        await services.links.attach(
+          token,
+          {
+            assetId: body.assetId,
+            placementId: body.placementId,
+            groupIndex: body.groupIndex,
+            expectedVersion: body.expectedVersion,
+            requestId: body.requestId,
+          },
+          (shopId) => services.track?.({ shopId }, 'missing_artwork_received', { source: 'customer' }),
+        ),
       );
     }
     if (!services.artwork) return json({ error: 'Artwork processing unavailable' }, 503);
@@ -156,9 +161,12 @@ export async function handleMerchantArtworkLinkRequest(
     const body = await artworkJsonBody(request);
     if (!body || !exact(body, ['requestId']) || typeof body.requestId !== 'string' || !uuid.test(body.requestId))
       return json({ error: 'Invalid request' }, 422);
+    const subject = { shopId: actor.tenantShopId, staffId: actor.staffId };
     const link = await services.links.issue(
       { kind: 'merchant', shopId: actor.tenantShopId, installationGeneration: actor.installationGeneration },
       { purchaseId, requestId: body.requestId },
+      'merchant',
+      () => services.track?.(subject, 'artwork_link_created', {}),
     );
     if (services.view) {
       const capability = new URLSearchParams(new URL(link.url).hash.slice(1)).get('capability');
