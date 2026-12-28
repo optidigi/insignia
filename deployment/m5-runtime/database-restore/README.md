@@ -124,7 +124,7 @@ Then run the last two lines again until they print `same`. Any other difference:
 
 | Group | What | Why |
 | --- | --- | --- |
-| `authority` | Shops, installations, access tokens, signing keys and epochs, uninstall addresses, features given or taken per store | Shopify replaces a token about every hour, so the copy's tokens no longer work. The cart Functions at Shopify know only the present keys and epoch |
+| `authority` | Shops, installations, access tokens, signing keys and epochs, uninstall addresses, features given or taken per store, last known plans | Shopify replaces a token about every hour, so the copy's tokens no longer work. The cart Functions at Shopify know only the present keys and epoch |
 | `artwork` | Which files are in the bucket | A file without a row would never be deleted |
 | `quotes` | Accepted quotes and what they authorize | Carts signed after the copy stay valid for up to 3 days, and their orders need the quote |
 | `orders` (can be skipped) | Orders, designs, artwork added to them | Shopify has the order, but not the design: nobody else can tell the merchant what to print |

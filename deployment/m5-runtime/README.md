@@ -205,6 +205,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 | `POSTHOG_PROJECT_ID` | worker | The project's number |
 | `POSTHOG_DELETION_KEY` | worker | A personal API key for this one project, with only `person:read` and `person:write`. Never in web |
 
+- `store_plan_not_saved` (warn): the last known plan of a store wasn't stored, usually because migration 112 or a grant is missing. The next answer from Shopify tries again. Nothing else is affected.
 - `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.
 - `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. A setting is missing, the key was refused, PostHog is down or migration 109 is not applied. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. A job normally takes 10 to 12 days. After 14 it counts in the monitor's [`overdueCount`](../alerts/README.md#aggregate-sources), which sends a mail.
 - **A staff member or store objects by email.** Statistics go off for the whole store, as in its Settings; tell the store, because it can turn them on again there. Find it with `SELECT shop_id FROM shops WHERE shop_domain='<shop>.myshopify.com'`.

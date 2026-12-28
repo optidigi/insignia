@@ -463,7 +463,7 @@ test('the server asks Shopify with the app and shop only, and logs each use of t
     down = false;
   const lines: unknown[] = [];
   t.mock.method(webObservability.logger, 'warn', (...line: unknown[]) => lines.push(line));
-  const core = coreFixture({});
+  const core = coreFixture({ storePlans: { see: async () => null } });
   await createBuyerBootstrap(buyerEnvironment(), {
     clock: () => now,
     createCore: () => core,
