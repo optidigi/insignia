@@ -259,9 +259,18 @@ function ensureMonthlyServer() {
   });
   return monthlyServer;
 }
+let usageServer: Promise<typeof server> | undefined;
+function ensureUsageServer() {
+  usageServer ??= startServer({ POSTHOG_PROJECT_KEY: 'synthetic', POSTHOG_HOST: 'https://posthog.invalid' });
+  return usageServer;
+}
 after(async () => {
   await browser?.close();
-  for (const started of [server, await monthlyServer?.catch(() => undefined)]) {
+  for (const started of [
+    server,
+    await monthlyServer?.catch(() => undefined),
+    await usageServer?.catch(() => undefined),
+  ]) {
     started?.child.kill('SIGTERM');
     await started?.exited;
   }
@@ -280,10 +289,12 @@ type Scenario = {
   publicationPending?: boolean;
   billing?: Pick<BillingView, 'productionTools' | 'logoLater' | 'includedProducts'>;
   storePreparingUntil?: string;
+  /** The server tracks usage. */
+  usage?: true;
 };
 async function fixture(t: TestContext, scenario: Scenario = {}) {
   await ensureBrowser();
-  const app = scenario.billing ? await ensureMonthlyServer() : server;
+  const app = scenario.billing ? await ensureMonthlyServer() : scenario.usage ? await ensureUsageServer() : server;
   const context = await browser.newContext({
     viewport: { width: 1280, height: 696 },
     reducedMotion: 'reduce',

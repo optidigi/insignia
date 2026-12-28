@@ -1,8 +1,10 @@
+import type { STORE_PREVIEW_FAILURES } from '@insignia/contracts';
 import { readablePrice } from '../methods/method-workflow-prices.mts';
 import type { useAdminLocale } from '../shared/admin-i18n.js';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import { themeSetupStatus } from '../shared/storefront-setup.ts';
+import { reportUsage } from '../shared/usage.ts';
 import { getVariantPhotoGroups, resolveVariantPhotoView } from './placement-variant-photos.mts';
 import { type PlacementProduct, placementProductSchema, placementSetupIssue } from './placement-workflow-model.mts';
 
@@ -12,23 +14,7 @@ const openMs = 10_000;
 /** Shopify usually answers at once whether Insignia is on in the theme; the preview does not wait longer for it. */
 const themeCheckMs = 3000;
 
-export type CustomerPreviewFailure =
-  | 'appearance-unavailable'
-  | 'assigned-images-required'
-  | 'draft-invalid'
-  | 'product-name-required'
-  | 'view-required'
-  | 'product-image-required'
-  | 'images-for-placement-views-required'
-  | 'areas-outside-image'
-  | 'view-name-required'
-  | 'priced-placement-required'
-  | 'placement-limit-exceeded'
-  | 'draft-load-failed'
-  | 'preview-open-failed'
-  | 'theme-off'
-  | 'no-store-page'
-  | 'preview-not-started';
+export type CustomerPreviewFailure = (typeof STORE_PREVIEW_FAILURES)[number];
 export type CustomerPreviewReadiness = { ready: true } | { ready: false; reason: CustomerPreviewFailure };
 
 class CustomerPreviewError extends Error {
@@ -259,7 +245,11 @@ export function previewInStore(input: {
   onError(reason: CustomerPreviewFailure): void;
   options?: CustomerPreviewOptions;
 }): void {
-  const { options = {}, onError } = input;
+  const { options = {} } = input;
+  const onError = (reason: CustomerPreviewFailure) => {
+    input.onError(reason);
+    reportUsage('store_preview_failed', { reason });
+  };
   const check = (draft: StorePreviewDraft) => {
     const readiness = customerPreviewReadiness(draft.product, options);
     if (!readiness.ready) throw new CustomerPreviewError(readiness.reason);
@@ -291,6 +281,7 @@ export function previewInStore(input: {
       // The store never gets a handle on the admin.
       tab.opener = null;
       tab.location.replace(page);
+      reportUsage('store_preview_opened', { draft: false });
       return;
     }
     check(draft);
@@ -319,7 +310,10 @@ function handOver(tab: Window, message: object, onError: (reason: CustomerPrevie
     if (type === 'insignia:draft-preview:ready' && !sent) {
       sent = true;
       tab.postMessage(message, event.origin);
-    } else if (type === 'insignia:draft-preview:opened') done();
+    } else if (type === 'insignia:draft-preview:opened') {
+      done();
+      reportUsage('store_preview_opened', { draft: true });
+    }
   }
   const timer = setTimeout(() => {
     done();

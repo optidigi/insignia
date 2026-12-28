@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Page } from 'playwright';
+import { fixture, product } from './support/selected-browser.mts';
+import { until, usageReports } from './support/usage-reports.mts';
+
+const settle = (page: Page) => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+const plans = 'https://admin.shopify.com/store/example/charges/insignia/pricing_plans';
+const embed = (status: 'active' | 'available') => [
+  {
+    type: 'theme_app_extension',
+    activations: [
+      {
+        handle: 'cart-repair',
+        target: 'body',
+        status,
+        activations: status === 'active' ? [{ target: 'theme', themeId: 'gid://shopify/OnlineStoreTheme/1' }] : [],
+      },
+    ],
+  },
+];
+
+test('an editor visit counts once, and a tool once however often it is used, while the endpoint never answers', {
+  timeout: 40_000,
+}, async (t) => {
+  const f = await fixture(t, { usage: true });
+  const printed: string[] = [];
+  f.page.on(
+    'console',
+    (message) =>
+      message.type() === 'error' && !message.text().includes('ERR_BLOCKED_BY_CLIENT') && printed.push(message.text()),
+  );
+  const { events, named } = await usageReports(f.page, () => {});
+  await f.open();
+  await until(() => events.length === 1);
+  assert.deepEqual(events, [{ name: 'screen_opened', properties: { screen: 'configuration' } }]);
+  const preview = f.page.getByRole('button', { name: 'Preview', exact: true });
+  const exit = f.page.getByRole('button', { name: 'Exit preview', exact: true });
+  for (let use = 0; use < 2; use++) {
+    await preview.click();
+    await exit.click();
+  }
+  await preview.waitFor();
+  await settle(f.page);
+  assert.deepEqual(named('editor_tool_used'), [{ tool: 'size-preview' }]);
+  assert.equal(events.length, 2);
+  assert.deepEqual(printed, []);
+});
+
+test('an ended session, a refusing endpoint and a server without tracking change nothing on the page', {
+  timeout: 60_000,
+}, async (t) => {
+  const preview = async (page: Page) => {
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await page.getByRole('button', { name: 'Exit preview', exact: true }).waitFor();
+    await settle(page);
+  };
+  const refused = await fixture(t, { usage: true });
+  const once = await usageReports(refused.page, (route) =>
+    route.fulfill({ status: 401, headers: { 'X-Shopify-Retry-Invalid-Session-Request': '1' } }),
+  );
+  await refused.open();
+  await preview(refused.page);
+  assert.equal(once.events.length, 2, 'no second try');
+
+  const ended = await fixture(t, { usage: true });
+  const none = await usageReports(ended.page);
+  await ended.open();
+  await until(() => none.events.length === 1);
+  await ended.page.evaluate(() => {
+    Object.assign(window.shopify ?? {}, { idToken: () => Promise.reject(new Error('Session ended')) });
+  });
+  await preview(ended.page);
+  assert.equal(none.events.length, 1);
+
+  const off = await fixture(t);
+  const silent = await usageReports(off.page);
+  await off.open();
+  await preview(off.page);
+  assert.deepEqual(silent.events, []);
+});
+
+test('a search on Products counts once per visit, never with its text', { timeout: 40_000 }, async (t) => {
+  const f = await fixture(t, { usage: true });
+  const { events, named } = await usageReports(f.page);
+  const reads: string[] = [];
+  await f.page.route('**/api/admin/products?*', (route) => {
+    reads.push(new URL(route.request().url()).searchParams.get('q') ?? '');
+    return route.fulfill({
+      json: {
+        products: [{ ...product, configurationSummary: { state: 'draft', methods: [], locations: [] } }],
+        nextCursor: null,
+      },
+    });
+  });
+  await f.page.goto(`${f.base}/admin/products?q=shirt`);
+  const search = f.page.getByRole('searchbox').first();
+  await search.waitFor();
+  await until(() => events.length === 1);
+  await settle(f.page);
+  assert.deepEqual(events, [{ name: 'screen_opened', properties: { screen: 'products' } }], 'a restored search');
+  for (const text of ['hoodie', 'cap']) {
+    await search.fill(text);
+    await until(() => reads.at(-1) === text);
+  }
+  await settle(f.page);
+  assert.deepEqual(named('products_searched'), [{}]);
+  assert.equal(events.length, 2);
+});
+
+test('the theme status counts again only when it changed', { timeout: 40_000 }, async (t) => {
+  const f = await fixture(t, { usage: true });
+  const { named } = await usageReports(f.page);
+  await f.page.addInitScript((answer) => {
+    Object.assign(window, { themeAnswer: answer, themeReads: 0 });
+    Object.assign(window.shopify ?? {}, {
+      config: { shop: 'example.myshopify.com' },
+      app: {
+        extensions: async () => {
+          Object.assign(window, { themeReads: Number(Reflect.get(window, 'themeReads')) + 1 });
+          return Reflect.get(window, 'themeAnswer');
+        },
+      },
+    });
+  }, embed('available'));
+  await f.page.goto(`${f.base}/admin/settings/storefront`);
+  const comeBack = async (reads: number) => {
+    await f.page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    await f.page.waitForFunction((count) => Reflect.get(window, 'themeReads') === count, reads);
+    await f.page.locator('[data-storefront-phase="ready"]').waitFor();
+  };
+  await f.page.locator('[data-storefront-phase="ready"]').waitFor();
+  await comeBack(2);
+  await f.page.evaluate((answer) => Object.assign(window, { themeAnswer: answer }), embed('active'));
+  await comeBack(3);
+  await until(() => named('theme_status_seen').length === 2);
+  assert.deepEqual(named('theme_status_seen'), [{ status: 'available' }, { status: 'active' }]);
+});
+
+test('going to Shopify’s plan page counts, and still happens when the report hangs', { timeout: 40_000 }, async (t) => {
+  const f = await fixture(t, { usage: true });
+  const { named } = await usageReports(f.page, () => {});
+  let status = 'active';
+  await f.page.route('**/api/admin/billing', (route) =>
+    route.fulfill({
+      json: {
+        status,
+        observedAt: '2026-12-28T10:00:00.000Z',
+        trialEndsAt: null,
+        currentCycle: null,
+        scheduledCancellation: false,
+        pendingChange: false,
+        newActionsAllowed: true,
+        standardPrice: null,
+        recurringPrice: null,
+        developmentTerms: false,
+        managementUrl: plans,
+      },
+    }),
+  );
+  await f.page.route(plans, (route) => route.fulfill({ contentType: 'text/html', body: 'Plans' }));
+  await f.page.goto(`${f.base}/admin/settings/billing`);
+  const link = f.page.getByRole('link', { name: 'Manage plan in Shopify' });
+  await link.waitFor();
+  await until(() => named('screen_opened').length === 1);
+  await link.click();
+  await f.page.waitForURL(plans);
+  assert.deepEqual(named('screen_opened'), [{ screen: 'billing' }]);
+  assert.deepEqual(named('plan_page_opened'), [{ screen: 'billing', automatic: false }]);
+
+  status = 'inactive';
+  await f.page.goto(`${f.base}/admin/home`);
+  await f.page.waitForURL(plans);
+  assert.deepEqual(named('plan_page_opened')[1], { screen: 'home', automatic: true });
+});

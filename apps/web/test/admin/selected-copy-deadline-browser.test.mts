@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { type MerchantDraft, MerchantDraftSchema, type SelectedProductSetup } from '@insignia/contracts';
 import { required } from './support/fixtures.mts';
 import { fixture, pickerDouble, product } from './support/selected-browser.mts';
+import { until, usageReports } from './support/usage-reports.mts';
 
 type Page = Awaited<ReturnType<typeof fixture>>['page'];
 const gid = (number: number | string) => `gid://shopify/Product/${number}`;
@@ -211,6 +212,8 @@ test('a setup made after the review is not copied over; what failed can be finis
   await dialog.getByText('To · 2 products', { exact: true }).waitFor();
   made = true;
   reachable = false;
+  const usage = await usageReports(f.page);
+  await usage.start('configuration');
   await button('Copy to 2 products').click();
   const results = dialog.locator('.placement-setup-copy__result');
   await results.filter({ hasText: 'Cap 222' }).getByText('This product already has a setup.').waitFor();
@@ -231,6 +234,11 @@ test('a setup made after the review is not copied over; what failed can be finis
   await button('Retry failed targets').click();
   await results.filter({ hasText: 'Cap 223' }).getByText('The draft could not be copied.').waitFor();
   assert.deepEqual([...new Set(written)], ['223'], 'only the failed product is tried again');
+  await until(() => usage.events.length === 2);
+  assert.deepEqual(usage.named('setup_copied'), [
+    { copied: 0, skipped: 1, failed: 1 },
+    { copied: 0, skipped: 0, failed: 1 },
+  ]);
   await button('Choose products').click();
   await picker.answer(3, [{ id: gid(224), title: 'Cap 224' }]);
   await dialog.locator('.placement-setup-copy__review').getByText('Cap 224', { exact: true }).waitFor();
@@ -391,8 +399,12 @@ test('the editor, with an unsaved own price, and the Products list copy the same
   };
   await f.open();
   await f.page.getByRole('textbox', { name: 'Price for Large' }).fill('8.00');
+  const usage = await usageReports(f.page);
+  await usage.start('configuration');
   await openCopy(f.page);
   await copyTo(1, 222);
+  await until(() => usage.events.length > 0);
+  assert.deepEqual(usage.events, [{ name: 'setup_copied', properties: { copied: 1, skipped: 0, failed: 0 } }]);
 
   source = structuredClone(draft);
   const saved = required(source.selectedSetup);

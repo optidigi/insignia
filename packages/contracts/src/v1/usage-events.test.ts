@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { orderUsageResult, UsageEventSchema } from './usage-events.js';
+import { BrowserUsageEventSchema, orderUsageResult, UsageEventSchema } from './usage-events.js';
 
 const accepted = (name: string, properties: unknown) => UsageEventSchema.safeParse({ name, properties }).success;
 
@@ -17,6 +17,21 @@ describe('usage events', () => {
     expect(accepted('publish_refused', { code: 'Shop fancy.myshopify.com is not ready' })).toBe(false);
     expect(accepted('translations_saved', { languages: 'nl' })).toBe(false);
     expect(UsageEventSchema.safeParse({ name: 'setup_created', properties: {}, shop: 'a' }).success).toBe(false);
+  });
+
+  it('lets a browser report only what it alone knows', () => {
+    expect(BrowserUsageEventSchema.options.map(({ shape }) => shape.name.value)).toEqual([
+      'screen_opened',
+      'theme_status_seen',
+      'editor_tool_used',
+      'setup_copied',
+      'store_preview_opened',
+      'store_preview_failed',
+      'plan_page_opened',
+      'production_sheet_downloaded',
+      'artwork_zip_downloaded',
+      'products_searched',
+    ]);
   });
 
   it('names strings only from fixed lists, so no text can pass', () => {

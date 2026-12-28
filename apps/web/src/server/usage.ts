@@ -1,3 +1,4 @@
+import { USAGE_SCREENS } from '@insignia/contracts';
 import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
 import { createUsageTracking, databasePoolErrorReporter } from '@insignia/observability';
 import { Pool } from 'pg';
@@ -23,3 +24,7 @@ export const webUsage = createUsageTracking({
   logger: webObservability.logger,
 });
 beforeStop(webUsage.stop);
+
+/** The name an admin page reports itself by. None while tracking is off, and then the page reports nothing. */
+export const usageScreen = (titleKey: string) =>
+  webUsage.enabled ? USAGE_SCREENS.find((screen) => titleKey === `admin-shell:titles.${screen}`) : undefined;

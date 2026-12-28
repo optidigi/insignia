@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright';
 import { exportActions, fixture, sheetPages } from './support/purchase-page.mts';
 import { purchaseId as id, purchaseView as view } from './support/purchase-route.mts';
+import { until, usageReports } from './support/usage-reports.mts';
 
 function orderBadges(page: Page) {
   return page.locator('.purchase-detail-primary .admin-record-id s-badge');
@@ -1586,6 +1587,8 @@ for (const [action, file] of [
     if (!single) await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
     const show = () => (single ? open(action) : page.getByRole('button', { name: action, exact: true }).press('Enter'));
     const button = page.getByRole('button', { name: file, exact: true });
+    const usage = await usageReports(page);
+    await usage.start(single ? 'order' : 'orders');
     await show();
     await button.waitFor();
 
@@ -1620,6 +1623,12 @@ for (const [action, file] of [
     await replied.promise;
     const bytes = await download(file);
     assert.equal(downloads, 1);
+    await until(() => usage.events.length > 0);
+    assert.deepEqual(usage.events, [
+      file === 'Download ZIP'
+        ? { name: 'artwork_zip_downloaded', properties: { orders: 2, files: 2, omitted: 0 } }
+        : { name: 'production_sheet_downloaded', properties: { orders: single ? 1 : 2, omitted: 0 } },
+    ]);
     assert.ok(bytes.subarray(0, 4).equals(Buffer.from(file === 'Download PDF' ? '%PDF' : 'PK\x03\x04')));
   });
 }

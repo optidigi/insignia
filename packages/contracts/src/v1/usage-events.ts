@@ -39,15 +39,75 @@ export type OrderUsageResult = (typeof ORDER_USAGE_RESULTS)[number];
 export const orderUsageResult = (exception: string | null): OrderUsageResult =>
   exception === null ? 'MATCHED' : (ORDER_USAGE_RESULTS.find((code) => code === exception) ?? 'OTHER');
 
+/** The admin screens, by the name of their page title. */
+export const USAGE_SCREENS = [
+  'home',
+  'products',
+  'configuration',
+  'methods',
+  'orders',
+  'order',
+  'settings',
+  'billing',
+  'permissions',
+  'privacy',
+  'storefront',
+  'translations',
+] as const;
+export const STORE_PREVIEW_FAILURES = [
+  'appearance-unavailable',
+  'assigned-images-required',
+  'draft-invalid',
+  'product-name-required',
+  'view-required',
+  'product-image-required',
+  'images-for-placement-views-required',
+  'areas-outside-image',
+  'view-name-required',
+  'priced-placement-required',
+  'placement-limit-exceeded',
+  'draft-load-failed',
+  'preview-open-failed',
+  'theme-off',
+  'no-store-page',
+  'preview-not-started',
+] as const;
+
 const count = z.number().int().min(0).max(100_000);
 const event = <Name extends string, Shape extends z.ZodRawShape>(name: Name, properties: Shape) =>
   z.strictObject({ name: z.literal(name), properties: z.strictObject(properties) });
+
+/** What only an admin page knows. A browser may report these and nothing else (`POST /api/admin/events`). */
+export const BrowserUsageEventSchema = z.discriminatedUnion('name', [
+  /** Which screens do stores use, and which do they never find? */
+  event('screen_opened', { screen: z.enum(USAGE_SCREENS) }),
+  /** Is turning Insignia on in the theme what holds a new store up? */
+  event('theme_status_seen', { status: z.enum(['active', 'available', 'unavailable', 'unknown']) }),
+  /** Which editor tools matter? At most once per tool per visit. */
+  event('editor_tool_used', {
+    tool: z.enum(['drawing-placement', 'movement-edit', 'measuring', 'size-preview', 'group-area-edit']),
+  }),
+  /** Is copying a setup used, and does it work? Counts products; `skipped` ones can't take the setup. */
+  event('setup_copied', { copied: count, skipped: count, failed: count }),
+  /** Do merchants look in their store first, and what stops them? `draft`: not the live product page. */
+  event('store_preview_opened', { draft: z.boolean() }),
+  event('store_preview_failed', { reason: z.enum(STORE_PREVIEW_FAILURES) }),
+  /** From where do stores go to Shopify's plan page? `automatic`: Home sent a store without a plan there. */
+  event('plan_page_opened', { screen: z.enum(USAGE_SCREENS), automatic: z.boolean() }),
+  /** Are the production files used, and for how many orders at once? `omitted`: orders or designs left out. */
+  event('production_sheet_downloaded', { orders: count, omitted: count }),
+  event('artwork_zip_downloaded', { orders: count, files: count, omitted: count }),
+  /** Do merchants need the search on Products? At most once per visit. */
+  event('products_searched', {}),
+]);
+export type BrowserUsageEvent = z.infer<typeof BrowserUsageEventSchema>;
 
 /**
  * Everything that may be sent to PostHog (specification §13.3). Properties are fixed codes, counts and yes/no: never
  * text a person typed, nor anything that identifies a store, a person, a product or an order.
  */
 export const UsageEventSchema = z.discriminatedUnion('name', [
+  ...BrowserUsageEventSchema.options,
   /** How many stores start, leave and come back? */
   event('store_installed', {}),
   event('store_reinstalled', {}),

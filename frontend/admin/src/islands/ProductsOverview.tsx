@@ -32,6 +32,7 @@ import {
   productCursorTrail,
 } from '../shared/products-return-path';
 import { showAfterDialog } from '../shared/scroll-in-page.ts';
+import { reportUsageOnce } from '../shared/usage.ts';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import { useProductPicker } from '../shared/use-product-picker.ts';
 import type { SetupNotRemoved, SetupToRemove } from './product-setup-removal.ts';
@@ -135,6 +136,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   function changeSearch(value: string) {
     dispatch({ type: 'search-typed', value, request: cancelSearch() });
     searchTimer.current = setTimeout(() => void load(value.trim(), [null]), 300);
+    if (value.trim()) reportUsageOnce('products_searched', {});
   }
   useAdminPageReady(state.kind !== 'loading');
   function changeConfigurationFilter(value: ConfigurationFilter, refresh = true) {

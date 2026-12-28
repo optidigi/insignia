@@ -101,6 +101,11 @@ async function press(input: {
   hold?: Promise<void>;
 }) {
   const failures: string[] = [];
+  const reports: { name: string; properties: unknown }[] = [];
+  Object.assign(globalThis, {
+    document: { documentElement: { dataset: { usageScreen: 'configuration' } } },
+    fetch: async (_path: string, init: { body: string }) => void reports.push(JSON.parse(init.body)),
+  });
   const listeners = new Set<(event: unknown) => void>();
   const posted: { message: Record<string, unknown>; origin: string }[] = [];
   let closed = false;
@@ -130,7 +135,7 @@ async function press(input: {
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
-      shopify: { app: { extensions: async () => [embed] } },
+      shopify: { app: { extensions: async () => [embed] }, idToken: async () => 'token' },
       open: () => {
         opened++;
         if (input.blocked === 'error') throw new Error('Not supported here');
@@ -174,6 +179,10 @@ async function press(input: {
   return {
     tab,
     failures,
+    reports: async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      return reports.map(({ name, properties }) => [name, properties]);
+    },
     posted,
     opened,
     listeners,
@@ -286,4 +295,20 @@ test('what stops a preview is said, and no empty tab stays behind', async () => 
   assert.deepEqual([unfinished.failures, unfinished.opened], [['assigned-images-required'], 0]);
   for (const blocked of ['null', 'closed', 'error'] as const)
     assert.deepEqual((await press({ blocked })).failures, ['preview-open-failed']);
+});
+
+test('usage counts each press once, by how it ended', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const live = await press({ live: true });
+  assert.deepEqual(await live.reports(), [['store_preview_opened', { draft: false }]]);
+  const draft = await press({});
+  draft.say('insignia:draft-preview:ready');
+  assert.deepEqual(await draft.reports(), [], 'not shown yet');
+  draft.say('insignia:draft-preview:opened');
+  draft.say('insignia:draft-preview:opened');
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(await draft.reports(), [['store_preview_opened', { draft: true }]]);
+  const failed = await press({});
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(await failed.reports(), [['store_preview_failed', { reason: 'preview-not-started' }]]);
 });

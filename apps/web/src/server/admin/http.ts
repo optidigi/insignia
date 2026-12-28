@@ -183,9 +183,11 @@ export function mutationOrigin(
 const validPlaces = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_INCLUDED_PRODUCTS;
 
-async function bodyObject(request: Request): Promise<Record<string, unknown> | null> {
+export async function bodyObject(
+  request: Request,
+  limit = /^[a-f0-9]{64}$/.test(request.headers.get('X-Insignia-Setup-Authority') ?? '') ? 1_048_576 : MAX_BODY,
+): Promise<Record<string, unknown> | null> {
   if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) return null;
-  const limit = /^[a-f0-9]{64}$/.test(request.headers.get('X-Insignia-Setup-Authority') ?? '') ? 1_048_576 : MAX_BODY;
   const contentLength = request.headers.get('Content-Length');
   if (contentLength && Number(contentLength) > limit) return null;
   if (!request.body) return null;
