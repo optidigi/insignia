@@ -89,6 +89,7 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 | 106 no publish hold | **Can't publish, list products or run the `snapshot` queries.** | Put the old images back and migrate down right after. An unfinished publish then goes on in the old image. |
 | 107 no activation evidence | Keep working. | Gives finished publishes an empty evidence mark, for the older images. |
 | 108 no release records | From before 107: **can't sign, publish or admit orders.** From 107 on: work on either schema. | Puts empty tables back, without the old verifier or its roles. That doesn't bring an image from before 107 back: fix forward. |
+| 109 usage events | Keep working, and send none. | Refuses while an erased store still has to be deleted in PostHog. Stores get a new random ID afterwards, so theirs in PostHog can't be found for an erasure any more. |
 
 ### Next production release
 
@@ -182,6 +183,21 @@ JOIN m4_publication_progress p USING (shop_id, config_id, operation_id) ORDER BY
 Run the queries as the schema owner; none selects a token. Change a switch in infra's `apps/insignia/compose.yaml`; it needs a worker restart.
 
 **Product presence** (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables). Marks setups whose product was deleted in Shopify, and logs `product_presence` with a count. `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is a failed read of one shop: nothing is written, and it is tried again after an hour.
+
+**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. Apply migration 109 before setting it.
+
+| Setting | Where | Value |
+| --- | --- | --- |
+| `POSTHOG_PROJECT_KEY` | web, worker | The project's key for sending events |
+| `POSTHOG_HOST` | web, worker | Only when it isn't `https://eu.i.posthog.com` |
+| `POSTHOG_APP_VERSION` | web, worker | The commit of the images; change it with the image pins. Without it events say `unknown` |
+| `POSTHOG_TEST_SHOPS` | web, worker | Our own stores' `.myshopify.com` domains, separated by commas. They are compared here and never sent |
+| `POSTHOG_PROJECT_ID` | worker | The project's number |
+| `POSTHOG_DELETION_KEY` | worker | A personal API key for this one project, with only `person:read` and `person:write`. Never in web |
+
+- Turn on **Discard client IP data** in the PostHog project, or it stores our server's address with each event. Use separate projects for staging and production.
+- `usage_events_failed` (warn, at most hourly per process) has the number of lost events. Nothing else is affected.
+- `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. The setting is missing, the key was refused, PostHog is down or migration 109 is not applied. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. A job normally ends a day or more after the first deletion.
 
 **Leftover product fields** (`INSIGNIA_LEFTOVER_PRODUCT_FIELDS`, on by default, `off` disables). Removes fields that an earlier installation or Shopify's Duplicate left, which keep a product from being bought ([publication flow](../../docs/architecture/publication-flow.md#after-a-reinstall)).
 - `leftover_product_fields` has the number of products cleaned.

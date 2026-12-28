@@ -853,7 +853,7 @@ PostgreSQL is the record of everything Insignia decides. Code uses Kysely with e
 
 - **Tenants.** Every tenant table has `shop_id`, and foreign keys prevent links across shops. There is no schema or database per merchant.
 - **Installations.** A shop has one identity and a generation per installation, of which at most one is active.
-- **Secrets** are stored only encrypted, with the version of their wrapping key. Buyer sessions are stored as a hash with an end.
+- **Secrets** are stored only encrypted, with the version of their wrapping key. The secret behind usage IDs ([§13.3](#133-usage-events)) opens nothing and is stored as it is. Buyer sessions are stored as a hash with an end.
 - **Configuration.** One per product, with a versioned draft. A published revision never changes and holds copies of the method's defaults, not links.
 - **Artwork.** Merchant photos and buyers' artwork are stored and kept separately.
 - **Quotes.** An accepted quote, its signed claims and its bytes never change, so an answer can be repeated. A cart change is only a state, never proof of a price.
@@ -1000,6 +1000,16 @@ Logs are structured events with request IDs, internal shop IDs and broad error c
 [`packages/observability/src/index.ts`](../packages/observability/src/index.ts) owns the metrics and log events. Request times are in the lines `buyer_request_timing` and `publication_request_timing`. Quote results, refused sets, the state of the Functions, inspections, the oldest unprocessed webhook and the backlog of deletions must stay visible in a metric, a log line or a stored state. The Functions can't call Insignia; Shopify keeps their logs.
 
 Health checks separate a running process, the database, a recent worker pass and the integrations. A healthy server doesn't mean that one merchant's Functions or plan are fine. Alerts are described in [deployment/alerts](../deployment/alerts/README.md).
+
+### 13.3 Usage events
+
+Insignia reports to PostHog (EU) which steps stores take, to see where they stop. Only the server does this. [`usage-events.ts`](../packages/contracts/src/v1/usage-events.ts) is the closed list of events, each with the question it answers.
+
+- **What is sent:** fixed codes, counts, durations and yes/no. Never a name, address, domain, Shopify or shop ID, title, order detail, file, artwork, wording or token, nor a hash of one. The only exception is the staff member's hash below.
+- **Who it is about.** A store has a random ID and a random secret in `store_analytics`. A staff member is a hash made with that secret. Events without staff belong to the store itself. PostHog gets no visitor address and looks up no location.
+- **No effect on the work.** An event never delays, fails or changes a request or a job. Events wait in limited memory and may be lost; losses are logged at most once an hour. Without a project key nothing is sent.
+- **Once.** An event is reported when the change is stored. A repeated request or an order that is read again doesn't count.
+- **Erasure.** [Shop erasure](architecture/shop-erasure-reinstalled-shops.md) deletes the row and records the random ID for deletion in the same transaction. The worker then deletes the store's persons with their events in PostHog, and stops only when PostHog has none left. A store that returns before its erasure keeps its ID; after it, it gets a new one.
 
 ## 14. What must be proven
 
