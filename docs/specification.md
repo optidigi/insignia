@@ -20,6 +20,7 @@ Shopify owns payments, fulfillment, cancellations, refunds, returns and inventor
 |---|---|---|
 | Merchant app and HTTP API | Astro Node SSR, Preact islands, Polaris web components | Admin pages and commands, App Proxy endpoints, webhook intake, health |
 | Worker | Node, pg-boss | Orders, reconciliation, recovery, cleanup, artwork inspection |
+| Owners' dashboard | Astro Node SSR, a second program in the web image | Shows the owners how stores are doing, and lets them give features and handle problems ([§13.4](#134-the-owners-dashboard)) |
 | Storefront | Theme app extension, Preact, Designer in an isolated iframe | Customize button, Designer, uploads, cart review and cart changes |
 | Cart Transform | Rust Function | Verifies the signed lines and applies the approved prices |
 | Cart and checkout validation | Separate Rust Function | Verifies the same lines again, and the price that actually resulted |
@@ -1030,6 +1031,17 @@ Insignia reports to PostHog (EU) which steps stores take, and how often shoppers
 - **Test stores.** Each event says whether the store is one of our own (`test_stores`, [§6.6](#66-recurring-only-commercial-contract)).
 - **Off.** A store can turn it off in Settings; it is on by default. The sender reads that choice (`merchant_preferences.usage_statistics`) together with the store's ID, for every event from web and worker. So nothing is sent and no row is made while it is off or can't be read, also not for an event that was still waiting there. Events that the PostHog client already has can still leave in the next seconds, or once PostHog can be reached again. On again uses the same ID, and what happened in between is never reported, except a changed plan that Insignia first sees afterwards. Turning it off also deletes the daily totals that weren't sent yet. Earlier events stay in PostHog for about two years, and the store's random IDs until its erasure.
 - **Erasure.** [Shop erasure](architecture/shop-erasure-reinstalled-shops.md) deletes the row with its daily totals and records the random ID for deletion in the same transaction. A day later the worker has PostHog delete the store's persons and their events; PostHog deletes only events that arrived before that request. The persons go soon, the events about 9 days later. The job ends when PostHog lists no person of the store and no longer reports the events of the last request as pending. It doesn't search for the events itself. An event that a process could only send after more than a day stays there without a person; that small risk is accepted. The monitor reports a job that takes over 14 days. A store that returns before its erasure keeps its ID; after it, it gets a new one.
+
+### 13.4 The owners' dashboard
+
+One place where Insignia's owners see how stores are doing, give or take a feature ([§6.6](#features-given-or-taken-per-store)), and handle problems and data requests. Merchants and shoppers never see it.
+
+- **Who gets in.** Cloudflare Access asks for the login. The dashboard checks Access's token itself on every page (signature, issuer, end, and the audience of this environment) and then its own list of owners. Without all of its settings it lets nobody in.
+- **What it can read.** Its own database role, `insignia_dashboard`, has only the columns that the screens show: never a token, key, payload, design, or a shopper's name or address. It has no Shopify access and no signing or credential keys.
+- **What it can change.** Features, the number of products, test stores, turning a store's statistics off, trying a failed order or file deletion again, and marking a problem as handled. A change shows first what will happen, is refused when something changed in between, and is stored in one transaction with its line in `operator_changes`. It can't change or remove such a line.
+- **Handled** only takes a problem off the list. The same problem on a later change of the order comes back.
+- **Test stores** don't count in the numbers and in what needs attention.
+- **Crashes** in our own code come from PostHog's error tracking. When it can't be read, the screen says so and everything else works.
 
 ## 14. What must be proven
 

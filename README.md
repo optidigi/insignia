@@ -37,8 +37,9 @@ Open the URL printed by `dev:admin`. It serves the merchant app on loopback with
 data. For the buyer Designer demo, run `corepack pnpm dev:ui:customer` and open `/scenarios` on the
 printed URL. See the [frontend guide](frontend/README.md) for UI ownership and preview options.
 
-`corepack pnpm dev:dashboard` builds our own dashboard and serves it with made-up data on
-http://127.0.0.1:4680.
+`corepack pnpm dev:dashboard` builds the owners' dashboard and serves it with made-up data on
+http://127.0.0.1:4680. The web image has only the real one, which needs a login and a database
+([runbook](deployment/m5-runtime/README.md#owners-dashboard)).
 
 ## Quick commands
 
