@@ -437,7 +437,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
               ? { count: 4, oldestAt: iso(time() - 3 * MINUTE) }
               : { count: 0, oldestAt: null },
         monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
-        schema: { version: '20261230000100', pending: 0 },
+        schema: { version: '20261231000200', pending: 0 },
         commit: '818b47cca',
       };
     },

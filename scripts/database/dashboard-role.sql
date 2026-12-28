@@ -1,10 +1,10 @@
 -- The database role of the owners' dashboard. The schema owner runs this once per environment, after migration
--- 20261230000100, and again whenever this file changes: it takes back every grant first. The password is set apart.
+-- 20261231000200, and again whenever this file changes: it takes back every grant first. The password is set apart.
 -- Only columns that the screens show. Never a token, envelope, ciphertext, payload, design, or a shopper's data.
 BEGIN;
 DO $$ BEGIN
   IF to_regprocedure('public.turn_statistics_off(text, boolean)') IS NULL THEN
-    RAISE EXCEPTION 'migration 20261230000100 first';
+    RAISE EXCEPTION 'migration 20261231000200 first';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_dashboard') THEN
     CREATE ROLE insignia_dashboard LOGIN;

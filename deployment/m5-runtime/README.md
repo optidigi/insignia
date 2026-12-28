@@ -94,7 +94,7 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 | 110 usage statistics switch | Ignore it, and **an image with 109 sends for stores that turned it off**: clear `POSTHOG_PROJECT_KEY` in web and worker first. | Refuses while a store has it off. |
 | 111 Designer totals | Keep working, and count nothing. | Drops the days that weren't sent yet. |
 | 112 features per store | Ignore them: every store has what its plan gives. | Refuses while a store has an exception or a change is on record. |
-| 113 dashboard | Ignore it. | Stop the dashboard first: it can't show anything without it. |
+| 114 dashboard | Ignore it. | Stop the dashboard first: it can't show anything without it. |
 
 ### Next production release
 
@@ -174,7 +174,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 
 **Turning it on**, per environment:
 
-1. Migrations up to 113, and a web image that has the dashboard.
+1. Migrations up to 114, and a web image that has the dashboard.
 2. Its role, as the schema owner. Run the file again whenever it changes; it keeps the password.
    ```sh
    ssh -o BatchMode=yes prod "docker exec -i <db container> psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql
