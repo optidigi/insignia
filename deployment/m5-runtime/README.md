@@ -94,7 +94,7 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 
 Production runs an image from before migration 98. **The server goes first, on the running Shopify version's profile, and the Shopify version last.** So signing never pauses; publishing and saving some method prices fail for the few minutes between steps 3 and 4.
 
-**The release is one fixed commit on `main`:** the merge of the pull request that adds the profile `prod-staging30-ad59f28f-20261228`. Commit: not filled in yet. `main` and staging go on meanwhile, with later migrations and Shopify versions, and a later fix goes into the next release. So take everything from this commit, never from the newest `main`:
+**The release is one fixed commit on `main`:** `f80eeaa3a9ee343f66af8c839109cd29b1a0be33`, which adds the profile `prod-staging30-ad59f28f-20261228`. `main` and staging go on meanwhile, with later migrations and Shopify versions, and a later fix goes into the next release. So take everything from this commit, never from the newest `main`:
 - **Migrations:** `IMG=ghcr.io/optidigi/insignia-heartbeat:sha-<commit>`. This release ends at 108; later rows in the table above don't belong to it.
 - **Promote check:** from a checkout of this commit.
 - **Images:** `gh workflow run release.yml -f commit=<commit>`. Without `commit` it releases the newest `main`.
