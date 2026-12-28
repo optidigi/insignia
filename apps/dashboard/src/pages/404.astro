@@ -1,11 +1,14 @@
 ---
+import Empty from '../components/Empty.astro';
 import Layout from '../layouts/Layout.astro';
+import { button } from '../lib/ui.ts';
 
 Astro.response.status = 404;
 ---
 
 <Layout title="Not found">
-  <h1>Nothing here</h1>
-  <p>The page doesn’t exist, or what it was about is already solved or deleted.</p>
-  <p><a class="button" href="/">To the overview</a></p>
+  <Empty title="Nothing here">
+    The page doesn’t exist, or what it was about is already solved or deleted.
+    <p><a class={`${button()} mt-4`} href="/">To the overview</a></p>
+  </Empty>
 </Layout>

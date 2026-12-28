@@ -22,6 +22,14 @@ export function duration(milliseconds: number): string {
   return count(Math.floor(minutes / 1440), 'day');
 }
 export const since = (time: string, now: Date) => duration(now.getTime() - Date.parse(time));
+/** "3 min ago" */
+export function ago(time: string, now: Date): string {
+  const milliseconds = now.getTime() - Date.parse(time);
+  if (milliseconds < 60_000) return 'just now';
+  const days = Math.round(milliseconds / 86_400_000);
+  if (milliseconds >= 86_400_000) return days === 1 ? 'yesterday' : `${days} days ago`;
+  return `${duration(milliseconds).replace(/ minutes?$/, ' min')} ago`;
+}
 /** A person signs in with an address; the screens show the part before the @. */
 export function personName(address: string): string {
   const name = address.split('@')[0] ?? address;

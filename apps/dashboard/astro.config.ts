@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import node from '@astrojs/node';
+import tailwind from '@tailwindcss/vite';
 import type { AstroUserConfig } from 'astro';
 import { defineConfig } from 'astro/config';
 
@@ -16,6 +17,8 @@ export const shared = (source: 'live' | 'sample') =>
     build: { inlineStylesheets: 'never' },
     devToolbar: { enabled: false },
     vite: {
+      plugins: [tailwind()],
+      build: { assetsInlineLimit: 0 },
       resolve: { alias: { '#source': file(`./src/${source}/enter.ts`) } },
       define: { __SAMPLE__: JSON.stringify(source === 'sample') },
     },

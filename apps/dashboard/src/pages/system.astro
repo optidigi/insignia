@@ -1,44 +1,52 @@
 ---
-import Icon from '../components/Icon.astro';
+import Card from '../components/Card.astro';
+import Status from '../components/Status.astro';
 import Layout from '../layouts/Layout.astro';
 import { count } from '../lib/format.ts';
 import { systemChecks } from '../lib/system.ts';
 
 const { data } = Astro.locals;
 const system = await data.system();
-const checks = systemChecks(system, data.now());
+const order = { bad: 0, wait: 1, none: 2, good: 2 };
+const checks = systemChecks(system, data.now()).sort((a, b) => order[a.state] - order[b.state]);
 const bad = checks.filter(({ state }) => state === 'bad').length;
 const slow = checks.some(({ state }) => state === 'wait');
-const words = { good: 'Fine', wait: 'Being tried again', bad: 'Needs you', none: 'Nothing to check' };
+const words = { good: 'Fine', wait: 'Solves itself', bad: 'Needs you', none: 'Nothing to check' };
+const elsewhere = [
+  ...(system.monitor
+    ? []
+    : [{ name: 'Backups', where: 'The server mails when the last good one is older than a day.' }]),
+  { name: 'Alerts that were sent', where: 'In the mailbox insignia@optidigi.nl.' },
+  { name: 'The shop pages themselves', where: 'Fine here means that our side works. Open a test store to be sure.' },
+];
 ---
 
 <Layout title="System">
-  <h1>System</h1>
-  <p class="state">
-    <Icon kind={bad ? 'bad' : slow ? 'wait' : 'good'} />
-    {bad ? `${count(bad, 'part')} need${bad === 1 ? 's' : ''} you` : slow ? 'Running, one part solves itself' : 'Everything runs'}
-  </p>
-  <ul class="rows checks">
-    {
-      checks.map(({ name, state, says, todo }) => (
-        <li>
-          <Icon kind={state} />
-          <span class="grow">
-            <strong>{name}</strong><span class="hidden">: {words[state]}.</span>
-            <span class="line">{says}</span>
-            {todo && <span class="line"><strong>{todo}</strong></span>}
-          </span>
-        </li>
-      ))
-    }
-  </ul>
-  <section>
-    <h2>Not visible here</h2>
-    <ul class="rows">
-      {!system.monitor && <li><span class="grow">Backups<span class="line muted">The server mails when the last good one is older than a day.</span></span></li>}
-      <li><span class="grow">Alerts that were sent<span class="line muted">They are in the mailbox insignia@optidigi.nl.</span></span></li>
-      <li><span class="grow">The shop pages themselves<span class="line muted">Fine here means that our side works. Open a test store to be sure.</span></span></li>
-    </ul>
-  </section>
-  <p class="muted small">Version of this dashboard: {system.commit ?? 'not known'}</p>
+  <div class="max-w-3xl">
+    <p class="mb-4 flex items-center gap-2.5">
+      <Status kind={bad ? 'bad' : slow ? 'wait' : 'good'} class="size-5" />
+      <span class="text-base font-semibold">{bad ? `${count(bad, 'part')} need${bad === 1 ? 's' : ''} you` : slow ? 'Running, one part solves itself' : 'Everything runs'}</span>
+    </p>
+    <Card flush>
+      <ul class="divide-y">
+        {
+          checks.map(({ name, state, says, todo }) => (
+            <li class="flex items-start gap-4 px-4 py-3">
+              <div class="min-w-0 flex-1">
+                <p class="font-medium">{name}</p>
+                <p class="text-muted-foreground">{says}</p>
+                {todo && <p class:list={['mt-1', state === 'bad' && 'font-medium']}>{todo}</p>}
+              </div>
+              <Status kind={state}>{words[state]}</Status>
+            </li>
+          ))
+        }
+      </ul>
+    </Card>
+    <h2 class="mt-8 mb-3 font-semibold">Not visible here</h2>
+    <dl class="grid gap-2 text-muted-foreground">
+      {elsewhere.map(({ name, where }) => <div class="grid gap-x-4 sm:grid-cols-[13rem_1fr]"><dt class="text-foreground">{name}</dt><dd>{where}</dd></div>)}
+      <div class="grid gap-x-4 sm:grid-cols-[13rem_1fr]"><dt class="text-foreground">Version of this dashboard</dt><dd class="font-mono text-xs leading-5">{system.commit ?? 'not known'}</dd></div>
+    </dl>
+  </div>
 </Layout>

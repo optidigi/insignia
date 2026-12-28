@@ -107,10 +107,11 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
           id: 'e1',
           name: 'TypeError',
           description: 'designer',
+          first_seen: '2026-12-26T09:00:00Z',
           last_seen: '2026-12-28T11:00:00Z',
-          aggregations: { occurrences: 4, users: 2 },
+          aggregations: { occurrences: 4, users: 2, volume_buckets: [{ value: 1 }, { value: 3 }] },
         },
-        { id: 'e2', name: null, last_seen: '2026-12-28T10:00:00+00:00' },
+        { id: 'e2', name: null, first_seen: '2026-12-28T10:00:00+00:00', last_seen: '2026-12-28T10:00:00+00:00' },
       ],
     });
   const asked: [string, RequestInit][] = [];
@@ -125,10 +126,10 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
   const crashes = await read();
   assert.deepEqual(
     crashes.state === 'read' &&
-      crashes.groups.map(({ title, times, stores, lastSeenAt }) => [title, times, stores, lastSeenAt]),
+      crashes.groups.map(({ title, times, stores, lastSeenAt, days }) => [title, times, stores, lastSeenAt, days]),
     [
-      ['TypeError', 4, 2, '2026-12-28T11:00:00.000Z'],
-      ['Without a name', 0, 0, '2026-12-28T10:00:00.000Z'],
+      ['TypeError', 4, 2, '2026-12-28T11:00:00.000Z', [1, 3]],
+      ['Without a name', 0, 0, '2026-12-28T10:00:00.000Z', []],
     ],
   );
   await read();

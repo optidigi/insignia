@@ -1,0 +1,77 @@
+---
+import Panel from '../components/Panel.astro';
+import { FEATURES } from '../data/types.ts';
+import Layout from '../layouts/Layout.astro';
+import { button } from '../lib/ui.ts';
+import { featureNames } from '../lib/words.ts';
+
+/** Which store a change is for, when it doesn't start on the store's own page. */
+const { data } = Astro.locals;
+const input = Astro.url.searchParams;
+const feature = FEATURES.find((one) => one === input.get('feature'));
+const questions: Record<string, { title: string; parent: string; back: string } | undefined> = {
+  feature: feature && {
+    title: `Exception for “${featureNames[feature].name}”`,
+    parent: 'Features',
+    back: `/features/${feature}`,
+  },
+  products: { title: 'Exception for the number of products', parent: 'Features', back: '/features/products' },
+  'test-store': { title: 'Add a test store', parent: 'Features', back: '/features' },
+  statistics: { title: 'Turn off statistics', parent: 'Data', back: '/data' },
+};
+const action = input.get('action') ?? '';
+const question = questions[action];
+if (!question) return Astro.rewrite('/404');
+
+const domain = (input.get('domain') ?? '').trim().slice(0, 100);
+let missing = '';
+if (domain) {
+  const name = domain
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '');
+  const exact = await data.findStore(name.includes('.') ? name : `${name}.myshopify.com`);
+  const similar = await data.stores({ search: name, filter: 'installed', page: 1, sort: 'name', reverse: false });
+  const id = exact?.id ?? (similar.total === 1 ? similar.stores[0]?.id : undefined);
+  if (id) {
+    const next = new URLSearchParams({ action, store: id });
+    if (feature) next.set('feature', feature);
+    const to = input.get('to');
+    if (to) next.set('to', to);
+    return Astro.redirect(`/change?${next}`);
+  }
+  missing = similar.total
+    ? `${similar.total} stores have this in their address. Type more of it.`
+    : 'We have no store with this address. Check the spelling.';
+}
+---
+
+<Layout title={question.title} parent={{ name: question.parent, href: question.back }}>
+  <Panel title={question.title} back={question.back}>
+    <form action="/choose" data-opens="dialog">
+      <input type="hidden" name="action" value={action} />
+      {feature && <input type="hidden" name="feature" value={feature} />}
+      {action === 'test-store' && <input type="hidden" name="to" value="on" />}
+      <div class="grid gap-5 px-5 py-5">
+        <div>
+          <label for="domain" class="text-[0.8125rem] font-medium">Store</label>
+          <input id="domain" name="domain" required maxlength="100" placeholder="name.myshopify.com" value={domain} autocomplete="off" autocapitalize="off" spellcheck="false" class="field mt-1.5" aria-invalid={missing ? 'true' : undefined} aria-describedby={missing ? 'missing' : undefined} />
+          {missing && <p id="missing" role="alert" tabindex="-1" class="mt-1.5 text-[0.8125rem] text-bad outline-none">{missing}</p>}
+        </div>
+        {feature && (
+          <fieldset>
+            <legend class="text-[0.8125rem] font-medium">For this store</legend>
+            <div class="mt-2 divide-y rounded-lg border">
+              <label class="flex min-h-12 items-center gap-3 px-4"><input type="radio" name="to" value="on" class="size-4 accent-primary" checked={input.get('to') !== 'off'} /> Turn it on</label>
+              <label class="flex min-h-12 items-center gap-3 px-4"><input type="radio" name="to" value="off" class="size-4 accent-primary" checked={input.get('to') === 'off'} /> Turn it off</label>
+            </div>
+          </fieldset>
+        )}
+      </div>
+      <footer class="flex justify-end gap-2 rounded-b-xl border-t px-5 py-3.5">
+        <a class={button('outline', 'md')} data-close href={question.back}>Cancel</a>
+        <button class={button('primary', 'md')}>Continue</button>
+      </footer>
+    </form>
+  </Panel>
+</Layout>

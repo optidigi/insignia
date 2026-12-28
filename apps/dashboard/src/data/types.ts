@@ -31,6 +31,7 @@ export type StoreSummary = StoreRef & {
   uninstalledAt: string | null;
   plan: KnownPlan | null;
   liveProducts: number;
+  ordersLast30Days: number;
   lastOrderAt: string | null;
   /** Kinds of problems that need us: three orders without a design count once, as on the screens. */
   problems: number;
@@ -48,7 +49,8 @@ export type StoreDetail = StoreSummary & {
   features: StoreFeature[];
   productLimit: ProductLimit;
   products: { total: number; newest: StoreProduct[] };
-  orders: { last30Days: number; total: number };
+  /** `days`: the last 30 times 24 hours, oldest first. */
+  orders: { last30Days: number; total: number; days: number[] };
   statistics: boolean;
   openProblems: Problem[];
   changes: LoggedChange[];
@@ -56,7 +58,9 @@ export type StoreDetail = StoreSummary & {
 
 export const STORE_FILTERS = ['installed', 'attention', 'new', 'no-product', 'test', 'uninstalled'] as const;
 export type StoreFilter = (typeof STORE_FILTERS)[number];
-export type StoreQuery = { search: string; filter: StoreFilter; page: number };
+export const STORE_SORTS = ['status', 'name', 'plan', 'products', 'orders', 'last-order', 'installed'] as const;
+export type StoreSort = (typeof STORE_SORTS)[number];
+export type StoreQuery = { search: string; filter: StoreFilter; page: number; sort: StoreSort; reverse: boolean };
 export type StorePage = {
   stores: StoreSummary[];
   total: number;
@@ -147,7 +151,10 @@ export type CrashGroup = {
   times: number;
   /** PostHog counts what has no store as one more. */
   stores: number;
+  firstSeenAt: string;
   lastSeenAt: string;
+  /** How often in each of the last 30 days, oldest first. */
+  days: number[];
   url: string;
 };
 /** `off`: no key for it. `failed`: no answer. */
@@ -157,6 +164,9 @@ export type Overview = {
   problems: Problem[];
   newStores: (StoreSummary & { stepsDone: number })[];
   counts: { installed: number; selling: number; ordersLastDay: number; ordersDayBefore: number };
+  /** The last 30 times 24 hours, oldest first. Stores that were erased since are no longer in it. */
+  days: { orders: number[]; installed: number[] };
+  plans: Record<Plan | 'unknown', number>;
   changes: LoggedChange[];
 };
 
@@ -199,6 +209,8 @@ export interface DashboardData {
   features(): Promise<FeatureOverview>;
   /** Everything open, oldest first; also what Data shows. */
   problems(): Promise<Problem[]>;
+  /** What was tried again or marked as handled, newest first. */
+  handled(): Promise<LoggedChange[]>;
   data(): Promise<DataOverview>;
   crashes(): Promise<Crashes>;
   system(): Promise<SystemOverview>;

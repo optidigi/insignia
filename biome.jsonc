@@ -64,6 +64,10 @@
       }
     },
     {
+      "includes": ["apps/dashboard/**"],
+      "css": { "parser": { "tailwindDirectives": true } }
+    },
+    {
       "includes": ["apps/*/test/**"],
       "linter": { "rules": { "performance": { "useDomNodeTextContent": "off" } } }
     }

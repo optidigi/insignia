@@ -1,5 +1,6 @@
 ---
-import Icon from '../components/Icon.astro';
+import Panel from '../components/Panel.astro';
+import Status from '../components/Status.astro';
 import Layout from '../layouts/Layout.astro';
 import {
   changeUrl,
@@ -12,7 +13,8 @@ import {
   returnPath,
 } from '../lib/change.ts';
 import { personName, shortDomain } from '../lib/format.ts';
-import { explainChange } from '../lib/words.ts';
+import { button } from '../lib/ui.ts';
+import { explainChange, LAST_DAY } from '../lib/words.ts';
 
 const { data, operator } = Astro.locals;
 const saving = Astro.request.method === 'POST';
@@ -20,18 +22,6 @@ const input = new URLSearchParams(Astro.url.searchParams);
 if (saving)
   for (const [name, value] of await Astro.request.formData()) if (typeof value === 'string') input.set(name, value);
 
-// The form on Data asks for an address instead of a store.
-const domain = input.get('domain');
-if (domain !== null) {
-  const name = domain
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, '')
-    .replace(/\/.*$/, '');
-  const found = await data.findStore(name.includes('.') ? name : `${name}.myshopify.com`);
-  if (!found) return Astro.redirect(`/data?missing=${encodeURIComponent(domain.slice(0, 100))}`);
-  input.set('store', found.id);
-}
 const choosing = input.get('action') === 'products' && input.get('to') !== 'default';
 // Without a number yet, explain what a limit does.
 if (choosing && saving) input.set('to', input.get('limit') === 'none' ? 'unlimited' : (input.get('places') ?? ''));
@@ -67,65 +57,82 @@ const text = explainChange(change, context);
 const store = context.store ?? context.problem?.store ?? null;
 const back = returnPath(change);
 const tomorrow = new Date(data.now().getTime() + 24 * 60 * 60_000).toISOString().slice(0, 10);
+const parents = {
+  audience: { name: 'Features', href: '/features' },
+  retry: { name: 'Errors', href: '/errors' },
+  handled: { name: 'Errors', href: '/errors' },
+} as const;
+const parent =
+  change.action in parents ? parents[change.action as keyof typeof parents] : { name: 'Merchants', href: '/merchants' };
+const label = 'text-[0.8125rem] font-medium';
+const wrong = 'mt-1.5 text-[0.8125rem] text-bad';
 ---
 
-<Layout title={text.title}>
-  <form class="change" method="post" action={changeUrl(change)}>
-    <h1>{text.title}</h1>
-    {store && <p class="address muted">{shortDomain(store.domain)}</p>}
-    {
-      failed && (
-        <p class="error" role="alert">
-          <Icon kind="bad" />
-          {meanwhile
-            ? 'Not saved: someone changed this in the meantime. Look at what it is now and save again.'
-            : 'Not saved yet. Look at the marked field.'}
-        </p>
-      )
-    }
-    <dl class="compare">
-      <div><dt>Now</dt><dd>{text.now}</dd></div>
-      {!choosing && <div><dt>After</dt><dd>{text.after}</dd></div>}
-    </dl>
-    {
-      choosing && (
-        <fieldset>
-          <legend>New limit</legend>
-          <label class="option"><input type="radio" name="limit" value="places" checked={change.action === 'products' && change.to !== 'unlimited'} /> At most{' '}
-            <input class="number" name="places" type="number" min="1" max={MAX_PRODUCTS} value={input.get('places') ?? ''} aria-label="Number of products" aria-invalid={problems.number ? 'true' : undefined} aria-describedby={problems.number ? 'number-error' : undefined} />{' '}products</label>
-          <label class="option"><input type="radio" name="limit" value="none" checked={change.action === 'products' && change.to === 'unlimited'} /> No limit</label>
-          {problems.number && <p id="number-error" class="error">Fill in a number from 1 to {MAX_PRODUCTS}.</p>}
-        </fieldset>
-      )
-    }
-    <h2>What will happen</h2>
-    <ul class="happens">{text.happens.map((line) => <li>{line}</li>)}</ul>
-    {
-      withEnd && (
-        <div class="field">
-          <label for="until">Last day <span class="muted">(leave empty for no end)</span></label>
-          <input id="until" name="until" type="date" min={tomorrow} value={input.get('until') ?? ''} aria-invalid={problems.end ? 'true' : undefined} aria-describedby={problems.end ? 'until-error' : undefined} />
-          {problems.end && <p id="until-error" class="error">Choose a day after today, at most two years ahead.</p>}
+<Layout title={text.title} parent={parent}>
+  <Panel title={text.title} back={back}>
+    {store && <p slot="under" class="mt-1 wrap-anywhere text-muted-foreground">{shortDomain(store.domain)}</p>}
+    <form method="post" action={changeUrl(change)} class="flex flex-1 flex-col">
+      <div class="grid gap-5 px-5 py-5">
+        {
+          failed && (
+            <p role="alert" tabindex="-1" class="flex gap-2.5 rounded-lg border border-bad/50 px-3.5 py-2.5 outline-none">
+              <Status kind="bad" class="mt-0.5" />
+              {meanwhile ? 'Not saved: someone changed this in the meantime. Look at what it is now and save again.' : 'Not saved yet. Look at the marked field.'}
+            </p>
+          )
+        }
+        <p data-failed hidden role="alert" class="rounded-lg border border-bad/50 px-3.5 py-2.5">Not sent: no connection. Try again.</p>
+        <dl class="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 rounded-lg bg-muted px-4 py-3">
+          <dt class="text-muted-foreground">Now</dt><dd>{text.now}</dd>
+          {!choosing && <Fragment><dt class="text-muted-foreground">After</dt><dd class="font-medium">{text.after}</dd></Fragment>}
+        </dl>
+        {
+          choosing && (
+            <fieldset>
+              <legend class={label}>New limit</legend>
+              <div class="mt-2 divide-y rounded-lg border">
+                <label class="flex min-h-12 items-center gap-3 px-4"><input type="radio" name="limit" value="places" class="size-4 accent-primary" checked={change.action === 'products' && change.to !== 'unlimited'} /> At most
+                  <input name="places" type="number" min="1" max={MAX_PRODUCTS} value={input.get('places') ?? ''} class="field w-20! px-2!" aria-label="Number of products" aria-invalid={problems.number ? 'true' : undefined} aria-describedby={problems.number ? 'number-error' : undefined} /> products</label>
+                <label class="flex min-h-12 items-center gap-3 px-4"><input type="radio" name="limit" value="none" class="size-4 accent-primary" checked={change.action === 'products' && change.to === 'unlimited'} /> No limit</label>
+              </div>
+              {problems.number && <p id="number-error" class={wrong}>Fill in a number from 1 to {MAX_PRODUCTS}.</p>}
+            </fieldset>
+          )
+        }
+        <div>
+          <h2 class={label}>What will happen</h2>
+          <ul class="mt-1.5 grid list-disc gap-1 pl-4 text-pretty text-muted-foreground marker:text-input">{text.happens.map((line) => <li>{line}</li>)}</ul>
         </div>
-      )
-    }
-    {
-      change.action === 'statistics' && (
-        <div class="field">
-          <label class="option"><input type="checkbox" name="erase" value="yes" checked={change.erase} /> <span>Also delete what we already measured. This takes up to 12 days and can’t be undone.</span></label>
+        {
+          change.action === 'statistics' && (
+            <label class="flex items-start gap-3 rounded-lg border px-4 py-3">
+              <input type="checkbox" name="erase" value="yes" class="mt-0.5 size-4 accent-primary" checked={change.erase} />
+              <span>Also delete what we already measured<span class="block text-[0.8125rem] text-muted-foreground">Takes up to 12 days and can’t be undone.</span></span>
+            </label>
+          )
+        }
+        {
+          withEnd && (
+            <div>
+              <label for="until" class={`block ${label}`}>Last day <span class="font-normal text-muted-foreground">(optional)</span></label>
+              <input id="until" name="until" type="date" min={tomorrow} value={input.get('until') ?? ''} class="field mt-1.5 sm:w-48!" aria-invalid={problems.end ? 'true' : undefined} aria-describedby={problems.end ? 'until-error until-hint' : 'until-hint'} />
+              <p id="until-hint" class="mt-1.5 text-[0.8125rem] text-muted-foreground">{LAST_DAY}</p>
+              {problems.end && <p id="until-error" class={wrong}>Choose a day after today, at most two years ahead.</p>}
+            </div>
+          )
+        }
+        <div>
+          <label for="reason" class={label}>{reasonNeeded ? 'Why?' : 'Note'} {!reasonNeeded && <span class="font-normal text-muted-foreground">(optional)</span>}</label>
+          <input id="reason" name="reason" type="text" required={reasonNeeded} minlength="3" maxlength={MAX_REASON} value={reasonText} autocomplete="off" class="field mt-1.5" aria-invalid={problems.reason ? 'true' : undefined} aria-describedby={problems.reason ? 'reason-error reason-hint' : 'reason-hint'} />
+          {problems.reason && <p id="reason-error" class={wrong}>Say in a few words why.</p>}
+          <p id="reason-hint" class="mt-1.5 text-[0.8125rem] text-muted-foreground">Saved with your name, {personName(operator)}. No customer names.</p>
         </div>
-      )
-    }
-    <div class="field">
-      <label for="reason">Why? <span class="muted">({reasonNeeded ? 'short' : 'may stay empty'}, for the history; no customer names)</span></label>
-      <input id="reason" name="reason" type="text" required={reasonNeeded} minlength="3" maxlength={MAX_REASON} value={reasonText} autocomplete="off" aria-invalid={problems.reason ? 'true' : undefined} aria-describedby={problems.reason ? 'reason-error' : undefined} />
-      {problems.reason && <p id="reason-error" class="error">Say in a few words why.</p>}
-    </div>
-    <input type="hidden" name="version" value={context.version} />
-    <p class="buttons">
-      <button class="primary">{text.button}</button>
-      <a class="button" href={back}>Cancel</a>
-    </p>
-    <p class="muted small">Saved with your name, {personName(operator)}.</p>
-  </form>
+        <input type="hidden" name="version" value={context.version} />
+      </div>
+      <footer class="[dialog_&]:sticky [dialog_&]:bottom-0 mt-auto flex justify-end gap-2 rounded-b-xl border-t bg-popover px-5 py-3.5">
+        <a class={button('outline', 'md')} data-close href={back}>Cancel</a>
+        <button class={`${button('primary', 'md')} aria-busy:opacity-60`}>{text.button}</button>
+      </footer>
+    </form>
+  </Panel>
 </Layout>

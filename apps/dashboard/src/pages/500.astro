@@ -1,20 +1,18 @@
 ---
-import Icon from '../components/Icon.astro';
+import Status from '../components/Status.astro';
 import Layout from '../layouts/Layout.astro';
+import { button } from '../lib/ui.ts';
 ---
 
 <Layout title="No answer" bare>
-  <div class="verdict">
-    <Icon kind="bad" />
-    <div>
-      <h1>The dashboard can’t show anything now</h1>
-      <p class="muted">It gets no answer from the database.</p>
-    </div>
+  <div class="mx-auto mt-[8vh] max-w-md">
+    <Status kind="bad" class="size-6" />
+    <p class="mt-3 text-xl font-semibold tracking-tight">The database doesn’t answer</p>
+    <p class="mt-1 text-muted-foreground">The app may have the same trouble. Open Insignia in a test store to see whether it works.</p>
+    <dl class="mt-5 divide-y rounded-lg border">
+      <div class="p-4"><dt class="font-medium">It works there</dt><dd class="text-muted-foreground">Only the dashboard has a problem. Try again in a few minutes.</dd></div>
+      <div class="p-4"><dt class="font-medium">It doesn’t</dt><dd class="text-muted-foreground">Tell a developer now. You also get a mail about it.</dd></div>
+    </dl>
+    <a class={`${button('primary', 'md')} mt-5`} href={Astro.url.pathname}>Try again</a>
   </div>
-  <p>The app may have the same trouble. Open Insignia in a test store to see whether it works.</p>
-  <ul>
-    <li><strong>It works there:</strong> only the dashboard has a problem. Try again in a few minutes.</li>
-    <li><strong>It doesn’t:</strong> tell a developer now. You also get a mail about it.</li>
-  </ul>
-  <p><a class="button" href={Astro.url.pathname}>Try again</a></p>
 </Layout>

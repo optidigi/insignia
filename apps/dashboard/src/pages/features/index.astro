@@ -1,0 +1,78 @@
+---
+import Chevron from '@lucide/astro/icons/chevron-right';
+import Card from '../../components/Card.astro';
+import Share from '../../components/Share.astro';
+import StoreName from '../../components/StoreName.astro';
+import Layout from '../../layouts/Layout.astro';
+import { button } from '../../lib/ui.ts';
+import { audienceNames, featureNames } from '../../lib/words.ts';
+
+const { data } = Astro.locals;
+const [{ features, productLimits, testStores }, { counts }] = await Promise.all([
+  data.features(),
+  data.stores({ search: '', filter: 'installed', page: 1, sort: 'name', reverse: false }),
+]);
+const active = (all: readonly { exception: { ended: boolean } }[]) =>
+  all.filter(({ exception }) => !exception.ended).length;
+const rows = [
+  ...features.map(({ feature, audience, has, exceptions }) => ({
+    href: `/features/${feature}`,
+    ...featureNames[feature],
+    who: audienceNames[audience],
+    has: has.plan + has.test_stores + has.everyone + has.exception,
+    exceptions: active(exceptions),
+  })),
+  {
+    href: '/features/products',
+    name: 'Number of products',
+    explains: 'Free has one live product. Standard and Pro have no limit.',
+    who: audienceNames.plan,
+    has: null,
+    exceptions: active(productLimits),
+  },
+];
+---
+
+<Layout title="Features">
+  <Card flush>
+    <table class="data-table">
+      <thead><tr><th>Feature</th><th>Who gets it</th><th>Stores that have it</th><th class="text-right">Exceptions</th><th><span class="sr-only">Open</span></th></tr></thead>
+      <tbody>
+        {
+          rows.map((row) => (
+            <tr class="max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-3 max-lg:px-4 max-lg:py-3 max-lg:pr-11">
+              <td class="lg:w-2/5 lg:py-3.5 max-lg:h-auto max-lg:w-full max-lg:p-0!">
+                <a href={row.href} class="row-link font-medium">{row.name}</a>
+                <p class="text-[0.8125rem] text-pretty text-muted-foreground">{row.explains}</p>
+              </td>
+              <td class="max-lg:h-auto max-lg:p-0! max-lg:pt-1.5!"><span class="flex h-6 w-max items-center rounded-md border px-2 text-xs font-medium">{row.who}</span></td>
+              <td class="max-lg:h-auto max-lg:p-0! max-lg:pt-1.5!">
+                {row.has === null ? (
+                  <span class="text-muted-foreground max-lg:hidden">All</span>
+                ) : (
+                  <span class="flex items-center gap-3"><Share parts={[row.has]} whole={counts.installed} class="w-20 max-lg:hidden" /><span class="whitespace-nowrap">{row.has} <span class="text-muted-foreground">of {counts.installed}</span><span class="text-muted-foreground lg:hidden"> stores</span></span></span>
+                )}
+              </td>
+              <td class:list={['text-right max-lg:h-auto max-lg:p-0! max-lg:pt-1.5!', !row.exceptions && 'text-muted-foreground max-lg:hidden']}>{row.exceptions}<span class="text-muted-foreground lg:hidden"> {row.exceptions === 1 ? 'exception' : 'exceptions'}</span></td>
+              <td class="w-10 max-lg:absolute max-lg:top-1/2 max-lg:right-0 max-lg:h-auto max-lg:-translate-y-1/2"><Chevron class="size-4 text-muted-foreground" aria-hidden="true" /></td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </Card>
+  <Card title="Test stores" note={testStores.length ? String(testStores.length) : undefined} flush class="mt-4">
+    <a slot="action" class={button()} data-opens="dialog" href="/choose?action=test-store">Add</a>
+    {
+      testStores.length ? (
+        <ul class="divide-y">
+          {testStores.map((store) => (
+            <li class="relative flex min-h-11 items-center gap-3 px-4 hover:bg-muted/60"><StoreName store={store} class="row-link flex-1" /><Chevron class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /></li>
+          ))}
+        </ul>
+      ) : (
+        <p class="p-4 text-muted-foreground">None yet. Mark our own stores, to try a feature there first.</p>
+      )
+    }
+  </Card>
+</Layout>

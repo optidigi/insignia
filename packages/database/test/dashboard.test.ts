@@ -255,6 +255,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     if (!files || !wrong || !unread || !away) throw new Error('Expected problems');
     const { orders, ticked } = (await facts.stores())[0]!;
     expect(orders).toMatchObject({ lastDay: 2, dayBefore: 1, last30Days: 3, total: 3 });
+    expect(orders.days).toEqual([...Array(28).fill(0), 1, 2]);
     expect(ticked).toEqual(['test']);
     const seen = Date.parse((await facts.background()).workerSeenAt ?? '');
     expect(Math.abs(seen - minutesAgo(2).getTime())).toBeLessThan(10_000);

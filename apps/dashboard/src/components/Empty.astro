@@ -1,0 +1,15 @@
+---
+import Status from './Status.astro';
+
+interface Props {
+  title: string;
+  kind?: 'good' | 'none' | 'bad' | 'wait';
+}
+const { title, kind = 'none' } = Astro.props;
+---
+
+<div class="flex flex-col items-center gap-1 px-6 py-12 text-center">
+  <Status kind={kind} class="mb-2 size-6" />
+  <p class="font-medium">{title}</p>
+  <div class="max-w-md text-muted-foreground"><slot /></div>
+</div>

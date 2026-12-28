@@ -33,7 +33,7 @@ type Store = StoreRef & {
   plan: KnownPlan | null;
   steps: { theme: boolean; card: boolean };
   products: StoreProduct[];
-  orders: { last30Days: number; total: number; lastAt: number | null };
+  orders: { last30Days: number; total: number; lastAt: number | null; days: number[] };
   statistics: boolean;
   exceptions: Omit<StoredException, 'storeId'>[];
 };
@@ -70,6 +70,24 @@ const only = (name: FeatureId, allowed: boolean, until: number | null): Omit<Sto
   endsAt: until === null ? null : iso(until),
 });
 
+/** Spreads a month's orders over its days: weekly quiet days, nothing after the last order. */
+function spread(total: number, lastAt: number | null, now: number, seed: number): number[] {
+  const last = 29 - Math.floor((now - (lastAt ?? now)) / DAY);
+  const weights = Array.from({ length: 30 }, (_, day) =>
+    day > last ? 0 : (1 + ((day * 7 + seed * 5) % 6) / 4) * ((day + 2) % 7 < 2 ? 0.45 : 1) * (0.8 + day / 60),
+  );
+  const all = weights.reduce((sum, weight) => sum + weight, 0);
+  let given = 0;
+  let passed = 0;
+  return weights.map((weight, day) => {
+    passed += weight;
+    const until = day >= last ? total : Math.min(total - 1, Math.round((total * passed) / all));
+    const here = Math.max(0, until - given);
+    given += here;
+    return here;
+  });
+}
+
 function products(count: number, index: number, now: number): StoreProduct[] {
   return Array.from({ length: count }, (_, at) => ({
     title: TITLES[(at + index) % TITLES.length] as string,
@@ -84,6 +102,7 @@ function makeStores(now: number, count: number): Store[] {
     const age = index < 4 ? (index * 40 + 5) * HOUR : (index * 5 + 9) * DAY;
     const live = index < 4 ? index % 2 : index % 9 === 0 ? 0 : plan === 'free' || !plan ? 1 : (index % 12) + 2;
     const monthly = live ? ((index * 7) % 23) * (plan === 'pro' ? 4 : 1) : 0;
+    const lastAt = monthly ? now - ((index * 5) % 47) * HOUR - 20 * MINUTE : null;
     return {
       id: `s${index + 1}`,
       domain: `${name}-sample.myshopify.com`,
@@ -99,7 +118,8 @@ function makeStores(now: number, count: number): Store[] {
       orders: {
         last30Days: monthly,
         total: Math.round(monthly * (age / DAY / 30 + 1)),
-        lastAt: monthly ? now - ((index * 5) % 47) * HOUR - 20 * MINUTE : null,
+        lastAt,
+        days: spread(monthly, lastAt, now, index),
       },
       statistics: true,
       exceptions: [],
@@ -187,7 +207,8 @@ function build(sample: SampleName, now: number) {
     long.products = products(38, 0, now);
     long.products[0] = { title: LONG_PRODUCT, state: 'stopped', changedAt: iso(now - 95 * MINUTE) };
     long.products[1] = { title: 'Rain poncho', state: 'deleted', changedAt: iso(now - 2 * DAY) };
-    long.orders = { last30Days: 212, total: 618, lastAt: now - 6 * MINUTE };
+    const lastAt = now - 6 * MINUTE;
+    long.orders = { last30Days: 212, total: 618, lastAt, days: spread(212, lastAt, now, 3) };
     long.steps = { theme: true, card: true };
 
     const maple = store('maple-row-gifts');
@@ -221,6 +242,7 @@ function build(sample: SampleName, now: number) {
       }));
       if (gone.orders.lastAt) gone.orders.lastAt -= days * DAY;
       if (days >= 30) gone.orders.last30Days = 0;
+      gone.orders.days = days >= 30 ? Array(30).fill(0) : spread(gone.orders.last30Days, gone.orders.lastAt, now, days);
     }
 
     problem('order-unmatched', long.id, 50 * MINUTE, { subject: '#10482', code: 'ORDER_LINE_MISMATCH' });
@@ -306,16 +328,18 @@ const CRASHES: Record<'busy' | 'none', Crashes> = {
     state: 'read',
     groups: (
       [
-        ['TypeError', 'designer, frame.ts, showPlacement', 41, 6, 12 * MINUTE],
-        ['merchant_products_failed', 'server, SHOPIFY_TIMEOUT', 9, 4, 3 * HOUR],
-        ['worker_task_failed', 'worker, STORAGE_UNAVAILABLE', 3, 1, 2 * DAY],
+        ['TypeError', 'designer, frame.ts, showPlacement', [2, 3, 1, 4, 6, 11, 14], 6, 12 * MINUTE],
+        ['merchant_products_failed', 'server, SHOPIFY_TIMEOUT', [2, 0, 1, 0, 3, 0, 0, 1, 0, 0, 0, 2], 4, 3 * HOUR],
+        ['worker_task_failed', 'worker, STORAGE_UNAVAILABLE', [3, 0, 0], 1, 2 * DAY],
       ] as const
-    ).map(([title, detail, times, stores, age], at) => ({
+    ).map(([title, detail, latest, stores, age], at) => ({
       id: `e${at + 1}`,
       title,
       detail,
-      times,
+      times: latest.reduce((sum: number, day) => sum + day, 0),
       stores,
+      days: [...Array(30 - latest.length).fill(0), ...latest],
+      firstSeenAt: iso(Date.now() - latest.length * DAY + 2 * HOUR),
       lastSeenAt: iso(Date.now() - age),
       url: 'https://eu.posthog.com/error-tracking',
     })),
@@ -347,9 +371,8 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     orders: {
       ...store.orders,
       lastAt: store.orders.lastAt === null ? null : iso(store.orders.lastAt),
-      // As if every store sold evenly.
-      lastDay: store.uninstalledAt ? 0 : Math.round(store.orders.last30Days / 28),
-      dayBefore: store.uninstalledAt ? 0 : Math.round(store.orders.last30Days / 31),
+      lastDay: store.orders.days[29] ?? 0,
+      dayBefore: store.orders.days[28] ?? 0,
     },
     ticked: [store.steps.theme && 'storefront', store.steps.card && 'order-card'].filter((step) => step !== false),
     statistics: store.statistics,

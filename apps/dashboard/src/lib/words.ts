@@ -11,6 +11,7 @@ import type {
   SetupStep,
   StoreFeature,
   StoreProduct,
+  StoreSummary,
 } from '../data/types.ts';
 import { count, formatDay, formatMoment, shortDomain } from './format.ts';
 
@@ -68,9 +69,16 @@ export const limitText = (limit: number | null | undefined) =>
 export const exceptionEnd = ({ until, ended }: { until: string | null; ended: boolean }) =>
   until ? `${ended ? ' on' : ' until'} ${formatDay(until)}` : ', no end date';
 
+/** What a problem is about, in one word. */
+export type Area = 'Order' | 'Publishing' | 'Connection' | 'Shopify' | 'Email' | 'Message' | 'Files' | 'Deletion';
 type ProblemWords = {
   /** `n` is the number of these problems at one store. */
   title: (subject: string | null, n: number) => string;
+  area: Area;
+  /** The next step, short enough for a list. */
+  next: string;
+  /** The title leaves the subject out, because it can be long. */
+  subjectBeside?: true;
   what: string;
   /** What to do while it needs us. */
   todo: string;
@@ -80,58 +88,78 @@ const orders = (subject: string | null, n: number, one: string, many: string) =>
   n > 1 ? `${n} ${many}` : `Order ${subject ?? 'without a known number'} ${one}`;
 export const problemWords: Record<ProblemKind, ProblemWords> = {
   'order-unmatched': {
+    area: 'Order',
+    next: 'Ask the store to check it',
     title: (subject, n) => orders(subject, n, 'has no design', 'orders have no design'),
     what: 'Insignia couldn’t match the order to what the shopper designed.',
     todo: 'Ask the store to look in Shopify before they make anything.',
     action: 'handled',
   },
   'order-changed': {
+    area: 'Order',
+    next: 'Ask the store to check it',
     title: (subject, n) => orders(subject, n, 'was changed in Shopify', 'orders were changed in Shopify'),
     what: 'The store changed the order, and it no longer fits the design.',
     todo: 'Ask the store to check what they should make.',
     action: 'handled',
   },
   'order-unread': {
-    title: (subject, n) =>
-      n > 1 ? `${n} orders couldn’t be read` : `An order couldn’t be read${subject ? ` (${subject})` : ''}`,
+    area: 'Order',
+    next: 'Try again',
+    subjectBeside: true,
+    title: (_, n) => (n > 1 ? `${n} orders couldn’t be read` : 'An order couldn’t be read'),
     what: 'We tried for 7 days. The store doesn’t see this order in Insignia.',
     todo: 'Try once more. If it comes back, send the code to a developer.',
     action: 'retry',
   },
   'publish-stopped': {
-    title: (subject, n) => (n > 1 ? `Publishing stopped for ${n} products` : `Publishing stopped: ${subject}`),
+    area: 'Publishing',
+    next: 'Ask the store to continue',
+    subjectBeside: true,
+    title: (_, n) => (n > 1 ? `Publishing stopped for ${n} products` : 'Publishing stopped'),
     what: 'The change isn’t live yet.',
     todo: 'Ask the store to open the product in Insignia and press “Continue publication”.',
     action: null,
   },
   'publish-conflict': {
-    title: (subject, n) => (n > 1 ? `Publishing failed for ${n} products` : `Publishing failed: ${subject}`),
+    area: 'Publishing',
+    next: 'Ask the store to publish again',
+    subjectBeside: true,
+    title: (_, n) => (n > 1 ? `Publishing failed for ${n} products` : 'Publishing failed'),
     what: 'Something else changed Insignia’s fields on this product.',
     todo: 'Ask the store to publish it again. If that is refused, send the code to a developer.',
     action: null,
   },
   'connection-lost': {
-    title: () => 'The connection with the store is lost',
+    area: 'Connection',
+    next: 'Ask the store to open Insignia',
+    title: () => 'Connection with the store lost',
     what: 'Insignia can’t read orders or change products there.',
     todo: 'Ask the store to open Insignia once. That repairs it.',
     action: null,
   },
   'shopify-unreachable': {
+    area: 'Shopify',
+    next: 'Look at shopifystatus.com',
     title: () => 'Shopify can’t be reached',
     what: 'New orders appear later in Insignia. None get lost.',
     todo: 'Look at shopifystatus.com. If all is well there, tell a developer.',
     action: null,
   },
   'email-uncertain': {
+    area: 'Email',
+    next: 'Ask the store to send the link',
     title: (subject, n) =>
       n > 1
         ? `${n} artwork emails may not have arrived`
-        : `The artwork email ${subject ? `for order ${subject} ` : ''}may not have arrived`,
+        : `Artwork email ${subject ? `for ${subject} ` : ''}may not have arrived`,
     what: 'We don’t send it again, because the customer could get it twice.',
     todo: 'Ask the store to copy the upload link from the order and send it to their customer.',
     action: 'handled',
   },
   'message-failed': {
+    area: 'Message',
+    next: 'Send the code to a developer',
     title: (_, n) =>
       n > 1 ? `${n} messages from Shopify weren’t processed` : 'A message from Shopify wasn’t processed',
     what: 'It isn’t about an order; those we find ourselves.',
@@ -139,13 +167,17 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
     action: null,
   },
   'file-cleanup': {
+    area: 'Files',
+    next: 'Try again',
     title: (subject) => `${subject ?? 'Files'} couldn’t be deleted`,
     what: 'Old artwork is still stored. The store and shoppers don’t notice.',
     todo: 'Try again.',
     action: 'retry',
   },
   'erasure-held': {
-    title: () => 'A store’s data isn’t deleted yet',
+    area: 'Deletion',
+    next: 'Send the code to a developer',
+    title: () => 'Store data not deleted yet',
     what: 'Shopify asked for it, but we can’t prove yet that it may go. Shopify gives us 30 days.',
     todo: 'Send the code to a developer.',
     action: null,
@@ -180,6 +212,8 @@ export function changeText({ change, subject }: Pick<LoggedChange, 'change' | 's
 }
 
 export type Explained = { title: string; now: string; after: string; happens: string[]; button: string };
+/** Beside the field for the last day of an exception. */
+export const LAST_DAY = 'After it the plan decides again. Insignia doesn’t warn the store.';
 
 const takingAway: Record<FeatureId, string[]> = {
   'm5.logo-later': [
@@ -226,9 +260,6 @@ export function explainChange(change: Change, context: ChangeContext): Explained
         happens: [
           'It works within a minute.',
           ...(on ? giving : takingAway)[change.feature],
-          on
-            ? 'With a last day, it stops after that day. Insignia doesn’t warn the store.'
-            : 'With a last day, the plan decides again after that day.',
           ...(!on && context.store?.plan?.plan === 'pro' ? [PRO_WORDS] : []),
           ...(current?.why === 'no-plan'
             ? ['The store has no active plan, so it gets nothing until it chooses one.']
@@ -249,9 +280,6 @@ export function explainChange(change: Change, context: ChangeContext): Explained
           'It works within a minute.',
           'With more live products than this, shoppers can customize only the ones that the store chooses. Until it chooses, the best sellers stay.',
           'Orders that were already placed keep working.',
-          ...(change.to === 'default'
-            ? []
-            : ['With a last day, the plan decides again after that day. Insignia doesn’t warn the store.']),
         ],
         button: 'Change it',
       };
@@ -336,3 +364,13 @@ export const problemWait = (problem: Problem) =>
   problem.retriesUntil
     ? `We keep trying until ${formatMoment(problem.retriesUntil)}. Nothing to do.`
     : 'We try again every 5 minutes. Nothing to do.';
+
+/** One word for how a store is doing. */
+export function storeState({ uninstalledAt, problems, liveProducts }: StoreSummary): {
+  kind: 'good' | 'bad' | 'wait' | 'none';
+  name: string;
+} {
+  if (problems) return { kind: 'bad', name: problems > 1 ? `${problems} problems` : 'Needs you' };
+  if (uninstalledAt) return { kind: 'none', name: 'Left' };
+  return liveProducts ? { kind: 'good', name: 'Working' } : { kind: 'wait', name: 'Not live' };
+}

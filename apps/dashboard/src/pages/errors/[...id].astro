@@ -1,0 +1,107 @@
+---
+import Out from '@lucide/astro/icons/arrow-up-right';
+import Bars from '../../components/Bars.astro';
+import Panel from '../../components/Panel.astro';
+import Status from '../../components/Status.astro';
+import StoreName from '../../components/StoreName.astro';
+import Time from '../../components/Time.astro';
+import Layout from '../../layouts/Layout.astro';
+import { changeUrl } from '../../lib/change.ts';
+import { count, formatMoment } from '../../lib/format.ts';
+import { crashIssue, issueStates, problemIssue } from '../../lib/issues.ts';
+import { groupProblems, problemPlace } from '../../lib/problems.ts';
+import { button } from '../../lib/ui.ts';
+import { actionNames, problemTitle, problemWait, problemWords } from '../../lib/words.ts';
+
+const { data } = Astro.locals;
+const id = Astro.params.id ?? '';
+const problems = await data.problems();
+const own = problems.find((problem) => problem.id === id);
+const group =
+  own && groupProblems(problems.filter(({ test }) => test === own.test)).find(({ all }) => all.includes(own));
+const crashes = group ? null : await data.crashes();
+const crash = crashes?.state === 'read' ? crashes.groups.find((one) => one.id === id) : undefined;
+const issue = group ? problemIssue(group) : crash && crashIssue(crash);
+if (!issue) return Astro.rewrite('/404');
+const words = group && problemWords[group.first.kind];
+const action = group?.first.needsUs ? words?.action : null;
+const everywhere = group?.first.kind === 'shopify-unreachable';
+const back = group && problemPlace(group.first) === '/data' ? '/data' : '/errors';
+const place = back === '/data' ? 'Data' : 'Errors';
+const codes = group ? [...new Set(group.all.map(({ code }) => code))] : [];
+---
+
+<Layout title={issue.title} parent={{ name: place, href: back }}>
+  <Panel title={issue.title} back={back}>
+    <p slot="under" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground">
+      <Status kind={issue.state} badge class="text-foreground">{issueStates[issue.state]}</Status>
+      {issue.store && <StoreName store={issue.store} class="min-w-0 max-w-full" />}
+    </p>
+
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-5 px-5 py-5">
+      {issue.detail && <p class="wrap-anywhere">{issue.detail}</p>}
+      <div class="rounded-lg bg-muted p-4">
+        <p class="text-xs font-medium text-muted-foreground">What to do</p>
+        <p class="mt-1 font-medium text-pretty">
+          {crash ? 'Send the link to PostHog to a developer. Mark it as solved there.' : group && (group.first.needsUs ? words?.todo : problemWait(group.first))}
+        </p>
+      </div>
+      {(words || crash) && (
+        <div>
+          <p class="text-xs font-medium text-muted-foreground">What happened</p>
+          <p class="mt-1 text-pretty">{words ? words.what : `Our own code failed ${count(crash?.times ?? 0, 'time')} in 30 days, ${(crash?.stores ?? 0) <= 1 ? 'at one store at most' : `at up to ${count(crash?.stores ?? 0, 'store')}`}.`}</p>
+        </div>
+      )}
+      {crash && (
+        <div>
+          <p class="text-xs font-medium text-muted-foreground">Last 30 days</p>
+          <Bars days={crash.days} unit="time" width={420} height={64} class="mt-2 h-16 w-full" />
+        </div>
+      )}
+      {group && !everywhere && group.all.length > 1 && (
+        <ul class="divide-y rounded-lg border">
+          {group.all.map((problem) => (
+            <li class="flex items-center gap-3 px-3.5 py-2">
+              <div class="min-w-0 flex-1">
+                <p class="truncate">{problem.subject ?? (words?.area === 'Order' ? 'Order number not known' : problemTitle(problem))}</p>
+                <p class="text-[0.8125rem] text-muted-foreground"><Time at={problem.since} /></p>
+              </div>
+              {action && <a class={button()} data-opens="dialog" href={changeUrl({ action, problemId: problem.id })}>{actionNames[action]}<span class="sr-only"> {problem.subject}</span></a>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {group && everywhere && (
+        <details class="group rounded-lg border">
+          <summary class="flex min-h-11 items-center px-3.5 font-medium">{count(group.all.length, 'store')}</summary>
+          <ul class="divide-y border-t">
+            {group.all.map(({ store }) => store && <li class="flex px-3.5 py-2"><StoreName store={store} /></li>)}
+          </ul>
+        </details>
+      )}
+      <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 border-t pt-4 [&_dt]:text-muted-foreground">
+        <dt>First seen</dt><dd>{formatMoment(issue.firstAt)} <span class="text-muted-foreground">· <Time at={issue.firstAt} /></span></dd>
+        {issue.lastAt !== issue.firstAt && <Fragment><dt>Last seen</dt><dd>{formatMoment(issue.lastAt)} <span class="text-muted-foreground">· <Time at={issue.lastAt} /></span></dd></Fragment>}
+        {codes.length > 0 && (
+          <Fragment>
+            <dt>Code</dt>
+            <dd class="grid justify-items-start gap-1">
+              {codes.map((code) => <button type="button" data-copy={code} title="Copy" class="max-w-full rounded bg-muted px-1.5 py-0.5 text-left font-mono text-xs wrap-anywhere hover:bg-foreground/10">{code}</button>)}
+            </dd>
+          </Fragment>
+        )}
+      </dl>
+    </div>
+
+    {
+      (crash || (action && group?.all.length === 1) || (issue.store && !action)) && (
+        <footer class="[dialog_&]:sticky [dialog_&]:bottom-0 mt-auto flex flex-wrap gap-2 rounded-b-lg border-t bg-popover px-5 py-3.5">
+          {crash && <a class={button('primary', 'md')} href={crash.url} rel="noreferrer">Open in PostHog<Out /></a>}
+          {action && group && <a class={button('primary', 'md')} data-opens="dialog" href={changeUrl({ action, problemId: group.first.id })}>{actionNames[action]}</a>}
+          {issue.store && <a class={button('outline', 'md')} href={`/merchants/${encodeURIComponent(issue.store.id)}`}>Open the store</a>}
+          {issue.store && words?.todo.startsWith('Ask') && <a class={button('ghost', 'md')} href="https://partners.shopify.com" rel="noreferrer">Contact address<Out /></a>}
+        </footer>
+      )
+    }
+  </Panel>
+</Layout>

@@ -1,0 +1,46 @@
+---
+import { formatMoment } from '../lib/format.ts';
+
+/** One bar for each 24 hours, the last ending now. The latest is darkest. Hovering says the number. */
+interface Props {
+  days: readonly number[];
+  /** "order", "crash" */
+  unit: string;
+  units?: string;
+  width?: number;
+  height?: number;
+  /** Too small to point at. */
+  still?: boolean;
+  class?: string;
+}
+const { days, unit, units = `${unit}s`, width = 240, height = 36, still = false, class: extra } = Astro.props;
+const now = Astro.locals.data.now().getTime();
+const most = Math.max(...days, 1);
+const step = width / days.length;
+const bar = Math.max(1, step - (step > 6 ? 2 : 1));
+const DAY = 24 * 60 * 60_000;
+const bars = days.map((value, at) => ({
+  x: at * step,
+  value,
+  height: value ? Math.max(2, (value / most) * height) : 1,
+  until: new Date(now - (days.length - 1 - at) * DAY),
+}));
+const total = days.reduce((sum, value) => sum + value, 0);
+---
+
+<svg
+  viewBox={`0 0 ${width} ${height}`}
+  preserveAspectRatio="none"
+  role="img"
+  aria-label={`${total} ${total === 1 ? unit : units} in ${days.length} days, at most ${Math.max(...days, 0)} in one day`}
+  class:list={['block', extra]}
+>
+  {
+    bars.map(({ x, value, height: tall, until }, at) => (
+      <g class="group">
+        <rect x={x} y={height - tall} width={bar} height={tall} class:list={[value === 0 ? 'fill-chart-faint' : at === bars.length - 1 ? 'fill-chart' : 'fill-chart-soft', !still && 'group-hover:fill-foreground']} />
+        {!still && <rect x={x} y="0" width={step} height={height} fill="transparent" data-tip={`${value} ${value === 1 ? unit : units}`} data-tip-note={`24 hours until ${formatMoment(until)}`} />}
+      </g>
+    ))
+  }
+</svg>

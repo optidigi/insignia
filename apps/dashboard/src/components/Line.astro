@@ -1,0 +1,22 @@
+---
+/** A thin trend without an axis; the number beside it says how much. */
+interface Props {
+  values: readonly number[];
+  label: string;
+  class?: string;
+}
+const { values, label, class: extra } = Astro.props;
+const [width, height, edge] = [240, 36, 3];
+const low = Math.min(...values);
+// A small change stays small: the height is at least a fifth of the number.
+const span = Math.max(Math.max(...values) - low, Math.max(...values) / 5, 1);
+const points = values.map((value, at) => [
+  edge + (at / Math.max(1, values.length - 1)) * (width - 2 * edge),
+  height - edge - ((value - low) / span) * (height - 2 * edge),
+]);
+const path = points.map((point) => point.map((one) => one?.toFixed(1)).join(',')).join(' ');
+---
+
+<svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={label} class:list={['block', extra]}>
+  <polyline points={path} fill="none" class="stroke-chart-soft" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+</svg>

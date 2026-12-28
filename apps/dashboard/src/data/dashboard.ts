@@ -16,6 +16,7 @@ import {
   type StoreFeature,
   type StoreFilter,
   type StoreRef,
+  type StoreSort,
   type StoreSummary,
   type SystemOverview,
 } from './types.ts';
@@ -26,7 +27,15 @@ export type StoreFacts = StoreRef & {
   uninstalledAt: string | null;
   plan: KnownPlan | null;
   liveProducts: number;
-  orders: { lastDay: number; dayBefore: number; last30Days: number; total: number; lastAt: string | null };
+  orders: {
+    lastDay: number;
+    dayBefore: number;
+    last30Days: number;
+    total: number;
+    lastAt: string | null;
+    /** The last 30 times 24 hours, oldest first. */
+    days: number[];
+  };
   /** The steps that the store ticked itself. */
   ticked: readonly string[];
   statistics: boolean;
@@ -97,6 +106,25 @@ export function resolveFeature(
 const hasEnded = ({ endsAt }: StoredException, now: Date) => endsAt !== null && Date.parse(endsAt) <= now.getTime();
 const reference = ({ id, domain }: StoreRef): StoreRef => ({ id, domain });
 
+/** What a column shows, smallest first; names decide between equals. */
+const PLAN_ORDER = ['pro', 'standard', 'free', 'none'];
+const sorts: Record<StoreSort, (store: StoreSummary) => number | string> = {
+  status: (store) => (store.problems ? 0 : store.uninstalledAt ? 3 : store.liveProducts ? 2 : 1),
+  name: ({ domain }) => domain,
+  plan: ({ plan }) => (plan ? PLAN_ORDER.indexOf(plan.plan) : PLAN_ORDER.length),
+  products: ({ liveProducts }) => -liveProducts,
+  orders: ({ ordersLast30Days }) => -ordersLast30Days,
+  'last-order': ({ lastOrderAt }) => (lastOrderAt ? -Date.parse(lastOrderAt) : 0),
+  installed: ({ installedAt, uninstalledAt }) => -Date.parse(uninstalledAt ?? installedAt),
+};
+function compareStores(sort: StoreSort, reverse: boolean) {
+  const key = sorts[sort];
+  return (a: StoreSummary, b: StoreSummary) => {
+    const [one, other] = [key(a), key(b)];
+    return (one < other ? -1 : one > other ? 1 : 0) * (reverse ? -1 : 1) || a.domain.localeCompare(b.domain);
+  };
+}
+
 type Store = StoreFacts & { test: boolean; exceptions: StoredException[] };
 
 export function createDashboard(source: Source): DashboardData {
@@ -137,6 +165,7 @@ export function createDashboard(source: Source): DashboardData {
           uninstalledAt: store.uninstalledAt,
           plan: store.plan,
           liveProducts: store.liveProducts,
+          ordersLast30Days: store.orders.last30Days,
           lastOrderAt: store.orders.lastAt,
           problems: kinds.get(store.id)?.size ?? 0,
         },
@@ -167,7 +196,7 @@ export function createDashboard(source: Source): DashboardData {
       ),
       productLimit: { limit: limit && !limit.ended ? limit.limit : planLimit(store.plan?.plan), exception: limit },
       products: await source.products(id),
-      orders: { last30Days: store.orders.last30Days, total: store.orders.total },
+      orders: { last30Days: store.orders.last30Days, total: store.orders.total, days: store.orders.days },
       statistics: store.statistics,
       openProblems: (await problems()).filter((problem) => problem.store?.id === id),
       changes: await source.changes({ store: id, atMost: 50 }),
@@ -259,13 +288,30 @@ export function createDashboard(source: Source): DashboardData {
           ordersLastDay: sum(({ lastDay }) => lastDay),
           ordersDayBefore: sum(({ dayBefore }) => dayBefore),
         },
-        changes: await source.changes({ atMost: 4 }),
+        days: {
+          orders: Array.from({ length: 30 }, (_, day) => sum(({ days }) => days[day] ?? 0)),
+          installed: Array.from({ length: 30 }, (_, day) => {
+            const at = now().getTime() - (29 - day) * DAY;
+            return own.filter(
+              ({ test, installedAt, uninstalledAt }) =>
+                !test && Date.parse(installedAt) <= at && (uninstalledAt === null || Date.parse(uninstalledAt) > at),
+            ).length;
+          }),
+        },
+        plans: counted.reduce(
+          (total, { plan }) => {
+            total[plan?.plan ?? 'unknown']++;
+            return total;
+          },
+          { none: 0, free: 0, standard: 0, pro: 0, unknown: 0 },
+        ),
+        changes: await source.changes({ atMost: 5 }),
       };
     },
-    async stores({ search, filter, page }) {
+    async stores({ search, filter, page, sort, reverse }) {
       const term = search.trim().toLowerCase();
       const matching = [...(await summaries()).values()].filter(({ domain }) => domain.includes(term));
-      const found = matching.filter(filters[filter]).sort((a, b) => a.domain.localeCompare(b.domain));
+      const found = matching.filter(filters[filter]).sort(compareStores(sort, reverse));
       const pages = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
       const shown = Math.min(Math.max(1, page), pages);
       return {
@@ -295,6 +341,10 @@ export function createDashboard(source: Source): DashboardData {
       };
     },
     problems,
+    async handled() {
+      const latest = await source.changes({ atMost: 200 });
+      return latest.filter(({ change }) => change.action === 'handled' || change.action === 'retry').slice(0, 50);
+    },
     async data() {
       const [requests, found, all] = await Promise.all([source.requests(), problems(), installed()]);
       return {

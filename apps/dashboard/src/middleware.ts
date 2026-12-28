@@ -3,7 +3,7 @@ import { enter } from '#source';
 
 /** Everything a page may do. */
 const POLICY =
-  "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const entered = await enter(context);

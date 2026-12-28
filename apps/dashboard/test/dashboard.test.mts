@@ -88,12 +88,29 @@ test('our own test stores stay out of the Overview, and can be found elsewhere',
   const [overview, problems, list] = [
     await dashboard.overview(),
     await dashboard.problems(),
-    await dashboard.stores({ search: '', filter: 'test', page: 1 }),
+    await dashboard.stores({ search: '', filter: 'test', page: 1, sort: 'name', reverse: false }),
   ];
   assert.equal(problems.filter(({ test }) => test).length, 1);
   assert.equal(overview.problems.length, problems.length - 1);
   assert.equal(list.total, 3);
   assert.equal(overview.counts.installed, list.counts.installed - 3);
+});
+
+test('the list of merchants starts with who needs us, and sorts by a number both ways', async () => {
+  const list = async (sort: 'status' | 'orders', reverse = false) =>
+    (await sample().stores({ search: '', filter: 'installed', page: 1, sort, reverse })).stores;
+  const waiting = (await list('status')).map(({ problems }) => problems > 0);
+  assert.ok(waiting[0]);
+  assert.deepEqual(
+    waiting,
+    waiting.toSorted((a, b) => Number(b) - Number(a)),
+  );
+  const most = (await list('orders')).map((store) => store.ordersLast30Days);
+  assert.deepEqual(
+    most,
+    most.toSorted((a, b) => b - a),
+  );
+  assert.ok((await list('orders', true))[0]!.ordersLast30Days <= (most.at(-1) ?? 0));
 });
 
 test('a change that someone else made first is not written over', async () => {

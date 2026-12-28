@@ -9,6 +9,8 @@ export type Check = {
   state: 'good' | 'wait' | 'bad' | 'none';
   says: string;
   todo?: string;
+  /** The same, short enough for a list. */
+  next?: string;
   /** Also in the list of problems, so Overview doesn't count it twice. */
   listed?: true;
 };
@@ -26,6 +28,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
       state: 'bad',
       says: `Stopped ${duration(age(workerSeenAt))} ago`,
       todo: 'Tell a developer now. New orders wait until it runs again.',
+      next: 'Tell a developer now',
     });
   else checks.push({ name: work, state: 'good', says: `Last seen ${duration(age(workerSeenAt))} ago` });
 
@@ -50,7 +53,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
     says: waiting.count
       ? `${waiting.count} waiting, the oldest for ${duration(age(waiting.oldestAt))}`
       : 'All processed',
-    ...(late && { todo: 'Tell a developer. Orders appear late in Insignia.' }),
+    ...(late && { todo: 'Tell a developer. Orders appear late in Insignia.', next: 'Tell a developer' }),
   });
   if (monitor) {
     const { backupAt, overdue } = monitor;
@@ -59,7 +62,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
       name: 'Backup',
       state: old ? 'bad' : 'good',
       says: backupAt ? `The last good one is from ${duration(age(backupAt))} ago` : 'No good one found',
-      ...(old && { todo: 'Tell a developer today.' }),
+      ...(old && { todo: 'Tell a developer today.', next: 'Tell a developer today' }),
     });
     if (overdue === null)
       checks.push({ name: 'Deleting old data', state: 'none', says: 'Not counted in the last hour' });
@@ -68,7 +71,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
         name: 'Deleting old data',
         state: overdue ? 'bad' : 'good',
         says: overdue ? `${count(overdue, 'piece')} past the date` : 'On time',
-        ...(overdue && { todo: 'Tell a developer today.' }),
+        ...(overdue && { todo: 'Tell a developer today.', next: 'Tell a developer today' }),
       });
   }
   checks.push(

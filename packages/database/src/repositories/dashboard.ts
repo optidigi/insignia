@@ -9,7 +9,15 @@ export type DashboardStore = StoreRef & {
   uninstalledAt: string | null;
   plan: { plan: 'none' | 'free' | 'standard' | 'pro'; at: string } | null;
   liveProducts: number;
-  orders: { lastDay: number; dayBefore: number; last30Days: number; total: number; lastAt: string | null };
+  orders: {
+    lastDay: number;
+    dayBefore: number;
+    last30Days: number;
+    total: number;
+    lastAt: string | null;
+    /** The last 30 times 24 hours, oldest first. */
+    days: number[];
+  };
   /** The steps of Getting started that the store ticked, and `test` once an order was read. */
   ticked: string[];
   statistics: boolean;
@@ -99,13 +107,18 @@ export function createDashboardRepository(db: Kysely<Database>) {
             count(*) FILTER (WHERE is_test IS NOT TRUE AND order_created_at>now()-interval '30 days') AS month,
             max(order_created_at) FILTER (WHERE is_test IS NOT TRUE) AS last_at
           FROM purchase_orders GROUP BY shop_id
+        ), days AS (
+          SELECT shop_id, greatest(0, floor(extract(epoch FROM now()-order_created_at)/86400))::int AS age, count(*) AS orders
+          FROM purchase_orders WHERE is_test IS NOT TRUE AND order_created_at>now()-interval '30 days' GROUP BY 1, 2
         ), live AS (SELECT shop_id, count(*) AS products FROM dashboard_products WHERE state='live' GROUP BY shop_id)
         SELECT s.shop_id AS id, s.shop_domain AS domain, ${iso('i.activated_at')} AS "installedAt",
           ${iso('i.deactivated_at')} AS "uninstalledAt",
           CASE WHEN p.shop_id IS NOT NULL THEN jsonb_build_object('plan', p.plan, 'at', ${iso('p.seen_at')}) END AS plan,
           coalesce(live.products, 0)::int AS "liveProducts",
           jsonb_build_object('lastDay', coalesce(o.last_day, 0), 'dayBefore', coalesce(o.day_before, 0),
-            'last30Days', coalesce(o.month, 0), 'total', coalesce(o.total, 0), 'lastAt', ${iso('o.last_at')}) AS orders,
+            'last30Days', coalesce(o.month, 0), 'total', coalesce(o.total, 0), 'lastAt', ${iso('o.last_at')},
+            'days', (SELECT jsonb_agg(coalesce(d.orders, 0) ORDER BY ago DESC) FROM generate_series(0, 29) AS ago
+              LEFT JOIN days d ON d.shop_id=s.shop_id AND d.age=ago)) AS orders,
           coalesce(m.guidance->'completedSteps', '[]') || CASE WHEN o.shop_id IS NULL THEN '[]' ELSE '["test"]' END::jsonb
             AS ticked,
           coalesce(m.usage_statistics, true) AS statistics

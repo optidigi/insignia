@@ -1,177 +1,213 @@
 ---
-import Changes from '../../components/Changes.astro';
-import Icon from '../../components/Icon.astro';
-import Problems from '../../components/Problems.astro';
+import Out from '@lucide/astro/icons/arrow-up-right';
+import Activity from '../../components/Activity.astro';
+import Bars from '../../components/Bars.astro';
+import Card from '../../components/Card.astro';
+import Empty from '../../components/Empty.astro';
+import FeatureRow from '../../components/FeatureRow.astro';
+import IssueRows from '../../components/IssueRows.astro';
+import Status from '../../components/Status.astro';
+import Tabs from '../../components/Tabs.astro';
+import Time from '../../components/Time.astro';
+import type { StoreProduct } from '../../data/types.ts';
 import Layout from '../../layouts/Layout.astro';
 import { changeUrl } from '../../lib/change.ts';
-import { count, formatDay, shortDomain, since } from '../../lib/format.ts';
-import { featureNames, featureReason, limitText, planText, productStates, setupNames } from '../../lib/words.ts';
+import { ago, formatDay, shortDomain } from '../../lib/format.ts';
+import { problemIssues } from '../../lib/issues.ts';
+import { button } from '../../lib/ui.ts';
+import {
+  exceptionEnd,
+  featureNames,
+  featureReason,
+  limitText,
+  planText,
+  productStates,
+  setupNames,
+  storeState,
+} from '../../lib/words.ts';
 
 const { data } = Astro.locals;
 const store = await data.store(Astro.params.id ?? '');
 if (!store) return Astro.rewrite('/404');
 const now = data.now();
+const name = shortDomain(store.domain);
 const plan = planText(store.plan);
-const done = store.setup.filter((step) => step.done).length;
-const ours = store.problems;
+const state = storeState(store);
 const left = store.uninstalledAt !== null;
+const done = store.setup.filter((step) => step.done).length;
+const issues = problemIssues(store.openProblems);
 const { exception: limitException, limit } = store.productLimit;
+const limited = limitException && !limitException.ended;
+
+const TABS = ['overview', ...(left ? [] : ['features' as const]), 'products', 'activity'] as const;
+const names = { overview: 'Overview', features: 'Features', products: 'Products', activity: 'Activity' };
+const counts = {
+  overview: undefined,
+  features: undefined,
+  products: store.products.total,
+  activity: store.changes.length,
+};
+const tab = TABS.find((one) => one === Astro.url.searchParams.get('tab')) ?? 'overview';
+const here = `/merchants/${encodeURIComponent(store.id)}`;
+const productMark: Record<StoreProduct['state'], 'good' | 'bad' | 'wait' | 'none'> = {
+  live: 'good',
+  draft: 'none',
+  publishing: 'wait',
+  stopped: 'bad',
+  off: 'none',
+  deleted: 'none',
+};
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 ---
 
-<Layout title={shortDomain(store.domain)}>
-  <p class="back"><a href="/merchants">Merchants</a></p>
-  <div class="title">
-    <h1 class="address">{shortDomain(store.domain)}{store.test && <span class="tag">Test</span>}</h1>
-    <a href={`https://${store.domain}`} rel="noreferrer">Open the shop</a>
+<Layout title={name} parent={{ name: 'Merchants', href: '/merchants' }}>
+  <div class="mb-4 flex flex-wrap items-start gap-x-4 gap-y-3">
+    <div class="min-w-0 flex-1 basis-72">
+      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">{name}</h1>
+      <p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground">
+        <Status kind={state.kind} badge class="text-foreground">{state.name}</Status>
+        {store.test && <span class="flex h-6 items-center rounded-md border px-2 text-xs font-medium text-foreground">Test store</span>}
+        <span>{store.plan ? (store.plan.plan === 'none' ? 'No plan' : `${plan.name} plan`) : 'Plan not known'}</span>
+        <span>{store.lastOrderAt ? `Last order ${ago(store.lastOrderAt, now)}` : 'No orders yet'}</span>
+      </p>
+    </div>
+    <a class={button()} href={`https://${store.domain}`} rel="noreferrer">Open the shop<Out /></a>
   </div>
-  <p class="state">
-    <Icon kind={ours ? 'bad' : left ? 'none' : 'good'} />
-    {
-      left
-        ? `Left on ${formatDay(store.uninstalledAt ?? '')}. Its data is deleted when Shopify asks, usually within days.`
-        : ours
-          ? `${count(ours, 'problem')} need${ours === 1 ? 's' : ''} you`
-          : store.liveProducts
-            ? 'Working, nothing needs you'
-            : 'Nothing is wrong, but shoppers can’t use Insignia yet: no product is live'
-    }
-  </p>
+  <Tabs look="line" label="Parts of this store" items={TABS.map((one) => ({ href: one === 'overview' ? here : `${here}?tab=${one}`, name: names[one], count: counts[one], current: one === tab }))} />
 
-  <dl class="facts">
-    <div><dt>Plan</dt><dd>{plan.name}<span class="note">{plan.note}</span></dd></div>
-    <div><dt>Setup</dt><dd>{done} of {store.setup.length} steps</dd></div>
-    <div><dt>Live products</dt><dd>{store.liveProducts}<span class="note">{typeof limit === 'number' ? `of ${limit} allowed` : limit === null ? 'no limit' : 'limit not known'}</span></dd></div>
-    <div><dt>Last order</dt><dd>{store.lastOrderAt ? `${since(store.lastOrderAt, now)} ago` : 'None yet'}</dd></div>
-  </dl>
-
-  {
-    store.openProblems.length > 0 && (
-      <section>
-        <h2>Open problems</h2>
-        <Problems problems={store.openProblems} hideStore />
-      </section>
-    )
-  }
-
-  {
-    !left && (
-      <section>
-        <h2>What it may use</h2>
-        <ul class="rows">
-          {store.features.map((item) => {
-            const to = item.on ? 'off' : 'on';
-            const active = item.exception && !item.exception.ended;
-            return (
-              <li>
-                <span class="grow">
-                  {featureNames[item.feature].name}
-                  <span class="line muted">{featureReason(item, store.plan)}</span>
-                  {item.exception?.ended && item.exception.until && (
-                    <span class="line muted">It was {item.exception.on ? 'on' : 'off'} for this store until {formatDay(item.exception.until)}.</span>
-                  )}
-                </span>
-                <span class:list={['onoff', item.on ? 'on' : 'off']}>{item.on === null ? 'Not known' : item.on ? 'On' : 'Off'}</span>
-                <a class="button" href={changeUrl({ action: 'feature', storeId: store.id, feature: item.feature, to: active ? 'default' : to, until: null })}>
-                  {active ? 'End exception' : `Turn ${to}`}<span class="hidden"> {featureNames[item.feature].name}</span>
-                </a>
-              </li>
-            );
-          })}
-          <li>
-            <span class="grow">
-              Number of products
-              <span class="line muted">{limitException && !limitException.ended ? `only for this store${limitException.until ? ` until ${formatDay(limitException.until)}` : ''}` : limit === undefined ? 'depends on the plan, which we don’t know' : 'as in its plan'}</span>
-              {limitException?.ended && limitException.until && (
-                <span class="line muted">It was {limitText(limitException.limit).toLowerCase()} for this store until {formatDay(limitException.until)}.</span>
-              )}
-            </span>
-            <span class="onoff">{limitText(limit)}</span>
-            <span class="buttons">
-              <a class="button" href={`/change?action=products&store=${encodeURIComponent(store.id)}`}>Change<span class="hidden"> the number of products</span></a>
-              {limitException && !limitException.ended && <a class="button" href={changeUrl({ action: 'products', storeId: store.id, to: 'default', until: null })}>End exception</a>}
-            </span>
-          </li>
-        </ul>
-      </section>
-    )
-  }
-
-  <section>
-    <h2>Setup</h2>
-    <ul class="steps">
-      {store.setup.map(({ step, done: finished }) => (
-        <li><Icon kind={finished ? 'good' : 'none'} />{setupNames[step]}{!finished && <span class="muted">not yet</span>}</li>
-      ))}
-    </ul>
-    <p class="muted small">We can’t see the theme or the order card. Those steps count when the store ticks them.</p>
-  </section>
-
-  <section>
-    <h2>Products</h2>
-    {
-      store.products.total === 0 ? (
-        <p class="empty">No product is set up yet. Offer the store some help if this lasts.</p>
-      ) : (
-        <Fragment>
-          <ul class="rows">
-            {store.products.newest.map((product) => (
-              <li>
-                <span class="grow clip whole">{product.title}</span>
-                <span class="muted">{productStates[product.state]}, {since(product.changedAt, now)} ago</span>
-              </li>
-            ))}
-          </ul>
-          {store.products.total > store.products.newest.length && (
-            <p class="muted small">The last {store.products.newest.length} of {store.products.total} that changed.</p>
-          )}
-        </Fragment>
-      )
-    }
-  </section>
-
-  <section>
-    <h2>Orders with a design</h2>
-    <p>
-      {store.orders.total
-        ? `${count(store.orders.last30Days, 'order')} in the last 30 days, ${store.orders.total.toLocaleString('en-GB')} in total.`
-        : 'No orders yet.'}
-    </p>
-  </section>
-
-  {
-    !left && (
-      <section>
-        <h2>Settings</h2>
-        <ul class="rows">
-          <li>
-            <span class="grow">Statistics<span class="line muted">We count how the store and its shoppers use Insignia, without names.</span></span>
-            <span class:list={['onoff', store.statistics ? 'on' : 'off']}>{store.statistics ? 'On' : 'Off'}</span>
-            <span class="buttons">
-              {store.statistics ? (
-                <a class="button" href={changeUrl({ action: 'statistics', storeId: store.id, to: 'off', erase: false })}>Turn off<span class="hidden"> statistics</span></a>
+  <div class="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-6">
+    <div class="grid min-w-0 gap-4">
+      {
+        tab === 'overview' && (
+          <Fragment>
+            {left && (
+              <p class="flex items-start gap-2.5 rounded-lg border p-4"><Status kind="none" class="mt-0.5" /><span>Left on {formatDay(store.uninstalledAt ?? '')}. Its data is deleted when Shopify asks, usually within days.</span></p>
+            )}
+            {issues.length > 0 && <Card title="Problems" flush><IssueRows issues={issues} hideStore /></Card>}
+            <Card title="Orders with a design" note="last 30 days">
+              {store.orders.total ? (
+                <Fragment>
+                  <p class="flex items-baseline gap-2">
+                    <span class="text-2xl font-semibold tracking-tight tabular-nums">{store.orders.last30Days.toLocaleString('en-GB')}</span>
+                    <span class="text-[0.8125rem] text-muted-foreground">{store.orders.total.toLocaleString('en-GB')} in total</span>
+                  </p>
+                  <Bars days={store.orders.days} unit="order" width={720} height={96} class="mt-4 h-24 w-full" />
+                  <p class="mt-1.5 flex justify-between text-xs text-muted-foreground"><span>{formatDay(new Date(now.getTime() - 30 * 24 * 60 * 60_000))}</span><span>Now</span></p>
+                </Fragment>
               ) : (
-                <span class="muted small">Only the store can turn it on again</span>
+                <p class="text-muted-foreground">No orders yet.</p>
               )}
-            </span>
-          </li>
-          <li>
-            <span class="grow">Test store<span class="line muted">One of our own stores.</span></span>
-            <span class="onoff">{store.test ? 'Yes' : 'No'}</span>
-            <span class="buttons">
-              <a class="button" href={changeUrl({ action: 'test-store', storeId: store.id, to: store.test ? 'off' : 'on' })}>{store.test ? 'Take off the mark' : 'Mark as test'}</a>
-            </span>
-          </li>
-        </ul>
-      </section>
-    )
-  }
+            </Card>
+            {!left && done < store.setup.length && (
+              <Card title="Setup" note={`${done} of ${store.setup.length} steps`} flush>
+                <ul class="divide-y">
+                  {store.setup.map(({ step, done: finished }) => (
+                    <li class="flex items-center gap-3 px-4 py-2.5"><Status kind={finished ? 'good' : 'none'} /><span class:list={[finished && 'text-muted-foreground']}>{setupNames[step]}</span>{!finished && <span class="ml-auto text-[0.8125rem] text-muted-foreground">Not yet</span>}</li>
+                  ))}
+                </ul>
+                <p slot="foot" class="border-t px-4 py-2.5 text-[0.8125rem] text-muted-foreground">Theme and order card count when the store ticks them. We can’t see those.</p>
+              </Card>
+            )}
+          </Fragment>
+        )
+      }
+      {
+        tab === 'features' && (
+          <Card flush>
+            <ul class="divide-y">
+              {store.features.map((item) => {
+                const { name: feature } = featureNames[item.feature];
+                const own = item.exception && !item.exception.ended;
+                const to = item.on ? 'off' : 'on';
+                return (
+                  <FeatureRow name={feature} note={capital(featureReason(item, store.plan))} state={item.on === null ? 'Not known' : item.on ? 'On' : 'Off'} on={item.on}>
+                    {item.exception?.ended && item.exception.until && (
+                      <p slot="more" class="text-[0.8125rem] text-muted-foreground">Was {item.exception.on ? 'on' : 'off'} for this store until {formatDay(item.exception.until)}</p>
+                    )}
+                    <a class={button()} data-opens="dialog" href={changeUrl({ action: 'feature', storeId: store.id, feature: item.feature, to: own ? 'default' : to, until: null })}>
+                      {own ? 'End exception' : `Turn ${to}`}<span class="sr-only"> {feature}</span>
+                    </a>
+                  </FeatureRow>
+                );
+              })}
+              <FeatureRow
+                name="Number of products"
+                note={limited ? `Only for this store${exceptionEnd(limitException)}` : limit === undefined ? 'Depends on the plan, which we don’t know' : 'As in its plan'}
+                state={limitText(limit)}
+              >
+                {limitException?.ended && limitException.until && (
+                  <p slot="more" class="text-[0.8125rem] text-muted-foreground">Was {limitText(limitException.limit).toLowerCase()} for this store until {formatDay(limitException.until)}</p>
+                )}
+                {limited && <a class={button('ghost')} data-opens="dialog" href={changeUrl({ action: 'products', storeId: store.id, to: 'default', until: null })}>End exception</a>}
+                <a class={button()} data-opens="dialog" href={`/change?action=products&store=${encodeURIComponent(store.id)}`}>Change<span class="sr-only"> the number of products</span></a>
+              </FeatureRow>
+            </ul>
+          </Card>
+        )
+      }
+      {
+        tab === 'products' && (
+          <Card flush>
+            {store.products.total === 0 ? (
+              <Empty title="No product is set up yet">Offer the store some help if this lasts.</Empty>
+            ) : (
+              <Fragment>
+                <table class="data-table">
+                  <thead><tr><th>Product</th><th>State</th><th>Changed</th></tr></thead>
+                  <tbody>
+                    {store.products.newest.map((product) => (
+                      <tr class="max-lg:grid max-lg:grid-cols-[1fr_auto] max-lg:gap-x-3 max-lg:py-2.5">
+                        <td class="w-3/5 max-w-0 max-lg:col-span-2 max-lg:h-auto max-lg:w-auto max-lg:max-w-none max-lg:min-w-0 max-lg:py-0.5"><span class="line-clamp-2" title={product.title}>{product.title}</span></td>
+                        <td class="max-lg:h-auto max-lg:py-0.5 max-lg:pl-4"><Status kind={productMark[product.state]}>{productStates[product.state]}</Status></td>
+                        <td class="text-muted-foreground max-lg:h-auto max-lg:py-0.5"><Time at={product.changedAt} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {store.products.total > store.products.newest.length && (
+                  <p class="border-t px-4 py-2.5 text-[0.8125rem] text-muted-foreground">The last {store.products.newest.length} of {store.products.total} that changed.</p>
+                )}
+              </Fragment>
+            )}
+          </Card>
+        )
+      }
+      {
+        tab === 'activity' && (
+          <Card flush>
+            {store.changes.length ? <Activity changes={store.changes} hideStore /> : <Empty title="We changed nothing for this store">What you change for it shows up here.</Empty>}
+          </Card>
+        )
+      }
+    </div>
 
-  <section>
-    <h2>History</h2>
-    <Changes changes={store.changes} hideStore />
-    <p class="muted small">Installed on {formatDay(store.installedAt)}. {store.changes.length === 0 && 'We changed nothing for this store.'}</p>
-  </section>
-  <p class="muted small">
-    Elsewhere: payments and the store’s contact address in <a href="https://partners.shopify.com" rel="noreferrer">Shopify Partners</a>, charts in <a href="https://eu.posthog.com" rel="noreferrer">PostHog</a>.
-  </p>
+    <aside aria-label="Facts about this store" class="grid gap-5 max-lg:rounded-lg max-lg:border max-lg:p-4">
+      <dl class="grid gap-2.5 [&_dt]:text-muted-foreground [&>div]:flex [&>div]:items-baseline [&>div]:justify-between [&>div]:gap-3">
+        <div><dt>Plan</dt><dd class="text-right" title={plan.note}>{plan.name}</dd></div>
+        <div><dt>Live products</dt><dd class="text-right">{store.liveProducts}{typeof limit === 'number' && ` of ${limit}`}</dd></div>
+        <div><dt>Setup</dt><dd class="text-right">{done === store.setup.length ? 'Done' : `${done} of ${store.setup.length} steps`}</dd></div>
+        <div><dt>Installed</dt><dd class="text-right">{formatDay(store.installedAt)}</dd></div>
+        {store.uninstalledAt && <div><dt>Left</dt><dd class="text-right">{formatDay(store.uninstalledAt)}</dd></div>}
+        {store.plan && <div><dt>Plan last seen</dt><dd class="text-right">{formatDay(store.plan.at)}</dd></div>}
+      </dl>
+      {
+        !left && (
+          <div class="grid gap-3 border-t pt-4">
+            <div class="flex items-center justify-between gap-3">
+              <div><p>Statistics</p><p class="text-[0.8125rem] text-muted-foreground">{store.statistics ? 'On' : 'Off. Only the store can turn it on'}</p></div>
+              {store.statistics && <a class={button()} data-opens="dialog" href={changeUrl({ action: 'statistics', storeId: store.id, to: 'off', erase: false })}>Turn off<span class="sr-only"> statistics</span></a>}
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <div><p>Test store</p><p class="text-[0.8125rem] text-muted-foreground">{store.test ? 'Yes, one of our own' : 'No'}</p></div>
+              <a class={button()} data-opens="dialog" href={changeUrl({ action: 'test-store', storeId: store.id, to: store.test ? 'off' : 'on' })}>{store.test ? 'Unmark' : 'Mark'}<span class="sr-only"> as a test store</span></a>
+            </div>
+          </div>
+        )
+      }
+      <div class="grid justify-items-start gap-1 border-t pt-4 text-[0.8125rem] text-muted-foreground">
+        <a class="flex items-center gap-1 hover:text-foreground max-lg:min-h-11" href="https://partners.shopify.com" rel="noreferrer">Contact and payments in Shopify Partners<Out class="size-3.5" aria-hidden="true" /></a>
+        <a class="flex items-center gap-1 hover:text-foreground max-lg:min-h-11" href="https://eu.posthog.com" rel="noreferrer">Use in PostHog<Out class="size-3.5" aria-hidden="true" /></a>
+      </div>
+    </aside>
+  </div>
 </Layout>

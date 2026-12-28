@@ -1,0 +1,11 @@
+---
+import { ago, formatMoment } from '../lib/format.ts';
+
+/** "3 hours ago", with the exact moment behind it. */
+interface Props {
+  at: string;
+}
+const { at } = Astro.props;
+---
+
+<time datetime={at} title={formatMoment(at)} class="whitespace-nowrap">{ago(at, Astro.locals.data.now())}</time>
