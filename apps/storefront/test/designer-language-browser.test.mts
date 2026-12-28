@@ -21,7 +21,10 @@ for (const engine of [chromium, firefox])
     const host = files.find((file) => /^insignia-frame-host-.*\.js$/.test(file));
     const modal = files.find((file) => /^insignia-modal-.*\.js$/.test(file));
     assert(host && modal, 'build the storefront before running its browser tests');
-    const imports = `import {createDesignerFrame} from '/${host}';
+    // The bundler may shorten an export that only our own chunks import.
+    const imports = `import * as host from '/${host}';
+ const {prewarmDesignerAssets,...others}=host;
+ const [createDesignerFrame]=Object.values(others);
  import {prepareDesignerLanguage} from '/${modal}';
  await prepareDesignerLanguage('de');`;
     const html = `<!doctype html><html lang="en"><title>Shopify product page</title><body><button id="open">Customize</button><script type="module">
