@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import AdminDisclosure from '../../../../frontend/admin/src/components/AdminDisclosure';
+import AdminSkeleton from '../../../../frontend/admin/src/components/AdminSkeleton';
 import { useAdminLocale, withAdminLocale } from '../../../../frontend/admin/src/shared/admin-i18n';
 import { useAdminPageReady } from '../../../../frontend/admin/src/shared/admin-page-ready';
-import AdminSkeleton from '../components/AdminSkeleton';
 import { authenticatedJson } from '../shared/admin-request.js';
 
 type RequestView = {
