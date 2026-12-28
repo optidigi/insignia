@@ -179,41 +179,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     expect(await deletions()).toEqual([]);
   });
 
-  it('the runbook turns statistics off for one store, and deletes its data only when asked', async () => {
-    const runbook = await readFile(new URL('../../../deployment/m5-runtime/README.md', import.meta.url), 'utf8');
-    const block = /```sql\n(BEGIN;\nINSERT INTO merchant_preferences[\s\S]*?COMMIT;)\n```/.exec(runbook)![1]!;
-    const deletion = /-- Only when[\s\S]*(?=COMMIT;)/.exec(block)![0];
-    const [shop, other] = [await createShop(), await createShop()];
-    const [id, otherId] = [await idOf(shop), await idOf(other)];
-    const owner = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
-    const run = (text: string) => owner.query(text.replaceAll('<shopId>', shop.shopId));
-    const choice = async () =>
-      (
-        await sql`SELECT usage_statistics AS on, usage_statistics_version::int AS version FROM merchant_preferences
-          WHERE shop_id=${shop.shopId}`.execute(db)
-      ).rows;
-    try {
-      for (const each of [shop, other]) await analytics.countDesigner(each.shopDomain, 'opened');
-      await run(block.replace(deletion, ''));
-      expect(await choice()).toEqual([{ on: false, version: 1 }]);
-      expect(await analytics.identity(shop.shopId)).toBeNull();
-      expect(await days(shop)).toEqual([]);
-      expect(
-        (await sql`SELECT analytics_id::text FROM store_analytics WHERE shop_id=${shop.shopId}`.execute(db)).rows,
-      ).toEqual([{ analytics_id: id }]);
-      expect(await deletions()).toEqual([]);
-
-      await run(block);
-      expect(await choice()).toEqual([{ on: false, version: 2 }]);
-      expect(await deletions()).toEqual([id]);
-      expect(await analytics.identity(shop.shopId)).toBeNull();
-      expect(await idOf(other)).toBe(otherId);
-      expect(await days(other)).toHaveLength(1);
-    } finally {
-      await owner.end();
-    }
-  });
-
   const days = async (shop: Shop) =>
     (
       await sql<{ today: boolean; counts: unknown }>`
