@@ -208,6 +208,71 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     expect(await deletions()).toEqual([]);
   });
 
+  const days = async (shop: Shop) =>
+    (
+      await sql<{ today: boolean; counts: unknown }>`
+        SELECT day=(clock_timestamp() AT TIME ZONE 'UTC')::date AS today, counts FROM designer_days
+        WHERE shop_id=${shop.shopId} ORDER BY day`.execute(db)
+    ).rows;
+  const finish = (shop: Shop) => sql`UPDATE designer_days SET day=day-1 WHERE shop_id=${shop.shopId}`.execute(db);
+
+  it('adds up reports of the Designer that arrive together, per store and UTC day', async () => {
+    const [shop, other] = [await createShop(), await createShop()];
+    await Promise.all([
+      ...Array.from({ length: 20 }, () => analytics.countDesigner(shop.shopDomain, 'opened')),
+      ...Array.from({ length: 5 }, () => analytics.countDesigner(shop.shopDomain, 'added_to_cart')),
+      analytics.countDesigner(other.shopDomain, 'opened'),
+      analytics.countDesigner('unknown.myshopify.com', 'opened'),
+    ]);
+    expect(await days(shop)).toEqual([{ today: true, counts: { opened: 20, added_to_cart: 5 } }]);
+    expect(await days(other)).toEqual([{ today: true, counts: { opened: 1 } }]);
+  });
+
+  it('gives a finished day to one worker, and never the present day', async () => {
+    const shop = await createShop();
+    await sql`DELETE FROM designer_days`.execute(db);
+    await analytics.countDesigner(shop.shopDomain, 'opened');
+    // Shortly after midnight yesterday still waits, so this moves it two days back.
+    await finish(shop);
+    await finish(shop);
+    await analytics.countDesigner(shop.shopDomain, 'left_artwork');
+    const taken = await Promise.all(Array.from({ length: 6 }, () => analytics.takeDesignerDay()));
+    expect(taken.filter(Boolean)).toMatchObject([{ shopId: shop.shopId, counts: { opened: 1 } }]);
+    expect(taken.find(Boolean)?.day).toMatch(/^\d{4}-\d\d-\d\d$/);
+    expect(await analytics.takeDesignerDay()).toBeNull();
+    expect(await days(shop)).toEqual([{ today: true, counts: { left_artwork: 1 } }]);
+  });
+
+  it('removes the waiting counts when statistics are turned off, and counts nothing until they are on', async () => {
+    const shop = await createShop();
+    await analytics.countDesigner(shop.shopDomain, 'opened');
+    const late = Promise.all(Array.from({ length: 8 }, () => analytics.countDesigner(shop.shopDomain, 'opened')));
+    await db.transaction().execute((tx) =>
+      createMerchantPreferencesRepository(tx).save(shop.shopId, shop.shopDomain, {
+        action: 'usageStatistics',
+        authority: 'a'.repeat(64),
+        expectedVersion: '0',
+        usageStatistics: false,
+      }),
+    );
+    await late;
+    await analytics.countDesigner(shop.shopDomain, 'opened');
+    expect(await days(shop)).toEqual([]);
+    await setUsage(shop, true, '1');
+    await analytics.countDesigner(shop.shopDomain, 'opened');
+    expect(await days(shop)).toEqual([{ today: true, counts: { opened: 1 } }]);
+  });
+
+  it('erases the counts with the store, and takes no report after it', async () => {
+    const shop = await createShop();
+    await analytics.countDesigner(shop.shopDomain, 'opened');
+    await uninstall(shop);
+    await erase(shop);
+    expect(await days(shop)).toEqual([]);
+    await analytics.countDesigner(shop.shopDomain, 'opened');
+    expect(await days(shop)).toEqual([]);
+  });
+
   it('lets the worker role of queue-roles.sql do its part and no more', async () => {
     const role = `analytics_worker_${randomUUID().replaceAll('-', '')}`;
     const grants = (await readFile(new URL('../../../scripts/worker/queue-roles.sql', import.meta.url), 'utf8'))
@@ -228,8 +293,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
         'INSERT INTO analytics_deletions VALUES (gen_random_uuid())',
         'SELECT overlays FROM merchant_preferences',
         'UPDATE merchant_preferences SET usage_statistics=true',
+        "UPDATE designer_days SET counts='{}'",
       ])
         await expect(pool.query(refused)).rejects.toMatchObject({ code: '42501' });
+      await analytics.countDesigner(shop.shopDomain, 'opened');
+      await finish(shop);
+      await finish(shop);
+      expect(await worker.storeAnalytics.takeDesignerDay()).not.toBeNull();
       await setUsage(shop, false, '0');
       expect(await worker.storeAnalytics.identity(shop.shopId)).toBeNull();
       await setUsage(shop, true, '1');

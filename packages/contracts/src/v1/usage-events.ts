@@ -73,7 +73,60 @@ export const STORE_PREVIEW_FAILURES = [
   'preview-not-started',
 ] as const;
 
+/** Files the Designer refused, and errors it showed. Also the names of their totals in `designer_day_counted`. */
+const DESIGNER_FAILURES = [
+  'refused_file_too_large',
+  'refused_unsupported_file_type',
+  'refused_dimensions_too_large',
+  'refused_too_large_to_process',
+  'refused_inspection_rejected',
+  // Uploading a file.
+  'error_read_failed',
+  'error_upload_failed',
+  'error_processing_failed',
+  'error_processing_timeout',
+  // Opening the Designer.
+  'error_open_failed',
+  'error_not_found',
+  'error_other_session',
+  'error_item_gone',
+  // Preparing the price or adding to the cart. Some also occur in the two groups above.
+  'error_unknown',
+  'error_unavailable',
+  'error_review_required',
+  'error_artwork_expired',
+  'error_position_invalid',
+  'error_product_unavailable',
+  'error_unsupported_market',
+  'error_country_required',
+  'error_entitlement_denied',
+  'error_capacity',
+  'error_cart_lines',
+  'error_busy',
+  'error_rate_limited',
+  'error_session_limited',
+  'error_session_quota',
+  'error_company_buyer',
+  'error_cart_busy',
+  'error_cart_rejected',
+  'error_cart_rejected_stock',
+  'error_cart_undone_stock',
+  'error_cart_unconfirmed',
+] as const;
+/** All that a shopper's page may report: one code, without any ID. `left_`: closed there, the furthest step reached. */
+const DESIGNER_REPORTS = [
+  'opened',
+  'left_artwork',
+  'left_quantities',
+  'left_review',
+  'added_to_cart',
+  ...DESIGNER_FAILURES,
+] as const;
+export const DesignerReportSchema = z.strictObject({ code: z.enum(DESIGNER_REPORTS) });
+export type DesignerReport = z.infer<typeof DesignerReportSchema>['code'];
+
 const count = z.number().int().min(0).max(100_000);
+const total = z.number().int().min(0);
 const event = <Name extends string, Shape extends z.ZodRawShape>(name: Name, properties: Shape) =>
   z.strictObject({ name: z.literal(name), properties: z.strictObject(properties) });
 
@@ -141,7 +194,39 @@ export const UsageEventSchema = z.discriminatedUnion('name', [
     test_order: z.boolean(),
     artwork_to_follow: z.boolean(),
   }),
+  /**
+   * Where do shoppers stop in the Designer, and what gets in their way? One store's totals of one UTC day. `opened`
+   * starts at the artwork step; `left` can be missed when a page ends suddenly.
+   */
+  event('designer_day_counted', {
+    opened: total,
+    reached_quantities: total,
+    reached_review: total,
+    added_to_cart: total,
+    left: total,
+    ...(Object.fromEntries(DESIGNER_FAILURES.map((code) => [code, total])) as Record<
+      (typeof DESIGNER_FAILURES)[number],
+      typeof total
+    >),
+  }),
 ]);
 export type UsageEvent = z.infer<typeof UsageEventSchema>;
 export type UsageEventName = UsageEvent['name'];
 export type UsageProperties<Name extends UsageEventName> = Extract<UsageEvent, { name: Name }>['properties'];
+
+/** The properties of `designer_day_counted`, from how often each code was reported. Ignores codes it doesn't know. */
+export function designerDay(counts: Readonly<Record<string, number>>): UsageProperties<'designer_day_counted'> {
+  const of = (code: DesignerReport) => counts[code] ?? 0;
+  const reachedReview = of('left_review') + of('added_to_cart');
+  return {
+    opened: of('opened'),
+    reached_quantities: of('left_quantities') + reachedReview,
+    reached_review: reachedReview,
+    added_to_cart: of('added_to_cart'),
+    left: of('left_artwork') + of('left_quantities') + of('left_review'),
+    ...(Object.fromEntries(DESIGNER_FAILURES.map((code) => [code, of(code)])) as Record<
+      (typeof DESIGNER_FAILURES)[number],
+      number
+    >),
+  };
+}

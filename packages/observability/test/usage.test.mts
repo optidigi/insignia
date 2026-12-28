@@ -38,6 +38,7 @@ function setup(
     store: () => ({
       identity: async () => ({ analyticsId, secret: Buffer.alloc(32, 7), plan: 'free', shopDomain }),
       changePlan: async () => null,
+      countDesigner: async () => {},
       ...options.store,
     }),
     logger: { warn: (event, details) => logged.push([event, details]) },
@@ -91,6 +92,26 @@ test('does nothing without a project key', async () => {
   usage.track({ shopId }, 'setup_created', {});
   await usage.stop(100);
   assert.deepEqual(sent, []);
+});
+
+test('counts a shopper’s report without sending anything, and nothing without a project key', async () => {
+  const counted: string[] = [];
+  const store = { countDesigner: async (shop: string, code: string) => void counted.push(`${shop} ${code}`) };
+  const { usage, sent } = setup({ store });
+  usage.countDesigner(shopDomain, 'opened');
+  await usage.stop(100);
+  assert.deepEqual([counted.splice(0), sent], [[`${shopDomain} opened`], []]);
+  const off = setup({ store, env: { POSTHOG_PROJECT_KEY: '' } });
+  off.usage.countDesigner(shopDomain, 'opened');
+  await off.usage.stop(100);
+  assert.deepEqual(counted, []);
+});
+
+test('gives an event the time it is about', async () => {
+  const { usage, sent } = setup();
+  usage.track({ shopId }, 'setup_created', {}, { at: new Date('2026-12-27T12:00:00Z') });
+  await usage.stop(2000);
+  assert.equal(sent[0]?.timestamp, '2026-12-27T12:00:00.000Z');
 });
 
 test('marks our own test stores by their domain', async () => {

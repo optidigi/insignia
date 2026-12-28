@@ -14,6 +14,7 @@ import {
 import { createDesignerModal, designerLocale } from './modal';
 import type { RemovedItem } from './removed-items';
 import type { RepairAction } from './repair';
+import { designerUsage, reportUsage } from './usage';
 
 /**
  * How long a loaded Designer may take to acknowledge a host close request before the host closes it
@@ -137,6 +138,7 @@ export function createDesignerFrame(input: {
   let pendingRepair: Pick<CartRequest, 'requestId' | 'signal'> | undefined;
   const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let ready = false;
+  let step = 0;
   // The cart line a (re)initialized frame compares against; a native cart edit can move it (#341).
   let baseline = input.initialBaseline;
   let initialized = false;
@@ -232,6 +234,7 @@ export function createDesignerFrame(input: {
     if (!frame.hidden && modal.dialog.open) {
       frame.focus();
       send('insignia:designer:open', openMessage());
+      designerUsage.shown(step);
     }
   }
   frame.addEventListener('load', () => {
@@ -283,6 +286,15 @@ export function createDesignerFrame(input: {
     if (data.type === 'insignia:designer:initialized' && !failed) {
       initializedMessage = true;
       finishInitialization();
+      return;
+    }
+    if (data.type === 'insignia:designer:step' && typeof data.step === 'number') {
+      step = data.step;
+      if (!frame.hidden) designerUsage.reached(step);
+      return;
+    }
+    if (data.type === 'insignia:designer:failure' && typeof data.code === 'string') {
+      reportUsage(data.code);
       return;
     }
     if (data.type === 'insignia:designer:close-acknowledged') {
@@ -378,6 +390,7 @@ export function createDesignerFrame(input: {
         value = await input.ports.review.prepare({ ...data.request, signal: controller.signal } as CartRequest);
       else if (data.action === 'commit' && input.ports) {
         committing = controller;
+        designerUsage.writing();
         value = await input.ports.cart.commit({
           ...data.request,
           signal: controller.signal,
@@ -391,6 +404,7 @@ export function createDesignerFrame(input: {
       } else if (data.action === 'other-lines' && input.ports?.cart.otherLines)
         value = await input.ports.cart.otherLines({ ...data.request, signal: controller.signal });
       else throw new Error('Unsupported designer operation');
+      if (data.action === 'commit' && matchesCartReceipt(value, data.request)) designerUsage.written(true);
       if (!controller.signal.aborted) {
         if (data.action === 'commit' && matchesCartReceipt(value, data.request) && value.authority === 'shopify')
           applied = data.request;
@@ -402,6 +416,7 @@ export function createDesignerFrame(input: {
         send('insignia:designer:result', { id: data.id, ok: false, failure: portFailure(error) });
     } finally {
       controllers.delete(data.id);
+      if (data.action === 'commit') designerUsage.written(false);
       if (data.action === 'commit' && committing === controller) {
         committing = undefined;
         if (pendingRepair && !controller.signal.aborted && !pendingRepair.signal.aborted)
@@ -461,7 +476,10 @@ export function createDesignerFrame(input: {
       frame.hidden = false;
       modal.show();
       if (ready) send('insignia:designer:open', openMessage());
-      if (initialized) frame.focus();
+      if (initialized) {
+        frame.focus();
+        designerUsage.shown(step);
+      }
       return true;
     },
     prices(config: ProductConfig, wording?: MerchantCustomerWordingView, request?: CartRequest) {

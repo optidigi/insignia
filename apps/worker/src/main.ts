@@ -5,6 +5,7 @@ import { createShopifyOfflineRefreshTransport, readShopifyOrder, readShopifyOrde
 import { createAnalyticsDeletion } from './analytics-deletion.js';
 import { loadCredentialKeys, resolveWorkerHealthHost } from './config.js';
 import { createWorkerDatabase } from './database.js';
+import { createDesignerDays } from './designer-days.js';
 import { runLocalDiagnostic } from './diagnostic.js';
 import { createWorkerFailureReporter, withCredentialCause } from './failure-detail.js';
 import {
@@ -135,6 +136,7 @@ if (process.argv.includes('--diagnostic')) {
     productPresence,
     leftoverProductFields,
     analyticsDeletion: createAnalyticsDeletion({ store: core.storeAnalytics, env: process.env }),
+    designerDays: createDesignerDays({ store: core.storeAnalytics, track: usage.track }),
   });
   const checkSchemaLedger = createSchemaLedgerCheck({ database: pool, logger: queue.observability.logger });
   const recoveryTimer = setInterval(() => {

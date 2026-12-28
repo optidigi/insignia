@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import type { Connect } from 'vite';
 import { handleBuyerRequest } from '../../web/src/server/buyer/http.ts';
+import { withDesignerUsage } from '../../web/src/server/buyer/usage-http.ts';
 import { fixture } from '../../web/test/support/buyer-fixture.mts';
 import {
   type AjaxItem,
@@ -23,7 +25,7 @@ const GARMENT: Record<string, number> = { NL: 2000, GB: 1709, JP: 353100 };
  * Shopify's signed routing, catalog, entitlement, readiness and cart are synthetic; a signed price
  * holds only in its signed country.
  */
-async function openStore(t: TestContext) {
+async function openStore(t: TestContext, { fakeClock = true } = {}) {
   const f = await fixture(t, { representativePricing: true, selectedBrowser: true });
   const state = {
     country: 'NL',
@@ -34,6 +36,10 @@ async function openStore(t: TestContext) {
     adds: 0,
     confirmed: false,
     markets: [] as (string | null)[],
+    /** How the server takes usage reports. `old`: it knows nothing of them. */
+    usage: 'old' as 'old' | 'counts' | 'hangs' | 'refuses',
+    reports: [] as { body: string; query: string; referrer: string | undefined }[],
+    adding: Promise.resolve(),
   };
   const cart = () => ({
     items: state.items.map((item) => {
@@ -58,6 +64,14 @@ async function openStore(t: TestContext) {
       }
       if (url.pathname.startsWith(prefix)) {
         if (url.pathname.endsWith('/config')) state.markets.push(url.searchParams.get('marketId'));
+        if (url.pathname === `${prefix}usage`) {
+          const body = await new Response(webBody(req)).text();
+          state.reports.push({ body, query: url.search, referrer: req.headers.referer });
+          if (state.usage === 'hangs') return;
+          res.statusCode = state.usage === 'counts' ? 204 : 401;
+          res.end();
+          return;
+        }
         url.searchParams.set('shop', f.shopDomain);
         const init: RequestInit & { duplex?: 'half' } = {
           method: req.method,
@@ -65,7 +79,10 @@ async function openStore(t: TestContext) {
           ...(req.method === 'GET' ? {} : { body: webBody(req), duplex: 'half' }),
         };
         const request = new Request(url, init);
-        const response = await handleBuyerRequest(request, f.services, url.pathname.slice(prefix.length));
+        const route = url.pathname.slice(prefix.length);
+        const response = withDesignerUsage(route, await handleBuyerRequest(request, f.services, route), {
+          enabled: state.usage !== 'old',
+        });
         if (url.pathname.endsWith('/confirm') && response.status === 200) state.confirmed = true;
         res.statusCode = response.status;
         for (const [key, value] of response.headers) res.setHeader(key, value);
@@ -86,6 +103,7 @@ async function openStore(t: TestContext) {
         return;
       }
       if (url.pathname === '/cart/add.js') {
+        await state.adding;
         state.adds++;
         const body = ajaxBody(await new Response(webBody(req)).json());
         state.items = [
@@ -129,12 +147,12 @@ async function openStore(t: TestContext) {
   await server.listen();
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
-  await page.clock.install({ time: new Date('2026-10-12T12:00:00Z') });
+  if (fakeClock) await page.clock.install({ time: new Date('2026-10-12T12:00:00Z') });
   await page.route('https://synthetic.invalid/product.png', (route) => route.fulfill(previewPhoto));
   const frame = page.frameLocator('iframe');
-  async function visit(element: 'insignia-buyer' | 'insignia-cart-repair', country: string) {
+  async function visit(element: 'insignia-buyer' | 'insignia-cart-repair', country: string, hash = '') {
     state.country = country;
-    await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
+    await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}/${hash}`);
     await page.evaluate(
       ({ element, productId, country }) => {
         const host = document.createElement(element);
@@ -177,7 +195,30 @@ async function openStore(t: TestContext) {
           item.quantity,
         ];
       });
-  return { f, state, page, frame, visit, design, total, add, signed };
+  async function open() {
+    await page.getByRole('button', { name: 'Customize this product' }).click();
+    await frame.locator('.app').waitFor({ timeout: 10_000 });
+  }
+  async function close() {
+    await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
+    const question = frame.getByRole('button', { name: 'Close', exact: true });
+    const dialog = page.locator('dialog');
+    // The Designer asks first when there is work to lose.
+    for (let tries = 0; (await dialog.isVisible()) && !(await question.isVisible()) && tries < 40; tries++)
+      await delay(50);
+    if (await question.isVisible()) await question.click();
+    await dialog.waitFor({ state: 'hidden' });
+  }
+  /** Waits for as many reports as named, and a moment longer for one too many. */
+  async function reported(...codes: string[]) {
+    for (let tries = 0; state.reports.length < codes.length && tries < 40; tries++) await delay(50);
+    await delay(300);
+    assert.deepEqual(
+      state.reports.splice(0),
+      codes.map((code) => ({ body: JSON.stringify({ code }), query: '', referrer: undefined })),
+    );
+  }
+  return { f, state, page, frame, visit, design, total, add, signed, open, close, reported };
 }
 const needsDatabase = { skip: !process.env.DATABASE_URL };
 
@@ -259,6 +300,109 @@ for (const { country, currency, unit, total: price } of [
     assert.deepEqual([...new Set(store.state.markets)], ['42'], 'every read names the Market');
   });
 }
+
+for (const usage of ['counts', 'hangs', 'refuses'] as const)
+  test(
+    `usage: adding to the cart is reported once, and never as left, when the server ${usage}`,
+    needsDatabase,
+    async (t) => {
+      const { state, design, total, add, reported } = await openStore(t);
+      state.usage = usage;
+      await design('NL');
+      await total('€90.00');
+      await add();
+      assert.equal(state.adds, 1);
+      await reported('opened', 'added_to_cart');
+    },
+  );
+
+test('usage: each opening ends with the furthest step, also when the page goes away', needsDatabase, async (t) => {
+  const { state, page, frame, visit, open, close, reported } = await openStore(t);
+  // An answer that never comes holds up nothing here either.
+  state.usage = 'hangs';
+  await visit('insignia-buyer', 'NL');
+  await page.getByRole('button', { name: 'Customize this product' }).hover();
+  await delay(1000);
+  await reported();
+  await open();
+  await frame.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
+  const choose = (name: string, mimeType: string) =>
+    frame.locator('input[type=file]').setInputFiles({ name, mimeType, buffer: Buffer.from('x') });
+  await choose('Jan de Vries.pdf', 'application/pdf');
+  await frame.getByText('Choose a PNG, JPG or SVG image.').waitFor();
+  await reported('opened', 'refused_unsupported_file_type');
+  await page.keyboard.press('Escape');
+  await close();
+  await reported('left_artwork');
+
+  await open();
+  await frame.getByRole('button', { name: 'Choose artwork', exact: true }).click();
+  await frame.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
+  await frame.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+  await frame.locator('input[inputmode=numeric]:enabled').first().waitFor();
+  await frame.getByRole('button', { name: 'Artwork', exact: true }).click();
+  await reported('opened');
+  await page.goto('about:blank');
+  await reported('left_quantities');
+});
+
+test('usage: a Designer closed while the cart is written ends as added', needsDatabase, async (t) => {
+  const { state, page, frame, design, total, reported } = await openStore(t);
+  state.usage = 'counts';
+  await design('NL');
+  await total('€90.00');
+  let written = () => {};
+  state.adding = new Promise<void>((resolve) => {
+    written = resolve;
+  });
+  const adding = page.waitForRequest('**/cart/add.js');
+  await frame.getByRole('button', { name: 'Add to cart', exact: true }).click();
+  await adding;
+  await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  await reported('opened');
+  written();
+  await reported('added_to_cart');
+});
+
+test('usage: a Designer that can’t open is an error with its reason, not an opening', needsDatabase, async (t) => {
+  const { state, page, visit, reported } = await openStore(t);
+  state.usage = 'counts';
+  await visit('insignia-buyer', 'NL');
+  await page.route('**/v1/config?*', (route) =>
+    route.fulfill({
+      status: 422,
+      headers: { 'X-Insignia-Usage': '1' },
+      json: { code: 'UNSUPPORTED_MARKET', message: 'No' },
+    }),
+  );
+  await page.getByRole('button', { name: 'Customize this product' }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await reported('error_unsupported_market');
+});
+
+test('usage: an older server, a merchant’s preview and the theme editor get no report', needsDatabase, async (t) => {
+  // The fake clock hides the address the page was opened with.
+  const { state, page, visit, open, close, reported } = await openStore(t, { fakeClock: false });
+  await visit('insignia-buyer', 'NL');
+  await open();
+  await close();
+  await reported();
+  state.usage = 'counts';
+  await page.goto('about:blank');
+  await visit('insignia-buyer', 'NL', '#insignia-preview');
+  // Themes write their own address over it.
+  await page.evaluate(() => history.replaceState(null, '', '/?variant=222'));
+  await open();
+  await close();
+  await reported();
+  await page.goto('about:blank');
+  await page.addInitScript(() => Object.assign(window, { Shopify: { designMode: true } }));
+  await visit('insignia-buyer', 'NL');
+  await open();
+  await close();
+  await reported();
+});
 
 function nodeHeaders(values: import('node:http').IncomingHttpHeaders): Headers {
   const headers = new Headers();

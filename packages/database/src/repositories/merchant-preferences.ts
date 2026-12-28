@@ -83,9 +83,11 @@ export function createMerchantPreferencesRepository(db: DatabaseExecutor) {
                 await sql`UPDATE merchant_preferences SET customer_artwork_email=${command.notifications.customerArtworkEmail},notifications_version=notifications_version+1,updated_at=clock_timestamp() WHERE shop_id=${shopId} AND notifications_version=${command.expectedVersion}::bigint RETURNING shop_id`.execute(
                   db,
                 );
-      // Otherwise a plan change made while it is off would be reported once it is on again.
-      if (result.rows.length && command.action === 'usageStatistics' && !command.usageStatistics)
+      if (result.rows.length && command.action === 'usageStatistics' && !command.usageStatistics) {
+        // Otherwise a plan change made while it is off would be reported once it is on again.
         await sql`UPDATE store_analytics SET plan=NULL WHERE shop_id=${shopId}`.execute(db);
+        await sql`DELETE FROM designer_days WHERE shop_id=${shopId}`.execute(db);
+      }
       return result.rows.length ? read(shopId, shop, command.authority) : null;
     },
   };

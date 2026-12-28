@@ -280,7 +280,10 @@ export function previewInStore(input: {
     if (draft.live && published) {
       // The store never gets a handle on the admin.
       tab.opener = null;
-      tab.location.replace(page);
+      // The mark keeps the merchant out of the shoppers' numbers; without an opener the page is the ordinary one.
+      const own = new URL(page);
+      own.hash = 'insignia-preview';
+      tab.location.replace(own);
       reportUsage('store_preview_opened', { draft: false });
       return;
     }

@@ -194,7 +194,7 @@ async function press(input: {
 
 test('a live setup opens its own product page, without a link back to the admin', async () => {
   const { tab, listeners, failures } = await press({ live: true });
-  assert.equal(tab.address, 'https://shirts.example.test/products/shirt?view=a');
+  assert.equal(tab.address, 'https://shirts.example.test/products/shirt?view=a#insignia-preview');
   assert.equal(tab.opener, null);
   assert.equal(listeners.size, 0);
   assert.deepEqual(failures, []);
@@ -267,7 +267,8 @@ test('shoppers can’t open the page of a draft or archived product, so it is ne
     assert.equal(tab.address, 'https://preview.example.test/products_preview?preview_key=1#insignia-preview');
   }
   const { tab } = await press({ live: true, status: 'UNLISTED' });
-  assert.equal(tab.address, 'https://shirts.example.test/products/shirt?view=a');
+  assert.equal(tab.address, 'https://shirts.example.test/products/shirt?view=a#insignia-preview');
+  assert.equal(tab.opener, null);
 });
 
 test('a second press replaces the first, which then reports nothing', async (t) => {

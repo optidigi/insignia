@@ -84,6 +84,12 @@ DO $$ BEGIN
   GRANT SELECT(shop_id, installation_generation) ON public.shop_privacy_fences TO insignia_queue_consume;
  END IF;
 END $$;
+-- Finished days of Designer use, which it sends and removes.
+DO $$ BEGIN
+ IF to_regclass('public.designer_days') IS NOT NULL THEN
+  GRANT SELECT, DELETE ON public.designer_days TO insignia_queue_consume;
+ END IF;
+END $$;
 -- And whether the store has them on.
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.merchant_preferences'::regclass

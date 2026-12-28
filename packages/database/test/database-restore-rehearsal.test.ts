@@ -277,11 +277,33 @@ rehearse('a store that turned usage statistics off stays off, also without the c
   }
 });
 
+rehearse('a day of Designer use that was sent since the copy is not sent again', async () => {
+  const other = `${copy}_days`;
+  const add = (database: string, day: string) =>
+    value(database, `INSERT INTO designer_days VALUES($1,$2,'{"opened":1}')`, [state.sale.shopId, day]);
+  try {
+    await value(saved, 'INSERT INTO store_analytics(shop_id,secret) VALUES($1,$2) ON CONFLICT DO NOTHING', [
+      state.sale.shopId,
+      Buffer.alloc(32, 1),
+    ]);
+    await add(saved, '2026-12-26');
+    await admin.query(`CREATE DATABASE ${other} TEMPLATE ${saved}`);
+    await value(saved, 'DELETE FROM designer_days');
+    await add(saved, '2026-12-27');
+    file(other, 'carry-forward.sql');
+    expect(await value(other, 'SELECT string_agg(day::text, $1) FROM designer_days', [','])).toBe('2026-12-27');
+  } finally {
+    await admin.query(`DROP DATABASE IF EXISTS ${other} WITH (FORCE)`);
+  }
+});
+
 rehearse('the carry also works on databases from before migration 109', async () => {
   const [oldSaved, oldCopy] = [`${saved}_108`, `${copy}_108`];
-  const downs = ['ADD COLUMN usage_statistics', 'CREATE TABLE public.store_analytics'].map(
-    (made) => migrations.find(({ source }) => source.includes(made))!,
-  );
+  const downs = [
+    'CREATE TABLE public.designer_days',
+    'ADD COLUMN usage_statistics',
+    'CREATE TABLE public.store_analytics',
+  ].map((made) => migrations.find(({ source }) => source.includes(made))!);
   try {
     await admin.query(`CREATE DATABASE ${oldSaved} TEMPLATE ${saved}`);
     await on(oldSaved, async (pool) => {

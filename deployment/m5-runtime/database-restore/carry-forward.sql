@@ -67,6 +67,7 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('authority', 'owner_lifecycle_decisions', 'replace'), ('authority', 'uninstall_destinations', 'replace'),
   ('authority', 'uninstall_destination_events', 'add'), ('authority', 'shop_privacy_identity', 'add'),
   ('authority', 'store_analytics', 'replace'), ('authority', 'analytics_deletions', 'add'),
+  ('authority', 'designer_days', 'add'),
   ('artwork', 'artwork_assets', 'replace'), ('artwork', 'merchant_preview_assets', 'replace'),
   ('config', 'product_configs', 'replace'), ('config', 'config_revisions', 'replace'),
   ('config', 'config_revision_geometry', 'replace'), ('config', 'config_revision_presentation', 'replace'),
@@ -86,8 +87,8 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('receipts', 'webhook_obligation_facts', 'add'), ('receipts', 'shopify_expired_transport', 'add'),
   ('receipts', 'uninstall_delivery_authority', 'add'), ('receipts', 'generic_uninstall_scopes', 'add'),
   ('receipts', 'generic_uninstall_dispositions', 'add');
--- Absent before migration 109. Any other missing table must stop the carry.
-DELETE FROM carried WHERE tbl IN ('store_analytics', 'analytics_deletions') AND to_regclass('public.' || tbl) IS NULL;
+-- Absent before migrations 109 and 111. Any other missing table must stop the carry.
+DELETE FROM carried WHERE tbl IN ('store_analytics', 'analytics_deletions', 'designer_days') AND to_regclass('public.' || tbl) IS NULL;
 DELETE FROM carried WHERE grp = ANY (string_to_array(current_setting('carry.skip'), ','));
 
 CREATE TEMP TABLE report (tbl text, grp text, copy bigint, saved bigint, only_saved bigint, only_copy bigint, result bigint)
@@ -131,6 +132,8 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
   DELETE FROM public.customer_privacy_order_links c USING public.customer_privacy_receipts r WHERE r.inbox_id = c.inbox_id
     AND r.shop_id IN (SELECT shop_id FROM returned_shop) AND NOT EXISTS (SELECT 1 FROM carry.customer_privacy_order_links s
       WHERE s.inbox_id = c.inbox_id AND s.order_id = c.order_id);
+  -- A day that only the copy has was sent or removed since: it must not be sent again.
+  IF to_regclass('public.designer_days') IS NOT NULL THEN DELETE FROM public.designer_days; END IF;
   FOR t IN SELECT * FROM carried ORDER BY position LOOP
     SELECT string_agg(format('%I', attname), ',' ORDER BY attnum) INTO names FROM pg_attribute
       WHERE attrelid = format('public.%I', t.tbl)::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '';

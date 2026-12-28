@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BrowserUsageEventSchema, orderUsageResult, UsageEventSchema } from './usage-events.js';
+import {
+  BrowserUsageEventSchema,
+  DesignerReportSchema,
+  designerDay,
+  orderUsageResult,
+  UsageEventSchema,
+} from './usage-events.js';
 
 const accepted = (name: string, properties: unknown) => UsageEventSchema.safeParse({ name, properties }).success;
 
@@ -38,6 +44,34 @@ describe('usage events', () => {
     for (const { shape } of UsageEventSchema.options)
       for (const field of Object.values(shape.properties.shape as Record<string, { type: string }>))
         expect(['enum', 'number', 'boolean']).toContain(field.type);
+  });
+
+  it('takes one listed code from a shopper’s page and nothing beside it', () => {
+    const accepted = (value: unknown) => DesignerReportSchema.safeParse(value).success;
+    expect(accepted({ code: 'opened' })).toBe(true);
+    for (const value of [{ code: 'opened', visit: '1' }, { code: 'Logo of Jan' }, { code: ['opened'] }, {}, null])
+      expect(accepted(value)).toBe(false);
+  });
+
+  it('turns a day of codes into a funnel, and ignores a code it does not know', () => {
+    const properties = designerDay({
+      opened: 9,
+      left_artwork: 3,
+      left_quantities: 2,
+      left_review: 1,
+      added_to_cart: 2,
+      refused_file_too_large: 4,
+      later_code: 5,
+    });
+    expect(accepted('designer_day_counted', properties)).toBe(true);
+    expect(Object.fromEntries(Object.entries(properties).filter(([, value]) => value))).toEqual({
+      opened: 9,
+      reached_quantities: 5,
+      reached_review: 3,
+      added_to_cart: 2,
+      left: 6,
+      refused_file_too_large: 4,
+    });
   });
 
   it('sends an unknown order result as OTHER, never its message', () => {

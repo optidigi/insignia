@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import {
+  type DesignerReport,
   type UsageEvent,
   type UsageEventName,
   UsageEventSchema,
@@ -15,8 +16,8 @@ export type TrackUsage = <Name extends UsageEventName>(
   subject: UsageSubject,
   name: Name,
   properties: UsageProperties<Name>,
-  /** `once` names the fact, so a second report of it is dropped. */
-  options?: { once?: string },
+  /** `once` names the fact, so a second report of it is dropped. `at`: when it happened, if not now. */
+  options?: { once?: string; at?: Date },
 ) => void;
 export interface UsageTracking {
   /** False: nothing is sent, so work that only serves an event can be skipped. */
@@ -24,6 +25,8 @@ export interface UsageTracking {
   /** Returns at once and never throws. */
   track: TrackUsage;
   planSeen(shopId: string, plan: UsagePlan): void;
+  /** Adds one report of a shopper's page to the store's day. The worker sends the totals. */
+  countDesigner(shopDomain: string, code: DesignerReport): void;
   /** Sends what is left, for at most this long. */
   stop(timeoutMs: number): Promise<void>;
 }
@@ -33,6 +36,7 @@ export interface UsageStore {
     shopId: string,
   ): Promise<{ analyticsId: string; secret: Buffer; plan: UsagePlan | null; shopDomain: string } | null>;
   changePlan(shopId: string, plan: UsagePlan): Promise<UsagePlan | null>;
+  countDesigner(shopDomain: string, code: DesignerReport): Promise<void>;
 }
 
 const EU_HOST = 'https://eu.i.posthog.com';
@@ -44,6 +48,7 @@ export const usageTrackingOff: UsageTracking = {
   enabled: false,
   track: () => {},
   planSeen: () => {},
+  countDesigner: () => {},
   stop: async () => {},
 };
 
@@ -171,7 +176,7 @@ export function createUsageTracking(input: {
   const track: TrackUsage = (subject, name, properties, options) => {
     const event = UsageEventSchema.safeParse({ name, properties });
     if (!event.success) return lose();
-    const timestamp = new Date(now());
+    const timestamp = options?.at ?? new Date(now());
     later(() => send(subject, event.data, timestamp, options?.once));
   };
   return {
@@ -184,6 +189,12 @@ export function createUsageTracking(input: {
         if (!identity || identity.plan === plan) return;
         const from = await store.changePlan(shopId, plan);
         if (from) await send({ shopId }, { name: 'plan_changed', properties: { from, to: plan } }, new Date(now()));
+      });
+    },
+    countDesigner(shopDomain, code) {
+      later(async () => {
+        store ??= input.store();
+        await store.countDesigner(shopDomain, code);
       });
     },
     async stop(timeoutMs) {
