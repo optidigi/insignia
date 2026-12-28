@@ -19,6 +19,8 @@ test('exports only coarse counts under a read-only transaction and validates ret
   assert.deepEqual(await collectDatabaseSnapshot(db, now, 900), {
     processing: { observedAt: now, stalledCount: 3 },
     deletion: { observedAt: now, overdueCount: 4 },
+    // Unknown until the monitor may read it.
+    shopify: { observedAt: now, unreachableCount: null },
   });
   assert.match(commands[0] ?? '', /READ ONLY/);
   assert.equal(commands.at(-1), 'COMMIT');

@@ -1,7 +1,9 @@
-const COMPONENTS = ['availability', 'backup', 'processing', 'deletion'] as const;
+const REQUIRED = ['availability', 'backup', 'processing', 'deletion'] as const;
+/** `shopify`: optional, because a server from before it doesn't send it. */
+const COMPONENTS = [...REQUIRED, 'shopify'] as const;
 type Component = (typeof COMPONENTS)[number];
 export type Signal = { status: 'ok' | 'problem' | 'unknown'; count: number };
-export type Signals = Record<Component, Signal>;
+export type Signals = Record<(typeof REQUIRED)[number], Signal> & { shopify?: Signal };
 export type Heartbeat = { version: 1; eventId: string; timestamp: number; signals: Signals };
 type Alert = {
   version: 1;
@@ -14,6 +16,15 @@ type Alert = {
   count: number;
 };
 type Payload = Heartbeat | Alert;
+/** A new or returned error, from PostHog. */
+type Issue = {
+  event: string;
+  eventId: string;
+  project: string;
+  fingerprint: string;
+  name: string;
+  description: string;
+};
 type EventState = 'claimed' | 'capped' | 'suppressed' | 'recorded' | 'unknown' | 'submitted';
 type EventRecord = { at: number; digest: string | null; state: EventState; messageId?: string };
 type MonitorState = {
@@ -22,6 +33,8 @@ type MonitorState = {
   incidents: Partial<Record<Component | 'watchdog', { id: string; lastNotice: number }>>;
   day: string;
   sent: number;
+  /** Mails about errors, of those in `sent`. */
+  issuesSent?: number;
   suppressed: number;
   duplicates: number;
   lastSubmission?: { messageId: string; submittedAt: number };
@@ -38,6 +51,8 @@ export interface MonitorStorage extends StorageTransaction {
 export type EmailMessage = { from: { email: string; name: string }; to: string; subject: string; text: string };
 export interface Environment {
   RELAY_SECRET: string;
+  /** Only for `/v1/issues`. Without it that endpoint is closed. */
+  ISSUES_SECRET?: string;
   MONITOR: { getByName(name: string): { fetch(request: Request): Promise<Response> } };
   ALERT_EMAIL: { send(message: EmailMessage): Promise<unknown> };
 }
@@ -49,12 +64,16 @@ type Details = {
   incidentId: string;
   evidence: Signal['status'];
 };
-type Claim = { id: string; details: Details };
+type Mail = { subject: string; text: string };
+type Claim = { id: string; mail: Mail };
 type ResultValue = { state?: EventState; messageId?: string } & Record<string, unknown>;
 const FIVE_MINUTES = 300_000;
 const SIX_HOURS = 21_600_000;
 const SEVEN_DAYS = 604_800_000;
 const MAX_EVENTS = 20_000;
+const MAILS_A_DAY = 20;
+/** Errors leave room for the mails about an outage. */
+const ISSUE_MAILS_A_DAY = 10;
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { 'cache-control': 'no-store' } });
 const keys = (object: unknown, expected: readonly string[]): object is Record<string, unknown> =>
@@ -100,6 +119,7 @@ function isState(value: unknown): value is MonitorState {
     ) &&
     typeof value.day === 'string' &&
     finite(value.sent) &&
+    (value.issuesSent === undefined || finite(value.issuesSent)) &&
     finite(value.suppressed) &&
     finite(value.duplicates) &&
     (value.lastSubmission === undefined ||
@@ -115,9 +135,10 @@ function decodeState(value: unknown): MonitorState | undefined {
 }
 
 function validSignals(signals: unknown): signals is Signals {
+  const expected = isRecord(signals) && 'shopify' in signals ? COMPONENTS : REQUIRED;
   return (
-    keys(signals, COMPONENTS) &&
-    COMPONENTS.every(
+    keys(signals, expected) &&
+    expected.every(
       (key) =>
         keys(signals[key], ['status', 'count']) &&
         member(signals[key].status, ['ok', 'problem', 'unknown']) &&
@@ -125,6 +146,30 @@ function validSignals(signals: unknown): signals is Signals {
     )
   );
 }
+const ISSUE_EVENTS = { $error_tracking_issue_created: 'New', $error_tracking_issue_reopened: 'Returned' } as const;
+/** Our own codes only: anything else that PostHog sends never reaches a mail. */
+function validIssue(value: unknown): value is Issue {
+  return (
+    keys(value, ['event', 'eventId', 'project', 'fingerprint', 'name', 'description']) &&
+    member(value.event, ['$error_tracking_issue_created', '$error_tracking_issue_reopened']) &&
+    opaque(value.eventId) &&
+    /^[1-9]\d{0,11}$/.test(String(value.project)) &&
+    typeof value.fingerprint === 'string' &&
+    /^[a-f0-9]{64}$/.test(value.fingerprint) &&
+    [value.name, value.description].every((text) => typeof text === 'string' && /^[\w. -]{1,255}$/.test(text))
+  );
+}
+const issueMail = (issue: Issue): Mail => {
+  const state = ISSUE_EVENTS[issue.event as keyof typeof ISSUE_EVENTS];
+  return {
+    subject: `[Insignia] ${state} error: ${issue.name}`,
+    text: `${state} error in Insignia.\nError: ${issue.name}\nDetails: ${issue.description}\nhttps://eu.posthog.com/project/${issue.project}/error-tracking/fingerprint/${issue.fingerprint}`,
+  };
+};
+const noticeMail = (details: Details, now: number): Mail => ({
+  subject: `[Insignia production] ${details.component} ${details.event}`,
+  text: `Automated operational notice.\nComponent: ${details.component}\nEvent: ${details.event}\nIncident: ${details.incidentId}\nEvidence: ${details.evidence}\nSeverity: ${details.severity}\nAggregate count: ${details.count}\nObserved at: ${new Date(now).toISOString()}\nThis notice does not establish application or merchant readiness.`,
+});
 function validPayload(payload: unknown, heartbeat: boolean): payload is Payload {
   const fields = heartbeat
     ? ['version', 'eventId', 'timestamp', 'signals']
@@ -147,6 +192,8 @@ function validPayload(payload: unknown, heartbeat: boolean): payload is Payload 
         count(payload.count))
   );
 }
+const validSecret = (secret: unknown): secret is string =>
+  typeof secret === 'string' && secret.length >= 32 && secret.length <= 128;
 async function authenticated(request: Request, secret: string) {
   const hash = async (text: string) =>
     new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
@@ -189,8 +236,17 @@ const monitor = (env: Environment) => env.MONITOR.getByName('insignia-production
 export default {
   async fetch(request: Request, env: Environment) {
     try {
-      if (typeof env.RELAY_SECRET !== 'string' || env.RELAY_SECRET.length < 32 || env.RELAY_SECRET.length > 128)
-        return json({ error: 'relay_unconfigured' }, 503);
+      if (new URL(request.url).pathname === '/v1/issues') {
+        if (!validSecret(env.ISSUES_SECRET)) return json({ error: 'issues_unconfigured' }, 503);
+        if (!(await authenticated(request, env.ISSUES_SECRET))) return json({ error: 'unauthorized' }, 401);
+        if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+        const issue = await boundedJson(request);
+        if (!validIssue(issue)) return json({ error: 'invalid_payload' }, 400);
+        return await monitor(env).fetch(
+          new Request('https://internal/issues', { method: 'POST', body: JSON.stringify(issue) }),
+        );
+      }
+      if (!validSecret(env.RELAY_SECRET)) return json({ error: 'relay_unconfigured' }, 503);
       if (!(await authenticated(request, env.RELAY_SECRET))) return json({ error: 'unauthorized' }, 401);
       const path = new URL(request.url).pathname;
       if (path === '/v1/status' && request.method === 'GET')
@@ -229,7 +285,7 @@ export class AlertMonitor {
   async fetch(request: Request) {
     const now = this.clock();
     const path = new URL(request.url).pathname;
-    const raw: unknown = path.startsWith('/v1/') ? await request.json() : null;
+    const raw: unknown = path.startsWith('/v1/') || path === '/issues' ? await request.json() : null;
     if (path.startsWith('/v1/') && !validPayload(raw, path === '/v1/heartbeat'))
       return json({ error: 'invalid_payload' }, 400);
     const payload = validPayload(raw, path === '/v1/heartbeat') ? raw : null;
@@ -266,6 +322,7 @@ export class AlertMonitor {
       if (state.day !== day) {
         state.day = day;
         state.sent = 0;
+        delete state.issuesSent;
       }
       // Expiry keys sort by timestamp; cap cleanup work per request.
       const expired = await tx.list({
@@ -299,19 +356,19 @@ export class AlertMonitor {
         });
       }
       if (eventKey && state.eventCount >= MAX_EVENTS - 32) return persist({ error: 'dedup_capacity' }, 429);
-      const claim = async (id: string, details: Details): Promise<EventState> => {
+      const claim = async (id: string, mail: Mail, allowed = true): Promise<EventState> => {
         const previous = decodeEvent(await tx.get(`event:${id}`));
         if (previous) return previous.state;
         const record: EventRecord = {
           at: now,
           digest: id === eventKey ? digest : null,
-          state: state.sent < 20 ? 'claimed' : 'capped',
+          state: allowed && state.sent < MAILS_A_DAY ? 'claimed' : 'capped',
         };
         await putEvent(id, record);
         if (record.state === 'capped') state.suppressed++;
         else {
           state.sent++;
-          claims.push({ id, details });
+          claims.push({ id, mail });
         }
         return record.state;
       };
@@ -332,15 +389,29 @@ export class AlertMonitor {
           if (!active || active.id !== incidentId) return 'suppressed';
           delete state.incidents[component];
         }
-        return claim(id, {
-          component,
-          event: problem ? (active ? 'reminder' : 'problem') : 'recovery',
-          severity,
-          count,
-          incidentId,
-          evidence,
-        });
+        return claim(
+          id,
+          noticeMail(
+            {
+              component,
+              event: problem ? (active ? 'reminder' : 'problem') : 'recovery',
+              severity,
+              count,
+              incidentId,
+              evidence,
+            },
+            now,
+          ),
+        );
       };
+      if (path === '/issues') {
+        if (!validIssue(raw)) return persist({ error: 'invalid_payload' }, 400);
+        if (state.eventCount >= MAX_EVENTS - 32) return persist({ error: 'dedup_capacity' }, 429);
+        const sent = state.issuesSent ?? 0;
+        const outcome = await claim(`issue:${raw.eventId}`, issueMail(raw), sent < ISSUE_MAILS_A_DAY);
+        if (claims.length) state.issuesSent = sent + 1;
+        return persist({ state: outcome === 'claimed' ? 'recorded' : outcome });
+      }
       if (path === '/status')
         return persist({
           armed: state.heartbeat !== null,
@@ -392,6 +463,7 @@ export class AlertMonitor {
         if (!down)
           for (const component of COMPONENTS) {
             const signal = state.heartbeat.signals[component];
+            if (!signal) continue;
             await transition(
               component,
               signal.status !== 'ok',
@@ -405,14 +477,13 @@ export class AlertMonitor {
       }
       return persist({ armed: state.heartbeat !== null });
     });
-    for (const { id, details } of result.claims) {
+    for (const { id, mail } of result.claims) {
       let outcome: { state: 'unknown' } | { state: 'submitted'; messageId: string } = { state: 'unknown' };
       try {
         const sent = await this.env.ALERT_EMAIL.send({
           from: { email: 'alerts@insigniacustomizer.com', name: 'Insignia Alerts' },
           to: 'insignia@optidigi.nl',
-          subject: `[Insignia production] ${details.component} ${details.event}`,
-          text: `Automated operational notice.\nComponent: ${details.component}\nEvent: ${details.event}\nIncident: ${details.incidentId}\nEvidence: ${details.evidence}\nSeverity: ${details.severity}\nAggregate count: ${details.count}\nObserved at: ${new Date(now).toISOString()}\nThis notice does not establish application or merchant readiness.`,
+          ...mail,
         });
         if (
           isRecord(sent) &&

@@ -2,35 +2,56 @@
 
 A small Cloudflare Worker mails `insignia@optidigi.nl` from `alerts@insigniacustomizer.com` when production stops reporting or reports a problem. Two containers on the server feed it: `snapshot` counts problems in the database and backups, and `heartbeat` sends the counts every minute. What is deployed is in [delivery state](../../docs/delivery/state.md#deployed-identities).
 
-An "ok" here never means that the app or a merchant's shop works: it means that these four signals are fine.
+An "ok" here never means that the app or a merchant's shop works: it means that these signals are fine.
 
 ## The Worker
 
 [`wrangler.toml`](wrangler.toml) is a template: one SQLite Durable Object and a cron every minute. The deployed configuration is private and adds `account_id` and the HTTPS route. The sender and recipient are fixed.
 
-Every request needs `Authorization: Bearer <RELAY_SECRET>`: 32–128 printable ASCII characters, the same in the Worker and on the server. To change it, replace both; requests fail in between.
+Every request needs `Authorization: Bearer <RELAY_SECRET>`: 32–128 printable ASCII characters, the same in the Worker and on the server. To change it, replace both; requests fail in between. Only `/v1/issues` has its own, `ISSUES_SECRET`.
 
 | Endpoint | Does |
 | --- | --- |
-| `POST /v1/heartbeat` | Records the four signals. Sends no mail itself |
+| `POST /v1/heartbeat` | Records the signals. Sends no mail itself |
 | `POST /v1/alerts` | Opens or closes one incident of a component |
+| `POST /v1/issues` | Mails a new or returned [error from PostHog](#errors-from-posthog). Closed without `ISSUES_SECRET` |
 | `GET /v1/status` | Shows the last signals, counters and the last mail's provider ID (for 7 days). `readiness` is always `unqualified` |
 
 JSON is at most 4,096 bytes and has exactly these fields:
 
-- **Heartbeat:** `version: 1`, `eventId`, `timestamp`, `signals`. `signals` has `availability`, `backup`, `processing` and `deletion`, each `{"status": "ok"|"problem"|"unknown", "count": <integer>}`.
-- **Alert:** `version: 1`, `eventId`, `timestamp`, `component` (one of those four), `event` (`problem` or `recovery`), `severity` (`warning` or `critical` for a problem, `info` for a recovery), `incidentId`, `count`.
+- **Heartbeat:** `version: 1`, `eventId`, `timestamp`, `signals`. `signals` has `availability`, `backup`, `processing` and `deletion`, and may have `shopify`, each `{"status": "ok"|"problem"|"unknown", "count": <integer>}`.
+- **Alert:** `version: 1`, `eventId`, `timestamp`, `component` (one of those), `event` (`problem` or `recovery`), `severity` (`warning` or `critical` for a problem, `info` for a recovery), `incidentId`, `count`.
 - `timestamp` is in Unix milliseconds, within 5 minutes of the Worker's clock. IDs are 1–128 letters, digits, `_` or `-`, never something about a customer. A count is 0 to 1 billion.
 
 **When it mails**
 
 - 5 minutes without a heartbeat: one mail, a reminder every 6 hours, and one when it returns. Before the first heartbeat ever, this watch is off.
 - A signal that is `problem` or `unknown`: the same rhythm per component. `unknown` never counts as recovered.
-- At most 20 mails per UTC day. What goes over is recorded, not sent later.
+- At most 20 mails per UTC day, of which 10 about errors. What goes over is recorded, not sent later.
 
 **It never sends the same mail twice.** The decision is stored before the mail goes out. If the provider gives no clear answer, the result is `unknown`: check the provider's log before you act. A later reminder can repeat such a mail. "Submitted" means that the provider took it, not that it arrived.
 
 Event IDs are kept for 7 days. The same ID with the same content returns the earlier answer; with other content, or a heartbeat older than the last, `409`. Above 20,000 stored events it answers `429`.
+
+### Errors from PostHog
+
+PostHog's own alerts about [errors](../../docs/specification.md#133-usage-events) can't mail, so they call this Worker. In each environment's project, under error tracking, add two alerts with an HTTP webhook: one for an issue created and one for an issue reopened. Both:
+
+- **URL:** the Worker's origin with `/v1/issues`, method `POST`.
+- **Secret header:** `Authorization` with `Bearer <ISSUES_SECRET>` (32–128 printable ASCII characters).
+- **Body:**
+  ```json
+  {
+    "event": "{event.event}",
+    "eventId": "{event.uuid}",
+    "project": "{project.id}",
+    "fingerprint": "{event.properties.fingerprint}",
+    "name": "{event.properties.name}",
+    "description": "{event.properties.description}"
+  }
+  ```
+
+The Worker refuses any other field and any text that isn't one of our codes. The mail has the error's codes and a link to it in PostHog.
 
 ## VPS producer and aggregate sources
 
@@ -50,19 +71,20 @@ This packs the built worker, the operation and privacy scripts, Node, and all mi
 - **`secretFile`:** a regular file with the relay secret, UID 1000, mode 0600, at most 128 bytes, no newline, mounted read-only.
 - **`backupMaxAgeSeconds`:** 1 minute to 7 days. Set it to the real backup schedule; the example has 24 hours.
 - **`availabilityProbe`:** the worker's `/ready` on the host's loopback. Run the worker with `INSIGNIA_WORKER_HEALTH_HOST=0.0.0.0` and publish the port there only (`ports: ["127.0.0.1:9464:4301"]`); the probe is then `http://127.0.0.1:9464/ready`. Never publish it on a public interface. Without a probe, availability is unknown.
-- **`aggregateFiles`:** the three files that `snapshot` writes.
+- **`aggregateFiles`:** the files that `snapshot` writes. `shopify` is optional: add it only after the Worker that knows this signal is deployed, because an older one refuses the whole heartbeat.
 
 It never repeats a failed request: the next minute has a new event. It logs fixed codes only, and has no database or provider access.
 
 ### Aggregate sources
 
-`heartbeat-snapshot.mts --loop` reads `/run/insignia/heartbeat-snapshot.json` (another path: `INSIGNIA_HEARTBEAT_SNAPSHOT_CONFIG`), the 0600 file of [this example](heartbeat-snapshot.example.json). It writes three small files, each replaced in one step, 0600, in its own 0700 folder:
+`heartbeat-snapshot.mts --loop` reads `/run/insignia/heartbeat-snapshot.json` (another path: `INSIGNIA_HEARTBEAT_SNAPSHOT_CONFIG`), the 0600 file of [this example](heartbeat-snapshot.example.json). It writes four small files, each replaced in one step, 0600, in its own 0700 folder:
 
 | File | Content | Problem when |
 | --- | --- | --- |
 | `backup.json` | `{"completedAt": <Unix ms>}` of the last good backup | Older than `backupMaxAgeSeconds` |
 | `processing.json` | `{"observedAt": <Unix ms>, "stalledCount": n}` | Above 0 |
 | `deletion.json` | `{"observedAt": <Unix ms>, "overdueCount": n}` | Above 0 |
+| `shopify.json` | `{"observedAt": <Unix ms>, "unreachableCount": n}` | Above 0 |
 
 A missing, damaged or future file, and a count older than 2 minutes, is `unknown`. A failed reading replaces the old file with unknown; it never invents a zero.
 
@@ -77,6 +99,8 @@ A missing, damaged or future file, and a count older than 2 minutes, is `unknown
 `outbox_events` don't count: nothing sends them.
 
 **`overdueCount`** adds up everything that is past its deletion deadline: webhooks, outbox events, artwork, previews, designs, quotes, sessions, drafts, customer links, data of uninstalled shops, and erased stores that PostHog still has after 14 days ([usage events](../m5-runtime/README.md#worker-switches-and-triage)). Order data that is kept after an uninstall counts once it must go. These are pieces of work, not customers: one customer can count several times.
+
+**`unreachableCount`** is the number of stores whose orders the worker couldn't read from Shopify for over 10 minutes. It stays 0 until that is at least 3 stores and a quarter of all stores being read: fewer have a reason of their own. So below 3 stores it never warns. It needs migration 20261231000100.
 
 ### Backup marker
 

@@ -6,6 +6,7 @@
   "aggregateFiles": {
     "backup": "/run/insignia/aggregates/backup.json",
     "processing": "/run/insignia/aggregates/processing.json",
-    "deletion": "/run/insignia/aggregates/deletion.json"
+    "deletion": "/run/insignia/aggregates/deletion.json",
+    "shopify": "/run/insignia/aggregates/shopify.json"
   }
 }
