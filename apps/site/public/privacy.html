@@ -61,7 +61,8 @@
 <li>The order note, read from the Shopify order only when the merchant opens a production sheet, and shown on that sheet. We don't keep it in our database.</li>
 <li>A technical session ID that keeps a design in progress.</li>
 <li>For abuse protection: a keyed one-way hash of the visitor's network address, kept for up to one hour. We never store, log or show the address itself.</li>
-<li>How the designer is used, counted per store per day without any ID: how often it is opened, which step shoppers reach, whether they add to the cart or leave, and how often files are refused or errors occur, with the reason. Of shoppers' use of the designer, only these totals go to PostHog, and nothing that identifies a shopper.</li>
+<li>How the designer is used, counted per store per day without any ID: how often it is opened, which step shoppers reach, whether they add to the cart or leave, and how often files are refused or errors occur, with the reason. Of shoppers' use of the designer, only these totals and the error reports below go to PostHog, and nothing that identifies a shopper.</li>
+<li>If something goes wrong in the app or the designer, we also send PostHog an error report: when it happened, the kind of error, the place in our code, the app version and, where known, the random store ID. It contains no error message and nothing that identifies a shopper or staff member.</li>
 </ul>
 <p>We do not collect shopper names, phone numbers or postal addresses. The designer stores a session ID and the shopper's theme and language choices in the browser; this is strictly necessary or remembers their choices. We use no analytics, tracking or advertising cookies.</p>
 <p>Insignia is not aimed at children, and we do not knowingly process children's data beyond what a merchant's store collects.</p>
@@ -76,7 +77,7 @@
 <tr><td>Emailing shoppers a link to upload missing artwork</td><td>As processor, on the merchant's instructions (merchants can turn this off)</td></tr>
 <tr><td>Security, abuse prevention and keeping the service running</td><td>Merchant data: legitimate interest (Art. 6(1)(f)). Shopper data: as processor, on the merchant's instructions</td></tr>
 <tr><td>Usage statistics about merchants and staff, to understand and improve how the app is used</td><td>Legitimate interest (Art. 6(1)(f))</td></tr>
-<tr><td>Daily totals per store of designer use, for the same purpose</td><td>As processor, on the merchant's instructions, limited to these totals</td></tr>
+<tr><td>Daily totals per store of designer use, and error reports from the designer, for the same purpose</td><td>As processor, on the merchant's instructions, limited to these totals and reports</td></tr>
 <tr><td>Billing, accounting and legal obligations</td><td>Contract (Art. 6(1)(b)); legal obligation (Art. 6(1)(c))</td></tr>
 </tbody></table></div>
 <p>We don't sell personal data, use it for advertising, or make automated decisions with legal or similarly significant effects about anyone.</p>
@@ -101,7 +102,7 @@
 <tr><td>Shopify</td><td>The merchant's own commerce platform, which the app runs on: the storefront, orders and billing</td><td>Ireland, Canada, United States</td></tr>
 <tr><td>Cloudflare</td><td>Network security and delivery (CDN), artwork file storage (R2, encrypted at rest), and sending artwork emails</td><td>Global network; artwork storage in Western Europe</td></tr>
 <tr><td>Hetzner Online GmbH</td><td>Hosting of the app servers and the database</td><td>European Union (Finland)</td></tr>
-<tr><td>PostHog, Inc.</td><td>Usage statistics: how merchants and staff use the app, and daily totals per store of designer use</td><td>European Union (Germany, Frankfurt); limited access from outside the EEA is possible</td></tr>
+<tr><td>PostHog, Inc.</td><td>Usage statistics: how merchants and staff use the app, daily totals per store of designer use, and error reports</td><td>European Union (Germany, Frankfurt); limited access from outside the EEA is possible</td></tr>
 </tbody></table></div>
 <p>We don't share personal data with anyone else unless the law requires it.</p>
 
