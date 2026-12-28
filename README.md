@@ -63,3 +63,13 @@ http://127.0.0.1:4680. The web image has only the real one, which needs a login 
 - [Deployment runbook](deployment/m5-runtime/README.md) for production operation and recovery
 - [Marketing site](apps/site/README.md)
 - [Repository guidance](AGENTS.md) for engineering workflow and conventions
+
+
+### Deployment approval
+
+After the [infra host approval switch](https://github.com/optidigi/infra/blob/main/docs/host-approval.md),
+publishing a channel proposes an update. An operator approves the exact infra revision
+before the server deploys it. Verify the running digest and the live application.
+Use the release action on main for rollback to a commit with a valid receipt.
+For historical or expired receipts, freeze tracking and recover the recorded
+last-good pins through a reviewed infra change. Never rerun an old release workflow.

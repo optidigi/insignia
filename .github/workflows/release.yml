@@ -117,5 +117,5 @@ jobs:
 
           git tag -f "$STABLE_GIT_TAG" "$commit"
           git push -fq origin "refs/tags/$STABLE_GIT_TAG"
-          say "Released $commit as :stable. Prod follows :stable through its infra tracker:"
+          say "Released $commit as :stable. Host approval and rollout verification pending:"
           sed 's/^/- /' released >> "$GITHUB_STEP_SUMMARY"
