@@ -205,11 +205,13 @@ test('going to Shopify’s plan page counts, and still happens when the report h
   await until(() => named('screen_opened').length === 1);
   await link.click();
   await f.page.waitForURL(plans);
+  await until(() => named('plan_page_opened').length === 1);
   assert.deepEqual(named('screen_opened'), [{ screen: 'billing' }]);
   assert.deepEqual(named('plan_page_opened'), [{ screen: 'billing', automatic: false }]);
 
   status = 'inactive';
   await f.page.goto(`${f.base}/admin/home`);
   await f.page.waitForURL(plans);
+  await until(() => named('plan_page_opened').length === 2);
   assert.deepEqual(named('plan_page_opened')[1], { screen: 'home', automatic: true });
 });

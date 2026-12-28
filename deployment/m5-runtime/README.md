@@ -10,6 +10,7 @@
 | Find a publish that did not finish | [Unfinished publishes](#unfinished-publishes) |
 | Respond to a suspected signing-key leak | [Emergency run](#emergency-run) |
 | Rotate a key, resume a stopped rotation, or replace the wrapping key | [Signing keys](#signing-wrapping-key-kek-custody) |
+| Turn the owners' dashboard on, or find out why it refuses | [Owners' dashboard](#owners-dashboard) |
 | Understand a log line or a worker switch | [Worker switches and triage](#worker-switches-and-triage) |
 | Apply a migration | [Guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) |
 | Recover from a failed deploy, or restore the database | [Recovery](#recovery) |
@@ -94,6 +95,7 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 | 111 Designer totals | Keep working, and count nothing. | Drops the days that weren't sent yet. |
 | 112 features per store | Ignore them: every store has what its plan gives. | Refuses while a store has an exception or a change is on record. |
 | 113 monitor reads Shopify failures | Keep working. | First remove `aggregateFiles.shopify` from the heartbeat's configuration. Otherwise the signal becomes unknown, which mails, also with an older `snapshot`. |
+| 114 dashboard | Ignore it, but **a web image from before the dashboard has no program for its service**: take `dashboard` out of `COMPOSE_PROFILES` first. | Stop the dashboard first: it can't show anything without it. |
 
 ### Next production release
 
@@ -175,6 +177,36 @@ A binding's `moduleHash` is the SHA-256 of the canonical JSON (keys sorted at ev
 
 Creating the candidate changes nothing at runtime. In step 5 signing and publishing stop only when the two versions differ in the Functions' API version or a required scope ([store check](../../docs/specification.md#store-check)). Then they wait until the app version and the running profile agree, about a minute in either order. Prices that are already signed keep working and orders are still matched.
 
+## Owners' dashboard
+
+What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard). It is the service `dashboard` in infra's Compose file, from the web image, with `/srv/insignia/web/dashboard/server/entry.mjs` as its program. The Compose profile `dashboard` turns it on.
+
+**Turning it on**, per environment:
+
+1. Migrations up to 114, and a web image that has the dashboard.
+2. Its role, as the schema owner. Run the file again whenever it changes; it keeps the password.
+   ```sh
+   ssh -o BatchMode=yes prod "docker exec -i <db container> psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql
+   ```
+   Then set the password with `\password insignia_dashboard` in an interactive `psql`, so that no log or history has it.
+3. In infra's encrypted secrets, `DASHBOARD_DATABASE_URL` with that password.
+4. The host under `access:` in infra's `platform/cloudflare/domains.yaml`, before the container starts.
+5. Add `dashboard` to `COMPOSE_PROFILES`. Then log in once, and open the address in a private window: it must ask for a login. Production says "Production" under the name Insignia; staging has a black or white strip on top.
+
+| Setting | Value |
+| --- | --- |
+| `INSIGNIA_DASHBOARD_ACCESS_TEAM` | The team's Access domain, `<team>.cloudflareaccess.com` |
+| `INSIGNIA_DASHBOARD_ACCESS_AUDIENCE` | The audience of this environment's Access application. Never the other one's |
+| `INSIGNIA_DASHBOARD_OPERATORS` | The owners' addresses, separated by commas |
+| `INSIGNIA_DASHBOARD_ORIGIN` | `https://<host>`, the only page that changes are accepted from. It also decides whether the pages say production or staging |
+| `DATABASE_URL` | The role above |
+| `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: a personal API key for this one project with only `error_tracking:read` |
+| `INSIGNIA_DASHBOARD_MONITOR_DIR` | Optional: the monitor's `aggregates` directory, read-only, for the last backup and overdue deletions |
+
+- **503 on every page:** a required setting is missing or wrong. The log line `dashboard_not_set_up` names it, without its value.
+- **403:** `dashboard_refused` has the reason. After a login that worked, look at the audience and the list of owners; when only a change is refused, at the origin.
+- **Taking a person's access away:** remove the address from `INSIGNIA_DASHBOARD_OPERATORS` and from the Access policy.
+
 ## Unfinished publishes
 
 The monitor counts every publish or take-off that is not live 10 minutes after its last step as [stalled work](../alerts/README.md#vps-producer-and-aggregate-sources). The mail names only the component `processing` and a count. While `processing` is already in trouble, a new one sends no separate mail: it raises the count in the next six-hour reminder. List them, as the schema owner:
@@ -204,7 +236,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 4. The settings below. The two keys go into infra's encrypted secrets, the rest into `compose.yaml`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
 5. On staging, with a test store on the app version whose Designer reports use:
    - Open the Designer on a product page. Shopify's proxy must pass `X-Insignia-Usage: 1` on the configuration answer, and an empty 204 on `POST …/v1/usage`.
-   - Run the block below with its deletion for that store, then `UPDATE analytics_deletions SET next_attempt_at=now()`. Its persons disappear from PostHog, and days later its events and the row.
+   - Turn its statistics off on its page in the dashboard, with the deletion in PostHog, then `UPDATE analytics_deletions SET next_attempt_at=now()`. Its persons disappear from PostHog, and days later its events and the row.
 
 | Setting | Where | Value |
 | --- | --- | --- |
@@ -225,20 +257,10 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
     node -p "new (require('node:module').SourceMap)(JSON.parse(fs.readFileSync(process.argv[1] + '.map', 'utf8'))).findOrigin(+process.argv[2], +process.argv[3])" \
       "$HOME/tmp/designer-map/<file>" <line> <column>
     ```
-- **A staff member or store objects by email.** Statistics go off for the whole store, as in its Settings; tell the store, because it can turn them on again there. Find it with `SELECT shop_id FROM shops WHERE shop_domain='<shop>.myshopify.com'`.
-
-```sql
-BEGIN;
-INSERT INTO merchant_preferences AS p (shop_id, usage_statistics, usage_statistics_version) VALUES ('<shopId>', false, 1)
-  ON CONFLICT (shop_id) DO UPDATE SET usage_statistics=false,
-    usage_statistics_version=p.usage_statistics_version+1, updated_at=clock_timestamp();
-SELECT pg_advisory_xact_lock(hashtextextended('designer-days:<shopId>', 0));
-DELETE FROM designer_days WHERE shop_id='<shopId>';
--- Only when what was already sent must go too: PostHog then deletes everything of this store.
-WITH erased AS (DELETE FROM store_analytics WHERE shop_id='<shopId>' RETURNING analytics_id)
-  INSERT INTO analytics_deletions (analytics_id) SELECT analytics_id FROM erased;
-COMMIT;
-```
+- **A staff member or store objects by email.** Statistics go off for the whole store, as in its Settings; tell the store, because it can turn them on again there. Do it on the store's page in the [dashboard](#owners-dashboard), and choose there whether PostHog also deletes what it already has. Without the dashboard, as the schema owner; `true` also deletes in PostHog:
+  ```sql
+  SELECT turn_statistics_off(shop_id, false) FROM shops WHERE shop_domain='<shop>.myshopify.com';
+  ```
 
 **Leftover product fields** (`INSIGNIA_LEFTOVER_PRODUCT_FIELDS`, on by default, `off` disables). Removes fields that an earlier installation or Shopify's Duplicate left, which keep a product from being bought ([publication flow](../../docs/architecture/publication-flow.md#after-a-reinstall)).
 - `leftover_product_fields` has the number of products cleaned.

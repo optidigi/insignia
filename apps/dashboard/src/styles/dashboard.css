@@ -1,0 +1,194 @@
+@import "tailwindcss" source("..");
+@import "@fontsource-variable/inter/wght.css";
+
+/* The neutral theme of shadcn/ui, with slightly darker greys for text and controls. */
+:root {
+  /* The height of the strip that says this is not production. Whatever opens over the page starts below it. */
+  --strip: 0rem;
+  &[data-strip] {
+    --strip: 2rem;
+  }
+  color-scheme: light dark;
+  --background: light-dark(oklch(1 0 0), oklch(0.145 0 0));
+  --foreground: light-dark(oklch(0.145 0 0), oklch(0.97 0 0));
+  --card: light-dark(oklch(1 0 0), oklch(0.18 0 0));
+  --popover: light-dark(oklch(1 0 0), oklch(0.205 0 0));
+  --primary: light-dark(oklch(0.205 0 0), oklch(0.94 0 0));
+  --primary-foreground: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
+  --muted: light-dark(oklch(0.965 0 0), oklch(0.25 0 0));
+  --muted-foreground: light-dark(oklch(0.51 0 0), oklch(0.72 0 0));
+  --border: light-dark(oklch(0.92 0 0), oklch(1 0 0 / 11%));
+  --input: light-dark(oklch(0.85 0 0), oklch(1 0 0 / 22%));
+  --ring: light-dark(oklch(0.35 0 0), oklch(0.8 0 0));
+  --sidebar: light-dark(oklch(0.985 0 0), oklch(0.17 0 0));
+  --chart: light-dark(oklch(0.3 0 0), oklch(0.85 0 0));
+  --chart-soft: light-dark(oklch(0.72 0 0), oklch(0.5 0 0));
+  --chart-faint: light-dark(oklch(0.9 0 0), oklch(0.32 0 0));
+  --bad: light-dark(oklch(0.55 0.21 27), oklch(0.7 0.18 24));
+  --wait: light-dark(oklch(0.62 0.14 65), oklch(0.79 0.15 78));
+  --good: light-dark(oklch(0.56 0.13 152), oklch(0.74 0.15 155));
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-popover: var(--popover);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-chart: var(--chart);
+  --color-chart-soft: var(--chart-soft);
+  --color-chart-faint: var(--chart-faint);
+  --color-bad: var(--bad);
+  --color-wait: var(--wait);
+  --color-good: var(--good);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    @apply bg-background text-foreground;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply font-sans text-sm antialiased;
+    font-feature-settings: "cv11", "ss03";
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+  button,
+  summary,
+  select,
+  input[type="radio"],
+  input[type="checkbox"] {
+    @apply cursor-pointer;
+  }
+  dialog::backdrop {
+    top: var(--strip);
+    background: oklch(0 0 0 / 45%);
+  }
+}
+
+@layer components {
+  .field {
+    @apply h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm placeholder:text-muted-foreground max-lg:h-11 max-lg:text-base;
+    &[aria-invalid="true"] {
+      @apply border-bad;
+    }
+  }
+  input[type="search"]::-webkit-search-cancel-button {
+    @apply cursor-pointer grayscale;
+  }
+  .link {
+    @apply font-medium underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground;
+  }
+
+  /* One table for every list. The link in the first cell covers its row. */
+  .data-table {
+    @apply w-full text-left max-lg:block;
+    tbody {
+      @apply max-lg:block;
+    }
+    thead {
+      @apply max-lg:hidden;
+    }
+    th {
+      @apply h-10 border-b px-3 text-xs font-medium whitespace-nowrap text-muted-foreground;
+    }
+    td {
+      @apply h-12 px-3 py-2 align-middle;
+      &.text-right {
+        @apply tabular-nums;
+      }
+    }
+    :is(th, td):first-child {
+      @apply pl-4;
+    }
+    :is(th, td):last-child {
+      @apply pr-4;
+    }
+    tbody tr {
+      @apply relative border-b last:border-b-0;
+    }
+    tbody tr:has(.row-link) {
+      @apply hover:bg-muted/60;
+    }
+  }
+  .row-link::after {
+    @apply absolute inset-0 content-[""];
+  }
+  .row-link:focus-visible {
+    @apply outline-none;
+    &::after {
+      @apply outline-2 -outline-offset-2 outline-ring;
+    }
+  }
+
+  .dialog,
+  .sheet {
+    @apply overflow-y-auto overscroll-contain border bg-popover text-foreground shadow-xl;
+    transition:
+      opacity 0.16s ease-out,
+      translate 0.2s ease-out,
+      overlay 0.2s allow-discrete,
+      display 0.2s allow-discrete;
+    opacity: 0;
+    &[open] {
+      opacity: 1;
+      translate: 0 0;
+    }
+    @starting-style {
+      &[open] {
+        opacity: 0;
+      }
+    }
+  }
+  .dialog {
+    @apply top-(--strip) m-auto max-h-[calc(100dvh-2rem-var(--strip))] w-[min(30rem,calc(100vw-2rem))] rounded-xl;
+  }
+  .sheet {
+    @apply top-(--strip) my-0 mr-0 ml-auto h-[calc(100dvh-var(--strip))] max-h-none w-[min(30rem,100vw)] max-w-none border-y-0 border-r-0;
+    translate: 1.5rem 0;
+    @starting-style {
+      &[open] {
+        translate: 1.5rem 0;
+      }
+    }
+  }
+}
+
+/* The menu and the search are part of the page on a wide screen and open over it on a phone. */
+@media (width < 64rem) {
+  #menu:popover-open::backdrop {
+    top: var(--strip);
+    background: oklch(0 0 0 / 45%);
+  }
+}
+
+@keyframes loading {
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 300%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

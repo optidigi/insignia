@@ -1,0 +1,135 @@
+---
+import Card from '../../components/Card.astro';
+import Empty from '../../components/Empty.astro';
+import Status from '../../components/Status.astro';
+import StoreName from '../../components/StoreName.astro';
+import { AUDIENCES, type Audience, FEATURES } from '../../data/types.ts';
+import Layout from '../../layouts/Layout.astro';
+import { changeUrl } from '../../lib/change.ts';
+import { count, formatDay } from '../../lib/format.ts';
+import { button } from '../../lib/ui.ts';
+import { audienceNames, featureNames, limitText } from '../../lib/words.ts';
+
+const { data } = Astro.locals;
+const feature = FEATURES.find((one) => one === Astro.params.id);
+if (!feature && Astro.params.id !== 'products') return Astro.rewrite('/404');
+const [{ features, productLimits, testStores }, { counts }] = await Promise.all([
+  data.features(),
+  data.stores({ search: '', filter: 'installed', page: 1, sort: 'name', reverse: false }),
+]);
+const use = features.find((one) => one.feature === feature);
+const about = feature
+  ? featureNames[feature]
+  : { name: 'Number of products', explains: 'How many products a store can have live.' };
+const has = use ? use.has.plan + use.has.everyone + use.has.exception : 0;
+const by = use && [
+  { name: 'By plan', stores: use.has.plan },
+  { name: 'Because everyone gets it', stores: use.has.everyone },
+  { name: 'By exception', stores: use.has.exception },
+];
+const explains: Record<Audience, string> = {
+  plan: 'Stores on Pro.',
+  test_stores: `Stores on Pro, and our ${count(testStores.length, 'test store')}.`,
+  everyone: 'Every store with a plan, also Free and Standard.',
+};
+const exceptions = use
+  ? use.exceptions.map(({ store, exception }) => ({
+      store,
+      ...exception,
+      state: exception.on ? 'On' : 'Off',
+      end: feature && changeUrl({ action: 'feature', storeId: store.id, feature, to: 'default', until: null }),
+    }))
+  : productLimits.map(({ store, exception }) => ({
+      store,
+      ...exception,
+      on: true,
+      state: limitText(exception.limit),
+      end: changeUrl({ action: 'products', storeId: store.id, to: 'default', until: null }),
+    }));
+exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
+---
+
+<Layout title={about.name} parent={{ name: 'Features', href: '/features' }}>
+  <h1 class="text-xl font-semibold tracking-tight">{about.name}</h1>
+  <p class="mt-1 text-muted-foreground">{about.explains}</p>
+
+  <div class="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-6">
+    <div class="grid min-w-0 gap-4">
+      {
+        use && feature ? (
+          <Card title="Who gets it" flush>
+            <ul class="divide-y">
+              {AUDIENCES.map((audience) => {
+                const chosen = audience === use.audience;
+                return (
+                  <li class:list={['relative flex items-center gap-3 px-4 py-3', !chosen && 'hover:bg-muted/60']}>
+                    <span class:list={['grid size-4 shrink-0 place-items-center rounded-full border', chosen ? 'border-foreground' : 'border-muted-foreground']} aria-hidden="true">{chosen && <span class="size-2 rounded-full bg-foreground"></span>}</span>
+                    <div class="min-w-0 flex-1">
+                      {chosen ? (
+                        <p class="font-medium" aria-current="true">{audienceNames[audience]}</p>
+                      ) : (
+                        <a class="row-link font-medium" data-opens="dialog" href={changeUrl({ action: 'audience', feature, to: audience })}>{audienceNames[audience]}</a>
+                      )}
+                      <p class="text-[0.8125rem] text-muted-foreground">{explains[audience]}</p>
+                    </div>
+                    <span class:list={['text-[0.8125rem]', chosen ? 'text-muted-foreground' : 'font-medium']}>{chosen ? 'Now' : 'Choose'}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        ) : (
+          <Card title="By plan" flush>
+            <ul class="divide-y">
+              <li class="flex justify-between gap-3 px-4 py-3"><span class="font-medium">Free</span><span>1 product</span></li>
+              <li class="flex justify-between gap-3 px-4 py-3"><span class="font-medium">Standard</span><span>No limit</span></li>
+              <li class="flex justify-between gap-3 px-4 py-3"><span class="font-medium">Pro</span><span>No limit</span></li>
+            </ul>
+          </Card>
+        )
+      }
+      <Card title="Exceptions" note={exceptions.length ? String(exceptions.length) : undefined} flush>
+        <a slot="action" class={button()} data-opens="dialog" href={feature ? `/choose?action=feature&feature=${feature}` : '/choose?action=products'}>Add</a>
+        {
+          exceptions.length ? (
+            <table class="data-table">
+              <thead><tr><th>Store</th><th>{feature ? 'State' : 'Limit'}</th><th>Until</th><th><span class="sr-only">Change</span></th></tr></thead>
+              <tbody>
+                {exceptions.map(({ store, state, on, ended, until, end }) => (
+                  <tr class:list={['max-lg:grid max-lg:grid-cols-[1fr_auto] max-lg:items-center max-lg:px-4 max-lg:py-2', ended && 'text-muted-foreground']}>
+                    <td class="w-2/5 max-w-0 max-lg:h-auto max-lg:w-auto max-lg:max-w-none max-lg:min-w-0 max-lg:truncate max-lg:p-0!"><StoreName store={store} class="font-medium" /></td>
+                    <td class="max-lg:order-3 max-lg:h-auto max-lg:p-0! max-lg:text-[0.8125rem] max-lg:flex max-lg:items-center">{ended ? 'Ended' : feature ? <Status kind={on ? 'good' : 'none'}>{state}</Status> : state}<span class="text-muted-foreground lg:hidden">{until ? `, until ${formatDay(until)}` : ', no end date'}</span></td>
+                    <td class="text-muted-foreground max-lg:hidden">{until ? formatDay(until) : 'No end date'}</td>
+                    <td class="w-0 text-right max-lg:row-span-2 max-lg:w-auto max-lg:h-auto max-lg:p-0!">{!ended && end && <a class={button()} data-opens="dialog" href={end}>End<span class="sr-only"> the exception for {store.domain}</span></a>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <Empty title="No exceptions">Give it to one store, or take it away there. That always wins.</Empty>
+          )
+        }
+      </Card>
+    </div>
+    {
+      by && (
+        <aside aria-label="Who has it" class="grid gap-3 max-lg:rounded-lg max-lg:border max-lg:p-4">
+          {counts.installed === 0 ? (
+            <p class="font-medium">No merchants</p>
+          ) : (
+            <p class="flex items-baseline gap-2"><span class="text-2xl font-semibold tracking-tight tabular-nums">{has}</span><span class="text-muted-foreground">of {count(counts.installed, 'merchant')} {counts.installed === 1 ? 'has' : 'have'} it</span></p>
+          )}
+          {has > 0 && (
+            <dl class="grid gap-2.5">
+              {by.filter(({ stores }) => stores > 0).map(({ name, stores }) => (
+                <div class="flex justify-between gap-3"><dt class="text-muted-foreground">{name}</dt><dd class="tabular-nums">{stores}</dd></div>
+              ))}
+            </dl>
+          )}
+          {use && use.has.unknown > 0 && <p class="border-t pt-3 text-[0.8125rem] text-muted-foreground">{count(use.has.unknown, 'more merchant')} may have it. We don’t know {use.has.unknown === 1 ? 'its plan' : 'their plans'} yet.</p>}
+          {use && testStores.length > 0 && <p class="flex justify-between gap-3 border-t pt-3"><span class="text-muted-foreground">Our test stores</span><span class="tabular-nums">{use.testStores} of {testStores.length}</span></p>}
+        </aside>
+      )
+    }
+  </div>
+</Layout>

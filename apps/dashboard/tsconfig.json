@@ -1,0 +1,10 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "compilerOptions": {
+    "types": ["astro/client", "node"],
+    "noUncheckedIndexedAccess": true,
+    "allowImportingTsExtensions": true,
+    "paths": { "#source": ["./src/live/enter.ts"] }
+  },
+  "include": ["src", "test", "astro.config.ts", "astro.sample.config.ts", ".astro/types.d.ts"]
+}

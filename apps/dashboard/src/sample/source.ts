@@ -1,0 +1,502 @@
+import { type FoundProblem, PRODUCTS, type Source, type StoredException, type StoreFacts } from '../data/dashboard.ts';
+import type {
+  Audience,
+  Change,
+  Crashes,
+  DeletionRequest,
+  FeatureId,
+  KnownPlan,
+  LoggedChange,
+  Plan,
+  ProblemKind,
+  StoreProduct,
+  StoreRef,
+} from '../data/types.ts';
+
+/** Made-up stores, so that the screens can be judged before they read the database. Changes last until a restart. */
+export const SAMPLES = {
+  busy: 'Busy day',
+  quiet: 'All fine',
+  crashes: 'Fine, with crashes',
+  launch: 'No merchants yet',
+  stopped: 'Work stopped',
+  offline: 'No database',
+} as const;
+export type SampleName = keyof typeof SAMPLES;
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+type Store = StoreRef & {
+  test: boolean;
+  installedAt: number;
+  uninstalledAt: number | null;
+  plan: KnownPlan | null;
+  steps: { theme: boolean; card: boolean };
+  products: StoreProduct[];
+  orders: { last30Days: number; total: number; lastAt: number | null; days: number[] };
+  statistics: boolean;
+  exceptions: Omit<StoredException, 'storeId'>[];
+};
+type StoredProblem = Omit<FoundProblem, 'store'> & { storeId: string | null };
+
+const NAMES = [
+  'atelier-vlinder', 'bakfiets-en-co', 'bergkamp-teamwear', 'blue-harbour-print', 'boomgaard-shirts', 'brass-and-thread',
+  'canal-street-caps', 'copperline-goods', 'de-drukkerij-delft', 'dune-and-pine', 'ember-workshop', 'fabrik-nord',
+  'fjord-outfitters', 'foxglove-studio', 'gouden-draad', 'granite-gym-wear', 'greenhouse-totes', 'halfpipe-supply',
+  'harbor-lights-merch', 'heritage-stitchers', 'ink-and-ivory', 'juniper-kids', 'kaap-noord', 'kite-and-anchor',
+  'lakeside-uniforms', 'lumen-events', 'maple-row-gifts', 'marnix-merchandise', 'midnight-press', 'moss-and-main',
+  'nachtwerk-clothing', 'noorderlicht-textiel', 'northfield-schoolwear', 'oak-street-aprons', 'open-air-festival',
+  'paper-plane-prints', 'polder-sports', 'quarry-climbing', 'red-door-embroidery', 'river-bend-breweries',
+  'saffron-kitchenwear', 'sint-joris-scouting', 'slow-sunday', 'studio-zeeman', 'summit-crew', 'tall-ship-tees',
+  'tinsmith-tools', 'tulip-lane', 'urban-allotment', 'van-dam-werkkleding', 'velvet-hour', 'wharf-nine', 'wild-orchard',
+  'zomerkamp-shop',
+]; // biome-ignore format: a list of names
+
+const TITLES = [
+  'Heavyweight hoodie', 'Organic cotton tee', 'Canvas tote bag', 'Five-panel cap', 'Softshell jacket', 'Crew socks',
+  'Enamel mug', 'Kids sweatshirt', 'Polo shirt', 'Work apron',
+]; // biome-ignore format: a list of names
+
+const LONG_NAME = 'the-original-amsterdam-workwear-and-promotional-clothing-store';
+const LONG_PRODUCT =
+  'Unisex heavyweight brushed-fleece zip hoodie with contrast drawcords and embroidered cuffs, sizes XS to 5XL (made to order)';
+
+const iso = (time: number) => new Date(time).toISOString();
+const seen = (plan: Plan, time: number): KnownPlan => ({ plan, at: iso(time) });
+const only = (name: FeatureId, allowed: boolean, until: number | null): Omit<StoredException, 'storeId'> => ({
+  name,
+  allowed,
+  places: null,
+  endsAt: until === null ? null : iso(until),
+});
+
+/** Spreads a month's orders over its days: weekly quiet days, nothing after the last order. */
+function spread(total: number, lastAt: number | null, now: number, seed: number): number[] {
+  const last = 29 - Math.floor((now - (lastAt ?? now)) / DAY);
+  const weights = Array.from({ length: 30 }, (_, day) =>
+    day > last ? 0 : (1 + ((day * 7 + seed * 5) % 6) / 4) * ((day + 2) % 7 < 2 ? 0.45 : 1) * (0.8 + day / 60),
+  );
+  const all = weights.reduce((sum, weight) => sum + weight, 0);
+  let given = 0;
+  let passed = 0;
+  return weights.map((weight, day) => {
+    passed += weight;
+    const until = day >= last ? total : Math.min(total - 1, Math.round((total * passed) / all));
+    const here = Math.max(0, until - given);
+    given += here;
+    return here;
+  });
+}
+
+function products(count: number, index: number, now: number): StoreProduct[] {
+  return Array.from({ length: count }, (_, at) => ({
+    title: TITLES[(at + index) % TITLES.length] as string,
+    state: at % 6 === 5 ? 'draft' : 'live',
+    changedAt: iso(now - (at + 1) * ((index % 5) + 1) * 19 * HOUR),
+  }));
+}
+
+function makeStores(now: number, count: number): Store[] {
+  return NAMES.slice(0, count).map((name, index) => {
+    const plan = (['free', 'pro', 'standard', 'free', 'pro', null, 'free', 'standard'] as const)[index % 8] ?? null;
+    const age = index < 4 ? (index * 40 + 5) * HOUR : (index * 5 + 9) * DAY;
+    const live = index < 4 ? index % 2 : index % 9 === 0 ? 0 : plan === 'free' || !plan ? 1 : (index % 12) + 2;
+    const monthly = live ? ((index * 7) % 23) * (plan === 'pro' ? 4 : 1) : 0;
+    const lastAt = monthly ? now - ((index * 5) % 47) * HOUR - 20 * MINUTE : null;
+    return {
+      id: `s${index + 1}`,
+      domain: `${name}-sample.myshopify.com`,
+      test: false,
+      installedAt: now - age,
+      uninstalledAt: null,
+      plan: plan && seen(plan, now - (index % 9) * 7 * HOUR - HOUR),
+      steps: { theme: live > 0 && index % 7 !== 2, card: index % 3 === 0 && live > 0 },
+      products: products(live + (index % 9 === 0 && index > 3 ? 0 : index % 3), index, now).map((product, at) => ({
+        ...product,
+        state: at < live ? 'live' : 'draft',
+      })),
+      orders: {
+        last30Days: monthly,
+        total: Math.round(monthly * (age / DAY / 30 + 1)),
+        lastAt,
+        days: spread(monthly, lastAt, now, index),
+      },
+      statistics: true,
+      exceptions: [],
+    };
+  });
+}
+
+function build(sample: SampleName, now: number) {
+  const stores = makeStores(now, { busy: NAMES.length, launch: 22 }[sample as string] ?? 9);
+  const store = (name: string) => {
+    const found = stores.find(({ domain }) => domain.startsWith(name));
+    if (!found) throw new Error(`No sample store ${name}`);
+    return found;
+  };
+  const testStores: Store[] = ['insignia-test-eu', 'insignia-test-us', 'insignia-demo'].map((name, index) => ({
+    ...(stores[4 + index] as Store),
+    id: `t${index + 1}`,
+    domain: `${name}-sample.myshopify.com`,
+    test: true,
+    exceptions: [],
+    installedAt: now - (90 - index * 20) * DAY,
+    plan: seen('free', now - 5 * HOUR),
+  }));
+  stores.push(...testStores);
+  const problems: StoredProblem[] = [];
+  const audiences: { [feature in FeatureId]?: Audience } = {};
+  const log: (Omit<LoggedChange, 'store'> & { storeId: string | null })[] = [];
+  const requests: (Omit<DeletionRequest, 'store'> & { storeId: string | null })[] = [];
+  const problem = (kind: ProblemKind, storeId: string | null, age: number, more: Partial<StoredProblem> = {}) => {
+    problems.push({
+      id: `p${problems.length + 1}`,
+      kind,
+      storeId,
+      subject: null,
+      since: iso(now - age),
+      code: kind.toUpperCase().replaceAll('-', '_'),
+      needsUs: true,
+      retriesUntil: null,
+      ...more,
+    });
+  };
+  const logged = (
+    age: number,
+    by: string,
+    storeId: string | null,
+    change: Change,
+    reason: string | null,
+    subject: string | null = null,
+  ) => log.push({ id: `c${log.length + 1}`, at: iso(now - age), by, storeId, change, subject, reason });
+  const request = (
+    kind: DeletionRequest['kind'],
+    storeId: string | null,
+    age: number,
+    state: DeletionRequest['state'],
+    orders: number | null = null,
+  ) =>
+    requests.push({
+      id: `d${requests.length + 1}`,
+      kind,
+      storeId,
+      askedAt: iso(now - age),
+      state,
+      finishedAt: state === 'done' ? iso(now - age + 3 * HOUR) : null,
+      orders,
+    });
+
+  const caps = store('canal-street-caps');
+  caps.plan = seen('free', now - 5 * HOUR);
+  caps.exceptions.push(only('m5.logo-later', true, now + 24 * DAY));
+  logged(
+    6 * DAY,
+    'shamil@example.com',
+    caps.id,
+    { action: 'feature', storeId: caps.id, feature: 'm5.logo-later', to: 'on', until: iso(now + 24 * DAY) },
+    'Wants to try it before moving to Pro',
+  );
+  request('shopper', store('brass-and-thread').id, 9 * DAY, 'done', 2);
+  request('store', null, 34 * DAY, 'done');
+
+  if (sample === 'busy') {
+    const long = store('atelier-vlinder');
+    long.domain = `${LONG_NAME}-x.myshopify.com`;
+    long.installedAt = now - 75 * DAY;
+    long.plan = seen('pro', now - 5 * HOUR);
+    long.products = products(38, 0, now);
+    long.products[0] = { title: LONG_PRODUCT, state: 'stopped', changedAt: iso(now - 95 * MINUTE) };
+    long.products[1] = { title: 'Rain poncho', state: 'deleted', changedAt: iso(now - 2 * DAY) };
+    const lastAt = now - 6 * MINUTE;
+    long.orders = { last30Days: 212, total: 618, lastAt, days: spread(212, lastAt, now, 3) };
+    long.steps = { theme: true, card: true };
+
+    const maple = store('maple-row-gifts');
+    maple.plan = seen('free', now - 5 * HOUR);
+    maple.products = products(1, 3, now);
+    maple.exceptions.push(only('m5.production-tools', true, now - 3 * DAY));
+    const nacht = store('nachtwerk-clothing');
+    nacht.exceptions.push(only('m5.copy-setup', false, null));
+    nacht.plan = seen('pro', now - 5 * HOUR);
+    const polder = store('polder-sports');
+    polder.plan = seen('free', now - 5 * HOUR);
+    polder.exceptions.push({ name: PRODUCTS, allowed: true, places: 5, endsAt: iso(now + 160 * DAY) });
+    polder.products = products(5, 8, now);
+    const quarry = store('quarry-climbing');
+    quarry.statistics = false;
+    quarry.plan = null;
+    const ended = store('gouden-draad');
+    ended.plan = seen('none', now - 5 * HOUR);
+    audiences['m5.copy-setup'] = 'test_stores';
+
+    for (const [name, days] of [
+      ['urban-allotment', 1],
+      ['velvet-hour', 12],
+      ['wharf-nine', 60],
+    ] as const) {
+      const gone = store(name);
+      gone.uninstalledAt = now - days * DAY;
+      gone.products = gone.products.map((product) => ({
+        ...product,
+        changedAt: iso(Date.parse(product.changedAt) - days * DAY),
+      }));
+      if (gone.orders.lastAt) gone.orders.lastAt -= days * DAY;
+      if (days >= 30) gone.orders.last30Days = 0;
+      gone.orders.days = days >= 30 ? Array(30).fill(0) : spread(gone.orders.last30Days, gone.orders.lastAt, now, days);
+    }
+
+    problem('order-unmatched', long.id, 50 * MINUTE, { subject: '#10482', code: 'ORDER_LINE_MISMATCH' });
+    problem('order-unmatched', long.id, 5 * HOUR, { subject: '#10467', code: 'ORDER_LINE_MISMATCH' });
+    problem('order-unmatched', long.id, 26 * HOUR, { subject: null, code: 'INCOMPLETE_AUTHORIZATION_SET' });
+    problem('order-changed', store('fjord-outfitters').id, 3 * HOUR, {
+      subject: '#2291',
+      code: 'UNSUPPORTED_ORDER_EDIT',
+    });
+    problem('order-unread', store('kaap-noord').id, 8 * DAY, {
+      subject: 'Shopify ID 6120934415',
+      code: 'incomplete_order',
+    });
+    problem('order-unread', store('summit-crew').id, 5 * HOUR, {
+      subject: 'Shopify ID 6121770382',
+      code: 'provider_order_error',
+      needsUs: false,
+      retriesUntil: iso(now + 7 * DAY - 5 * HOUR),
+    });
+    problem('publish-stopped', long.id, 95 * MINUTE, { subject: LONG_PRODUCT, code: 'policy-written' });
+    problem('publish-conflict', store('ember-workshop').id, 2 * DAY, {
+      subject: 'Work apron',
+      code: 'publication-field-conflict',
+    });
+    problem('connection-lost', store('halfpipe-supply').id, 3 * DAY, { code: 'reauth-required' });
+    problem('email-uncertain', store('ink-and-ivory').id, 20 * HOUR, { subject: '#884', code: 'UNCERTAIN' });
+    problem('file-cleanup', store('lumen-events').id, 4 * DAY, { subject: '3 files', code: 'STORAGE_UNAVAILABLE' });
+    problem('order-unmatched', 't1', 2 * DAY, { subject: '#1007', code: 'ORDER_LINE_MISMATCH' });
+    problem('erasure-held', store('wharf-nine').id, 11 * DAY, { code: 'SHOP_ERASURE_BLOCKED' });
+    for (const other of stores.filter(({ uninstalledAt }) => !uninstalledAt).slice(10, 33))
+      problem('shopify-unreachable', other.id, 25 * MINUTE, { code: 'PURCHASE_DISCOVERY_UNAVAILABLE', needsUs: false });
+
+    const armin = 'armin@example.com';
+    const shamil = 'shamil@example.com';
+    logged(
+      2 * HOUR,
+      shamil,
+      quarry.id,
+      { action: 'statistics', storeId: quarry.id, to: 'off', erase: true },
+      'A staff member objected by email',
+    );
+    logged(
+      DAY,
+      armin,
+      null,
+      { action: 'audience', feature: 'm5.copy-setup', to: 'test_stores' },
+      'Trying it on Free first',
+    );
+    logged(
+      4 * DAY,
+      armin,
+      polder.id,
+      { action: 'products', storeId: polder.id, to: 5, until: iso(now + 160 * DAY) },
+      'Agreed for their club season',
+    );
+    logged(
+      9 * DAY,
+      shamil,
+      nacht.id,
+      { action: 'feature', storeId: nacht.id, feature: 'm5.copy-setup', to: 'off', until: null },
+      'Copies kept failing, looking into it',
+    );
+    logged(
+      17 * DAY,
+      shamil,
+      maple.id,
+      { action: 'feature', storeId: maple.id, feature: 'm5.production-tools', to: 'on', until: iso(now - 3 * DAY) },
+      'Two weeks to try it',
+    );
+    logged(26 * HOUR, armin, long.id, { action: 'handled', problemId: 'p0' }, null, '#10391');
+
+    request('store', store('wharf-nine').id, 11 * DAY, 'held');
+    request('store', store('urban-allotment').id, 2 * HOUR, 'running');
+    request('shopper', long.id, 3 * HOUR, 'waiting', 4);
+    request('copy', store('tinsmith-tools').id, 2 * DAY, 'done', 1);
+    request('store', null, 8 * DAY, 'done');
+  }
+  if (sample === 'launch')
+    for (const [index, one] of stores.entries()) {
+      one.test = true;
+      if (one.id.startsWith('s')) one.domain = `insignia-test-${index + 1}-sample.myshopify.com`;
+    }
+  return { stores, problems, audiences, log, requests };
+}
+
+const CRASHES: Record<'busy' | 'none', Crashes> = {
+  busy: {
+    state: 'read',
+    groups: (
+      [
+        ['TypeError', 'designer, frame.ts, showPlacement', [2, 3, 1, 4, 6, 11, 14], 6, 12 * MINUTE],
+        ['merchant_products_failed', 'server, SHOPIFY_TIMEOUT', [2, 0, 1, 0, 3, 0, 0, 1, 0, 0, 0, 2], 4, 3 * HOUR],
+        ['worker_task_failed', 'worker, STORAGE_UNAVAILABLE', [3, 0, 0], 1, 2 * DAY],
+      ] as const
+    ).map(([title, detail, latest, stores, age], at) => ({
+      id: `e${at + 1}`,
+      title,
+      detail,
+      times: latest.reduce((sum: number, day) => sum + day, 0),
+      stores,
+      days: [...Array(30 - latest.length).fill(0), ...latest],
+      firstSeenAt: iso(Date.now() - latest.length * DAY + 2 * HOUR),
+      lastSeenAt: iso(Date.now() - age),
+      url: 'https://eu.posthog.com/error-tracking',
+    })),
+  },
+  none: { state: 'read', groups: [] },
+};
+
+export function createSampleSource(sample: SampleName, clock: () => Date = () => new Date()): Source {
+  if (sample === 'offline')
+    return new Proxy({} as Source, {
+      get: () => () => {
+        throw new Error('Sample: the database does not answer');
+      },
+    });
+  const started = clock().getTime();
+  const time = () => clock().getTime();
+  const state = build(sample, started);
+  const reference = (id: string | null): StoreRef | null => {
+    const found = state.stores.find((store) => store.id === id);
+    return found ? { id: found.id, domain: found.domain } : null;
+  };
+  const facts = (store: Store): StoreFacts => ({
+    id: store.id,
+    domain: store.domain,
+    installedAt: iso(store.installedAt),
+    uninstalledAt: store.uninstalledAt === null ? null : iso(store.uninstalledAt),
+    plan: store.plan,
+    liveProducts: store.products.filter(({ state: at }) => at === 'live').length,
+    orders: {
+      ...store.orders,
+      lastAt: store.orders.lastAt === null ? null : iso(store.orders.lastAt),
+      lastDay: store.orders.days[29] ?? 0,
+      dayBefore: store.orders.days[28] ?? 0,
+    },
+    ticked: [store.steps.theme && 'storefront', store.steps.card && 'order-card'].filter((step) => step !== false),
+    statistics: store.statistics,
+  });
+  const change = (change: Change) => {
+    const store = 'storeId' in change ? state.stores.find(({ id }) => id === change.storeId) : undefined;
+    const replace = (name: StoredException['name'], exception: Omit<StoredException, 'storeId'> | null) => {
+      if (store)
+        store.exceptions = [...store.exceptions.filter((one) => one.name !== name), ...(exception ? [exception] : [])];
+    };
+    switch (change.action) {
+      case 'feature':
+        return replace(
+          change.feature,
+          change.to === 'default'
+            ? null
+            : only(change.feature, change.to === 'on', change.until ? Date.parse(change.until) : null),
+        );
+      case 'products':
+        return replace(
+          PRODUCTS,
+          change.to === 'default'
+            ? null
+            : {
+                name: PRODUCTS,
+                allowed: true,
+                places: change.to === 'unlimited' ? null : change.to,
+                endsAt: change.until,
+              },
+        );
+      case 'test-store':
+        if (store) store.test = change.to === 'on';
+        return;
+      case 'statistics':
+        if (store) store.statistics = false;
+        return;
+      case 'audience':
+        state.audiences[change.feature] = change.to;
+        return;
+      case 'retry':
+      case 'handled':
+        state.problems = state.problems.filter(({ id }) => id !== change.problemId);
+    }
+  };
+  return {
+    now: clock,
+    async stores() {
+      return state.stores.map(facts);
+    },
+    async switches() {
+      return {
+        audiences: { ...state.audiences },
+        exceptions: state.stores.flatMap(({ id, exceptions }) => exceptions.map((one) => ({ ...one, storeId: id }))),
+        testStores: state.stores.filter(({ test }) => test).map(({ id }) => id),
+      };
+    },
+    async products(storeId) {
+      const all = state.stores.find(({ id }) => id === storeId)?.products ?? [];
+      return {
+        total: all.length,
+        newest: [...all].sort((a, b) => b.changedAt.localeCompare(a.changedAt)).slice(0, 8),
+      };
+    },
+    async problems() {
+      return state.problems.map(({ storeId, ...problem }) => ({ ...problem, store: reference(storeId) }));
+    },
+    async requests() {
+      return {
+        requests: state.requests
+          .map(({ storeId, ...request }) => ({ ...request, store: reference(storeId) }))
+          .sort((a, b) => b.askedAt.localeCompare(a.askedAt)),
+        posthog: sample === 'busy' ? { waiting: 1, oldestAt: iso(started - 8 * DAY) } : { waiting: 0, oldestAt: null },
+      };
+    },
+    async crashes() {
+      return sample === 'stopped'
+        ? { state: 'failed' }
+        : CRASHES[sample === 'busy' || sample === 'crashes' ? 'busy' : 'none'];
+    },
+    async find(part, atMost) {
+      const place = (store: Store) => (store.test ? 1 : store.uninstalledAt === null ? 0 : 2);
+      return state.stores
+        .filter(({ domain }) => domain.includes(part))
+        .sort((a, b) => place(a) - place(b) || a.domain.localeCompare(b.domain))
+        .slice(0, atMost)
+        .map(facts)
+        .map(({ id, domain, uninstalledAt, liveProducts }) => ({ id, domain, uninstalledAt, liveProducts }));
+    },
+    async background() {
+      return {
+        installed: state.stores.filter(({ uninstalledAt }) => uninstalledAt === null).length,
+        workerSeenAt: iso(sample === 'stopped' ? started - 41 * MINUTE : time() - 2 * MINUTE),
+        waiting:
+          sample === 'stopped'
+            ? { count: 37, oldestAt: iso(started - 39 * MINUTE) }
+            : sample === 'busy'
+              ? { count: 4, oldestAt: iso(time() - 3 * MINUTE) }
+              : { count: 0, oldestAt: null },
+        monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
+        schema: { version: '20261231000200', pending: 0 },
+        commit: '818b47cca',
+      };
+    },
+    async changes({ store, id, atMost }) {
+      return state.log
+        .filter((entry) => (store === undefined || entry.storeId === store) && (id === undefined || entry.id === id))
+        .map(({ storeId, ...entry }) => ({ ...entry, store: reference(storeId) }))
+        .sort((a, b) => b.at.localeCompare(a.at))
+        .slice(0, atMost);
+    },
+    async write(made, _seen, by, reason) {
+      const about = 'problemId' in made ? state.problems.find(({ id }) => id === made.problemId) : undefined;
+      change(made);
+      const id = `c${state.log.length + 1}`;
+      const storeId = 'storeId' in made ? made.storeId : (about?.storeId ?? null);
+      state.log.push({ id, at: iso(time()), by, storeId, change: made, subject: about?.subject ?? null, reason });
+      return { id };
+    },
+  };
+}

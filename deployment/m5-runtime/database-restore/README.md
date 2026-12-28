@@ -70,6 +70,7 @@ Deploys first, then web so nothing new comes in, then the worker once it has fin
 systemctl stop infra-sync.timer infra-sync-all.timer tracker.timer
 systemctl is-active infra-sync.service infra-sync-all.service tracker.service   # inactive, three times; else wait
 docker stop insignia-prod-web-1
+docker stop insignia-prod-dashboard-1   # "No such container" where the dashboard isn't on: leave it out here and in step 9
 sql -d insignia -c "SELECT state, count(*) FROM inbox_messages WHERE state IN ('pending','leased') GROUP BY state"
 ```
 
@@ -211,7 +212,8 @@ If the count is not 0 or `/ready` fails, **do not start web**, so no buyer or me
 
 ```sh
 docker start insignia-prod-web-1 insignia-prod-heartbeat-1 insignia-prod-snapshot-1
-docker ps --filter name=insignia-prod --format '{{.Names}} {{.Status}}'                          # seven, healthy within 3 minutes
+docker start insignia-prod-dashboard-1
+docker ps --filter name=insignia-prod --format '{{.Names}} {{.Status}}'                          # seven, or eight with the dashboard, healthy within 3 minutes
 ```
 
 Then, before you let deploys run again:

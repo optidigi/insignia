@@ -24,32 +24,42 @@ export async function readStoreSwitches(db: DatabaseExecutor, shopId: string): P
 
 /** Who changes it, from the verified login, and why. */
 export type Operator = { operator: string; reason: string };
-/** `gone`: no such store, or its data is erased. Then nothing was written. */
-export type OperatorChange = 'changed' | 'unchanged' | 'gone';
+/** Nothing was written but for `changed`. `gone`: no such store, or its data is erased. `changed-meanwhile`: it is no
+ * longer what the operator saw (`from`), because another change was first. */
+export type OperatorChange = 'changed' | 'unchanged' | 'gone' | 'changed-meanwhile';
 export type SwitchList = {
   audiences: StoreSwitches['audiences'];
   exceptions: ({ shopId: string; shopDomain: string; name: keyof StoreSwitches['exceptions'] } & StoreException)[];
   testStores: { shopId: string; shopDomain: string }[];
 };
 
+export async function recordChange(
+  tx: DatabaseExecutor,
+  { operator, reason }: { operator: string; reason: string | null },
+  entry: { shopId?: string; action: string; subject?: string; from?: unknown; to?: unknown },
+) {
+  const json = (value: unknown) => sql`${(value ?? null) === null ? null : JSON.stringify(value)}::jsonb`;
+  await sql`INSERT INTO operator_changes (operator, reason, shop_id, action, subject, old_value, new_value)
+    VALUES (${operator}, ${reason?.trim() || null}, ${entry.shopId ?? null}, ${entry.action},
+      ${entry.subject ?? null}, ${json(entry.from)}, ${json(entry.to)})`.execute(tx);
+}
+/** Changes of one store wait for each other, so `write` reads what the one before it left. The app's own work doesn't
+ * wait for them. */
+export async function changeLiveStore(
+  db: Kysely<Database>,
+  shopId: string,
+  write: (tx: DatabaseExecutor) => Promise<OperatorChange>,
+): Promise<OperatorChange> {
+  return withTransaction(db, async (tx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`store-change:${shopId}`}, 0))`.execute(tx);
+    return (await holdLiveShop(tx, shopId)) ? write(tx) : 'gone';
+  });
+}
+const exceptionKey = (one: StoreException | null | undefined) =>
+  JSON.stringify(one ? [one.allowed, one.places, one.endsAt && Date.parse(one.endsAt)] : null);
+
 /** The dashboard's side of the switches. Each change writes its line of `operator_changes` in the same transaction. */
 export function createSwitchboardRepository(db: Kysely<Database>) {
-  async function record(
-    tx: DatabaseExecutor,
-    { operator, reason }: Operator,
-    entry: { shopId?: string; action: string; subject?: string; from: unknown; to: unknown },
-  ) {
-    const json = (value: unknown) => sql`${value === null ? null : JSON.stringify(value)}::jsonb`;
-    await sql`INSERT INTO operator_changes (operator, reason, shop_id, action, subject, old_value, new_value)
-      VALUES (${operator}, ${reason.trim()}, ${entry.shopId ?? null}, ${entry.action},
-        ${entry.subject ?? null}, ${json(entry.from)}, ${json(entry.to)})`.execute(tx);
-  }
-  async function changeStore(
-    shopId: string,
-    write: (tx: DatabaseExecutor) => Promise<'changed' | 'unchanged'>,
-  ): Promise<OperatorChange> {
-    return withTransaction(db, async (tx) => ((await holdLiveShop(tx, shopId)) ? write(tx) : 'gone'));
-  }
   return {
     read: (shopId: string) => readStoreSwitches(db, shopId),
     /** Everything that isn't by plan, for all stores. Exceptions that ended are in it too. */
@@ -66,16 +76,17 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
     async setAudience(
       by: Operator,
       feature: SwitchableFeature,
-      audience: FeatureAudience,
-    ): Promise<'changed' | 'unchanged'> {
+      { from, to }: { from: FeatureAudience; to: FeatureAudience },
+    ): Promise<OperatorChange> {
       return withTransaction(db, async (tx) => {
-        const from = (
-          await sql<{ audience: FeatureAudience | null }>`INSERT INTO feature_settings AS f (feature, audience)
-            VALUES (${feature}, ${audience}) ON CONFLICT (feature) DO UPDATE SET audience=EXCLUDED.audience
-            RETURNING old.audience`.execute(tx)
-        ).rows[0]?.audience;
-        if ((from ?? 'plan') === audience) return 'unchanged';
-        await record(tx, by, { action: 'feature_setting', subject: feature, from: from ?? 'plan', to: audience });
+        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`feature-setting:${feature}`}, 0))`.execute(tx);
+        const { rows } = await sql<{ audience: FeatureAudience }>`
+          SELECT audience FROM feature_settings WHERE feature=${feature}`.execute(tx);
+        if ((rows[0]?.audience ?? 'plan') !== from) return 'changed-meanwhile';
+        if (from === to) return 'unchanged';
+        await sql`INSERT INTO feature_settings (feature, audience) VALUES (${feature}, ${to})
+          ON CONFLICT (feature) DO UPDATE SET audience=EXCLUDED.audience`.execute(tx);
+        await recordChange(tx, by, { action: 'feature_setting', subject: feature, from, to });
         return 'changed';
       });
     },
@@ -83,12 +94,15 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
     async setException(
       by: Operator,
       shopId: string,
-      change:
-        | { name: SwitchableFeature; exception: Omit<StoreException, 'places'> | null }
-        | { name: typeof INCLUDED_PRODUCTS; exception: Omit<StoreException, 'allowed'> | null },
+      change: { from: StoreException | null } & (
+        | { name: SwitchableFeature; to: Omit<StoreException, 'places'> | null }
+        | { name: typeof INCLUDED_PRODUCTS; to: Omit<StoreException, 'allowed'> | null }
+      ),
     ): Promise<OperatorChange> {
-      const { name, exception } = change;
-      return changeStore(shopId, async (tx) => {
+      const { name, from, to: exception } = change;
+      return changeLiveStore(db, shopId, async (tx) => {
+        const { exceptions } = await readStoreSwitches(tx, shopId);
+        if (exceptionKey(exceptions[name]) !== exceptionKey(from)) return 'changed-meanwhile';
         const value = (row: 'old' | 'new') =>
           sql.raw(`CASE WHEN ${row}.shop_id IS NOT NULL THEN
             jsonb_build_object('allowed', ${row}.allowed, 'places', ${row}.places, 'endsAt', ${row}.ends_at) END`);
@@ -105,18 +119,23 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
               RETURNING ${value('old')} AS from, NULL AS to, false AS same`;
         const row = (await written.execute(tx)).rows[0];
         if (!row || row.same) return 'unchanged';
-        await record(tx, by, { shopId, action: 'store_exception', subject: name, from: row.from, to: row.to });
+        await recordChange(tx, by, { shopId, action: 'store_exception', subject: name, from: row.from, to: row.to });
         return 'changed';
       });
     },
-    async setTestStore(by: Operator, shopId: string, testStore: boolean): Promise<OperatorChange> {
-      return changeStore(shopId, async (tx) => {
-        const { rows } = await (testStore
-          ? sql`INSERT INTO test_stores (shop_id) VALUES (${shopId}) ON CONFLICT DO NOTHING RETURNING 1`
-          : sql`DELETE FROM test_stores WHERE shop_id=${shopId} RETURNING 1`
+    async setTestStore(
+      by: Operator,
+      shopId: string,
+      { from, to }: { from: boolean; to: boolean },
+    ): Promise<OperatorChange> {
+      return changeLiveStore(db, shopId, async (tx) => {
+        if ((await readStoreSwitches(tx, shopId)).testStore !== from) return 'changed-meanwhile';
+        if (from === to) return 'unchanged';
+        await (to
+          ? sql`INSERT INTO test_stores (shop_id) VALUES (${shopId})`
+          : sql`DELETE FROM test_stores WHERE shop_id=${shopId}`
         ).execute(tx);
-        if (!rows.length) return 'unchanged';
-        await record(tx, by, { shopId, action: 'test_store', from: !testStore, to: testStore });
+        await recordChange(tx, by, { shopId, action: 'test_store', from, to });
         return 'changed';
       });
     },

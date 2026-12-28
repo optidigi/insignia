@@ -1,0 +1,78 @@
+import { AUDIENCES, type Change, FEATURES } from '../data/types.ts';
+
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+export const MAX_REASON = 200;
+/** The most products that a plan may be limited to (MAX_INCLUDED_PRODUCTS in @insignia/contracts). */
+export const MAX_PRODUCTS = 1000;
+
+const oneOf = <Value extends string>(value: string | null, allowed: readonly Value[]): Value | null =>
+  allowed.find((known) => known === value) ?? null;
+
+/** The change that an address or a form names, or null. The end date is asked on the form itself: see `readEndDate`. */
+export function readChange(input: URLSearchParams): Change | null {
+  const storeId = input.get('store');
+  const problemId = input.get('problem');
+  const feature = oneOf(input.get('feature'), FEATURES);
+  const to = input.get('to');
+  switch (input.get('action')) {
+    case 'feature': {
+      const value = oneOf(to, ['on', 'off', 'default']);
+      return storeId && feature && value ? { action: 'feature', storeId, feature, to: value, until: null } : null;
+    }
+    case 'products': {
+      if (!storeId) return null;
+      const word = oneOf(to, ['unlimited', 'default']);
+      if (word) return { action: 'products', storeId, to: word, until: null };
+      const places = to && /^[1-9][0-9]{0,3}$/.test(to) ? Number(to) : 0;
+      return places >= 1 && places <= MAX_PRODUCTS ? { action: 'products', storeId, to: places, until: null } : null;
+    }
+    case 'test-store': {
+      const value = oneOf(to, ['on', 'off']);
+      return storeId && value ? { action: 'test-store', storeId, to: value } : null;
+    }
+    case 'statistics':
+      return storeId ? { action: 'statistics', storeId, to: 'off', erase: input.get('erase') === 'yes' } : null;
+    case 'audience': {
+      const value = oneOf(to, AUDIENCES);
+      return feature && value ? { action: 'audience', feature, to: value } : null;
+    }
+    case 'retry':
+    case 'handled':
+      return problemId ? { action: input.get('action') as 'retry' | 'handled', problemId } : null;
+    default:
+      return null;
+  }
+}
+
+/** The day itself still counts: it ends at 22:00 UTC, before midnight in the Netherlands. An empty field means no end. */
+export function readEndDate(value: string | null, now: Date): string | null | 'invalid' {
+  if (!value) return null;
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00Z`) : Number.NaN;
+  if (!Number.isFinite(start) || new Date(start).toISOString().slice(0, 10) !== value) return 'invalid';
+  const end = start + 22 * HOUR - 1;
+  return end > now.getTime() && end < now.getTime() + 2 * 366 * DAY ? new Date(end).toISOString() : 'invalid';
+}
+
+/** Trying again and marking something as handled speak for themselves. */
+export const needsReason = ({ action }: Change) => action !== 'retry' && action !== 'handled';
+export function readReason(value: string | null): string | null {
+  const reason = (value ?? '').replace(/\s+/g, ' ').trim();
+  return reason.length >= 3 && reason.length <= MAX_REASON ? reason : null;
+}
+
+/** Where to go after saving; only to a page of our own. */
+export function returnPath(change: Change): string {
+  if (change.action === 'audience') return '/features';
+  if (change.action === 'retry' || change.action === 'handled') return '/errors';
+  return `/merchants/${encodeURIComponent(change.storeId)}`;
+}
+
+export function changeUrl(change: Change): string {
+  const query = new URLSearchParams({ action: change.action });
+  if ('storeId' in change) query.set('store', change.storeId);
+  if ('problemId' in change) query.set('problem', change.problemId);
+  if ('feature' in change) query.set('feature', change.feature);
+  if ('to' in change) query.set('to', String(change.to));
+  return `/change?${query}`;
+}

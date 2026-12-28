@@ -1,0 +1,138 @@
+---
+import Chevron from '@lucide/astro/icons/chevron-right';
+import Activity from '../components/Activity.astro';
+import Bars from '../components/Bars.astro';
+import Card from '../components/Card.astro';
+import Empty from '../components/Empty.astro';
+import Figure from '../components/Figure.astro';
+import IssueRows from '../components/IssueRows.astro';
+import NoMerchants from '../components/NoMerchants.astro';
+import Share from '../components/Share.astro';
+import Status from '../components/Status.astro';
+import StoreName from '../components/StoreName.astro';
+import Time from '../components/Time.astro';
+import Layout from '../layouts/Layout.astro';
+import { count, formatMoment } from '../lib/format.ts';
+import { problemIssues } from '../lib/issues.ts';
+import { systemProblems } from '../lib/system.ts';
+import { button } from '../lib/ui.ts';
+
+const SHOWN = 6;
+const { data } = Astro.locals;
+const now = data.now();
+const [{ problems, newStores, counts, orderDays, plans, testStores, changes }, system, crashes] = await Promise.all([
+  data.overview(),
+  data.system(),
+  data.crashes(),
+]);
+const broken = systemProblems(system, now);
+const issues = problemIssues(problems);
+const ours = issues.filter(({ state }) => state === 'bad');
+const waiting = issues.length - ours.length;
+const open = broken.length + ours.length;
+const room = Math.max(1, SHOWN - broken.length);
+const paid = plans.standard + plans.pro;
+const notLive = counts.installed - counts.live;
+const crashed = crashes.state === 'read' ? crashes.groups.length : null;
+---
+
+<Layout title="Overview">
+  <div class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1">
+    <Status kind={open ? 'bad' : 'good'} class="size-6" />
+    <p class="text-xl font-semibold tracking-tight">{open ? `${count(open, 'thing')} need${open === 1 ? 's' : ''} you` : crashed === 0 ? 'Everything is fine' : 'Nothing needs you'}</p>
+    <p class="text-muted-foreground max-sm:w-full sm:ml-auto">Checked {formatMoment(now)}</p>
+    {crashed !== 0 && (
+      <p class="w-full text-muted-foreground"><a href="/errors?show=crash" class="inline-flex items-center gap-1 hover:text-foreground max-lg:min-h-11">
+        {crashed ? `${count(crashed, 'open crash', 'open crashes')} in our own code, for a developer` : 'Crashes in our own code can’t be read now'}<Chevron class="size-4" aria-hidden="true" />
+      </a></p>
+    )}
+  </div>
+
+  <div class="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-4">
+  {counts.installed === 0 ? (
+  <Card class="lg:col-span-2" flush><NoMerchants testStores={testStores} left={counts.left > 0} /></Card>
+  ) : (
+  <div class="grid grid-cols-2 gap-3 self-stretch max-lg:order-1 lg:col-span-2 lg:grid-cols-4 lg:gap-4">
+    <Figure name="Orders, last 24 hours" value={counts.ordersLastDay} note={`${counts.ordersDayBefore} the day before`}>
+      <Bars days={orderDays} unit="order" class="h-9 w-full" />
+    </Figure>
+    <Figure name="Merchants" value={counts.installed} note={`${newStores.length} new this week`} href="/merchants">
+      <Share parts={[counts.live]} whole={counts.installed} />
+      <p class="mt-2 text-xs text-muted-foreground">{notLive ? `${notLive} not live yet` : 'All live'}</p>
+    </Figure>
+    <Figure name="Sold in the last 30 days" value={counts.selling} note={`of ${count(counts.installed, 'merchant')}`} href="/merchants?sort=orders">
+      <Share parts={[counts.selling]} whole={counts.installed} />
+      <p class="mt-2 text-xs text-muted-foreground">{counts.installed - counts.selling} didn’t sell</p>
+    </Figure>
+    <Figure name="On a paid plan" value={paid} note={`of ${count(counts.installed, 'merchant')}`} href="/merchants?sort=plan">
+      <Share parts={[plans.pro, plans.standard]} whole={counts.installed} />
+      <p class="mt-2 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+        <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-chart" aria-hidden="true"></span>Pro {plans.pro}</span>
+        <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-chart-soft" aria-hidden="true"></span>Standard {plans.standard}</span>
+      </p>
+    </Figure>
+  </div>
+  )}
+
+    <Card title="Needs you" note={open ? String(open) : undefined} flush>
+      {ours.length > room && <a slot="action" href="/errors?show=needs" class={`${button('ghost')} -mr-2`}>View all<Chevron /></a>}
+      {
+        open === 0 ? (
+          <Empty title="Nothing needs you" kind="good">New problems show up here.</Empty>
+        ) : (
+          <Fragment>
+            {broken.length > 0 && (
+              <ul class="divide-y border-b last:border-b-0">
+                {broken.map(({ name, says, next }) => (
+                  <li class="relative flex items-center gap-3 px-4 py-2.5 hover:bg-muted/60">
+                    <Status kind="bad" />
+                    <div class="grid min-w-0 flex-1 gap-0.5">
+                      <p class="truncate font-medium"><a href="/system" class="row-link">{name}</a></p>
+                      <p class="truncate text-[0.8125rem] text-muted-foreground">{says}</p>
+                    </div>
+                    <span class="shrink-0 text-[0.8125rem] text-muted-foreground max-sm:hidden">{next}</span>
+                    <Chevron class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </li>
+                ))}
+              </ul>
+            )}
+            <IssueRows issues={ours.slice(0, room)} />
+          </Fragment>
+        )
+      }
+      {
+        waiting > 0 && (
+          <a slot="foot" href="/errors?show=waiting" class="flex min-h-11 items-center gap-3 rounded-b-lg border-t px-4 text-[0.8125rem] text-muted-foreground hover:bg-muted/60">
+            <Status kind="wait" />{count(waiting, 'other')} solve{waiting === 1 ? 's itself' : ' themselves'}
+            <Chevron class="ml-auto size-4" aria-hidden="true" />
+          </a>
+        )
+      }
+    </Card>
+
+    <div class="grid gap-3 max-lg:order-2 lg:gap-4">
+      {counts.installed > 0 && <Card title="New merchants" note="this week" flush>
+        {
+          newStores.length ? (
+            <ul class="divide-y">
+              {newStores.slice(0, 4).map((store) => (
+                <li class="relative flex items-center gap-3 px-4 py-2.5 hover:bg-muted/60">
+                  <div class="grid min-w-0 flex-1 gap-0.5">
+                    <StoreName store={store} class="row-link font-medium" />
+                    <p class="text-[0.8125rem] text-muted-foreground"><Time at={store.installedAt} /></p>
+                  </div>
+                  <span class="shrink-0 text-[0.8125rem] text-muted-foreground">{store.stepsDone === 4 ? 'Set up' : `${store.stepsDone} of 4 steps`}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p class="p-4 text-muted-foreground">No new merchants this week.</p>
+          )
+        }
+      </Card>}
+      <Card title="Changes by us" flush>
+        {changes.length ? <Activity changes={changes.slice(0, 3)} /> : <p class="p-4 text-muted-foreground">Nobody changed anything yet.</p>}
+      </Card>
+    </div>
+  </div>
+</Layout>

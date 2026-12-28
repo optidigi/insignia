@@ -20,6 +20,64 @@ import { workspaceOutputs } from './workspace-outputs.mts';
 
 const root = resolve(import.meta.dirname, '../..');
 
+/** The dashboard's own command: alone in its folder, without a login, and without the made-up stores of its sample. */
+async function dashboardStaysClosed(directory: string, port: number) {
+  const moved = join(dirname(dirname(directory)), 'dashboard-alone');
+  renameSync(directory, moved);
+  const names = readdirSync(moved, { recursive: true, encoding: 'utf8' }).filter((name) =>
+    /\.(mjs|js|html)$/.test(name),
+  );
+  assert.ok(names.includes('server/entry.mjs'));
+  for (const name of names)
+    assert.doesNotMatch(readFileSync(join(moved, name), 'utf8'), /Made-up data|-sample\.myshopify\.com/, name);
+  const migrations = readdirSync(join(root, 'packages/database/migrations')).sort();
+  const newest = required(required(migrations.at(-1)).split('_')[0]);
+  assert.ok(names.some((name) => readFileSync(join(moved, name), 'utf8').includes(newest)));
+  const address = `http://127.0.0.2:${port}`;
+  const settings = {
+    INSIGNIA_DASHBOARD_ACCESS_TEAM: 'example.cloudflareaccess.com',
+    INSIGNIA_DASHBOARD_ACCESS_AUDIENCE: 'a'.repeat(64),
+    INSIGNIA_DASHBOARD_OPERATORS: 'owner@example.com',
+    INSIGNIA_DASHBOARD_ORIGIN: 'https://dashboard.example.com',
+    DATABASE_URL: 'postgresql://insignia_dashboard@127.0.0.2:9/none',
+  };
+  try {
+    for (const [env, status] of [
+      [{}, 503],
+      [settings, 403],
+    ] as const) {
+      const dashboard = spawn(process.execPath, [join(moved, 'server/entry.mjs')], {
+        cwd: moved,
+        env: { PATH: process.env.PATH, NODE_ENV: 'production', HOST: '127.0.0.2', PORT: String(port), ...env },
+        stdio: 'ignore',
+      });
+      try {
+        let live: Response | undefined;
+        for (let attempt = 0; attempt < 100 && !live; attempt++) {
+          assert.equal(dashboard.exitCode, null);
+          live = await fetch(`${address}/live`, { signal: AbortSignal.timeout(1000) }).catch(() => undefined);
+          if (!live) await delay(100);
+        }
+        assert.deepEqual(await live?.json(), { status: 'live' });
+        for (const path of ['/', '/?sample=busy', '/merchants', '/change?action=retry&problem=x', '/nothing'])
+          for (const cookie of ['', 'sample=busy']) {
+            const page = await fetch(address + path, { headers: { cookie } });
+            assert.equal(page.status, status, path);
+            assert.equal(page.headers.get('cache-control'), 'no-store');
+            assert.match(required(page.headers.get('content-security-policy')), /default-src 'none'/);
+            assert.doesNotMatch(await page.text(), /<html/);
+          }
+      } finally {
+        const stopped = new Promise((done) => dashboard.once('exit', done));
+        dashboard.kill('SIGTERM');
+        await stopped;
+      }
+    }
+  } finally {
+    renameSync(moved, directory);
+  }
+}
+
 test('current compiled web package survives relocation and serves HTTP on the configured interface and port', {
   timeout: 180_000,
 }, async () => {
@@ -59,7 +117,13 @@ test('current compiled web package survives relocation and serves HTTP on the co
       }
     };
     walk(relocated);
-    assert.deepEqual(readdirSync(relocated).sort(), ['dist', 'migrations', 'node_modules', 'package.json']);
+    assert.deepEqual(readdirSync(relocated).sort(), [
+      'dashboard',
+      'dist',
+      'migrations',
+      'node_modules',
+      'package.json',
+    ]);
     for (const name of readdirSync(join(relocated, 'node_modules/.pnpm'))) {
       const scope = join(relocated, 'node_modules/.pnpm', name, 'node_modules/@insignia');
       if (!existsSync(scope)) continue;
@@ -92,6 +156,7 @@ test('current compiled web package survives relocation and serves HTTP on the co
     assert(probeAddress && typeof probeAddress !== 'string');
     const port = probeAddress.port;
     await new Promise((close) => portProbe.close(close));
+    await dashboardStaysClosed(join(relocated, 'dashboard'), port);
     let logs = '';
     server = spawn(process.execPath, ['dist/server/entry.mjs'], {
       cwd: relocated,

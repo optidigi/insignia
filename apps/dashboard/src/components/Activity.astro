@@ -1,0 +1,30 @@
+---
+import type { LoggedChange } from '../data/types.ts';
+import { personName } from '../lib/format.ts';
+import { changeText } from '../lib/words.ts';
+import StoreName from './StoreName.astro';
+import Time from './Time.astro';
+
+interface Props {
+  changes: readonly LoggedChange[];
+  hideStore?: boolean;
+}
+const { changes, hideStore = false } = Astro.props;
+---
+
+<ul class="divide-y">
+  {
+    changes.map((entry) => (
+      <li class="grid gap-0.5 px-4 py-2.5">
+        <p class="text-pretty">
+          <span class="font-medium">{personName(entry.by)}</span> {changeText(entry)}
+        </p>
+        <p class="flex min-w-0 gap-1.5 text-[0.8125rem] text-muted-foreground">
+          {entry.store && !hideStore && <Fragment><StoreName store={entry.store} /><span aria-hidden="true">·</span></Fragment>}
+          <Time at={entry.at} />
+        </p>
+        {hideStore && entry.reason && <p class="text-muted-foreground">“{entry.reason}”</p>}
+      </li>
+    ))
+  }
+</ul>

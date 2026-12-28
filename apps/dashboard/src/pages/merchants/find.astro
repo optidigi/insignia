@@ -1,0 +1,23 @@
+---
+import Status from '../../components/Status.astro';
+import { shortDomain } from '../../lib/format.ts';
+import { storeState } from '../../lib/words.ts';
+
+/** The suggestions under the search field. `partial`: only this, without a page around it. */
+export const partial = true;
+const search = (Astro.url.searchParams.get('search') ?? '').slice(0, 100);
+const found = await Astro.locals.data.find(search);
+---
+
+{
+  found.map((store) => {
+    const { kind, name } = storeState(store);
+    return (
+      <a id={`found-${store.id}`} role="option" aria-selected="false" tabindex="-1" href={`/merchants/${encodeURIComponent(store.id)}`} class="flex min-h-9 items-center gap-3 rounded-md px-2.5 py-1.5 hover:bg-muted aria-selected:bg-muted max-lg:min-h-11">
+        <span class="min-w-0 flex-1 truncate">{shortDomain(store.domain)}</span>
+        <Status kind={kind} class="text-xs text-muted-foreground">{name}</Status>
+      </a>
+    );
+  })
+}
+{found.length === 0 && <p class="px-2.5 py-2 text-muted-foreground">No store has “{search}” in its address.</p>}

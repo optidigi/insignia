@@ -1,0 +1,33 @@
+---
+import Bug from '@lucide/astro/icons/bug';
+import Cloud from '@lucide/astro/icons/cloud-off';
+import File from '@lucide/astro/icons/file';
+import Mail from '@lucide/astro/icons/mail';
+import Message from '@lucide/astro/icons/message-square';
+import Bag from '@lucide/astro/icons/shopping-bag';
+import Trash from '@lucide/astro/icons/trash';
+import Unplug from '@lucide/astro/icons/unplug';
+import Upload from '@lucide/astro/icons/upload';
+import type { Issue } from '../lib/issues.ts';
+
+/** What a problem is about by its shape, how urgent it is by its colour. */
+interface Props {
+  issue: Issue;
+}
+const { issue } = Astro.props;
+const icons: Record<Issue['area'], typeof Bag> = {
+  Order: Bag,
+  Publishing: Upload,
+  Connection: Unplug,
+  Shopify: Cloud,
+  Email: Mail,
+  Message,
+  Files: File,
+  Deletion: Trash,
+  Crash: Bug,
+};
+const Mark = icons[issue.area];
+const color = { bad: 'text-bad', wait: 'text-wait', crash: 'text-muted-foreground' }[issue.state];
+---
+
+<Mark class={`size-4 shrink-0 ${color}`} aria-hidden="true" />

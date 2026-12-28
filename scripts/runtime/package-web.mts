@@ -35,6 +35,12 @@ cpSync(join(root, 'packages/database/migrations'), join(destination, 'migrations
   errorOnExist: true,
   force: false,
 });
+// The owners' dashboard runs from the same image with its own command. Its build already holds what it imports.
+cpSync(join(root, 'apps/dashboard/dist'), join(destination, 'dashboard'), {
+  recursive: true,
+  errorOnExist: true,
+  force: false,
+});
 // From the manifests, so a dependency update moves manifest, lockfile and check together.
 function pinned(manifest: string, name: string): string {
   const dependencies = object(object(JSON.parse(readFileSync(join(root, manifest), 'utf8'))).dependencies);

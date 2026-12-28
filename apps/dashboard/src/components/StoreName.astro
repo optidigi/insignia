@@ -1,0 +1,21 @@
+---
+import type { StoreRef } from '../data/types.ts';
+import { shortDomain } from '../lib/format.ts';
+
+interface Props {
+  store: StoreRef;
+  /** For a place that is already inside a link. */
+  plain?: boolean;
+  class?: string;
+}
+const { store, plain = false, class: extra } = Astro.props;
+const name = shortDomain(store.domain);
+---
+
+{
+  plain ? (
+    <span class:list={['truncate', extra]} title={name}>{name}</span>
+  ) : (
+    <a href={`/merchants/${encodeURIComponent(store.id)}`} title={name} class:list={['truncate underline-offset-4 hover:underline max-lg:-my-3.5 max-lg:py-3.5', extra]}>{name}</a>
+  )
+}

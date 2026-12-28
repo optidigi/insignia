@@ -17,6 +17,7 @@ export {
   publicationRunning,
 } from './repositories/current-publication.js';
 export type { CustomerPrivacyProcessing, CustomerPrivacyRepository } from './repositories/customer-privacy.js';
+export type { DashboardChange, DashboardProblem } from './repositories/dashboard.js';
 export type { LeftoverFieldsPage, LeftoverProductFieldsRepository } from './repositories/leftover-product-fields.js';
 export type { LivePriceUse, PreparedDrafts } from './repositories/live-prices.js';
 export { createMerchantPreviewRepository } from './repositories/merchant-preview.js';
@@ -75,4 +76,4 @@ export type {
 } from './repositories/tenant.js';
 export { ManagedInstallationError } from './repositories/tenant.js';
 export { createSignerKeyStore } from './signer-store.js';
-export { createSwitchboard, type Switchboard } from './switchboard.js';
+export { createDashboardFacts, createSwitchboard, type DashboardFacts, type Switchboard } from './switchboard.js';

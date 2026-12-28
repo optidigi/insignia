@@ -1,0 +1,22 @@
+---
+/** Parts of a whole in greys, darkest first. The numbers are in the text beside it. */
+interface Props {
+  parts: readonly number[];
+  whole: number;
+  class?: string;
+}
+const { parts, whole, class: extra } = Astro.props;
+const shades = ['fill-chart', 'fill-chart-soft'];
+let from = 0;
+const shown = parts.map((part, at) => {
+  const width = whole ? (part / whole) * 100 : 0;
+  const x = from;
+  from += width;
+  return { x, width: Math.max(0, width - (x + width < 99.9 ? 1 : 0)), shade: shades[at] ?? 'fill-chart-faint' };
+});
+---
+
+<svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" class:list={['block h-1.5 w-full rounded-full', extra]}>
+  <rect width="100" height="6" class="fill-chart-faint" />
+  {shown.map(({ x, width, shade }) => <rect x={x} width={width} height="6" class={shade} />)}
+</svg>

@@ -1,0 +1,140 @@
+---
+import Out from '@lucide/astro/icons/arrow-up-right';
+import Bars from '../../components/Bars.astro';
+import Card from '../../components/Card.astro';
+import Empty from '../../components/Empty.astro';
+import Status from '../../components/Status.astro';
+import StoreName from '../../components/StoreName.astro';
+import Tabs from '../../components/Tabs.astro';
+import Time from '../../components/Time.astro';
+import Layout from '../../layouts/Layout.astro';
+import { count, personName } from '../../lib/format.ts';
+import { crashIssue, type Issue, issueHref, issueStates, problemIssues } from '../../lib/issues.ts';
+import { problemPlace } from '../../lib/problems.ts';
+import { changeText } from '../../lib/words.ts';
+
+const FILTERS = {
+  all: 'All',
+  needs: 'Needs you',
+  waiting: 'Solves itself',
+  crash: 'Crashes',
+  handled: 'Handled',
+} as const;
+type Filter = keyof typeof FILTERS;
+const { data } = Astro.locals;
+const [problems, crashes, handled] = await Promise.all([data.problems(), data.crashes(), data.handled()]);
+const input = Astro.url.searchParams;
+const listed = problems.filter((problem) => problemPlace(problem) === '/errors');
+const testing = input.get('stores') === 'test';
+const found = problemIssues(listed.filter(({ test }) => test === testing));
+// A crash can be at any store, so test stores have none of their own.
+const broken = crashes.state === 'read' && !testing ? crashes.groups.map(crashIssue) : [];
+const urgency = { bad: 0, crash: 1, wait: 2 };
+const lists: Record<Exclude<Filter, 'handled'>, Issue[]> = {
+  all: [...found, ...broken].sort((a, b) => urgency[a.state] - urgency[b.state]),
+  needs: found.filter(({ state }) => state === 'bad'),
+  waiting: found.filter(({ state }) => state === 'wait'),
+  crash: broken,
+};
+const filter = (Object.keys(FILTERS) as Filter[]).find((name) => name === input.get('show')) ?? 'all';
+const issues = filter === 'handled' ? [] : lists[filter];
+const unread = crashes.state !== 'read' && (filter === 'all' || filter === 'crash');
+const link = (show: Filter, test = testing) => {
+  const query = new URLSearchParams();
+  if (show !== 'all') query.set('show', show);
+  if (test) query.set('stores', 'test');
+  return `/errors${query.size ? `?${query}` : ''}`;
+};
+const atTestStores = problemIssues(listed.filter(({ test }) => test)).length;
+const nothing = {
+  all: 'No open problems',
+  needs: 'Nothing needs you',
+  waiting: 'Nothing is being tried again',
+  crash: 'No open crashes',
+  handled: '',
+};
+---
+
+<Layout title="Errors">
+  <div class="mb-4 flex flex-wrap items-center gap-3">
+    <Tabs label="Show" items={(Object.keys(FILTERS) as Filter[]).map((name) => ({ href: link(name), name: FILTERS[name], count: name === 'handled' ? undefined : lists[name].length, current: name === filter, alert: name === 'needs' }))} />
+    {
+      (atTestStores > 0 || testing) && (
+        <a href={link(filter, !testing)} class="ml-auto flex items-center gap-2 text-[0.8125rem] text-muted-foreground hover:text-foreground max-lg:-my-1.5 max-lg:h-11">
+          {testing ? 'Back to merchants' : `Test stores ${atTestStores}`}
+        </a>
+      )
+    }
+  </div>
+  {testing && <p class="mb-3 text-muted-foreground">Only our own test stores.</p>}
+  {
+    unread && (
+      <p class="mb-3 flex items-center gap-2.5 rounded-lg border px-4 py-3"><Status kind="wait" /><span>{crashes.state === 'off' ? 'Crashes can’t be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so crashes are missing here. Try again in a few minutes.'}</span></p>
+    )
+  }
+  <Card flush>
+    {
+      filter === 'handled' ? (
+        handled.length ? (
+          <table class="data-table">
+            <thead><tr><th>What</th><th>Store</th><th>By</th><th>When</th></tr></thead>
+            <tbody>
+              {handled.map((entry) => (
+                <tr class="max-lg:block max-lg:py-2.5">
+                  <td class="max-lg:block max-lg:h-auto max-lg:py-0">
+                    <Status kind="good"><span class="font-medium first-letter:uppercase">{changeText(entry)}</span></Status>
+                    {entry.reason && <span class="block pl-5 text-[0.8125rem] text-muted-foreground">{entry.reason}</span>}
+                  </td>
+                  <td class="max-w-0 max-lg:block max-lg:h-auto max-lg:max-w-none max-lg:truncate max-lg:py-0 max-lg:pl-9 lg:w-2/5 lg:truncate">{entry.store && <StoreName store={entry.store} />}</td>
+                  <td class="text-muted-foreground max-lg:inline max-lg:pl-9">{personName(entry.by)}</td>
+                  <td class="text-muted-foreground max-lg:inline max-lg:pl-0"><Time at={entry.at} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <Empty title="Nothing handled yet">What you try again or mark as handled shows up here.</Empty>
+        )
+      ) : issues.length === 0 ? (
+        <Empty title={unread ? (filter === 'crash' ? 'Crashes aren’t known now' : 'No other open problems') : nothing[filter]} kind={unread ? 'none' : 'good'} />
+      ) : (
+        <table class="data-table">
+          <thead>
+            <tr><th>Problem</th><th>State</th><th class="max-xl:hidden">Kind</th><th class="text-right">Stores</th><th class="text-right">Times</th><th class="max-xl:hidden">First seen</th><th>Last seen</th></tr>
+          </thead>
+          <tbody>
+            {issues.map((issue) => (
+              <tr class="max-lg:flex max-lg:items-center">
+                <td class="w-2/5 max-w-0 max-lg:h-auto max-lg:max-w-none max-lg:min-w-0 max-lg:flex-1 max-lg:py-3">
+                  <p class="truncate font-medium"><a href={issueHref(issue.id)} data-opens="sheet" class="row-link" title={issue.title}>{issue.title}</a></p>
+                  <p class="mt-0.5 flex min-w-0 gap-1.5 text-[0.8125rem] text-muted-foreground">
+                    {issue.store && <StoreName store={issue.store} plain />}
+                    {issue.store && issue.detail && <span aria-hidden="true">·</span>}
+                    {issue.detail && <span class="truncate" title={issue.detail}>{issue.detail}</span>}
+                    {!issue.store && !issue.detail && <span>{count(issue.stores, 'store')}</span>}
+                  </p>
+                </td>
+                <td class="max-lg:h-auto"><Status kind={issue.state}><span class="max-sm:sr-only">{issueStates[issue.state]}</span></Status></td>
+                <td class="text-muted-foreground max-xl:hidden">{issue.area}</td>
+                <td class="text-right max-lg:hidden">{issue.stores || '–'}</td>
+                <td class="max-lg:hidden">
+                  <span class="flex items-center justify-end gap-2">
+                    {issue.days && <Bars days={issue.days.slice(-14)} unit="time" atLeast width={56} height={18} still class="h-4.5 w-14" />}
+                    {issue.state === 'crash' ? <span title={`At least ${count(issue.times, 'time')}`}><span class="sr-only">At least </span>{issue.times}<span aria-hidden="true">+</span></span> : issue.times}
+                  </span>
+                </td>
+                <td class="text-muted-foreground max-xl:hidden"><Time at={issue.firstAt} /></td>
+                <td class="text-muted-foreground max-lg:hidden"><Time at={issue.lastAt} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )
+    }
+  </Card>
+  {
+    filter === 'crash' && (
+      <p class="mt-3 text-[0.8125rem] text-muted-foreground"><a class="inline-flex items-center gap-1 hover:text-foreground" href="https://eu.posthog.com/error-tracking" rel="noreferrer">All crashes in PostHog<Out class="size-3.5" aria-hidden="true" /></a></p>
+    )
+  }
+</Layout>

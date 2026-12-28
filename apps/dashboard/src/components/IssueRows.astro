@@ -1,0 +1,43 @@
+---
+import Chevron from '@lucide/astro/icons/chevron-right';
+import { count } from '../lib/format.ts';
+import { type Issue, issueHref } from '../lib/issues.ts';
+import AreaIcon from './AreaIcon.astro';
+import StoreName from './StoreName.astro';
+import Time from './Time.astro';
+
+/** A short list of problems: what, where, since when, and the next step. */
+interface Props {
+  issues: readonly Issue[];
+  hideStore?: boolean;
+}
+const { issues, hideStore = false } = Astro.props;
+---
+
+<ul class="divide-y">
+  {
+    issues.map((issue) => (
+      <li class="relative flex items-center gap-3 px-4 py-2.5 hover:bg-muted/60">
+        <AreaIcon issue={issue} />
+        <div class="grid min-w-0 flex-1 gap-0.5">
+          <p class="truncate font-medium">
+            <a href={issueHref(issue.id)} data-opens="sheet" class="row-link">{issue.title}</a>
+          </p>
+          <p class="flex min-w-0 gap-1.5 text-[0.8125rem] text-muted-foreground">
+            {issue.store && !hideStore ? (
+              <StoreName store={issue.store} plain />
+            ) : (
+              issue.stores > 1 && <span>{count(issue.stores, 'store')}</span>
+            )}
+            {issue.detail && issue.store && !hideStore && <span class="max-sm:hidden" aria-hidden="true">·</span>}
+            {issue.detail && <span class:list={['truncate', issue.store && !hideStore && 'max-sm:hidden']} title={issue.detail}>{issue.detail}</span>}
+            {(issue.detail || (issue.store && !hideStore) || issue.stores > 1) && <span aria-hidden="true">·</span>}
+            <Time at={issue.firstAt} />
+          </p>
+        </div>
+        <span class="shrink-0 text-[0.8125rem] text-muted-foreground max-sm:hidden">{issue.next}</span>
+        <Chevron class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </li>
+    ))
+  }
+</ul>

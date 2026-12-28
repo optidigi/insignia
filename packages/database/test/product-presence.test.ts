@@ -222,6 +222,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
     });
     await expect(
       database.transaction().execute(async (tx) => {
+        // A later migration's view reads these columns, and would be rolled back first.
+        await sql`DROP VIEW dashboard_products`.execute(tx);
         await sql.raw(down ?? '').execute(tx);
         expect(await shape(tx)).toEqual({ columns: [], index: 0 });
         const roleExists = (await sql`SELECT 1 FROM pg_roles WHERE rolname='insignia_queue_consume'`.execute(tx)).rows

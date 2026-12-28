@@ -1,12 +1,13 @@
 import type { Pool } from 'pg';
 import { createDatabase } from './client/database.js';
+import { createDashboardRepository } from './repositories/dashboard.js';
 import { createSwitchboardRepository } from './repositories/store-switches.js';
 
 /**
- * For the dashboard only: web and worker may not write these tables. Its database role needs SELECT, INSERT, UPDATE and
- * DELETE on the three switch tables, INSERT on `operator_changes`, SELECT(shop_id, shop_domain, current_generation) and
- * UPDATE(updated_at), for the row lock, on `shops`, and SELECT(shop_id, installation_generation) on
- * `shop_privacy_fences`. `store_plans` has each store's last known plan; SELECT is enough for it.
+ * For the dashboard only: web and worker may not write the switches. Its database role has just what these two need
+ * (scripts/database/dashboard-role.sql).
  */
 export const createSwitchboard = (pool: Pool) => createSwitchboardRepository(createDatabase(pool));
 export type Switchboard = ReturnType<typeof createSwitchboard>;
+export const createDashboardFacts = (pool: Pool) => createDashboardRepository(createDatabase(pool));
+export type DashboardFacts = ReturnType<typeof createDashboardFacts>;
