@@ -41,7 +41,7 @@ function setup(
   const usage = createUsageTracking({
     env: {
       POSTHOG_PROJECT_KEY: 'phc_test',
-      POSTHOG_APP_VERSION: 'abc123',
+      INSIGNIA_COMMIT: 'abc123',
       APP_URL: 'https://app-staging.insigniacustomizer.com',
       ...options.env,
     },

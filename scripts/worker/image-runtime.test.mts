@@ -113,6 +113,7 @@ test('actual built worker image qualifies OS isolation, frozen inventory, readin
     const postgresImage = process.env.POSTGRES_IMAGE;
     assert.ok(postgresImage, 'POSTGRES_IMAGE is required: the image .github/actions/postgres builds');
     const packageEntry = resolve(process.env.M5_WORKER_PACKAGE_ENTRY);
+    const commit = required(process.env.INSIGNIA_COMMIT);
     const packageRoot = dirname(dirname(packageEntry));
     const { collectWorkerInventory } = await import('../../scripts/runtime/worker-inventory.mts');
     const expectedInventory = collectWorkerInventory(packageEntry);
@@ -139,6 +140,7 @@ test('actual built worker image qualifies OS isolation, frozen inventory, readin
         '--network=none',
         '--provenance=false',
         '--sbom=false',
+        `--build-arg=INSIGNIA_COMMIT=${commit}`,
         '--output',
         `type=image,name=${imageTag},oci-mediatypes=true`,
         '--iidfile',
@@ -288,6 +290,7 @@ test('actual built worker image qualifies OS isolation, frozen inventory, readin
       return container;
     }
     const startup = await qualifyRunning('startup');
+    assert.ok(array(object(startup.Config).Env).includes(`INSIGNIA_COMMIT=${commit}`));
     await docker(['stop', '--time', '40', workerName]);
     const stopped = await inspect(workerName);
     assert.equal(object(stopped.State).Running, false);
