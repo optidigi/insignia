@@ -35,6 +35,21 @@ test('exports only coarse counts under a read-only transaction and validates ret
     ),
   );
 });
+test('erased stores that PostHog keeps too long count as overdue once their table exists', async () => {
+  for (const exists of [true, false]) {
+    const db = {
+      query: async (sql: string) => {
+        if (sql.includes('stalled_count'))
+          return { rows: [{ stalled_count: '0', overdue_count: '4', observed_at: new Date(now) }] };
+        if (sql.includes('to_regclass')) return { rows: [{ exists }] };
+        if (!sql.includes('analytics_deletions')) return { rows: [] };
+        if (!exists) throw new Error('relation does not exist');
+        return { rows: [{ late: '2' }] };
+      },
+    };
+    assert.equal((await collectDatabaseSnapshot(db, now, 900)).deletion.overdueCount, exists ? 6 : 4);
+  }
+});
 test('outbox rows count as overdue but never as stalled, because nothing sends them', async () => {
   let aggregate = '';
   const db = {

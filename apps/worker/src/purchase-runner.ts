@@ -55,8 +55,10 @@ export function createPurchaseRunner(input: {
   const reconcile = (target: OrderTarget, store: PurchasePorts['store']) =>
     reconcilePurchase(target, { orders: input.orders, offers, store });
   const recorded = ({ shopId }: OrderTarget) => {
+    const { track } = input;
+    if (!track) return undefined;
     return ({ exception, test, artworkToFollow }: PurchaseResult) =>
-      input.track?.({ shopId }, 'order_recorded', {
+      track({ shopId }, 'order_recorded', {
         result: orderUsageResult(exception),
         test_order: test,
         artwork_to_follow: artworkToFollow,

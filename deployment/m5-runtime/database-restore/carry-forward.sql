@@ -86,6 +86,8 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('receipts', 'webhook_obligation_facts', 'add'), ('receipts', 'shopify_expired_transport', 'add'),
   ('receipts', 'uninstall_delivery_authority', 'add'), ('receipts', 'generic_uninstall_scopes', 'add'),
   ('receipts', 'generic_uninstall_dispositions', 'add');
+-- Absent before migration 109. Any other missing table must stop the carry.
+DELETE FROM carried WHERE tbl IN ('store_analytics', 'analytics_deletions') AND to_regclass('public.' || tbl) IS NULL;
 DELETE FROM carried WHERE grp = ANY (string_to_array(current_setting('carry.skip'), ','));
 
 CREATE TEMP TABLE report (tbl text, grp text, copy bigint, saved bigint, only_saved bigint, only_copy bigint, result bigint)

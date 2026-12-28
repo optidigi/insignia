@@ -65,6 +65,7 @@ if (process.argv.includes('--diagnostic')) {
     store: () => core.storeAnalytics,
     logger: queue.observability.logger,
   });
+  const track = usage.enabled ? usage.track : undefined;
   const productPresence = createWorkerProductPresence({
     core,
     env: process.env,
@@ -97,7 +98,7 @@ if (process.argv.includes('--diagnostic')) {
               ),
           },
           onError: (errorClass, failure) => void reportFailure(errorClass, failure),
-          track: usage.track,
+          track,
         })
       : undefined;
   const resources = createWorkerResources({ closePool: () => usage.stop(USAGE_STOP_MS).finally(() => core.close()) });
@@ -108,7 +109,7 @@ if (process.argv.includes('--diagnostic')) {
       transport,
       purchaseRunner,
       credentialUnpersistedReporter(queue.observability),
-      usage.track,
+      track,
     ),
     port,
     host: healthHost,

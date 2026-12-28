@@ -22,7 +22,8 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
       const known = await read(shopId);
       if (known) return known;
       await db.transaction().execute(async (tx) => {
-        await sql`SET LOCAL lock_timeout='2s'`.execute(tx);
+        // The worker has only two connections; losing an event is better than holding one.
+        await sql`SET LOCAL lock_timeout='200ms'`.execute(tx);
         // The erasure locks the shop too. Only the next statement sees one that finished while this one waited.
         await sql`SELECT 1 FROM shops WHERE shop_id=${shopId} FOR KEY SHARE`.execute(tx);
         await sql`INSERT INTO store_analytics (shop_id, secret)
@@ -53,7 +54,7 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
         RETURNING analytics_id::text`.execute(db);
       return claimed.rows[0]?.analytics_id ?? null;
     },
-    /** `deleting`: looked at again a day later. `gone`: PostHog has nothing left, which ends the job. */
+    /** `deleting`: looked at again a day later. `gone`: PostHog has no person left and no deletion of events pending, which ends the job. */
     async settleDeletion(analyticsId: string, state: 'deleting' | 'gone'): Promise<void> {
       if (state === 'gone')
         await sql`DELETE FROM analytics_deletions WHERE analytics_id=${analyticsId}::uuid`.execute(db);

@@ -59,6 +59,10 @@ stalled AS (
 SELECT (SELECT sum(n)::text FROM stalled) AS stalled_count,
        (SELECT sum(n)::text FROM overdue) AS overdue_count, at AS observed_at FROM clock`;
 
+// PostHog needs about 9 days to delete the events of an erased store.
+const usageDeletionSql =
+  "SELECT count(requested_at)::text AS late FROM public.analytics_deletions WHERE requested_at<statement_timestamp()-interval '20 days'";
+
 const boundedCount = (value: unknown) => {
   if (!/^\d{1,10}$/.test(String(value)) || Number(value) > 1_000_000_000) throw new Error('Invalid aggregate result');
   return Number(value);
@@ -76,8 +80,11 @@ export async function collectDatabaseSnapshot(client: AggregateDatabase, now = D
     const observedAt = date(row?.observed_at);
     if (!Number.isSafeInteger(observedAt) || observedAt > now + 5000 || now - observedAt > 120_000)
       throw new Error('Database clock unqualified');
+    // Absent before migration 109.
+    const found = await client.query("SELECT to_regclass('public.analytics_deletions') IS NOT NULL AS exists");
+    const late = found.rows[0]?.exists ? boundedCount((await client.query(usageDeletionSql)).rows[0]?.late) : 0;
     const processing = { observedAt, stalledCount: boundedCount(row?.stalled_count) };
-    const deletion = { observedAt, overdueCount: boundedCount(row?.overdue_count) };
+    const deletion = { observedAt, overdueCount: boundedCount(row?.overdue_count) + late };
     await client.query('COMMIT');
     return { processing, deletion };
   } catch (error) {

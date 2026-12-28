@@ -9,8 +9,9 @@ const PASS_MS = 15_000;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
- * Deletes an erased store's persons, with their events, from PostHog (specification §13.3). The job ends only when a
- * later look finds none, so events that arrived late are deleted too.
+ * Deletes an erased store's persons, with their events, from PostHog (specification §13.3). PostHog deletes the persons
+ * soon and their events days later. It takes one request per person, for the events that arrived before it, so the
+ * job starts only when no event is on its way any more.
  */
 export function createAnalyticsDeletion(input: {
   store: Pick<StoreAnalyticsRepository, 'claimDeletion' | 'settleDeletion'>;
@@ -59,6 +60,12 @@ export function createAnalyticsDeletion(input: {
     }
     return ids;
   }
+  /** PostHog names persons here, not stores: another store's deletion can delay the end of this job, never cause it. */
+  async function eventsLeft(call: ReturnType<typeof api>) {
+    const page = (await call('deletion_status/?status=pending&limit=1')) as { results?: unknown[] } | null;
+    if (!Array.isArray(page?.results)) throw new Error('PostHog answered without deletions');
+    return page.results.length > 0;
+  }
   return {
     async runOnce(): Promise<void> {
       const analyticsId = await store.claimDeletion();
@@ -67,7 +74,7 @@ export function createAnalyticsDeletion(input: {
       const ids = await personsOf(call, analyticsId);
       if (ids.length)
         await call('bulk_delete/', { method: 'POST', body: JSON.stringify({ ids, delete_events: true }) });
-      await store.settleDeletion(analyticsId, ids.length ? 'deleting' : 'gone');
+      await store.settleDeletion(analyticsId, ids.length || (await eventsLeft(call)) ? 'deleting' : 'gone');
     },
   };
 }

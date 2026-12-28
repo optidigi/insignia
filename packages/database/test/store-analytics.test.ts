@@ -131,11 +131,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
       await sql`ALTER TABLE shop_privacy_fences ENABLE TRIGGER USER`.execute(tx);
     });
     await locked;
-    const late = analytics.identity(shop.shopId);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // It gives up when the erasure holds the shop for longer, which loses the event.
+    const late = analytics.identity(shop.shopId).catch(() => null);
+    await new Promise((resolve) => setTimeout(resolve, 50));
     finish();
     await erasure;
     expect(await late).toBeNull();
+    expect(await analytics.identity(shop.shopId)).toBeNull();
   });
 
   it('keeps the ID of a store that came back before its erasure', async () => {
@@ -148,7 +150,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     expect(await deletions()).toEqual([]);
   });
 
-  it('starts a deletion an hour later, retries with a longer wait and ends it only when confirmed', async () => {
+  it('starts a deletion a day later, retries with a longer wait and ends it only when confirmed', async () => {
     const shop = await createShop();
     const id = await idOf(shop);
     await uninstall(shop);
@@ -160,7 +162,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
             AS minutes FROM analytics_deletions`.execute(db)
         ).rows[0]?.minutes,
       );
-    expect(await wait()).toBe(60);
+    expect(await wait()).toBe(24 * 60);
     expect(await analytics.claimDeletion()).toBeNull();
     for (const minutes of [5, 10, 20]) {
       await makeDue();

@@ -76,7 +76,11 @@ export function finishPublicationsOnStop(server: Server): void {
 
   process.once('SIGTERM', async () => {
     if (running.size) await drain();
-    else if (last.size) await finishLast(after(LAST_MS));
+    else if (last.size) {
+      // Web still accepts requests meanwhile; a publish that starts now would be cut off.
+      drained = Promise.resolve(true);
+      await finishLast(after(LAST_MS));
+    }
     // Without a listener the signal has its default effect again: the process ends at once.
     process.removeAllListeners('SIGTERM');
     process.kill(process.pid, 'SIGTERM');

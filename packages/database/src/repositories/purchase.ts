@@ -813,7 +813,12 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       });
       if (id === null) return { kind: 'not_customized' as const };
       const record = (await get(order, id)) ?? fail('NOT_FOUND');
-      if (result) changed?.({ ...result, test: order.test, artworkToFollow: deferredPlacements(record).length > 0 });
+      if (result && changed)
+        try {
+          changed({ ...result, test: order.test, artworkToFollow: deferredPlacements(record).length > 0 });
+        } catch {
+          // The order is stored. Reporting it can't make the job fail.
+        }
       return record;
     },
     async selectPurchaseRecoveryHints(limit = 100) {

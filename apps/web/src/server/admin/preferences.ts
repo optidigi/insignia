@@ -100,7 +100,7 @@ export function createMerchantPreferences(core: DurableCore, track?: TrackUsage)
             }),
           },
           async () => {
-            const before = await core.preferences.read(tx, actor.tenantShopId, actor.shop, authority);
+            const before = track && (await core.preferences.read(tx, actor.tenantShopId, actor.shop, authority));
             const saved = await core.preferences.save(tx, actor.tenantShopId, actor.shop, command);
             if (saved) replaced = before;
             return JSON.stringify(

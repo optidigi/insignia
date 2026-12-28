@@ -10,7 +10,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { ExclusionEnvelope } from '../../../scripts/privacy/restore-exclusions.mts';
 import { reportPoolClientErrors } from '../src/client/pool-errors.js';
 import { databaseRestoreFixture, type RestoreState } from './support/database-restore-fixture.js';
-import { migrate } from './support/migrated-database.js';
+import { migrate, migrations } from './support/migrated-database.js';
 
 /** The database restore runbook (deployment/m5-runtime/database-restore) on synthetic data. The steps run in
  * order on one pair of databases. */
@@ -59,10 +59,10 @@ const operation = (database: string, script: string, ...args: string[]) =>
       stdio: ['ignore', 'pipe', 'pipe'],
     }),
   );
-const file = (database: string, name: string, change = (text: string) => text, skip = 'none') =>
+const file = (database: string, name: string, change = (text: string) => text, skip = 'none', from = saved) =>
   run(
     'psql',
-    ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-v', `saved=${saved}`, '-v', `skip=${skip}`, '-d', address(database)],
+    ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-v', `saved=${from}`, '-v', `skip=${skip}`, '-d', address(database)],
     change(readFileSync(join(runbook, name), 'utf8')),
   )
     .trim()
@@ -252,4 +252,23 @@ rehearse('step 8: the checks pass', () => {
 
 rehearse('the carry refuses a database that is not a separate copy', () => {
   expect(() => file(saved, 'carry-forward.sql')).toThrow('run on an insignia_recovery_ database');
+});
+
+rehearse('the carry also works on databases from before migration 109', async () => {
+  const [oldSaved, oldCopy] = [`${saved}_108`, `${copy}_108`];
+  const down = migrations.find(({ source }) => source.includes('CREATE TABLE public.store_analytics'))!;
+  try {
+    await admin.query(`CREATE DATABASE ${oldSaved} TEMPLATE ${saved}`);
+    await on(oldSaved, async (pool) => {
+      await pool.query('DELETE FROM analytics_deletions; DELETE FROM store_analytics');
+      await pool.query(down.source.split('-- migrate:down')[1]!);
+      await pool.query('DELETE FROM schema_migrations WHERE version=$1', [down.version]);
+    });
+    await admin.query(`CREATE DATABASE ${oldCopy} TEMPLATE ${oldSaved}`);
+    expect(file(oldCopy, 'carry-forward.sql', (text) => text, 'none', oldSaved).at(-1)).toMatch(
+      /^carry forward finished/,
+    );
+  } finally {
+    for (const database of [oldCopy, oldSaved]) await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+  }
 });

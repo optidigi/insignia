@@ -89,7 +89,7 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 | 106 no publish hold | **Can't publish, list products or run the `snapshot` queries.** | Put the old images back and migrate down right after. An unfinished publish then goes on in the old image. |
 | 107 no activation evidence | Keep working. | Gives finished publishes an empty evidence mark, for the older images. |
 | 108 no release records | From before 107: **can't sign, publish or admit orders.** From 107 on: work on either schema. | Puts empty tables back, without the old verifier or its roles. That doesn't bring an image from before 107 back: fix forward. |
-| 109 usage events | Keep working, and send none. | Refuses while an erased store still has to be deleted in PostHog. Stores get a new random ID afterwards, so theirs in PostHog can't be found for an erasure any more. |
+| 109 usage events | Keep working, and send none. | Refuses once a store has an ID or a deletion waits: these rows are the only way to find a store in PostHog. Leave the tables in place. |
 
 ### Next production release
 
@@ -184,7 +184,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 **Product presence** (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables). Marks setups whose product was deleted in Shopify, and logs `product_presence` with a count. `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is a failed read of one shop: nothing is written, and it is tried again after an hour.
 
-**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. Apply migration 109 before setting it.
+**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. Apply migration 109 before the new images: without it the worker logs `ANALYTICS_DELETION_UNAVAILABLE` every minute, also without a key.
 
 | Setting | Where | Value |
 | --- | --- | --- |
@@ -196,8 +196,8 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 | `POSTHOG_DELETION_KEY` | worker | A personal API key for this one project, with only `person:read` and `person:write`. Never in web |
 
 - Turn on **Discard client IP data** in the PostHog project, or it stores our server's address with each event. Use separate projects for staging and production.
-- `usage_events_failed` (warn, at most hourly per process) has the number of lost events. Nothing else is affected.
-- `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. The setting is missing, the key was refused, PostHog is down or migration 109 is not applied. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. A job normally ends a day or more after the first deletion.
+- `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.
+- `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. The setting is missing, the key was refused, PostHog is down or migration 109 is not applied. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. The first attempt is a day after the erasure. PostHog deletes the events about 9 days later, and the job ends after that. After 20 days it counts in the monitor's [`overdueCount`](../alerts/README.md#aggregate-sources), which sends a mail.
 
 **Leftover product fields** (`INSIGNIA_LEFTOVER_PRODUCT_FIELDS`, on by default, `off` disables). Removes fields that an earlier installation or Shopify's Duplicate left, which keep a product from being bought ([publication flow](../../docs/architecture/publication-flow.md#after-a-reinstall)).
 - `leftover_product_fields` has the number of products cleaned.

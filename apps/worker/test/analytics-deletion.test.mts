@@ -9,7 +9,7 @@ const person = (index: number, owner = store) => ({
 });
 const configured = { POSTHOG_DELETION_KEY: 'phx_synthetic', POSTHOG_PROJECT_ID: '7' };
 
-function deletion(env: NodeJS.ProcessEnv, persons: ReturnType<typeof person>[], status = 200) {
+function deletion(env: NodeJS.ProcessEnv, persons: ReturnType<typeof person>[], status = 200, pending: unknown[] = []) {
   const settled: string[] = [];
   const requests: { url: URL; init: RequestInit }[] = [];
   const pass = createAnalyticsDeletion({
@@ -21,6 +21,10 @@ function deletion(env: NodeJS.ProcessEnv, persons: ReturnType<typeof person>[], 
     fetch: async (input, init = {}) => {
       const url = new URL(String(input));
       requests.push({ url, init });
+      if (url.pathname.endsWith('/deletion_status/')) {
+        assert.equal(url.searchParams.get('status'), 'pending');
+        return Response.json({ results: pending }, { status });
+      }
       const offset = Number(url.searchParams.get('offset'));
       return Response.json(init.method === 'POST' ? {} : { results: persons.slice(offset, offset + 100) }, { status });
     },
@@ -38,11 +42,13 @@ test('every person of an erased store is deleted with their events, and the job 
   assert.deepEqual(settled, ['deleting']);
 });
 
-test('the job ends only when PostHog has no person of the store left', async () => {
-  const { pass, settled, requests } = deletion(configured, []);
-  await pass.runOnce();
-  assert.equal(requests.length, 1);
-  assert.deepEqual(settled, ['gone']);
+test('the job ends only without a person of the store and without a pending deletion of events', async () => {
+  const waiting = deletion(configured, [], 200, [{ status: 'pending' }]);
+  await waiting.pass.runOnce();
+  assert.deepEqual(waiting.settled, ['deleting']);
+  const done = deletion(configured, []);
+  await done.pass.runOnce();
+  assert.deepEqual(done.settled, ['gone']);
 });
 
 test('the job stays, and nothing is deleted, without a key, on an error, or when another store is answered', async () => {

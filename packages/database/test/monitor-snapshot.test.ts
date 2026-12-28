@@ -84,12 +84,18 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production monitor counts', (
     );
     expect(await counts()).toEqual({ stalled: 2, overdue: 6 });
 
+    await client.query(
+      `INSERT INTO analytics_deletions(analytics_id,requested_at)
+       VALUES(gen_random_uuid(),clock_timestamp()-interval '19 days'),(gen_random_uuid(),clock_timestamp()-interval '21 days')`,
+    );
+    expect(await counts()).toEqual({ stalled: 2, overdue: 7 });
+
     const grants = await readFile(new URL('../../../deployment/alerts/monitor-grants.sql', import.meta.url), 'utf8');
     await client.query(`CREATE ROLE ${role} NOLOGIN`);
     await client.query(grants.replaceAll(':"monitor_role"', role));
     await client.query(`SET ROLE ${role}`);
     try {
-      expect(await counts()).toEqual({ stalled: 2, overdue: 6 });
+      expect(await counts()).toEqual({ stalled: 2, overdue: 7 });
       for (const query of [
         'SELECT payload FROM inbox_messages LIMIT 0',
         'UPDATE inbox_messages SET state=state WHERE false',

@@ -19,6 +19,8 @@ export type TrackUsage = <Name extends UsageEventName>(
   options?: { once?: string },
 ) => void;
 export interface UsageTracking {
+  /** False: nothing is sent, so work that only serves an event can be skipped. */
+  enabled: boolean;
   /** Returns at once and never throws. */
   track: TrackUsage;
   planSeen(shopId: string, plan: UsagePlan): void;
@@ -38,7 +40,12 @@ const MAX_WAITING = 200;
 const MAX_REMEMBERED = 1000;
 const LOSS_LOG_MS = 60 * 60_000;
 
-export const usageTrackingOff: UsageTracking = { track: () => {}, planSeen: () => {}, stop: async () => {} };
+export const usageTrackingOff: UsageTracking = {
+  enabled: false,
+  track: () => {},
+  planSeen: () => {},
+  stop: async () => {},
+};
 
 /** Throws on a host that isn't a plain https origin, so that no event goes elsewhere. */
 export function posthogHost(env: NodeJS.ProcessEnv): string {
@@ -168,6 +175,7 @@ export function createUsageTracking(input: {
     later(() => send(subject, event.data, timestamp, options?.once));
   };
   return {
+    enabled: true,
     track,
     planSeen(shopId, plan) {
       later(async () => {

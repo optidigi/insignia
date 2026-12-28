@@ -292,6 +292,28 @@ test('usage events still waiting are sent before web ends, with no publish runni
   assert.equal(sent(), 1);
 });
 
+test(
+  'a publish that arrives while web only sends usage events gets resend without effects',
+  needsDatabase,
+  async (t) => {
+    const { server, store, publish } = await publishingServer(t, undefined, {
+      POSTHOG_PROJECT_KEY: 'phc_synthetic',
+      SYNTHETIC_POSTHOG_MS: '5000',
+    });
+    const running = publish('synthetic-before-stop');
+    await within(Promise.race([store.publishing, running]), 20_000, 'the publish');
+    store.release();
+    await running;
+    const exchanges = store.exchanges();
+    const end = stopped(server, 5_000);
+    await delay(200);
+    const { body: late } = await publish('synthetic-late');
+    assert.deepEqual([late.kind, late.retryAfterMs], ['resend', RESTART_WAIT_MS]);
+    assert.equal(store.exchanges(), exchanges, 'the refused publish asked Shopify for nothing');
+    assert.equal((await end).signal, 'SIGTERM');
+  },
+);
+
 for (const by of ['the limit', 'a second signal'] as const)
   test(`a publish that does not finish is cut off by ${by}`, needsDatabase, async (t) => {
     assert.ok(PUBLICATION_DRAIN_MS <= 35_000, 'below the 40 s of stop_grace_period, with a margin');

@@ -22,6 +22,8 @@ GRANT SELECT (facts_erased_at,forget_after) ON public.webhook_obligation_facts T
 -- Publishes that are not live yet: identifiers and the time of the last step only.
 GRANT SELECT ON public.unfinished_publications TO :"monitor_role";
 GRANT SELECT (retain_private_until) ON public.quote_proposals TO :"monitor_role";
+-- Erased stores that PostHog still has to delete: only since when.
+GRANT SELECT (requested_at) ON public.analytics_deletions TO :"monitor_role";
 
 -- Customer artwork authority remains private; monitoring receives lifecycle metadata only.
 GRANT SELECT (state,created_at,claimed_at) ON public.customer_artwork_notifications TO :"monitor_role";

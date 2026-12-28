@@ -52,8 +52,10 @@ export function createProductionAdminServices(
   observeStore?: ReturnType<typeof createStoreObserver>,
   signingOwnerConfiguration?: SigningOwnerConfiguration,
   signerClient: Pick<SignerClient, 'provision'> = createSignerClient(),
-  { track, planSeen }: Pick<UsageTracking, 'track' | 'planSeen'> = webUsage,
+  usage: Pick<UsageTracking, 'enabled' | 'track' | 'planSeen'> = webUsage,
 ): AdminServices {
+  const { planSeen } = usage;
+  const track = usage.enabled ? usage.track : undefined;
   const releaseProfile = resolveRuntimeReleaseProfile(env.INSIGNIA_RELEASE_PROFILE);
   const databaseUrl = required(env, 'DATABASE_URL');
   const apiKey = required(env, 'SHOPIFY_CLIENT_ID');

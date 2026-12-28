@@ -11,10 +11,12 @@ CREATE TABLE public.store_analytics (
   plan text CHECK (plan IN ('none', 'free', 'standard', 'pro'))
 );
 -- What PostHog still has to delete. It names no store.
---   * next_attempt_at: the first is an hour later, when events that were already on their way have arrived.
+--   * next_attempt_at: the first is a day later, because PostHog deletes only events that arrived before the request.
+--   * requested_at: the monitor reports a deletion that takes too long.
 CREATE TABLE public.analytics_deletions (
   analytics_id uuid PRIMARY KEY,
-  next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '1 hour',
+  requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '1 day',
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0)
 );
 REVOKE ALL ON public.store_analytics, public.analytics_deletions FROM PUBLIC;
@@ -43,12 +45,16 @@ DO $$ BEGIN
     GRANT SELECT, UPDATE(next_attempt_at, attempts), DELETE ON public.analytics_deletions TO insignia_queue_consume;
     GRANT SELECT(shop_id, installation_generation) ON public.shop_privacy_fences TO insignia_queue_consume;
   END IF;
+  -- Same grant as deployment/alerts/monitor-grants.sql.
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_monitor') THEN
+    GRANT SELECT (requested_at) ON public.analytics_deletions TO insignia_monitor;
+  END IF;
 END $$;
 
 -- migrate:down
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM public.analytics_deletions) THEN
-    RAISE EXCEPTION 'PostHog still has to delete erased stores';
+  IF EXISTS (SELECT 1 FROM public.analytics_deletions) OR EXISTS (SELECT 1 FROM public.store_analytics) THEN
+    RAISE EXCEPTION 'these rows are the only way to find a store in PostHog';
   END IF;
 END $$;
 DROP TRIGGER erase_store_analytics_shop_privacy ON public.shop_privacy_fences;

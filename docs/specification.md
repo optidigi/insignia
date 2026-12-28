@@ -1009,7 +1009,7 @@ Insignia reports to PostHog (EU) which steps stores take, to see where they stop
 - **Who it is about.** A store has a random ID and a random secret in `store_analytics`. A staff member is a hash made with that secret. Events without staff belong to the store itself. PostHog gets no visitor address and looks up no location.
 - **No effect on the work.** An event never delays, fails or changes a request or a job. Events wait in limited memory and may be lost; losses are logged at most once an hour. Without a project key nothing is sent.
 - **Once.** An event is reported when the change is stored. A repeated request or an order that is read again doesn't count.
-- **Erasure.** [Shop erasure](architecture/shop-erasure-reinstalled-shops.md) deletes the row and records the random ID for deletion in the same transaction. The worker then deletes the store's persons with their events in PostHog, and stops only when PostHog has none left. A store that returns before its erasure keeps its ID; after it, it gets a new one.
+- **Erasure.** [Shop erasure](architecture/shop-erasure-reinstalled-shops.md) deletes the row and records the random ID for deletion in the same transaction. A day later, when no event is on its way any more, the worker has PostHog delete the store's persons and their events. The job ends when PostHog lists no person of the store and reports no deletion of events as pending. It doesn't search for the events itself. An event that arrives after the request, because a process couldn't reach PostHog for over a day, stays there without a person; that small risk is accepted. The monitor reports a job that takes over 20 days. A store that returns before its erasure keeps its ID; after it, it gets a new one.
 
 ## 14. What must be proven
 

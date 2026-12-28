@@ -1565,7 +1565,7 @@ export function createMerchantConfigService(input: {
         if (!(error instanceof StoreNotVerifiedError)) throw error;
         return (await prepareStore(actor, true)) ?? advance();
       });
-      if (outcome.kind === 'accepted' && outcome.state === 'ACTIVE')
+      if (outcome.kind === 'accepted' && outcome.state === 'ACTIVE') {
         // Answers above this line only repeat a publish that was live before. `once` covers two requests at once.
         input.track?.(
           subject(actor),
@@ -1573,9 +1573,9 @@ export function createMerchantConfigService(input: {
           {},
           { once: revisionId },
         );
-      // When this fails, the worker does it within a minute.
-      if (outcome.kind === 'accepted' && outcome.state === 'ACTIVE')
+        // When this fails, the worker does it within a minute.
         await core.livePrices.settle(actor.tenantShopId, data.configId).catch(() => {});
+      }
       return outcome;
     },
   };

@@ -9,7 +9,7 @@ globalThis.fetch = (input, init) => {
       batch: { event: string; uuid: string }[];
     };
     for (const { event } of batch) console.log(JSON.stringify({ event: 'synthetic_usage', name: event }));
-    return Promise.resolve(
+    return new Promise((resolve) => setTimeout(resolve, Number(process.env.SYNTHETIC_POSTHOG_MS ?? 0))).then(() =>
       Response.json({ results: Object.fromEntries(batch.map(({ uuid }) => [uuid, { result: 'ok' }])) }),
     );
   }
