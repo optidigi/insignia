@@ -61,7 +61,7 @@
 <li>The order note, read from the Shopify order only when the merchant opens a production sheet, and shown on that sheet. We don't keep it in our database.</li>
 <li>A technical session ID that keeps a design in progress.</li>
 <li>For abuse protection: a keyed one-way hash of the visitor's network address, kept for up to one hour. We never store, log or show the address itself.</li>
-<li>How often the designer is opened and finished, counted per store per day without any ID. Of shoppers' use of the designer, only these daily totals go to PostHog, and nothing that identifies a shopper.</li>
+<li>How the designer is used, counted per store per day without any ID: how often it is opened, which step shoppers reach, whether they add to the cart or leave, and how often files are refused or errors occur, with the reason. Of shoppers' use of the designer, only these totals go to PostHog, and nothing that identifies a shopper.</li>
 </ul>
 <p>We do not collect shopper names, phone numbers or postal addresses. The designer stores a session ID and the shopper's theme and language choices in the browser; this is strictly necessary or remembers their choices. We use no analytics, tracking or advertising cookies.</p>
 <p>Insignia is not aimed at children, and we do not knowingly process children's data beyond what a merchant's store collects.</p>
