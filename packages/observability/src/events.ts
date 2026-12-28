@@ -80,6 +80,8 @@ export const RUNTIME_EVENTS = [
   /** Usually a missing grant. */
   'schema_ledger_unavailable',
   'database_pool_client_error',
+  /** How often a usage event or a batch of them could not be sent. At most one line an hour. */
+  'usage_events_failed',
 ] as const;
 export type RuntimeEvent = (typeof RUNTIME_EVENTS)[number];
 

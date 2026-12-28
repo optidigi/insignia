@@ -64,6 +64,15 @@ export {
   type PublicationTimingStage,
 } from './request-timing.js';
 export {
+  createUsageTracking,
+  posthogHost,
+  type TrackUsage,
+  type UsageStore,
+  type UsageSubject,
+  type UsageTracking,
+  usageTrackingOff,
+} from './usage.js';
+export {
   CREDENTIAL_UNPERSISTED_STAGES,
   type CredentialStateDiagnostic,
   type CredentialUnpersistedStage,

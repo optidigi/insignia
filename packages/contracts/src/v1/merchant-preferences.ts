@@ -24,11 +24,12 @@ export const MerchantCustomerWordingOverlaysSchema = z
     (value) => Object.entries(value).every(([key, overlay]) => key === overlay.locale),
     'Overlay locale must match its key',
   );
+export const GUIDANCE_STEPS = ['product', 'storefront', 'test', 'order-card'] as const;
 export const MerchantGuidanceSchema = z
   .object({
     dismissed: z.boolean(),
     completedSteps: z
-      .array(z.enum(['product', 'storefront', 'test', 'order-card']))
+      .array(z.enum(GUIDANCE_STEPS))
       .max(4)
       .refine((steps) => new Set(steps).size === steps.length, 'Duplicate guidance step'),
   })

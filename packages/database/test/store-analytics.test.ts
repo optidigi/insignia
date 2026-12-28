@@ -1,0 +1,204 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { sql } from 'kysely';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createDurableCore } from '../src/index.js';
+import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
+import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
+import { createStoreAnalyticsRepository } from '../src/repositories/store-analytics.js';
+import { createTenantRepository } from '../src/repositories/tenant.js';
+import { openTestDatabase } from './support/postgres.js';
+
+describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 30_000 }, () => {
+  let db: Awaited<ReturnType<typeof openTestDatabase>>;
+  let analytics: ReturnType<typeof createStoreAnalyticsRepository>;
+  beforeAll(async () => {
+    db = await openTestDatabase();
+    analytics = createStoreAnalyticsRepository(db);
+  });
+  afterAll(async () => db?.destroy());
+  beforeEach(() => sql`DELETE FROM analytics_deletions`.execute(db));
+
+  const tenants = () => createTenantRepository(db);
+  async function createShop() {
+    const shopId = randomUUID();
+    const shopDomain = `s${shopId.replaceAll('-', '')}.myshopify.com`;
+    const shopifyShopId = BigInt(`0x${shopId.replaceAll('-', '').slice(0, 12)}`).toString();
+    await db
+      .transaction()
+      .execute((tx) =>
+        tenants().createShop(tx, { shopId, shopDomain, shopifyShopId, externalInstallationId: 'installation-1' }),
+      );
+    return { shopId, shopDomain, shopifyShopId };
+  }
+  type Shop = Awaited<ReturnType<typeof createShop>>;
+  const uninstall = (shop: Shop, generation = '1') =>
+    db.transaction().execute((tx) => tenants().deactivateCurrent(tx, shop.shopId, generation));
+  const reinstall = (shop: Shop, generation = '2') =>
+    db.transaction().execute((tx) => tenants().startInstallation(tx, shop.shopId, `installation-${generation}`));
+  async function erase(shop: Shop) {
+    const inbox = await createShopifyWebhookRepository(db).receive({
+      shopDomain: shop.shopDomain,
+      topic: 'shop/redact',
+      apiVersion: '2026-07',
+      deliveryId: randomUUID(),
+      triggeredAt: new Date(),
+      eventId: null,
+      name: null,
+      rawBody: Buffer.from(JSON.stringify({ shop_id: shop.shopifyShopId, shop_domain: shop.shopDomain })),
+    });
+    return createCustomerPrivacyRepository(db).processInbox(inbox.id);
+  }
+  const idOf = async (shop: Shop) => (await analytics.identity(shop.shopId))?.analyticsId;
+  const deletions = async () =>
+    (await sql<{ analytics_id: string }>`SELECT analytics_id::text FROM analytics_deletions`.execute(db)).rows.map(
+      (row) => row.analytics_id,
+    );
+  const makeDue = () => sql`UPDATE analytics_deletions SET next_attempt_at=clock_timestamp()`.execute(db);
+
+  it('gives a store one random ID, also when several processes ask at once', async () => {
+    const shop = await createShop();
+    const all = await Promise.all(Array.from({ length: 8 }, () => analytics.identity(shop.shopId)));
+    expect(new Set(all.map((entry) => `${entry?.analyticsId}:${entry?.secret.toString('hex')}`)).size).toBe(1);
+    expect(all[0]?.secret).toHaveLength(32);
+    expect(all[0]).toMatchObject({ plan: null, shopDomain: shop.shopDomain });
+    expect(await idOf(await createShop())).not.toBe(all[0]?.analyticsId);
+  });
+
+  it('reports a plan change once, and never the first plan', async () => {
+    const { shopId } = await createShop();
+    await analytics.identity(shopId);
+    expect(await analytics.changePlan(shopId, 'free')).toBeNull();
+    const changes = await Promise.all(Array.from({ length: 5 }, () => analytics.changePlan(shopId, 'pro')));
+    expect(changes.filter(Boolean)).toEqual(['free']);
+    expect(await analytics.identity(shopId)).toMatchObject({ plan: 'pro' });
+  });
+
+  it('erases the row and leaves a deletion that names only the analytics ID', async () => {
+    const shop = await createShop();
+    const id = await idOf(shop);
+    await uninstall(shop);
+    expect(await idOf(shop)).toBe(id);
+    expect(await erase(shop)).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
+    expect(await deletions()).toEqual([id]);
+    // A late event finds no identity and makes no new one.
+    expect(await analytics.identity(shop.shopId)).toBeNull();
+    expect(await deletions()).toEqual([id]);
+
+    await reinstall(shop);
+    expect(await idOf(shop)).not.toBe(id);
+  });
+
+  it('writes the deletion in the transaction of the erasure', async () => {
+    const shop = await createShop();
+    const id = await idOf(shop);
+    await uninstall(shop);
+    await sql`CREATE FUNCTION refuse_analytics_deletion() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'refused'; END $$`.execute(db);
+    await sql`CREATE TRIGGER refuse_analytics_deletion BEFORE INSERT ON analytics_deletions
+      FOR EACH ROW EXECUTE FUNCTION refuse_analytics_deletion()`.execute(db);
+    try {
+      await expect(erase(shop)).rejects.toThrow('refused');
+    } finally {
+      await sql`DROP FUNCTION refuse_analytics_deletion() CASCADE`.execute(db);
+    }
+    expect(await idOf(shop)).toBe(id);
+    expect((await sql`SELECT 1 FROM shop_privacy_fences WHERE shop_id=${shop.shopId}`.execute(db)).rows).toEqual([]);
+  });
+
+  it('never makes an ID for a store whose erasure runs at the same moment', async () => {
+    const [shop, erased] = [await createShop(), await createShop()];
+    for (const each of [shop, erased]) await uninstall(each);
+    // A fence needs an erasure request; this one is borrowed.
+    await erase(erased);
+    const erasing = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<void>();
+    const erasure = db.transaction().execute(async (tx) => {
+      await sql`SELECT 1 FROM shops WHERE shop_id=${shop.shopId} FOR UPDATE`.execute(tx);
+      locked.resolve();
+      await erasing.promise;
+      await sql`ALTER TABLE shop_privacy_fences DISABLE TRIGGER USER`.execute(tx);
+      await sql`INSERT INTO shop_privacy_fences (shop_id, installation_generation, source_inbox_id)
+        SELECT ${shop.shopId}, 1, source_inbox_id FROM shop_privacy_fences
+        WHERE shop_id=${erased.shopId}`.execute(tx);
+      await sql`ALTER TABLE shop_privacy_fences ENABLE TRIGGER USER`.execute(tx);
+    });
+    await locked.promise;
+    const late = analytics.identity(shop.shopId);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    erasing.resolve();
+    await erasure;
+    expect(await late).toBeNull();
+  });
+
+  it('keeps the ID of a store that came back before its erasure', async () => {
+    const shop = await createShop();
+    const id = await idOf(shop);
+    await uninstall(shop);
+    await reinstall(shop);
+    await erase(shop);
+    expect(await idOf(shop)).toBe(id);
+    expect(await deletions()).toEqual([]);
+  });
+
+  it('starts a deletion an hour later, retries with a longer wait and ends it only when confirmed', async () => {
+    const shop = await createShop();
+    const id = await idOf(shop);
+    await uninstall(shop);
+    await erase(shop);
+    const wait = async () =>
+      Number(
+        (
+          await sql<{ minutes: string }>`SELECT round(extract(epoch FROM next_attempt_at-clock_timestamp())/60)::text
+            AS minutes FROM analytics_deletions`.execute(db)
+        ).rows[0]?.minutes,
+      );
+    expect(await wait()).toBe(60);
+    expect(await analytics.claimDeletion()).toBeNull();
+    for (const minutes of [5, 10, 20]) {
+      await makeDue();
+      const claims = await Promise.all([analytics.claimDeletion(), analytics.claimDeletion()]);
+      expect(claims.filter(Boolean)).toEqual([id]);
+      expect(await wait()).toBe(minutes);
+    }
+    await analytics.settleDeletion(id!, 'deleting');
+    expect(await wait()).toBe(24 * 60);
+    await analytics.settleDeletion(id!, 'gone');
+    expect(await deletions()).toEqual([]);
+  });
+
+  it('lets the worker role of queue-roles.sql do its part and no more', async () => {
+    const role = `analytics_worker_${randomUUID().replaceAll('-', '')}`;
+    const grants = (await readFile(new URL('../../../scripts/worker/queue-roles.sql', import.meta.url), 'utf8'))
+      .split('-- Existing M3 uninstall/credential consumers, through the reviewed durable repositories.')[1]!
+      .replace(/\nCOMMIT;\s*$/, '')
+      .replaceAll('insignia_queue_consume', role);
+    const owner = new Pool({ connectionString: process.env.DATABASE_URL });
+    await owner.query(`CREATE ROLE ${role} NOLOGIN`);
+    await owner.query(grants);
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, options: `-c role=${role}` });
+    const worker = createDurableCore(pool);
+    try {
+      const shop = await createShop();
+      const id = (await worker.storeAnalytics.identity(shop.shopId))?.analyticsId;
+      for (const refused of [
+        'DELETE FROM store_analytics',
+        "UPDATE store_analytics SET plan='pro'",
+        'INSERT INTO analytics_deletions VALUES (gen_random_uuid())',
+      ])
+        await expect(pool.query(refused)).rejects.toMatchObject({ code: '42501' });
+      await uninstall(shop);
+      await erase(shop);
+      await makeDue();
+      expect(await worker.storeAnalytics.claimDeletion()).toBe(id);
+      await worker.storeAnalytics.settleDeletion(id!, 'deleting');
+      await worker.storeAnalytics.settleDeletion(id!, 'gone');
+      expect(await deletions()).toEqual([]);
+    } finally {
+      await worker.close();
+      await owner.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);
+      await owner.end();
+    }
+  });
+});

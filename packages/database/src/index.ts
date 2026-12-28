@@ -62,6 +62,7 @@ export {
   type WebhookQueueHandoffOutcome,
   type WebhookQueueHandoffState,
 } from './repositories/shopify-webhooks.js';
+export type { StoreAnalytics, StoreAnalyticsRepository } from './repositories/store-analytics.js';
 export type {
   ActiveAuthorizationScope,
   ManagedInstallationIdentity,

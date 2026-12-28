@@ -10,6 +10,7 @@ export const DATABASE_POOLS = [
   'web-buyer',
   'web-purchase',
   'web-notification',
+  'web-usage',
 ] as const;
 export type DatabasePoolErrorDiagnostic = Pick<UnexpectedErrorDiagnostic, 'errorClass' | 'errorCode'> & {
   databasePool: (typeof DATABASE_POOLS)[number];

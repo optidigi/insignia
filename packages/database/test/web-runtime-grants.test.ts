@@ -316,8 +316,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(108);
-      expect(names.slice(-49)).toEqual([
+      expect(names).toHaveLength(109);
+      expect(names.slice(-50)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -367,6 +367,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261225000300_drop_publish_hold.sql',
         '20261225000400_publish_without_activation_evidence.sql',
         '20261225000500_drop_release_records.sql',
+        '20261228000100_store_analytics.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -463,6 +464,14 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await web.query('UPDATE merchant_preferences SET updated_at=updated_at WHERE false');
       await web.query('SELECT order_name FROM purchase_order_labels LIMIT 0');
       await web.query('UPDATE purchase_order_labels SET observed_at=observed_at WHERE false');
+      expect(await core.storeAnalytics.identity(shopId)).toMatchObject({ plan: null });
+      expect(await core.storeAnalytics.changePlan(shopId, 'free')).toBeNull();
+      for (const refused of [
+        'DELETE FROM store_analytics',
+        'UPDATE store_analytics SET analytics_id=gen_random_uuid()',
+        'SELECT 1 FROM analytics_deletions',
+      ])
+        await expect(web.query(refused)).rejects.toMatchObject({ code: '42501' });
       await expect(web.query('DELETE FROM merchant_preferences WHERE false')).rejects.toMatchObject({ code: '42501' });
       await expect(web.query('DELETE FROM purchase_order_labels WHERE false')).rejects.toMatchObject({ code: '42501' });
       // Initial authorization inserts run the renewal-aware trigger even without a renewal: exercise it as the LOGIN.

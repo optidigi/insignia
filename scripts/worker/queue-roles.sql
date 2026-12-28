@@ -76,6 +76,14 @@ DO $$ BEGIN
   GRANT SELECT, INSERT, UPDATE ON public.leftover_product_fields TO insignia_queue_consume;
  END IF;
 END $$;
+-- Usage tracking: the store's analytics ID, and what PostHog has to delete after an erasure.
+DO $$ BEGIN
+ IF to_regclass('public.store_analytics') IS NOT NULL THEN
+  GRANT SELECT, INSERT(shop_id, secret) ON public.store_analytics TO insignia_queue_consume;
+  GRANT SELECT, UPDATE(next_attempt_at, attempts), DELETE ON public.analytics_deletions TO insignia_queue_consume;
+  GRANT SELECT(shop_id, installation_generation) ON public.shop_privacy_fences TO insignia_queue_consume;
+ END IF;
+END $$;
 -- A waiting method price goes live as a new product version, copied from the live one.
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.product_configs'::regclass

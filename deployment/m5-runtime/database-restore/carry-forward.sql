@@ -66,6 +66,7 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('authority', 'signing_keys', 'replace'), ('authority', 'authorization_epoch_commands', 'replace'),
   ('authority', 'owner_lifecycle_decisions', 'replace'), ('authority', 'uninstall_destinations', 'replace'),
   ('authority', 'uninstall_destination_events', 'add'), ('authority', 'shop_privacy_identity', 'add'),
+  ('authority', 'store_analytics', 'replace'), ('authority', 'analytics_deletions', 'add'),
   ('artwork', 'artwork_assets', 'replace'), ('artwork', 'merchant_preview_assets', 'replace'),
   ('config', 'product_configs', 'replace'), ('config', 'config_revisions', 'replace'),
   ('config', 'config_revision_geometry', 'replace'), ('config', 'config_revision_presentation', 'replace'),
@@ -143,6 +144,7 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       -- It names the shop, also an erased one; its receipt does not. The erasure finds the receipt only through it.
       WHEN t.tbl = 'generic_uninstall_scopes' THEN 'inbox_id IN (SELECT id FROM public.inbox_messages)'
       WHEN t.tbl = 'shop_privacy_identity' THEN 'shop_id NOT IN (SELECT e.shop_id FROM erased_shop e JOIN public.shops USING (shop_id))'
+      WHEN t.tbl = 'analytics_deletions' THEN 'true'
       WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = format('public.%I', t.tbl)::regclass AND attname = 'shop_id')
         THEN 'shop_id IN (SELECT shop_id FROM live_shop)'
       ELSE 'inbox_id IN (SELECT id FROM public.inbox_messages)' END;

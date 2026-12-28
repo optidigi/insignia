@@ -125,6 +125,12 @@ DO $$ BEGIN
 END $$;
 GRANT SELECT ON public.customer_artwork_notifications,public.customer_artwork_epoch TO insignia_runtime;
 GRANT UPDATE(state,attempts,claimed_at,settled_at,retry_at,provider_receipt,capability_hash) ON public.customer_artwork_notifications TO insignia_runtime;
+-- Usage tracking: the store's analytics ID and the last plan seen. What PostHog has to delete is the worker's.
+DO $$ BEGIN
+  IF to_regclass('public.store_analytics') IS NOT NULL THEN
+    GRANT SELECT, INSERT(shop_id, secret), UPDATE(plan) ON public.store_analytics TO insignia_runtime;
+  END IF;
+END $$;
 -- A publication waits while the worker removes a product's fields of an earlier installation.
 DO $$ BEGIN
   IF to_regclass('public.leftover_product_fields') IS NOT NULL THEN

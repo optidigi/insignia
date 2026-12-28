@@ -96,6 +96,7 @@ import {
   type WebhookQueueHandoffState,
 } from './repositories/shopify-webhooks.js';
 import { PgSigningKeyRepository } from './repositories/signing-keys.js';
+import { createStoreAnalyticsRepository, type StoreAnalyticsRepository } from './repositories/store-analytics.js';
 import {
   type ActiveAuthorizationScope,
   createTenantRepository,
@@ -175,6 +176,7 @@ export interface DurableCore {
     ): Promise<'chosen' | 'changed'>;
   };
   readonly customerPrivacy: CustomerPrivacyRepository;
+  readonly storeAnalytics: StoreAnalyticsRepository;
   readonly productPresence: ProductPresenceRepository;
   readonly livePrices: Omit<LivePriceRepository, 'save' | 'saveDrafts'> & {
     save(
@@ -469,6 +471,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
         chooseIncludedProducts(resolve(tx), scope, places, productIds, version),
     },
     customerPrivacy: createCustomerPrivacyRepository(database),
+    storeAnalytics: createStoreAnalyticsRepository(database),
     productPresence: createProductPresenceRepository(database),
     livePrices: {
       ...livePrices,
