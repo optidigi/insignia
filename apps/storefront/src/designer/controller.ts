@@ -433,14 +433,14 @@ export async function mountLiveDesigner(input: {
       return true;
     },
     destroy() {
+      // Another button's Designer can be the one on screen.
+      const shown = pendingModal?.dialog.open || active?.frame.frame.closest('dialog')?.open;
       destroyed = true;
       lifetime.abort();
       pendingRead?.abort();
       pendingModal?.destroy();
-      if (active) {
-        discard(active);
-        designerUsage.left();
-      }
+      if (active) discard(active);
+      if (shown) designerUsage.left();
     },
   };
 }

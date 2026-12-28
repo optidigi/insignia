@@ -16,7 +16,7 @@ const merchant =
  * Tells our server one code about the use of the Designer (specification §13.3). No ID, product, cart, storage or
  * address goes with it. Returns at once, never throws and never tries again.
  */
-export function reportUsage(code: DesignerReport): void {
+function reportUsage(code: DesignerReport): void {
   if (merchant || !globalThis.insigniaUsage) return;
   try {
     fetch(`${globalThis.insigniaUsage}/v1/usage`, {
@@ -39,16 +39,29 @@ let furthest: number | undefined;
 /** The cart is being written: only its answer says how the opening ends. */
 let writing = false;
 let closed = false;
+/** The errors reported for the opening on screen. */
+const errors = new Set<DesignerReport>();
 
 /** One page shows one Designer at a time. Each opening ends once: added to the cart, or left. */
 export const designerUsage = {
   shown(step: number) {
     closed = false;
-    if (furthest === undefined) reportUsage('opened');
+    if (furthest === undefined) {
+      errors.clear();
+      reportUsage('opened');
+    }
     furthest = Math.max(furthest ?? 0, step);
   },
   reached(step: number) {
     if (furthest !== undefined) furthest = Math.max(furthest, step);
+  },
+  /** Each refused file counts; an error counts once per opening, however often it shows. */
+  failed(code: DesignerReport) {
+    if (furthest !== undefined && code.startsWith('error_')) {
+      if (errors.has(code)) return;
+      errors.add(code);
+    }
+    reportUsage(code);
   },
   left() {
     closed = writing;

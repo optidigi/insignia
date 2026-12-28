@@ -14,7 +14,7 @@ import {
 import { createDesignerModal, designerLocale } from './modal';
 import type { RemovedItem } from './removed-items';
 import type { RepairAction } from './repair';
-import { designerUsage, reportUsage } from './usage';
+import { designerUsage } from './usage';
 
 /**
  * How long a loaded Designer may take to acknowledge a host close request before the host closes it
@@ -294,7 +294,7 @@ export function createDesignerFrame(input: {
       return;
     }
     if (data.type === 'insignia:designer:failure' && typeof data.code === 'string') {
-      reportUsage(data.code);
+      designerUsage.failed(data.code);
       return;
     }
     if (data.type === 'insignia:designer:close-acknowledged') {

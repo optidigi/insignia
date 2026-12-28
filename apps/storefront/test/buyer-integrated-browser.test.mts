@@ -149,7 +149,7 @@ async function openStore(t: TestContext, { fakeClock = true } = {}) {
   const page = await browser.newPage();
   if (fakeClock) await page.clock.install({ time: new Date('2026-10-12T12:00:00Z') });
   await page.route('https://synthetic.invalid/product.png', (route) => route.fulfill(previewPhoto));
-  const frame = page.frameLocator('iframe');
+  const frame = page.frameLocator('dialog[open] iframe');
   async function visit(element: 'insignia-buyer' | 'insignia-cart-repair', country: string, hash = '') {
     state.country = country;
     await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}/${hash}`);
@@ -201,7 +201,7 @@ async function openStore(t: TestContext, { fakeClock = true } = {}) {
   }
   async function close() {
     await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
-    const question = frame.getByRole('button', { name: 'Close', exact: true });
+    const question = frame.locator('.close-dialog').getByRole('button', { name: 'Close', exact: true });
     const dialog = page.locator('dialog');
     // The Designer asks first when there is work to lose.
     for (let tries = 0; (await dialog.isVisible()) && !(await question.isVisible()) && tries < 40; tries++)
@@ -379,6 +379,81 @@ test('usage: a Designer that can’t open is an error with its reason, not an op
   await page.getByRole('button', { name: 'Customize this product' }).click();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await reported('error_unsupported_market');
+});
+
+test('usage: a Designer that isn’t on screen never ends the one that is', needsDatabase, async (t) => {
+  const { state, page, frame, visit, close, total, add, reported } = await openStore(t);
+  state.usage = 'counts';
+  await visit('insignia-buyer', 'NL');
+  await page.evaluate(() => {
+    const bar = document.querySelector('insignia-buyer')?.cloneNode();
+    if (!(bar instanceof HTMLElement)) return;
+    bar.id = 'bar';
+    document.body.append(bar);
+  });
+  const bar = page.locator('#bar').getByRole('button', { name: 'Customize this product' });
+  const main = page.locator('insignia-buyer:not(#bar)').getByRole('button', { name: 'Customize this product' });
+  const redraw = () =>
+    page.evaluate(() => {
+      const bar = document.querySelector('#bar');
+      bar?.replaceWith(bar.cloneNode());
+    });
+  const show = async (button: typeof bar) => {
+    await button.click();
+    await frame.locator('.app').waitFor({ timeout: 10_000 });
+  };
+  await show(bar);
+  await close();
+  await reported('opened', 'left_artwork');
+  // The theme redraws a bar whose Designer is closed, then one whose Designer is on screen.
+  await show(main);
+  await redraw();
+  await reported('opened');
+  await close();
+  await reported('left_artwork');
+  await show(bar);
+  await redraw();
+  await reported('opened', 'left_artwork');
+
+  // A Designer prepared by hovering expires.
+  await bar.hover();
+  await page.locator('dialog:not([open]) iframe').nth(1).waitFor({ state: 'attached' });
+  await show(main);
+  await page.clock.fastForward(61_000);
+  await page.locator('dialog:not([open]) iframe').waitFor({ state: 'detached' });
+  await reported('opened');
+  await frame.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
+  await frame.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
+  await frame.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+  await frame.locator('input[inputmode=numeric]:enabled').first().fill('3');
+  await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
+  await total('€90.00');
+  await add();
+  await reported('added_to_cart');
+});
+
+test('usage: an error that stays is reported once per opening', needsDatabase, async (t) => {
+  const { state, page, frame, design, open, close, reported } = await openStore(t);
+  state.usage = 'counts';
+  let asked = 0;
+  await page.route('**/v1/quote-proposals*', (route) => {
+    asked++;
+    return route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET', message: 'No' } });
+  });
+  await design('NL');
+  for (let visits = 0; visits < 2; visits++) {
+    await frame.getByRole('button', { name: 'Quantities', exact: true }).click();
+    await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
+    await delay(300);
+  }
+  assert.ok(asked > 1);
+  await reported('opened', 'error_unsupported_market');
+  await close();
+  await reported('left_review');
+  await open();
+  await frame.getByRole('button', { name: 'Quantities', exact: true }).click();
+  await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
+  await reported('opened', 'error_unsupported_market');
 });
 
 test('usage: an older server, a merchant’s preview and the theme editor get no report', needsDatabase, async (t) => {

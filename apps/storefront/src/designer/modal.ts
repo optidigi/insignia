@@ -10,7 +10,7 @@ import theme from '../../../../frontend/designer/src/theme.css?inline';
 import { readThemePreference, resolveThemePreference } from '../../../../frontend/designer/src/theme-preference.ts';
 import { holdBackEntry, releaseBackEntry } from './back-entry.ts';
 import { prepareLanguageWithin } from './language-wait.ts';
-import { reportUsage } from './usage.ts';
+import { designerUsage } from './usage.ts';
 
 const REFUSALS = {
   UNSUPPORTED_MARKET: 'customer:recovery.impossibleMarket',
@@ -188,7 +188,9 @@ export function createDesignerModal(input: {
       const reason = Object.hasOwn(REFUSALS, code) ? REFUSALS[code as keyof typeof REFUSALS] : undefined;
       // Not for a Designer that was only prepared, and once per attempt.
       if (dialog.open && !failed)
-        reportUsage(reason ? `error_${code.toLowerCase() as Lowercase<keyof typeof REFUSALS>}` : 'error_open_failed');
+        designerUsage.failed(
+          reason ? `error_${code.toLowerCase() as Lowercase<keyof typeof REFUSALS>}` : 'error_open_failed',
+        );
       failed = true;
       heading.textContent = t(
         !reason

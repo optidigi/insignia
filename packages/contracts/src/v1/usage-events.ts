@@ -197,6 +197,7 @@ export const UsageEventSchema = z.discriminatedUnion('name', [
   /**
    * Where do shoppers stop in the Designer, and what gets in their way? One store's totals of one UTC day. `opened`
    * starts at the artwork step; `left` can be missed when a page ends suddenly.
+   * `refused_*` counts files. `error_*` counts the openings that met the error, and each failed attempt to open.
    */
   event('designer_day_counted', {
     opened: total,
