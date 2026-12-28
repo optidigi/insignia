@@ -65,7 +65,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     },
     storeAnalytics: {
       identity: unexpected,
-      changePlan: unexpected,
       countDesigner: unexpected,
       takeDesignerDay: unexpected,
       claimDeletion: unexpected,
@@ -94,6 +93,8 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       settleNotification: unexpected,
       ...overrides.customerArtwork,
     },
+    storePlans: { see: async () => null },
+    storeSwitches: { read: async () => ({ testStore: false, audiences: {}, exceptions: {} }) },
     customerPrivacy: {
       finalizePendingShops: unexpected,
       cleanupInboxes: unexpected,

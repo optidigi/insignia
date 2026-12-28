@@ -74,6 +74,7 @@ export async function planStore(page: Page, store: PlanStore) {
       pendingChange: store.plan === 'coming',
       newActionsAllowed: store.plan !== 'none',
       productionTools: true,
+      setupCopy: true,
       logoLater: true,
       includedProducts: {
         published: products.length,

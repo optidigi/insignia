@@ -289,7 +289,7 @@ type Scenario = {
   loseSaveReply?: boolean;
   holdSave?: boolean;
   publicationPending?: boolean;
-  billing?: Pick<BillingView, 'productionTools' | 'logoLater' | 'includedProducts'>;
+  billing?: Pick<BillingView, 'productionTools' | 'setupCopy' | 'logoLater' | 'includedProducts'>;
   storePreparingUntil?: string;
   /** The server tracks usage. */
   usage?: true;

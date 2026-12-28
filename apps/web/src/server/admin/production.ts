@@ -52,9 +52,8 @@ export function createProductionAdminServices(
   observeStore?: ReturnType<typeof createStoreObserver>,
   signingOwnerConfiguration?: SigningOwnerConfiguration,
   signerClient: Pick<SignerClient, 'provision'> = createSignerClient(),
-  usage: Pick<UsageTracking, 'enabled' | 'track' | 'planSeen'> = webUsage,
+  usage: Pick<UsageTracking, 'enabled' | 'track'> = webUsage,
 ): AdminServices {
-  const { planSeen } = usage;
   const track = usage.enabled ? usage.track : undefined;
   const releaseProfile = resolveRuntimeReleaseProfile(env.INSIGNIA_RELEASE_PROFILE);
   const databaseUrl = required(env, 'DATABASE_URL');
@@ -120,7 +119,6 @@ export function createProductionAdminServices(
       partner && policy && appGid ? { appId: appGid, appHandle: releaseProfile.app.appHandle, policy, partner } : null,
     now: entitlementClock,
     track,
-    planSeen,
   });
   const inspection = createInspectionGate((bytes) =>
     inspectArtworkPrivately(required(env, 'ARTWORK_WORKER_READY_SOCKET'), bytes),

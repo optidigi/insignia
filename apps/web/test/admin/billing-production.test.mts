@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import { mkdir, rm } from 'node:fs/promises';
 import { test } from 'node:test';
 import type { EntitlementPolicyConfig } from '@insignia/application';
-import { BillingViewSchema } from '@insignia/contracts';
+import { BillingViewSchema, type StoreSwitches } from '@insignia/contracts';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import { build } from 'esbuild';
 import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import { createMerchantBillingReader } from '../../src/server/admin/billing.ts';
+import { byPlan } from '../http-fixtures.mts';
 import { adminActor, adminServices } from './support/fixtures.mts';
 
 const at = new Date('2026-10-17T10:00:00Z');
@@ -62,6 +63,7 @@ function reader(source: BoundSubscription, current: () => Promise<unknown> = asy
     appHandle: 'insignia-staging-2',
     policy,
     now: () => at,
+    switches: async () => byPlan,
     current: async () => {
       await current();
     },
@@ -128,29 +130,6 @@ test('lifecycle display follows current provider boundaries without resetting tr
   assert.equal(inactive.status, 'inactive');
   assert.equal(inactive.newActionsAllowed, false);
 });
-test('the plan is reported only from a fresh answer that names one of our plans, or none', async () => {
-  const seen: string[] = [];
-  const planFor = (source: BoundSubscription) =>
-    createMerchantBillingReader({
-      appId: 'gid://shopify/App/2',
-      appHandle: 'insignia-staging-2',
-      policy: {
-        ...policy,
-        plans: policy.plans.map((plan) => ({ ...plan, planHandle: 'insignia-pro', policyId: 'insignia-pro' })),
-      },
-      now: () => at,
-      current: async () => {},
-      read: async () => source,
-      planSeen: (_actor, plan) => seen.push(plan),
-    })(actor);
-  const pro = snapshot().items.map((item) => ({ ...item, handle: 'insignia-pro' }));
-  await planFor(snapshot({ items: pro }));
-  await planFor(snapshot({ active: false, trialEndsAt: null, items: [] }));
-  assert.deepEqual(seen, ['pro', 'none']);
-  await planFor(snapshot({ items: pro, observedAt: '2026-10-17T09:00:00.000Z' }));
-  await planFor(snapshot());
-  assert.deepEqual(seen, ['pro', 'none']);
-});
 test('annual development terms show the provider zero without a nominal plan price', async () => {
   const result = await reader(snapshot({ billingPeriod: 'ANNUAL' }))(actor);
   assert.equal(result.status, 'trial');
@@ -176,6 +155,7 @@ test('billing identifies the effective Pro plan while a downgrade to Free is pen
       ],
     },
     now: () => at,
+    switches: async () => byPlan,
     current: async () => {},
     read: async () => source,
   })(actor);
@@ -218,6 +198,7 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
         ],
       },
       now: () => at,
+      switches: async () => byPlan,
       current: async () => {},
       read: async () =>
         snapshot({
@@ -316,6 +297,7 @@ test('a failed Shopify subscription lookup keeps the current merchant’s plan l
     appHandle: 'insignia-staging-2',
     policy,
     now: () => at,
+    switches: async () => byPlan,
     current: async () => {
       if (++checks % 2 === 0 && authorityFailure) throw authorityFailure;
     },
@@ -351,6 +333,7 @@ test('zero recurring terms of a recognized plan are development terms on any sho
     appHandle: 'insignia-staging-2',
     policy,
     now: () => at,
+    switches: async () => byPlan,
     current: async () => {},
     read: async () => snapshot({ shopId: rewrite.shopId }),
   });
@@ -455,6 +438,7 @@ test('the actual provider decoder feeds the authenticated annual billing respons
     appHandle: 'insignia-staging-2',
     policy,
     now: () => at,
+    switches: async () => byPlan,
     current: async () => {},
     read: async (current) => ({
       ...(await provider.read({ appId: 'gid://shopify/App/2', shopId: current.shopId })),
@@ -508,6 +492,7 @@ test('every billing projection satisfies the shared browser contract', async () 
       ],
     },
     now: () => at,
+    switches: async () => byPlan,
     current: async () => {},
     read: async () =>
       snapshot({
@@ -526,6 +511,7 @@ test('every billing projection satisfies the shared browser contract', async () 
     appHandle: 'insignia-staging-2',
     policy,
     now: () => at,
+    switches: async () => byPlan,
     current: async () => {},
     read: async () => {
       throw new PartnerSubscriptionError('network_or_timeout');
@@ -569,6 +555,7 @@ test('only a plan that grants artwork after checkout reports it; without monthly
       appHandle: 'insignia-staging-2',
       policy: monthly,
       now: () => at,
+      switches: async () => byPlan,
       current: async () => {},
       read: source,
     })(actor);
@@ -589,4 +576,91 @@ test('only a plan that grants artwork after checkout reports it; without monthly
     assert.equal('logoLater' in unknown, false, JSON.stringify(unknown));
     assert.equal(unknown.productionTools, false);
   }
+});
+
+test('billing shows what the switches give, under the name and price of the plan alone', async () => {
+  const base = policy.plans[0]!;
+  const ended: (number | null)[] = [];
+  const view = async (current: string, exceptions: StoreSwitches['exceptions'], pending: string | null = null) => {
+    const result = await createMerchantBillingReader({
+      appId: 'gid://shopify/App/2',
+      appHandle: 'insignia-staging-2',
+      policy: {
+        ...policy,
+        plans: [
+          {
+            ...base,
+            planHandle: 'insignia-pro',
+            policyId: 'pro',
+            features: ['m5.logo-later', 'm5.production-tools'],
+          },
+          { ...base, planHandle: 'insignia-free', policyId: 'free', features: ['m5.one-product'] },
+        ],
+      },
+      now: () => at,
+      switches: async () => ({ ...byPlan, exceptions }),
+      current: async () => {},
+      read: async () =>
+        snapshot({
+          items: [{ ...snapshot().items[0]!, handle: current }],
+          pendingUpdate: pending ? { billingPeriod: 'EVERY_30_DAYS', itemHandles: [pending] } : null,
+        }),
+      products: {
+        included: async (_actor, places) => ({
+          productIds: ['1', '2', '3'].slice(0, places),
+          freedIds: [],
+          chosen: false,
+        }),
+        endChoices: async (_actor, places) => void ended.push(places),
+        published: async () => ['1', '2'],
+      },
+    })(actor);
+    assert.deepEqual(BillingViewSchema.parse(result), result);
+    const { plan, productionTools, setupCopy, logoLater, includedProducts } = result;
+    return {
+      plan: plan?.name,
+      tools: [productionTools, setupCopy, logoLater],
+      places: [includedProducts?.current?.places, includedProducts?.next?.places],
+    };
+  };
+  const only = (allowed: boolean, endsAt: string | null = null) => ({ allowed, places: null, endsAt });
+  const products = (places: number | null, endsAt: string | null = null) => ({
+    'included-products': { allowed: true, places, endsAt },
+  });
+  const free = { plan: 'Insignia Free', tools: [false, false, false], places: [1, undefined] };
+  const pro = { plan: 'Insignia Pro', tools: [true, true, true], places: [undefined, undefined] };
+  assert.deepEqual(await view('insignia-free', {}), free);
+  assert.deepEqual(await view('insignia-pro', {}), pro);
+  assert.deepEqual(await view('insignia-free', { 'm5.copy-setup': only(true) }), {
+    ...free,
+    tools: [false, true, false],
+  });
+  assert.deepEqual(await view('insignia-pro', { 'm5.copy-setup': only(false) }), {
+    ...pro,
+    tools: [true, false, true],
+  });
+  assert.deepEqual(await view('insignia-pro', products(1)), { ...pro, places: [1, undefined] });
+  assert.deepEqual(ended.splice(0), [null, null]);
+
+  // The day a coming plan starts (31 October) decides which switches count for it.
+  assert.deepEqual(await view('insignia-pro', products(2), 'insignia-free'), { ...pro, places: [2, 2] });
+  assert.deepEqual(await view('insignia-pro', products(2, '2026-10-30T00:00:00.000Z'), 'insignia-free'), {
+    ...pro,
+    places: [2, 1],
+  });
+  assert.deepEqual(ended.splice(0), [2], 'the owner\u2019s choice for the coming plan stays');
+
+  // An end means that fewer places are coming, so a choice made earlier must survive.
+  assert.deepEqual(await view('insignia-free', products(null, '2026-12-31T00:00:00.000Z')), {
+    ...free,
+    places: [undefined, undefined],
+  });
+  assert.deepEqual(await view('insignia-free', products(2, '2026-12-31T00:00:00.000Z')), {
+    ...free,
+    places: [2, undefined],
+  });
+  assert.deepEqual(ended, []);
+  await view('insignia-free', products(null));
+  await view('insignia-free', products(2));
+  assert.deepEqual(ended, [null, 2]);
 });

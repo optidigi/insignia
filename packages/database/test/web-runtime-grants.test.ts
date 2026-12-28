@@ -316,8 +316,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(111);
-      expect(names.slice(-52)).toEqual([
+      expect(names).toHaveLength(112);
+      expect(names.slice(-53)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -370,6 +370,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261228000100_store_analytics.sql',
         '20261228000200_usage_statistics_setting.sql',
         '20261228000300_designer_days.sql',
+        '20261229000100_store_switches.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -467,17 +468,23 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await web.query('SELECT order_name FROM purchase_order_labels LIMIT 0');
       await web.query('UPDATE purchase_order_labels SET observed_at=observed_at WHERE false');
       expect(await core.storeAnalytics.identity(shopId)).toMatchObject({ plan: null });
-      expect(await core.storeAnalytics.changePlan(shopId, 'free')).toBeNull();
+      expect(await core.storePlans.see(shopId, 'free', '2026-12-28T10:00:00.000Z')).toBeNull();
+      expect(await core.storePlans.see(shopId, 'pro', '2026-12-28T11:00:00.000Z')).toBe('free');
       const [{ shop_domain: shopDomain }] = (
         await owner.query('SELECT shop_domain FROM shops WHERE shop_id=$1', [shopId])
       ).rows;
       for (let report = 0; report < 2; report++) await core.storeAnalytics.countDesigner(shopDomain, 'opened');
       expect((await web.query('SELECT counts FROM designer_days')).rows).toEqual([{ counts: { opened: 2 } }]);
       await web.query('DELETE FROM designer_days');
+      expect(await core.storeSwitches.read(shopId)).toEqual({ testStore: false, audiences: {}, exceptions: {} });
       for (const refused of [
         'DELETE FROM store_analytics',
         'UPDATE store_analytics SET analytics_id=gen_random_uuid()',
         'SELECT 1 FROM analytics_deletions',
+        "INSERT INTO test_stores VALUES ('any')",
+        "UPDATE feature_settings SET audience='everyone'",
+        'DELETE FROM store_exceptions',
+        'SELECT 1 FROM operator_changes',
       ])
         await expect(web.query(refused)).rejects.toMatchObject({ code: '42501' });
       await expect(web.query('DELETE FROM merchant_preferences WHERE false')).rejects.toMatchObject({ code: '42501' });

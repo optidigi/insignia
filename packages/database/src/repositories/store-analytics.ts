@@ -1,9 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import type { DesignerReport, UsagePlan } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
-import type { Database } from '../client/database.js';
+import type { Database, DatabaseExecutor } from '../client/database.js';
+import { holdLiveShop } from './live-shop.js';
 
-export type StoreAnalytics = { analyticsId: string; secret: Buffer; plan: UsagePlan | null; shopDomain: string };
+export type StoreAnalytics = { analyticsId: string; secret: Buffer; plan: UsagePlan | null; testStore: boolean };
+
+/** The runbook's block for an objection takes the same lock. */
+export const lockDesignerDays = (tx: DatabaseExecutor, shopId: string) =>
+  sql`SELECT pg_advisory_xact_lock(hashtextextended(${`designer-days:${shopId}`}, 0))`.execute(tx);
 
 export function createStoreAnalyticsRepository(db: Kysely<Database>) {
   /** `off` when the store turned usage statistics off, null without a row. */
@@ -14,15 +19,17 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
         analytics_id: string | null;
         secret: Buffer;
         plan: UsagePlan | null;
-        shop_domain: string;
+        test_store: boolean;
       }>`
-        SELECT coalesce(p.usage_statistics, true) AS on, a.analytics_id::text, a.secret, a.plan, s.shop_domain
+        SELECT coalesce(p.usage_statistics, true) AS on, a.analytics_id::text, a.secret, n.plan,
+          EXISTS (SELECT 1 FROM test_stores t WHERE t.shop_id=s.shop_id) AS test_store
         FROM shops s LEFT JOIN merchant_preferences p USING (shop_id) LEFT JOIN store_analytics a USING (shop_id)
+          LEFT JOIN store_plans n USING (shop_id)
         WHERE s.shop_id=${shopId}`.execute(db)
     ).rows[0];
     if (row && !row.on) return 'off';
     return row?.analytics_id
-      ? { analyticsId: row.analytics_id, secret: row.secret, plan: row.plan, shopDomain: row.shop_domain }
+      ? { analyticsId: row.analytics_id, secret: row.secret, plan: row.plan, testStore: row.test_store }
       : null;
   }
   /** Null while the store has usage statistics off, and once its data is erased until it installs again. */
@@ -32,13 +39,10 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
     await db.transaction().execute(async (tx) => {
       // The worker has only two connections; losing an event is better than holding one.
       await sql`SET LOCAL lock_timeout='200ms'`.execute(tx);
-      // The erasure locks the shop too. Only the next statement sees one that finished while this one waited.
-      await sql`SELECT 1 FROM shops WHERE shop_id=${shopId} FOR KEY SHARE`.execute(tx);
+      if (!(await holdLiveShop(tx, shopId))) return;
       await sql`INSERT INTO store_analytics (shop_id, secret)
-        SELECT s.shop_id, ${randomBytes(32)} FROM shops s WHERE s.shop_id=${shopId} AND NOT EXISTS (
-          SELECT 1 FROM shop_privacy_fences f
-          WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation)
-          AND NOT EXISTS (SELECT 1 FROM merchant_preferences p WHERE p.shop_id=s.shop_id AND NOT p.usage_statistics)
+        SELECT ${shopId}, ${randomBytes(32)}
+        WHERE NOT EXISTS (SELECT 1 FROM merchant_preferences p WHERE p.shop_id=${shopId} AND NOT p.usage_statistics)
         ON CONFLICT (shop_id) DO NOTHING`.execute(tx);
     });
     const made = await read(shopId);
@@ -46,16 +50,6 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
   }
   return {
     identity,
-    /** The plan it replaces, once per change; null for the first plan seen, or when nothing changed. */
-    async changePlan(shopId: string, plan: UsagePlan): Promise<UsagePlan | null> {
-      const changed = await sql<{ plan: UsagePlan | null }>`
-        WITH before AS (SELECT shop_id, plan FROM store_analytics
-          WHERE shop_id=${shopId} AND plan IS DISTINCT FROM ${plan} FOR UPDATE)
-        UPDATE store_analytics a SET plan=${plan} FROM before WHERE a.shop_id=before.shop_id RETURNING before.plan`.execute(
-        db,
-      );
-      return changed.rows[0]?.plan ?? null;
-    },
     /** Adds one to the store's day of now, in UTC. */
     async countDesigner(shopDomain: string, code: DesignerReport): Promise<void> {
       const shop = await sql<{ shop_id: string }>`SELECT shop_id FROM shops WHERE shop_domain=${shopDomain}`.execute(
@@ -64,8 +58,8 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
       const shopId = shop.rows[0]?.shop_id;
       if (!shopId || !(await identity(shopId))) return;
       await db.transaction().execute(async (tx) => {
-        // Turning statistics off changes this row before it removes the counts, so no count can follow the removal.
-        await sql`SELECT 1 FROM store_analytics WHERE shop_id=${shopId} FOR SHARE`.execute(tx);
+        // Turning statistics off takes this lock before it removes the counts, so no count can follow the removal.
+        await lockDesignerDays(tx, shopId);
         await sql`INSERT INTO designer_days AS d (shop_id, day, counts)
           SELECT a.shop_id, (clock_timestamp() AT TIME ZONE 'UTC')::date, jsonb_build_object(${code}::text, 1)
           FROM store_analytics a WHERE a.shop_id=${shopId}

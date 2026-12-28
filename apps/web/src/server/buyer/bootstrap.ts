@@ -26,6 +26,8 @@ import {
 } from '../../../../worker/src/handlers.ts';
 import { webObservability } from '../observability.ts';
 import { createSignerClient, type SignerClient } from '../signer-client.ts';
+import { keepStorePlan } from '../store-plan.ts';
+import { webUsage } from '../usage.ts';
 import { createProductionBuyerServices, type ProductionBuyerInputs } from './production.ts';
 import type { BuyerServices } from './service.ts';
 import { fenceGuardedFetch } from './signing-fence.ts';
@@ -175,6 +177,7 @@ export async function createBuyerBootstrap(
       );
       core = createDurableCore(pool, { credentialKeys });
     }
+    const buyerCore = core;
     const credentials = createAdminReadCredentialSource({
       tenants: core.tenants,
       credentials: credentialLifecycle(core),
@@ -191,7 +194,11 @@ export async function createBuyerBootstrap(
       entitlementPolicy,
       credentials,
       readSubscription: createSubscriptionCache(
-        ({ appId, shopId }) => partner.read({ appId, shopId }),
+        async ({ appId, shopId, tenantShopId }) => {
+          const answer = await partner.read({ appId, shopId });
+          void keepStorePlan(buyerCore, webUsage.track, tenantShopId, answer);
+          return answer;
+        },
         entitlementPolicy.maxAgeMs,
         () => +clock(),
         ({ tenantShopId, installationGeneration }) =>

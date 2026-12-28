@@ -4,13 +4,17 @@ import type {
   createArtworkService,
   EffectiveQuoteRevision,
 } from '@insignia/application';
+import type { StoreSwitches } from '@insignia/contracts';
 import { createDurableCore, type DurableCore, type PurchaseRecord } from '@insignia/database';
 import { Pool } from 'pg';
 import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import type { AdminActor } from '../src/server/admin/contracts.js';
+import type { ProductionBuyerInputs } from '../src/server/buyer/production.ts';
 import type { createBuyerServices } from '../src/server/buyer/service.ts';
 import type { PurchaseServices } from '../src/server/purchase/service.ts';
 
+/** A store without a switch: the plan decides. */
+export const byPlan: StoreSwitches = { testStore: false, audiences: {}, exceptions: {} };
 type Overrides = { [K in keyof DurableCore]?: Partial<DurableCore[K]> };
 export type MutableCore = { -readonly [K in keyof DurableCore]: DurableCore[K] };
 export function coreFixture(overrides: Overrides): MutableCore {
@@ -22,6 +26,7 @@ export function coreFixture(overrides: Overrides): MutableCore {
   Object.defineProperty(pool, 'connect', { value: deny });
   const core = createDurableCore(pool);
   core.purchases.firstOrderReadPending = async () => false;
+  core.storeSwitches.read = async () => byPlan;
   for (const key in overrides) {
     const value: unknown = Object.getOwnPropertyDescriptor(overrides, key)?.value;
     const replacement = typeof value === 'function' ? value : Object.assign({}, Reflect.get(core, key), value);
@@ -29,6 +34,35 @@ export function coreFixture(overrides: Overrides): MutableCore {
   }
   return core;
 }
+/** A plan with everything, which every shop pays for. */
+export const paidPlan = (clock: () => Date): Pick<ProductionBuyerInputs, 'entitlementPolicy' | 'readSubscription'> => ({
+  entitlementPolicy: {
+    policyVersion: 'synthetic',
+    maxAgeMs: 300_000,
+    plans: [{ billing: 'recurring-only', planHandle: 'paid', policyId: 'paid', features: ['m5.logo-later'] }],
+  },
+  readSubscription: async ({ appId, shopId }) => ({
+    schemaVersion: 'm4-active-subscription-v1',
+    sourceApiVersion: '2026-07',
+    appId,
+    shopId,
+    observedAt: clock().toISOString(),
+    active: true,
+    billingPeriod: 'EVERY_30_DAYS',
+    cancelAtEndOfCycle: false,
+    trialEndsAt: new Date(+clock() + 86_400_000).toISOString(),
+    currentBillingCycle: null,
+    items: [
+      {
+        handle: 'paid',
+        price: { kind: 'flat', providerTypename: 'FlatRatePrice', active: true, currency: 'USD', amount: '49.99' },
+        discount: null,
+        usage: null,
+      },
+    ],
+    pendingUpdate: null,
+  }),
+});
 type ArtworkService = ReturnType<typeof createArtworkService>;
 export function artworkStatus(
   overrides: Partial<Awaited<ReturnType<ArtworkService['status']>>> = {},

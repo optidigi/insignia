@@ -92,7 +92,7 @@ test('a store setting counts only what changed, and a repeated save not again', 
 
 test('off stops web and worker at once, also what waits there; on again uses the same ID', needsDatabase, async () => {
   const cores = [0, 1].map(() => createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL })));
-  const [web, worker] = cores as [DurableCore, DurableCore];
+  const web = cores[0] as DurableCore;
   const actor = storeActor();
   const shopId = actor.tenantShopId;
   try {
@@ -118,7 +118,6 @@ test('off stops web and worker at once, also what waits there; on again uses the
       );
       senders[0]?.track({ shopId, staffId: '1' }, 'setup_created', {});
       senders[1]?.track({ shopId }, 'store_uninstalled', {});
-      senders[1]?.planSeen(shopId, 'pro');
       await during();
       release();
       await Promise.all(senders.map((sender) => sender.stop(5000)));
@@ -135,7 +134,6 @@ test('off stops web and worker at once, also what waits there; on again uses the
       );
     const before = await sentBy(async () => {});
     assert.deepEqual(before.map(({ event }) => event).sort(), ['setup_created', 'store_uninstalled']);
-    await worker.storeAnalytics.changePlan(shopId, 'free');
     assert.deepEqual(await sentBy(() => choose(false, '0')), []);
     assert.deepEqual(await sentBy(async () => {}), []);
     await choose(true, '1');

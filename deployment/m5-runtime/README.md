@@ -92,6 +92,7 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 | 109 usage events | Keep working, and send none. | Refuses once a store has an ID or a deletion waits: these rows are the only way to find a store in PostHog. Leave the tables in place. |
 | 110 usage statistics switch | Ignore it, and **an image with 109 sends for stores that turned it off**: clear `POSTHOG_PROJECT_KEY` in web and worker first. | Refuses while a store has it off. |
 | 111 Designer totals | Keep working, and count nothing. | Drops the days that weren't sent yet. |
+| 112 features per store | Ignore them: every store has what its plan gives. | Refuses while a store has an exception or a change is on record. |
 
 ### Next production release
 
@@ -190,7 +191,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 1. The privacy texts are live, and the owner has checked again whether merchants need 30 days' notice.
 2. A PostHog project in the EU for this environment only, with **Discard client IP data** on; otherwise it stores our server's address with each event.
-3. Migrations 109 to 111, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences.
+3. Migrations 109 to 112, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences, and without 112 no Designer opens and nothing can be bought or published. Mark our own stores as test stores in the dashboard.
 4. The settings below. The two keys go into infra's encrypted secrets, the rest into `compose.yaml`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
 5. On staging, with a test store on the app version whose Designer reports use:
    - Open the Designer on a product page. Shopify's proxy must pass `X-Insignia-Usage: 1` on the configuration answer, and an empty 204 on `POST …/v1/usage`.
@@ -201,10 +202,10 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 | `POSTHOG_PROJECT_KEY` | web, worker | The project's key for sending events |
 | `POSTHOG_HOST` | web, worker | Only when it isn't `https://eu.i.posthog.com` |
 | `POSTHOG_APP_VERSION` | web, worker | The commit of the images; change it with the image pins. Without it events say `unknown` |
-| `POSTHOG_TEST_SHOPS` | web, worker | Our own stores' `.myshopify.com` domains, separated by commas. They are compared here and never sent |
 | `POSTHOG_PROJECT_ID` | worker | The project's number |
 | `POSTHOG_DELETION_KEY` | worker | A personal API key for this one project, with only `person:read` and `person:write`. Never in web |
 
+- `store_plan_not_saved` (warn): the last known plan of a store wasn't stored, usually because migration 112 or a grant is missing. The next answer from Shopify tries again. Nothing else is affected.
 - `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.
 - `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. A setting is missing, the key was refused, PostHog is down or migration 109 is not applied. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. A job normally takes 10 to 12 days. After 14 it counts in the monitor's [`overdueCount`](../alerts/README.md#aggregate-sources), which sends a mail.
 - **A staff member or store objects by email.** Statistics go off for the whole store, as in its Settings; tell the store, because it can turn them on again there. Find it with `SELECT shop_id FROM shops WHERE shop_domain='<shop>.myshopify.com'`.
@@ -214,7 +215,7 @@ BEGIN;
 INSERT INTO merchant_preferences AS p (shop_id, usage_statistics, usage_statistics_version) VALUES ('<shopId>', false, 1)
   ON CONFLICT (shop_id) DO UPDATE SET usage_statistics=false,
     usage_statistics_version=p.usage_statistics_version+1, updated_at=clock_timestamp();
-UPDATE store_analytics SET plan=NULL WHERE shop_id='<shopId>';
+SELECT pg_advisory_xact_lock(hashtextextended('designer-days:<shopId>', 0));
 DELETE FROM designer_days WHERE shop_id='<shopId>';
 -- Only when what was already sent must go too: PostHog then deletes everything of this store.
 WITH erased AS (DELETE FROM store_analytics WHERE shop_id='<shopId>' RETURNING analytics_id)
