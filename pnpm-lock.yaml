@@ -2681,8 +2681,8 @@ packages:
     resolution: {integrity: sha512-+Pgi+vMuUNkJyExiMBt5IlFoMyKnr5zhJ4Uspz58WOhBF5QoIZkFyNHIbBAtHwzVAgk5RtndVNsDRN61/mmDqg==}
     engines: {node: '>=12'}
 
-  isbot@5.2.6:
-    resolution: {integrity: sha512-o2QvNgpEkbUBUiFaQ0rJyFV4ZArNNFalAFqbK0fKMLAs4icBnDYZQGpwF1jg4IkwlTE6DVcFSJBg9SnXS4fNWw==}
+  isbot@5.2.7:
+    resolution: {integrity: sha512-NrqLx09TSh8AjMhSH145yKBmOGHYLmy6KHkS4nQxQvT59CTYyiLYvCGksidlBgnUYZBdCY2bbwKJD6eZ0J/XVw==}
     engines: {node: '>=18'}
 
   jose@5.10.0:
@@ -4726,7 +4726,7 @@ snapshots:
       '@shopify/graphql-client': 2.0.1
       '@shopify/storefront-api-client': 2.0.1
       compare-versions: 6.1.1
-      isbot: 5.2.6
+      isbot: 5.2.7
       jose: 5.10.0
       lossless-json: 4.3.4
       tslib: 2.9.1
@@ -5540,7 +5540,7 @@ snapshots:
 
   is-plain-obj@4.1.0: {}
 
-  isbot@5.2.6: {}
+  isbot@5.2.7: {}
 
   jose@5.10.0: {}
 
