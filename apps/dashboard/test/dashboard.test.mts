@@ -93,7 +93,26 @@ test('our own test stores stay out of the Overview, and can be found elsewhere',
   assert.equal(problems.filter(({ test }) => test).length, 1);
   assert.equal(overview.problems.length, problems.length - 1);
   assert.equal(list.total, 3);
-  assert.equal(overview.counts.installed, list.counts.installed - 3);
+  assert.equal(overview.testStores, 3);
+  // The same number on every screen.
+  const { features, testStores } = await dashboard.features();
+  assert.equal(overview.counts.installed, list.counts.installed);
+  assert.equal(testStores.length, 3);
+  for (const { has, testStores: ours } of features) {
+    assert.ok(has.plan + has.everyone + has.exception + has.unknown <= overview.counts.installed);
+    assert.ok(ours <= 3);
+  }
+});
+
+test('before the first merchant only our own test stores are there, and none of them counts', async () => {
+  const dashboard = createDashboard(createSampleSource('launch', () => now));
+  const { counts, days, newStores, testStores } = await dashboard.overview();
+  assert.deepEqual(counts, { installed: 0, selling: 0, ordersLastDay: 0, ordersDayBefore: 0 });
+  assert.ok([...days.orders, ...days.installed].every((one) => one === 0));
+  assert.deepEqual([newStores.length, testStores], [0, 25]);
+  const query = { search: '', page: 1, sort: 'status', reverse: false } as const;
+  assert.equal((await dashboard.stores({ ...query, filter: 'installed' })).total, 0);
+  assert.equal((await dashboard.stores({ ...query, filter: 'test' })).total, 25);
 });
 
 test('the list of merchants starts with who needs us, and sorts by a number both ways', async () => {

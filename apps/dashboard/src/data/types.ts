@@ -56,6 +56,7 @@ export type StoreDetail = StoreSummary & {
   changes: LoggedChange[];
 };
 
+/** Each leaves out our own test stores, which have a list of their own. */
 export const STORE_FILTERS = ['installed', 'attention', 'new', 'no-product', 'test', 'uninstalled'] as const;
 export type StoreFilter = (typeof STORE_FILTERS)[number];
 export const STORE_SORTS = ['status', 'name', 'plan', 'products', 'orders', 'last-order', 'installed'] as const;
@@ -104,8 +105,10 @@ export type Problem = {
 export type FeatureUse = {
   feature: FeatureId;
   audience: Audience;
-  /** Installed stores that have it, by the reason they have it. `unknown`: it depends on a plan we don't know. */
-  has: { plan: number; test_stores: number; everyone: number; exception: number; unknown: number };
+  /** Merchants that have it, by the reason they have it. `unknown`: it depends on a plan we don't know. */
+  has: { plan: number; everyone: number; exception: number; unknown: number };
+  /** How many of our own test stores have it. */
+  testStores: number;
   exceptions: { store: StoreRef; exception: FeatureException }[];
 };
 export type FeatureOverview = {
@@ -167,6 +170,8 @@ export type Overview = {
   /** The last 30 times 24 hours, oldest first. Stores that were erased since are no longer in it. */
   days: { orders: number[]; installed: number[] };
   plans: Record<Plan | 'unknown', number>;
+  /** Everything else here leaves these out. */
+  testStores: number;
   changes: LoggedChange[];
 };
 
@@ -194,8 +199,9 @@ export type ChangeContext = {
   store: StoreDetail | null;
   problem: Problem | null;
   feature: FeatureUse | null;
-  /** Stores that gain or lose the feature with this audience; `unknown` depend on a plan we don't know. */
-  effect: { gain: number; lose: number; unknown: number } | null;
+  /** Stores that gain or lose the feature with this audience; `unknown` depend on a plan we don't know. `testStores`:
+   * how many of the ones that gain or lose it are our own. */
+  effect: { gain: number; lose: number; unknown: number; testStores: number } | null;
   /** What it is now. Saving names it, so that a change made meanwhile isn't overwritten. */
   version: string;
 };

@@ -3,6 +3,8 @@ declare namespace App {
     data: import('./data/types.ts').DashboardData;
     /** The address of who is signed in. */
     operator: string;
+    /** Whose data this is. Every page says it. */
+    environment: import('./lib/environment.ts').Environment;
     /** The other made-up situations to look at. The real dashboard has none. */
     samples?: { name: string; href: string; current: boolean }[];
   }

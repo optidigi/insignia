@@ -1,0 +1,19 @@
+---
+import { count } from '../lib/format.ts';
+import { button } from '../lib/ui.ts';
+import Empty from './Empty.astro';
+
+/** Before the first merchant, or after the last one left. */
+interface Props {
+  testStores: number;
+  left?: boolean;
+}
+const { testStores, left = false } = Astro.props;
+const title =
+  Astro.locals.environment === 'staging' ? 'No merchants on staging' : left ? 'No merchants now' : 'No merchants yet';
+---
+
+<Empty title={title}>
+  {testStores ? `Our own ${count(testStores, 'test store')} ${testStores === 1 ? 'doesn’t' : 'don’t'} count here.` : 'A store shows up here when it installs Insignia.'}
+  {testStores > 0 && <p><a class={`${button()} mt-3 text-foreground`} href="/merchants?show=test">Show test stores</a></p>}
+</Empty>

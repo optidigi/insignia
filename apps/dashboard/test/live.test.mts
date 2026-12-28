@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { environmentOf } from '../src/lib/environment.ts';
 import { createCrashReader } from '../src/live/crashes.ts';
 import { createDoor } from '../src/live/door.ts';
 import { readMonitor } from '../src/live/monitor.ts';
@@ -28,6 +29,18 @@ test('without every setting nobody gets in, and only the name of what is wrong i
   assert.deepEqual(readSettings({ ...env, INSIGNIA_DASHBOARD_ORIGIN: 'http://dashboard.example.com' }), [
     'INSIGNIA_DASHBOARD_ORIGIN',
   ]);
+});
+
+test('only the one address of production is called production', () => {
+  assert.equal(environmentOf('https://dashboard.insigniacustomizer.com'), 'production');
+  for (const origin of [
+    'https://dashboard-staging.insigniacustomizer.com',
+    'https://dashboard.insigniacustomizer.com.evil.example',
+    'https://dashboard.insigniacustomizer.com:8443',
+    'http://dashboard.insigniacustomizer.com',
+    '',
+  ])
+    assert.equal(environmentOf(origin), 'staging', origin);
 });
 
 test('only an owner with a token for this dashboard gets in, and only its own pages may change something', async () => {

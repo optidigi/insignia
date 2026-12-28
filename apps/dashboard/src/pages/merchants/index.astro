@@ -5,6 +5,7 @@ import Both from '@lucide/astro/icons/chevrons-up-down';
 import Search from '@lucide/astro/icons/search';
 import Card from '../../components/Card.astro';
 import Empty from '../../components/Empty.astro';
+import NoMerchants from '../../components/NoMerchants.astro';
 import Status from '../../components/Status.astro';
 import StoreName from '../../components/StoreName.astro';
 import Tabs from '../../components/Tabs.astro';
@@ -25,11 +26,13 @@ const read = (filter: StoreFilter) =>
   data.stores({ search, filter, sort, reverse, page: Number.parseInt(input.get('page') ?? '1', 10) || 1 });
 let filter = asked ?? 'installed';
 let result = await read(filter);
-// A search that only finds a store that left shows that one.
-if (!asked && search && !result.total && result.counts.uninstalled) {
-  filter = 'uninstalled';
+// A search that finds no merchant shows our own test stores or the stores that left.
+const elsewhere = (['test', 'uninstalled'] as const).find((name) => result.counts[name]);
+if (!asked && search && !result.total && elsewhere) {
+  filter = elsewhere;
   result = await read(filter);
 }
+const none = filter === 'installed' && !search && !result.total;
 // From the search on top of each page, straight to the one store it finds.
 const [single] = result.stores;
 if (input.get('go') && search && result.total === 1 && single)
@@ -78,9 +81,11 @@ const first = (result.page - 1) * 20 + 1;
   </div>
   <Card flush>
     {
-      result.stores.length === 0 ? (
+      none ? (
+        <NoMerchants testStores={result.counts.test} left={result.counts.uninstalled > 0} />
+      ) : result.stores.length === 0 ? (
         <Empty title={search ? `No store has “${search}” in its address` : 'No stores in this list'}>
-          {(search || filter !== 'installed') && <a class={`${button()} mt-3 text-foreground`} href="/merchants">Show all stores</a>}
+          {(search || filter !== 'installed') && <a class={`${button()} mt-3 text-foreground`} href="/merchants">Show all merchants</a>}
         </Empty>
       ) : (
         <table class="data-table">

@@ -15,6 +15,7 @@ export async function enter({ url, cookies }: APIContext): Promise<App.Locals> {
   return {
     data: createDashboard(source),
     operator: 'shamil@example.com',
+    environment: 'sample',
     samples: Object.entries(SAMPLES).map(([key, label]) => ({
       name: label,
       href: `/?sample=${key}`,

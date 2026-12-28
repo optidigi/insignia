@@ -204,19 +204,21 @@ export function createDashboard(source: Source): DashboardData {
   }
   async function use(feature: FeatureId): Promise<FeatureUse> {
     const { audiences } = await switches();
-    const has = { plan: 0, test_stores: 0, everyone: 0, exception: 0, unknown: 0 };
+    const has = { plan: 0, everyone: 0, exception: 0, unknown: 0 };
+    let testStores = 0;
     const exceptions: FeatureUse['exceptions'] = [];
     for (const store of await installed()) {
       const { on, why, exception } = resolveFeature(store, { audiences, exceptions: store.exceptions }, feature, now());
-      if (on === null) has.unknown++;
-      else if (on && why !== 'no-plan') has[why]++;
+      if (store.test) testStores += on ? 1 : 0;
+      else if (on === null) has.unknown++;
+      else if (on && why !== 'no-plan' && why !== 'test_stores') has[why]++;
       if (exception) exceptions.push({ store: reference(store), exception });
     }
-    return { feature, audience: audiences[feature] ?? 'plan', has, exceptions };
+    return { feature, audience: audiences[feature] ?? 'plan', has, testStores, exceptions };
   }
   async function effect(feature: FeatureId, to: Audience) {
     const { audiences } = await switches();
-    const total = { gain: 0, lose: 0, unknown: 0 };
+    const total = { gain: 0, lose: 0, unknown: 0, testStores: 0 };
     for (const store of await installed()) {
       const { exceptions } = store;
       const before = resolveFeature(store, { audiences, exceptions }, feature, now()).on;
@@ -228,7 +230,10 @@ export function createDashboard(source: Source): DashboardData {
       ).on;
       if (before === after) continue;
       if (before === null || after === null) total.unknown++;
-      else total[after ? 'gain' : 'lose']++;
+      else {
+        total[after ? 'gain' : 'lose']++;
+        if (store.test) total.testStores++;
+      }
     }
     return total;
   }
@@ -241,6 +246,8 @@ export function createDashboard(source: Source): DashboardData {
     test: ({ test }) => test,
     uninstalled: ({ uninstalledAt }) => uninstalledAt !== null,
   };
+  const listed = (name: StoreFilter) => (store: StoreSummary) =>
+    filters[name](store) && store.test === (name === 'test');
   async function changeContext(change: Change) {
     const problem =
       'problemId' in change ? ((await problems()).find(({ id }) => id === change.problemId) ?? undefined) : null;
@@ -305,13 +312,14 @@ export function createDashboard(source: Source): DashboardData {
           },
           { none: 0, free: 0, standard: 0, pro: 0, unknown: 0 },
         ),
+        testStores: own.filter(({ test, uninstalledAt }) => test && uninstalledAt === null).length,
         changes: await source.changes({ atMost: 5 }),
       };
     },
     async stores({ search, filter, page, sort, reverse }) {
       const term = search.trim().toLowerCase();
       const matching = [...(await summaries()).values()].filter(({ domain }) => domain.includes(term));
-      const found = matching.filter(filters[filter]).sort(compareStores(sort, reverse));
+      const found = matching.filter(listed(filter)).sort(compareStores(sort, reverse));
       const pages = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
       const shown = Math.min(Math.max(1, page), pages);
       return {
@@ -319,9 +327,10 @@ export function createDashboard(source: Source): DashboardData {
         total: found.length,
         pages,
         page: shown,
-        counts: Object.fromEntries(
-          STORE_FILTERS.map((name) => [name, matching.filter(filters[name]).length]),
-        ) as Record<StoreFilter, number>,
+        counts: Object.fromEntries(STORE_FILTERS.map((name) => [name, matching.filter(listed(name)).length])) as Record<
+          StoreFilter,
+          number
+        >,
       };
     },
     store: detail,

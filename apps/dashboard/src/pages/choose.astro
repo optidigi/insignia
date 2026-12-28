@@ -31,8 +31,14 @@ if (domain) {
     .replace(/^https?:\/\//, '')
     .replace(/\/.*$/, '');
   const exact = await data.findStore(name.includes('.') ? name : `${name}.myshopify.com`);
-  const similar = await data.stores({ search: name, filter: 'installed', page: 1, sort: 'name', reverse: false });
-  const id = exact?.id ?? (similar.total === 1 ? similar.stores[0]?.id : undefined);
+  const query = { search: name, page: 1, sort: 'name', reverse: false } as const;
+  const [merchants, own] = [
+    await data.stores({ ...query, filter: 'installed' }),
+    await data.stores({ ...query, filter: 'test' }),
+  ];
+  const similar = [...merchants.stores, ...own.stores.filter(({ uninstalledAt }) => !uninstalledAt)];
+  const total = merchants.total + own.total;
+  const id = exact?.id ?? (similar.length === 1 ? similar[0]?.id : undefined);
   if (id) {
     const next = new URLSearchParams({ action, store: id });
     if (feature) next.set('feature', feature);
@@ -40,8 +46,8 @@ if (domain) {
     if (to) next.set('to', to);
     return Astro.redirect(`/change?${next}`);
   }
-  missing = similar.total
-    ? `${similar.total} stores have this in their address. Type more of it.`
+  missing = similar.length
+    ? `${total} stores have this in their address. Type more of it.`
     : 'We have no store with this address. Check the spelling.';
 }
 ---

@@ -2,6 +2,7 @@ import { createDashboardFacts, createSwitchboard, reportPoolClientErrors } from 
 import type { APIContext } from 'astro';
 import { Pool } from 'pg';
 import { createDashboard } from '../data/dashboard.ts';
+import { environmentOf } from '../lib/environment.ts';
 import { createCrashReader } from './crashes.ts';
 import { createDoor } from './door.ts';
 import { readSettings } from './settings.ts';
@@ -23,6 +24,7 @@ function open() {
     (error) => log('dashboard_database_connection_lost', { code: (error as { code?: unknown })?.code ?? null }),
   );
   return {
+    environment: environmentOf(settings.origin),
     door: createDoor(settings),
     source: createLiveSource({
       facts: createDashboardFacts(pool),
@@ -44,5 +46,5 @@ export async function enter({ request, url }: APIContext): Promise<App.Locals | 
     log('dashboard_refused', { why: visitor.refused });
     return say(403, 'No access. Open the dashboard at its own address and sign in again.');
   }
-  return { data: createDashboard(opened.source), operator: visitor.operator };
+  return { data: createDashboard(opened.source), operator: visitor.operator, environment: opened.environment };
 }

@@ -316,7 +316,7 @@ export function explainChange(change: Change, context: ChangeContext): Explained
         button: 'Turn off',
       };
     case 'audience': {
-      const effect = context.effect ?? { gain: 0, lose: 0, unknown: 0 };
+      const effect = context.effect ?? { gain: 0, lose: 0, unknown: 0, testStores: 0 };
       return {
         title: `Who gets “${featureNames[change.feature].name}”`,
         now: context.feature ? audienceNames[context.feature.audience] : 'Not known',
@@ -324,6 +324,11 @@ export function explainChange(change: Change, context: ChangeContext): Explained
         happens: [
           effect.gain ? `${count(effect.gain, 'store')} get${effect.gain === 1 ? 's' : ''} it.` : '',
           effect.lose ? `${count(effect.lose, 'store')} lose${effect.lose === 1 ? 's' : ''} it.` : '',
+          effect.testStores
+            ? effect.testStores === effect.gain + effect.lose
+              ? 'Only our own test stores.'
+              : `That includes ${count(effect.testStores, 'test store')} of our own.`
+            : '',
           effect.unknown ? `For ${count(effect.unknown, 'store')} we don’t know the plan, so it may change too.` : '',
           effect.gain + effect.lose + effect.unknown === 0 ? 'No store gets or loses it now.' : '',
           ...(effect.lose ? takingAway[change.feature] : []),

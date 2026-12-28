@@ -191,14 +191,14 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
    Then set the password with `\password insignia_dashboard` in an interactive `psql`, so that no log or history has it.
 3. In infra's encrypted secrets, `DASHBOARD_DATABASE_URL` with that password.
 4. The host under `access:` in infra's `platform/cloudflare/domains.yaml`, before the container starts.
-5. Add `dashboard` to `COMPOSE_PROFILES`. Then log in once, and open the address in a private window: it must ask for a login.
+5. Add `dashboard` to `COMPOSE_PROFILES`. Then log in once, and open the address in a private window: it must ask for a login. Production says "Production" under the name Insignia; staging has a black or white strip on top.
 
 | Setting | Value |
 | --- | --- |
 | `INSIGNIA_DASHBOARD_ACCESS_TEAM` | The team's Access domain, `<team>.cloudflareaccess.com` |
 | `INSIGNIA_DASHBOARD_ACCESS_AUDIENCE` | The audience of this environment's Access application. Never the other one's |
 | `INSIGNIA_DASHBOARD_OPERATORS` | The owners' addresses, separated by commas |
-| `INSIGNIA_DASHBOARD_ORIGIN` | `https://<host>`, the only page that changes are accepted from |
+| `INSIGNIA_DASHBOARD_ORIGIN` | `https://<host>`, the only page that changes are accepted from. It also decides whether the pages say production or staging |
 | `DATABASE_URL` | The role above |
 | `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: a personal API key for this one project with only `error_tracking:read` |
 | `INSIGNIA_DASHBOARD_MONITOR_DIR` | Optional: the monitor's `aggregates` directory, read-only, for the last backup and overdue deletions |

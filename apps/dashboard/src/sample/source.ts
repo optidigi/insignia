@@ -17,6 +17,7 @@ import type {
 export const SAMPLES = {
   busy: 'Busy day',
   quiet: 'All fine',
+  launch: 'No merchants yet',
   stopped: 'Work stopped',
   offline: 'No database',
 } as const;
@@ -128,7 +129,7 @@ function makeStores(now: number, count: number): Store[] {
 }
 
 function build(sample: SampleName, now: number) {
-  const stores = makeStores(now, sample === 'busy' ? NAMES.length : 9);
+  const stores = makeStores(now, { busy: NAMES.length, launch: 22 }[sample as string] ?? 9);
   const store = (name: string) => {
     const found = stores.find(({ domain }) => domain.startsWith(name));
     if (!found) throw new Error(`No sample store ${name}`);
@@ -320,6 +321,11 @@ function build(sample: SampleName, now: number) {
     request('copy', store('tinsmith-tools').id, 2 * DAY, 'done', 1);
     request('store', null, 8 * DAY, 'done');
   }
+  if (sample === 'launch')
+    for (const [index, one] of stores.entries()) {
+      one.test = true;
+      if (one.id.startsWith('s')) one.domain = `insignia-test-${index + 1}-sample.myshopify.com`;
+    }
   return { stores, problems, audiences, log, requests };
 }
 

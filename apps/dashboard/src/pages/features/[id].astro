@@ -21,10 +21,9 @@ const use = features.find((one) => one.feature === feature);
 const about = feature
   ? featureNames[feature]
   : { name: 'Number of products', explains: 'How many products a store can have live.' };
-const has = use ? use.has.plan + use.has.test_stores + use.has.everyone + use.has.exception : 0;
+const has = use ? use.has.plan + use.has.everyone + use.has.exception : 0;
 const by = use && [
   { name: 'By plan', stores: use.has.plan },
-  { name: 'Test stores', stores: use.has.test_stores },
   { name: 'Because everyone gets it', stores: use.has.everyone },
   { name: 'By exception', stores: use.has.exception },
 ];
@@ -114,14 +113,21 @@ exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
     </div>
     {
       by && (
-        <aside aria-label="Stores that have it" class="grid gap-3 max-lg:rounded-lg max-lg:border max-lg:p-4">
-          <p class="flex items-baseline gap-2"><span class="text-2xl font-semibold tracking-tight tabular-nums">{has}</span><span class="text-muted-foreground">of {count(counts.installed, 'store')} have it</span></p>
-          <dl class="grid gap-2.5">
-            {by.filter(({ stores }) => stores > 0).map(({ name, stores }) => (
-              <div class="flex justify-between gap-3"><dt class="text-muted-foreground">{name}</dt><dd class="tabular-nums">{stores}</dd></div>
-            ))}
-          </dl>
-          {use && use.has.unknown > 0 && <p class="border-t pt-3 text-[0.8125rem] text-muted-foreground">{count(use.has.unknown, 'more store')} may have it. We don’t know {use.has.unknown === 1 ? 'its plan' : 'their plans'} yet.</p>}
+        <aside aria-label="Who has it" class="grid gap-3 max-lg:rounded-lg max-lg:border max-lg:p-4">
+          {counts.installed === 0 ? (
+            <p class="font-medium">No merchants</p>
+          ) : (
+            <p class="flex items-baseline gap-2"><span class="text-2xl font-semibold tracking-tight tabular-nums">{has}</span><span class="text-muted-foreground">of {count(counts.installed, 'merchant')} {counts.installed === 1 ? 'has' : 'have'} it</span></p>
+          )}
+          {has > 0 && (
+            <dl class="grid gap-2.5">
+              {by.filter(({ stores }) => stores > 0).map(({ name, stores }) => (
+                <div class="flex justify-between gap-3"><dt class="text-muted-foreground">{name}</dt><dd class="tabular-nums">{stores}</dd></div>
+              ))}
+            </dl>
+          )}
+          {use && use.has.unknown > 0 && <p class="border-t pt-3 text-[0.8125rem] text-muted-foreground">{count(use.has.unknown, 'more merchant')} may have it. We don’t know {use.has.unknown === 1 ? 'its plan' : 'their plans'} yet.</p>}
+          {use && testStores.length > 0 && <p class="flex justify-between gap-3 border-t pt-3"><span class="text-muted-foreground">Our test stores</span><span class="tabular-nums">{use.testStores} of {testStores.length}</span></p>}
         </aside>
       )
     }
