@@ -10,6 +10,7 @@ Skills live in `.agents/skills` and `frontend/skills`, start with `insignia-` so
 | Edit documents, skills or `AGENTS.md` | [insignia-writing-for-agents](insignia-writing-for-agents/SKILL.md) |
 | Build or redesign a screen | [insignia-ui-delivery](../../frontend/skills/insignia-ui-delivery/SKILL.md) |
 | Translate or review text | [insignia-translation-review](../../frontend/skills/insignia-translation-review/SKILL.md) |
+| Hand this session over to a new agent (only a person starts it) | [insignia-handoff](insignia-handoff/SKILL.md) |
 
 | You touch | Read |
 | --- | --- |

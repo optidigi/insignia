@@ -40,7 +40,7 @@ Staging applies new migrations automatically on deploy, one file at a time, whil
     END IF;
   END $$;
   ```
-  In the same PR, add the grant to that role's file for fresh installations (`scripts/database/*-grants.sql`, `scripts/worker/queue-roles.sql`, `deployment/m8-journey/web-runtime-grants.sql` or `deployment/m5-runtime/signer-runtime-grants.sql`). A fresh installation runs the migrations before those files create the roles, so the guarded grant is skipped there. Do not add a separate grants file for existing installations.
+  In the same PR, add the grant to that role's file for fresh installations (`scripts/database/*-grants.sql`, `scripts/worker/queue-roles.sql`, [`deployment/m8-journey/web-runtime-grants.sql`](../../deployment/m8-journey/README.md) or `deployment/m5-runtime/signer-runtime-grants.sql`). A fresh installation runs the migrations before those files create the roles, so the guarded grant is skipped there. Do not add a separate grants file for existing installations.
 - **Decide what an erasure does with new shop data.** A table that belongs to a shop needs a place in the shop erasure ([how it works](../../docs/architecture/shop-erasure-reinstalled-shops.md)).
 - **Mark everything else `-- insignia:manual-apply`**, on its own line at the top with the reason after it: SQL that needs psql variables or private roles, a separate grants file, or a step after the new images start. Any spelling of "manual apply" anywhere in the file, even in another comment, refuses it. Describe the extra steps in the runtime README. The migrator always refuses `transaction:false`.
 

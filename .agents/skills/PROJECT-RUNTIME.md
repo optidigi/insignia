@@ -20,7 +20,7 @@ Accepting and renewing a quote first read Shopify, then take the shop's signing 
 
 ## Publishing
 
-Read the [publication flow](../../docs/architecture/publication-flow.md). A publish makes many Shopify calls, so its client's scheduling stays separate from ordinary requests. An unclear answer is never proof that nothing was written; only a stored `NOT_DISPATCHED` receipt allows one more try, once.
+Read the [publication flow](../../docs/architecture/publication-flow.md). A publish makes many Shopify calls, so its client's scheduling stays separate from ordinary requests. An unclear answer is never proof that nothing was written; the next step reads what arrived.
 
 ## Errors for buyers
 

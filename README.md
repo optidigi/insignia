@@ -54,4 +54,5 @@ printed URL. See the [frontend guide](frontend/README.md) for UI ownership and p
 - [Current assignment](docs/delivery/state.md#active-assignment) for release status and open work
 - [Shopify review checklist](docs/delivery/shopify-review-resubmission.md) for live review fixtures and evidence
 - [Deployment runbook](deployment/m5-runtime/README.md) for production operation and recovery
+- [Marketing site](apps/site/README.md)
 - [Repository guidance](AGENTS.md) for engineering workflow and conventions

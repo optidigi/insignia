@@ -501,19 +501,9 @@ Additive migrations stay applied when images roll back, so the `production ledge
 
 ### Activate a production Shopify version
 
-The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do this and names the versions that must never be released. Record the basis first; it covers going back to the current Active version too. Use the identities of the candidate and the currently Active version, and update this table.
+The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do this and names the versions that must never be released. Record the basis first; it covers going back to the current Active version too. Take the candidate's identities from its release binding, and those of the Active version and its rollback from [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
-|  | Staging 15 (rollback) | Staging 21b (Active) |
-| --- | --- | --- |
-| Version | `1305681100801` | `1308188803073` |
-| Tag and profile | `prod-staging15-6528984c-20261221` | `prod-staging21b-6dab481b-20261223` |
-| `maxLineFlags` | 0 | 1 |
-| `moduleHash` | `912c95ae…` | `14d69da2…` |
-| Theme asset version | `01a299c7-fb0c-7b10-9719-bd0208dae0d7`, 22 assets (`6528984c`) | `01a2a0ac-704e-7918-94cc-1b1a8ed172a5`, 26 assets (`6dab481b`) |
-| Functions | `75db1b4c` (API 2026-10), modules `45533d90…` / `b4a9ec5e…` | `34019d1b`, modules `3426878e…` / `6a5496fb…` |
-| Infra PR | [#92](https://github.com/Optidigi/infra/pull/92) | [#99](https://github.com/Optidigi/infra/pull/99) |
-
-Staging 15 works only while production runs an image that still has its profile, as `3ee3ab1d` does. Later images always sign base prices, which its Functions refuse. After that, fix forward until a next version is Active and Staging 21b is its rollback.
+To read the rollback to Staging 15 back: `maxLineFlags` 0, `moduleHash` `912c95ae…`, theme asset version `01a299c7-fb0c-7b10-9719-bd0208dae0d7` with 22 assets (`6528984c`), Functions `75db1b4c` (API 2026-10) with modules `45533d90…` / `b4a9ec5e…`, [infra #92](https://github.com/Optidigi/infra/pull/92). Once production runs a later image than `3ee3ab1d`, Staging 15 no longer works: fix forward until a next version is Active and Staging 21b is its rollback.
 
 **Before activating:**
 1. Release the images that carry the binding to `:stable` under the current profile ([Promote to production](#promote-to-production)), and read production back.
