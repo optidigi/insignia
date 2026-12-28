@@ -2,6 +2,8 @@ import type { SystemOverview } from '../data/types.ts';
 import { count, duration } from './format.ts';
 
 const MINUTE = 60_000;
+/** It runs once a day. */
+const BACKUP_MAX_AGE = 26 * 60 * MINUTE;
 export type Check = {
   name: string;
   state: 'good' | 'wait' | 'bad' | 'none';
@@ -13,7 +15,7 @@ export type Check = {
 
 export function systemChecks(system: SystemOverview, now: Date): Check[] {
   const age = (time: string | null) => (time ? now.getTime() - Date.parse(time) : 0);
-  const { workerSeenAt, shopify, waiting, overdue, schema } = system;
+  const { workerSeenAt, shopify, waiting, monitor, schema } = system;
   const checks: Check[] = [{ name: 'Database', state: 'good', says: 'Answers' }];
 
   const work = 'Work in the background';
@@ -50,16 +52,26 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
       : 'All processed',
     ...(late && { todo: 'Tell a developer. Orders appear late in Insignia.' }),
   });
+  if (monitor) {
+    const { backupAt, overdue } = monitor;
+    const old = !backupAt || age(backupAt) > BACKUP_MAX_AGE;
+    checks.push({
+      name: 'Backup',
+      state: old ? 'bad' : 'good',
+      says: backupAt ? `The last good one is from ${duration(age(backupAt))} ago` : 'No good one found',
+      ...(old && { todo: 'Tell a developer today.' }),
+    });
+    if (overdue === null)
+      checks.push({ name: 'Deleting old data', state: 'none', says: 'Not counted in the last hour' });
+    else
+      checks.push({
+        name: 'Deleting old data',
+        state: overdue ? 'bad' : 'good',
+        says: overdue ? `${count(overdue, 'piece')} past the date` : 'On time',
+        ...(overdue && { todo: 'Tell a developer today.' }),
+      });
+  }
   checks.push(
-    overdue
-      ? {
-          name: 'Deleting old data',
-          state: 'bad',
-          says: `${count(overdue, 'piece')} past the date`,
-          todo: 'Tell a developer today.',
-          listed: true,
-        }
-      : { name: 'Deleting old data', state: 'good', says: 'On time' },
     schema.pending
       ? {
           name: 'Database version',

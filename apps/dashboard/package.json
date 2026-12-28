@@ -8,16 +8,24 @@
   },
   "scripts": {
     "build": "astro check && astro build",
+    "build:sample": "astro build --config astro.sample.config.ts",
     "test": "node --test test/*.test.mts",
-    "start": "node dist/server/entry.mjs"
+    "start": "node dist/server/entry.mjs",
+    "start:sample": "node dist-sample/server/entry.mjs"
   },
   "dependencies": {
     "@astrojs/node": "11.2.2",
-    "astro": "7.5.3"
+    "@insignia/database": "workspace:*",
+    "astro": "7.5.3",
+    "jose": "6.3.1",
+    "pg": "8.23.1"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@insignia/application": "workspace:*",
+    "@insignia/contracts": "workspace:*",
     "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
     "typescript": "6.0.3"
   }
 }

@@ -29,7 +29,7 @@
     "check:types": "node scripts/boundaries/source-contract.mts --check-types",
     "check:source": "node scripts/boundaries/source-contract.mts",
     "test:runtime-inventory": "node --test scripts/runtime/worker-inventory.test.mts",
-    "dev:dashboard": "corepack pnpm --filter @insignia/dashboard build && corepack pnpm --filter @insignia/dashboard start",
+    "dev:dashboard": "corepack pnpm --filter @insignia/dashboard build:sample && corepack pnpm --filter @insignia/dashboard start:sample",
     "dev:admin": "node apps/web/test/admin/preview.mts",
     "test:database:isolated": "node scripts/database/isolated.mts",
     "dev:ui:admin": "corepack pnpm --filter @insignia/admin-ui dev",

@@ -2,21 +2,31 @@
 import Icon from '../components/Icon.astro';
 import Problems from '../components/Problems.astro';
 import Layout from '../layouts/Layout.astro';
-import { count } from '../lib/format.ts';
+import { count, since } from '../lib/format.ts';
 import { groupProblems, problemPlace } from '../lib/problems.ts';
 
-const all = (await Astro.locals.data.problems()).filter((problem) => problemPlace(problem) === '/errors');
-const ours = all.filter(({ needsUs }) => needsUs);
-const waiting = all.filter(({ needsUs }) => !needsUs);
+const { data } = Astro.locals;
+const now = data.now();
+const [problems, crashes] = await Promise.all([data.problems(), data.crashes()]);
+const all = problems.filter((problem) => problemPlace(problem) === '/errors');
+const testing = Astro.url.searchParams.get('show') === 'test';
+const shown = all.filter(({ test }) => test === testing);
+const ours = shown.filter(({ needsUs }) => needsUs);
+const waiting = shown.filter(({ needsUs }) => !needsUs);
 const open = groupProblems(ours).length;
+const openIn = (test: boolean) => groupProblems(all.filter((one) => one.needsUs && one.test === test)).length;
 ---
 
 <Layout title="Errors">
   <h1>Errors</h1>
   <p class="state">
     <Icon kind={open ? 'bad' : 'good'} />
-    {open ? `${count(open, 'problem')} need${open === 1 ? 's' : ''} you, most urgent first` : 'No problems need you'}
+    {open ? `${count(open, 'problem')} need${open === 1 ? 's' : ''} you, most urgent first` : 'No problems need you'}{testing && ' at our test stores'}
   </p>
+  <ul class="filters" aria-label="Show">
+    <li><a href="/errors" aria-current={testing ? undefined : 'true'}>Merchants <span class="muted">{openIn(false)}</span></a></li>
+    <li><a href="/errors?show=test" aria-current={testing ? 'true' : undefined}>Test stores <span class="muted">{openIn(true)}</span></a></li>
+  </ul>
   {
     ours.length > 0 && (
       <section>
@@ -35,9 +45,35 @@ const open = groupProblems(ours).length;
   }
   <section>
     <h2>Crashes in our own code</h2>
-    <p>
-      New and frequent ones are in <a href="https://eu.posthog.com/error_tracking" rel="noreferrer">PostHog</a>, which mails about a new one. They aren’t in our database, so they don’t count here.
-    </p>
+    {
+      crashes.state === 'read' ? (
+        crashes.groups.length ? (
+          <Fragment>
+            <p class="muted">Open ones of the last 30 days, the newest first. A developer solves them.</p>
+            <ul class="rows">
+              {crashes.groups.map((crash) => (
+                <li>
+                  <span class="grow whole">
+                    <a class="strong" href={crash.url} rel="noreferrer">{crash.title}</a>
+                    {crash.detail && <span class="line muted">{crash.detail}</span>}
+                    <span class="line">
+                      {count(crash.times, 'time')}, {crash.stores <= 1 ? 'at one store at most' : `at up to ${count(crash.stores, 'store')}`}, last {since(crash.lastSeenAt, now)} ago
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Fragment>
+        ) : (
+          <p>No open ones in the last 30 days.</p>
+        )
+      ) : (
+        <p>
+          {crashes.state === 'off' ? 'They can’t be shown here: the dashboard has no key for PostHog.' : 'PostHog gives no answer now. Try again in a few minutes.'}
+        </p>
+      )
+    }
+    <p class="muted small">All of them are in <a href="https://eu.posthog.com/error-tracking" rel="noreferrer">PostHog</a>, which mails about a new one.</p>
   </section>
   <p class="muted small">To reach a store, look up its contact address in <a href="https://partners.shopify.com" rel="noreferrer">Shopify Partners</a>. We don’t store it.</p>
 </Layout>

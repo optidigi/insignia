@@ -15,9 +15,12 @@ import type {
 import { count, formatDay, formatMoment, shortDomain } from './format.ts';
 
 export const featureNames: Record<FeatureId, { name: string; explains: string }> = {
-  'logo-later': { name: 'Artwork after the order', explains: 'Shoppers can order first and send their artwork later.' },
-  'copy-setup': { name: 'Copy a setup', explains: 'Merchants copy the setup of one product to other products.' },
-  'batch-tools': {
+  'm5.logo-later': {
+    name: 'Artwork after the order',
+    explains: 'Shoppers can order first and send their artwork later.',
+  },
+  'm5.copy-setup': { name: 'Copy a setup', explains: 'Merchants copy the setup of one product to other products.' },
+  'm5.production-tools': {
     name: 'Many orders at once',
     explains: 'Merchants download print sheets and artwork for several orders in one go.',
   },
@@ -25,7 +28,7 @@ export const featureNames: Record<FeatureId, { name: string; explains: string }>
 export const planNames: Record<Plan, string> = { none: 'No plan', free: 'Free', standard: 'Standard', pro: 'Pro' };
 export const audienceNames: Record<Audience, string> = {
   plan: 'By plan',
-  'test-stores': 'Plan and test stores',
+  test_stores: 'Plan and test stores',
   everyone: 'Everyone',
 };
 export const setupNames: Record<SetupStep, string> = {
@@ -44,24 +47,26 @@ export const productStates: Record<StoreProduct['state'], string> = {
 };
 
 export function planText(plan: KnownPlan | null): { name: string; note: string } {
-  if (!plan) return { name: 'Not known', note: 'not seen yet' };
-  return {
-    name: planNames[plan.plan],
-    note: plan.from === 'quote' ? `at a price on ${formatDay(plan.at)}` : 'last seen in the app',
-  };
+  return plan
+    ? { name: planNames[plan.plan], note: `seen on ${formatDay(plan.at)}` }
+    : { name: 'Not known', note: 'not seen yet' };
 }
 
 export function featureReason({ why, on, exception }: StoreFeature, plan: KnownPlan | null): string {
   if (why === 'no-plan') return 'the store has no active plan';
   if (why === 'exception')
     return `${on ? 'extra' : 'blocked'} for this store${exception?.until ? ` until ${formatDay(exception.until)}` : ''}`;
-  if (why === 'test-store') return 'because it is a test store';
+  if (why === 'test_stores') return 'because it is a test store';
   if (why === 'everyone') return 'on for everyone';
   if (on === null) return 'depends on the plan, which we don’t know';
   return `${on ? 'part of' : 'not in'} ${plan ? planNames[plan.plan] : 'the plan'}`;
 }
 export const limitText = (limit: number | null | undefined) =>
   limit === undefined ? 'Not known' : limit === null ? 'No limit' : count(limit, 'product');
+
+/** After "On", "Ended" or a limit. */
+export const exceptionEnd = ({ until, ended }: { until: string | null; ended: boolean }) =>
+  until ? `${ended ? ' on' : ' until'} ${formatDay(until)}` : ', no end date';
 
 type ProblemWords = {
   /** `n` is the number of these problems at one store. */
@@ -121,7 +126,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
     title: (subject, n) =>
       n > 1
         ? `${n} artwork emails may not have arrived`
-        : `The artwork email for order ${subject} may not have arrived`,
+        : `The artwork email ${subject ? `for order ${subject} ` : ''}may not have arrived`,
     what: 'We don’t send it again, because the customer could get it twice.',
     todo: 'Ask the store to copy the upload link from the order and send it to their customer.',
     action: 'handled',
@@ -129,9 +134,9 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   'message-failed': {
     title: (_, n) =>
       n > 1 ? `${n} messages from Shopify weren’t processed` : 'A message from Shopify wasn’t processed',
-    what: 'We tried several times and stopped.',
-    todo: 'Try once more. If it comes back, send the code to a developer.',
-    action: 'retry',
+    what: 'It isn’t about an order; those we find ourselves.',
+    todo: 'Send the code to a developer.',
+    action: null,
   },
   'file-cleanup': {
     title: (subject) => `${subject ?? 'Files'} couldn’t be deleted`,
@@ -143,12 +148,6 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
     title: () => 'A store’s data isn’t deleted yet',
     what: 'Shopify asked for it, but we can’t prove yet that it may go. Shopify gives us 30 days.',
     todo: 'Send the code to a developer.',
-    action: null,
-  },
-  'deletion-overdue': {
-    title: (subject) => `${subject ?? 'Data'} should have been deleted`,
-    what: 'It is past its date.',
-    todo: 'Tell a developer today.',
     action: null,
   },
 };
@@ -164,9 +163,9 @@ export function changeText({ change, subject }: Pick<LoggedChange, 'change' | 's
     }
     case 'products':
       if (change.to === 'default') return 'ended the exception for the number of products';
-      return change.to === 'unlimited'
-        ? 'took off the product limit'
-        : `set the limit to ${count(change.to, 'product')}`;
+      return `${change.to === 'unlimited' ? 'took off the product limit' : `set the limit to ${count(change.to, 'product')}`}${
+        change.until ? ` until ${formatDay(change.until)}` : ''
+      }`;
     case 'test-store':
       return change.to === 'on' ? 'marked it as a test store' : 'took off the test store mark';
     case 'statistics':
@@ -183,19 +182,22 @@ export function changeText({ change, subject }: Pick<LoggedChange, 'change' | 's
 export type Explained = { title: string; now: string; after: string; happens: string[]; button: string };
 
 const takingAway: Record<FeatureId, string[]> = {
-  'logo-later': [
+  'm5.logo-later': [
     'New shoppers must send their artwork before they order.',
     'Orders that were already placed keep working.',
     'A product that allows orders without artwork stays live, but can’t be published again until the store turns that off.',
   ],
-  'copy-setup': ['The copy button stops working for the store.', 'Copies that were made stay.'],
-  'batch-tools': ['The store can still download sheets and artwork per order.'],
+  'm5.copy-setup': ['The copy button stops working for the store.', 'Copies that were made stay.'],
+  'm5.production-tools': ['The store can still download sheets and artwork per order.'],
 };
 const giving: Record<FeatureId, string[]> = {
-  'logo-later': ['The store can turn it on per product. Shoppers see it after the store publishes that product.'],
-  'copy-setup': ['The copy button works the next time the store opens Insignia.'],
-  'batch-tools': ['The buttons on the order list work the next time the store opens Insignia.'],
+  'm5.logo-later': ['The store can turn it on per product. Shoppers see it after the store publishes that product.'],
+  'm5.copy-setup': ['The copy button works the next time the store opens Insignia.'],
+  'm5.production-tools': ['The buttons on the order list work the next time the store opens Insignia.'],
 };
+/** The merchant pages know only the plan as a reason. */
+const PRO_WORDS =
+  'The store pays for Pro, but Insignia tells it there that this is “part of Insignia Pro”. So tell the store yourself.';
 const onOff = (on: boolean | null) => (on === null ? 'Not known' : on ? 'On' : 'Off');
 
 /** What the confirmation says. `context` comes from the same read as the version that is saved over. */
@@ -224,6 +226,10 @@ export function explainChange(change: Change, context: ChangeContext): Explained
         happens: [
           'It works within a minute.',
           ...(on ? giving : takingAway)[change.feature],
+          on
+            ? 'With a last day, it stops after that day. Insignia doesn’t warn the store.'
+            : 'With a last day, the plan decides again after that day.',
+          ...(!on && context.store?.plan?.plan === 'pro' ? [PRO_WORDS] : []),
           ...(current?.why === 'no-plan'
             ? ['The store has no active plan, so it gets nothing until it chooses one.']
             : []),
@@ -243,6 +249,9 @@ export function explainChange(change: Change, context: ChangeContext): Explained
           'It works within a minute.',
           'With more live products than this, shoppers can customize only the ones that the store chooses. Until it chooses, the best sellers stay.',
           'Orders that were already placed keep working.',
+          ...(change.to === 'default'
+            ? []
+            : ['With a last day, the plan decides again after that day. Insignia doesn’t warn the store.']),
         ],
         button: 'Change it',
       };
@@ -274,7 +283,6 @@ export function explainChange(change: Change, context: ChangeContext): Explained
         after: 'Off for the whole store',
         happens: [
           'We measure nothing more about this store, its staff and its shoppers.',
-          'We then see its plan only when a shopper gets a price.',
           'The store can turn it on again in its own Settings, so tell them.',
         ],
         button: 'Turn off',
@@ -300,8 +308,11 @@ export function explainChange(change: Change, context: ChangeContext): Explained
       return {
         title: 'Try again',
         now: context.problem ? problemTitle(context.problem) : '',
-        after: 'Tried again within a few minutes',
-        happens: ['It leaves this list. If it fails again, it comes back.'],
+        after:
+          context.problem?.kind === 'order-unread'
+            ? 'Tried again within a few minutes, and then for another 7 days'
+            : 'Tried again within a few minutes',
+        happens: ['If it keeps failing, it comes back here.'],
         button: 'Try again',
       };
     case 'handled':

@@ -1,7 +1,16 @@
 ---
 import Icon from '../components/Icon.astro';
 import Layout from '../layouts/Layout.astro';
-import { changeUrl, MAX_PRODUCTS, MAX_REASON, readChange, readEndDate, readReason, returnPath } from '../lib/change.ts';
+import {
+  changeUrl,
+  MAX_PRODUCTS,
+  MAX_REASON,
+  needsReason,
+  readChange,
+  readEndDate,
+  readReason,
+  returnPath,
+} from '../lib/change.ts';
 import { personName, shortDomain } from '../lib/format.ts';
 import { explainChange } from '../lib/words.ts';
 
@@ -36,18 +45,20 @@ if (!change || !context) return Astro.rewrite('/404');
 
 const reasonText = input.get('reason') ?? '';
 const reason = readReason(reasonText);
-const withEnd = change.action === 'feature' && change.to !== 'default';
+const reasonNeeded = needsReason(change);
+const withEnd = (change.action === 'feature' || change.action === 'products') && change.to !== 'default';
 const end = withEnd ? readEndDate(input.get('until'), data.now()) : null;
 const problems = {
   number: saving && wrongNumber,
   end: saving && end === 'invalid',
-  reason: saving && !reason,
+  reason: saving && !reason && (reasonNeeded || reasonText.trim() !== ''),
 };
 let meanwhile = false;
-if (saving && !wrongNumber && end !== 'invalid' && reason) {
-  const complete = change.action === 'feature' ? { ...change, until: end } : change;
-  const saved = await data.apply(complete, input.get('version') ?? '', operator, reason);
-  if (saved !== 'changed-meanwhile') return Astro.redirect(`${returnPath(change)}?saved=${saved.id}`, 303);
+if (saving && end !== 'invalid' && !Object.values(problems).includes(true)) {
+  const complete = change.action === 'feature' || change.action === 'products' ? { ...change, until: end } : change;
+  const answer = await data.apply(complete, input.get('version') ?? '', operator, reason);
+  if (answer !== 'changed-meanwhile')
+    return Astro.redirect(returnPath(change) + (answer.saved ? `?saved=${answer.saved}` : ''), 303);
   meanwhile = true;
 }
 const failed = meanwhile || problems.number || problems.end || problems.reason;
@@ -106,8 +117,8 @@ const tomorrow = new Date(data.now().getTime() + 24 * 60 * 60_000).toISOString()
       )
     }
     <div class="field">
-      <label for="reason">Why? <span class="muted">(short, for the history; no customer names)</span></label>
-      <input id="reason" name="reason" type="text" required minlength="3" maxlength={MAX_REASON} value={reasonText} autocomplete="off" aria-invalid={problems.reason ? 'true' : undefined} aria-describedby={problems.reason ? 'reason-error' : undefined} />
+      <label for="reason">Why? <span class="muted">({reasonNeeded ? 'short' : 'may stay empty'}, for the history; no customer names)</span></label>
+      <input id="reason" name="reason" type="text" required={reasonNeeded} minlength="3" maxlength={MAX_REASON} value={reasonText} autocomplete="off" aria-invalid={problems.reason ? 'true' : undefined} aria-describedby={problems.reason ? 'reason-error' : undefined} />
       {problems.reason && <p id="reason-error" class="error">Say in a few words why.</p>}
     </div>
     <input type="hidden" name="version" value={context.version} />

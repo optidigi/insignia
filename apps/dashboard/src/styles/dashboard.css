@@ -347,6 +347,10 @@ input[aria-invalid] {
   padding: 0.625rem 0;
   border-top: 1px solid var(--border);
 }
+/* Below this width the buttons go to the next line. */
+.rows > li:where(:not(:has(> .icon))) > .grow {
+  flex-basis: 10rem;
+}
 .rows > li > .icon {
   align-self: flex-start;
 }
@@ -512,7 +516,7 @@ td .store {
   white-space: nowrap;
 }
 @media (max-width: 47.99rem) {
-  .whole {
+  .rows > li > .whole {
     flex-basis: 100%;
   }
   .problems > li > .grow {

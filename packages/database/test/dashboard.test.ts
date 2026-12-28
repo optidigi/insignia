@@ -1,0 +1,315 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import type { Kysely } from 'kysely';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createDatabase, type Database, withTransaction } from '../src/client/database.js';
+import { createDashboardFacts, createSwitchboard, type DashboardFacts, type Switchboard } from '../src/index.js';
+import { CONFIG_DRAFT_STORAGE_VERSION, createConfigRepositoryInternal } from '../src/repositories/config.js';
+import { listConfiguredProducts } from '../src/repositories/config-summary.js';
+import { markShopifyProductDeleted } from '../src/repositories/product-presence.js';
+import { createPublicationRepository } from '../src/repositories/publication.js';
+import { createErasableShop, type ErasableShop, eraseShop, uninstallShop } from './support/erasable-shop.js';
+import { migrate } from './support/migrated-database.js';
+
+const by = { operator: 'owner@example.com', reason: 'Asked for it' };
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+
+/** A database of its own, because the facts are about every store, and the role as it is in production. */
+describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30_000 }, () => {
+  const name = `dashboard_${randomUUID().replaceAll('-', '')}`;
+  let admin: Pool;
+  let owner: Pool;
+  let db: Kysely<Database>;
+  let pool: Pool;
+  let facts: DashboardFacts;
+  let board: Switchboard;
+  let shop: ErasableShop;
+  /** As a past that the guards on new rows don't allow. */
+  async function past(statements: [string, unknown[]][]) {
+    const client = await owner.connect();
+    try {
+      await client.query('SET session_replication_role=replica');
+      for (const [text, values] of statements) await client.query(text, values);
+    } finally {
+      client.release(true);
+    }
+  }
+  async function product(title: string, projection?: Record<string, string>) {
+    const configId = randomUUID();
+    const productId = String(Math.floor(Math.random() * 1e12) + 1);
+    await createConfigRepositoryInternal(db).createConfig({
+      shopId: shop.shopId,
+      configId,
+      externalProductId: productId,
+      draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+      draftValue: { selectedSetup: { product: { title } }, methods: [], placements: [] },
+    });
+    if (!projection) return productId;
+    const [revisionId, operationId] = [randomUUID(), randomUUID()];
+    await createConfigRepositoryInternal(db).createRevision({
+      shopId: shop.shopId,
+      configId,
+      revisionId,
+      schemaVersion: 'm2-published-config-v1',
+      publishedValue: {
+        version: 'm2-published-config-v1',
+        shopId: shop.shopId,
+        productId,
+        revisionId,
+        shopCurrency: 'USD',
+        methods: [],
+        placements: [],
+        productionOptions: [],
+        pricingRules: [],
+      },
+    });
+    await withTransaction(db, async (tx) => {
+      const publication = createPublicationRepository(tx);
+      await publication.request({
+        shopId: shop.shopId,
+        configId,
+        operationId,
+        revisionId,
+        installationGeneration: '1',
+        expectedProjection: projection,
+      });
+      await publication.acknowledge(shop.shopId, configId, operationId);
+      await publication.observe({ shopId: shop.shopId, configId, operationId, projection });
+      await publication.activate(shop.shopId, configId, operationId);
+    });
+    return productId;
+  }
+
+  beforeAll(async () => {
+    const address = new URL(process.env.DATABASE_URL!);
+    address.pathname = `/${name}`;
+    admin = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+    await admin.query(`CREATE DATABASE ${name}`);
+    owner = new Pool({ connectionString: address.href, max: 4 });
+    await migrate(owner, address.href);
+    db = createDatabase(owner);
+    const role = await readFile(
+      new URL('../../../scripts/database/dashboard-role.sql', import.meta.url).pathname,
+      'utf8',
+    );
+    // Twice: it is run again after each change of the file.
+    await owner.query(role);
+    await owner.query(role);
+    const password = randomUUID();
+    await owner.query(`ALTER ROLE insignia_dashboard PASSWORD '${password}'`);
+    address.username = 'insignia_dashboard';
+    address.password = password;
+    pool = new Pool({ connectionString: address.href, max: 3 });
+    facts = createDashboardFacts(pool);
+    board = createSwitchboard(pool);
+    shop = await createErasableShop(db);
+  }, 120_000);
+  afterAll(async () => {
+    await pool?.end();
+    await db?.destroy();
+    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+    await admin.query('DROP ROLE IF EXISTS insignia_dashboard');
+    await admin.end();
+  });
+
+  it('may read what the screens show and nothing private, and may write only its own changes', async () => {
+    const { rows } = await pool.query<{ privilege: string; at: string }>(
+      `SELECT p.privilege, c.relname||'.'||a.attname AS at FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid
+       CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','REFERENCES']) p(privilege)
+       WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','m','f') AND a.attnum>0 AND NOT a.attisdropped
+         AND has_column_privilege(c.oid, a.attnum, p.privilege) ORDER BY 1, 2`,
+    );
+    const may = (privilege: string, skip = /^(feature_settings|store_exceptions|test_stores)\./) =>
+      rows.filter((row) => row.privilege === privilege && !skip.test(row.at)).map(({ at }) => at);
+    expect(
+      may('SELECT').filter((at) => /envelope|secret|token|payload|hash|digest|key|draft|email|manifest/.test(at)),
+    ).toEqual([]);
+    expect(may('UPDATE')).toEqual([
+      'artwork_assets.cleanup_attempts',
+      'artwork_assets.cleanup_failure',
+      'artwork_assets.cleanup_review_at',
+      'artwork_assets.quarantine_cleanup_attempts',
+      'artwork_assets.quarantine_cleanup_failure',
+      'artwork_assets.quarantine_cleanup_review_at',
+      'purchase_discovery_skips.last_attempt_at',
+      'purchase_discovery_skips.skipped_at',
+      'shops.updated_at',
+    ]);
+    expect(may('INSERT')).toEqual(
+      ['action', 'new_value', 'old_value', 'operator', 'reason', 'shop_id', 'subject'].map(
+        (column) => `operator_changes.${column}`,
+      ),
+    );
+    expect(may('REFERENCES', /^$/)).toEqual([]);
+    const { rows: tables } = await pool.query(
+      `SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p','v')
+         AND has_table_privilege(oid, 'DELETE,TRUNCATE,TRIGGER') ORDER BY 1`,
+    );
+    expect(tables.map(({ relname }) => relname)).toEqual(['feature_settings', 'store_exceptions', 'test_stores']);
+    const { rows: functions } = await pool.query(
+      `SELECT proname FROM pg_proc WHERE pronamespace='public'::regnamespace AND prosecdef
+         AND prorettype NOT IN ('trigger'::regtype,'event_trigger'::regtype) AND has_function_privilege(oid, 'EXECUTE')`,
+    );
+    expect(functions.map(({ proname }) => proname)).toEqual(['turn_statistics_off']);
+    const { rows: limits } = await pool.query(
+      `SELECT current_setting('statement_timeout') AS statement, current_setting('lock_timeout') AS lock`,
+    );
+    expect(limits).toEqual([{ statement: '5s', lock: '2s' }]);
+  });
+
+  it('is refused on tokens, ciphertext, payloads, designs and every other write', async () => {
+    for (const statement of [
+      'SELECT access_envelope FROM shop_credentials',
+      'SELECT private_envelope FROM signing_keys',
+      'SELECT secret FROM store_analytics',
+      'SELECT payload FROM inbox_messages',
+      'SELECT payload FROM purchase_design_payloads',
+      'SELECT payload FROM purchase_offer_payloads',
+      'SELECT draft_value FROM product_configs',
+      'SELECT original_key FROM artwork_assets',
+      'SELECT order_id FROM purchase_orders',
+      'SELECT overlays FROM merchant_preferences',
+      'SELECT * FROM shops',
+      "UPDATE shops SET shop_domain='x'",
+      'UPDATE merchant_preferences SET usage_statistics=false',
+      'DELETE FROM operator_changes',
+      "UPDATE operator_changes SET operator='someone@example.com'",
+      "INSERT INTO operator_changes(changed_at, operator, action) VALUES(now()-interval '1 year', 'a@b', 'test_store')",
+      "UPDATE store_plans SET plan='pro'",
+      'UPDATE purchase_discovery_skips SET resolved_at=now()',
+      'DELETE FROM purchase_discovery_skips',
+      'DELETE FROM shops',
+      'CREATE TABLE mine(id int)',
+    ])
+      await expect(pool.query(statement), statement).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('shows a product under its title, and counts as live what the app counts as published', async () => {
+    const live = await product('Hoodie', { mode: 'required', readiness: 'ready' });
+    await product('Cap', { mode: 'optional', readiness: 'ready' });
+    await product('Mug');
+    await markShopifyProductDeleted(db, shop.shopId, await product('Poncho'));
+    const { total, newest } = await facts.products(shop.shopId, 3);
+    expect([total, newest.length]).toEqual([4, 3]);
+    const all = (await facts.products(shop.shopId, 9)).newest.map(({ title, state }) => [title, state]);
+    expect(Object.fromEntries(all)).toEqual({ Hoodie: 'live', Cap: 'off', Mug: 'draft', Poncho: 'deleted' });
+    expect(await listConfiguredProducts(db, shop.shopId, { state: 'published', after: null, limit: 9 })).toEqual([
+      live,
+    ]);
+    expect((await facts.stores()).find(({ id }) => id === shop.shopId)?.liveProducts).toBe(1);
+  });
+
+  it('lists what is wrong once, starts a try again, and leaves out what was handled', async () => {
+    const { shopId } = shop;
+    const [order, edited, cancelled, fine] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const observed = (purchase: string, exception: string | null, age: number, ended: Date | null = null) =>
+      [
+        `INSERT INTO purchase_observations(observation_id,shop_id,installation_generation,purchase_id,source_updated_at,observed_at,digest,financial_status,exception,cancelled_at)
+         VALUES(gen_random_uuid(),$1,1,$2,$3,$3,$4,'PAID',$5,$6)`,
+        [shopId, purchase, minutesAgo(age), randomUUID().replaceAll('-', '').repeat(2), exception, ended],
+      ] as [string, unknown[]];
+    await past([
+      ...[order, edited, cancelled, fine].map((id, at): [string, unknown[]] => [
+        `INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor,is_test)
+         VALUES($1,$2,1,'gid://shopify/Order/'||$3,$4,'EUR',100,$5)`,
+        [id, shopId, String(at + 1), minutesAgo(at * 60 * 20 + 60), at === 3],
+      ]),
+      ["INSERT INTO purchase_order_labels(shop_id,purchase_id,order_name) VALUES($1,$2,'#1001')", [shopId, order]],
+      observed(order, 'ORDER_LINE_MISMATCH', 30),
+      observed(edited, 'UNSUPPORTED_ORDER_EDIT', 90),
+      observed(edited, 'ORDER_EDITED', 40),
+      observed(cancelled, 'ORDER_LINE_MISMATCH', 30, new Date()),
+      observed(fine, 'PAYMENT_TIME_UNAVAILABLE', 30),
+      [
+        `INSERT INTO purchase_discovery_skips(shop_id,installation_generation,order_id,order_updated_at,failure_kind,skipped_at,last_attempt_at)
+         VALUES($1,1,'gid://shopify/Order/77',now(),'incomplete_order',now()-interval '8 days',now()-interval '1 day')`,
+        [shopId],
+      ],
+      [
+        `INSERT INTO shop_credentials(shop_id,installation_generation,state,access_expires_at,refresh_expires_at,wrapping_key_id,access_envelope,refresh_envelope)
+         VALUES($1,1,'active',now(),now(),'k','{}','{}')`,
+        [shopId],
+      ],
+      [
+        `INSERT INTO purchase_reconciliation_cursors(shop_id,installation_generation,window_since,window_until,next_attempt_at,last_error_class)
+         VALUES($1,1,now()-interval '3 hours',now()-interval '20 minutes',now()+interval '3 minutes','PURCHASE_DISCOVERY_UNAVAILABLE')`,
+        [shopId],
+      ],
+      [
+        `INSERT INTO artwork_assets(asset_id,shop_id,installation_generation,owner_hash,declared_mime,declared_bytes,state,quarantine_key,original_key,preview_key,collected_at,upload_until,expires_at,manifest,quarantine_cleanup_attempts,quarantine_cleanup_failure,quarantine_cleanup_review_at)
+         VALUES(gen_random_uuid(),$1,1,repeat('a',64),'image/png',1,'USABLE','q','o','p',now()-interval '1 day',now()-interval '1 day'+interval '1 minute',now()+interval '1 day','{}',12,'STORAGE_UNAVAILABLE',now()-interval '1 hour')`,
+        [shopId],
+      ],
+    ]);
+    const list = async () => (await facts.problems()).sort((a, b) => a.kind.localeCompare(b.kind));
+    const store = { id: shopId, domain: shop.shopDomain };
+    const found = await list();
+    expect(found).toMatchObject([
+      { id: `files:${shopId}`, kind: 'file-cleanup', subject: '1 file', code: 'STORAGE_UNAVAILABLE', store },
+      { id: `order:${order}:ORDER_LINE_MISMATCH`, kind: 'order-unmatched', subject: '#1001', needsUs: true, store },
+      { id: `skip:${shopId}:gid://shopify/Order/77`, kind: 'order-unread', subject: 'Shopify ID 77', needsUs: true },
+      { id: `shopify:${shopId}`, kind: 'shopify-unreachable', needsUs: false, store },
+    ]);
+    const [files, wrong, unread, away] = found;
+    if (!files || !wrong || !unread || !away) throw new Error('Expected problems');
+    const { orders, ticked } = (await facts.stores())[0]!;
+    expect(orders).toMatchObject({ lastDay: 2, dayBefore: 1, last30Days: 3, total: 3 });
+    expect(ticked).toEqual(['test']);
+    const seen = Date.parse((await facts.background()).workerSeenAt ?? '');
+    expect(Math.abs(seen - minutesAgo(2).getTime())).toBeLessThan(10_000);
+
+    expect(await facts.retry(by, unread)).toBe('changed');
+    expect(await facts.retry({ ...by, reason: null }, files)).toBe('changed');
+    expect(await facts.markHandled({ ...by, reason: null }, wrong)).toBe('changed');
+    expect(await facts.markHandled(by, away), 'only an order can be marked').toBe('unchanged');
+    expect(await list()).toMatchObject([{ kind: 'order-unread', needsUs: false }, { kind: 'shopify-unreachable' }]);
+    // A later reading of the same order that finds the same stays handled.
+    await past([observed(order, 'ORDER_LINE_MISMATCH', 1)]);
+    expect((await list()).map(({ kind }) => kind)).toEqual(['order-unread', 'shopify-unreachable']);
+    expect(await facts.changes({ atMost: 1, by: by.operator })).toMatchObject([
+      { action: 'order_problem_handled', about: wrong.id, order: '#1001', reason: null, store },
+    ]);
+  });
+
+  it('turns statistics off, and logs it with who and why', async () => {
+    const { shopId } = shop;
+    await owner.query("INSERT INTO store_analytics(shop_id,secret) VALUES($1,decode(repeat('00',32),'hex'))", [shopId]);
+    await owner.query("INSERT INTO designer_days(shop_id,day,counts) VALUES($1,current_date,'{}')", [shopId]);
+    const left = async () =>
+      (
+        await owner.query(
+          `SELECT (SELECT count(*)::int FROM store_analytics) AS ids, (SELECT count(*)::int FROM designer_days) AS days,
+             (SELECT count(*)::int FROM analytics_deletions) AS deletions,
+             (SELECT usage_statistics FROM merchant_preferences) AS "on"`,
+        )
+      ).rows[0];
+    expect(await facts.turnStatisticsOff(by, shopId, false)).toBe('changed');
+    expect(await left()).toEqual({ ids: 1, days: 0, deletions: 0, on: false });
+    expect(await facts.turnStatisticsOff(by, shopId, true)).toBe('changed');
+    expect(await left()).toEqual({ ids: 0, days: 0, deletions: 1, on: false });
+    expect(await facts.changes({ shopId, atMost: 1 })).toMatchObject([
+      { action: 'statistics_off', to: { erase: true }, by: by.operator, reason: by.reason },
+    ]);
+    expect(await facts.turnStatisticsOff(by, randomUUID(), true)).toBe('gone');
+  });
+
+  it('shows what Shopify asked to delete, and forgets an erased store with its history', async () => {
+    const gone = await createErasableShop(db);
+    await board.setTestStore(by, gone.shopId, true);
+    await uninstallShop(db, gone);
+    expect((await facts.stores()).find(({ id }) => id === gone.shopId)?.uninstalledAt).not.toBeNull();
+    await eraseShop(db, gone);
+    expect((await facts.stores()).map(({ id }) => id)).toEqual([shop.shopId]);
+    expect(await facts.changes({ shopId: gone.shopId, atMost: 9 })).toEqual([]);
+    expect(await facts.requests()).toMatchObject([{ kind: 'store', state: 'running', finishedAt: null, orders: null }]);
+    await past([
+      ["UPDATE customer_privacy_receipts SET operation='SHOP_ERASURE_BLOCKED' WHERE shop_id=$1", [gone.shopId]],
+      ['DELETE FROM uninstall_privacy_scopes WHERE shop_id=$1', [gone.shopId]],
+    ]);
+    const { rows } = await owner.query("SELECT uninstall_privacy_status()->>'unrecoveredBlockedReceiptCount' AS held");
+    expect(rows).toEqual([{ held: '1' }]);
+    expect(await facts.requests()).toMatchObject([{ kind: 'store', state: 'held' }]);
+    expect((await facts.problems()).filter(({ kind }) => kind === 'erasure-held')).toHaveLength(1);
+  });
+});

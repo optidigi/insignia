@@ -80,12 +80,15 @@ const { exception: limitException, limit } = store.productLimit;
           <li>
             <span class="grow">
               Number of products
-              <span class="line muted">{limitException ? 'only for this store' : limit === undefined ? 'depends on the plan, which we don’t know' : 'as in its plan'}</span>
+              <span class="line muted">{limitException && !limitException.ended ? `only for this store${limitException.until ? ` until ${formatDay(limitException.until)}` : ''}` : limit === undefined ? 'depends on the plan, which we don’t know' : 'as in its plan'}</span>
+              {limitException?.ended && limitException.until && (
+                <span class="line muted">It was {limitText(limitException.limit).toLowerCase()} for this store until {formatDay(limitException.until)}.</span>
+              )}
             </span>
             <span class="onoff">{limitText(limit)}</span>
             <span class="buttons">
               <a class="button" href={`/change?action=products&store=${encodeURIComponent(store.id)}`}>Change<span class="hidden"> the number of products</span></a>
-              {limitException && <a class="button" href={changeUrl({ action: 'products', storeId: store.id, to: 'default' })}>End exception</a>}
+              {limitException && !limitException.ended && <a class="button" href={changeUrl({ action: 'products', storeId: store.id, to: 'default', until: null })}>End exception</a>}
             </span>
           </li>
         </ul>

@@ -18,8 +18,7 @@ const { changes, hideStore = false } = Astro.props;
         <span class="muted when">{formatMoment(entry.at)}</span>
         <span>
           {personName(entry.by)} {changeText(entry)}
-          {entry.store && !hideStore && <Fragment>{' '}for <StoreLink store={entry.store} /></Fragment>}.{' '}
-          <span class="muted">“{entry.reason}”</span>
+          {entry.store && !hideStore && <Fragment>{' '}for <StoreLink store={entry.store} /></Fragment>}.{entry.reason && <Fragment>{' '}<span class="muted">“{entry.reason}”</span></Fragment>}
         </span>
       </li>
     ))

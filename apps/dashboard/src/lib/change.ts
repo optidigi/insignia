@@ -23,9 +23,9 @@ export function readChange(input: URLSearchParams): Change | null {
     case 'products': {
       if (!storeId) return null;
       const word = oneOf(to, ['unlimited', 'default']);
-      if (word) return { action: 'products', storeId, to: word };
+      if (word) return { action: 'products', storeId, to: word, until: null };
       const places = to && /^[1-9][0-9]{0,3}$/.test(to) ? Number(to) : 0;
-      return places >= 1 && places <= MAX_PRODUCTS ? { action: 'products', storeId, to: places } : null;
+      return places >= 1 && places <= MAX_PRODUCTS ? { action: 'products', storeId, to: places, until: null } : null;
     }
     case 'test-store': {
       const value = oneOf(to, ['on', 'off']);
@@ -54,6 +54,8 @@ export function readEndDate(value: string | null, now: Date): string | null | 'i
   return end > now.getTime() && end < now.getTime() + 2 * 366 * DAY ? new Date(end).toISOString() : 'invalid';
 }
 
+/** Trying again and marking something as handled speak for themselves. */
+export const needsReason = ({ action }: Change) => action !== 'retry' && action !== 'handled';
 export function readReason(value: string | null): string | null {
   const reason = (value ?? '').replace(/\s+/g, ' ').trim();
   return reason.length >= 3 && reason.length <= MAX_REASON ? reason : null;

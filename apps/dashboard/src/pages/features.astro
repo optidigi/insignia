@@ -3,8 +3,8 @@ import StoreLink from '../components/StoreLink.astro';
 import { AUDIENCES } from '../data/types.ts';
 import Layout from '../layouts/Layout.astro';
 import { changeUrl } from '../lib/change.ts';
-import { count, formatDay } from '../lib/format.ts';
-import { audienceNames, featureNames, limitText } from '../lib/words.ts';
+import { count } from '../lib/format.ts';
+import { audienceNames, exceptionEnd, featureNames, limitText } from '../lib/words.ts';
 
 const { features, productLimits, testStores } = await Astro.locals.data.features();
 ---
@@ -15,11 +15,11 @@ const { features, productLimits, testStores } = await Astro.locals.data.features
   {
     features.map(({ feature, audience, has, exceptions }) => {
       const { name, explains } = featureNames[feature];
-      const total = has.plan + has.testStores + has.everyone + has.exception;
+      const total = has.plan + has.test_stores + has.everyone + has.exception;
       const parts = [
         has.everyone && `${has.everyone} because everyone gets it`,
         has.plan && `${has.plan} by plan`,
-        has.testStores && `${count(has.testStores, 'test store')}`,
+        has.test_stores && `${count(has.test_stores, 'test store')}`,
         has.exception && `${has.exception} by exception`,
       ].filter(Boolean);
       return (
@@ -47,8 +47,7 @@ const { features, productLimits, testStores } = await Astro.locals.data.features
                 <li>
                   <span class="grow"><StoreLink store={store} /></span>
                   <span class:list={[exception.ended && 'muted']}>
-                    {exception.ended ? 'Ended' : exception.on ? 'On' : 'Off'}
-                    {exception.until ? `${exception.ended ? ' on' : ' until'} ${formatDay(exception.until)}` : ', no end date'}
+                    {exception.ended ? 'Ended' : exception.on ? 'On' : 'Off'}{exceptionEnd(exception)}
                   </span>
                 </li>
               ))}
@@ -64,8 +63,11 @@ const { features, productLimits, testStores } = await Astro.locals.data.features
     {
       productLimits.length ? (
         <ul class="rows">
-          {productLimits.map(({ store, limit }) => (
-            <li><span class="grow"><StoreLink store={store} /></span><span>{limitText(limit)}</span></li>
+          {productLimits.map(({ store, exception }) => (
+            <li>
+              <span class="grow"><StoreLink store={store} /></span>
+              <span class:list={[exception.ended && 'muted']}>{exception.ended ? 'Ended' : limitText(exception.limit)}{exceptionEnd(exception)}</span>
+            </li>
           ))}
         </ul>
       ) : (

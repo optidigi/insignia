@@ -49,7 +49,7 @@ const now = Astro.locals.data.now();
                         <span class="muted">{since(problem.since, now)} ago</span>{' '}
                         <span class="code">{problem.code}</span>
                       </span>
-                      {action && problem.needsUs && (
+                      {action && problem.store && problem.needsUs && (
                         <a class="button" href={changeUrl({ action, problemId: problem.id })}>{actionNames[action]}</a>
                       )}
                     </li>
@@ -58,7 +58,7 @@ const now = Astro.locals.data.now();
               </details>
             )}
           </div>
-          {action && first.needsUs && all.length === 1 && (
+          {action && first.store && first.needsUs && all.length === 1 && (
             <a class="button" href={changeUrl({ action, problemId: first.id })}>{actionNames[action]}</a>
           )}
         </li>

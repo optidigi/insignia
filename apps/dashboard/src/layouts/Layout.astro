@@ -1,6 +1,5 @@
 ---
 import Icon from '../components/Icon.astro';
-import { SAMPLES } from '../data/sample.ts';
 import { personName } from '../lib/format.ts';
 import { groupProblems, problemPlace } from '../lib/problems.ts';
 import { systemProblems } from '../lib/system.ts';
@@ -13,9 +12,9 @@ interface Props {
   bare?: boolean;
 }
 const { title, bare = false } = Astro.props;
-const { data, operator, sample } = Astro.locals;
+const { data, operator, samples } = Astro.locals;
 const path = Astro.url.pathname;
-const problems = bare ? [] : (await data.problems()).filter(({ needsUs }) => needsUs);
+const problems = bare ? [] : (await data.problems()).filter(({ needsUs, test }) => needsUs && !test);
 const open = (place: string) => groupProblems(problems.filter((problem) => problemPlace(problem) === place)).length;
 const broken = bare ? 0 : systemProblems(await data.system(), data.now()).length;
 const screens = [
@@ -65,12 +64,10 @@ const saved = savedId && !bare ? await data.change(savedId) : null;
     </header>
     <main id="main">
       {
-        sample && (
+        __SAMPLE__ && samples && (
           <p class="sample">
             <strong>Made-up data.</strong> Show:{' '}
-            {Object.entries(SAMPLES).map(([name, label]) => (
-              <a href={`/?sample=${name}`} aria-current={name === sample ? 'true' : undefined}>{label}</a>
-            ))}
+            {samples.map(({ name, href, current }) => <a href={href} aria-current={current ? 'true' : undefined}>{name}</a>)}
           </p>
         )
       }

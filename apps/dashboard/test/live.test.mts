@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { createCrashReader } from '../src/live/crashes.ts';
+import { createDoor } from '../src/live/door.ts';
+import { readMonitor } from '../src/live/monitor.ts';
+import { readSettings } from '../src/live/settings.ts';
+
+const production = 'a'.repeat(64);
+const staging = 'b'.repeat(64);
+const env = {
+  INSIGNIA_DASHBOARD_ACCESS_TEAM: 'example.cloudflareaccess.com',
+  INSIGNIA_DASHBOARD_ACCESS_AUDIENCE: production,
+  INSIGNIA_DASHBOARD_OPERATORS: 'Shamil@example.com,armin@example.com',
+  INSIGNIA_DASHBOARD_ORIGIN: 'https://dashboard.example.com',
+  DATABASE_URL: 'postgresql://insignia_dashboard:secret@db/insignia',
+};
+
+test('without every setting nobody gets in, and only the name of what is wrong is told', () => {
+  assert.ok(!Array.isArray(readSettings(env)));
+  for (const name of Object.keys(env)) {
+    assert.deepEqual(readSettings({ ...env, [name]: undefined }), [name]);
+    assert.deepEqual(readSettings({ ...env, [name]: ' ' }), [name]);
+  }
+  assert.deepEqual(readSettings({ ...env, INSIGNIA_DASHBOARD_ORIGIN: 'http://dashboard.example.com' }), [
+    'INSIGNIA_DASHBOARD_ORIGIN',
+  ]);
+});
+
+test('only an owner with a token for this dashboard gets in, and only its own pages may change something', async () => {
+  const settings = readSettings(env);
+  assert.ok(!Array.isArray(settings));
+  const [ours, theirs] = [await generateKeyPair('RS256'), await generateKeyPair('RS256')];
+  const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(ours.publicKey)), kid: 'one', alg: 'RS256' }] });
+  const door = createDoor(settings, keys);
+  type Token = { email?: string; audience?: string; issuer?: string; expires?: string; kid?: string; key?: CryptoKey };
+  const token = ({
+    email = 'shamil@example.com',
+    audience = production,
+    issuer,
+    expires = '1h',
+    kid = 'one',
+    key,
+  }: Token) =>
+    new SignJWT(email ? { email } : {})
+      .setProtectedHeader({ alg: 'RS256', kid })
+      .setIssuedAt(0)
+      .setIssuer(issuer ?? 'https://example.cloudflareaccess.com')
+      .setAudience([audience])
+      .setExpirationTime(expires)
+      .sign(key ?? ours.privateKey);
+  const ask = async (change: Token | string | null, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers);
+    if (change !== null)
+      headers.set('cf-access-jwt-assertion', typeof change === 'string' ? change : await token(change));
+    // As it arrives from the proxies: plain http, with what the browser asked for in the headers.
+    headers.set('x-forwarded-proto', 'https');
+    headers.set('x-forwarded-host', 'dashboard.example.com');
+    return door(new Request('http://10.0.0.7:3000/change', { ...init, headers }));
+  };
+  assert.deepEqual(await ask({}), { operator: 'shamil@example.com' });
+  assert.deepEqual(await ask({ email: 'ARMIN@example.com' }), { operator: 'armin@example.com' });
+  for (const [change, refused] of [
+    [null, 'no_token'],
+    ['nonsense', 'err_jws_invalid'],
+    [{ audience: staging }, 'err_jwt_claim_validation_failed'],
+    [{ issuer: 'https://other.cloudflareaccess.com' }, 'err_jwt_claim_validation_failed'],
+    [{ email: '' }, 'err_jwt_claim_validation_failed'],
+    [{ expires: '-1m' }, 'err_jwt_expired'],
+    [{ kid: 'two' }, 'err_jwks_no_matching_key'],
+    [{ key: theirs.privateKey }, 'err_jws_signature_verification_failed'],
+    [{ email: 'someone@example.com' }, 'unknown_address'],
+  ] as const)
+    assert.deepEqual(await ask(change), { refused }, JSON.stringify(change));
+  const none = `${btoa('{"alg":"none"}')}.${btoa('{"email":"shamil@example.com"}')}.`.replaceAll('=', '');
+  assert.ok('refused' in (await ask(none)));
+
+  const post = (origin: string | null) => ask({}, { method: 'POST', headers: origin === null ? {} : { origin } });
+  assert.deepEqual(await post('https://dashboard.example.com'), { operator: 'shamil@example.com' });
+  for (const origin of [
+    null,
+    'null',
+    'https://evil.example',
+    'http://dashboard.example.com',
+    'https://dashboard-staging.example.com',
+    'https://dashboard.example.com.evil.example',
+  ])
+    assert.deepEqual(await post(origin), { refused: 'foreign_origin' }, String(origin));
+
+  const unreachable = createDoor(settings, async () => {
+    throw new TypeError('fetch failed');
+  });
+  const request = new Request('http://10.0.0.7:3000/', { headers: { 'cf-access-jwt-assertion': await token({}) } });
+  assert.deepEqual(await unreachable(request), { refused: 'keys_unavailable' });
+});
+
+test('crash groups are asked once a minute, and a failure is told instead of an empty list', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let at = 0;
+  let answer = () =>
+    Response.json({
+      results: [
+        {
+          id: 'e1',
+          name: 'TypeError',
+          description: 'designer',
+          last_seen: '2026-12-28T11:00:00Z',
+          aggregations: { occurrences: 4, users: 2 },
+        },
+        { id: 'e2', name: null, last_seen: '2026-12-28T10:00:00+00:00' },
+      ],
+    });
+  const asked: [string, RequestInit][] = [];
+  const read = createCrashReader(
+    { key: 'phx_test', project: '7' },
+    (async (url: string, init: RequestInit) => {
+      asked.push([url, init]);
+      return answer();
+    }) as typeof fetch,
+    () => at,
+  );
+  const crashes = await read();
+  assert.deepEqual(
+    crashes.state === 'read' &&
+      crashes.groups.map(({ title, times, stores, lastSeenAt }) => [title, times, stores, lastSeenAt]),
+    [
+      ['TypeError', 4, 2, '2026-12-28T11:00:00.000Z'],
+      ['Without a name', 0, 0, '2026-12-28T10:00:00.000Z'],
+    ],
+  );
+  await read();
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0]?.[0], 'https://eu.posthog.com/api/projects/7/error_tracking/query/issues/');
+  at = 61_000;
+  answer = () => new Response('', { status: 403 });
+  assert.deepEqual(await read(), { state: 'failed' });
+  assert.deepEqual(await createCrashReader(null)(), { state: 'off' });
+});
+
+test('the monitor files are optional, and an old count is no count', async () => {
+  const now = new Date('2026-12-28T12:00:00Z');
+  const directory = await mkdtemp(join(tmpdir(), 'dashboard-monitor-'));
+  try {
+    assert.equal(await readMonitor(null, now), null);
+    assert.deepEqual(await readMonitor(directory, now), { backupAt: null, overdue: null });
+    await writeFile(
+      join(directory, 'backup.json'),
+      JSON.stringify({ completedAt: Date.parse('2026-12-27T03:00:00Z') }),
+    );
+    await writeFile(join(directory, 'deletion.json'), JSON.stringify({ observedAt: +now - 60_000, overdueCount: 2 }));
+    assert.deepEqual(await readMonitor(directory, now), { backupAt: '2026-12-27T03:00:00.000Z', overdue: 2 });
+    await writeFile(
+      join(directory, 'deletion.json'),
+      JSON.stringify({ observedAt: +now - 7_200_000, overdueCount: 0 }),
+    );
+    assert.equal((await readMonitor(directory, now))?.overdue, null);
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});

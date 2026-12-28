@@ -32,24 +32,26 @@ export type SwitchList = {
   testStores: { shopId: string; shopDomain: string }[];
 };
 
+export async function recordChange(
+  tx: DatabaseExecutor,
+  { operator, reason }: { operator: string; reason: string | null },
+  entry: { shopId?: string; action: string; subject?: string; from?: unknown; to?: unknown },
+) {
+  const json = (value: unknown) => sql`${(value ?? null) === null ? null : JSON.stringify(value)}::jsonb`;
+  await sql`INSERT INTO operator_changes (operator, reason, shop_id, action, subject, old_value, new_value)
+    VALUES (${operator}, ${reason?.trim() || null}, ${entry.shopId ?? null}, ${entry.action},
+      ${entry.subject ?? null}, ${json(entry.from)}, ${json(entry.to)})`.execute(tx);
+}
+export async function changeLiveStore(
+  db: Kysely<Database>,
+  shopId: string,
+  write: (tx: DatabaseExecutor) => Promise<'changed' | 'unchanged'>,
+): Promise<OperatorChange> {
+  return withTransaction(db, async (tx) => ((await holdLiveShop(tx, shopId)) ? write(tx) : 'gone'));
+}
+
 /** The dashboard's side of the switches. Each change writes its line of `operator_changes` in the same transaction. */
 export function createSwitchboardRepository(db: Kysely<Database>) {
-  async function record(
-    tx: DatabaseExecutor,
-    { operator, reason }: Operator,
-    entry: { shopId?: string; action: string; subject?: string; from: unknown; to: unknown },
-  ) {
-    const json = (value: unknown) => sql`${value === null ? null : JSON.stringify(value)}::jsonb`;
-    await sql`INSERT INTO operator_changes (operator, reason, shop_id, action, subject, old_value, new_value)
-      VALUES (${operator}, ${reason.trim()}, ${entry.shopId ?? null}, ${entry.action},
-        ${entry.subject ?? null}, ${json(entry.from)}, ${json(entry.to)})`.execute(tx);
-  }
-  async function changeStore(
-    shopId: string,
-    write: (tx: DatabaseExecutor) => Promise<'changed' | 'unchanged'>,
-  ): Promise<OperatorChange> {
-    return withTransaction(db, async (tx) => ((await holdLiveShop(tx, shopId)) ? write(tx) : 'gone'));
-  }
   return {
     read: (shopId: string) => readStoreSwitches(db, shopId),
     /** Everything that isn't by plan, for all stores. Exceptions that ended are in it too. */
@@ -75,7 +77,7 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
             RETURNING old.audience`.execute(tx)
         ).rows[0]?.audience;
         if ((from ?? 'plan') === audience) return 'unchanged';
-        await record(tx, by, { action: 'feature_setting', subject: feature, from: from ?? 'plan', to: audience });
+        await recordChange(tx, by, { action: 'feature_setting', subject: feature, from: from ?? 'plan', to: audience });
         return 'changed';
       });
     },
@@ -88,7 +90,7 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
         | { name: typeof INCLUDED_PRODUCTS; exception: Omit<StoreException, 'allowed'> | null },
     ): Promise<OperatorChange> {
       const { name, exception } = change;
-      return changeStore(shopId, async (tx) => {
+      return changeLiveStore(db, shopId, async (tx) => {
         const value = (row: 'old' | 'new') =>
           sql.raw(`CASE WHEN ${row}.shop_id IS NOT NULL THEN
             jsonb_build_object('allowed', ${row}.allowed, 'places', ${row}.places, 'endsAt', ${row}.ends_at) END`);
@@ -105,18 +107,18 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
               RETURNING ${value('old')} AS from, NULL AS to, false AS same`;
         const row = (await written.execute(tx)).rows[0];
         if (!row || row.same) return 'unchanged';
-        await record(tx, by, { shopId, action: 'store_exception', subject: name, from: row.from, to: row.to });
+        await recordChange(tx, by, { shopId, action: 'store_exception', subject: name, from: row.from, to: row.to });
         return 'changed';
       });
     },
     async setTestStore(by: Operator, shopId: string, testStore: boolean): Promise<OperatorChange> {
-      return changeStore(shopId, async (tx) => {
+      return changeLiveStore(db, shopId, async (tx) => {
         const { rows } = await (testStore
           ? sql`INSERT INTO test_stores (shop_id) VALUES (${shopId}) ON CONFLICT DO NOTHING RETURNING 1`
           : sql`DELETE FROM test_stores WHERE shop_id=${shopId} RETURNING 1`
         ).execute(tx);
         if (!rows.length) return 'unchanged';
-        await record(tx, by, { shopId, action: 'test_store', from: !testStore, to: testStore });
+        await recordChange(tx, by, { shopId, action: 'test_store', from: !testStore, to: testStore });
         return 'changed';
       });
     },
