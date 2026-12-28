@@ -11,7 +11,7 @@ This replaces the live database with an older copy and then brings that copy up 
 | A release misbehaves | No restore. [Roll the images back](../README.md#rollback-limits) or fix forward |
 | Some rows or one table are wrong, and you can name them | No restore. Build the copy with steps 1 and 4 beside the live database (nothing stops), compare, and repair those rows in a reviewed transaction |
 | Much of the database is wrong and it can still be read | **This procedure** |
-| The database cannot be read at all | **Stop and ask the owner.** This procedure needs to read it: erasures, access tokens and signing keys made after the copy exist nowhere else. Without them, every shop has to open the app again before it sells, and shops or customers erased since the copy would come back |
+| The database cannot be read at all | **Stop and ask the owner.** This procedure needs to read it: erasures, access tokens and signing keys made after the copy exist nowhere else. Without them, every shop has to open the app again before it sells, and shops or customers erased since the copy would come back. Stores that turned usage statistics off since, and deletions that PostHog still has to do, are lost too: clear `POSTHOG_PROJECT_KEY` in web and worker before starting them, until the owner decides |
 | The disk or the LUKS volume is lost | The deploy snapshots are on the same volume, so they are lost too. Only a backup on another server helps, and [none exists yet](../../../docs/delivery/state.md#what-the-shared-backup-must-do) |
 
 Two limits decide whether to continue:
@@ -54,7 +54,7 @@ Check before you stop anything:
 
 ```sh
 docker exec -i "$DB" pg_restore -l < "$DUMP" | grep -E 'Archive created|Dumped from|Dumped by'  # its time; 18.x twice
-docker exec -i "$DB" pg_restore -l < "$DUMP" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # 84 since migration 108, 86 since 106, 90 since 95, 89 before
+docker exec -i "$DB" pg_restore -l < "$DUMP" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # 92 since migration 112, 87 since 111, 86 since 109, 84 since 108, 86 since 106, 90 since 95, 89 before
 docker exec "$DB" psql -X -At -w -h 127.0.0.1 -U insignia -d insignia -c 'SELECT 1'           # 1, without a password
 sql -d insignia < "$SQL/checks.sql" > "$W/checks-live.txt" && head -2 "$W/checks-live.txt"    # ledger|<rows>|<last version> and queue|49
 du -sh "$DATA/postgres"                                                                       # free space: at least 3 times this
@@ -124,7 +124,7 @@ Then run the last two lines again until they print `same`. Any other difference:
 
 | Group | What | Why |
 | --- | --- | --- |
-| `authority` | Shops, installations, access tokens, signing keys and epochs, uninstall addresses | Shopify replaces a token about every hour, so the copy's tokens no longer work. The cart Functions at Shopify know only the present keys and epoch |
+| `authority` | Shops, installations, access tokens, signing keys and epochs, uninstall addresses, features given or taken per store, last known plans | Shopify replaces a token about every hour, so the copy's tokens no longer work. The cart Functions at Shopify know only the present keys and epoch |
 | `artwork` | Which files are in the bucket | A file without a row would never be deleted |
 | `quotes` | Accepted quotes and what they authorize | Carts signed after the copy stay valid for up to 3 days, and their orders need the quote |
 | `orders` (can be skipped) | Orders, designs, artwork added to them | Shopify has the order, but not the design: nobody else can tell the merchant what to print |
@@ -142,7 +142,7 @@ sed 's/^COMMIT;$/ROLLBACK;/' "$SQL/carry-forward.sql" | docker exec -i "$DB" psq
 - **`only in copy`** in a carried table: these rows were deleted since the copy, and the copy brings them back. That is the repair if the damage was a deletion. A few are normal where the app itself deletes: expired receipts, and what an erasure removed (step 6 removes it again).
 - **`only in saved`** should fit what happened since the copy.
 - **`not carried`** tables stay as they are in the copy: step 6 repeats the erasure records, and the rest is what [gets lost](#what-is-lost-for-good).
-- **Wrong values instead of missing rows**: the report cannot show them, and the carry copies them too. If the damage is in `config` or `orders`, skip that group: `skip=config`, `skip=orders` or `skip=config,orders`. Skipped setups go back to the copy, and every product published since must be published again. Skipped orders are read again from Shopify ([step 10](#10-after)).
+- **Wrong values instead of missing rows**: the report cannot show them, and the carry copies them too. If the damage is in `config` or `orders`, skip that group: `skip=config`, `skip=orders` or `skip=config,orders`. Skipped setups go back to the copy, and every product published since must be published again. A store that turned usage statistics off stays off. Skipped orders are read again from Shopify ([step 10](#10-after)).
 - **Wrong values in another group**: stop and ask the owner. Repairing those rows in the present database is then the better way.
 
 Then run it for real, with the same `skip`:

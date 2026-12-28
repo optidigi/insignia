@@ -107,6 +107,7 @@ import { leavePage } from '../shared/leave-page.ts';
 import { logoLaterSetting } from '../shared/plan-features.js';
 import { productsReturnPath } from '../shared/products-return-path.ts';
 import { goToControl, scrollInPage } from '../shared/scroll-in-page.ts';
+import { reportUsageOnce } from '../shared/usage.ts';
 
 import ProductPhotoRemovedNotice, { UploadedPhotoGoneNotice } from './product-photo-removed.tsx';
 import { publishIssueStep } from './publish-issue-step.ts';
@@ -399,6 +400,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const methodDraft = methodDialog?.draft ?? null;
   const [workspace, dispatchWorkspace] = useReducer(placementWorkspaceReducer, initialPlacementWorkspaceState);
   const workspaceMode = workspace.mode;
+  useEffect(() => {
+    if (workspaceMode.kind !== 'idle') reportUsageOnce('editor_tool_used', { tool: workspaceMode.kind });
+  }, [workspaceMode.kind]);
   const preview = workspaceMode.kind === 'size-preview';
   const previewSizeId = workspaceMode.kind === 'size-preview' ? workspaceMode.sizeId : '';
   const drawing =

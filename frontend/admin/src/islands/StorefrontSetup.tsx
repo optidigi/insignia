@@ -3,6 +3,7 @@ import AdminDisclosure from '../components/AdminDisclosure';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { storefrontLinks, type ThemeSetupStatus, themeSetupStatus } from '../shared/storefront-setup';
+import { reportUsageOnce } from '../shared/usage.ts';
 import '../styles/storefront-setup.css';
 
 type Phase = 'loading' | 'ready' | 'unsupported' | 'failed';
@@ -50,8 +51,10 @@ function StorefrontSetup() {
           }),
         ]);
         if (!disposed) {
-          setStatus(themeSetupStatus(value));
+          const seen = themeSetupStatus(value);
+          setStatus(seen);
           setPhase('ready');
+          reportUsageOnce('theme_status_seen', { status: seen });
         }
       } catch {
         if (!disposed) setPhase('failed');

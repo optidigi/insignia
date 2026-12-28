@@ -11,6 +11,7 @@ import {
   type DurableTransaction,
   sha256CanonicalJson,
 } from '@insignia/database';
+import type { TrackUsage } from '@insignia/observability';
 import { prepareSelectedMethodDrafts, reconcileSelectedMethodDrafts } from '../selected-method-reconciliation.ts';
 import type { AdminActor, MethodConfigurationOutcome, MethodLibrary, MethodOutcome } from './contracts.js';
 
@@ -21,6 +22,7 @@ export function createMethodLibrary(
   core: DurableCore,
   options: {
     currency?: (actor: AdminActor) => Promise<string>;
+    track?: TrackUsage;
   } = {},
 ): MethodLibrary {
   async function authorized(actor: AdminActor, tx: DurableTransaction) {
@@ -101,7 +103,8 @@ export function createMethodLibrary(
         drafts && newPrice(await core.transactions.run(saved))
           ? await core.livePrices.prepare(shopId, price, drafts)
           : new Map();
-      return core.transactions.run(async (tx) => {
+      let created = false;
+      const result = await core.transactions.run(async (tx): Promise<MethodConfigurationOutcome> => {
         const scope = await authorized(actor, tx);
         if (expectedAuthority !== undefined && authority(scope) !== expectedAuthority)
           throw new MethodAuthorizationError('Method authorization changed');
@@ -151,11 +154,14 @@ export function createMethodLibrary(
         const receipt: { kind: 'created' | 'saved' | 'conflict'; id?: string; version?: string; message?: string } =
           JSON.parse(outcome.resultRef);
         if (receipt.kind === 'conflict') return conflict();
+        created = outcome.kind === 'executed' && receipt.kind === 'created';
         const method = (await core.methodCatalog.listConfigurations(tx, actor.tenantShopId)).find(
           (entry) => entry.configuration.id === receipt.id && entry.version === receipt.version,
         );
         return method ? { kind: receipt.kind, method } : conflict();
       });
+      if (created) options.track?.({ shopId, staffId: actor.staffId }, 'method_created', {});
+      return result;
     },
     async livePrices(actor, id) {
       const currency = await options.currency?.(actor);
@@ -165,7 +171,8 @@ export function createMethodLibrary(
     async delete(actor, id, version, key, expectedAuthority) {
       identity(id, version);
       if (!actor.canEdit || !actor.canRead) throw new Error('Edit permission required');
-      return core.transactions.run(async (tx) => {
+      let deleted = false;
+      const outcome = await core.transactions.run(async (tx) => {
         // Lock before dedup's shop FK key-share, avoiding concurrent lock upgrades.
         const scope = await authorized(actor, tx);
         if (expectedAuthority !== undefined && authority(scope) !== expectedAuthority)
@@ -197,8 +204,12 @@ export function createMethodLibrary(
             return JSON.stringify({ kind: 'deleted' });
           },
         );
-        return JSON.parse(result.resultRef) as MethodOutcome;
+        const receipt = JSON.parse(result.resultRef) as MethodOutcome;
+        deleted = result.kind === 'executed' && receipt.kind === 'deleted';
+        return receipt;
       });
+      if (deleted) options.track?.({ shopId: actor.tenantShopId, staffId: actor.staffId }, 'method_deleted', {});
+      return outcome;
     },
   };
 }

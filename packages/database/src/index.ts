@@ -33,6 +33,7 @@ export {
   type PurchaseDesignPayload,
   type PurchaseRecord,
   type PurchaseRepository,
+  type PurchaseResult,
   type PurchaseScope,
   PurchaseStateError,
   webhookIdParsingSupported,
@@ -62,6 +63,8 @@ export {
   type WebhookQueueHandoffOutcome,
   type WebhookQueueHandoffState,
 } from './repositories/shopify-webhooks.js';
+export type { StoreAnalytics, StoreAnalyticsRepository } from './repositories/store-analytics.js';
+export type { Operator, OperatorChange, SwitchList } from './repositories/store-switches.js';
 export type {
   ActiveAuthorizationScope,
   ManagedInstallationIdentity,
@@ -72,3 +75,4 @@ export type {
 } from './repositories/tenant.js';
 export { ManagedInstallationError } from './repositories/tenant.js';
 export { createSignerKeyStore } from './signer-store.js';
+export { createSwitchboard, type Switchboard } from './switchboard.js';

@@ -207,14 +207,14 @@ test('a draft opens in the Designer on the product page, can be tried but not or
   assert.deepEqual(await errors(admin), []);
 });
 
-test('a live setup opens the plain product page, which never gets a handle on the admin', {
+test('a live setup opens the ordinary product page, marked as a preview, which never gets a handle on the admin', {
   timeout: 60_000,
 }, async (t) => {
   const { context, requests } = await stores(t);
   const { admin, tab } = await press(context, { live: true, address: `${storeDomain}/products/shirt` });
   await tab.getByRole('heading', { name: 'Shirt' }).waitFor();
   assert.equal(await hasOpener(tab), false);
-  assert.equal(new URL(tab.url()).hash, '');
+  assert.equal(new URL(tab.url()).hash, '#insignia-preview');
   await tab.waitForLoadState('networkidle');
   assert.equal(
     requests.some((request) => request.includes('draft-preview')),

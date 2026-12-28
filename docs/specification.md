@@ -417,7 +417,21 @@ Downloading original artwork and a production sheet per order are on every plan.
 
 Shopify's managed pricing holds the prices and listing texts. The repository holds which plan has which features ([entitlement policy](../deployment/m8-journey/monthly-plan-entitlement-policy-candidate.json)) and the shown names and prices ([Billing reader](../apps/web/src/server/admin/billing.ts)), so a new price must change in both places ([rollout](../deployment/m8-journey/monthly-plan-rollout.md)). The merchant changes plan on Shopify's own page, opened from Settings → Billing. The current subscription counts until Shopify says that the change is effective; coming back from that page proves nothing. An older contract, such as a yearly one, keeps its terms.
 
-The server enforces the plan at publishing, new quotes, acceptance and renewal. Copying a setup and batch exports are conveniences that only the admin's screens limit. Signed carts, orders and stored artwork keep working after a plan change.
+#### Features given or taken per store
+
+Insignia's owners can give or take artwork after checkout, copying a setup, batch production tools and the number of included products. One function decides ([`grantedAccess`](../packages/application/src/entitlement/provider-policy.ts)), for the Designer, prices, publishing, Billing and the admin's screens alike:
+
+1. The store's own exception, on or off, until its end date if it has one. The number of products is only set this way: a number or no limit.
+2. Otherwise who gets the feature: the stores whose plan has it (the default), those and the test stores, or everyone.
+3. Otherwise the plan.
+
+- **Nothing without a plan.** This changes what a current, recognized subscription gives. An inactive, unknown or outdated one still gives nothing.
+- **Taking a feature away is a downgrade.** Live products, signed carts and orders behave as after a smaller plan. A change counts from the next request, because only the subscription is read from memory. An end date gives merchants no notice beforehand.
+- **Billing** names the plan and its price only, never a feature given on top. Its answer to the admin's screens says what the store may use.
+- **Records.** `feature_settings`, `store_exceptions` and `test_stores` are changed only from the dashboard, never by web or worker. Each change adds a line to `operator_changes`: who, what, the old and new value, and why. Only a second try or a problem marked as handled needs no reason. What is about a store goes with its [erasure](architecture/shop-erasure-reinstalled-shops.md).
+- **Last known plan.** `store_plans` keeps the last plan Shopify told us per store and when, for the dashboard and usage events. Web writes it when Billing, publishing or the buyer path asks Shopify: a change at once, the same plan once a day. It grants nothing, and usage statistics being off doesn't stop it.
+
+The server enforces this at publishing, new quotes, acceptance and renewal. Copying a setup and batch exports are conveniences that only the admin's screens limit. Signed carts, orders and stored artwork keep working after a plan change.
 
 #### Plans with a limited number of products
 
@@ -519,6 +533,8 @@ Astro owns routing, authorization and rendering: every page is a file, and there
 After a temporary failure the card asks once more, then shows its error; a refusal shows the error at once.
 
 **Billing and settings.** The current contract, its dates and the technical limits, with a button to Shopify's own plan page. There is no usage screen.
+
+**Settings** has two switches for the whole store, saved at once: emails to customers about missing artwork, and [usage statistics](#133-usage-events). Staff who can't edit see them but can't change them.
 
 **Narrow screens.** Where the Orders or Products table is at most 760 px wide, each order or product is a block that never scrolls sideways, and an order's artwork status is its first label.
 
@@ -853,7 +869,7 @@ PostgreSQL is the record of everything Insignia decides. Code uses Kysely with e
 
 - **Tenants.** Every tenant table has `shop_id`, and foreign keys prevent links across shops. There is no schema or database per merchant.
 - **Installations.** A shop has one identity and a generation per installation, of which at most one is active.
-- **Secrets** are stored only encrypted, with the version of their wrapping key. Buyer sessions are stored as a hash with an end.
+- **Secrets** are stored only encrypted, with the version of their wrapping key. The secret behind usage IDs ([§13.3](#133-usage-events)) opens nothing and is stored as it is. Buyer sessions are stored as a hash with an end.
 - **Configuration.** One per product, with a versioned draft. A published revision never changes and holds copies of the method's defaults, not links.
 - **Artwork.** Merchant photos and buyers' artwork are stored and kept separately.
 - **Quotes.** An accepted quote, its signed claims and its bytes never change, so an answer can be repeated. A cart change is only a state, never proof of a price.
@@ -1001,6 +1017,21 @@ Logs are structured events with request IDs, internal shop IDs and broad error c
 
 Health checks separate a running process, the database, a recent worker pass and the integrations. A healthy server doesn't mean that one merchant's Functions or plan are fine. Alerts are described in [deployment/alerts](../deployment/alerts/README.md).
 
+### 13.3 Usage events
+
+Insignia reports to PostHog (EU) which steps stores take, and how often shoppers use the Designer per store and day, to see where they stop. Only the server does this; an admin page reports what it alone knows to `POST /api/admin/events`. [`usage-events.ts`](../packages/contracts/src/v1/usage-events.ts) is the closed list of events, each with the question it answers.
+
+- **What is sent:** fixed codes, counts and yes/no. Never a name, address, domain, Shopify or shop ID, title, order detail, file, artwork, wording or token, nor a hash of one. The only exception is the staff member's hash below.
+- **Who it is about.** A store has a random ID and a random secret in `store_analytics`. A staff member is a hash made with that secret. Events without staff belong to the store itself. PostHog gets no visitor address and looks up no location.
+- **No effect on the work.** An event never delays, fails or changes a request or a job. Events wait in limited memory and may be lost; losses are logged at most once an hour. Without a project key nothing is sent.
+- **Once.** An event is reported when the change is stored. A repeated request or an order that is read again doesn't count.
+- **From an admin page** the server accepts only the page's own events, one per request, and takes the store and staff member from the session. The answer is always the same and empty. The page waits for nothing, tries nothing again and stores nothing. While the server doesn't track, it sends nothing.
+- **Shoppers.** Except for a crash of the Designer (below), only daily totals per store (`designer_day_counted`): how often the Designer opened, which step was reached, how often it ended in the cart or was left, and refused files and errors by reason. The Designer sends one code from a closed list, or the place of a crash, to `POST /v1/usage` under the app proxy: no ID, product, cart, price, storage or cookie of ours, so nothing links two reports. The page waits for nothing and never tries again. It reports only after a configuration answer with `X-Insignia-Usage`, so an older server gets none. The answer is always empty. A visitor may make 30 reports a minute and a store 600, counted only in memory. Merchants' previews and the theme editor don't count. `designer_days` holds the totals per UTC day. The worker takes a finished day out before it sends it, so a day can get lost but is never sent twice.
+- **Test stores.** Each event says whether the store is one of our own (`test_stores`, [§6.6](#66-recurring-only-commercial-contract)).
+- **Errors.** Every error-level log line of web and worker, a crash of either, and a crash of our own script in an admin page or the Designer goes to PostHog's error tracking ([`error-report.ts`](../packages/observability/src/error-report.ts)). It has the kind of error, our fixed codes, the place in our code (file, function, line; in an admin page also that line of our source), the time, the app version and, where it is known, the store's random ID, plan and whether it is a test store. Never the error message, an address, a staff ID or anything of a shopper. With a store it follows that store's choice. What fails before the store is known, or is about no single store, goes without a store and without its choice, and belongs to nobody. A browser reports each place once per page and five at most, and only for a file of ours on the stack: a theme's or another app's error is not ours. **A Designer crash is an event of its own**, apart from the daily totals, which also count it as `error_crashed`. It says that a crash happened in this store at this time and where in our code, with the ID of Shopify's theme asset version, and has no shopper ID: two crashes can't be linked to one shopper. Each error goes out once an hour per store, at most 10 different ones per store and 100 per part of the app, so PostHog doesn't have the real number of failures.
+- **Off.** A store can turn it off in Settings; it is on by default. The sender reads that choice (`merchant_preferences.usage_statistics`) together with the store's ID, for every event from web and worker. So nothing is sent and no row is made while it is off or can't be read, also not for an event that was still waiting there. Events that the PostHog client already has can still leave in the next seconds, or once PostHog can be reached again. On again uses the same ID, and what happened in between is never reported, except a changed plan that Insignia first sees afterwards. Turning it off also deletes the daily totals that weren't sent yet. Earlier events stay in PostHog for about two years, and the store's random IDs until its erasure.
+- **Erasure.** [Shop erasure](architecture/shop-erasure-reinstalled-shops.md) deletes the row with its daily totals and records the random ID for deletion in the same transaction. A day later the worker has PostHog delete the store's persons and their events; PostHog deletes only events that arrived before that request. The persons go soon, the events about 9 days later. The job ends when PostHog lists no person of the store and no longer reports the events of the last request as pending. It doesn't search for the events itself. An event that a process could only send after more than a day stays there without a person; that small risk is accepted. The monitor reports a job that takes over 14 days. A store that returns before its erasure keeps its ID; after it, it gets a new one.
+
 ## 14. What must be proven
 
 [Checks and workflow](delivery/operating-model.md) are in the operating model. For this product:
@@ -1054,7 +1085,7 @@ Health checks separate a running process, the database, a recent worker pass and
 ### Preview in store
 
 **Preview in store,** in the editor and on Products, opens the product's own page in a new tab.
-- When the setup is live without newer changes and shoppers can open the product, that is the ordinary page, without a connection to the admin.
+- When the setup is live without newer changes and shoppers can open the product, that is the ordinary page, without a connection to the admin. Its address has `#insignia-preview`, so that the visit doesn't count as a shopper's.
 - Otherwise the Designer opens on it with the draft as it is in the editor, unsaved changes included. It says that it is a preview that can't be ordered, and shows no prices. When unfinished placements are left out, it says how many are shown.
 - The draft goes from tab to tab with `postMessage`, once, never through a server or an address. The theme accepts it only with `#insignia-preview` in the address, only from the tab that opened it on Insignia's own address, and checks it strictly. Both sides stop after 10 seconds.
 - When Insignia is off in the theme, the tab closes and the admin links to Settings > Storefront. A product without a page, a blocked tab or a draft that doesn't open gives a notice.

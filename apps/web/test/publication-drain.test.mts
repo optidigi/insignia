@@ -147,7 +147,7 @@ async function stopped(server: BuiltProcess, ms: number) {
   };
 }
 
-async function publishingServer(t: TestContext, shortLimitMs?: number) {
+async function publishingServer(t: TestContext, shortLimitMs?: number, env: NodeJS.ProcessEnv = {}) {
   const store = await shopify(t);
   const server = await startBuilt(
     'web',
@@ -161,6 +161,7 @@ async function publishingServer(t: TestContext, shortLimitMs?: number) {
       SHOPIFY_CLIENT_SECRET: secret,
       INSIGNIA_SHOPIFY_APP_ID: PRODUCTION.app.appId,
       INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
+      ...env,
     },
     { webPackage: process.env.M5_WEB_PACKAGE, outputTail: 65_536 },
   );
@@ -276,6 +277,40 @@ test(
       drains(server).map((drain) => drain.outcome),
       ['finished'],
     );
+  },
+);
+
+test('usage events still waiting are sent before web ends, with no publish running', needsDatabase, async (t) => {
+  const { server, store, publish } = await publishingServer(t, undefined, { POSTHOG_PROJECT_KEY: 'phc_synthetic' });
+  const running = publish('synthetic-usage');
+  await within(Promise.race([store.publishing, running]), 20_000, 'the publish');
+  store.release();
+  await running;
+  const sent = () => (server.output().match(/"synthetic_usage","name":"store_installed"/g) ?? []).length;
+  assert.equal(sent(), 0, 'web sends every ten seconds');
+  assert.equal((await stopped(server, 5_000)).signal, 'SIGTERM');
+  assert.equal(sent(), 1);
+});
+
+test(
+  'a publish that arrives while web only sends usage events gets resend without effects',
+  needsDatabase,
+  async (t) => {
+    const { server, store, publish } = await publishingServer(t, undefined, {
+      POSTHOG_PROJECT_KEY: 'phc_synthetic',
+      SYNTHETIC_POSTHOG_MS: '5000',
+    });
+    const running = publish('synthetic-before-stop');
+    await within(Promise.race([store.publishing, running]), 20_000, 'the publish');
+    store.release();
+    await running;
+    const exchanges = store.exchanges();
+    const end = stopped(server, 5_000);
+    await delay(200);
+    const { body: late } = await publish('synthetic-late');
+    assert.deepEqual([late.kind, late.retryAfterMs], ['resend', RESTART_WAIT_MS]);
+    assert.equal(store.exchanges(), exchanges, 'the refused publish asked Shopify for nothing');
+    assert.equal((await end).signal, 'SIGTERM');
   },
 );
 

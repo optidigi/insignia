@@ -1,4 +1,5 @@
 import {
+  type ErrorStore,
   providerKinds,
   type UnexpectedErrorDiagnostic,
   UUID,
@@ -153,7 +154,9 @@ export type BuyerFailureDiagnostic = {
   refusalReason?: (typeof MARKET_REFUSAL_REASONS)[number];
   storefrontMarketId?: string;
   providerKind?: BuyerProviderKind;
-};
+  /** Never logged. */
+  store?: ErrorStore | undefined;
+} & Pick<UnexpectedErrorDiagnostic, 'errorSite' | 'errorFunction'>;
 
 // At most 64 spans, under 12 KiB. Spans overlap: never sum them.
 export type BuyerTimingSpan = {
@@ -264,6 +267,9 @@ export function buyerFailureDetails(input: RuntimeLogDetails) {
     throw new Error('Invalid buyer proposal failure stage');
   if (input.refusalReason !== undefined && !MARKET_REFUSAL_REASONS.includes(input.refusalReason))
     throw new Error('Invalid buyer market refusal reason');
+  const { errorSite, errorFunction } = input;
+  if (!validUnexpectedError({ errorClass: 'Error', errorSite, errorFunction }))
+    throw new Error('Invalid buyer failure site');
   const marketId = (value: unknown) => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
   return {
     buyerStage: input.buyerStage,
@@ -276,6 +282,8 @@ export function buyerFailureDetails(input: RuntimeLogDetails) {
     ...(typeof input.providerKind === 'string' && BUYER_PROVIDER_KIND_SET.has(input.providerKind)
       ? { providerKind: input.providerKind }
       : {}),
+    ...(errorSite === undefined ? {} : { errorSite }),
+    ...(errorFunction === undefined ? {} : { errorFunction }),
   };
 }
 export function eligibilityFailureDetails(input: RuntimeLogDetails) {

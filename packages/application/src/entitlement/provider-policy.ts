@@ -1,4 +1,10 @@
-import { MAX_INCLUDED_PRODUCTS } from '@insignia/contracts';
+import {
+  INCLUDED_PRODUCTS,
+  MAX_INCLUDED_PRODUCTS,
+  type StoreSwitches,
+  SWITCHABLE_FEATURES,
+  type SwitchableFeature,
+} from '@insignia/contracts';
 import type { ProviderTenantScopePort } from '../shopify/provider-scope.js';
 export type ProviderSubscriptionSnapshot = {
   schemaVersion: 'm4-active-subscription-v1';
@@ -83,8 +89,38 @@ export type EntitlementProjection = {
 
 /** `m5.one-product` means a limit of one. It stays on Free while an older server, which reads its absence
  * as "no limit", may run again. */
-export function planIncludedProducts(plan: Pick<PlanFeaturePolicy, 'features' | 'includedProducts'>): number | null {
+function planIncludedProducts(plan: PlanGrant): number | null {
   return plan.includedProducts ?? (plan.features.includes('m5.one-product') ? 1 : null);
+}
+type PlanGrant = Pick<PlanFeaturePolicy, 'features' | 'includedProducts'>;
+
+/**
+ * What a store on this plan may use at that moment: the store's exception first, then the feature's setting, then the
+ * plan. Only a current, recognized subscription has a plan to ask this for.
+ */
+export function grantedAccess(
+  plan: PlanGrant,
+  { testStore, audiences, exceptions }: StoreSwitches,
+  at: Date,
+): { features: string[]; includedProducts: number | null } {
+  const exception = (name: keyof StoreSwitches['exceptions']) => {
+    const found = exceptions[name];
+    return found && (found.endsAt === null || +at < Date.parse(found.endsAt)) ? found : null;
+  };
+  const inPlan = (feature: SwitchableFeature) =>
+    // The policy has no name of its own for copying a setup.
+    plan.features.includes(feature === 'm5.copy-setup' ? 'm5.production-tools' : feature);
+  const given = (feature: SwitchableFeature) =>
+    exception(feature)?.allowed ??
+    (audiences[feature] === 'everyone' || (audiences[feature] === 'test_stores' && testStore) || inPlan(feature));
+  const products = exception(INCLUDED_PRODUCTS);
+  return {
+    features: [
+      ...plan.features.filter((feature) => !(SWITCHABLE_FEATURES as readonly string[]).includes(feature)),
+      ...SWITCHABLE_FEATURES.filter(given),
+    ],
+    includedProducts: products ? products.places : planIncludedProducts(plan),
+  };
 }
 
 export function validEntitlementPolicy(config: EntitlementPolicyConfig): boolean {
@@ -140,6 +176,7 @@ export function projectEntitlement(
     tenantShopId: string;
     installationGeneration: string;
     now: Date;
+    switches: StoreSwitches;
     /** A shopper check may accept an answer older than maxAgeMs; the paid period still counts. */
     maxAgeMs?: number;
   },
@@ -227,8 +264,7 @@ export function projectEntitlement(
     ...base,
     recognizedPolicyId: plan.policyId,
     trial,
-    features: [...plan.features],
-    includedProducts: planIncludedProducts(plan),
+    ...grantedAccess(plan, context.switches, now),
     includedUsage: null,
     observedUsageQuantity: null,
     billableUsageAllowed: false,

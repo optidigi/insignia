@@ -19,7 +19,7 @@ async function openStore(page: Page) {
   await page.context().route('https://hoodies.example.test/**', (route) =>
     route.fulfill({
       contentType: 'text/html',
-      body: `<!doctype html><h1>Hoodie</h1><script>if(location.hash==='#insignia-preview'){addEventListener('message',(event)=>{window.draft=event.data;opener.postMessage({type:'insignia:draft-preview:opened'},event.origin)});opener.postMessage({type:'insignia:draft-preview:ready'},'*')}</script>`,
+      body: `<!doctype html><h1>Hoodie</h1><script>if(opener&&location.hash==='#insignia-preview'){addEventListener('message',(event)=>{window.draft=event.data;opener.postMessage({type:'insignia:draft-preview:opened'},event.origin)});opener.postMessage({type:'insignia:draft-preview:ready'},'*')}</script>`,
     }),
   );
 }
@@ -131,7 +131,7 @@ test('the Products page previews a saved draft with its uploaded photo, and the 
   live = true;
   photoReads = 0;
   const page = await press(f.page);
-  await page.waitForURL('https://hoodies.example.test/products/hoodie');
+  await page.waitForURL('https://hoodies.example.test/products/hoodie#insignia-preview');
   assert.equal(await page.evaluate(() => window.opener), null);
   assert.equal(photoReads, 0, 'the live page needs no photos from the admin');
 });

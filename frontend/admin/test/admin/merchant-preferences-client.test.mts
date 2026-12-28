@@ -10,9 +10,11 @@ const initial = (): MerchantPreferencesView => ({
   guidanceVersion: '0',
   wordingVersion: '0',
   notificationsVersion: '0',
+  usageStatisticsVersion: '0',
   guidance: { dismissed: false, completedSteps: [] },
   overlays: { en: { locale: 'en', messages: {} } },
   notifications: { customerArtworkEmail: true },
+  usageStatistics: true,
 });
 function journal() {
   const values = new Map<string, string>();
@@ -234,6 +236,20 @@ test('retrying a failed save resends only the unresolved write with its original
     ['notifications-key-1', 'notifications-key-1'],
   );
   assert.equal(server.current().notificationsVersion, '1');
+});
+test('a refresh reads the current choices without resending an unfinished save, which can still be retried', async () => {
+  const server = notificationsServer([502]);
+  let keys = 0;
+  const client = createMerchantPreferencesClient(server.request, journal(), () => `notifications-key-${++keys}`);
+  await client.read();
+  await assert.rejects(() => client.saveNotifications({ customerArtworkEmail: false }), /Bad gateway/);
+  assert.equal((await client.refresh()).notifications.customerArtworkEmail, true);
+  assert.equal(server.writes.length, 1);
+  await client.retryNotifications({ customerArtworkEmail: false });
+  assert.deepEqual(
+    server.writes.map((write) => write.key),
+    ['notifications-key-1', 'notifications-key-1'],
+  );
 });
 test('retrying with nothing left to resume sends one new write', async () => {
   const server = notificationsServer([]);

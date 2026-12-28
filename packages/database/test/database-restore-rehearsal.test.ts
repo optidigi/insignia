@@ -10,7 +10,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { ExclusionEnvelope } from '../../../scripts/privacy/restore-exclusions.mts';
 import { reportPoolClientErrors } from '../src/client/pool-errors.js';
 import { databaseRestoreFixture, type RestoreState } from './support/database-restore-fixture.js';
-import { migrate } from './support/migrated-database.js';
+import { migrate, migrations } from './support/migrated-database.js';
 
 /** The database restore runbook (deployment/m5-runtime/database-restore) on synthetic data. The steps run in
  * order on one pair of databases. */
@@ -59,10 +59,10 @@ const operation = (database: string, script: string, ...args: string[]) =>
       stdio: ['ignore', 'pipe', 'pipe'],
     }),
   );
-const file = (database: string, name: string, change = (text: string) => text, skip = 'none') =>
+const file = (database: string, name: string, change = (text: string) => text, skip = 'none', from = saved) =>
   run(
     'psql',
-    ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-v', `saved=${saved}`, '-v', `skip=${skip}`, '-d', address(database)],
+    ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-v', `saved=${from}`, '-v', `skip=${skip}`, '-d', address(database)],
     change(readFileSync(join(runbook, name), 'utf8')),
   )
     .trim()
@@ -252,4 +252,102 @@ rehearse('step 8: the checks pass', () => {
 
 rehearse('the carry refuses a database that is not a separate copy', () => {
   expect(() => file(saved, 'carry-forward.sql')).toThrow('run on an insignia_recovery_ database');
+});
+
+rehearse('a store that turned usage statistics off stays off, also without the config group', async () => {
+  const other = `${copy}_usage`;
+  try {
+    await admin.query(`CREATE DATABASE ${other} TEMPLATE ${saved}`);
+    await value(
+      saved,
+      `INSERT INTO merchant_preferences(shop_id,usage_statistics) VALUES($1,false)
+       ON CONFLICT(shop_id) DO UPDATE SET usage_statistics=false`,
+      [state.sale.shopId],
+    );
+    file(other, 'carry-forward.sql', (text) => text, 'config');
+    expect(
+      await value(other, 'SELECT usage_statistics FROM merchant_preferences WHERE shop_id=$1', [state.sale.shopId]),
+    ).toBe(false);
+    const down = migrations.find(({ source }) => source.includes('ADD COLUMN usage_statistics'))!;
+    await expect(on(other, (pool) => pool.query(down.source.split('-- migrate:down')[1]!))).rejects.toThrow(
+      'turned usage statistics off',
+    );
+  } finally {
+    await admin.query(`DROP DATABASE IF EXISTS ${other} WITH (FORCE)`);
+  }
+});
+
+rehearse('a day of Designer use that was sent since the copy is not sent again', async () => {
+  const other = `${copy}_days`;
+  const add = (database: string, day: string) =>
+    value(database, `INSERT INTO designer_days VALUES($1,$2,'{"opened":1}')`, [state.sale.shopId, day]);
+  try {
+    await value(saved, 'INSERT INTO store_analytics(shop_id,secret) VALUES($1,$2) ON CONFLICT DO NOTHING', [
+      state.sale.shopId,
+      Buffer.alloc(32, 1),
+    ]);
+    await add(saved, '2026-12-26');
+    await admin.query(`CREATE DATABASE ${other} TEMPLATE ${saved}`);
+    await value(saved, 'DELETE FROM designer_days');
+    await add(saved, '2026-12-27');
+    file(other, 'carry-forward.sql');
+    expect(await value(other, 'SELECT string_agg(day::text, $1) FROM designer_days', [','])).toBe('2026-12-27');
+  } finally {
+    await admin.query(`DROP DATABASE IF EXISTS ${other} WITH (FORCE)`);
+  }
+});
+
+rehearse('a feature that was given and taken back since the copy does not come back, and the log goes on', async () => {
+  const other = `${copy}_switches`;
+  const give = (name: string) =>
+    value(saved, `INSERT INTO store_exceptions VALUES($1,$2,true)`, [state.sale.shopId, name]);
+  const log = (database: string) =>
+    value(
+      database,
+      `INSERT INTO operator_changes(operator,shop_id,action,reason) VALUES('owner@example.com',$1,'store_exception','x')
+       RETURNING change_id`,
+      [state.sale.shopId],
+    );
+  try {
+    await give('m5.logo-later');
+    await log(saved);
+    await admin.query(`CREATE DATABASE ${other} TEMPLATE ${saved}`);
+    await value(saved, 'DELETE FROM store_exceptions');
+    await give('m5.copy-setup');
+    const last = Number(await log(saved));
+    file(other, 'carry-forward.sql');
+    expect(await value(other, 'SELECT string_agg(name, $1) FROM store_exceptions', [','])).toBe('m5.copy-setup');
+    expect(await value(other, 'SELECT count(*) FROM operator_changes')).toBe('2');
+    expect(Number(await log(other))).toBe(last + 1);
+  } finally {
+    await admin.query(`DROP DATABASE IF EXISTS ${other} WITH (FORCE)`);
+  }
+});
+
+rehearse('the carry also works on databases from before migration 109', async () => {
+  const [oldSaved, oldCopy] = [`${saved}_108`, `${copy}_108`];
+  const downs = [
+    'CREATE TABLE public.store_exceptions',
+    'CREATE TABLE public.designer_days',
+    'ADD COLUMN usage_statistics',
+    'CREATE TABLE public.store_analytics',
+  ].map((made) => migrations.find(({ source }) => source.includes(made))!);
+  try {
+    await admin.query(`CREATE DATABASE ${oldSaved} TEMPLATE ${saved}`);
+    await on(oldSaved, async (pool) => {
+      await pool.query(`DELETE FROM analytics_deletions; DELETE FROM store_analytics;
+        DELETE FROM store_exceptions; DELETE FROM operator_changes;
+        UPDATE merchant_preferences SET usage_statistics=true`);
+      for (const { source, version } of downs) {
+        await pool.query(source.split('-- migrate:down')[1]!);
+        await pool.query('DELETE FROM schema_migrations WHERE version=$1', [version]);
+      }
+    });
+    await admin.query(`CREATE DATABASE ${oldCopy} TEMPLATE ${oldSaved}`);
+    expect(file(oldCopy, 'carry-forward.sql', (text) => text, 'none', oldSaved).at(-1)).toMatch(
+      /^carry forward finished/,
+    );
+  } finally {
+    for (const database of [oldCopy, oldSaved]) await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+  }
 });

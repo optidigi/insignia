@@ -1,13 +1,15 @@
 import {
   type EntitlementPolicyConfig,
+  grantedAccess,
   type PlanFeaturePolicy,
-  planIncludedProducts,
   projectEntitlement,
 } from '@insignia/application';
+import type { StoreSwitches } from '@insignia/contracts';
 import { createObservability } from '@insignia/observability';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import type { BillingView } from '../../shared/billing-view.js';
 import type { AdminActor } from './contracts.js';
+import { tenantOf } from './request-context.ts';
 
 /** No provider credential or app/client identity belongs in this display adapter. */
 function managementUrl(shop: string, appHandle: string): string | null {
@@ -17,6 +19,8 @@ function managementUrl(shop: string, appHandle: string): string | null {
 
 type BoundSubscription = ActiveSubscriptionSnapshot & { tenantShopId: string; installationGeneration: string };
 const logger = createObservability().logger;
+/** The last moment a Date can hold: every exception with an end is over then. */
+const LAST_DATE = new Date(8.64e15);
 const STANDARD_MONTHLY_AMOUNT = '49.99';
 const monthlyPlans: ReadonlyMap<string, NonNullable<BillingView['plan']>> = new Map([
   ['insignia-free', { name: 'Insignia Free', monthlyAmount: '0.00' }],
@@ -37,6 +41,7 @@ export function createMerchantBillingReader(ports: {
   /** Checked before and after the provider read. */
   current(actor: AdminActor): Promise<void>;
   read(actor: AdminActor): Promise<BoundSubscription>;
+  switches(actor: AdminActor): Promise<StoreSwitches>;
   products?: {
     included(
       actor: AdminActor,
@@ -55,7 +60,7 @@ export function createMerchantBillingReader(ports: {
       noPlan: boolean;
       current: number | null;
       next: { places: number | null; startsAt: string };
-      /** When this plan was seen, unless a smaller or unknown one may follow it. */
+      /** When this plan was seen, unless fewer or an unknown number of places may follow. */
       stays: string | null;
     },
   ): Promise<BillingView['includedProducts']> {
@@ -95,9 +100,12 @@ export function createMerchantBillingReader(ports: {
           httpMethod: 'GET',
           errorClass: error.name,
           errorCode: error.kind.toUpperCase(),
+          ...tenantOf(actor),
         },
       });
     }
+    // After the subscription, so that `stays` below holds for both.
+    const switches = await ports.switches(actor);
     await ports.current(actor);
     const projection = projectEntitlement(snapshot, ports.policy, {
       appId: ports.appId,
@@ -105,13 +113,15 @@ export function createMerchantBillingReader(ports: {
       tenantShopId: actor.tenantShopId,
       installationGeneration: actor.installationGeneration,
       now: ports.now(),
+      switches,
     });
     const fresh = projection.freshness === 'fresh';
     const recognized = fresh && projection.recognizedPolicyId !== null;
     const billingPeriod = recognized ? snapshot?.billingPeriod : null;
     const item = recognized ? snapshot?.items[0] : null;
     const policyFor = (handle: string | undefined) => ports.policy.plans.find((entry) => entry.planHandle === handle);
-    const plan = displayPlan(policyFor(item?.handle));
+    const currentPolicy = policyFor(item?.handle);
+    const plan = displayPlan(currentPolicy);
     const pending = fresh ? projection.pendingProviderUpdate : null;
     const pendingHandle =
       pending?.billingPeriod === 'EVERY_30_DAYS' && pending.itemHandles.length === 1
@@ -120,17 +130,18 @@ export function createMerchantBillingReader(ports: {
     const pendingPlan = displayPlan(policyFor(pendingHandle));
     const nextPolicy = pending?.itemHandles.length === 1 ? policyFor(pending.itemHandles[0]) : undefined;
     const startsAt = projection.trial ? snapshot?.trialEndsAt : snapshot?.currentBillingCycle?.endTime;
+    const places = projection.includedProducts;
+    const lastingPolicy = pending ? nextPolicy : currentPolicy;
+    const lasting = lastingPolicy && grantedAccess(lastingPolicy, switches, LAST_DATE).includedProducts;
+    const fewerMayFollow = lasting === undefined || (lasting !== null && (places === null || lasting < places));
     const includedProducts = await includedView(actor, {
       noPlan: fresh && !projection.active,
-      current: projection.includedProducts,
+      current: places,
       next:
         recognized && nextPolicy && startsAt
-          ? { places: planIncludedProducts(nextPolicy), startsAt }
+          ? { places: grantedAccess(nextPolicy, switches, new Date(startsAt)).includedProducts, startsAt }
           : { places: null, startsAt: '' },
-      stays:
-        recognized && (!pending || (nextPolicy && planIncludedProducts(nextPolicy) === null))
-          ? (snapshot?.observedAt ?? null)
-          : null,
+      stays: recognized && !fewerMayFollow ? (snapshot?.observedAt ?? null) : null,
     });
     const timeZone = ports.timeZone?.(actor);
     const recurringPrice =
@@ -158,6 +169,7 @@ export function createMerchantBillingReader(ports: {
       ...(pendingPlan && { pendingPlan }),
       ...(ports.policy.plans.some((entry) => entry.planHandle === 'insignia-pro') && {
         productionTools: recognized && projection.features.includes('m5.production-tools'),
+        setupCopy: recognized && projection.features.includes('m5.copy-setup'),
         // Unknown plans leave this out, so the editor never says a Pro store needs Pro.
         ...(recognized && { logoLater: projection.features.includes('m5.logo-later') }),
       }),

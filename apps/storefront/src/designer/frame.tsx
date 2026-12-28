@@ -1,11 +1,12 @@
-import type { MerchantCustomerWordingView } from '@insignia/contracts';
+import type { DesignerReport, MerchantCustomerWordingView } from '@insignia/contracts';
+import { onOwnBrowserError } from '@insignia/contracts/browser-error';
 import { render } from 'preact';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from '../../../../frontend/designer/src/config';
 import { resolveCustomerHostLocale } from '../../../../frontend/designer/src/customer-language-policy';
 import { readCustomerLanguagePreference } from '../../../../frontend/designer/src/customer-language-preference';
 import { DesignerDesignSwitch } from '../../../../frontend/designer/src/design-switch';
-import type { ClosedDesignerProps } from '../../../../frontend/designer/src/designer';
+import type { ClosedDesignerProps, DesignerFailure } from '../../../../frontend/designer/src/designer';
 import { Designer } from '../../../../frontend/designer/src/index';
 import type { Artwork, Design, Print, ProductPageSelection } from '../../../../frontend/designer/src/model';
 import { portFailure } from '../../../../frontend/designer/src/port-failure';
@@ -36,6 +37,7 @@ const pending = new Map<string, Pending>();
 function send(type: string, data: Record<string, unknown> = {}) {
   window.parent.postMessage({ type, channel, ...data }, parentOrigin);
 }
+onOwnBrowserError(import.meta.url, (error) => send('insignia:designer:crashed', { error }));
 function invoke<T>(
   action: 'upload' | 'renew' | 'prepare' | 'commit' | 'other-lines',
   request: CartRequest | UploadRequest | Pick<CartRequest, 'requestId' | 'signal'>,
@@ -86,6 +88,23 @@ function invoke<T>(
     });
   });
 }
+type Snake<Text extends string> = Text extends `${infer Head}-${infer Tail}` ? `${Head}_${Snake<Tail>}` : Text;
+const REFUSED_FILES = [
+  'file-too-large',
+  'unsupported-file-type',
+  'dimensions-too-large',
+  'too-large-to-process',
+  'inspection-rejected',
+] as const;
+/** Checked against the closed list: a new failure needs a code there. */
+function failureCode(failure: DesignerFailure): DesignerReport {
+  const refused = REFUSED_FILES.find((reason) => reason === failure);
+  return refused
+    ? `refused_${refused.replaceAll('-', '_') as Snake<typeof refused>}`
+    : `error_${failure.replaceAll('-', '_') as Snake<Exclude<DesignerFailure, (typeof REFUSED_FILES)[number]>>}`;
+}
+const reportStep = (step: number) => send('insignia:designer:step', { step });
+const reportFailure = (failure: DesignerFailure) => send('insignia:designer:failure', { code: failureCode(failure) });
 type Initial = {
   config?: ProductConfig;
   previewNotice?: string;
@@ -228,6 +247,8 @@ function Frame({ initial }: { initial: Initial }) {
             send(automatic ? 'insignia:designer:completed' : 'insignia:designer:navigate-cart', { receipt })
           }
           onPreviewFailure={(url) => send('insignia:designer:preview-failed', { url })}
+          onStep={reportStep}
+          onFailure={reportFailure}
           suspended={repair || !visible}
           config={config}
           previewOnly={initial.previewNotice !== undefined}

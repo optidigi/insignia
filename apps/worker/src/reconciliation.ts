@@ -25,6 +25,8 @@ export function createWorkerReconciliation(input: {
   signingKeys?: { destroyExpired?(maximumRows?: number): Promise<number> };
   productPresence?: { runOnce(): Promise<unknown> };
   leftoverProductFields?: { runOnce(stopping?: () => boolean): Promise<unknown> };
+  analyticsDeletion?: { runOnce(): Promise<void> };
+  designerDays?: { runOnce(): Promise<void> };
   clock?: () => Date;
 }) {
   let stopped = false;
@@ -130,21 +132,28 @@ export function createWorkerReconciliation(input: {
     },
     { errorClass: 'PRODUCT_PRESENCE_UNAVAILABLE', run: () => input.productPresence?.runOnce() },
   ]);
+  // PostHog may be slow, so it holds up nothing else.
+  const analytics = pass([
+    { errorClass: 'DESIGNER_DAYS_UNAVAILABLE', run: () => input.designerDays?.runOnce() },
+    { errorClass: 'ANALYTICS_DELETION_UNAVAILABLE', run: () => input.analyticsDeletion?.runOnce() },
+  ]);
   const runOnce = () => {
     if (stopped) return Promise.resolve();
     const currentMaintenance = maintenance();
     const sweeping = input.productPresence || input.leftoverProductFields;
-    if (!input.purchases && !sweeping) return currentMaintenance;
+    const measuring = input.analyticsDeletion || input.designerDays;
+    if (!input.purchases && !sweeping && !measuring) return currentMaintenance;
     const passes = [currentMaintenance];
     if (input.purchases) passes.push(purchases());
     if (sweeping) passes.push(products());
+    if (measuring) passes.push(analytics());
     return Promise.all(passes).then(() => {});
   };
   return {
     runOnce,
     async stop() {
       stopped = true;
-      await Promise.all([maintenance(), purchases(), products()]);
+      await Promise.all([maintenance(), purchases(), products(), analytics()]);
     },
   };
 }

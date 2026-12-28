@@ -18,6 +18,7 @@ import {
   writeBuyerSession,
 } from './buyer-session.ts';
 import { type CartBucket, type CartMutationIntent, parseCartMutationIntent, waitFor } from './cart.ts';
+import type {} from './designer/usage.ts';
 
 // Exported from this chunk so it needs none of its own.
 export { noteAnswer } from './left-out.ts';
@@ -174,6 +175,7 @@ export async function readBuyerConfig(
   signal?: AbortSignal,
   fetchImpl = fetch,
 ): Promise<BuyerConfig> {
+  if (response.headers.has('X-Insignia-Usage')) globalThis.insigniaUsage = proxyBase;
   signal?.throwIfAborted();
   const config = await decodeBuyerResponse<BuyerConfig>(response, 'config', body);
   if (!companyLocationId) return config;

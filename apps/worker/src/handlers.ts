@@ -6,7 +6,7 @@ import {
   refreshExpiringOfflineCredentials,
 } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
-import { httpProviderCode, type Observability, type WorkerFailureKind } from '@insignia/observability';
+import { httpProviderCode, type Observability, type TrackUsage, type WorkerFailureKind } from '@insignia/observability';
 import type { ShopifyOfflineRefreshTransport } from '@insignia/shopify';
 import type { HeldRowReporter } from './held-rows.js';
 import type { PgBossRuntime, WorkerHandlers } from './runtime.js';
@@ -78,6 +78,7 @@ export function createDurableWorkerHandlers(
   transport: ShopifyOfflineRefreshTransport,
   purchaseRunner?: { processInbox(inboxId: string): Promise<'deferred' | undefined> },
   onRefreshUnpersisted?: (event: CredentialUnpersistedEvent) => void,
+  track?: TrackUsage,
 ): WorkerHandlers {
   const credentials = credentialLifecycle(core);
   return {
@@ -112,6 +113,10 @@ export function createDurableWorkerHandlers(
       if (result === 'unverified' || result === 'unqualified') return 'deferred';
       if (result === 'expired') return 'expired';
       if (result === 'exhausted') return 'exhausted';
+      if (result === 'deactivated' && track) {
+        const shopId = (await core.webhooks.getById(inboxId).catch(() => null))?.shopId;
+        if (shopId) track({ shopId }, 'store_uninstalled', {}, { once: inboxId });
+      }
     },
     async refreshCredential(shopId, installationGeneration) {
       const result = await refreshExpiringOfflineCredentials(

@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
+import { createDurableCore, type DurableCore } from '@insignia/database';
+import { createUsageTracking, type TrackUsage } from '@insignia/observability';
+import { Pool } from 'pg';
+import { createMerchantPreferences } from '../../src/server/admin/preferences.ts';
+import { adminActor } from './support/fixtures.mts';
+
+process.env.PUBLICATION_LATENCY_MS = '1';
+const { firstPublication } = await import('./support/publication-latency.mts');
+
+const needsDatabase = { skip: !process.env.DATABASE_URL, timeout: 60_000 };
+function recorder() {
+  const events: { name: string; properties: unknown; once?: string | undefined }[] = [];
+  const track: TrackUsage = (_subject, name, properties, options) =>
+    void events.push({ name, properties, once: options?.once });
+  return { track, events, take: () => events.splice(0).map(({ name, properties }) => [name, properties]) };
+}
+
+test(
+  'a publish counts when it goes live, a refusal by its code, and a repeated request not again',
+  needsDatabase,
+  async () => {
+    const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    const { track, events, take } = recorder();
+    try {
+      const f = await firstPublication(core, { track });
+      f.setDenials(2);
+      await f.publish('usage-refused');
+      await f.publish('usage-refused');
+      assert.equal(new Set(events.map(({ once }) => once)).size, 1, 'the sender drops the second report');
+      assert.deepEqual(take()[0], ['publish_refused', { code: 'PLAN_FEATURE_REQUIRED' }]);
+      assert.equal((await (await f.publish('usage-published')).json()).state, 'ACTIVE');
+      assert.deepEqual(take(), [['product_published', {}]]);
+      assert.equal((await (await f.publish('usage-published')).json()).state, 'ACTIVE');
+      assert.deepEqual(take(), []);
+    } finally {
+      await core.close();
+    }
+  },
+);
+
+function storeActor() {
+  const id = randomUUID();
+  return adminActor({
+    tenantShopId: id,
+    shop: `usage-${id}.myshopify.com`,
+    shopId: `gid://shopify/Shop/${BigInt(`0x${id.replaceAll('-', '').slice(0, 12)}`)}`,
+    installationGeneration: '1',
+    canRead: true,
+    canEdit: true,
+  });
+}
+const createShop = (core: DurableCore, actor: ReturnType<typeof storeActor>) =>
+  core.transactions.run((tx) =>
+    core.tenants.createShop(tx, {
+      shopId: actor.tenantShopId,
+      shopDomain: actor.shop,
+      shopifyShopId: actor.shopId.split('/').at(-1)!,
+    }),
+  );
+
+test('a store setting counts only what changed, and a repeated save not again', needsDatabase, async () => {
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+  const { track, take } = recorder();
+  const actor = storeActor();
+  const service = createMerchantPreferences(core, track);
+  try {
+    await createShop(core, actor);
+    const { authority } = await service.read(actor);
+    const save = (expectedVersion: string, dismissed: boolean, completedSteps: ('product' | 'test')[]) =>
+      service.save(
+        actor,
+        { action: 'guidance', authority, expectedVersion, guidance: { dismissed, completedSteps } },
+        `usage-guidance-${expectedVersion}`,
+      );
+    await save('0', false, ['product']);
+    assert.deepEqual(take(), [['onboarding_step_completed', { step: 'product' }]]);
+    await save('0', false, ['product']);
+    assert.deepEqual(take(), [], 'the same request again');
+    await save('1', true, ['product', 'test']);
+    assert.deepEqual(take(), [
+      ['onboarding_step_completed', { step: 'test' }],
+      ['onboarding_dismissed', {}],
+    ]);
+  } finally {
+    await core.close();
+  }
+});
+
+test('off stops web and worker at once, also what waits there; on again uses the same ID', needsDatabase, async () => {
+  const cores = [0, 1].map(() => createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL })));
+  const web = cores[0] as DurableCore;
+  const actor = storeActor();
+  const shopId = actor.tenantShopId;
+  try {
+    await createShop(web, actor);
+    /** Two processes, each with its own sender. `during` runs while their events wait for the store's identity. */
+    const sentBy = async (during: () => Promise<unknown>) => {
+      const sent: { event: string; properties: { store: string } }[] = [];
+      let release = () => {};
+      const waiting = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const senders = cores.map(({ storeAnalytics }) =>
+        createUsageTracking({
+          env: { POSTHOG_PROJECT_KEY: 'phc_test' },
+          store: () => ({ ...storeAnalytics, identity: (id) => waiting.then(() => storeAnalytics.identity(id)) }),
+          logger: { warn: () => assert.fail('nothing may be lost') },
+          fetch: async (_url, request) => {
+            const { batch } = JSON.parse(gunzipSync(request.body as unknown as Uint8Array).toString('utf8'));
+            sent.push(...batch);
+            return Response.json({});
+          },
+        }),
+      );
+      senders[0]?.track({ shopId, staffId: '1' }, 'setup_created', {});
+      senders[1]?.track({ shopId }, 'store_uninstalled', {});
+      await during();
+      release();
+      await Promise.all(senders.map((sender) => sender.stop(5000)));
+      return sent;
+    };
+    const { track, take } = recorder();
+    const service = createMerchantPreferences(web, track);
+    const { authority } = await service.read(actor);
+    const choose = (usageStatistics: boolean, expectedVersion: string) =>
+      service.save(
+        actor,
+        { action: 'usageStatistics', authority, expectedVersion, usageStatistics },
+        `usage-statistics-${expectedVersion}`,
+      );
+    const before = await sentBy(async () => {});
+    assert.deepEqual(before.map(({ event }) => event).sort(), ['setup_created', 'store_uninstalled']);
+    assert.deepEqual(await sentBy(() => choose(false, '0')), []);
+    assert.deepEqual(await sentBy(async () => {}), []);
+    await choose(true, '1');
+    const after = await sentBy(async () => {});
+    assert.deepEqual(after.map(({ event }) => event).sort(), ['setup_created', 'store_uninstalled']);
+    assert.equal(new Set([...before, ...after].map(({ properties }) => properties.store)).size, 1);
+    assert.deepEqual(take(), [], 'the switch itself is no event');
+  } finally {
+    await Promise.all(cores.map((core) => core.close()));
+  }
+});

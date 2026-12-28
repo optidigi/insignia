@@ -3,6 +3,7 @@ import '../../../../frontend/admin/src/styles/admin-editor.css';
 import { type AdminMessageKey, createAdminTranslator } from '@insignia/ui-localization/admin';
 import AdminNavigation from '../../../../frontend/admin/src/components/AdminNavigation.astro';
 import AdminPageSkeleton from '../../../../frontend/admin/src/components/AdminPageSkeleton';
+import { usageScreen } from '../server/usage';
 
 interface Props {
   titleKey: Extract<AdminMessageKey, `admin-shell:titles.${string}`>;
@@ -15,7 +16,7 @@ const localization = createAdminTranslator(requestedLocale);
 const { t } = localization;
 ---
 <!doctype html>
-<html lang={localization.lang} dir={localization.dir} data-admin-requested-locale={localization.canonicalRequestedLocale ?? undefined} data-admin-locale-ready={ready ? 'true' : 'false'} data-admin-title-key={titleKey} data-admin-ready={ready ? 'true' : 'false'} data-admin-content-ready={ready ? 'true' : undefined}>
+<html lang={localization.lang} dir={localization.dir} data-admin-requested-locale={localization.canonicalRequestedLocale ?? undefined} data-admin-locale-ready={ready ? 'true' : 'false'} data-admin-title-key={titleKey} data-admin-ready={ready ? 'true' : 'false'} data-admin-content-ready={ready ? 'true' : undefined} data-usage-screen={usageScreen(titleKey)}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -29,6 +30,8 @@ const { t } = localization;
     {apiKey && <script is:inline src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>}
     <script>
       import { installAdminNavigation } from '../../../../frontend/admin/src/shared/admin-navigation';
+      import { installUsage } from '../../../../frontend/admin/src/shared/usage';
+      installUsage();
       if (document.documentElement.dataset.adminReady !== 'true') installAdminNavigation();
     </script>
     <script>

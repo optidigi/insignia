@@ -31,7 +31,9 @@ export const BillingViewSchema = z.strictObject({
   newActionsAllowed: z.boolean(),
   plan: plan.nullable().optional(),
   pendingPlan: plan.nullable().optional(),
+  /** What the store may use, which can differ from its plan. */
   productionTools: z.boolean().optional(),
+  setupCopy: z.boolean().optional(),
   /** Absent when the store has no monthly plans. */
   logoLater: z.boolean().optional(),
   /** Absent when no plan has a limit or Shopify didn't answer; without a plan both are null. */

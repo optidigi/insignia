@@ -7,6 +7,7 @@ import { orderDetailHref } from '../shared/orders-return-path';
 import { usePreparedExport } from '../shared/prepared-export-state';
 import { ProductionSheetError } from '../shared/production-sheet';
 import type { ProductionBatch } from '../shared/production-sheet-batch';
+import { reportUsage } from '../shared/usage';
 import AdminActionChip from './AdminActionChip';
 import ProductionSheetPreview from './ProductionSheetPreview';
 
@@ -74,6 +75,7 @@ export default function BatchProductionSheets({
         anchor.click();
         anchor.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        reportUsage('production_sheet_downloaded', { orders: count, omitted: prepared.entries.length - count });
       },
     );
   }

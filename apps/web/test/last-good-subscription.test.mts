@@ -6,6 +6,7 @@ import {
   EntitlementObservationUnavailableError,
   type QuoteEntitlement,
 } from '@insignia/application';
+import type { StoreSwitches } from '@insignia/contracts';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import { createBuyerBootstrap } from '../src/server/buyer/bootstrap.ts';
@@ -19,7 +20,7 @@ import {
 } from '../src/server/buyer/subscription-cache.ts';
 import { webObservability } from '../src/server/observability.ts';
 import { createQuoteAuthorityPorts } from '../src/server/quote-composition.ts';
-import { buyerEnvironment, coreFixture, effectiveRevision, required } from './http-fixtures.mts';
+import { buyerEnvironment, byPlan, coreFixture, effectiveRevision, required } from './http-fixtures.mts';
 
 const HOUR = 3_600_000;
 const START = Date.parse('2026-12-01T00:00:00.000Z');
@@ -177,6 +178,7 @@ test('memory holds a fixed number of shops; the shop answered longest ago is for
 
 function shopperChecks() {
   const { state, read } = shopify();
+  const store: { switches: StoreSwitches | Error; asked: number[] } = { switches: byPlan, asked: [] };
   const secret = 'synthetic-private-capability';
   const installation = { generation: '1', active: true };
   const scope = () => ({
@@ -207,6 +209,19 @@ function shopperChecks() {
         return found && { ...found, externalInstallationId: null };
       },
     },
+    storeSwitches: {
+      read: async (shopId) => {
+        assert.equal(shopId, TARGET.tenantShopId);
+        if (store.switches instanceof Error) throw store.switches;
+        return store.switches;
+      },
+    },
+    includedProducts: {
+      read: async (_scope, places) => {
+        store.asked.push(places);
+        return { productIds: ['123', '124', '125'].slice(0, places - 1), freedIds: [], chosen: false };
+      },
+    },
     acceptedQuotes: { getEffective: async () => effectiveRevision() },
     configs: {
       getRevisionGeometry: async () => ({
@@ -229,6 +244,7 @@ function shopperChecks() {
     maxAgeMs: 65_000,
     plans: [{ billing: 'recurring-only', planHandle: 'insignia-pro', policyId: 'pro', features: ['m5.logo-later'] }],
   };
+  const tenant = () => ({ ...scope(), shopifyShopGid: TARGET.shopId });
   const unused = async (): Promise<never> => {
     throw new Error('Unexpected read');
   };
@@ -288,10 +304,7 @@ function shopperChecks() {
   const quote = async () => {
     let value: QuoteEntitlement;
     try {
-      value = await ports.entitlement.getFresh({
-        ...scope(),
-        shopifyShopGid: TARGET.shopId,
-      });
+      value = await ports.entitlement.getFresh(tenant());
     } catch (error) {
       return error instanceof Error ? error.name : 'unknown';
     }
@@ -299,7 +312,7 @@ function shopperChecks() {
     return value.qualifyingUsageDisposition === 'NOT_METERED' ? 'allowed' : 'ENTITLEMENT_DENIED';
   };
   const both = async () => [await open(), await quote()];
-  return { state, installation, both, core };
+  return { state, store, installation, both, core, open, price: () => ports.entitlement.getFresh(tenant()) };
 }
 const ALLOWED = ['allowed', 'allowed'];
 const DENIED = ['ENTITLEMENT_DENIED', 'ENTITLEMENT_DENIED'];
@@ -398,13 +411,59 @@ test('the last answer gives nothing after an uninstall, nor after a reinstall', 
   assert.deepEqual(await both(), NO_ANSWER);
 });
 
+test('the Designer and the price follow a switch at once, also while the plan comes from memory', async () => {
+  const { state, store, open, price } = shopperChecks();
+  const places = (value: number | null, endsAt: string | null = null): StoreSwitches => ({
+    ...byPlan,
+    exceptions: { 'included-products': { allowed: true, places: value, endsAt } },
+  });
+  const both = async () => {
+    const { allowsDeferredArtwork, includedProductIds } = await price();
+    return [await open(), includedProductIds, allowsDeferredArtwork];
+  };
+  assert.deepEqual(await both(), ['allowed', undefined, true]);
+  // One place holds none of these products here, two hold product 123.
+  store.switches = places(1);
+  assert.deepEqual(await both(), ['ENTITLEMENT_DENIED', [], true]);
+  store.switches = places(2);
+  assert.deepEqual(await both(), ['allowed', ['123'], true]);
+  store.switches = places(null);
+  assert.deepEqual(await both(), ['allowed', undefined, true]);
+  store.switches = { ...byPlan, exceptions: { 'm5.logo-later': { allowed: false, places: null, endsAt: null } } };
+  assert.deepEqual(await both(), ['allowed', undefined, false]);
+  assert.equal(state.reads, 1);
+  // Shopify doesn't answer: the switch still counts, and its end does too.
+  store.switches = places(1, new Date(START + HOUR).toISOString());
+  state.answer = noAnswer();
+  state.now = START + HOUR - 1;
+  assert.deepEqual(await both(), ['ENTITLEMENT_DENIED', [], true]);
+  state.now += 1;
+  assert.deepEqual(await both(), ['allowed', undefined, true]);
+});
+
+test('a switch gives a store without a paid plan nothing, and unreadable switches are not an answer', async () => {
+  const { state, store, both } = shopperChecks();
+  store.switches = {
+    testStore: true,
+    audiences: { 'm5.logo-later': 'everyone' },
+    exceptions: { 'included-products': { allowed: true, places: null, endsAt: null } },
+  };
+  state.answer = 'not paid';
+  assert.deepEqual(await both(), DENIED);
+  assert.deepEqual(store.asked, []);
+  state.answer = 'paid';
+  state.now += SUBSCRIPTION_CACHE_MS;
+  store.switches = new Error('database');
+  assert.deepEqual(await both(), ['Error', 'Error']);
+});
+
 test('the server asks Shopify with the app and shop only, and logs each use of the last answer', async (t) => {
   let now = new Date(START),
     composition: ProductionBuyerInputs | undefined,
     down = false;
   const lines: unknown[] = [];
   t.mock.method(webObservability.logger, 'warn', (...line: unknown[]) => lines.push(line));
-  const core = coreFixture({});
+  const core = coreFixture({ storePlans: { see: async () => null } });
   await createBuyerBootstrap(buyerEnvironment(), {
     clock: () => now,
     createCore: () => core,

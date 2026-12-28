@@ -8,6 +8,7 @@ import type {
 } from './admin.js';
 import type { BuyerFailureDiagnostic, BuyerTimingDiagnostic, EligibilityFailureDiagnostic } from './buyer.js';
 import type { DatabasePoolErrorDiagnostic } from './database-pool.js';
+import type { ErrorStore } from './errors.js';
 import type { FunctionBlockingStage, PublicationDrainDiagnostic } from './publication.js';
 import type { ArtworkTimingDiagnostic, ConfigTimingDiagnostic, PublicationTimingDiagnostic } from './request-timing.js';
 import type {
@@ -80,6 +81,9 @@ export const RUNTIME_EVENTS = [
   /** Usually a missing grant. */
   'schema_ledger_unavailable',
   'database_pool_client_error',
+  /** How often a usage event or a batch of them could not be sent. At most one line an hour. */
+  'usage_events_failed',
+  'store_plan_not_saved',
 ] as const;
 export type RuntimeEvent = (typeof RUNTIME_EVENTS)[number];
 
@@ -105,6 +109,8 @@ export interface RuntimeLogDetails {
   databasePoolError?: DatabasePoolErrorDiagnostic;
   eligibilityFailure?: EligibilityFailureDiagnostic;
   correlationId?: string;
+  /** Never logged: only for the report of the error. */
+  store?: ErrorStore | undefined;
   inboxId?: string;
   shopId?: string;
   jobId?: string;
@@ -117,6 +123,7 @@ export interface RuntimeLogDetails {
   failureKind?: WorkerFailureKind;
   httpStatus?: number;
   errorSite?: string;
+  errorFunction?: string;
   credentialVersion?: string;
   credentialState?: CredentialStateDiagnostic;
   credentialAccessExpired?: boolean;

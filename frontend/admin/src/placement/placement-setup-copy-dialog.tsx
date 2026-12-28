@@ -3,6 +3,7 @@ import { readablePrice } from '../methods/method-workflow-prices.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { productNumber } from '../shared/product-number.ts';
 import { pickProducts, productPickerAvailable } from '../shared/product-picker.ts';
+import { reportUsage } from '../shared/usage.ts';
 import PlacementCopyDestinations, { CopyProductDetails } from './placement-copy-destinations.tsx';
 import {
   type CopyPlacementSetupError,
@@ -772,6 +773,10 @@ export default function PlacementSetupCopyDialog({
       const completed = baseReport();
       setReport(completed);
       setReportStorageFailed(reportSaveFailed);
+      const outcomes = results.filter((result) => targetSelection.includes(result.targetId));
+      const copied = outcomes.filter((result) => result.status === 'copied').length;
+      const failed = outcomes.filter((result) => result.status === 'failed').length;
+      reportUsage('setup_copied', { copied, skipped: outcomes.length - copied - failed, failed });
       if (completed.results.some((result) => result.status === 'copied')) onComplete?.(completed);
     } finally {
       setBusy(false);

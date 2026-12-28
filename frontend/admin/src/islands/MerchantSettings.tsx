@@ -7,6 +7,7 @@ import {
 } from '@insignia/ui-localization/core';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminHelpSection from '../components/AdminHelpSection.js';
+import StoreSwitch, { type StorePreferences } from '../components/StoreSwitch.js';
 import {
   ADMIN_LANGUAGE_PREFERENCE_KEY,
   chooseAdminLanguage,
@@ -16,18 +17,7 @@ import {
   writeAdminLanguagePreference,
 } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
-import { isShopifyBusy } from '../shared/admin-request.js';
-import {
-  customerEmailSettingChecked,
-  customerEmailSettingReducer,
-  customerEmailSettingRetry,
-  initialCustomerEmailSettingState,
-} from '../shared/customer-email-setting-state.js';
-import { hostToast } from '../shared/host-toast.js';
-import {
-  createMerchantPreferencesClient,
-  MerchantPreferencesConflictError,
-} from '../shared/merchant-preferences-client.js';
+import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client.js';
 
 const destinations = [
   {
@@ -50,92 +40,24 @@ const automaticLanguageValue = 'automatic';
 
 function MerchantSettings({ real = false }: { real?: boolean }) {
   const [canReadPrivacy, setCanReadPrivacy] = useState(false);
-  const preferences = useRef<ReturnType<typeof createMerchantPreferencesClient> | null>(null);
-  const [emailState, dispatchEmail] = useReducer(customerEmailSettingReducer, undefined, () =>
-    initialCustomerEmailSettingState(),
-  );
-  const emailGeneration = useRef(0);
-  const emailOperation = useRef(0);
-  const emailField = useRef<HTMLElementTagNameMap['s-switch']>(null);
-  const restoreEmailFocus = useRef(false);
-  const mounted = useRef(true);
-  useEffect(
-    () => () => {
-      mounted.current = false;
-    },
-    [],
-  );
-  function loadPreferences() {
-    if (!real) return;
-    preferences.current ??= createMerchantPreferencesClient();
-    const generation = ++emailGeneration.current;
-    dispatchEmail({ type: 'load-started', generation });
-    // The same read also resumes a store-preference save that a previous visit left unconfirmed.
-    void preferences.current
-      .read()
-      .then((view) => {
-        if (!mounted.current) return;
-        setCanReadPrivacy(view.canReadPrivacy === true);
-        dispatchEmail({
-          type: 'loaded',
-          generation,
-          enabled: view.notifications.customerArtworkEmail,
-          canEdit: view.canEdit === true,
-        });
-      })
-      .catch(() => {
-        if (!mounted.current) return;
-        setCanReadPrivacy(false);
-        dispatchEmail({ type: 'load-failed', generation });
-      });
-  }
-  useEffect(loadPreferences, [real]);
-  async function chooseCustomerEmail(enabled: boolean, retry = false) {
-    const client = preferences.current;
-    if (!client || emailState.phase !== 'ready' || !emailState.canEdit || emailState.enabled === enabled) return;
-    // A retry's button leaves with its banner, so focus returns to the switch it changed.
-    restoreEmailFocus.current = retry || document.activeElement === emailField.current;
-    const operation = ++emailOperation.current;
-    dispatchEmail({ type: 'change-requested', operation, enabled });
-    try {
-      // Try again resumes the unresolved write alone; only a fresh change sends a new one.
-      const view = retry
-        ? await client.retryNotifications({ customerArtworkEmail: enabled })
-        : await client.saveNotifications({ customerArtworkEmail: enabled });
-      if (mounted.current)
-        dispatchEmail({ type: 'save-succeeded', operation, enabled: view.notifications.customerArtworkEmail });
-    } catch (error) {
-      if (!mounted.current) return;
-      if (error instanceof MerchantPreferencesConflictError) {
-        dispatchEmail({ type: 'save-conflicted', operation });
-        loadPreferences();
-        return;
-      }
-      dispatchEmail({ type: 'save-failed', operation, reason: isShopifyBusy(error) ? 'busy' : 'failed' });
-    }
-  }
-  const emailChecked = customerEmailSettingChecked(emailState);
-  const emailSaving = emailState.phase === 'saving';
-  const emailNotice = emailState.phase === 'ready' || emailState.phase === 'loading' ? emailState.notice : null;
-  const emailRetry = customerEmailSettingRetry(emailState);
+  const [preferences, setPreferences] = useState<StorePreferences | null>(null);
   useEffect(() => {
-    // One confirmation per completed save (operation), not per render or reload.
-    if (emailNotice === 'saved') hostToast()?.show(translateUi('settings:customerEmail.notice.saved'));
-  }, [emailNotice, emailState.operation]);
-  useLayoutEffect(() => {
-    if (emailSaving || !restoreEmailFocus.current) return;
-    restoreEmailFocus.current = false;
-    // Same as the language field: re-enabling must not leave focus on the document.
-    const frame = requestAnimationFrame(() => {
-      if (
-        !document.activeElement ||
-        document.activeElement === document.body ||
-        document.activeElement === document.documentElement
-      )
-        emailField.current?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [emailSaving]);
+    if (!real) return;
+    let mounted = true;
+    const client = createMerchantPreferencesClient();
+    // The same read also resumes a store-preference save that a previous visit left unconfirmed.
+    const firstRead = client.read();
+    setPreferences({ client, firstRead });
+    firstRead.then(
+      (view) => {
+        if (mounted) setCanReadPrivacy(view.canReadPrivacy === true);
+      },
+      () => {},
+    );
+    return () => {
+      mounted = false;
+    };
+  }, [real]);
   const rows = [
     ...destinations,
     ...(real && canReadPrivacy
@@ -149,12 +71,6 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
       : []),
   ];
   const { t: translateUi } = useAdminLocale();
-  // Shopify's toast confirms an immediate save; the page's own status text is the fallback without a host.
-  const emailStatus = emailSaving
-    ? translateUi('settings:customerEmail.saving')
-    : emailNotice === 'saved' && !hostToast()
-      ? translateUi('settings:customerEmail.notice.saved')
-      : '';
   const [languageState, dispatchLanguage] = useReducer(languagePreferenceReducer, createLanguagePreferenceState());
   const languagePreference = selectedLanguagePreference(languageState) ?? automaticLanguageValue;
   const languagePending = languageState.status === 'changing';
@@ -247,50 +163,24 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
         </s-select>
       </s-section>
       {real && (
-        <s-section heading={translateUi('settings:customerEmail.heading')}>
-          {emailState.phase === 'unavailable' ? (
-            <s-paragraph>{translateUi('settings:customerEmail.unavailable')}</s-paragraph>
-          ) : (
-            <s-stack gap="base">
-              {/* The status sits with its switch, outside the stack gap, so the empty region adds no space. */}
-              <div>
-                <s-switch
-                  id="customer-artwork-email"
-                  ref={emailField}
-                  label={translateUi('settings:customerEmail.label')}
-                  details={translateUi(
-                    emailState.phase === 'ready' && !emailState.canEdit
-                      ? 'settings:customerEmail.readOnly'
-                      : 'settings:customerEmail.details',
-                  )}
-                  checked={emailChecked === true}
-                  disabled={
-                    emailChecked === null || emailSaving || (emailState.phase === 'ready' && !emailState.canEdit)
-                  }
-                  onChange={(event) => void chooseCustomerEmail(event.currentTarget.checked)}
-                />
-                {/* Present before its text changes, so screen readers announce Saving… and the in-page confirmation. */}
-                <div role="status" aria-live="polite" aria-atomic="true" data-customer-email-status>
-                  {emailStatus && (
-                    <s-box paddingBlockStart="small-200">
-                      <s-text color="subdued">{emailStatus}</s-text>
-                    </s-box>
-                  )}
-                </div>
-              </div>
-              {emailNotice && emailNotice !== 'saved' && (
-                <s-banner tone={emailNotice === 'changed-elsewhere' ? 'info' : 'warning'}>
-                  <s-paragraph>{translateUi(`settings:customerEmail.notice.${emailNotice}`)}</s-paragraph>
-                  {emailRetry !== null && (
-                    <s-button slot="secondary-actions" onClick={() => void chooseCustomerEmail(emailRetry, true)}>
-                      {translateUi('settings:customerEmail.retry')}
-                    </s-button>
-                  )}
-                </s-banner>
-              )}
-            </s-stack>
-          )}
-        </s-section>
+        <>
+          <StoreSwitch
+            id="customer-artwork-email"
+            copy="customerEmail"
+            preferences={preferences}
+            enabledIn={(view) => view.notifications.customerArtworkEmail}
+            save={(client, customerArtworkEmail) => client.saveNotifications({ customerArtworkEmail })}
+            retry={(client, customerArtworkEmail) => client.retryNotifications({ customerArtworkEmail })}
+          />
+          <StoreSwitch
+            id="usage-statistics"
+            copy="usageStatistics"
+            preferences={preferences}
+            enabledIn={(view) => view.usageStatistics}
+            save={(client, enabled) => client.saveUsageStatistics(enabled)}
+            retry={(client, enabled) => client.retryUsageStatistics(enabled)}
+          />
+        </>
       )}
       <s-section accessibilityLabel={translateUi('settings:merchantSettings.settings')} padding="none">
         <s-box padding="small-400">

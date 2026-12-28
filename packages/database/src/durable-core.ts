@@ -16,6 +16,7 @@ import {
   type MerchantPresentation,
   MerchantPresentationSchema,
   type MethodConfiguration,
+  type StoreSwitches,
   type VersionedMethodConfiguration,
 } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry, validateGeometryBridge } from '@insignia/visualizer/geometry';
@@ -96,6 +97,9 @@ import {
   type WebhookQueueHandoffState,
 } from './repositories/shopify-webhooks.js';
 import { PgSigningKeyRepository } from './repositories/signing-keys.js';
+import { createStoreAnalyticsRepository, type StoreAnalyticsRepository } from './repositories/store-analytics.js';
+import { createStorePlanRepository, type StorePlanRepository } from './repositories/store-plans.js';
+import { readStoreSwitches } from './repositories/store-switches.js';
 import {
   type ActiveAuthorizationScope,
   createTenantRepository,
@@ -174,7 +178,10 @@ export interface DurableCore {
       version: string,
     ): Promise<'chosen' | 'changed'>;
   };
+  readonly storePlans: StorePlanRepository;
+  readonly storeSwitches: { read(shopId: string): Promise<StoreSwitches> };
   readonly customerPrivacy: CustomerPrivacyRepository;
+  readonly storeAnalytics: StoreAnalyticsRepository;
   readonly productPresence: ProductPresenceRepository;
   readonly livePrices: Omit<LivePriceRepository, 'save' | 'saveDrafts'> & {
     save(
@@ -468,7 +475,10 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       choose: (tx, scope, places, productIds, version) =>
         chooseIncludedProducts(resolve(tx), scope, places, productIds, version),
     },
+    storePlans: createStorePlanRepository(database),
+    storeSwitches: { read: (shopId) => readStoreSwitches(database, shopId) },
     customerPrivacy: createCustomerPrivacyRepository(database),
+    storeAnalytics: createStoreAnalyticsRepository(database),
     productPresence: createProductPresenceRepository(database),
     livePrices: {
       ...livePrices,

@@ -8,6 +8,7 @@ import { desiredGroupKey, restorableDesign } from './group-key';
 import { type CartObservation, createLiveDesignerPorts } from './live-ports';
 import { createDesignerModal, designerLanguageReady, designerRefusal, prepareDesignerLanguage } from './modal';
 import { buildBuyerDesigner } from './published';
+import { designerUsage } from './usage';
 
 type DesignerRecord = {
   frame: ReturnType<typeof createDesignerFrame>;
@@ -108,6 +109,7 @@ export async function mountLiveDesigner(input: {
   function close() {
     active?.live.saveDraftNow();
     active?.frame.hide();
+    designerUsage.left();
     input.onClose();
   }
   function discard(record: DesignerRecord) {
@@ -431,11 +433,14 @@ export async function mountLiveDesigner(input: {
       return true;
     },
     destroy() {
+      // Another button's Designer can be the one on screen.
+      const shown = pendingModal?.dialog.open || active?.frame.frame.closest('dialog')?.open;
       destroyed = true;
       lifetime.abort();
       pendingRead?.abort();
       pendingModal?.destroy();
       if (active) discard(active);
+      if (shown) designerUsage.left();
     },
   };
 }

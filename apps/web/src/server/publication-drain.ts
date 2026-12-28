@@ -17,6 +17,12 @@ const LAST_MS = 1_000;
  */
 export const RESTART_WAIT_MS = 20_000;
 
+const last = new Set<(timeoutMs: number) => Promise<void>>();
+/** Work for the last moment before web ends. It gets its time limit and must keep to it. */
+export const beforeStop = (work: (timeoutMs: number) => Promise<void>) => void last.add(work);
+const finishLast = (limit: Promise<unknown>) =>
+  Promise.race([Promise.allSettled([...last].map((work) => work(LAST_MS))), limit]);
+
 const running = new Set<Promise<unknown>>();
 let drained: Promise<boolean> | undefined;
 
@@ -62,13 +68,19 @@ export function finishPublicationsOnStop(server: Server): void {
       // The signal would end the process before pino's background write.
       logged = Promise.race([webObservability.written(), limit]);
     } catch {}
+    const ended = finishLast(limit);
     const answered = [...answering].map((response) => new Promise((resolve) => response.once('close', resolve)));
     await Promise.race([Promise.all(answered), limit, again]);
-    await logged;
+    await Promise.all([logged, ended]);
   }
 
   process.once('SIGTERM', async () => {
     if (running.size) await drain();
+    else if (last.size) {
+      // Web still accepts requests meanwhile; a publish that starts now would be cut off.
+      drained = Promise.resolve(true);
+      await finishLast(after(LAST_MS));
+    }
     // Without a listener the signal has its default effect again: the process ends at once.
     process.removeAllListeners('SIGTERM');
     process.kill(process.pid, 'SIGTERM');

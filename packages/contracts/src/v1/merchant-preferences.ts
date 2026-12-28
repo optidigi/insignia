@@ -24,11 +24,12 @@ export const MerchantCustomerWordingOverlaysSchema = z
     (value) => Object.entries(value).every(([key, overlay]) => key === overlay.locale),
     'Overlay locale must match its key',
   );
+export const GUIDANCE_STEPS = ['product', 'storefront', 'test', 'order-card'] as const;
 export const MerchantGuidanceSchema = z
   .object({
     dismissed: z.boolean(),
     completedSteps: z
-      .array(z.enum(['product', 'storefront', 'test', 'order-card']))
+      .array(z.enum(GUIDANCE_STEPS))
       .max(4)
       .refine((steps) => new Set(steps).size === steps.length, 'Duplicate guidance step'),
   })
@@ -45,9 +46,11 @@ export const MerchantPreferencesViewSchema = z
     guidanceVersion: version,
     wordingVersion: version,
     notificationsVersion: version,
+    usageStatisticsVersion: version,
     guidance: MerchantGuidanceSchema,
     overlays: MerchantCustomerWordingOverlaysSchema,
     notifications: MerchantNotificationsSchema,
+    usageStatistics: z.boolean(),
   })
   .strict();
 export const MerchantPreferencesCommandSchema = z.discriminatedUnion('action', [
@@ -73,6 +76,14 @@ export const MerchantPreferencesCommandSchema = z.discriminatedUnion('action', [
       authority: z.string().regex(/^[a-f0-9]{64}$/),
       expectedVersion: version,
       notifications: MerchantNotificationsSchema,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('usageStatistics'),
+      authority: z.string().regex(/^[a-f0-9]{64}$/),
+      expectedVersion: version,
+      usageStatistics: z.boolean(),
     })
     .strict(),
 ]);

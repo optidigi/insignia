@@ -1,14 +1,11 @@
 import {
   type ArtworkScope,
   BuyerRejectedError,
-  bindProviderSubscription,
   CREDENTIAL_MARGIN_MS,
   type CurrencyConversion,
   createArtworkUsabilityPort,
   type EntitlementPolicyConfig,
   type KeyScope,
-  planIncludedProducts,
-  projectEntitlement,
   type QuoteAuthorityPorts,
   type QuoteRenewalStore,
 } from '@insignia/application';
@@ -42,11 +39,12 @@ import { createProductionQuoteReadiness } from '../production-readiness.ts';
 import { createQuoteAuthorityPorts } from '../quote-composition.ts';
 import type { SignerClient } from '../signer-client.ts';
 import { noteMarket, proposalStage } from './diagnostics.ts';
+import { readBuyerEntitlement } from './entitlement.ts';
 import { createMarketAvailability, type MarketRequestBudget } from './market-availability.ts';
 import { createBuyerServices } from './service.ts';
 import { createShortMemo } from './short-memo.ts';
 import { assertOutsideSigningFence, fenceGuarded, fenceGuardedFetch, runSigningFence } from './signing-fence.ts';
-import { LAST_GOOD_ANSWER_MS, type SubscriptionTarget } from './subscription-cache.ts';
+import type { SubscriptionTarget } from './subscription-cache.ts';
 import { createVisitorKey } from './visitor-address.ts';
 
 type Scope = { shopId: string; installationGeneration: string };
@@ -448,9 +446,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     return inventory;
   }
 
-  const plans = input.entitlementPolicy.plans;
-  const tieredCatalog = plans.some((plan) => plan.planHandle === 'insignia-pro');
-  const limitedPlan = plans.some((plan) => planIncludedProducts(plan) !== null);
   const purgeVisitors = setInterval(() => {
     void input.core.buyers.purgeVisitorAdmission(clock()).catch(() => {});
   }, 60_000);
@@ -461,40 +456,30 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     ports,
     recordEligibilityFailure: (failure) =>
       webObservability.logger.warn('buyer_eligibility_products_failed', { eligibilityFailure: failure }),
-    ...((tieredCatalog || limitedPlan) && {
-      async presentationAccess(scope) {
-        const current = await active(scope);
-        const identity = {
+    async presentationAccess(scope) {
+      const current = await active(scope);
+      const access = await readBuyerEntitlement(
+        { ...input, clock },
+        {
           appId: `gid://shopify/App/${appId}`,
           shopId: `gid://shopify/Shop/${current.shopifyShopId}`,
           tenantShopId: scope.shopId,
           installationGeneration: scope.installationGeneration,
-        };
-        const raw = await input.readSubscription(identity);
-        const bound = await bindProviderSubscription(raw, identity, input.core.tenants);
-        const access = projectEntitlement(bound, input.entitlementPolicy, {
-          ...identity,
-          now: clock(),
-          maxAgeMs: LAST_GOOD_ANSWER_MS,
-        });
-        const places = access.includedProducts;
-        const planned = access.qualifyingUsageDisposition === 'NOT_METERED';
-        const allowed =
-          planned &&
-          (places === null ||
-            (await input.core.includedProducts.read(scope, places)).productIds.includes(scope.productId));
-        return {
-          allowed,
-          // An older answer may miss a bigger plan. An unrecognized active plan is no answer.
-          notInPlan:
-            !allowed &&
-            access.freshness === 'fresh' &&
-            (planned || !access.active) &&
-            +clock() - Date.parse(bound.observedAt) <= input.entitlementPolicy.maxAgeMs,
-          allowsDeferredArtwork: !tieredCatalog || access.features.includes('m5.logo-later'),
-        };
-      },
-    }),
+        },
+      );
+      const planned = access.qualifyingUsageDisposition === 'NOT_METERED';
+      const allowed = planned && access.includedProductIds?.includes(scope.productId) !== false;
+      return {
+        allowed,
+        // An older answer may miss a bigger plan. An unrecognized active plan is no answer.
+        notInPlan:
+          !allowed &&
+          access.freshness === 'fresh' &&
+          (planned || !access.active) &&
+          +clock() - Date.parse(access.observedAt ?? '') <= input.entitlementPolicy.maxAgeMs,
+        allowsDeferredArtwork: access.features.includes('m5.logo-later'),
+      };
+    },
     visitorKey: createVisitorKey(secret),
     clock,
     previewImages:

@@ -41,7 +41,9 @@ fixtures['/api/admin/preferences'] = {
   guidanceVersion: '0',
   wordingVersion: '0',
   notificationsVersion: '0',
+  usageStatisticsVersion: '0',
   notifications: { customerArtworkEmail: true },
+  usageStatistics: true,
   guidance: { dismissed: false, completedSteps: [] },
   overlays: { en: { locale: 'en', messages: {} } },
 };

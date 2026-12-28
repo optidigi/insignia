@@ -597,7 +597,15 @@
     "heading": "Customer emails",
     "label": "Email customers about missing artwork",
     "details": "When a paid order still needs artwork, Insignia emails the customer a secure upload link. Turn this off to contact customers yourself: open the order and copy the customer upload link.",
-    "readOnly": "When a paid order still needs artwork, Insignia emails the customer a secure upload link. Only staff who can edit Insignia can change this.",
+    "readOnly": "When a paid order still needs artwork, Insignia emails the customer a secure upload link. Only staff who can edit Insignia can change this."
+  },
+  "usageStatistics": {
+    "heading": "Usage statistics",
+    "label": "Share this store’s usage statistics",
+    "details": "Insignia uses these statistics to improve the app. They contain no names, no order contents and nothing that identifies your customers.",
+    "readOnly": "Insignia uses these statistics to improve the app, without names, order contents or anything that identifies your customers. Only staff who can edit Insignia can change this."
+  },
+  "storeSwitch": {
     "unavailable": "This setting couldn’t be loaded. Reload the page to try again.",
     "saving": "Saving…",
     "retry": "Try again",

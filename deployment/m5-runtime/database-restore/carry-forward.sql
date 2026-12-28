@@ -66,6 +66,9 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('authority', 'signing_keys', 'replace'), ('authority', 'authorization_epoch_commands', 'replace'),
   ('authority', 'owner_lifecycle_decisions', 'replace'), ('authority', 'uninstall_destinations', 'replace'),
   ('authority', 'uninstall_destination_events', 'add'), ('authority', 'shop_privacy_identity', 'add'),
+  ('authority', 'store_analytics', 'replace'), ('authority', 'analytics_deletions', 'add'),
+  ('authority', 'designer_days', 'add'), ('authority', 'feature_settings', 'add'), ('authority', 'store_exceptions', 'add'),
+  ('authority', 'test_stores', 'add'), ('authority', 'operator_changes', 'add'), ('authority', 'store_plans', 'replace'),
   ('artwork', 'artwork_assets', 'replace'), ('artwork', 'merchant_preview_assets', 'replace'),
   ('config', 'product_configs', 'replace'), ('config', 'config_revisions', 'replace'),
   ('config', 'config_revision_geometry', 'replace'), ('config', 'config_revision_presentation', 'replace'),
@@ -85,6 +88,9 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('receipts', 'webhook_obligation_facts', 'add'), ('receipts', 'shopify_expired_transport', 'add'),
   ('receipts', 'uninstall_delivery_authority', 'add'), ('receipts', 'generic_uninstall_scopes', 'add'),
   ('receipts', 'generic_uninstall_dispositions', 'add');
+-- Absent before migrations 109, 111 and 112. Any other missing table must stop the carry.
+DELETE FROM carried WHERE tbl IN ('store_analytics', 'analytics_deletions', 'designer_days', 'feature_settings', 'store_exceptions',
+  'test_stores', 'operator_changes', 'store_plans') AND to_regclass('public.' || tbl) IS NULL;
 DELETE FROM carried WHERE grp = ANY (string_to_array(current_setting('carry.skip'), ','));
 
 CREATE TEMP TABLE report (tbl text, grp text, copy bigint, saved bigint, only_saved bigint, only_copy bigint, result bigint)
@@ -128,6 +134,12 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
   DELETE FROM public.customer_privacy_order_links c USING public.customer_privacy_receipts r WHERE r.inbox_id = c.inbox_id
     AND r.shop_id IN (SELECT shop_id FROM returned_shop) AND NOT EXISTS (SELECT 1 FROM carry.customer_privacy_order_links s
       WHERE s.inbox_id = c.inbox_id AND s.order_id = c.order_id);
+  -- A day that only the copy has was sent or removed since: it must not be sent again.
+  IF to_regclass('public.designer_days') IS NOT NULL THEN DELETE FROM public.designer_days; END IF;
+  -- Nor a feature given or taken that was changed back since.
+  IF to_regclass('public.store_exceptions') IS NOT NULL THEN
+    DELETE FROM public.store_exceptions; DELETE FROM public.test_stores; DELETE FROM public.feature_settings;
+  END IF;
   FOR t IN SELECT * FROM carried ORDER BY position LOOP
     SELECT string_agg(format('%I', attname), ',' ORDER BY attnum) INTO names FROM pg_attribute
       WHERE attrelid = format('public.%I', t.tbl)::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
@@ -143,6 +155,8 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       -- It names the shop, also an erased one; its receipt does not. The erasure finds the receipt only through it.
       WHEN t.tbl = 'generic_uninstall_scopes' THEN 'inbox_id IN (SELECT id FROM public.inbox_messages)'
       WHEN t.tbl = 'shop_privacy_identity' THEN 'shop_id NOT IN (SELECT e.shop_id FROM erased_shop e JOIN public.shops USING (shop_id))'
+      WHEN t.tbl IN ('analytics_deletions', 'feature_settings') THEN 'true'
+      WHEN t.tbl = 'operator_changes' THEN '(shop_id IS NULL OR shop_id IN (SELECT shop_id FROM live_shop))'
       WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = format('public.%I', t.tbl)::regclass AND attname = 'shop_id')
         THEN 'shop_id IN (SELECT shop_id FROM live_shop)'
       ELSE 'inbox_id IN (SELECT id FROM public.inbox_messages)' END;
@@ -161,6 +175,15 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       WHERE shop_id IN (SELECT shop_id FROM erased_shop) AND %3$s ON CONFLICT DO NOTHING', t.tbl, names, t.wanted);
   END LOOP;
 END $$;
+-- A store that turned usage statistics off stays off, also without the config group. Absent before migration 110.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.merchant_preferences'::regclass
+      AND attname = 'usage_statistics' AND NOT attisdropped) THEN
+    INSERT INTO public.merchant_preferences (shop_id, usage_statistics)
+      SELECT shop_id, false FROM carry.merchant_preferences JOIN live_shop USING (shop_id) WHERE NOT usage_statistics
+      ON CONFLICT (shop_id) DO UPDATE SET usage_statistics = false;
+  END IF;
+END $$;
 UPDATE public.shops c SET current_generation = s.current_generation
   FROM carry.shops s JOIN erased_shop USING (shop_id) WHERE c.shop_id = s.shop_id AND c.current_generation < s.current_generation;
 -- Without the orders, nothing in the copy refers to artwork uploaded since, so a later customer erasure could not
@@ -171,6 +194,11 @@ UPDATE public.artwork_assets SET expires_at = least(expires_at, clock_timestamp(
     AND collected_at < clock_timestamp();
 SET LOCAL session_replication_role = origin;
 SELECT setval('public.uninstall_destination_events_event_id_seq', max(event_id)) FROM public.uninstall_destination_events;
+DO $$ BEGIN
+  IF to_regclass('public.operator_changes') IS NOT NULL THEN
+    PERFORM setval(pg_get_serial_sequence('public.operator_changes', 'change_id'), max(change_id)) FROM public.operator_changes;
+  END IF;
+END $$;
 
 -- The guards were off, so prove every foreign key of the whole schema.
 DO $$ DECLARE f record; broken bigint; failures text := ''; BEGIN

@@ -6,7 +6,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { ArtworkDialogBody } from './artwork-dialog';
 import { ColorPicker } from './color-picker';
-import { commitFailureView } from './commit-failure';
+import { type CommitFailure, commitFailureView } from './commit-failure';
 import { FloatingSelect } from './compact-fields';
 import type { ProductConfig } from './config';
 import { LocaleProvider, useLocale } from './customer-locale';
@@ -78,6 +78,8 @@ import { type ValidationIssue, ValidationSummary } from './validation-summary';
 /** How long the cart may take to open by itself before the buyer is offered to open it. */
 const CART_OPENING_MS = 4_000;
 
+export type DesignerFailure = UploadFailureReason | CommitFailure['cause'];
+
 export interface ClosedDesignerProps {
   completion: CartReceipt | null;
   hasDraft: boolean;
@@ -92,6 +94,10 @@ export interface ClosedDesignerProps {
 export interface DesignerProps {
   /** Refresh an expired preview without changing production choices or reviewed prices. */
   onPreviewFailure?: (url: string) => void;
+  /** The step on screen, also the first one. */
+  onStep?: (step: number) => void;
+  /** A file was refused, or an upload, price or cart update failed. Only its reason. The first function given stays. */
+  onFailure?: (reason: DesignerFailure) => void;
   quoteReview?: DesignerQuoteReview;
   onCartCompletion?: (receipt: CartReceipt, automatic: boolean) => void;
   suspended?: boolean;
@@ -256,6 +262,8 @@ function DesignerSession({
   onSelectQuoteGroup,
   cartDesigns,
   onPreviewFailure,
+  onStep,
+  onFailure,
   requestCloseSignal,
   entryFocusSignal,
   productPageSelection,
@@ -532,11 +540,16 @@ function DesignerSession({
       createDesignerRuntime(
         ports,
         () => workflowRef.current,
-        dispatch,
+        (event) => {
+          dispatch(event);
+          if (event.type === 'cart-commit-failed') onFailure?.(event.failure.cause);
+          else if (event.type === 'upload-failed' || event.type === 'upload-rejected') onFailure?.(event.reason);
+        },
         resumeDraft ? { resumeDraftId: resumeDraft.id } : undefined,
       ),
     [ports],
   );
+  useEffect(() => onStep?.(step), [step]);
   // The host saves the unfinished design shortly after it changes, not only at Review (#366).
   useEffect(() => {
     runtime.reportDraft();

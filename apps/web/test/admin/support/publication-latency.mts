@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { SigningKeyLifecycle } from '@insignia/application';
 import type { MerchantDraft } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
-import type { PublicationTimingDiagnostic } from '@insignia/observability';
+import type { PublicationTimingDiagnostic, TrackUsage } from '@insignia/observability';
 import { PublicationAdminError } from '@insignia/shopify';
 import { adminAuthorityExpiry } from '../../../src/server/admin/auth.ts';
 import type { AdminActor } from '../../../src/server/admin/contracts.ts';
@@ -56,6 +56,7 @@ export async function firstPublication(
     preparePublication?: Preparation;
     preCommand?: PreCommandModel;
     labels?: boolean;
+    track?: TrackUsage;
     compose?: (store: {
       shopId: string;
       providerShop: string;
@@ -340,6 +341,7 @@ export async function firstPublication(
   let preparations = 0;
   const configs = createProductionConfigService({
     core,
+    ...(options.track ? { track: options.track } : {}),
     catalog,
     eligibility: async (_actor, draft) => {
       for (let round = 0; round < (preCommand?.subscriptionRounds ?? 1); round++) await count('subscription read');

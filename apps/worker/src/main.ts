@@ -1,8 +1,11 @@
 import { createAdminReadCredentialSource } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
+import { createUsageTracking, reportProcessErrors } from '@insignia/observability';
 import { createShopifyOfflineRefreshTransport, readShopifyOrder, readShopifyOrderChanges } from '@insignia/shopify';
+import { createAnalyticsDeletion } from './analytics-deletion.js';
 import { loadCredentialKeys, resolveWorkerHealthHost } from './config.js';
 import { createWorkerDatabase } from './database.js';
+import { createDesignerDays } from './designer-days.js';
 import { runLocalDiagnostic } from './diagnostic.js';
 import { createWorkerFailureReporter, withCredentialCause } from './failure-detail.js';
 import {
@@ -24,6 +27,8 @@ import { createPurchaseRunner } from './purchase-runner.js';
 import { createWorkerReconciliation } from './reconciliation.js';
 import { createSchemaLedgerCheck } from './schema-ledger.js';
 import { createAutomaticUninstallEnrollment, createUninstallEnrollmentReconciliation } from './uninstall-enrollment.js';
+
+const USAGE_STOP_MS = 1000;
 
 function required(name: string): string {
   const value = process.env[name];
@@ -56,6 +61,13 @@ if (process.argv.includes('--diagnostic')) {
     onRefreshUnpersisted: credentialUnpersistedReporter(queue.observability),
   });
   const reportFailure = createWorkerFailureReporter({ core, logger: queue.observability.logger });
+  const usage = createUsageTracking({
+    env: process.env,
+    store: () => core.storeAnalytics,
+    logger: queue.observability.logger,
+  });
+  reportProcessErrors(usage, 'worker');
+  const track = usage.enabled ? usage.track : undefined;
   const productPresence = createWorkerProductPresence({
     core,
     env: process.env,
@@ -88,9 +100,10 @@ if (process.argv.includes('--diagnostic')) {
               ),
           },
           onError: (errorClass, failure) => void reportFailure(errorClass, failure),
+          track,
         })
       : undefined;
-  const resources = createWorkerResources({ closePool: () => core.close() });
+  const resources = createWorkerResources({ closePool: () => usage.stop(USAGE_STOP_MS).finally(() => core.close()) });
   const running = await startWorkerProcess({
     queue,
     handlers: createDurableWorkerHandlers(
@@ -98,11 +111,14 @@ if (process.argv.includes('--diagnostic')) {
       transport,
       purchaseRunner,
       credentialUnpersistedReporter(queue.observability),
+      track,
     ),
     port,
     host: healthHost,
     queueFault: { cleanup: resources.release },
-  }).catch((error: unknown) => exitAfterFailedStart(error, { cleanup: () => core.close() }));
+  }).catch((error: unknown) =>
+    exitAfterFailedStart(error, { cleanup: () => usage.stop(USAGE_STOP_MS).finally(() => core.close()) }),
+  );
   console.log(JSON.stringify({ url: running.url, durableReady: running.durableReady }));
   const lifecycle = createUninstallEnrollmentReconciliation({
     core,
@@ -122,6 +138,8 @@ if (process.argv.includes('--diagnostic')) {
     lifecycle,
     productPresence,
     leftoverProductFields,
+    analyticsDeletion: createAnalyticsDeletion({ store: core.storeAnalytics, env: process.env }),
+    designerDays: createDesignerDays({ store: core.storeAnalytics, track: usage.track }),
   });
   const checkSchemaLedger = createSchemaLedgerCheck({ database: pool, logger: queue.observability.logger });
   const recoveryTimer = setInterval(() => {

@@ -2,11 +2,9 @@ import { randomUUID } from 'node:crypto';
 import {
   type ArtworkScope,
   BuyerRejectedError,
-  bindProviderSubscription,
   companyContext,
   createArtworkUsabilityPort,
   type EntitlementPolicyConfig,
-  projectEntitlement,
   type QuoteArtworkPort,
   type QuoteAuthorityPorts,
 } from '@insignia/application';
@@ -28,7 +26,8 @@ import {
   readShopContext,
   resolveVariantContext,
 } from '@insignia/shopify';
-import { LAST_GOOD_ANSWER_MS, type SubscriptionTarget } from './buyer/subscription-cache.ts';
+import { readBuyerEntitlement } from './buyer/entitlement.ts';
+import type { SubscriptionTarget } from './buyer/subscription-cache.ts';
 
 function numericShopifyId(value: string): string {
   if (!/^[1-9][0-9]*$/.test(value) || BigInt(value) > (1n << 64n) - 1n)
@@ -122,27 +121,19 @@ export function createQuoteAuthorityPorts(input: {
     },
     entitlement: {
       async getFresh(tenant) {
-        const identity = {
-          appId: input.appId,
-          shopId: tenant.shopifyShopGid,
-          tenantShopId: tenant.shopId,
-          installationGeneration: tenant.installationGeneration,
-        };
-        const raw = await input.readSubscription(identity);
-        const bound = await bindProviderSubscription(raw, identity, input.core.tenants);
-        const entitlement = projectEntitlement(bound, input.entitlementPolicy, {
-          ...identity,
-          now: clock(),
-          maxAgeMs: LAST_GOOD_ANSWER_MS,
-        });
-        const places = entitlement.includedProducts;
-        const tieredCatalog = input.entitlementPolicy.plans.some((plan) => plan.planHandle === 'insignia-pro');
+        const { includedProductIds, ...entitlement } = await readBuyerEntitlement(
+          { ...input, clock },
+          {
+            appId: input.appId,
+            shopId: tenant.shopifyShopGid,
+            tenantShopId: tenant.shopId,
+            installationGeneration: tenant.installationGeneration,
+          },
+        );
         return {
           ...entitlement,
-          ...(places !== null && {
-            includedProductIds: (await input.core.includedProducts.read(tenant, places)).productIds,
-          }),
-          ...(tieredCatalog && { allowsDeferredArtwork: entitlement.features.includes('m5.logo-later') }),
+          ...(includedProductIds && { includedProductIds }),
+          allowsDeferredArtwork: entitlement.features.includes('m5.logo-later'),
         };
       },
     },

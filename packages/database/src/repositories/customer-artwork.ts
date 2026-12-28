@@ -11,7 +11,7 @@ import type {
 import { type Kysely, sql, type Transaction } from 'kysely';
 import type { Database } from '../client/database.js';
 import { sha256CanonicalJson } from '../hash/canonical.js';
-import { createPurchaseRepository, newestAttachment, type PurchaseRecord, purchaseDesigns } from './purchase.js';
+import { createPurchaseRepository, deferredPlacements, newestAttachment, type PurchaseRecord } from './purchase.js';
 
 type Executor = Kysely<Database> | Transaction<Database>;
 type GrantRow = {
@@ -52,24 +52,15 @@ function missing(record: PurchaseRecord) {
     ({ groupIndex, placementId }) => !newestAttachment(record, groupIndex, placementId),
   );
 }
-function deferredSlots(record: PurchaseRecord) {
-  const slots: CustomerArtworkSlot[] = [];
-  // Only ordered designs need customer artwork; signed indices stay stable.
-  for (const [groupIndex, { group, ordered }] of purchaseDesigns(record).entries()) {
-    if (!ordered) continue;
-    for (const placement of group.design.placements) {
-      if (placement.artwork.kind === 'deferred')
-        slots.push({
-          groupIndex,
-          placementId: placement.placementId,
-          productId: group.productId,
-          revisionId: group.configRevisionId,
-          methodId: placement.methodId,
-          stepId: placement.stepId,
-        });
-    }
-  }
-  return slots;
+function deferredSlots(record: PurchaseRecord): CustomerArtworkSlot[] {
+  return deferredPlacements(record).map(({ groupIndex, group, placement }) => ({
+    groupIndex,
+    placementId: placement.placementId,
+    productId: group.productId,
+    revisionId: group.configRevisionId,
+    methodId: placement.methodId,
+    stepId: placement.stepId,
+  }));
 }
 async function lockedPurchase(
   db: Executor,
@@ -166,7 +157,7 @@ export function createCustomerArtworkRepository(db: Kysely<Database>) {
       )
     ).rows[0];
     if (!row) unavailable();
-    return project(executor, row, record);
+    return { ...(await project(executor, row, record)), first: true as const };
   }
   return {
     async epoch() {
@@ -240,7 +231,10 @@ export function createCustomerArtworkRepository(db: Kysely<Database>) {
           tx,
         );
         record = (await createPurchaseRepository(tx).get(scope, row.purchase_id)) ?? unavailable();
-        return project(tx, row, record);
+        const first = slots.some(
+          (slot) => slot.groupIndex === input.groupIndex && slot.placementId === input.placementId,
+        );
+        return { ...(await project(tx, row, record)), ...(first && { first }) };
       });
     },
     async revoke(scope: PurchaseMerchant, purchaseId: string) {

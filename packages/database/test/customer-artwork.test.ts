@@ -147,7 +147,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     ).rows[0];
     expect(first?.expiresAt).toBe(design?.expires_at.toISOString());
     expect(+design!.expires_at).toBeGreaterThan(+f.expiresAt + 150 * 86400000);
-    expect(await f.repo.issue(f.scope, f.request)).toEqual(first);
+    expect(first?.first).toBe(true);
+    const { first: _new, ...link } = first!;
+    expect(await f.repo.issue(f.scope, f.request)).toEqual(link);
     expect(await f.repo.issue(f.scope, { ...f.request, requestId: randomUUID(), purpose: 'paid-email' })).toBeNull();
     await expect(f.repo.issue({ ...f.scope, shopId: randomUUID() }, f.request)).rejects.toThrow(
       'CUSTOMER_ARTWORK_UNAVAILABLE',
@@ -207,7 +209,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
       return { input, view: await f.repo.attach(hash, input) };
     };
     const files: string[] = [];
-    for (const place of places) files.push((await send(place)).input.assetId);
+    for (const place of places) {
+      const { input, view } = await send(place);
+      expect(view.first).toBe(true);
+      files.push(input.assetId);
+    }
     const take = (assetId: string, use: { placementId: string } | 'history' | 'old page' = { placementId: 'front' }) =>
       orders.takeArtwork(f.scope, {
         purchaseId: f.purchaseId,
@@ -227,7 +233,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
     const f = await sent();
     const [wrong] = f.files as [string];
     expect(await f.received()).toEqual([{ placementId: 'front', assetId: wrong, taken: false }]);
-    const { input } = await f.send();
+    const { input, view } = await f.send();
+    expect(view.first).toBeUndefined();
     const right = input.assetId;
     await f.repo.attach(f.hash, input);
     const order = (await f.orders.get(f.scope, f.purchaseId))!;

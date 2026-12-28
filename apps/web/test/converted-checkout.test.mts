@@ -20,7 +20,7 @@ import recorded from '../../../test-fixtures/shopify-price-audit-trails.json' wi
 import { createProductionBuyerServices } from '../src/server/buyer/production.ts';
 import { createQuoteAuthorityPorts } from '../src/server/quote-composition.ts';
 import { fixtureTransaction } from './admin/support/fixtures.mts';
-import { coreFixture, effectiveRevision, record, required, text } from './http-fixtures.mts';
+import { coreFixture, effectiveRevision, paidPlan, record, required, text } from './http-fixtures.mts';
 
 const HASH = 'a'.repeat(64);
 const secret = 'synthetic-converted-checkout';
@@ -228,9 +228,8 @@ async function buy(country: string, currency: string, own: string, others: strin
       provision: () => assert.fail('nothing is provisioned'),
       authorizationSigner: () => signer,
     },
-    entitlementPolicy: { policyVersion: 'synthetic', maxAgeMs: 300_000, plans: [] },
+    ...paidPlan(() => now),
     credentials,
-    readSubscription: () => assert.fail('configuration reads no subscription'),
     readVariantAvailability: async (target) => ({
       ...scope,
       productId: target.productId,

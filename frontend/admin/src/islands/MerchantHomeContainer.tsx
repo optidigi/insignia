@@ -30,6 +30,7 @@ import { createMerchantPreferencesClient } from '../shared/merchant-preferences-
 import { limitingPlan, planProductsMessage } from '../shared/plan-products.ts';
 import { claimPlanSelectionPrompt, planPageUrl, planSelectionTarget } from '../shared/plan-prompt';
 import { insigniaOff, storefrontLinks, type ThemeSetupStatus, themeSetupStatus } from '../shared/storefront-setup';
+import { reportUsage, reportUsageOnce } from '../shared/usage';
 import MerchantHome from './MerchantHome';
 
 const GUIDANCE_RETRIES = 2;
@@ -206,7 +207,9 @@ function MerchantHomeContainer() {
           }),
         ]);
         if (mounted.current && generation === themeGeneration) {
-          setTheme(themeSetupStatus(result));
+          const status = themeSetupStatus(result);
+          setTheme(status);
+          reportUsageOnce('theme_status_seen', { status });
           const links = storefrontLinks(
             bridge.config?.shop,
             document.querySelector<HTMLMetaElement>('meta[name="shopify-api-key"]')?.content,
@@ -252,7 +255,10 @@ function MerchantHomeContainer() {
                   ...(planPage && { planSelectionUrl: planPage }),
                 },
         );
-        if (planSelection && claimPlanSelectionPrompt(() => window.sessionStorage)) window.open(planSelection, '_top');
+        if (planSelection && claimPlanSelectionPrompt(() => window.sessionStorage)) {
+          window.open(planSelection, '_top');
+          reportUsage('plan_page_opened', { screen: 'home', automatic: true });
+        }
       } catch {
         /* A failed observation never implies an inactive plan. Billing owns recovery. */
       } finally {

@@ -22,6 +22,8 @@ export type CustomerArtworkGrant = {
   artworkVersion: number;
   slots: CustomerArtworkSlot[];
   received: CustomerArtworkReceived[];
+  /** A new link, or the first file for its place: not a repeated request, nor a file that replaces one. */
+  first?: true;
 };
 export type CustomerArtworkView = Pick<
   CustomerArtworkGrant,
@@ -121,6 +123,7 @@ export function createCustomerArtworkLinks(input: {
       scope: PurchaseMerchant,
       command: { purchaseId: string; requestId: string },
       purpose: CustomerArtworkGrant['purpose'] = 'merchant',
+      onFirst?: () => void,
     ) {
       authority(scope);
       if (!uuid.test(command.purchaseId) || !uuid.test(command.requestId)) unavailable();
@@ -135,6 +138,7 @@ export function createCustomerArtworkLinks(input: {
         grant.purchaseId !== command.purchaseId
       )
         unavailable();
+      if (grant.first) onFirst?.();
       return { ...answer(grant), url: `${origin.origin}/artwork-upload#capability=${capability}` };
     },
     async resolve(capability: string): Promise<CustomerArtworkView> {
@@ -151,7 +155,7 @@ export function createCustomerArtworkLinks(input: {
         ownerHash: grant.capabilityHash,
       };
     },
-    async attach(capability: string, command: CustomerArtworkAttach) {
+    async attach(capability: string, command: CustomerArtworkAttach, onFirst?: (shopId: string) => void) {
       if (
         !uuid.test(command.requestId) ||
         !uuid.test(command.assetId) ||
@@ -164,7 +168,9 @@ export function createCustomerArtworkLinks(input: {
         command.expectedVersion < 0
       )
         unavailable();
-      return answer(live(await input.store.attach(hash(capability), command)));
+      const grant = live(await input.store.attach(hash(capability), command));
+      if (grant.first) onFirst?.(grant.shopId);
+      return answer(grant);
     },
     async revoke(scope: PurchaseMerchant, purchaseId: string) {
       authority(scope);

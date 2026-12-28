@@ -138,6 +138,20 @@ test('store preferences share guidance and live wording across staff while CAS, 
       ).kind,
       'conflict',
     );
+    assert.deepEqual([initial.usageStatistics, initial.usageStatisticsVersion], [true, '0']);
+    const usageOff = {
+      action: 'usageStatistics' as const,
+      authority: initial.authority,
+      expectedVersion: '0',
+      usageStatistics: false,
+    };
+    await assert.rejects(service.save({ ...a, canEdit: false }, usageOff, 'usage-readonly-1'), /Edit permission/);
+    assert.equal((await service.save(a, usageOff, 'usage-write-1')).kind, 'saved');
+    assert.equal((await service.save(a, usageOff, 'usage-stale-1')).kind, 'conflict');
+    const afterUsage = await service.read(a);
+    assert.deepEqual([afterUsage.usageStatistics, afterUsage.usageStatisticsVersion], [false, '1']);
+    assert.deepEqual([afterUsage.notificationsVersion, afterUsage.wordingVersion], ['1', '1']);
+    assert.equal((await service.read(b)).usageStatistics, true, 'Another store is unaffected');
     await assert.rejects(
       service.save(
         { ...a, canEdit: false },

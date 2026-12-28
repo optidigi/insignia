@@ -32,6 +32,7 @@ import {
   productCursorTrail,
 } from '../shared/products-return-path';
 import { showAfterDialog } from '../shared/scroll-in-page.ts';
+import { reportUsageOnce } from '../shared/usage.ts';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import { useProductPicker } from '../shared/use-product-picker.ts';
 import type { SetupNotRemoved, SetupToRemove } from './product-setup-removal.ts';
@@ -61,8 +62,8 @@ const TAKE_OFF_READS = 36;
 function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean }) {
   const billing = useMonthlyBilling(monthlyBilling);
   const [choosingFor, setChoosingFor] = useState<number | null>(null);
-  const productionTools = useRef(billing.productionTools);
-  productionTools.current = billing.productionTools;
+  const setupCopy = useRef(billing.setupCopy);
+  setupCopy.current = billing.setupCopy;
   const { t, formatLocale } = useAdminLocale();
   const [flow, dispatch] = useReducer(productsReducer, undefined, initialProductsState);
   const { catalog: state, configurationFilter, search, appliedSearch, cursors, selectedIds, selectionNotice } = flow;
@@ -96,7 +97,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     if (document.documentElement.dataset.previewSetupCopy === 'true') setSetupCopyAvailable(true);
     else {
       try {
-        disposeActions = installSelectedProductActions(() => productionTools.current);
+        disposeActions = installSelectedProductActions(() => setupCopy.current);
         setSetupCopyAvailable(true);
       } catch {
         setSetupCopyAvailable(false);
@@ -135,6 +136,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   function changeSearch(value: string) {
     dispatch({ type: 'search-typed', value, request: cancelSearch() });
     searchTimer.current = setTimeout(() => void load(value.trim(), [null]), 300);
+    if (value.trim()) reportUsageOnce('products_searched', {});
   }
   useAdminPageReady(state.kind !== 'loading');
   function changeConfigurationFilter(value: ConfigurationFilter, refresh = true) {
@@ -325,7 +327,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   const canPreview = canCopySetup && !selected[0]?.isGiftCard;
   function copySetupToProducts() {
     const product = selected[0];
-    if (!billing.productionTools || !canCopySetup || !product) return;
+    if (!billing.setupCopy || !canCopySetup || !product) return;
     document.dispatchEvent(new CustomEvent('insignia:copy-product-setup', { detail: { productId: product.id } }));
   }
   useEffect(() => {
@@ -409,7 +411,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         </span>
       </div>
       <div class="resource-selection-actions resource-selection-desktop">
-        {canCopySetup && billing.productionTools && (
+        {canCopySetup && billing.setupCopy && (
           <AdminActionChip
             accessibilityLabel={t('editor:placementWorkflowPreview.copySetupToProducts')}
             onClick={copySetupToProducts}
@@ -417,7 +419,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             {t('editor:placementWorkflowPreview.copySetupToProducts')}
           </AdminActionChip>
         )}
-        {canCopySetup && billing.productionToolsUpgrade && (
+        {canCopySetup && billing.setupCopyUpgrade && (
           <AdminActionChip
             accessibilityLabel={t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}
             disabled
@@ -452,12 +454,12 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           commandFor="products-mobile-selection-actions"
         />
         <s-menu id="products-mobile-selection-actions" accessibilityLabel={t('products:actions.selectionActions')}>
-          {canCopySetup && billing.productionTools && (
+          {canCopySetup && billing.setupCopy && (
             <s-button onClick={copySetupToProducts}>
               {t('editor:placementWorkflowPreview.copySetupToProducts')}
             </s-button>
           )}
-          {canCopySetup && billing.productionToolsUpgrade && (
+          {canCopySetup && billing.setupCopyUpgrade && (
             <s-button disabled>{t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}</s-button>
           )}
           {chooseProducts && <s-button onClick={chooseProducts}>{t('products:planProducts.choose')}</s-button>}

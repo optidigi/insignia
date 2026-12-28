@@ -42,7 +42,13 @@ test('an unexpected guest session failure records one buyer failure and keeps th
   assert.deepEqual(await snapshot(composed), expected);
   assert.equal(recorded.length, 3);
   for (const value of recorded as Record<string, unknown>[]) {
-    assert.deepEqual(Object.keys(value).sort(), ['buyerStage', 'correlationId', 'errorClass']);
+    assert.deepEqual(Object.keys(value).sort(), [
+      'buyerStage',
+      'correlationId',
+      'errorClass',
+      'errorFunction',
+      'errorSite',
+    ]);
     assert.equal(value.buyerStage, 'artwork-session');
     assert.match(String(value.correlationId), UUID);
   }
@@ -63,6 +69,23 @@ test('an unexpected guest session failure records one buyer failure and keeps th
     },
   });
   assert.deepEqual(await snapshot(still), expected);
+});
+
+test('a failed guest session names the store that Shopify signed the request for', async () => {
+  const recorded: { store?: unknown }[] = [];
+  await handleGuestArtworkSession(sessionRequest(), {
+    services: async () => ({
+      guestShopDomain: async () => 'alpha.myshopify.com',
+      issueGuest: async () => {
+        throw new Error(secret);
+      },
+    }),
+    recordBuyerFailure: (value) => recorded.push(value),
+  });
+  assert.deepEqual(
+    recorded.map(({ store }) => store),
+    [{ shopDomain: 'alpha.myshopify.com' }],
+  );
 });
 
 test('handled guest session outcomes are not recorded as unexpected failures', async () => {

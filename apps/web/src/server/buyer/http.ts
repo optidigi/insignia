@@ -25,7 +25,13 @@ import {
   parseBuyerResponse,
 } from '@insignia/contracts';
 import { BuyerStateError } from '@insignia/database';
-import { type BuyerFailureDiagnostic, type BuyerTimingDiagnostic, createObservability } from '@insignia/observability';
+import {
+  type BuyerFailureDiagnostic,
+  type BuyerTimingDiagnostic,
+  createObservability,
+  describeErrorSite,
+  type ErrorStore,
+} from '@insignia/observability';
 import {
   CatalogReadError,
   ContextualPricingError,
@@ -242,6 +248,9 @@ async function handleRequest(
     logger.info('buyer_request_timing', { timing: value }),
 ): Promise<Response> {
   const requestId = randomUUID();
+  // Now, because Shopify's signature is only valid for a short time.
+  const signedShop = services?.guest.shopDomain?.(request).catch(() => null);
+  let knownShopId: string | undefined;
   let outcome: BuyerTimingDiagnostic['outcome'] = 'failure';
   const respond = (body: unknown, status = 200, headers?: Headers) =>
     Response.json(status < 400 ? parseBuyerResponse(route, body) : body, {
@@ -295,6 +304,7 @@ async function handleRequest(
       }),
     );
     if (!authority || authority.kind !== 'guest' || !authority.ownerHash) throw new HttpError(401, 'UNAUTHORIZED');
+    knownShopId = authority.shopId;
     const scope = {
       shopId: authority.shopId,
       installationGeneration: authority.installationGeneration,
@@ -357,7 +367,12 @@ async function handleRequest(
     }
     throw new HttpError(404, 'NOT_FOUND');
   };
-  const reject = (error: unknown) => {
+  const errorStore = async (): Promise<ErrorStore | undefined> => {
+    if (knownShopId) return { shopId: knownShopId };
+    const shopDomain = await signedShop;
+    return shopDomain ? { shopDomain } : undefined;
+  };
+  const reject = async (error: unknown) => {
     // The buyer has gone and no one reads the response: cancelled, not logged.
     const cancelled = request.signal.aborted && error !== undefined && error === request.signal.reason;
     outcome = cancelled ? 'cancelled' : 'failure';
@@ -384,6 +399,7 @@ async function handleRequest(
           proposalFailureStage(error) ??
           (route === 'quote-proposals' && request.method === 'POST' ? 'request-setup' : undefined);
         const kind = providerKind(error);
+        const store = failure.code === 'UNAVAILABLE' ? await errorStore() : undefined;
         diagnostic(
           {
             correlationId: requestId,
@@ -391,6 +407,8 @@ async function handleRequest(
             errorClass: failure.errorClass,
             ...(proposalStage === undefined ? {} : { proposalStage }),
             ...(kind === undefined ? {} : { providerKind: kind }),
+            ...(failure.code === 'UNAVAILABLE' ? describeErrorSite(error) : {}),
+            ...(store ? { store } : {}),
             ...(error instanceof BuyerRejectedError && error.market
               ? {
                   refusalReason: error.market.reason,
@@ -422,6 +440,6 @@ async function handleRequest(
     finishTiming(response);
     return response;
   } catch (error) {
-    return reject(error);
+    return await reject(error);
   }
 }

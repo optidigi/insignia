@@ -16,6 +16,7 @@ import {
 } from '../shared/production-sheet';
 import type { ProductionSheetResult } from '../shared/production-sheet-render';
 import { designsToMake, quantitiesOutdated, remainingTotal } from '../shared/purchase-remaining.ts';
+import { reportUsage } from '../shared/usage';
 import AdminSkeleton from './AdminSkeleton';
 import ProductionSheetPreview from './ProductionSheetPreview';
 
@@ -105,6 +106,7 @@ export default function PurchaseProductionSheet({
         anchor.click();
         anchor.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        reportUsage('production_sheet_downloaded', { orders: 1, omitted: 0 });
       },
     );
   }

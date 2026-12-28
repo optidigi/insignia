@@ -10,7 +10,9 @@ const view = {
   guidanceVersion: '0',
   wordingVersion: '0',
   notificationsVersion: '0',
+  usageStatisticsVersion: '0',
   notifications: { customerArtworkEmail: true },
+  usageStatistics: true,
   guidance: { dismissed: false, completedSteps: [] },
   overlays: { en: { locale: 'en', messages: {} } },
 };
@@ -142,7 +144,7 @@ test('an unexpected preferences failure is recorded by safe fields only and keep
     Object.keys(failure)
       .filter((key) => key !== 'shopId')
       .sort(),
-    ['adminRoute', 'correlationId', 'errorClass', 'errorCode', 'errorSite', 'httpMethod'],
+    ['adminRoute', 'correlationId', 'errorClass', 'errorCode', 'errorFunction', 'errorSite', 'httpMethod'],
   );
   assert.equal(failure.adminRoute, 'preferences');
   assert.equal(failure.httpMethod, 'GET');

@@ -21,6 +21,7 @@
   "dependencies": {
     "@insignia/application": "workspace:*",
     "@insignia/cart-authorization": "workspace:*",
+    "@insignia/contracts": "workspace:*",
     "@insignia/database": "workspace:*",
     "@insignia/observability": "workspace:*",
     "@insignia/shopify": "workspace:*",

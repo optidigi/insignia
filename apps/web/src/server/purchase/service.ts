@@ -22,6 +22,7 @@ import {
 } from '@insignia/contracts';
 import type { DurableCore, PurchaseRecord, PurchaseScope } from '@insignia/database';
 import { parseShopifyMinor } from '@insignia/domain';
+import type { TrackUsage } from '@insignia/observability';
 import type { OrderCharges } from '@insignia/shopify';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import type { OrderCard } from '../../../../../extensions/insignia-order-card/src/order-card.ts';
@@ -99,6 +100,7 @@ function chargedAmounts(charged: OrderCharges | undefined, currency: string, exp
 }
 export function createPurchaseServices(input: {
   core: DurableCore;
+  track?: TrackUsage;
   appOrigin: string;
   authenticate(request: Request, options?: AdminAuthenticationOptions): Promise<AdminActor | null>;
   assertCurrentAccess?: (actor: AdminActor) => Promise<void>;
@@ -557,7 +559,18 @@ export function createPurchaseServices(input: {
       const authority = scope(actor);
       const asset = await input.core.artwork.get(authority, command.assetId);
       if (!asset || asset.ownerKind !== 'merchant') throw new Error('ARTWORK_UNAVAILABLE');
-      return attachPurchaseArtwork({ ...authority, ownerHash: asset.ownerHash }, { ...command, purchaseId }, store);
+      return attachPurchaseArtwork(
+        { ...authority, ownerHash: asset.ownerHash },
+        { ...command, purchaseId },
+        {
+          appendArtwork: (owner, attachment) =>
+            store.appendArtwork(owner, attachment, () =>
+              input.track?.({ shopId: actor.tenantShopId, staffId: actor.staffId }, 'missing_artwork_received', {
+                source: 'merchant',
+              }),
+            ),
+        },
+      );
     },
     async download(
       actor: AdminActor,

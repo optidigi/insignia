@@ -13,6 +13,7 @@ import {
   productionOrderWarnings,
   productionSheetIdentity,
 } from '../shared/production-sheet';
+import { reportUsage } from '../shared/usage';
 import AdminActionChip from './AdminActionChip';
 import '../styles/artwork-archive-download.css';
 
@@ -90,6 +91,11 @@ export default function ArtworkArchiveDownload({
         anchor.click();
         anchor.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        reportUsage('artwork_zip_downloaded', {
+          orders: archive.purchases.length,
+          files: archive.files,
+          omitted: archive.entries.filter((entry) => !entry.file).length,
+        });
         try {
           hostToast()?.show(translateUi('exports:artworkArchiveDownload.downloaded'));
         } catch {

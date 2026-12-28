@@ -27,6 +27,7 @@ type Overrides = {
   merchantPreviews?: Partial<DurableCore['merchantPreviews']>;
   tenants?: Partial<DurableCore['tenants']>;
   webhooks?: Partial<DurableCore['webhooks']>;
+  storeAnalytics?: Partial<DurableCore['storeAnalytics']>;
   credentials?: Partial<DurableCore['credentials']>;
   close?: DurableCore['close'];
 };
@@ -62,6 +63,17 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       save: unexpected,
       ...overrides.preferences,
     },
+    storeAnalytics: {
+      identity: unexpected,
+      shopId: unexpected,
+      inboxShopId: unexpected,
+      countDesigner: unexpected,
+      takeDesignerDay: unexpected,
+      claimDeletion: unexpected,
+      rememberDeletedPerson: unexpected,
+      settleDeletion: unexpected,
+      ...overrides.storeAnalytics,
+    },
     includedProducts: {
       read: unexpected,
       upcoming: unexpected,
@@ -83,6 +95,8 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       settleNotification: unexpected,
       ...overrides.customerArtwork,
     },
+    storePlans: { see: async () => null },
+    storeSwitches: { read: async () => ({ testStore: false, audiences: {}, exceptions: {} }) },
     customerPrivacy: {
       finalizePendingShops: unexpected,
       cleanupInboxes: unexpected,

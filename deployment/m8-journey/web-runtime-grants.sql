@@ -125,6 +125,24 @@ DO $$ BEGIN
 END $$;
 GRANT SELECT ON public.customer_artwork_notifications,public.customer_artwork_epoch TO insignia_runtime;
 GRANT UPDATE(state,attempts,claimed_at,settled_at,retry_at,provider_receipt,capability_hash) ON public.customer_artwork_notifications TO insignia_runtime;
+-- Usage tracking: the store's analytics ID and the daily counts of the Designer. What PostHog has to delete is the worker's.
+DO $$ BEGIN
+  IF to_regclass('public.store_analytics') IS NOT NULL THEN
+    GRANT SELECT, INSERT(shop_id, secret) ON public.store_analytics TO insignia_runtime;
+  END IF;
+  IF to_regclass('public.designer_days') IS NOT NULL THEN
+    GRANT SELECT, INSERT, UPDATE(counts), DELETE ON public.designer_days TO insignia_runtime;
+  END IF;
+END $$;
+-- Features per store on top of the plan: only the dashboard changes them, and only it sees who did. The base grants of a
+-- new login cover every table, so take those back. The last plan seen is web's own.
+DO $$ BEGIN
+  IF to_regclass('public.store_exceptions') IS NOT NULL THEN
+    REVOKE ALL ON public.feature_settings, public.store_exceptions, public.test_stores, public.operator_changes FROM insignia_runtime;
+    GRANT SELECT ON public.feature_settings, public.store_exceptions, public.test_stores TO insignia_runtime;
+    GRANT SELECT, INSERT, UPDATE(plan, seen_at) ON public.store_plans TO insignia_runtime;
+  END IF;
+END $$;
 -- A publication waits while the worker removes a product's fields of an earlier installation.
 DO $$ BEGIN
   IF to_regclass('public.leftover_product_fields') IS NOT NULL THEN
