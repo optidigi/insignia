@@ -4,7 +4,13 @@ import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { createUsageTracking, type UsageStore } from '../dist/index.js';
 
-type Sent = { event: string; distinct_id: string; uuid: string; timestamp: string; properties: Record<string, unknown> };
+type Sent = {
+  event: string;
+  distinct_id: string;
+  uuid: string;
+  timestamp: string;
+  properties: Record<string, unknown>;
+};
 const shopId = randomUUID();
 const analyticsId = randomUUID();
 const staffId = '8675309';

@@ -175,8 +175,7 @@ export function createUsageTracking(input: {
         const identity = await store.identity(shopId);
         if (!identity || identity.plan === plan) return;
         const from = await store.changePlan(shopId, plan);
-        if (from)
-          await send({ shopId }, { name: 'plan_changed', properties: { from, to: plan } }, new Date(now()));
+        if (from) await send({ shopId }, { name: 'plan_changed', properties: { from, to: plan } }, new Date(now()));
       });
     },
     async stop(timeoutMs) {

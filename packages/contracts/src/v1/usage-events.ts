@@ -76,7 +76,11 @@ export const UsageEventSchema = z.discriminatedUnion('name', [
   event('artwork_link_created', {}),
   event('missing_artwork_received', { source: z.enum(['customer', 'merchant']) }),
   /** Do customized orders match what was signed? */
-  event('order_recorded', { result: z.enum(ORDER_USAGE_RESULTS), test_order: z.boolean(), artwork_to_follow: z.boolean() }),
+  event('order_recorded', {
+    result: z.enum(ORDER_USAGE_RESULTS),
+    test_order: z.boolean(),
+    artwork_to_follow: z.boolean(),
+  }),
 ]);
 export type UsageEvent = z.infer<typeof UsageEventSchema>;
 export type UsageEventName = UsageEvent['name'];
