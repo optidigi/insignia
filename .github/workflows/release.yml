@@ -1,33 +1,20 @@
 name: release
 
-# Insignia variant of the shared Optidigi release template. One product, one release, one git tag:
-# the Shopify app's four images and the marketing site (apps/site, insignia-site) are released
-# together from one commit, and an older commit rolls both back. Differences from the template: APP_PATHS
-# and STABLE_GIT_TAG (here the whole repository and `stable`), walking back to the newest commit that
-# has all images when the chosen one lacks any, and no scheduled release: a schedule would undo a
-# rollback and skip the migration and queue-schema promote check (deployment/m5-runtime/README.md).
-#
-# Moves the :stable channel to the images CI already built for one commit. Staging follows :main.
-# Prod follows :stable while its infra env tracks it (Optidigi/infra README, "Release
-# channels"; restored 11 Dec 2026), so moving :stable deploys production. Nothing
-# is rebuilt: :stable is exactly the bytes CI tested. The git tag STABLE_GIT_TAG marks the chosen
-# commit; when that commit has no images of its own, the summary names the commit whose images
-# were released.
-#
-#   Actions → release                 release current main
-#   Actions → release, commit=<sha>   release that commit (an older one = rollback)
-#   git push origin v1.2.3            release the tagged commit
+# Promote exactly one qualified main SHA for app and site. No schedule:
+# a scheduled release would undo a rollback and skip manual migration,
+# queue-schema and Shopify profile review (deployment/m5-runtime/README.md).
 on:
   workflow_dispatch:
     inputs:
       commit:
-        description: Commit to release (empty = current main; an older commit rolls back)
+        description: Full main commit SHA (empty = current main; an older qualified commit rolls back)
         required: false
         default: ""
   push:
     tags: ["v*"]
 
 permissions:
+  actions: read
   contents: write # move the STABLE_GIT_TAG git tag
   packages: write # tag images in GHCR
 
@@ -45,8 +32,6 @@ env:
     ghcr.io/optidigi/insignia-site
   # Tag CI puts on each image for a commit (images.yml): {sha} = full commit sha.
   COMMIT_TAG: sha-{sha}
-  # Only commits touching these paths count for this app (empty = the whole repository).
-  APP_PATHS: ""
   # Git tag marking the released commit.
   STABLE_GIT_TAG: stable
 
@@ -57,8 +42,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           fetch-depth: 0
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,17 +56,16 @@ jobs:
           set -euo pipefail
           say() { echo "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
 
+          [[ -z $INPUT_COMMIT || $INPUT_COMMIT =~ ^[0-9a-f]{40}$ ]] || { say "Enter a full commit SHA."; exit 1; }
           case $GITHUB_EVENT_NAME in
             push) commit=$GITHUB_SHA ;;
-            *) commit=$(git rev-parse "${INPUT_COMMIT:-origin/main}^{commit}") ;;
+            *) commit=$(git rev-parse --verify --end-of-options "${INPUT_COMMIT:-origin/main}^{commit}") ;;
           esac
 
           accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
-          # CI builds images only for commits it qualifies (a docs-only commit has none, and commits
-          # from before app and site were published together lack some), so release the images of the
-          # newest commit at or before the chosen one that has every image. The git tag still marks the
-          # chosen commit; the summary names both.
-          declare -A pull; found=
+          [[ $commit =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$commit" origin/main || { say "$commit is not on main."; exit 1; }
+          declare -A pull
           for image in $IMAGES; do
             repo=${image#ghcr.io/}
             pull[$repo]=$(curl -fsS -u "x:$GH_TOKEN" "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
@@ -97,34 +85,37 @@ jobs:
               esac
             done
           }
-          # shellcheck disable=SC2086
-          for c in $(git rev-list --first-parent -n 100 "$commit" -- $APP_PATHS); do
-            if has_all "$c"; then found=$c; break; fi
-          done
-          [[ -n $found ]] || { say "No complete image set for ${commit:0:7} or the 100 commits before it."; exit 1; }
-          [[ $found == "$commit" ]] || say "${commit:0:7} has no complete image set of its own: releasing that of ${found:0:7}, the newest commit before it."
+          has_all "$commit" || { say "No complete image set for $commit. Select a qualified SHA explicitly."; exit 1; }
 
           # Re-tag in the registry (no rebuild; the digest stays identical, which the server relies on).
-          tag=${COMMIT_TAG//\{sha\}/$found}
+          tag=${COMMIT_TAG//\{sha\}/$commit}
           # First check that every image exists for this commit, then tag them all.
-          mkdir -p m; i=0
+          umask 077
+          mkdir m; i=0
+          : > released
           for image in $IMAGES; do
             i=$((i+1)); repo=${image#ghcr.io/}
             token=$(curl -fsS -u "x:$GH_TOKEN" "https://ghcr.io/token?scope=repository:$repo:pull,push" | jq -r .token)
             curl -fsS -D "m/$i.h" -o "m/$i.json" -H "Authorization: Bearer $token" -H "Accept: $accept" \
-              "https://ghcr.io/v2/$repo/manifests/$tag" || { say "$image:$tag does not exist (CI has not published ${found:0:7})."; exit 1; }
+              "https://ghcr.io/v2/$repo/manifests/$tag" || { say "$image:$tag does not exist (CI has not published ${commit:0:7})."; exit 1; }
             echo "$token" > "m/$i.token"
-            echo "$image@$(grep -i '^docker-content-digest:' "m/$i.h" | cut -d' ' -f2 | tr -d '\r')" >> released
+            digest="sha256:$(sha256sum "m/$i.json" | cut -d' ' -f1)"
+            [[ $(grep -i '^docker-content-digest:' "m/$i.h" | cut -d' ' -f2 | tr -d '\r') == "$digest" ]]
+            echo "$image@$digest" >> released
           done
+          node scripts/ci/qualified-release.mts "$commit" > m/verified.json
+          jq -se --arg sha "$commit" 'length == 1 and .[0].sha == $sha' m/verified.json >/dev/null
+          jq -r '"Verified CI run \(.ci), attempt \(.attempt), publication \(.publication), attempt \(.publicationAttempt)."' m/verified.json >> "$GITHUB_STEP_SUMMARY"
           i=0
           for image in $IMAGES; do
             i=$((i+1)); repo=${image#ghcr.io/}
-            curl -fsS -X PUT -H "Authorization: Bearer $(cat "m/$i.token")" \
+            curl -fsS -D "m/$i.put" -X PUT -H "Authorization: Bearer $(cat "m/$i.token")" \
               -H "Content-Type: $(grep -i '^content-type:' "m/$i.h" | cut -d' ' -f2 | tr -d '\r')" \
               --data-binary "@m/$i.json" "https://ghcr.io/v2/$repo/manifests/stable" >/dev/null
+            [[ $(grep -i '^docker-content-digest:' "m/$i.put" | cut -d' ' -f2 | tr -d '\r') == "sha256:$(sha256sum "m/$i.json" | cut -d' ' -f1)" ]]
           done
 
           git tag -f "$STABLE_GIT_TAG" "$commit"
           git push -fq origin "refs/tags/$STABLE_GIT_TAG"
-          say "Released ${commit:0:7} (images of ${found:0:7}) as :stable. Prod follows :stable through its infra tracker:"
+          say "Released $commit as :stable. Prod follows :stable through its infra tracker:"
           sed 's/^/- /' released >> "$GITHUB_STEP_SUMMARY"

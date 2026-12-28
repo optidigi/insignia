@@ -1,5 +1,7 @@
 # Insignia
 
+Permanent staging remains in service. See [release channels](deployment/m5-runtime/README.md#release-channels) for exact image selection and rollback.
+
 Insignia lets Shopify merchants sell customized products. Merchants configure artwork placements,
 decoration methods, and prices in Shopify admin. Buyers upload artwork and review a quote in the
 storefront Designer. Shopify Functions apply the signed price to the cart and validate it at checkout.

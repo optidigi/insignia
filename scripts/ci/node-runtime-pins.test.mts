@@ -100,7 +100,12 @@ test('every CI Node setup reads .node-version instead of spelling a version', as
   const setups = grep('uses: actions/setup-node@', ...ciFiles);
   assert.deepEqual(
     setups.map(({ file }) => file),
-    ['.github/actions/restore-workspace/action.yml', '.github/workflows/ci.yml', '.github/workflows/images.yml'],
+    [
+      '.github/actions/restore-workspace/action.yml',
+      '.github/workflows/ci.yml',
+      '.github/workflows/images.yml',
+      '.github/workflows/release.yml',
+    ],
   );
   const unpinned: string[] = [];
   for (const { file, at } of setups) {

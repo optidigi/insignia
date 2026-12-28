@@ -6,6 +6,8 @@ This file owns current status, deployed identities, known limits and open owner/
 
 Updated 28 December 2026.
 
+**Before changing delivery.** Permanent staging remains assigned to this review. Finish or explicitly transfer it before any cutover ([infra rollout status](https://github.com/optidigi/infra/blob/main/docs/staging-rollout.md)). The fixed release below predates qualification receipts. Before enabling the new release workflow, finish that release and secure a tested recovery path, or arrange reviewed requalification of its exact bytes. Never substitute a later build. This change records no deployment or Shopify approval.
+
 **One hardening round before the resubmission** (owner, 25 December). Everything is built and reviewed on staging first; production gets it in one release with one Shopify app version.
 
 1. **Build: done.** Publishing without the hold, the release verifier or the `read_publications` scope is live on staging. Docs and code comments are shortened.

@@ -1,5 +1,7 @@
 # Working on Insignia
 
+Before a release, check [staging and release channels](deployment/m5-runtime/README.md#release-channels) and the active Shopify review. Keep production migrations manual.
+
 Start with the [active assignment](docs/delivery/state.md#active-assignment), not the delivery history. Verify checkout, branch, HEAD and dirty changes; preserve existing work. Use [README](README.md) for setup and package scripts for executable commands.
 
 Inspect the affected code, tests and running behavior to establish what exists. The [specification](docs/specification.md) owns intended product behavior; read only affected sections. Report discrepancies rather than treating a bug as the intended contract.

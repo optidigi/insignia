@@ -1,5 +1,7 @@
 # Shopify review resubmission
 
+Keep permanent staging available until review finishes or is explicitly handed over. Confirm the dev-store callback, profile and [exact image set](../../deployment/m5-runtime/README.md#release-channels) before changing the reviewer instructions.
+
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases.
 
 **Left to do (owner):**

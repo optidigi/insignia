@@ -1,5 +1,7 @@
 # PostgreSQL adapter
 
+Permanent staging still uses the guarded deploy path. Use the [exact release images](../../deployment/m5-runtime/README.md#release-channels) for rehearsals. Production migrations remain manual.
+
 `migrations/` is the application's schema, applied in order with dbmate. pg-boss installs its own schema. Kysely gives typed queries; other packages use the database through `createDurableCore`.
 
 - **An applied migration never changes**, not even a comment. Correct it with a new one. A down migration drops data and is for disposable databases only.

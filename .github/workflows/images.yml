@@ -1,4 +1,5 @@
 name: Release image custody
+run-name: Publish images from ci run ${{ github.event.workflow_run.id }}
 
 # Durable image custody (owner decision D6). After a successful CI run (ci.yml) for a push to main,
 # copy the exact qualified image archives of that commit to GHCR: the four app images (private) and
@@ -50,6 +51,10 @@ jobs:
           set -euo pipefail
           run_id=$(node scripts/ci/release-source.mts --sha "$SOURCE_SHA" --trigger "$RUN_ID")
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+          if [[ -n $run_id ]]; then
+            attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .run_attempt)
+            echo "attempt=$attempt" >> "$GITHUB_OUTPUT"
+          fi
       - name: Download the qualified image archives of that run
         if: steps.source.outputs.run-id != ''
         # Every attempt of the run: "Re-run failed jobs" keeps the archives of jobs that already passed
@@ -153,6 +158,9 @@ jobs:
                 echo "::error::insignia-$name:$tag pushed $pushed, archive holds $expected"
                 exit 1
               fi
+              if [[ $tag == "sha-$SOURCE_SHA" ]]; then
+                echo "ghcr.io/$owner/insignia-$name@$expected" >> "$RUNNER_TEMP/digests"
+              fi
               echo "| insignia-$name | $tag | $expected |" >> "$GITHUB_STEP_SUMMARY"
             done
           }
@@ -180,6 +188,14 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             -f "$idir/Containerfile" -t "$image" "$idir" >/dev/null
+          # Check the final wrapper contains the exact qualified host package.
+          container=$(docker create "$image" /unused)
+          trap 'docker rm "$container" >/dev/null' EXIT
+          mkdir "$RUNNER_TEMP/wrapper"
+          for file in inspector.tar inspector.tar.sha256 receipt.json; do
+            docker cp "$container:/$file" "$RUNNER_TEMP/wrapper/$file"
+            cmp "$idir/$file" "$RUNNER_TEMP/wrapper/$file"
+          done
           skopeo copy "docker-daemon:$image" "oci-archive:$idir/artwork-inspector-image.tar:$image"
           push inspector-host artwork-inspector-image.tar "${app_tags[@]}"
           anonymous_status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$inspector_token_url")
@@ -207,6 +223,29 @@ jobs:
             fi
           done
           exit "$public"
+      - name: Bind all five manifests to push and archive attempts
+        if: steps.source.outputs.run-id != ''
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SOURCE: ${{ steps.source.outputs.run-id }}
+          SOURCE_ATTEMPT: ${{ steps.source.outputs.attempt }}
+        run: |
+          set -euo pipefail
+          [[ $(wc -l < "$RUNNER_TEMP/digests") == 5 ]]
+          jq -Rn '{version:1, sha:env.SHA, ci:env.CI_ID, attempt:env.ATTEMPT,
+            source:env.SOURCE, sourceAttempt:env.SOURCE_ATTEMPT, publication:env.GITHUB_RUN_ID,
+            publicationAttempt:env.GITHUB_RUN_ATTEMPT, digests:[inputs]}' \
+            < "$RUNNER_TEMP/digests" > "$RUNNER_TEMP/qualification.json"
+      - name: Retain the complete digest set for release
+        if: steps.source.outputs.run-id != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qualification-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qualification.json
+          if-no-files-found: error
+          retention-days: 90
 
   main:
     # Points :main at the newest main commit whose five sha-<commit> images all exist. Serialized, and it

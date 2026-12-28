@@ -163,6 +163,8 @@ Delete this section when both environments are done.
 
 ### Adding a release profile
 
+Bind the profile, Shopify version and migration plan to the same SHA as the [qualified image set](#release-channels). A receipt does not verify Shopify activation or the current production ledger.
+
 [`runtime-release-profile.ts`](../../packages/shopify/src/runtime-release-profile.ts) lists the running and the rollback release of each environment, with what the [store check](../../docs/specification.md#store-check) expects of a store. There is no default. For a new version, in one PR:
 
 - Add an entry, as the first of its app: `name` (production: the version tag; staging: `staging-` plus the version tag), `activeVersionRef` (the version's ID), `functions` (the Function build it runs), `app` and `maxLineFlags` (the highest header `flags` its Functions accept: 1 for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price), 3 also for [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices)).
@@ -531,8 +533,14 @@ docker logout ghcr.io
 App and marketing site are one product with one release and one Git tag.
 
 - **Staging (`:main`).** Image custody moves `:main` to the newest commit whose five images all exist. The infra tracker checks it every 5 minutes, so a merge runs on staging about 12 minutes later.
-- **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) tags the five images of one commit as `:stable`, without a rebuild, and moves the Git tag `stable`. For a commit without a full set it takes the newest earlier one that has all five. It runs only when started by hand or by a `v*` tag.
+- **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) tags the five images of one commit as `:stable`, without a rebuild, and moves the Git tag `stable`. It refuses an incomplete set, including a docs-only commit. Select the intended full main SHA explicitly. It runs only when started by hand or by a `v*` tag.
 - **Rollback.** Release an older commit (Actions → release, `commit=<sha>`); app and site go back together and stay there until someone releases again. First check the [rollback limits](#rollback-limits) and run the [promote check for a rollback](#promote-check-for-a-rollback).
+
+**Before cutover.** Keep permanent staging and the inspector available for Shopify review. Check the [infra rollout status](https://github.com/optidigi/infra/blob/main/docs/staging-rollout.md) before changing routes, data or callbacks. A staging tag alone gives no production approval.
+
+**Qualification.** Run release from main. The latest exact main push must pass `ci`. When the queue supplied the archives, its matching attempt must still pass qualification, database, restore and packaging checks. The matching successful custody run supplies a 90-day `qualification-<attempt>` receipt. Release hashes all five manifests against it before any write. Missing, stale or expired proof blocks rollback too. Keep recovery copies and verify rollback eligibility before promoting. Do not tag historical commits or retry historical workflows, which can run older policy. Restrict tag creation and release access in GitHub before rollout.
+
+Registry writes are sequential. If one fails, freeze tracking and reconcile the entire app and site set against the last verified digests before resuming. Confirm both stacks and the Git tag after release.
 
 **Migrations** are separate from the images. Write them by the [migration rules](../../packages/database/README.md#writing-a-migration).
 
@@ -629,7 +637,7 @@ Staging applies migrations by itself on deploy; production applies each one by h
 - **Schema owner.** The database role `insignia`. `psql` inside the `db` container connects as it over the local socket, so no password is read, typed or printed. Never apply a migration as a runtime role.
 - **Migrator.** `scripts/operations/guarded-migration.mts`, in the operations image `insignia-heartbeat`. It prints the SQL of the **next** migration only, in one transaction with a `lock_timeout` of 5 seconds. You pass the ledger you expect: its row count and last version. Any difference, or any failure, leaves nothing applied. It refuses a migration that is older than one already applied: give it a new timestamp.
 
-**From the image**, on the operator machine. Use the image of the commit being deployed, or of the newest commit before it that has images. [Pull it](#image-custody-ghcr) first when the host doesn't have it.
+**From the image**, on the operator machine. Use only the qualified image of the exact commit being deployed. Stop if it is missing. [Pull it](#image-custody-ghcr) first when the host doesn't have it.
 
 ```sh
 IMG=ghcr.io/optidigi/insignia-heartbeat:sha-<commit>
@@ -660,6 +668,8 @@ migrate() { local sql; sql=$(node scripts/operations/guarded-migration.mts "$@")
 On an existing installation, apply only the grants a migration names. Don't rerun old bootstrap grants over later ones.
 
 ### Notes for a new migration
+
+Record the qualified SHA, starting schema, grants, queue compatibility, rehearsal result and rollback limit. Keep the staging guard in place and production application manual.
 
 Most migrations need none. One that needs steps beyond the commands above gets a short subsection here: before or after the images, the separate grants file, any `transaction:false` procedure, and the readback. Add its row to the [rollback limits](#rollback-limits) in the same PR. Once it is applied on staging and production, delete the steps and keep the row while a rollback target is older.
 
