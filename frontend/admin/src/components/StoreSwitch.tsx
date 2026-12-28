@@ -18,6 +18,9 @@ type Client = ReturnType<typeof createMerchantPreferencesClient>;
 /** The page's client and its first read, which all switches share. */
 export type StorePreferences = { client: Client; firstRead: Promise<MerchantPreferencesView> };
 
+/** The switch used last, if it had the focus. Only that one takes it back after its save. */
+let focusAfterSave: HTMLElement | null = null;
+
 /** One yes/no choice for the whole store, saved at once. */
 export default function StoreSwitch({
   id,
@@ -40,7 +43,6 @@ export default function StoreSwitch({
   const generation = useRef(0);
   const operation = useRef(0);
   const field = useRef<HTMLElementTagNameMap['s-switch']>(null);
-  const restoreFocus = useRef(false);
   const mounted = useRef(true);
   useEffect(
     () => () => {
@@ -72,7 +74,7 @@ export default function StoreSwitch({
     if (!preferences || state.phase !== 'ready' || !state.canEdit || state.enabled === enabled) return;
     const { client } = preferences;
     // A retry's button leaves with its banner, so focus returns to the switch it changed.
-    restoreFocus.current = again || document.activeElement === field.current;
+    focusAfterSave = again || document.activeElement === field.current ? field.current : null;
     const current = ++operation.current;
     dispatch({ type: 'change-requested', operation: current, enabled });
     try {
@@ -83,7 +85,7 @@ export default function StoreSwitch({
       if (!mounted.current) return;
       if (error instanceof MerchantPreferencesConflictError) {
         dispatch({ type: 'save-conflicted', operation: current });
-        show(client.read());
+        show(client.refresh());
         return;
       }
       dispatch({ type: 'save-failed', operation: current, reason: isShopifyBusy(error) ? 'busy' : 'failed' });
@@ -99,8 +101,8 @@ export default function StoreSwitch({
     if (notice === 'saved') hostToast()?.show(translateUi('settings:storeSwitch.notice.saved'));
   }, [notice, state.operation]);
   useLayoutEffect(() => {
-    if (saving || !restoreFocus.current) return;
-    restoreFocus.current = false;
+    if (saving || !focusAfterSave || focusAfterSave !== field.current) return;
+    focusAfterSave = null;
     // Same as the language field: re-enabling must not leave focus on the document.
     const frame = requestAnimationFrame(() => {
       if (

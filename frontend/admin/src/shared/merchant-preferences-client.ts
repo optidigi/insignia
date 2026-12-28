@@ -86,11 +86,16 @@ export function createMerchantPreferencesClient(
       throw error;
     }
   }
-  async function load(): Promise<MerchantPreferencesView> {
+  /** Resends nothing: an unfinished save stays for its own retry. */
+  async function refresh(): Promise<MerchantPreferencesView> {
     const view = MerchantPreferencesViewSchema.parse(await request(endpoint));
     if (current && (view.shop !== current.shop || view.authority !== current.authority))
       for (const section of sections) clear(section);
     current = view;
+    return view;
+  }
+  async function load(): Promise<MerchantPreferencesView> {
+    const view = await refresh();
     restore(view);
     // Resume only the exact saved intent, with its original key and authority.
     let resumed = false;
@@ -145,6 +150,7 @@ export function createMerchantPreferencesClient(
   }
   return {
     read: () => queued(load),
+    refresh: () => queued(refresh),
     saveGuidance: (guidance: MerchantGuidance) => {
       const observedVersion = current?.guidanceVersion;
       return queued(() => save('guidance', guidance, observedVersion));

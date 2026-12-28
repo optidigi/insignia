@@ -7,7 +7,7 @@ type Scenario = {
   enabled?: boolean;
   canEdit?: boolean;
   save?: 'saved' | 'error' | 'conflict';
-  saveOutcomes?: ('saved' | 'error')[];
+  saveOutcomes?: ('saved' | 'error' | 'conflict')[];
   hold?: { release?: () => void };
   noToast?: boolean;
   readFails?: boolean;
@@ -62,7 +62,8 @@ async function openSettings(t: Parameters<typeof browserFixture>[0], scenario: S
     const outcome = scenario.saveOutcomes?.shift() ?? scenario.save;
     if (outcome === 'error') return route.fulfill({ status: 503, json: { error: 'Store preferences unavailable' } });
     if (outcome === 'conflict') {
-      view = { ...view, notificationsVersion: '4', notifications: { customerArtworkEmail: false } };
+      if (body.usageStatistics !== undefined) view = { ...view, usageStatisticsVersion: '9' };
+      else view = { ...view, notificationsVersion: '4', notifications: { customerArtworkEmail: false } };
       return route.fulfill({
         status: 409,
         json: { kind: 'conflict', message: 'Store preferences changed. Reload before saving again.' },
@@ -267,4 +268,48 @@ test('staff without edit access see the usage statistics choice but cannot chang
   const usage = page.getByRole('checkbox', { name: 'Share this store’s usage statistics', exact: true });
   await page.getByText('Only staff who can edit Insignia can change this.', { exact: false }).nth(1).waitFor();
   assert.deepEqual([await usage.isChecked(), await usage.isDisabled()], [true, true]);
+});
+
+test('a conflict on one switch leaves the unfinished save of the other to its own Try again', {
+  timeout: 30000,
+}, async (t) => {
+  const saves: { key: string | null; body: unknown }[] = [];
+  const page = await openSettings(t, { saves, saveOutcomes: ['error', 'conflict'] });
+  const usage = page.getByRole('checkbox', { name: 'Share this store’s usage statistics', exact: true });
+  await emailSwitch(page).click();
+  const retry = page.getByRole('button', { name: 'Try again', exact: true });
+  await retry.waitFor();
+  await usage.click();
+  await page.getByText('This setting was changed somewhere else.', { exact: false }).waitFor();
+  await usage.click({ trial: true });
+  assert.equal(saves.length, 2, 'the email save is not sent again');
+  assert.deepEqual([await emailSwitch(page).isChecked(), await usage.isChecked()], [true, true]);
+  await retry.click();
+  await page.waitForFunction(() => (window as unknown as { insigniaToasts: string[] }).insigniaToasts.length === 1);
+  assert.equal(await emailSwitch(page).isChecked(), false);
+  assert.equal(saves[2]?.key, saves[0]?.key);
+});
+
+test('focus returns to the switch used last, not to the one whose save ends first', { timeout: 30000 }, async (t) => {
+  const hold: { release?: () => void } = {};
+  const page = await openSettings(t, { hold });
+  const usage = page.getByRole('checkbox', { name: 'Share this store’s usage statistics', exact: true });
+  const savesDone = (count: number) =>
+    page.waitForFunction(
+      (done) => (window as unknown as { insigniaToasts: string[] }).insigniaToasts.length === done,
+      count,
+    );
+  await emailSwitch(page).click({ trial: true });
+  await emailSwitch(page).press('Space');
+  await status(page).filter({ hasText: 'Saving…' }).waitFor();
+  await usage.press('Space');
+  await page.locator('[data-store-switch-status="usage-statistics"]').filter({ hasText: 'Saving…' }).waitFor();
+  const secondSave = page.waitForRequest((request) => request.method() === 'POST');
+  hold.release?.();
+  await Promise.all([savesDone(1), secondSave]);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'customer-artwork-email');
+  hold.release?.();
+  await savesDone(2);
+  await page.waitForFunction(() => document.activeElement?.id === 'usage-statistics');
 });
