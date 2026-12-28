@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import type { StoreException } from '@insignia/contracts';
 import { sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createSwitchboard, type Switchboard } from '../src/index.js';
+import { createSwitchboard, type OperatorChange, type Switchboard } from '../src/index.js';
 import { createStoreAnalyticsRepository } from '../src/repositories/store-analytics.js';
 import {
   createErasableShop,
@@ -14,6 +15,7 @@ import {
 import { openTestDatabase } from './support/postgres.js';
 
 const by = { operator: 'owner@example.com', reason: 'Asked for it' };
+const MARK = { from: false, to: true };
 const NONE = { testStore: false, audiences: {}, exceptions: {} };
 
 describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 30_000 }, () => {
@@ -56,8 +58,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
   it('keeps an exception per store and feature, and writes who changed what and why', async () => {
     const [shop, other] = [await createErasableShop(db), await createErasableShop(db)];
     expect(await board.read(shop.shopId)).toEqual(NONE);
-    const set = (allowed: boolean, endsAt: string | null) =>
-      board.setException(by, shop.shopId, { name: 'm5.logo-later', exception: { allowed, endsAt } });
+    const name = 'm5.logo-later';
+    const present = async () => (await board.read(shop.shopId)).exceptions[name] ?? null;
+    const set = async (allowed: boolean, endsAt: string | null) =>
+      board.setException(by, shop.shopId, { name, from: await present(), to: { allowed, endsAt } });
     expect(await set(true, '2027-01-31T00:00:00.000Z')).toBe('changed');
     expect(await set(true, '2027-01-31T00:00:00.000Z')).toBe('unchanged');
     const [first] = Object.values((await board.read(shop.shopId)).exceptions);
@@ -68,7 +72,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     expect(await board.read(shop.shopId)).toEqual({ ...NONE, exceptions: { 'm5.logo-later': off } });
     expect(await board.read(other.shopId)).toEqual(NONE);
     for (const result of ['changed', 'unchanged'])
-      expect(await board.setException(by, shop.shopId, { name: 'm5.logo-later', exception: null })).toBe(result);
+      expect(await board.setException(by, shop.shopId, { name, from: await present(), to: null })).toBe(result);
     expect(await board.read(shop.shopId)).toEqual(NONE);
     const line = { ...by, action: 'store_exception', subject: 'm5.logo-later' };
     expect(await changes(shop)).toEqual([
@@ -80,27 +84,26 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
 
   it('keeps a number of products of its own, where no number means no limit', async () => {
     const shop = await createErasableShop(db);
+    const name = 'included-products';
+    let from: StoreException | null = null;
     for (const places of [25, null]) {
-      const exception = { places, endsAt: null };
-      expect(await board.setException(by, shop.shopId, { name: 'included-products', exception })).toBe('changed');
-      expect((await board.read(shop.shopId)).exceptions).toEqual({
-        'included-products': { allowed: true, ...exception },
-      });
+      const to: StoreException = { allowed: true, places, endsAt: null };
+      expect(await board.setException(by, shop.shopId, { name, from, to })).toBe('changed');
+      expect((await board.read(shop.shopId)).exceptions).toEqual({ [name]: to });
+      from = to;
     }
     for (const places of [0, 1001, 1.5])
-      await expect(
-        board.setException(by, shop.shopId, { name: 'included-products', exception: { places, endsAt: null } }),
-      ).rejects.toThrow();
+      await expect(board.setException(by, shop.shopId, { name, from, to: { places, endsAt: null } })).rejects.toThrow();
   });
 
   it('sets who gets a feature for all stores, and marks a test store for usage events too', async () => {
     const shop = await createErasableShop(db);
     const analytics = createStoreAnalyticsRepository(db);
     expect(await analytics.identity(shop.shopId)).toMatchObject({ testStore: false });
-    expect(await board.setAudience(by, 'm5.copy-setup', 'plan')).toBe('unchanged');
-    expect(await board.setAudience(by, 'm5.copy-setup', 'test_stores')).toBe('changed');
-    expect(await board.setTestStore(by, shop.shopId, true)).toBe('changed');
-    expect(await board.setTestStore(by, shop.shopId, true)).toBe('unchanged');
+    expect(await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'plan' })).toBe('unchanged');
+    expect(await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'test_stores' })).toBe('changed');
+    expect(await board.setTestStore(by, shop.shopId, MARK)).toBe('changed');
+    expect(await board.setTestStore(by, shop.shopId, { from: true, to: true })).toBe('unchanged');
     expect(await board.read(shop.shopId)).toEqual({
       testStore: true,
       audiences: { 'm5.copy-setup': 'test_stores' },
@@ -108,7 +111,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     });
     expect(await analytics.identity(shop.shopId)).toMatchObject({ testStore: true });
     expect((await board.list()).testStores).toContainEqual({ shopId: shop.shopId, shopDomain: shop.shopDomain });
-    expect(await board.setTestStore(by, shop.shopId, false)).toBe('changed');
+    expect(await board.setTestStore(by, shop.shopId, { from: true, to: false })).toBe('changed');
     expect(await analytics.identity(shop.shopId)).toMatchObject({ testStore: false });
     expect((await changes(null)).at(-1)).toEqual({
       ...by,
@@ -126,8 +129,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
   it('changes nothing without its line in the log', async () => {
     const shop = await createErasableShop(db);
     for (const reason of ['', '  '])
-      await expect(board.setTestStore({ ...by, reason }, shop.shopId, true)).rejects.toMatchObject({ code: '23514' });
-    await expect(board.setTestStore({ ...by, operator: '' }, shop.shopId, true)).rejects.toMatchObject({
+      await expect(board.setTestStore({ ...by, reason }, shop.shopId, MARK)).rejects.toMatchObject({ code: '23514' });
+    await expect(board.setTestStore({ ...by, operator: '' }, shop.shopId, MARK)).rejects.toMatchObject({
       code: '23514',
     });
     expect(await board.read(shop.shopId)).toEqual(NONE);
@@ -136,28 +139,34 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
       await expect(pool.query(refused)).rejects.toMatchObject({ code: '42501' });
   });
 
-  it('logs the value that each of two changes at the same moment replaced', async () => {
+  it('takes one of several changes at the same moment, and refuses the others', async () => {
     const shop = await createErasableShop(db);
-    await Promise.all(
-      [1, 2, 3, 4, 5].map((places) =>
-        board.setException(by, shop.shopId, { name: 'included-products', exception: { places, endsAt: null } }),
-      ),
-    );
-    const log = (await changes(shop)) as { old_value: { places: number } | null; new_value: { places: number } }[];
-    expect(log).toHaveLength(5);
-    // One chain: every value but the last was replaced once.
-    const replaced = log.map((line) => line.old_value?.places).filter(Boolean);
-    const last = (await board.read(shop.shopId)).exceptions['included-products']?.places;
-    expect([...replaced, last].sort()).toEqual([1, 2, 3, 4, 5]);
+    const kinds: Record<string, (attempt: number) => Promise<OperatorChange>> = {
+      number: (places) =>
+        board.setException(by, shop.shopId, { name: 'included-products', from: null, to: { places, endsAt: null } }),
+      'test store': () => board.setTestStore(by, shop.shopId, MARK),
+      audience: (attempt) =>
+        board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: attempt % 2 ? 'everyone' : 'test_stores' }),
+    };
+    for (const [kind, change] of Object.entries(kinds)) {
+      const before = (await changes(shop)).length + (await changes(null)).length;
+      const results = await Promise.all([1, 2, 3, 4, 5].map(change));
+      expect(results.sort(), kind).toEqual(['changed', ...Array(4).fill('changed-meanwhile')]);
+      expect((await changes(shop)).length + (await changes(null)).length, kind).toBe(before + 1);
+    }
   });
 
   it('erases everything about a store with the store, and keeps it over a reinstall', async () => {
     const [shop, other] = [await createErasableShop(db), await createErasableShop(db)];
     const give = (each: ErasableShop) =>
-      board.setException(by, each.shopId, { name: 'm5.logo-later', exception: { allowed: true, endsAt: null } });
+      board.setException(by, each.shopId, {
+        name: 'm5.logo-later',
+        from: null,
+        to: { allowed: true, endsAt: null },
+      });
     for (const each of [shop, other]) {
       await give(each);
-      await board.setTestStore(by, each.shopId, true);
+      await board.setTestStore(by, each.shopId, MARK);
       await uninstallShop(db, each);
     }
     await reinstallShop(db, other);
@@ -168,7 +177,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     expect(await changes(other)).toHaveLength(2);
     // The dashboard may still show the store; a change then writes nothing.
     expect(await give(shop)).toBe('gone');
-    expect(await board.setTestStore(by, randomUUID(), true)).toBe('gone');
+    expect(await board.setTestStore(by, randomUUID(), MARK)).toBe('gone');
     expect(await changes(shop)).toEqual([]);
   });
 
@@ -180,7 +189,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     let late: Promise<unknown> = Promise.resolve();
     await db.transaction().execute(async (tx) => {
       await sql`SELECT 1 FROM shops WHERE shop_id=${shop.shopId} FOR UPDATE`.execute(tx);
-      late = board.setTestStore(by, shop.shopId, true);
+      late = board.setTestStore(by, shop.shopId, MARK);
       await new Promise((resolve) => setTimeout(resolve, 100));
       await sql`ALTER TABLE shop_privacy_fences DISABLE TRIGGER USER`.execute(tx);
       await sql`ALTER TABLE shop_privacy_fences ENABLE TRIGGER erase_store_switches_shop_privacy`.execute(tx);

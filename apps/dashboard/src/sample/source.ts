@@ -17,6 +17,7 @@ import type {
 export const SAMPLES = {
   busy: 'Busy day',
   quiet: 'All fine',
+  crashes: 'Fine, with crashes',
   launch: 'No merchants yet',
   stopped: 'Work stopped',
   offline: 'No database',
@@ -454,10 +455,22 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       };
     },
     async crashes() {
-      return sample === 'stopped' ? { state: 'failed' } : CRASHES[sample === 'busy' ? 'busy' : 'none'];
+      return sample === 'stopped'
+        ? { state: 'failed' }
+        : CRASHES[sample === 'busy' || sample === 'crashes' ? 'busy' : 'none'];
+    },
+    async find(part, atMost) {
+      const place = (store: Store) => (store.test ? 1 : store.uninstalledAt === null ? 0 : 2);
+      return state.stores
+        .filter(({ domain }) => domain.includes(part))
+        .sort((a, b) => place(a) - place(b) || a.domain.localeCompare(b.domain))
+        .slice(0, atMost)
+        .map(facts)
+        .map(({ id, domain, uninstalledAt, liveProducts }) => ({ id, domain, uninstalledAt, liveProducts }));
     },
     async background() {
       return {
+        installed: state.stores.filter(({ uninstalledAt }) => uninstalledAt === null).length,
         workerSeenAt: iso(sample === 'stopped' ? started - 41 * MINUTE : time() - 2 * MINUTE),
         waiting:
           sample === 'stopped'
@@ -477,7 +490,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         .sort((a, b) => b.at.localeCompare(a.at))
         .slice(0, atMost);
     },
-    async write(made, by, reason) {
+    async write(made, _seen, by, reason) {
       const about = 'problemId' in made ? state.problems.find(({ id }) => id === made.problemId) : undefined;
       change(made);
       const id = `c${state.log.length + 1}`;

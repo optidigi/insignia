@@ -7,6 +7,7 @@ import {
   FEATURES,
   type FeatureId,
   type FeatureUse,
+  type FoundStore,
   type KnownPlan,
   type LoggedChange,
   type Plan,
@@ -56,20 +57,35 @@ export type Switches = {
   testStores: readonly string[];
 };
 export type FoundProblem = Omit<Problem, 'test'>;
+/** What a change is about, as the page showed it. Only what fits the change matters. */
+export type Seen = {
+  audience: Audience;
+  exception: StoredException | null;
+  test: boolean;
+  statistics: boolean;
+  problem: FoundProblem | null;
+};
 /** The plain facts and the writing. Which of them the screens show, and what they mean, is decided here. */
 export interface Source {
   now(): Date;
   stores(): Promise<readonly StoreFacts[]>;
+  /** Stores with this in their address: merchants first, then test stores, then who left. */
+  find(part: string, atMost: number): Promise<readonly Omit<FoundStore, 'problems'>[]>;
   switches(): Promise<Switches>;
   products(storeId: string): Promise<StoreDetail['products']>;
   problems(): Promise<readonly FoundProblem[]>;
   requests(): Promise<Pick<DataOverview, 'requests' | 'posthog'>>;
-  background(): Promise<Omit<SystemOverview, 'shopify'>>;
+  background(): Promise<Omit<SystemOverview, 'shopify'> & { installed: number }>;
   crashes(): Promise<Crashes>;
   /** Newest first. */
   changes(about: { store?: string; id?: string; atMost: number }): Promise<LoggedChange[]>;
-  /** Changes it and logs it in one transaction. `gone`: the store or the problem isn't there anymore. */
-  write(change: Change, by: string, reason: string | null): Promise<{ id: string } | 'unchanged' | 'gone'>;
+  /** Changes it and logs it in one transaction, which also checks that it is still as `seen`. */
+  write(
+    change: Change,
+    seen: Seen,
+    by: string,
+    reason: string | null,
+  ): Promise<{ id: string } | 'unchanged' | 'changed-meanwhile'>;
 }
 
 const DAY = 24 * 60 * 60_000;
@@ -130,8 +146,12 @@ type Store = StoreFacts & { test: boolean; exceptions: StoredException[] };
 export function createDashboard(source: Source): DashboardData {
   const { now } = source;
   // One request asks for the same facts several times: the menu, the page, and what is saved.
+  const forget: (() => void)[] = [];
   const once = <Facts>(read: () => Promise<Facts>) => {
     let found: Promise<Facts> | undefined;
+    forget.push(() => {
+      found = undefined;
+    });
     return () => (found ??= read());
   };
   const switches = once(source.switches);
@@ -151,10 +171,14 @@ export function createDashboard(source: Source): DashboardData {
   });
   const installed = async () => (await stores()).filter(({ uninstalledAt }) => uninstalledAt === null);
 
-  const summaries = once(async () => {
+  const problemKinds = once(async () => {
     const kinds = new Map<string, Set<string>>();
     for (const { store, kind, needsUs } of await problems())
       if (store && needsUs) kinds.set(store.id, (kinds.get(store.id) ?? new Set()).add(kind));
+    return kinds;
+  });
+  const summaries = once(async () => {
+    const kinds = await problemKinds();
     return new Map(
       (await stores()).map((store): [string, StoreSummary] => [
         store.id,
@@ -253,8 +277,20 @@ export function createDashboard(source: Source): DashboardData {
       'problemId' in change ? ((await problems()).find(({ id }) => id === change.problemId) ?? undefined) : null;
     const store = 'storeId' in change ? ((await detail(change.storeId)) ?? undefined) : null;
     if (problem === undefined || store === undefined) return null;
+    // An erased store has nothing left to change.
+    if (problem && !problem.store) return null;
     const audience = change.action === 'audience';
+    const { audiences, exceptions } = await switches();
+    const name = change.action === 'products' ? PRODUCTS : change.action === 'feature' ? change.feature : null;
+    const seen: Seen = {
+      audience: (audience && audiences[change.feature]) || 'plan',
+      exception: exceptions.find((one) => one.storeId === store?.id && one.name === name) ?? null,
+      test: store?.test ?? false,
+      statistics: store?.statistics ?? false,
+      problem,
+    };
     return {
+      seen,
       store,
       problem,
       feature: audience ? await use(change.feature) : null,
@@ -267,7 +303,7 @@ export function createDashboard(source: Source): DashboardData {
               store.test,
               store.statistics,
             ]
-          : [audience && (await switches()).audiences[change.feature]],
+          : [seen.audience, problem?.since],
       ),
     };
   }
@@ -291,20 +327,13 @@ export function createDashboard(source: Source): DashboardData {
           .sort((a, b) => b.installedAt.localeCompare(a.installedAt)),
         counts: {
           installed: counted.length,
+          live: counted.filter(({ liveProducts }) => liveProducts > 0).length,
+          left: own.filter(({ test, uninstalledAt }) => !test && uninstalledAt !== null).length,
           selling: counted.filter(({ orders }) => orders.last30Days > 0).length,
           ordersLastDay: sum(({ lastDay }) => lastDay),
           ordersDayBefore: sum(({ dayBefore }) => dayBefore),
         },
-        days: {
-          orders: Array.from({ length: 30 }, (_, day) => sum(({ days }) => days[day] ?? 0)),
-          installed: Array.from({ length: 30 }, (_, day) => {
-            const at = now().getTime() - (29 - day) * DAY;
-            return own.filter(
-              ({ test, installedAt, uninstalledAt }) =>
-                !test && Date.parse(installedAt) <= at && (uninstalledAt === null || Date.parse(uninstalledAt) > at),
-            ).length;
-          }),
-        },
+        orderDays: Array.from({ length: 30 }, (_, day) => sum(({ days }) => days[day] ?? 0)),
         plans: counted.reduce(
           (total, { plan }) => {
             total[plan?.plan ?? 'unknown']++;
@@ -334,6 +363,10 @@ export function createDashboard(source: Source): DashboardData {
       };
     },
     store: detail,
+    async find(search) {
+      const [found, kinds] = await Promise.all([source.find(search.trim().toLowerCase(), 6), problemKinds()]);
+      return found.map((store) => ({ ...store, problems: kinds.get(store.id)?.size ?? 0 }));
+    },
     async findStore(domain) {
       const found = (await stores()).find((store) => store.domain === domain);
       return found ? reference(found) : null;
@@ -364,19 +397,23 @@ export function createDashboard(source: Source): DashboardData {
     },
     crashes: source.crashes,
     async system() {
-      const [background, found, all] = await Promise.all([source.background(), problems(), installed()]);
+      const [{ installed: stores, ...background }, found] = await Promise.all([source.background(), problems()]);
       const unreachable = found.filter(({ kind }) => kind === 'shopify-unreachable');
       return {
         ...background,
-        shopify: { stores: all.length, unreachable: unreachable.length, since: unreachable[0]?.since ?? null },
+        shopify: { stores, unreachable: unreachable.length, since: unreachable[0]?.since ?? null },
       };
     },
     changeContext,
     async apply(change, version, by, reason) {
       const before = await changeContext(change);
       if (before?.version !== version) return 'changed-meanwhile';
-      const written = await source.write(change, by, reason);
-      if (written === 'gone') return 'changed-meanwhile';
+      const written = await source.write(change, before.seen, by, reason);
+      if (written === 'changed-meanwhile') {
+        // The page shows what it is now.
+        for (const each of forget) each();
+        return written;
+      }
       return { saved: written === 'unchanged' ? null : written.id };
     },
     async change(id) {

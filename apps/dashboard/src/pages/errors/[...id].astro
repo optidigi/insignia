@@ -8,7 +8,7 @@ import Time from '../../components/Time.astro';
 import Layout from '../../layouts/Layout.astro';
 import { changeUrl } from '../../lib/change.ts';
 import { count, formatMoment } from '../../lib/format.ts';
-import { crashIssue, issueStates, problemIssue } from '../../lib/issues.ts';
+import { crashIssue, issueStates, problemAction, problemAdvice, problemIssue } from '../../lib/issues.ts';
 import { groupProblems, problemPlace } from '../../lib/problems.ts';
 import { button } from '../../lib/ui.ts';
 import { actionNames, problemTitle, problemWait, problemWords } from '../../lib/words.ts';
@@ -24,7 +24,7 @@ const crash = crashes?.state === 'read' ? crashes.groups.find((one) => one.id ==
 const issue = group ? problemIssue(group) : crash && crashIssue(crash);
 if (!issue) return Astro.rewrite('/404');
 const words = group && problemWords[group.first.kind];
-const action = group?.first.needsUs ? words?.action : null;
+const action = group && problemAction(group.first);
 const everywhere = group?.first.kind === 'shopify-unreachable';
 const back = group && problemPlace(group.first) === '/data' ? '/data' : '/errors';
 const place = back === '/data' ? 'Data' : 'Errors';
@@ -43,19 +43,19 @@ const codes = group ? [...new Set(group.all.map(({ code }) => code))] : [];
       <div class="rounded-lg bg-muted p-4">
         <p class="text-xs font-medium text-muted-foreground">What to do</p>
         <p class="mt-1 font-medium text-pretty">
-          {crash ? 'Send the link to PostHog to a developer. Mark it as solved there.' : group && (group.first.needsUs ? words?.todo : problemWait(group.first))}
+          {crash ? 'Send the link to PostHog to a developer. Mark it as solved there.' : group && (group.first.needsUs ? problemAdvice(group.first).todo : problemWait(group.first))}
         </p>
       </div>
       {(words || crash) && (
         <div>
           <p class="text-xs font-medium text-muted-foreground">What happened</p>
-          <p class="mt-1 text-pretty">{words ? words.what : `Our own code failed ${count(crash?.times ?? 0, 'time')} in 30 days, ${(crash?.stores ?? 0) <= 1 ? 'at one store at most' : `at up to ${count(crash?.stores ?? 0, 'store')}`}.`}</p>
+          <p class="mt-1 text-pretty">{words ? words.what : `Our own code failed at least ${count(crash?.times ?? 0, 'time')} in 30 days, ${(crash?.stores ?? 0) <= 1 ? 'at one store at most' : `at up to ${count(crash?.stores ?? 0, 'store')}`}.`}</p>
         </div>
       )}
       {crash && (
         <div>
           <p class="text-xs font-medium text-muted-foreground">Last 30 days</p>
-          <Bars days={crash.days} unit="time" width={420} height={64} class="mt-2 h-16 w-full" />
+          <Bars days={crash.days} unit="time" atLeast width={420} height={64} class="mt-2 h-16 w-full" />
         </div>
       )}
       {group && !everywhere && group.all.length > 1 && (

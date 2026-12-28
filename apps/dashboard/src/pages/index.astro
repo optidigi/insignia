@@ -6,7 +6,6 @@ import Card from '../components/Card.astro';
 import Empty from '../components/Empty.astro';
 import Figure from '../components/Figure.astro';
 import IssueRows from '../components/IssueRows.astro';
-import Line from '../components/Line.astro';
 import NoMerchants from '../components/NoMerchants.astro';
 import Share from '../components/Share.astro';
 import Status from '../components/Status.astro';
@@ -21,35 +20,45 @@ import { button } from '../lib/ui.ts';
 const SHOWN = 6;
 const { data } = Astro.locals;
 const now = data.now();
-const { problems, newStores, counts, days, plans, testStores, changes } = await data.overview();
-const broken = systemProblems(await data.system(), now);
+const [{ problems, newStores, counts, orderDays, plans, testStores, changes }, system, crashes] = await Promise.all([
+  data.overview(),
+  data.system(),
+  data.crashes(),
+]);
+const broken = systemProblems(system, now);
 const issues = problemIssues(problems);
 const ours = issues.filter(({ state }) => state === 'bad');
 const waiting = issues.length - ours.length;
 const open = broken.length + ours.length;
 const room = Math.max(1, SHOWN - broken.length);
 const paid = plans.standard + plans.pro;
-const weekAgo = days.installed.at(-8) ?? counts.installed;
-const grown = counts.installed - weekAgo;
+const notLive = counts.installed - counts.live;
+const crashed = crashes.state === 'read' ? crashes.groups.length : null;
 ---
 
 <Layout title="Overview">
   <div class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1">
     <Status kind={open ? 'bad' : 'good'} class="size-6" />
-    <p class="text-xl font-semibold tracking-tight">{open ? `${count(open, 'thing')} need${open === 1 ? 's' : ''} you` : 'Everything is fine'}</p>
+    <p class="text-xl font-semibold tracking-tight">{open ? `${count(open, 'thing')} need${open === 1 ? 's' : ''} you` : crashed === 0 ? 'Everything is fine' : 'Nothing needs you'}</p>
     <p class="text-muted-foreground max-sm:w-full sm:ml-auto">Checked {formatMoment(now)}</p>
+    {crashed !== 0 && (
+      <p class="w-full text-muted-foreground"><a href="/errors?show=crash" class="inline-flex items-center gap-1 hover:text-foreground max-lg:min-h-11">
+        {crashed ? `${count(crashed, 'open crash', 'open crashes')} in our own code, for a developer` : 'Crashes in our own code can’t be read now'}<Chevron class="size-4" aria-hidden="true" />
+      </a></p>
+    )}
   </div>
 
   <div class="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-4">
   {counts.installed === 0 ? (
-  <Card class="lg:col-span-2" flush><NoMerchants testStores={testStores} left={days.installed.some((stores) => stores > 0)} /></Card>
+  <Card class="lg:col-span-2" flush><NoMerchants testStores={testStores} left={counts.left > 0} /></Card>
   ) : (
   <div class="grid grid-cols-2 gap-3 self-stretch max-lg:order-1 lg:col-span-2 lg:grid-cols-4 lg:gap-4">
     <Figure name="Orders, last 24 hours" value={counts.ordersLastDay} note={`${counts.ordersDayBefore} the day before`}>
-      <Bars days={days.orders} unit="order" class="h-9 w-full" />
+      <Bars days={orderDays} unit="order" class="h-9 w-full" />
     </Figure>
-    <Figure name="Merchants" value={counts.installed} note={grown === 0 ? 'same as last week' : `${grown > 0 ? '+' : '−'}${Math.abs(grown)} in a week`} href="/merchants">
-      <Line values={days.installed} label={`From ${days.installed[0]} to ${counts.installed} merchants in 30 days`} class="h-9 w-full" />
+    <Figure name="Merchants" value={counts.installed} note={`${newStores.length} new this week`} href="/merchants">
+      <Share parts={[counts.live]} whole={counts.installed} />
+      <p class="mt-2 text-xs text-muted-foreground">{notLive ? `${notLive} not live yet` : 'All live'}</p>
     </Figure>
     <Figure name="Sold in the last 30 days" value={counts.selling} note={`of ${count(counts.installed, 'merchant')}`} href="/merchants?sort=orders">
       <Share parts={[counts.selling]} whole={counts.installed} />

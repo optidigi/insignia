@@ -2,7 +2,7 @@
 node_modules/
 .pnpm-store/
 apps/*/dist/
-apps/*/dist-sample/
+apps/*/dist-sample*/
 packages/*/dist/
 apps/*/.astro/
 apps/*/playwright-report/

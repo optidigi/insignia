@@ -119,8 +119,8 @@ const nothing = {
                 <td class="text-right max-lg:hidden">{issue.stores || '–'}</td>
                 <td class="max-lg:hidden">
                   <span class="flex items-center justify-end gap-2">
-                    {issue.days && <Bars days={issue.days.slice(-14)} unit="time" width={56} height={18} still class="h-4.5 w-14" />}
-                    {issue.times}
+                    {issue.days && <Bars days={issue.days.slice(-14)} unit="time" atLeast width={56} height={18} still class="h-4.5 w-14" />}
+                    {issue.state === 'crash' ? <span title={`At least ${count(issue.times, 'time')}`}><span class="sr-only">At least </span>{issue.times}<span aria-hidden="true">+</span></span> : issue.times}
                   </span>
                 </td>
                 <td class="text-muted-foreground max-xl:hidden"><Time at={issue.firstAt} /></td>

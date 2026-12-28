@@ -95,7 +95,7 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 | 111 Designer totals | Keep working, and count nothing. | Drops the days that weren't sent yet. |
 | 112 features per store | Ignore them: every store has what its plan gives. | Refuses while a store has an exception or a change is on record. |
 | 113 monitor reads Shopify failures | Keep working. | First remove `aggregateFiles.shopify` from the heartbeat's configuration. Otherwise the signal becomes unknown, which mails, also with an older `snapshot`. |
-| 114 dashboard | Ignore it. | Stop the dashboard first: it can't show anything without it. |
+| 114 dashboard | Ignore it, but **a web image from before the dashboard has no program for its service**: take `dashboard` out of `COMPOSE_PROFILES` first. | Stop the dashboard first: it can't show anything without it. |
 
 ### Next production release
 

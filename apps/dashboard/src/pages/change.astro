@@ -30,8 +30,10 @@ const parsed = readChange(input);
 const wrongNumber = choosing && !parsed;
 if (wrongNumber) input.set('to', '1');
 const change = parsed ?? (wrongNumber ? readChange(input) : null);
-const context = change && (await data.changeContext(change));
-if (!change || !context) return Astro.rewrite('/404');
+const found = change && (await data.changeContext(change));
+// A form that is sent twice can be about something that is gone. Its body is read, so another page can't be shown here.
+if (!change || !found) return saving ? Astro.redirect(change ? returnPath(change) : '/', 303) : Astro.rewrite('/404');
+let context = found;
 
 const reasonText = input.get('reason') ?? '';
 const reason = readReason(reasonText);
@@ -49,6 +51,9 @@ if (saving && end !== 'invalid' && !Object.values(problems).includes(true)) {
   const answer = await data.apply(complete, input.get('version') ?? '', operator, reason);
   if (answer !== 'changed-meanwhile')
     return Astro.redirect(returnPath(change) + (answer.saved ? `?saved=${answer.saved}` : ''), 303);
+  const now = await data.changeContext(change);
+  if (!now) return Astro.redirect(returnPath(change), 303);
+  context = now;
   meanwhile = true;
 }
 const failed = meanwhile || problems.number || problems.end || problems.reason;

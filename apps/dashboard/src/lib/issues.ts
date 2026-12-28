@@ -21,6 +21,17 @@ export type Issue = {
 export const issueStates = { bad: 'Needs you', wait: 'Solves itself', crash: 'For a developer' } as const;
 export const issueHref = (id: string) => `/errors/${encodeURIComponent(id)}`;
 
+/** What we can do about it here. Of an erased store nothing is left to change. */
+export function problemAction({ kind, needsUs, store }: Problem) {
+  return needsUs && store ? problemWords[kind].action : null;
+}
+const NO_RETRY = 'Send the code to a developer';
+/** The next step of a problem that needs us, short and in full. */
+export function problemAdvice(problem: Problem): { next: string; todo: string } {
+  const { next, todo, action } = problemWords[problem.kind];
+  return action === 'retry' && !problemAction(problem) ? { next: NO_RETRY, todo: `${NO_RETRY}.` } : { next, todo };
+}
+
 export function problemIssue({ first, all }: ProblemGroup): Issue {
   const words = problemWords[first.kind];
   const everywhere = first.kind === 'shopify-unreachable' && all.length > 1;
@@ -36,7 +47,7 @@ export function problemIssue({ first, all }: ProblemGroup): Issue {
     days: null,
     firstAt: first.since,
     lastAt: all.at(-1)?.since ?? first.since,
-    next: first.needsUs ? words.next : 'Tries again by itself',
+    next: first.needsUs ? problemAdvice(first).next : 'Tries again by itself',
   };
 }
 export const problemIssues = (problems: readonly Problem[]) => groupProblems(problems).map(problemIssue);

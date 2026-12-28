@@ -203,12 +203,19 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
   it('lists what is wrong once, starts a try again, and leaves out what was handled', async () => {
     const { shopId } = shop;
     const [order, edited, cancelled, fine] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
-    const observed = (purchase: string, exception: string | null, age: number, ended: Date | null = null) =>
+    const observed = (
+      purchase: string,
+      exception: string | null,
+      changed: Date,
+      ended: Date | null = null,
+      read = changed,
+    ) =>
       [
         `INSERT INTO purchase_observations(observation_id,shop_id,installation_generation,purchase_id,source_updated_at,observed_at,digest,financial_status,exception,cancelled_at)
-         VALUES(gen_random_uuid(),$1,1,$2,$3,$3,$4,'PAID',$5,$6)`,
-        [shopId, purchase, minutesAgo(age), randomUUID().replaceAll('-', '').repeat(2), exception, ended],
+         VALUES(gen_random_uuid(),$1,1,$2,$3,$7,$4,'PAID',$5,$6)`,
+        [shopId, purchase, changed, randomUUID().replaceAll('-', '').repeat(2), exception, ended, read],
       ] as [string, unknown[]];
+    const changed = minutesAgo(30);
     await past([
       ...[order, edited, cancelled, fine].map((id, at): [string, unknown[]] => [
         `INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor,is_test)
@@ -216,11 +223,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
         [id, shopId, String(at + 1), minutesAgo(at * 60 * 20 + 60), at === 3],
       ]),
       ["INSERT INTO purchase_order_labels(shop_id,purchase_id,order_name) VALUES($1,$2,'#1001')", [shopId, order]],
-      observed(order, 'ORDER_LINE_MISMATCH', 30),
-      observed(edited, 'UNSUPPORTED_ORDER_EDIT', 90),
-      observed(edited, 'ORDER_EDITED', 40),
-      observed(cancelled, 'ORDER_LINE_MISMATCH', 30, new Date()),
-      observed(fine, 'PAYMENT_TIME_UNAVAILABLE', 30),
+      observed(order, 'ORDER_LINE_MISMATCH', changed),
+      observed(edited, 'UNSUPPORTED_ORDER_EDIT', minutesAgo(90)),
+      observed(edited, 'ORDER_EDITED', minutesAgo(40)),
+      observed(cancelled, 'ORDER_LINE_MISMATCH', changed, new Date()),
+      observed(fine, 'PAYMENT_TIME_UNAVAILABLE', changed),
       [
         `INSERT INTO purchase_discovery_skips(shop_id,installation_generation,order_id,order_updated_at,failure_kind,skipped_at,last_attempt_at)
          VALUES($1,1,'gid://shopify/Order/77',now(),'incomplete_order',now()-interval '8 days',now()-interval '1 day')`,
@@ -247,7 +254,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     const found = await list();
     expect(found).toMatchObject([
       { id: `files:${shopId}`, kind: 'file-cleanup', subject: '1 file', code: 'STORAGE_UNAVAILABLE', store },
-      { id: `order:${order}:ORDER_LINE_MISMATCH`, kind: 'order-unmatched', subject: '#1001', needsUs: true, store },
+      {
+        id: `order:${order}:ORDER_LINE_MISMATCH:${changed.getTime()}`,
+        kind: 'order-unmatched',
+        subject: '#1001',
+        needsUs: true,
+        store,
+      },
       { id: `skip:${shopId}:gid://shopify/Order/77`, kind: 'order-unread', subject: 'Shopify ID 77', needsUs: true },
       { id: `shopify:${shopId}`, kind: 'shopify-unreachable', needsUs: false, store },
     ]);
@@ -260,14 +273,18 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     const seen = Date.parse((await facts.background()).workerSeenAt ?? '');
     expect(Math.abs(seen - minutesAgo(2).getTime())).toBeLessThan(10_000);
 
-    expect(await facts.retry(by, unread)).toBe('changed');
-    expect(await facts.retry({ ...by, reason: null }, files)).toBe('changed');
-    expect(await facts.markHandled({ ...by, reason: null }, wrong)).toBe('changed');
+    const twice = async (change: () => Promise<unknown>) =>
+      expect((await Promise.all([change(), change()])).sort()).toEqual(['changed', 'changed-meanwhile']);
+    await twice(() => facts.retry(by, unread));
+    await twice(() => facts.retry({ ...by, reason: null }, files));
+    await twice(() => facts.markHandled({ ...by, reason: null }, wrong));
     expect(await facts.markHandled(by, away), 'only an order can be marked').toBe('unchanged');
     expect(await list()).toMatchObject([{ kind: 'order-unread', needsUs: false }, { kind: 'shopify-unreachable' }]);
-    // A later reading of the same order that finds the same stays handled.
-    await past([observed(order, 'ORDER_LINE_MISMATCH', 1)]);
+    // Reading the same order again keeps it handled; a later change of the order brings it back.
+    await past([observed(order, 'ORDER_LINE_MISMATCH', changed, null, minutesAgo(1))]);
     expect((await list()).map(({ kind }) => kind)).toEqual(['order-unread', 'shopify-unreachable']);
+    await past([observed(order, 'ORDER_LINE_MISMATCH', minutesAgo(1))]);
+    expect((await list()).map(({ kind }) => kind)).toEqual(['order-unmatched', 'order-unread', 'shopify-unreachable']);
     expect(await facts.changes({ atMost: 1, by: by.operator })).toMatchObject([
       { action: 'order_problem_handled', about: wrong.id, order: '#1001', reason: null, store },
     ]);
@@ -285,19 +302,20 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
              (SELECT usage_statistics FROM merchant_preferences) AS "on"`,
         )
       ).rows[0];
-    expect(await facts.turnStatisticsOff(by, shopId, false)).toBe('changed');
+    const off = (from: boolean, erase: boolean) => facts.turnStatisticsOff(by, shopId, { from, erase });
+    expect((await Promise.all([off(true, false), off(true, false)])).sort()).toEqual(['changed', 'changed-meanwhile']);
     expect(await left()).toEqual({ ids: 1, days: 0, deletions: 0, on: false });
-    expect(await facts.turnStatisticsOff(by, shopId, true)).toBe('changed');
+    expect(await off(false, true)).toBe('changed');
     expect(await left()).toEqual({ ids: 0, days: 0, deletions: 1, on: false });
     expect(await facts.changes({ shopId, atMost: 1 })).toMatchObject([
       { action: 'statistics_off', to: { erase: true }, by: by.operator, reason: by.reason },
     ]);
-    expect(await facts.turnStatisticsOff(by, randomUUID(), true)).toBe('gone');
+    expect(await facts.turnStatisticsOff(by, randomUUID(), { from: true, erase: true })).toBe('gone');
   });
 
   it('shows what Shopify asked to delete, and forgets an erased store with its history', async () => {
     const gone = await createErasableShop(db);
-    await board.setTestStore(by, gone.shopId, true);
+    await board.setTestStore(by, gone.shopId, { from: false, to: true });
     await uninstallShop(db, gone);
     expect((await facts.stores()).find(({ id }) => id === gone.shopId)?.uninstalledAt).not.toBeNull();
     await eraseShop(db, gone);
@@ -312,5 +330,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     expect(rows).toEqual([{ held: '1' }]);
     expect(await facts.requests()).toMatchObject([{ kind: 'store', state: 'held' }]);
     expect((await facts.problems()).filter(({ kind }) => kind === 'erasure-held')).toHaveLength(1);
+  });
+
+  it('says nothing about the worker when it has no store to read', async () => {
+    const [{ state } = { state: '' }] = (await owner.query('SELECT state FROM shop_credentials')).rows;
+    expect([state, (await facts.background()).workerSeenAt]).toEqual(['active', expect.any(String)]);
+    await past([["UPDATE shop_credentials SET state='reauth-required'", []]]);
+    expect(await facts.background()).toMatchObject({ installed: 1, workerSeenAt: null });
+    await uninstallShop(db, shop);
+    expect(await facts.background()).toMatchObject({ installed: 0, workerSeenAt: null });
   });
 });

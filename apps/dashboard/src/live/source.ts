@@ -1,5 +1,5 @@
 import type { DashboardChange, DashboardFacts, OperatorChange, Switchboard } from '@insignia/database';
-import { PRODUCTS, type Source } from '../data/dashboard.ts';
+import { PRODUCTS, type Seen, type Source } from '../data/dashboard.ts';
 import type { Change, Crashes, LoggedChange } from '../data/types.ts';
 import { readMonitor } from './monitor.ts';
 
@@ -49,41 +49,43 @@ export function createLiveSource(from: {
 }): Source {
   const { facts, board } = from;
   const now = () => new Date();
-  async function perform(change: Change, operator: string, reason: string | null): Promise<OperatorChange> {
+  async function perform(change: Change, seen: Seen, operator: string, reason: string | null): Promise<OperatorChange> {
     if (change.action === 'retry' || change.action === 'handled') {
-      const problem = (await facts.problems()).find(({ id }) => id === change.problemId);
-      if (!problem) return 'gone';
+      if (!seen.problem) return 'gone';
       return change.action === 'retry'
-        ? facts.retry({ operator, reason }, problem)
-        : facts.markHandled({ operator, reason }, problem);
+        ? facts.retry({ operator, reason }, seen.problem)
+        : facts.markHandled({ operator, reason }, seen.problem);
     }
     if (reason === null) throw new Error('This change needs a reason');
     const by = { operator, reason };
     switch (change.action) {
       case 'audience':
-        return board.setAudience(by, change.feature, change.to);
+        return board.setAudience(by, change.feature, { from: seen.audience, to: change.to });
       case 'feature':
         return board.setException(by, change.storeId, {
           name: change.feature,
-          exception: change.to === 'default' ? null : { allowed: change.to === 'on', endsAt: change.until },
+          from: seen.exception,
+          to: change.to === 'default' ? null : { allowed: change.to === 'on', endsAt: change.until },
         });
       case 'products':
         return board.setException(by, change.storeId, {
           name: PRODUCTS,
-          exception:
+          from: seen.exception,
+          to:
             change.to === 'default'
               ? null
               : { places: change.to === 'unlimited' ? null : change.to, endsAt: change.until },
         });
       case 'test-store':
-        return board.setTestStore(by, change.storeId, change.to === 'on');
+        return board.setTestStore(by, change.storeId, { from: seen.test, to: change.to === 'on' });
       case 'statistics':
-        return facts.turnStatisticsOff(by, change.storeId, change.erase);
+        return facts.turnStatisticsOff(by, change.storeId, { from: seen.statistics, erase: change.erase });
     }
   }
   return {
     now,
     stores: facts.stores,
+    find: facts.find,
     async switches() {
       const { audiences, exceptions, testStores } = await board.list();
       return {
@@ -108,11 +110,12 @@ export function createLiveSource(from: {
       return { requests, posthog };
     },
     async background() {
-      const [{ workerSeenAt, waiting, schema }, monitor] = await Promise.all([
+      const [{ installed, workerSeenAt, waiting, schema }, monitor] = await Promise.all([
         facts.background(),
         readMonitor(from.monitor, now()),
       ]);
       return {
+        installed,
         workerSeenAt,
         waiting,
         monitor,
@@ -134,10 +137,10 @@ export function createLiveSource(from: {
       });
       return found.map(readLogged);
     },
-    async write(change, by, reason) {
-      const done = await perform(change, by, reason);
-      if (done === 'gone') return 'gone';
-      if (done === 'unchanged') return 'unchanged';
+    async write(change, seen, by, reason) {
+      const done = await perform(change, seen, by, reason);
+      if (done === 'gone') return 'changed-meanwhile';
+      if (done !== 'changed') return done;
       return { id: (await facts.changes({ by, atMost: 1 }))[0]?.id ?? '' };
     },
   };

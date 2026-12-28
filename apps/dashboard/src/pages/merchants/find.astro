@@ -6,14 +6,7 @@ import { storeState } from '../../lib/words.ts';
 /** The suggestions under the search field. `partial`: only this, without a page around it. */
 export const partial = true;
 const search = (Astro.url.searchParams.get('search') ?? '').slice(0, 100);
-const query = { search, page: 1, sort: 'name', reverse: false } as const;
-const { data } = Astro.locals;
-const [here, test, left] = [
-  await data.stores({ ...query, filter: 'installed' }),
-  await data.stores({ ...query, filter: 'test' }),
-  await data.stores({ ...query, filter: 'uninstalled' }),
-];
-const found = [...here.stores, ...test.stores, ...left.stores].slice(0, 6);
+const found = await Astro.locals.data.find(search);
 ---
 
 {

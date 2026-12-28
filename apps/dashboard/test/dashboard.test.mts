@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { grantedAccess } from '@insignia/application';
 import { createDashboard, PRODUCTS, resolveFeature, type Source, type StoredException } from '../src/data/dashboard.ts';
 import { AUDIENCES, FEATURES } from '../src/data/types.ts';
+import { problemAction, problemAdvice } from '../src/lib/issues.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
 const now = new Date('2026-12-28T12:00:00Z');
@@ -106,9 +107,9 @@ test('our own test stores stay out of the Overview, and can be found elsewhere',
 
 test('before the first merchant only our own test stores are there, and none of them counts', async () => {
   const dashboard = createDashboard(createSampleSource('launch', () => now));
-  const { counts, days, newStores, testStores } = await dashboard.overview();
-  assert.deepEqual(counts, { installed: 0, selling: 0, ordersLastDay: 0, ordersDayBefore: 0 });
-  assert.ok([...days.orders, ...days.installed].every((one) => one === 0));
+  const { counts, orderDays, newStores, testStores } = await dashboard.overview();
+  assert.deepEqual(counts, { installed: 0, live: 0, left: 0, selling: 0, ordersLastDay: 0, ordersDayBefore: 0 });
+  assert.ok(orderDays.every((one) => one === 0));
   assert.deepEqual([newStores.length, testStores], [0, 25]);
   const query = { search: '', page: 1, sort: 'status', reverse: false } as const;
   assert.equal((await dashboard.stores({ ...query, filter: 'installed' })).total, 0);
@@ -142,4 +143,34 @@ test('a change that someone else made first is not written over', async () => {
   assert.equal((await dashboard().change(first.saved))?.by, 'a@example.com');
   assert.equal(await dashboard().apply({ ...change, to: 9 }, version, 'b@example.com', 'Second'), 'changed-meanwhile');
   assert.equal((await dashboard().store('s1'))?.productLimit.limit, 3);
+});
+
+test('a change that loses at the last moment shows what it is now', async () => {
+  const source = createSampleSource('quiet', () => now);
+  const change = { action: 'test-store', storeId: 's1', to: 'on' } as const;
+  const dashboard = createDashboard({
+    ...source,
+    write: async (made, seen, _by, reason) => {
+      assert.equal(seen.test, false);
+      await source.write(made, seen, 'a@example.com', reason);
+      return 'changed-meanwhile';
+    },
+  });
+  const { version } = (await dashboard.changeContext(change)) ?? { version: '' };
+  assert.equal(await dashboard.apply(change, version, 'b@example.com', 'Second'), 'changed-meanwhile');
+  const current = await dashboard.changeContext(change);
+  assert.equal(current?.store?.test, true);
+  assert.notEqual(current?.version, version);
+});
+
+test('a problem of an erased store asks for a developer, because nothing can be tried again', async () => {
+  const dashboard = sample((source) => ({
+    problems: async () => (await source.problems()).map((problem) => ({ ...problem, store: null })),
+  }));
+  for (const problem of await dashboard.problems()) {
+    assert.equal(problemAction(problem), null);
+    assert.doesNotMatch(Object.values(problemAdvice(problem)).join(), /try/i);
+    assert.equal(await dashboard.changeContext({ action: 'retry', problemId: problem.id }), null);
+  }
+  assert.ok((await sample().problems()).some((problem) => problemAction(problem) === 'retry'));
 });

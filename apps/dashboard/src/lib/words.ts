@@ -3,6 +3,7 @@ import type {
   Change,
   ChangeContext,
   FeatureId,
+  FoundStore,
   KnownPlan,
   LoggedChange,
   Plan,
@@ -11,7 +12,6 @@ import type {
   SetupStep,
   StoreFeature,
   StoreProduct,
-  StoreSummary,
 } from '../data/types.ts';
 import { count, formatDay, formatMoment, shortDomain } from './format.ts';
 
@@ -237,6 +237,7 @@ const onOff = (on: boolean | null) => (on === null ? 'Not known' : on ? 'On' : '
 /** What the confirmation says. `context` comes from the same read as the version that is saved over. */
 export function explainChange(change: Change, context: ChangeContext): Explained {
   const store = context.store ? shortDomain(context.store.domain) : '';
+  const storeNow = context.store?.test ? 'Test store' : 'Ordinary store';
   switch (change.action) {
     case 'feature': {
       const { name } = featureNames[change.feature];
@@ -288,7 +289,7 @@ export function explainChange(change: Change, context: ChangeContext): Explained
       return change.to === 'on'
         ? {
             title: 'Mark as a test store',
-            now: 'Ordinary store',
+            now: storeNow,
             after: 'Test store',
             happens: [
               'It gets every feature that Features gives to test stores.',
@@ -299,7 +300,7 @@ export function explainChange(change: Change, context: ChangeContext): Explained
           }
         : {
             title: 'No longer a test store',
-            now: 'Test store',
+            now: storeNow,
             after: 'Ordinary store',
             happens: ['It loses features that only test stores have.', 'Its use counts in our statistics from now on.'],
             button: 'Take off the mark',
@@ -371,7 +372,7 @@ export const problemWait = (problem: Problem) =>
     : 'We try again every 5 minutes. Nothing to do.';
 
 /** One word for how a store is doing. */
-export function storeState({ uninstalledAt, problems, liveProducts }: StoreSummary): {
+export function storeState({ uninstalledAt, problems, liveProducts }: Omit<FoundStore, 'id' | 'domain'>): {
   kind: 'good' | 'bad' | 'wait' | 'none';
   name: string;
 } {

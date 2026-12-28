@@ -37,6 +37,9 @@ export type StoreSummary = StoreRef & {
   problems: number;
 };
 
+/** What a suggestion under the search field shows. */
+export type FoundStore = StoreRef & Pick<StoreSummary, 'uninstalledAt' | 'liveProducts' | 'problems'>;
+
 export type SetupStep = 'product' | 'theme' | 'test' | 'order-card';
 export type StoreProduct = {
   title: string;
@@ -151,6 +154,7 @@ export type CrashGroup = {
   /** Our own fixed codes: what went wrong, and where. */
   title: string;
   detail: string;
+  /** At least: PostHog doesn't get every one. */
   times: number;
   /** PostHog counts what has no store as one more. */
   stores: number;
@@ -166,9 +170,17 @@ export type Crashes = { state: 'off' | 'failed' } | { state: 'read'; groups: Cra
 export type Overview = {
   problems: Problem[];
   newStores: (StoreSummary & { stepsDone: number })[];
-  counts: { installed: number; selling: number; ordersLastDay: number; ordersDayBefore: number };
-  /** The last 30 times 24 hours, oldest first. Stores that were erased since are no longer in it. */
-  days: { orders: number[]; installed: number[] };
+  /** `live`: with a live product. `left`: uninstalled, and not erased yet. */
+  counts: {
+    installed: number;
+    live: number;
+    left: number;
+    selling: number;
+    ordersLastDay: number;
+    ordersDayBefore: number;
+  };
+  /** The last 30 times 24 hours, oldest first. */
+  orderDays: number[];
   plans: Record<Plan | 'unknown', number>;
   /** Everything else here leaves these out. */
   testStores: number;
@@ -211,6 +223,8 @@ export interface DashboardData {
   overview(): Promise<Overview>;
   stores(query: StoreQuery): Promise<StorePage>;
   store(id: string): Promise<StoreDetail | null>;
+  /** The first six stores with this in their address. */
+  find(search: string): Promise<FoundStore[]>;
   findStore(domain: string): Promise<StoreRef | null>;
   features(): Promise<FeatureOverview>;
   /** Everything open, oldest first; also what Data shows. */
@@ -220,7 +234,7 @@ export interface DashboardData {
   data(): Promise<DataOverview>;
   crashes(): Promise<Crashes>;
   system(): Promise<SystemOverview>;
-  /** Null when the store, feature or problem isn't there anymore. */
+  /** Null when the store, feature or problem isn't there anymore, or the problem's store is erased. */
   changeContext(change: Change): Promise<ChangeContext | null>;
   /** Changes it and logs it together. `saved` is the ID in the log, null when it was so already. */
   apply(
