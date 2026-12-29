@@ -7,7 +7,8 @@ import { type Area, isStoreStop, problemWords } from './words.ts';
 /** A row on Errors: problems of one kind at one store, or an error that PostHog has. */
 export type Issue = {
   id: string;
-  state: 'bad' | 'wait' | 'bug';
+  /** `asked`: the store was told, and has to do something. */
+  state: 'bad' | 'asked' | 'wait' | 'bug';
   title: string;
   /** Under the title, beside the store. */
   detail: string | null;
@@ -20,7 +21,12 @@ export type Issue = {
   lastAt: string;
   next: string;
 };
-export const issueStates = { bad: 'Needs you', wait: 'Solves itself', bug: 'Bug in Insignia' } as const;
+export const issueStates = {
+  bad: 'Needs you',
+  asked: 'Waiting for the store',
+  wait: 'Solves itself',
+  bug: 'Bug in Insignia',
+} as const;
 export const issueHref = (id: string) => `/errors/${encodeURIComponent(id)}`;
 
 /** What we can do about it here. Of an erased store nothing is left to change. */
@@ -43,7 +49,7 @@ export function problemIssue({ first, all }: ProblemGroup): Issue {
   const everywhere = first.kind === 'shopify-unreachable' && all.length > 1;
   return {
     id: first.id,
-    state: !first.needsUs ? 'wait' : BUGS.has(first.kind) ? 'bug' : 'bad',
+    state: first.asked ? 'asked' : !first.needsUs ? 'wait' : BUGS.has(first.kind) ? 'bug' : 'bad',
     title: words.title(first.subject, all.length),
     detail: words.subjectBeside && all.length === 1 ? first.subject : null,
     area: words.area,
@@ -53,7 +59,11 @@ export function problemIssue({ first, all }: ProblemGroup): Issue {
     days: null,
     firstAt: first.since,
     lastAt: all.at(-1)?.since ?? first.since,
-    next: first.needsUs || isStoreStop(first) ? problemAdvice(first).next : 'Tries again by itself',
+    next: first.asked
+      ? issueStates.asked
+      : first.needsUs || isStoreStop(first)
+        ? problemAdvice(first).next
+        : 'Tries again by itself',
   };
 }
 export const problemIssues = (problems: readonly Problem[]) => groupProblems(problems).map(problemIssue);

@@ -223,6 +223,10 @@ export function changeText({ change, subject }: Pick<LoggedChange, 'change' | 's
       return `tried again${subject ? `: ${subject}` : ''}`;
     case 'handled':
       return `marked${subject ? ` ${subject}` : ' an order'} as handled`;
+    case 'asked': {
+      const message = `the message to the store${subject ? ` about ${subject}` : ''}`;
+      return change.to === 'sent' ? `marked ${message} as sent` : `took back that ${message} was sent`;
+    }
   }
 }
 
@@ -397,6 +401,17 @@ export function explainChange(change: Change, context: ChangeContext): Explained
         ],
         button: 'Mark as handled',
       };
+    case 'asked':
+      return {
+        title: change.to === 'sent' ? 'I’ve sent the message' : 'Show it again',
+        now: context.problem ? problemTitle(context.problem) : '',
+        after: change.to === 'sent' ? 'Waiting for the store' : 'Needs you',
+        happens:
+          change.to === 'sent'
+            ? ['Insignia sends nothing itself.', 'It goes away once it’s solved, and comes back if it happens again.']
+            : ['It counts again as something that needs you.'],
+        button: change.to === 'sent' ? 'I’ve sent it' : 'Show again',
+      };
   }
 }
 /** Shopify answered that the store itself is out of use. A blocked one may be about our access. */
@@ -410,11 +425,12 @@ export const problemWait = (problem: Problem) =>
       : 'We try again every 5 minutes. Nothing to do.';
 
 /** One word for how a store is doing. */
-export function storeState({ uninstalledAt, problems, liveProducts }: Omit<FoundStore, 'id' | 'domain'>): {
+export function storeState({ uninstalledAt, problems, waiting, liveProducts }: Omit<FoundStore, 'id' | 'domain'>): {
   kind: 'good' | 'bad' | 'wait' | 'none';
   name: string;
 } {
   if (problems) return { kind: 'bad', name: problems > 1 ? `${problems} problems` : 'Needs you' };
+  if (waiting) return { kind: 'wait', name: 'Waiting for the store' };
   if (uninstalledAt) return { kind: 'none', name: 'Left' };
   return liveProducts ? { kind: 'good', name: 'Working' } : { kind: 'wait', name: 'Not live' };
 }

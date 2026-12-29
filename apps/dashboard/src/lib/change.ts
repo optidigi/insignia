@@ -40,6 +40,10 @@ export function readChange(input: URLSearchParams): Change | null {
     case 'retry':
     case 'handled':
       return problemId ? { action: input.get('action') as 'retry' | 'handled', problemId } : null;
+    case 'asked': {
+      const value = oneOf(to, ['sent', 'again']);
+      return problemId && value ? { action: 'asked', problemId, to: value } : null;
+    }
     default:
       return null;
   }
@@ -54,8 +58,8 @@ export function readEndDate(value: string | null, now: Date): string | null | 'i
   return end > now.getTime() && end < now.getTime() + 2 * 366 * DAY ? new Date(end).toISOString() : 'invalid';
 }
 
-/** Trying again and marking something as handled speak for themselves. */
-export const needsReason = ({ action }: Change) => action !== 'retry' && action !== 'handled';
+/** What we do about a problem speaks for itself. */
+export const needsReason = (change: Change) => !('problemId' in change);
 export function readReason(value: string | null): string | null {
   const reason = (value ?? '').replace(/\s+/g, ' ').trim();
   return reason.length >= 3 && reason.length <= MAX_REASON ? reason : null;
@@ -64,6 +68,7 @@ export function readReason(value: string | null): string | null {
 /** Where to go after saving; only to a page of our own. */
 export function returnPath(change: Change): string {
   if (change.action === 'audience') return '/features';
+  if (change.action === 'asked') return '/';
   if (change.action === 'retry' || change.action === 'handled') return '/errors';
   return `/merchants/${encodeURIComponent(change.storeId)}`;
 }

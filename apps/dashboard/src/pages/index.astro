@@ -32,7 +32,10 @@ const broken = view === 'live' ? systemProblems(system, now) : [];
 const found = problemIssues(problems);
 const reported = errorIssues(crashes, now);
 const issues = [...found, ...reported];
-const ours = [...found.filter(({ state }) => state !== 'wait'), ...reported.filter(({ state }) => state === 'bad')];
+const ours = [
+  ...found.filter(({ state }) => state === 'bad' || state === 'bug'),
+  ...reported.filter(({ state }) => state === 'bad'),
+];
 const waiting = issues.filter(({ state }) => state === 'wait').length;
 const open = broken.length + ours.length;
 const room = Math.max(1, SHOWN - broken.length);

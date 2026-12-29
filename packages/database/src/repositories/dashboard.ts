@@ -48,7 +48,8 @@ export type DashboardProduct = {
   changedAt: string;
 };
 export type DashboardProblem = {
-  /** Stays the same while it is the same problem, because a mark or a retry names it. */
+  /** Stays the same while it is the same problem, because a mark or a retry names it. A store's connection has only one,
+   * so there `since` tells one time from the next: it must not move while the problem lasts. */
   id: string;
   kind:
     | 'connection-lost'
@@ -72,9 +73,23 @@ export type DashboardProblem = {
   code: string;
   needsUs: boolean;
   retriesUntil: string | null;
+  /** Who told the store about it. Null when nobody did since it began, or when that was taken back. */
+  asked: { at: string; by: string } | null;
   test: boolean;
 };
-type SeenProblem = Pick<DashboardProblem, 'id' | 'kind' | 'store' | 'since'>;
+type SeenProblem = Pick<DashboardProblem, 'id' | 'kind' | 'store' | 'since' | 'asked'>;
+/** Problems that a message to the store helps with. The dashboard has the words for exactly these. */
+const ASKED_KINDS = [
+  'connection-lost',
+  'store-blocked',
+  'order-unmatched',
+  'order-changed',
+  'publish-stopped',
+  'publish-conflict',
+  'email-uncertain',
+] as const satisfies readonly DashboardProblem['kind'][];
+export type AskedProblemKind = (typeof ASKED_KINDS)[number];
+const canBeAsked = (kind: DashboardProblem['kind']) => ASKED_KINDS.some((one) => one === kind);
 export type DashboardRequest = {
   id: string;
   kind: 'store' | 'shopper' | 'copy';
@@ -96,7 +111,8 @@ export type DashboardChange = {
     | 'test_store'
     | 'statistics_off'
     | 'failed_work_retry'
-    | 'order_problem_handled';
+    | 'order_problem_handled'
+    | 'store_asked';
   about: string | null;
   to: unknown;
   /** The order's name, for a problem of an order. */
@@ -142,7 +158,11 @@ async function findProblems(db: DatabaseExecutor): Promise<DashboardProblem[]> {
       UNION ALL SELECT concat_ws(':', 'order', o.purchase_id, x.exception,
           (extract(epoch FROM x.source_updated_at)*1000)::bigint),
         CASE x.exception WHEN 'UNSUPPORTED_ORDER_EDIT' THEN 'order-changed' ELSE 'order-unmatched' END,
-        o.shop_id, l.order_name, x.observed_at, x.exception, true, NULL
+        o.shop_id, l.order_name,
+        -- Reading the same version of the order again adds an observation, but the problem began at the first.
+        (SELECT min(y.observed_at) FROM purchase_observations y WHERE y.purchase_id=x.purchase_id
+          AND y.source_updated_at=x.source_updated_at AND y.exception=x.exception),
+        x.exception, true, NULL
       FROM purchase_observations x JOIN purchase_orders o ON o.purchase_id=x.purchase_id
       JOIN installed n ON n.shop_id=o.shop_id
       LEFT JOIN purchase_order_labels l ON l.shop_id=o.shop_id AND l.purchase_id=o.purchase_id
@@ -185,8 +205,13 @@ async function findProblems(db: DatabaseExecutor): Promise<DashboardProblem[]> {
       WHERE a.cleanup_review_at IS NOT NULL OR a.quarantine_cleanup_review_at IS NOT NULL GROUP BY a.shop_id
     )
     SELECT f.id, f.kind, ${store} AS store, f.subject, ${iso('f.since')} AS since, f.code, f.needs_us AS "needsUs",
-      CASE WHEN NOT f.needs_us THEN ${iso('f.until')} END AS "retriesUntil", ${isTestStore} AS test
+      CASE WHEN NOT f.needs_us THEN ${iso('f.until')} END AS "retriesUntil", ${isTestStore} AS test,
+      CASE WHEN a.new_value=jsonb_build_object('to', 'sent', 'kind', f.kind, 'since', ${iso('f.since')})
+        THEN jsonb_build_object('at', ${iso('a.changed_at')}, 'by', a.operator) END AS asked
     FROM found f LEFT JOIN shops s ON s.shop_id=f.shop_id
+    LEFT JOIN LATERAL (SELECT c.new_value, c.changed_at, c.operator FROM operator_changes c
+      WHERE c.shop_id=f.shop_id AND c.action='store_asked' AND c.subject=f.id
+      ORDER BY c.change_id DESC LIMIT 1) a ON true
     WHERE NOT EXISTS (SELECT 1 FROM operator_changes c
       WHERE c.shop_id=f.shop_id AND c.action='order_problem_handled' AND c.subject=f.id)`.execute(db);
   return rows;
@@ -197,12 +222,14 @@ export function createDashboardRepository(db: Kysely<Database>) {
   const rows = async <Row>(query: ReturnType<typeof sql<Row>>) => (await query.execute(db)).rows;
   /** Only while the problem is as the operator saw it. An erased store has nothing left to change. */
   const changeProblem = async (
-    { id, since, store }: SeenProblem,
+    { id, kind, since, asked, store }: SeenProblem,
     write: (tx: DatabaseExecutor, shopId: string) => Promise<OperatorChange>,
   ): Promise<OperatorChange> =>
     store
       ? changeLiveStore(db, store.id, async (tx) =>
-          (await findProblems(tx)).some((now) => now.id === id && now.since === since)
+          (await findProblems(tx)).some(
+            (now) => now.id === id && now.kind === kind && now.since === since && now.asked?.at === asked?.at,
+          )
             ? write(tx, store.id)
             : 'changed-meanwhile',
         )
@@ -342,7 +369,8 @@ export function createDashboardRepository(db: Kysely<Database>) {
           c.subject AS about, c.new_value AS to, l.order_name AS order, c.reason
         FROM operator_changes c LEFT JOIN shops s ON s.shop_id=c.shop_id
         LEFT JOIN purchase_order_labels l ON l.shop_id=c.shop_id
-          AND l.purchase_id=CASE WHEN c.action='order_problem_handled' THEN split_part(c.subject, ':', 2)::uuid END
+          AND l.purchase_id=CASE WHEN c.subject ~ '^(order|email):' AND c.action IN ('order_problem_handled', 'store_asked')
+            THEN split_part(c.subject, ':', 2)::uuid END
         WHERE (${shopId ?? null}::text IS NULL OR c.shop_id=${shopId ?? null})
           AND (${id ?? null}::bigint IS NULL OR c.change_id=${id ?? null}::bigint)
           AND (${by ?? null}::text IS NULL OR c.operator=${by ?? null})
@@ -391,6 +419,19 @@ export function createDashboardRepository(db: Kysely<Database>) {
       if (!['order-unmatched', 'order-changed', 'email-uncertain'].includes(problem.kind)) return 'unchanged';
       return changeProblem(problem, async (tx, shopId) => {
         await recordChange(tx, by, { shopId, action: 'order_problem_handled', subject: problem.id });
+        return 'changed';
+      });
+    },
+    /** `sent`: someone wrote to the store. It counts for this occurrence only, until `again` takes it back. */
+    async markAsked(
+      by: { operator: string; reason: string | null },
+      problem: SeenProblem,
+      to: 'sent' | 'again',
+    ): Promise<OperatorChange> {
+      const { id, kind, since, asked } = problem;
+      if (!canBeAsked(kind) || (to === 'sent') === (asked !== null)) return 'unchanged';
+      return changeProblem(problem, async (tx, shopId) => {
+        await recordChange(tx, by, { shopId, action: 'store_asked', subject: id, to: { to, kind, since } });
         return 'changed';
       });
     },
