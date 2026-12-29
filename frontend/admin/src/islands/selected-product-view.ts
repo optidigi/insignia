@@ -4,12 +4,14 @@ import {
   placementProductSchema,
   variantPhotoSetupSchema,
 } from '@insignia/contracts';
+import { followsMethodPrice } from '@insignia/domain';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
 import { placementDraftEqual } from '../placement/placement-draft.mts';
 import { getVariantPhotoGroups, pruneVariantPhotoAssignments } from '../placement/placement-variant-photos.mts';
 import { addViewsFromImages } from '../placement/placement-workflow-model.mts';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { legacyVariantPhotos } from './legacy-variant-photos.ts';
+import type { ProductMethodBindings } from './selected-product-bindings.ts';
 import type { PlacementPublicationIssue } from './selected-product-publication.ts';
 
 export class UnsupportedHistoricalPricingError extends Error {}
@@ -59,11 +61,29 @@ export function productPhotoRemovedInShopify(view: ConfigView): boolean {
   return !!setup && removedPhotoIssues(view, setup).length > 0;
 }
 
+export type ProductSetup = { product: PlacementProduct; bindings: ProductMethodBindings };
+
 /** A new price of a method no placement uses goes to the draft only: nothing buyable changes. */
-export function sameAsPublished(draft: PlacementProduct, published: PlacementProduct): boolean {
-  const offered = ({ methods, ...product }: PlacementProduct) => {
-    const used = new Set(product.views.flatMap((view) => view.placements.flatMap((placement) => placement.methodIds)));
-    return { ...product, methods: methods.filter((method) => used.has(method.id)) };
+export function sameAsPublished(draft: ProductSetup, published: ProductSetup): boolean {
+  const offered = ({ product: { methods, ...product }, bindings }: ProductSetup) => {
+    const placements = product.views.flatMap((view) => view.placements);
+    const used = new Set(placements.flatMap((placement) => placement.methodIds));
+    const offeredMethods = methods.filter((method) => used.has(method.id));
+    return {
+      ...product,
+      methods: offeredMethods,
+      follows: offeredMethods.flatMap(({ id, pricing, amount }) =>
+        placements
+          .filter((placement) => placement.methodIds.includes(id))
+          .flatMap((placement) =>
+            placement.sizes.map(
+              (size) =>
+                !!(pricing === 'fixed' ? amount : size.prices[id]) &&
+                followsMethodPrice(pricing, bindings[id], JSON.stringify([placement.id, size.id])),
+            ),
+          ),
+      ),
+    };
   };
   return placementDraftEqual(offered(draft), offered(published));
 }

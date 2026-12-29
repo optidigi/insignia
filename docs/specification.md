@@ -1062,6 +1062,7 @@ One place where Insignia's owners see how stores are doing, give or take a featu
 
 - Name, description and price of a method in the library fill in for every product that follows them. Whether a product follows is stored explicitly, separately for text and price, never guessed from equal values.
 - A product's own price stays. An empty price field, or **Use method price** beside a size, makes it follow the method again, when the product is linked to the method and the method has a price in the shop's currency.
+- Changing whether a price follows its method is a draft change, also when the amount stays the same: until the next publish, a new method price reaches the shop only where the published setup follows the method.
 - A copied setup keeps this: what followed the method follows it in the copy. Copies from before that was stored count as own prices.
 - Every method is available on every product. A method added in the editor is a library method.
 - Deleting a method keeps configured copies in drafts; the merchant chooses to keep or remove them before the next publish.

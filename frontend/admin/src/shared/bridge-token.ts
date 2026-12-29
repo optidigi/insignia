@@ -1,6 +1,6 @@
 /** Expiry is only a client-side scheduling hint. The backend still verifies every
  * signature, expiry, staff permission and installation binding. */
-function needsRenewal(token: string, minimumValidityMs: number): boolean {
+export function needsRenewal(token: string, minimumValidityMs: number): boolean {
   try {
     const body = token.split('.')[1];
     if (!body) return false;

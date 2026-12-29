@@ -56,6 +56,22 @@ async function save(f: Awaited<ReturnType<typeof fixture>>) {
   return required(f.read().selectedSetup);
 }
 
+function publishing(page: Page) {
+  const button = page.locator('s-page > s-button[slot="primary-action"]');
+  const status = (text: string) => page.locator('.placement-panel-heading').getByText(text, { exact: true }).waitFor();
+  return {
+    async publish() {
+      await button.evaluate((element: HTMLElement) => element.click());
+      await status('Published');
+      assert.equal(await button.getAttribute('disabled'), '');
+    },
+    async changed() {
+      await page.locator('s-page > s-button[slot="primary-action"]:not([disabled])').waitFor({ state: 'attached' });
+      await status('Draft changes');
+    },
+  };
+}
+
 test('an own price goes back to following the method: Done, Undo, Redo, Discard and Save', {
   timeout: 45000,
 }, async (t) => {
@@ -115,6 +131,76 @@ test('an own price with the method’s number can be saved as following; a typed
   await price(page).fill('3.50');
   await close(page, 'Done');
   assert.deepEqual((await save(f)).methodBindings[methodId]?.prices.default, own('3.50'));
+});
+
+test('at the same amount, whether a price follows the method still needs a publish, both ways', {
+  timeout: 45000,
+}, async (t) => {
+  const f = await fixture(t, { initialDraft: ownPrice('3.50') });
+  const { page } = f;
+  await f.open();
+  const { publish, changed } = publishing(page);
+  const change = async (edit: () => Promise<void>) => {
+    await openPrice(page);
+    await edit();
+    await close(page, 'Done');
+    await save(f);
+    await changed();
+    await publish();
+  };
+  const live = () => f.view().config?.publishedSetup?.methodBindings[methodId]?.prices.default;
+  await publish();
+  await change(() => use(page));
+  assert.deepEqual(live(), follows);
+  await change(async () => {
+    await price(page).fill('4');
+    await price(page).fill('3.50');
+  });
+  assert.deepEqual(live(), own('3.50'));
+});
+
+async function adoptEuro(t: TestContext) {
+  const f = await fixture(t, { initialDraft: ownPrice('3.50') });
+  const { page } = f;
+  const { publish, changed } = publishing(page);
+  await f.open();
+  await publish();
+  await page.route('**/api/admin/methods?view=catalog', (route) =>
+    route.fulfill({ json: { ...catalog, currency: 'EUR' } }),
+  );
+  await page.route('**/api/admin/products/111/config', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const view = f.view();
+    required(view.config).currentShopCurrency = 'EUR';
+    return route.fulfill({ json: view });
+  });
+  await f.open();
+  await page.getByRole('button', { name: 'Review prices in the shop currency', exact: true }).click();
+  await changed();
+  const read = page.waitForResponse(
+    (answer) => answer.url().endsWith('/config') && answer.request().method() === 'GET',
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await (await read).finished();
+  await page.waitForTimeout(300);
+  return { f, page, publish };
+}
+
+test('an adopted shop currency needs a publish, also when no amount changes and after a status check', {
+  timeout: 45000,
+}, async (t) => {
+  const { f, publish } = await adoptEuro(t);
+  await publish();
+  assert.equal(f.read().shopCurrency, 'EUR');
+});
+
+test('a save after a status check keeps the adopted shop currency', { timeout: 45000 }, async (t) => {
+  const { f, page } = await adoptEuro(t);
+  await openPrice(page);
+  await price(page).fill('4');
+  await close(page, 'Done');
+  assert.equal((await save(f)).product.methods[0]?.amount, '4.00');
+  assert.equal(f.read().shopCurrency, 'EUR');
 });
 
 test('with a price per size, only the size with its own price has a way back', { timeout: 45000 }, async (t) => {

@@ -95,6 +95,7 @@ export const AdminConfigViewSchema = z.object({
         .regex(/^[A-Z]{3}$/)
         .nullable(),
       publishedSetup: SelectedProductSetupSchema.nullable().optional(),
+      publishedCurrency: z.string().optional(),
       publication: z.object({
         state: AdminPublicationStateSchema,
         revisionId: nullableText,

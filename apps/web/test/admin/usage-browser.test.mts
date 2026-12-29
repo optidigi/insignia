@@ -210,6 +210,14 @@ test('going to Shopify’s plan page counts, and still happens when the report h
   assert.deepEqual(named('plan_page_opened'), [{ screen: 'billing', automatic: false }]);
 
   status = 'inactive';
+  await f.page.addInitScript(() => {
+    const token = window.shopify?.idToken;
+    const slow = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return token?.();
+    };
+    Object.assign(window.shopify ?? {}, { idToken: slow });
+  });
   await f.page.goto(`${f.base}/admin/home`);
   await f.page.waitForURL(plans);
   await until(() => named('plan_page_opened').length === 2);

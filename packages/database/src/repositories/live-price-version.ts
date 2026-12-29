@@ -5,7 +5,7 @@ import {
   readSelectedStepIdentity,
   type SelectedProductSetup,
 } from '@insignia/contracts';
-import { validatePublishedConfig } from '@insignia/domain';
+import { followsMethodPrice, validatePublishedConfig } from '@insignia/domain';
 import { sql, type Transaction } from 'kysely';
 import type { Database } from '../client/database.js';
 import { revisionContentHash, sha256CanonicalJson } from '../hash/canonical.js';
@@ -29,7 +29,7 @@ export function withInheritedPrice<P extends Rules & { shopCurrency: string }>(
     // An old copy without a link keeps the method's library id; its prices are the product's own.
     if ((binding?.catalogMethodId ?? localId) !== price.methodId) continue;
     const whole = local.pricing === 'fixed';
-    const wholeInherits = whole && binding && binding.prices.default?.source !== 'product';
+    const wholeInherits = whole && followsMethodPrice('fixed', binding, 'default');
     for (const placement of next.product.views.flatMap((view) => view.placements)) {
       if (!placement.methodIds.includes(localId)) continue;
       const rules = published.pricingRules.flatMap(({ id, scope }) =>
@@ -43,7 +43,7 @@ export function withInheritedPrice<P extends Rules & { shopCurrency: string }>(
         const rule = rules.find((item) => item.stepId === step);
         if (!rule) continue;
         offers = true;
-        const inherits = binding?.prices[JSON.stringify([placement.id, size.id])]?.source === 'catalog';
+        const inherits = followsMethodPrice('product', binding, JSON.stringify([placement.id, size.id]));
         if (!(whole ? wholeInherits : inherits)) continue;
         inherited.add(rule.id);
         // Also with one price for the whole method: the editor compares the two.

@@ -613,6 +613,7 @@ export function createSelectedProductClient(input: {
       config: {
         ...config,
         publishedSetup: value.setup,
+        publishedCurrency: MerchantDraftSchema.parse(config.draft).shopCurrency,
         publication: {
           ...config.publication,
           state: 'ACTIVE',
@@ -833,7 +834,9 @@ export function createSelectedProductClient(input: {
         current?.config?.draftVersion !== view.config?.draftVersion
       )
         return false;
-      current = view;
+      // The draft of one version differs only by a currency adopted here and not saved yet.
+      current =
+        view.config && current?.config ? { ...view, config: { ...view.config, draft: current.config.draft } } : view;
       settlePublication(view);
       return true;
     },

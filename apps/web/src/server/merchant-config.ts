@@ -611,15 +611,15 @@ export function createMerchantConfigService(input: {
       configStage('database-read', () =>
         Promise.all([
           core.configs.getCurrentPublication(actor.tenantShopId, config.configId),
-          (async (): Promise<MerchantDraft['selectedSetup'] | null> => {
+          (async () => {
             // A schema-valid selected draft can still be ineligible for publication.
             if (!config.effectiveRevisionId || !parsedDraft.data?.selectedSetup) return null;
             const source = await core.configs.getRevisionSourceScope(actor.tenantShopId, config.effectiveRevisionId);
             if (source?.installationGeneration !== actor.installationGeneration) return null;
-            return (
-              (await core.configs.getRevisionPresentation(actor.tenantShopId, config.effectiveRevisionId))
-                ?.selectedSetup ?? null
-            );
+            const publishedSetup = (
+              await core.configs.getRevisionPresentation(actor.tenantShopId, config.effectiveRevisionId)
+            )?.selectedSetup;
+            return publishedSetup ? { publishedSetup, publishedCurrency: source.shopCurrency } : null;
           })(),
           config.effectiveRevisionId
             ? core.configs.getRevisionGeometry(actor.tenantShopId, config.effectiveRevisionId)
@@ -629,9 +629,8 @@ export function createMerchantConfigService(input: {
       ),
     );
     const item = await found();
-    const [progress, effectiveSetup, effectiveGeometry, inEffect] = await databaseReads();
+    const [progress, live, effectiveGeometry, inEffect] = await databaseReads();
     const takenOff = effectiveGeometry?.mode === 'optional';
-    const publishedSetup = takenOff ? null : effectiveSetup;
     let eligibility: Pick<Eligibility, 'allowed' | 'reason'> & { code?: PublishEligibilityCode };
     let currentShopCurrency: string | null = null;
     try {
@@ -679,7 +678,7 @@ export function createMerchantConfigService(input: {
         installationGeneration: actor.installationGeneration,
         draftVersion: config.draftVersion,
         draft: config.draftValue,
-        ...(publishedSetup ? { publishedSetup } : {}),
+        ...(takenOff ? {} : live),
         currentShopCurrency,
         publication: {
           state: publicationState,

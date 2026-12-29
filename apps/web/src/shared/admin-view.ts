@@ -52,6 +52,7 @@ export interface ConfigView {
     draftVersion: string;
     draft: unknown;
     publishedSetup?: import('@insignia/contracts').SelectedProductSetup | null;
+    publishedCurrency?: string | undefined;
     currentShopCurrency: string | null;
     publication: {
       state: PublicationState;

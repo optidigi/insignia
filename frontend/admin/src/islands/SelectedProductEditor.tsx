@@ -130,13 +130,12 @@ import {
   placementPublicationIssues,
 } from './selected-product-publication.ts';
 import ProductPublishDialog from './selected-product-publish-dialog.tsx';
-import { sameAsPublished } from './selected-product-view.ts';
+import { type ProductSetup, sameAsPublished } from './selected-product-view.ts';
 
 /** NaN keeps schema checks failing for text the shared parser rejects. */
 const decimalOrNaN = (text: string): number => parseDecimalNumber(text) ?? Number.NaN;
 type MethodBindings = Record<string, MethodDraftBinding>;
-type EditorSnapshot = { product: PlacementProduct; bindings: MethodBindings };
-type SettledEarlier = (stored: EditorSnapshot) => void;
+type SettledEarlier = (stored: ProductSetup) => void;
 export type ProductPublicationResult =
   | PlacementPublishResult
   | { status: 'pending' }
@@ -182,6 +181,9 @@ export interface ProductEditorAdapter {
   publicationIssues?(product: PlacementProduct): PlacementPublicationIssue[];
   saveIssues?(product: PlacementProduct): PlacementPublicationIssue[];
   publication: PlacementPublicationState | null;
+  publishedBindings?: MethodBindings;
+  /** Absent from an older server. */
+  publishedCurrency?: string | undefined;
   settled?: PlacementProduct;
   editor?: { current: ProductEditorHandle | null };
   revision(): number;
@@ -263,7 +265,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [writeBusy, setWriteBusy] = useState(false);
   const [checkingWait, setCheckingWait] = useState(false);
   const writeBusyRef = useRef(false);
-  const snapshot = (product: PlacementProduct): EditorSnapshot => ({
+  const snapshot = (product: PlacementProduct): ProductSetup => ({
     product,
     bindings: adapter.getBindings?.() ?? {},
   });
@@ -827,7 +829,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     movementEditing ||
     !!adapter.unsettledSave?.();
   const publishedCurrent =
-    !!publication?.published && !adapter.pending() && sameAsPublished(product, publication.published) && !geometryInput;
+    !!publication?.published &&
+    !adapter.pending() &&
+    (adapter.publishedCurrency ?? adapter.currency) === adapter.currency &&
+    sameAsPublished(draft.current, { product: publication.published, bindings: adapter.publishedBindings ?? {} }) &&
+    !geometryInput;
   const setupStatus = translateUi(
     publication?.published || adapter.hasPublished
       ? publishedCurrent
