@@ -1,7 +1,7 @@
 import type { BuyerConfig } from './buyer.ts';
 import { adoptTabSession, readBuyerSession, sharedBuyerStorage } from './buyer-session.ts';
 
-type Buyer = HTMLElement & { undoLeftOut?: () => void; line?: string };
+type Buyer = HTMLElement & { undoUnavailable?: () => void; line?: string };
 
 export async function noteAnswer(
   element: Buyer,
@@ -16,7 +16,7 @@ export async function noteAnswer(
   try {
     const source = await read;
     signal.throwIfAborted();
-    for (const buyer of buttons()) buyer.undoLeftOut?.();
+    for (const buyer of buttons()) buyer.undoUnavailable?.();
     return source;
   } catch (error) {
     signal.throwIfAborted();
@@ -59,7 +59,7 @@ const word = (element: Element) => element.getAttribute('unavailable-label')?.tr
 
 /** `aria-disabled` keeps the button's keyboard focus. */
 function leaveOut(element: Buyer) {
-  element.undoLeftOut?.();
+  element.undoUnavailable?.();
   const button = element.querySelector(':scope > button[slot="trigger"]');
   const text = [...(button?.childNodes ?? [])].find(
     (node): node is Text => node instanceof Text && node.data.trim() !== '',
@@ -68,8 +68,8 @@ function leaveOut(element: Buyer) {
   const label = text.data;
   text.data = word(element);
   button.setAttribute('aria-disabled', 'true');
-  element.undoLeftOut = () => {
-    element.undoLeftOut = undefined;
+  element.undoUnavailable = () => {
+    element.undoUnavailable = undefined;
     text.data = label;
     if (!element.hasAttribute('sold-out')) button.removeAttribute('aria-disabled');
   };

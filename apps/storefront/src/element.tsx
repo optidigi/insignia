@@ -105,10 +105,10 @@ export class InsigniaBuyer extends HTMLElement {
   private cancelOpening?: () => void;
   private stopBusy?: () => void;
   /** Set while the button reads "Unavailable": the plan leaves the product out (left-out.ts), or a failure in a sticky bar. */
-  undoLeftOut?: () => void;
+  undoUnavailable?: () => void;
   /** A theme that wrote its own button back counts as a new button: it asks again. */
   private leftOut() {
-    return !!this.undoLeftOut && !!this.querySelector('button[slot="trigger"][aria-disabled="true"]');
+    return !!this.undoUnavailable && !!this.querySelector('button[slot="trigger"][aria-disabled="true"]');
   }
   private readonly triggerClick = () => {
     if (!this.soldOut() && !this.leftOut()) void this.mount();
@@ -306,7 +306,7 @@ export class InsigniaBuyer extends HTMLElement {
   }
   attributeChangedCallback(name: string, previous: string | null, next: string | null) {
     if (previous === next || !this.isConnected) return;
-    this.undoLeftOut?.();
+    this.undoUnavailable?.();
     if (marketAttributes.includes(name)) {
       this.checkMarket();
       this.syncAvailability();
@@ -379,7 +379,7 @@ export class InsigniaBuyer extends HTMLElement {
   }
   private unavailableNotice() {
     const quiet = this.hasAttribute('quiet');
-    if (quiet) this.undoLeftOut?.();
+    if (quiet) this.undoUnavailable?.();
     const notice = this.root.querySelector('[role=alert]') ?? document.createElement('p');
     notice.setAttribute('role', 'alert');
     notice.textContent = this.getAttribute('unavailable-message');
@@ -388,8 +388,8 @@ export class InsigniaBuyer extends HTMLElement {
     if (!quiet || !text) return;
     const label = text.textContent;
     text.textContent = this.getAttribute('unavailable-label') || 'Unavailable';
-    this.undoLeftOut = () => {
-      this.undoLeftOut = undefined;
+    this.undoUnavailable = () => {
+      this.undoUnavailable = undefined;
       text.textContent = label;
       notice.remove();
     };
@@ -489,6 +489,8 @@ export class InsigniaBuyer extends HTMLElement {
       if (generation !== this.generation) return;
       this.cancelOpening = undefined;
       this.mounting = false;
+      // A later answer of this read would take the notice away.
+      this.clearPreparation();
       this.unavailableNotice();
       this.left(false);
       return;
@@ -576,7 +578,7 @@ export class InsigniaBuyer extends HTMLElement {
   }
   disconnectedCallback() {
     this.generation++;
-    this.undoLeftOut?.();
+    this.undoUnavailable?.();
     this.clearPreparation();
     this.cancelOpening?.();
     this.cancelOpening = undefined;
