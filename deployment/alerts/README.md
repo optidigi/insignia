@@ -105,12 +105,12 @@ A missing, damaged or future file, and a count older than 2 minutes, is `unknown
 
 ### Backup marker
 
-Insignia makes no backups itself: the server's shared backup job does ([what it must do](../../docs/delivery/state.md#what-the-shared-backup-must-do)). `backupSource.markerFile` names the file in which that job reports; no other source is accepted.
+Insignia makes no backups itself: the server's shared backup job does ([what is in it](../../docs/delivery/state.md#the-nightly-backup)). `backupSource.markerFile` names the file in which that job reports; no other source is accepted.
 
 The job writes this file **only after a complete backup of Insignia was made and verified**. It writes a temporary file in the same folder and renames it:
 
 ```json
-{"version":1,"completedAt":1794850000000,"target":"owner-offsite"}
+{"version":1,"completedAt":1794850000000,"target":"r2"}
 ```
 
 - **Path on the production host:** `/srv/data/insignia/prod/monitor/backup-marker/insignia-backup.json`, mounted read-only into the container.

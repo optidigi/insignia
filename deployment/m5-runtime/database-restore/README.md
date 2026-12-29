@@ -12,7 +12,7 @@ This replaces the live database with an older copy and then brings that copy up 
 | Some rows or one table are wrong, and you can name them | No restore. Build the copy with steps 1 and 4 beside the live database (nothing stops), compare, and repair those rows in a reviewed transaction |
 | Much of the database is wrong and it can still be read | **This procedure** |
 | The database cannot be read at all | **Stop and ask the owner.** This procedure needs to read it: erasures, access tokens and signing keys made after the copy exist nowhere else. Without them, every shop has to open the app again before it sells, and shops or customers erased since the copy would come back. Stores that turned usage statistics off since, and deletions that PostHog still has to do, are lost too: clear `POSTHOG_PROJECT_KEY` in web and worker before starting them, until the owner decides |
-| The disk or the LUKS volume is lost | The deploy snapshots are on the same volume, so they are lost too. Only the shared backup, which is also stored elsewhere, helps, and [none exists yet](../../../docs/delivery/state.md#what-the-shared-backup-must-do) |
+| The disk or the LUKS volume is lost | The deploy snapshots are on the same volume, so they are lost too. The [nightly backup](../../../docs/delivery/state.md#the-nightly-backup) is also stored elsewhere, but what the row above says holds here too: **ask the owner first** |
 
 Two limits decide whether to continue:
 
@@ -36,6 +36,7 @@ DB=insignia-prod-db-1 COPY=insignia_recovery_$T SAVED=insignia_before_$T
 DATA=/srv/data/insignia/prod W=$DATA/_restore-$T SQL=/home/serveradmin/tmp/database-restore
 IMG=$(docker inspect -f '{{.Config.Image}}' insignia-prod-heartbeat-1)
 mkdir -m 700 "$W"; install -d -m 700 -o 1000 -g 1000 "$W/ops"
+echo "Signature: 8a477f597d28d172789f06886806bc55" > "$W/CACHEDIR.TAG"   # keeps this folder out of the nightly backup
 sql() { docker exec -i "$DB" psql -X -At -v ON_ERROR_STOP=1 -U insignia "$@"; }
 ops() { # ops <database> <script> [arguments]: the operations image, with only the database container's loopback
   local database=$1; shift
@@ -47,8 +48,13 @@ ls -l --time-style=full-iso "$DATA/_snapshots"; df -h "$DATA"
 
 From a checkout of `main` on the operator machine, bring the SQL files: `ssh prod 'rm -rf tmp/database-restore' && scp -r deployment/m5-runtime/database-restore prod:tmp/`. For a copy from [queue 48](../README.md#upgrade-the-queue-schema-from-48-to-49) also print `queue-49.sql` there and copy it into the same folder.
 
-- **Deploy snapshot** (the normal choice): `DUMP=$DATA/_snapshots/db-<UTC time>.dump`. Infra writes one before each production deploy with `pg_dump -Fc` and keeps the newest three. Take the newest one from before the damage. Keep a second hold on it, because a later deploy deletes the oldest: `cp -p "$DUMP" "$W/copy.dump"; DUMP=$W/copy.dump`.
-- **Shared backup**: [none exists yet](../../../docs/delivery/state.md#what-the-shared-backup-must-do). On a new server, first create the roles from it. Put its database dump at `$W/copy.dump` and continue here as with a snapshot. If artwork files have to come back too, never put back one that step 7 lists or whose row is gone or erased.
+- **Deploy snapshot** (the normal choice): `DUMP=$DATA/_snapshots/db-<UTC time>.dump`. Infra writes one before each production deploy with `pg_dump -Fc` and keeps the newest three, for at most 6 days. Take the newest one from before the damage. Keep a second hold on it, because a later deploy deletes the oldest: `cp -p "$DUMP" "$W/copy.dump"; DUMP=$W/copy.dump`.
+- **Nightly backup**, up to about 6 days back. `/srv/stacks/bin/restore insignia prod` lists them. Open one on the encrypted volume, and continue as with a snapshot:
+  ```sh
+  /srv/stacks/bin/restore insignia prod <date> "$W/backup"
+  DUMP=$W/backup/_backup/postgres/db.dump
+  ```
+  On a new server, first load the roles from `db-roles.sql` beside it. Don't follow infra's own steps to put a backup live: they drop the present database, which steps 5 and 6 need. The artwork is in `_backup/r2/insignia-production/artwork/`. If artwork files have to come back too, never put back one that step 7 lists or whose row is gone or erased.
 
 Check before you stop anything:
 
@@ -253,6 +259,6 @@ CI repeats steps 4 to 8 on every full run (`packages/database/test/database-rest
 
 **Not proven**
 
-- A snapshot of more than a day old. Infra keeps the newest three, so after a quiet period they can be older.
+- A copy of more than a day old.
 - Everything in steps 2, 9 and 10 that needs the real services: stopping and starting them, Shopify accepting the carried tokens and keys, reading orders again, and deleting files from the bucket.
-- The shared backup as the source, and putting artwork files back in the bucket.
+- Steps 5 to 8 on a nightly backup, and putting artwork files back in the bucket. Such a backup [was loaded and compared](../../../docs/delivery/state.md#the-nightly-backup), and its dump is made like a snapshot.

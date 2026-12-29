@@ -27,7 +27,7 @@ The owner plans a server-wide refactor of app and database naming after the App 
 
 The [procedure](../../deployment/m5-runtime/database-restore/README.md) exists and passed on a real production snapshot, in a separate container on the production host ([results](../../deployment/m5-runtime/database-restore/README.md#rehearsals)). Open:
 
-- **Decide what to do when the live database cannot be read**, or its volume is lost. The procedure needs the live database for erasures, access tokens and signing keys, and the deploy snapshots are on the same volume. A [backup on another server](../delivery/state.md#what-the-shared-backup-must-do), which is still to be set up, covers the data but not the last day of tokens and erasures.
+- **Decide what to do when the live database cannot be read**, or its volume is lost. The procedure needs the live database for erasures, access tokens and signing keys, and the deploy snapshots are on the same volume. The [nightly backup](../delivery/state.md#the-nightly-backup) covers the data but not the last day of tokens and erasures.
 - **Not provable without a live restore:** that the real services start on the swapped database, that Shopify accepts the carried tokens and keys, that the worker reads all orders again, and that the bucket cleanup removes what was left over.
 
 ## Technical audit decisions
