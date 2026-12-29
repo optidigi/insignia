@@ -446,11 +446,10 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
             if (value) buyer.setAttribute(key, value);
           }
           const soldOut = id === mainId ? host.getAttribute('sold-out') : null;
-          if (soldOut !== null) {
-            buyer.setAttribute('sold-out', soldOut);
-            // A sticky bar is one row: the visible reason is left to the main button.
-            if (root.matches('sticky-add-to-cart')) buyer.setAttribute('sold-out-quiet', '');
-          }
+          if (soldOut !== null) buyer.setAttribute('sold-out', soldOut);
+          // A sticky bar is one row: it has no room for a message beside the button.
+          const sticky = root.matches('sticky-add-to-cart');
+          if (sticky) buyer.setAttribute('quiet', '');
           for (const key of contextAttributes) {
             const value = host.getAttribute(key);
             if (value) buyer.setAttribute(key, value);
@@ -465,13 +464,13 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
           button.textContent = host.getAttribute('trigger-label') || 'Customize';
           const icon = decorativeThemeIcon(primary);
           if (icon) button.prepend(icon);
-          else if (root.matches('quick-add-component,sticky-add-to-cart')) {
+          if (sticky || (!icon && root.matches('quick-add-component'))) {
             button.style.width = 'auto';
             button.style.minWidth = 'max-content';
           }
           buyer.append(button);
           // Some themes slide the sticky bar out of view while its controls stay focusable.
-          if (root.matches('sticky-add-to-cart')) {
+          if (sticky) {
             button.tabIndex = -1;
             stickyVisibility.observe(button);
           }

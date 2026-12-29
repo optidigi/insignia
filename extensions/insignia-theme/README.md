@@ -17,7 +17,7 @@ The button is a convenience. The [server and Shopify's checkout](../../docs/spec
 ## Placing the button
 
 - The product is recognized by the theme's component, the form's product ID or the variant IDs. Ordinary products and the cart's checkout button stay as they are.
-- It replaces the submit and express buttons of that form, and Horizon's quick-add and sticky bar. It copies the look of the theme's button, not its handlers, IDs or names. When it leaves, it restores only what it changed.
+- It replaces the submit and express buttons of that form, and Horizon's quick-add and sticky bar. It copies the look of the theme's button, not its handlers, IDs or names. When it leaves, it restores only what it changed. In the sticky bar the button is as wide as its text, and a reason that would need room beside it goes into the button.
 - A visible `customize` block wins within its own section. A hidden window never suppresses the button elsewhere.
 - **It must stay cheap.** After an answer, a variant change or a loaded section it checks at once. Many changes in one frame share one check in the next frame, and resizes count at most every 100 ms. Changes that can't matter, as in carousels and tickers, are ignored.
 - Tested with the product forms of [Horizon](https://github.com/Shopify/horizon/blob/main/blocks/buy-buttons.liquid) ([quick-add](https://github.com/Shopify/horizon/blob/main/snippets/quick-add.liquid), [sticky bar](https://github.com/Shopify/horizon/blob/main/sections/product-information.liquid)) and [Dawn](https://github.com/Shopify/dawn/blob/main/snippets/buy-buttons.liquid). Another theme needs its own check and perhaps the block.

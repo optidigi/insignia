@@ -310,6 +310,44 @@ test("the product's buttons on the page follow: product page, sticky bar and car
   await designer(page).locator('.app').waitFor();
 });
 
+const stickyBar =
+  '<sticky-add-to-cart data-product-id="111"><button name="add">Add</button></sticky-add-to-cart><insignia-theme-integration product-id="111" known-required proxy-base="/apps/insignia" country="US" market-id="42" trigger-label="Personalise" unavailable-label="Niet beschikbaar" unavailable-message="Personaliseren niet beschikbaar"></insignia-theme-integration>';
+
+test('sticky bar: a Designer that cannot load stays reported when the configuration answers later', {
+  timeout: BROWSER_TEST_TIMEOUT_MS,
+}, async (t) => {
+  const { page, reads, open } = await fixture(t, { answers: { '111': { json: config, delay: 700 } } });
+  await page.route('**/src/designer/modal.ts*', (route) => route.abort());
+  await open(stickyBar);
+  await page.locator('insignia-buyer > button').click();
+  await page.getByRole('button', { name: 'Niet beschikbaar', exact: true }).waitFor();
+  await page.waitForTimeout(1500);
+  assert.deepEqual(reads, ['111']);
+  assert.deepEqual(await state(page), ['Niet beschikbaar|on']);
+  assert.equal(await page.getByRole('alert').textContent(), 'Personaliseren niet beschikbaar');
+});
+
+test('sticky bar: a retry that opens the Designer brings the button text back', {
+  timeout: BROWSER_TEST_TIMEOUT_MS,
+}, async (t) => {
+  const { page, open } = await fixture(t, { answers: { '111': { json: config } } });
+  await page.route(
+    '**/src/designer/modal.ts*',
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await open(stickyBar);
+  await page.locator('insignia-buyer > button').click();
+  await page.getByRole('button', { name: 'Niet beschikbaar', exact: true }).waitFor();
+  await page.locator('insignia-buyer > button').click();
+  await designer(page).locator('.app').waitFor();
+  assert.deepEqual(await state(page), [ON]);
+  assert.equal(await page.locator('insignia-buyer').getByRole('alert').count(), 0);
+});
+
 test('two quick taps on two cards open one window', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
   const { page, open } = await fixture(t, {
     phone: true,

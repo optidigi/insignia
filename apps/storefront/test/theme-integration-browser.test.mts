@@ -740,6 +740,59 @@ test('the sticky copy of a sold-out Customise is disabled without a visible reas
   assert.equal(await trigger.getAttribute('aria-label'), null);
 });
 
+test('the sticky Customise shows its whole text in a bar made for an icon, and a failure stays inside the button', async (t) => {
+  const page = await fixture(t);
+  await page.route('**/src/designer/modal.ts*', (route) => route.abort());
+  await page.route('**/apps/insignia/v1/config?*', (route) =>
+    route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } }),
+  );
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `
+      <style>
+        #bar { display: flex; width: 390px; }
+        #bar p { flex: 1; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; }
+        #bar button { display: flex; box-sizing: border-box; width: 52px; height: 52px; padding: 16px; }
+      </style>
+      <sticky-add-to-cart data-product-id="111"><div id="bar"><p>Product</p>
+        <button class="sticky-add-to-cart__button"><span><svg viewBox="0 0 1 1" width="20" height="20"><path d="M0 0"/></svg></span></button>
+      </div></sticky-add-to-cart>
+      <insignia-theme-integration product-id="111" known-required trigger-label="Personaliseren"
+        unavailable-label="Niet beschikbaar" unavailable-message="Personaliseren niet beschikbaar"></insignia-theme-integration>
+      `,
+    );
+  });
+  const trigger = page.locator('#bar insignia-buyer > button');
+  const layout = () =>
+    page.locator('#bar').evaluate((bar) => {
+      const button = bar.querySelector('insignia-buyer > button');
+      if (!button) throw new Error('Missing sticky trigger');
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      const inner = text.getBoundingClientRect();
+      const outer = button.getBoundingClientRect();
+      return {
+        whole: inner.left >= outer.left && inner.right <= outer.right,
+        last: outer.right === bar.getBoundingClientRect().right,
+        height: bar.getBoundingClientRect().height,
+      };
+    });
+  await trigger.waitFor();
+  const calm = { whole: true, last: true, height: 52 };
+  assert.deepEqual(await layout(), calm);
+  for (const attempt of [1, 2]) {
+    await trigger.click();
+    await page.getByRole('button', { name: 'Niet beschikbaar', exact: true }).waitFor();
+    assert.equal(await page.getByRole('alert').textContent(), 'Personaliseren niet beschikbaar', `attempt ${attempt}`);
+    assert.deepEqual(await layout(), calm);
+    assert.equal(await trigger.getAttribute('aria-disabled'), null, 'a next click tries again');
+  }
+  await page.locator('#bar insignia-buyer').evaluate((buyer) => buyer.setAttribute('country', 'BE'));
+  assert.equal(await trigger.textContent(), 'Personaliseren');
+  assert.equal(await page.getByRole('alert').count(), 0);
+});
+
 test('a sold-out product keeps a disabled Customise across variant changes and enables it when Shopify reports stock again', async (t) => {
   const page = await fixture(t);
   const configReads: string[] = [];
