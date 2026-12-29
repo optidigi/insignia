@@ -16,18 +16,17 @@ type Link = {
 };
 
 /**
- * The title, or the flex row it shares with no more than a button: beside the title there our lines
- * would be squeezed. Read from styles, not sizes, because a closed drawer has none.
+ * The title, or the inline flex row it shares with no more than a button (Horizon 4.1 and 4.2): beside the
+ * title there our lines would be squeezed. Read from styles, not sizes, because a closed drawer has none.
  */
 function titleBlock(title: Element) {
   const row = title.parentElement;
   if (!row?.parentElement) return title;
   const { display, flexDirection } = getComputedStyle(row);
-  const outer = getComputedStyle(row.parentElement);
-  const stacked =
-    /^(block|flow-root|inline-block|list-item|table-cell)$/.test(outer.display) ||
-    (outer.display.endsWith('flex') && outer.flexDirection === 'column');
-  if (!stacked || !display.endsWith('flex') || !flexDirection.startsWith('row')) return title;
+  const stacked = /^(block|flow-root|inline-block|list-item|table-cell)$/.test(
+    getComputedStyle(row.parentElement).display,
+  );
+  if (!stacked || display !== 'inline-flex' || !flexDirection.startsWith('row')) return title;
   const shared = [row, ...row.querySelectorAll('*')].some(
     (part) =>
       !title.contains(part) &&

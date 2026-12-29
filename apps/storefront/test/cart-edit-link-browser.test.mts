@@ -402,15 +402,20 @@ test('both lines stand whole below a title that shares a flex row with a button'
   await cart.draw('#lines, cart-drawer-items', [backTee, mug], horizonTitle);
   await eventually(placed, [...right.slice(1), ...right.slice(1)], 'after a re-render');
 
-  // A row that holds the image too is not the title's own: below it would be outside the title's column.
-  await cart.draw('#lines', [backTee, mug], (link) => `<div style="display:flex"><img alt="">${link}</div>`);
-  await eventually(
-    () =>
-      page
-        .locator('#lines td:nth-child(2) a')
-        .evaluateAll((titles) => titles.map((title) => title.nextElementSibling?.className ?? '')),
-    ['insignia-cart-line-marker', ''],
-  );
+  // Any other row keeps our lines directly after the title: one that holds the image too, and a plain flex row.
+  for (const cell of [
+    (link: string) => `<div style="display:inline-flex"><img alt="">${link}</div>`,
+    (link: string) => `<div style="display:flex">${link}<button type="button" aria-label="Remove"></button></div>`,
+  ]) {
+    await cart.draw('#lines', [backTee, mug], cell);
+    await eventually(
+      () =>
+        page
+          .locator('#lines td:nth-child(2) a')
+          .evaluateAll((titles) => titles.map((title) => title.nextElementSibling?.className ?? '')),
+      ['insignia-cart-line-marker', ''],
+    );
+  }
 });
 
 test('a customized item without a certain row leaves one button above Checkout, only on the cart page', async (t) => {
