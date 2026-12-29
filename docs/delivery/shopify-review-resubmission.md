@@ -27,7 +27,7 @@ Shopify reported this on 9 December. Every fault is fixed and live in production
 | 2.1.1 Artwork | **Browse files** closed the uploader without a usable file chooser | The chooser opens, cancelling keeps the uploader open, and a chosen file lands on the design |
 | 4.5.4, 4.5.5 Reviewer access | | Follow the instructions from an independent session, in the Shopify admin and in the store. Nothing outside Shopify may ask for a login |
 
-**Last full checks:** on 23 December, part A of the instructions and a paid EUR test order on production, and part B with the test app in a new pound store. On 29 December, on the release that production runs since that day: the table above, part A up to checkout, and part B with a paid test order in a new euro store (`insignia-review-1229`), except a reviewer's own login.
+**Last full checks:** on 23 December, part A of the instructions and a paid EUR test order on production, and part B with the test app in a new pound store. On 29 December, on production release 31: the table above, part A up to checkout, and part B with a paid test order in a new euro store (`insignia-review-1229`), except a reviewer's own login. Release 32 of the same day changed only the cart lines in Horizon 4.1 to 4.2 and one library; on it, part A up to checkout with the design saved in release 31, and a paid EUR test order with a new upload.
 
 **Not checked:** the native Safari file chooser on macOS and iOS (the same steps passed in Playwright's WebKit; the owner chose to skip Safari unless a Mac or iPhone becomes available), and opening the Shopify admin with a reviewer's own login.
 

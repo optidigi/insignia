@@ -33,7 +33,6 @@ Merged changes that were not seen working yet. Remove a line once it is done.
 
 **Before the first real merchant, on our own test stores in production:**
 - **PostHog:** the first daily total of the Designer (`designer_day_counted`, sent after midnight UTC), a real error in the dashboard's crash list and as a mail, and the deletion of a store's data.
-- **Horizon's sticky bar** ([#1525](https://github.com/optidigi/insignia/pull/1525)) in a store that runs Horizon with the app embed on. It was seen right on a phone width with the live files put into a Horizon draft theme.
 
 **Needs the owner:**
 - **Owners' dashboard:** each owner logs in once and sees "Production" and 26 test stores.
@@ -74,21 +73,21 @@ All other deferred work is in the [backlog](../backlog/README.md).
 
 `Optidigi/infra` (`apps/insignia/`) owns the live Compose file, image pins and settings. A manual production change records its identities here.
 
-**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Released on 29 December 2026. All images follow `:stable` at `92e228ff2bd8139fdc4b4c4d6563c1232ae211ef`, tree `1d9a6d3596bf4e56a836dfdd59e37cf92c94e220`. [Production tracker](https://github.com/optidigi/infra/commit/f68dc24e) · [Release workflow](https://github.com/optidigi/insignia/actions/runs/52502122219). The server can go back to `f80eeaa3` ([in this order](../../deployment/m5-runtime/README.md#rollback-limits)). Automatic weekday releases are [on](../../deployment/m5-runtime/README.md#release-channels). Data is on the encrypted volume at `/srv/data/insignia/prod`.
+**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Released on 29 December 2026. All images follow `:stable` at `443e194d7aecb6e4c097ad8aee9e7e5af779612b`, tree `f0f90fc68cc64ca3f907efd673036d4787109236`. [Production tracker](https://github.com/optidigi/infra/commit/dc157292) · [Release workflow](https://github.com/optidigi/insignia/actions/runs/52536982238). The server can go back to `92e228ff` ([in this order](../../deployment/m5-runtime/README.md#rollback-limits)). Automatic weekday releases are [on](../../deployment/m5-runtime/README.md#release-channels). Data is on the encrypted volume at `/srv/data/insignia/prod`.
 
 | Component | Identity | Source |
 | --- | --- | --- |
-| Shopify Active version | `1316048896001`, profile `prod-release31-1e5940e4-20261229`, theme source `1e5940e4`, order card source `ad59f28f`, `maxLineFlags` 3. Sole Active since 10:47 UTC on 29 December; web has run its profile since 10:49 UTC. `moduleHash` `ddc4f0c57d9e22364c7cb83aa659b8a678b4de501f0e93a100e150a0cf25ac79`. | [Binding](../../deployment/m5-runtime/prod-release31-1e5940e4-20261229-release-binding.json), [infra #148](https://github.com/optidigi/infra/pull/148) |
-| Shopify rollback | Production Staging 30 `1314793881601`, profile `prod-staging30-ad59f28f-20261228`, `maxLineFlags` 3. Only its theme files differ. Older versions are historical. Versions `1248762724353` and `1308184510465` must never be released. | [Production rollback procedure](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) |
+| Shopify Active version | `1316321427457`, profile `prod-release32-9895060d-20261229`, theme source `9895060d`, order card source `ad59f28f`, `maxLineFlags` 3. Sole Active since 14:10 UTC on 29 December; web has run its profile since 14:11 UTC. `moduleHash` `f982c5a740f7a866bb0893a45ec9f7ebbf34ff159596d969ce969eaebaf0a753`. | [Binding](../../deployment/m5-runtime/prod-release32-9895060d-20261229-release-binding.json), [infra #155](https://github.com/optidigi/infra/pull/155) |
+| Shopify rollback | Production release 31 `1316048896001`, profile `prod-release31-1e5940e4-20261229`, `maxLineFlags` 3. Only its theme files differ. Older versions are historical. Versions `1248762724353` and `1308184510465` must never be released. | [Production rollback procedure](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) |
 | Functions | Cart transform module `019b968e…`, cart validation module `253bfdf2…`. Both keep their registrations. | `f1e6813cfb70feebec850fe53e93e1a5c87144c8` |
-| Web | `ghcr.io/optidigi/insignia-web@sha256:a04b4d099c7227c7da11ca4b673214d10e8acd0e6e3b80bc2e7270646b4b4094` | `92e228ff` |
-| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:8da19d2c2210c817f1eef32fe4a483e84670581614b357dc54b40b79d9c7fb6e` for both. Automatic shop erasure is enabled. See [production custody](#production-custody) for configuration ownership. | `92e228ff` |
-| Monitor | `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:96080fc75f455563f398cda84fd846a29297ddac6cbeaf87a985a0e1add1c58b`. It also reports trouble with Shopify. State is in `/srv/data/insignia/prod/monitor`. | `92e228ff` |
-| Host inspector | `insignia-prod-inspector.service` from `ghcr.io/optidigi/insignia-inspector-host@sha256:196a4eee0f6b401d246d9cf4692f1c8ee447c26ba69ca6cfee998bd16e6de0ff`, active since 10:40 UTC on 29 December. | `92e228ff` |
+| Web | `ghcr.io/optidigi/insignia-web@sha256:283602d4ceae8bc10ae1539ff6c5c8fab4771070a94978fbd4a8d1f5a0964df9` | `443e194d` |
+| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:fe482aaae4407684a4273d14b77a1d3e964af4f655bf278de7ad1846aaf4fdd4` for both. Automatic shop erasure is enabled. See [production custody](#production-custody) for configuration ownership. | `443e194d` |
+| Monitor | `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:df0ecc66f721c40464ddf2f481a31d2221d715c017428b087256686b9855770f`. It also reports trouble with Shopify. State is in `/srv/data/insignia/prod/monitor`. | `443e194d` |
+| Host inspector | `insignia-prod-inspector.service` from `ghcr.io/optidigi/insignia-inspector-host@sha256:437318d283f9f72fe361b602d69a4e8750ac3d6273539dd8a3f418ae6a757462`, active since 14:08 UTC on 29 December. | `443e194d` |
 | Owners' dashboard | `insignia-prod-dashboard-1` from the web image, `dashboard.insigniacustomizer.com` behind Cloudflare Access. | [infra #146](https://github.com/optidigi/infra/pull/146) |
 | PostHog | EU, project 389261 (Insignia), on since 10:51 UTC on 29 December. | [infra #149](https://github.com/optidigi/infra/pull/149) |
 | Database | PostgreSQL 18.7, database and owner `insignia`, container `insignia-prod-db-1`. Application schema 114 through `20261231000200`, queue schema 49 (pg-boss 12.42.1). | [Rollback limits](../../deployment/m5-runtime/README.md#rollback-limits) |
-| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker. Image `ghcr.io/optidigi/insignia-site@sha256:15dd451fc42743f723e9647256d14133d07e63e5c2a1739a105c42d32ff7bc60`. | `92e228ff` |
+| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker. Image `ghcr.io/optidigi/insignia-site@sha256:566e2174d8ea2d42c01df711de096d4d1fac62b68ecbeda98201a3145df8ba11`. | `443e194d` |
 
 Only the owner's development and review stores are installed in production, among them the [test stores](#active-assignment).
 
