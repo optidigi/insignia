@@ -74,6 +74,7 @@ if (process.argv.includes('--diagnostic')) {
     credentials: offlineCredentials,
     observability: queue.observability,
     onFailure: (failure) => void reportFailure('PRODUCT_PRESENCE_UNAVAILABLE', failure),
+    onSuccess: (target) => reportFailure.succeeded('PRODUCT_PRESENCE_UNAVAILABLE', target),
   });
   const leftoverProductFields = createWorkerLeftoverProductFields({
     core,
@@ -81,6 +82,7 @@ if (process.argv.includes('--diagnostic')) {
     credentials: offlineCredentials,
     observability: queue.observability,
     onFailure: (failure) => void reportFailure('LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', failure),
+    onSuccess: (target) => reportFailure.succeeded('LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', target),
   });
   const purchaseRunner =
     process.env.INSIGNIA_M8_PURCHASE_ENABLED === '1'

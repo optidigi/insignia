@@ -185,6 +185,7 @@ export function createUninstallEnrollmentReconciliation(input: {
         if (acquired.accessExpiresAt.getTime() <= now()) throw new WorkerCredentialError('expired');
         if (acquired.shopDomain !== scope.shopDomain) throw new WorkerCredentialError('domain_mismatch');
         await input.enroll({ shop: acquired.shopDomain, accessToken: acquired.accessToken }, scope);
+        return scope;
       } catch (error) {
         if (acquired.kind === 'usable')
           await reportRejectedCredential(input.credentials, scope, acquired.credentialVersion, error);

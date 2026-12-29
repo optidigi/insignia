@@ -4,13 +4,17 @@ import { test } from 'node:test';
 import { PURCHASE_RECEIPT_ATTEMPTS } from '@insignia/database';
 import { createObservability } from '@insignia/observability';
 import {
+  CatalogReadError,
+  PublicationAdminError,
   readShopifyOrderChanges,
+  ShopifyAdminUnavailableError,
   type ShopifyOrderChangesPage,
   type ShopifyOrderChangesTarget,
   ShopifyOrderReadError,
   UninstallSubscriptionError,
 } from '@insignia/shopify';
 import {
+  AnalyticsUnavailableError,
   createWorkerFailureReporter,
   WorkerCredentialError,
   WorkerTargetFailure,
@@ -141,7 +145,7 @@ for (const [status, kind] of [
         credentialState: 'absent',
       },
     ]);
-    assert.deepEqual(levels, [ERROR]);
+    assert.deepEqual(levels, [status === 429 || status >= 500 ? WARN : ERROR]);
     assert.deepEqual(rejected, status === 401 ? [{ shopId, installationGeneration: '2', credentialVersion: '4' }] : []);
   });
 }
@@ -288,6 +292,112 @@ test('a failure that is not credential contention stays an error', async () => {
   await report('UNINSTALL_ENROLLMENT_UNAVAILABLE', new WorkerTargetFailure(claim, new Error('unclassified')));
   await report('ARTWORK_CLEANUP_UNAVAILABLE', new Error('storage unavailable'));
   assert.deepEqual(levels, [ERROR, ERROR, ERROR, ERROR, ERROR, ERROR]);
+});
+
+test('order discovery that Shopify keeps failing is an error once its window is ten minutes old', async () => {
+  const { levels, clock, report } = reporter(null);
+  for (const [minutes, failure] of [
+    [0, new ShopifyOrderReadError('provider_unavailable', 503)],
+    [5, new WorkerCredentialError('refresh_server_failure')],
+    [8, new ShopifyOrderReadError('provider_order_error', 500)],
+    [9, new ShopifyOrderReadError('provider_unavailable')],
+    [10, new ShopifyOrderReadError('provider_unavailable', 503)],
+  ] as const) {
+    clock.now = now + minutes * 60_000;
+    await discoveryFailure(report, async () => {
+      throw failure;
+    });
+  }
+  assert.deepEqual(levels, [WARN, WARN, WARN, WARN, ERROR]);
+});
+
+test('a task that comes back to a store after its own interval still tells a lasting outage from a passing one', async () => {
+  for (const [task, cause, minutes] of [
+    ['LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', new PublicationAdminError('provider_unavailable'), 5],
+    ['PRODUCT_PRESENCE_UNAVAILABLE', new ShopifyAdminUnavailableError('Catalog read failed', 'http_5xx'), 65],
+    ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError('HTTP_5XX'), 8 * 60],
+  ] as const) {
+    const { levels, clock, report } = reporter(null);
+    const fail = (target = claim) => report(task, new WorkerTargetFailure(target, cause));
+    await fail();
+    await fail({ ...claim, shopId: 'b4d9a7de-41a5-4c53-9a0e-3a52d6a3f0b1' });
+    // Another task's outage at the same store doesn't make this one last.
+    await report('PURCHASE_DISCOVERY_ORDER_SKIPPED', new WorkerTargetFailure(claim, cause));
+    assert.deepEqual(levels.splice(0), [WARN, WARN, ERROR], task);
+    for (let passed = 0; passed < 10; passed += minutes) {
+      clock.now += minutes * 60_000;
+      await fail();
+    }
+    assert.equal(levels.at(-1), ERROR, task);
+    clock.now += 25 * 3_600_000;
+    await fail();
+    assert.equal(levels.at(-1), WARN, task);
+  }
+});
+
+test('an outage ends when the task succeeds at that store, so a later one is new', async () => {
+  const { levels, clock, report } = reporter(null);
+  const task = 'PRODUCT_PRESENCE_UNAVAILABLE';
+  const outage = new WorkerTargetFailure(claim, new ShopifyAdminUnavailableError('Catalog read failed', 'http_5xx'));
+  const after = async (minutes: number, failure: WorkerTargetFailure) => {
+    clock.now += minutes * 60_000;
+    await report(task, failure);
+  };
+  await after(0, outage);
+  report.succeeded(task, { ...claim, shopId: 'b4d9a7de-41a5-4c53-9a0e-3a52d6a3f0b1' });
+  await after(65, outage);
+  report.succeeded(task, claim);
+  await after(65, outage);
+  await after(0, busy());
+  report.succeeded(task, claim);
+  await after(10, busy());
+  assert.deepEqual(levels, [WARN, ERROR, WARN, WARN, WARN]);
+});
+
+test('a refusal or a missing store is an error at once in every task', async () => {
+  const { levels, report } = reporter(null);
+  const refusals = [
+    ['LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', new PublicationAdminError('unauthorized')],
+    ['PURCHASE_DISCOVERY_UNAVAILABLE', new ShopifyOrderReadError('provider_order_error')],
+    ['PRODUCT_PRESENCE_UNAVAILABLE', new CatalogReadError('http_error', 'Catalog read failed', 404)],
+    ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError('HTTP_OTHER')],
+    ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError()],
+  ] as const;
+  for (const [task, cause] of refusals) await report(task, new WorkerTargetFailure(claim, cause));
+  assert.deepEqual(levels, Array(refusals.length).fill(ERROR));
+});
+
+test('the deletion at PostHog warns while PostHog gives no answer', async () => {
+  const { levels, report } = reporter(null);
+  await report('ANALYTICS_DELETION_UNAVAILABLE', new AnalyticsUnavailableError());
+  await report('ANALYTICS_DELETION_UNAVAILABLE', new Error('PostHog answered 401'));
+  assert.deepEqual(levels, [WARN, ERROR]);
+});
+
+test('a skipped order that stays unread during an outage warns; another failure of it is an error', async () => {
+  const { levels, clock, report } = reporter(null);
+  let failure = new ShopifyOrderReadError('provider_unavailable', 503);
+  const reported: Promise<void>[] = [];
+  const skip = { shopId, installationGeneration: '2', orderId: 'gid://shopify/Order/1', updatedAt: claim.since };
+  const runner = createPurchaseRunner({
+    core: durableCoreFixture({ purchases: { claimPurchaseDiscoverySkips: async () => [skip] } }),
+    orders: {
+      changes: async () => assert.fail('no page is read'),
+      read: async () => {
+        throw failure;
+      },
+    },
+    onError: (errorClass, failed) => {
+      reported.push(report(errorClass, failed));
+    },
+  });
+  await runner.retryDiscoverySkips();
+  clock.now += 24 * 3_600_000;
+  await runner.retryDiscoverySkips();
+  failure = new ShopifyOrderReadError('invalid_provider_shape');
+  await runner.retryDiscoverySkips();
+  await Promise.all(reported);
+  assert.deepEqual(levels, [WARN, WARN, ERROR]);
 });
 
 test('a receipt recovery that is busy warns while attempts remain and errors on its last one', async () => {

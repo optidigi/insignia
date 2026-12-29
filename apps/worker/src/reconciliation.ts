@@ -21,7 +21,8 @@ export function createWorkerReconciliation(input: {
     discoverChanges(): Promise<unknown>;
     retryDiscoverySkips?(): Promise<unknown>;
   };
-  lifecycle?: { runOnce(): Promise<void> };
+  /** Resolves with the store that was enrolled, if any. */
+  lifecycle?: { runOnce(): Promise<{ shopId: string; installationGeneration: string } | undefined> };
   signingKeys?: { destroyExpired?(maximumRows?: number): Promise<number> };
   productPresence?: { runOnce(): Promise<unknown> };
   leftoverProductFields?: { runOnce(stopping?: () => boolean): Promise<unknown> };
@@ -114,7 +115,13 @@ export function createWorkerReconciliation(input: {
         );
       },
     },
-    { errorClass: 'UNINSTALL_ENROLLMENT_UNAVAILABLE', run: () => input.lifecycle?.runOnce() },
+    {
+      errorClass: 'UNINSTALL_ENROLLMENT_UNAVAILABLE',
+      run: async () => {
+        const enrolled = await input.lifecycle?.runOnce();
+        if (enrolled) reportFailure.succeeded('UNINSTALL_ENROLLMENT_UNAVAILABLE', enrolled);
+      },
+    },
     { errorClass: 'SIGNING_KEY_DESTRUCTION_UNAVAILABLE', run: destroyExpiredSigningKeys },
     { errorClass: 'WAITING_METHOD_PRICES_UNAVAILABLE', run: () => input.core.livePrices?.settleDue(50) },
   ]);
