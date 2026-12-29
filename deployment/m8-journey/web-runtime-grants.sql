@@ -143,6 +143,13 @@ DO $$ BEGIN
     GRANT SELECT, INSERT, UPDATE(plan, seen_at) ON public.store_plans TO insignia_runtime;
   END IF;
 END $$;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('public.store_plans')
+    AND attname='paid' AND NOT attisdropped) THEN
+    GRANT UPDATE(paid) ON public.store_plans TO insignia_runtime;
+    GRANT UPDATE(plan_checked_at) ON public.installation_generations TO insignia_runtime;
+  END IF;
+END $$;
 -- A publication waits while the worker removes a product's fields of an earlier installation.
 DO $$ BEGIN
   IF to_regclass('public.leftover_product_fields') IS NOT NULL THEN

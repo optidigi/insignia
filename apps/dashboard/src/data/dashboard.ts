@@ -357,6 +357,10 @@ export function createDashboard(source: Source): DashboardData {
           },
           { none: 0, free: 0, standard: 0, pro: 0, unknown: 0 },
         ),
+        paying: {
+          standard: counted.filter(({ plan }) => plan?.plan === 'standard' && plan.paid).length,
+          pro: counted.filter(({ plan }) => plan?.plan === 'pro' && plan.paid).length,
+        },
         testStores: own.filter(({ test, uninstalledAt }) => test && uninstalledAt === null).length,
         changes: await source.changes({ atMost: 5 }),
       };

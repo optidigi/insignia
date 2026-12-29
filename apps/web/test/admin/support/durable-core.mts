@@ -95,7 +95,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       settleNotification: unexpected,
       ...overrides.customerArtwork,
     },
-    storePlans: { see: async () => null },
+    storePlans: { see: async () => null, claimLook: async () => null },
     storeSwitches: { read: async () => ({ testStore: false, audiences: {}, exceptions: {} }) },
     customerPrivacy: {
       finalizePendingShops: unexpected,

@@ -2,6 +2,7 @@ import { startServer } from '@astrojs/node/server.js';
 import { reportProcessErrors } from '@insignia/observability';
 import { assertSelectedRuntimeAppIdentity } from '@insignia/shopify';
 import { finishPublicationsOnStop } from './publication-drain.js';
+import { startStorePlanLooks } from './store-plan.js';
 import { webUsage } from './usage.js';
 
 /**
@@ -14,6 +15,7 @@ reportProcessErrors(webUsage, 'server');
 assertSelectedRuntimeAppIdentity(process.env);
 const { server, done } = startServer();
 finishPublicationsOnStop(server.server);
+startStorePlanLooks(process.env);
 done.catch(async (error: unknown) => {
   // Only a failed bind is fatal.
   if (server.server.listening) return;

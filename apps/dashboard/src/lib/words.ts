@@ -1,4 +1,4 @@
-import { COPY_REPORT, COPY_REPORT_SHORT } from '@insignia/observability/error-words';
+import { COPY_REPORT, COPY_REPORT_SHORT, STORE_STOP_WORDS } from '@insignia/observability/error-words';
 import type {
   Audience,
   Change,
@@ -49,9 +49,14 @@ export const productStates: Record<StoreProduct['state'], string> = {
   deleted: 'Deleted in Shopify',
 };
 
+/** A plan that others pay for. */
+export const isGift = ({ plan, paid }: KnownPlan) => paid === false && (plan === 'standard' || plan === 'pro');
 export function planText(plan: KnownPlan | null): { name: string; note: string } {
   return plan
-    ? { name: planNames[plan.plan], note: `seen on ${formatDay(plan.at)}` }
+    ? {
+        name: `${planNames[plan.plan]}${isGift(plan) ? ', free of charge' : ''}`,
+        note: `seen on ${formatDay(plan.at)}`,
+      }
     : { name: 'Not known', note: 'not seen yet' };
 }
 
@@ -88,6 +93,10 @@ type ProblemWords = {
 };
 const orders = (subject: string | null, n: number, one: string, many: string) =>
   n > 1 ? `${n} ${many}` : `Order ${subject ?? 'without a known number'} ${one}`;
+const stop = (status: keyof typeof STORE_STOP_WORDS): ProblemWords => {
+  const { title, what, todo, next = 'Nothing to do' } = STORE_STOP_WORDS[status];
+  return { title: () => title, area: 'Shopify', next, what, todo, action: null };
+};
 export const problemWords: Record<ProblemKind, ProblemWords> = {
   'order-unmatched': {
     area: 'Order',
@@ -148,6 +157,10 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
     todo: `Look at shopifystatus.com. If all is well there: ${COPY_REPORT}`,
     action: null,
   },
+  'store-frozen': stop(402),
+  'store-locked': stop(423),
+  'store-blocked': stop(403),
+  'store-closed': stop(404),
   'email-uncertain': {
     area: 'Email',
     next: 'Ask the store to send the link',
@@ -383,11 +396,15 @@ export function explainChange(change: Change, context: ChangeContext): Explained
       };
   }
 }
+/** Shopify answered that the store itself is out of use. A blocked one may be about our access. */
+export const isStoreStop = ({ kind }: Pick<Problem, 'kind'>) => kind.startsWith('store-') && kind !== 'store-blocked';
 export const problemTitle = (problem: Problem) => problemWords[problem.kind].title(problem.subject, 1);
 export const problemWait = (problem: Problem) =>
   problem.retriesUntil
     ? `We keep trying until ${formatMoment(problem.retriesUntil)}. Nothing to do.`
-    : 'We try again every 5 minutes. Nothing to do.';
+    : isStoreStop(problem)
+      ? problemWords[problem.kind].todo
+      : 'We try again every 5 minutes. Nothing to do.';
 
 /** One word for how a store is doing. */
 export function storeState({ uninstalledAt, problems, liveProducts }: Omit<FoundStore, 'id' | 'domain'>): {

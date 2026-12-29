@@ -15,6 +15,10 @@ export const RETIRED_PAYMENT_EXCEPTIONS = [
   'INVALID_PROVIDER_MONEY',
 ];
 
+/** Of the order `o`: null when its newest observation isn't cancelled. */
+export const cancelledAt = sql`(SELECT x.cancelled_at FROM purchase_observations x WHERE x.purchase_id=o.purchase_id
+  ORDER BY x.source_updated_at DESC,x.observed_at DESC,x.observation_id DESC LIMIT 1)`;
+
 export function createPurchaseListRepository(db: Kysely<Database>) {
   return {
     async rememberNames(shopId: string, values: Record<string, string | null>) {
@@ -87,7 +91,7 @@ export function createPurchaseListRepository(db: Kysely<Database>) {
       }>`
         WITH relevant AS (
           SELECT o.purchase_id,(o.order_created_at AT TIME ZONE ${timeZone})::date AS day,
-            (SELECT x.cancelled_at FROM purchase_observations x WHERE x.purchase_id=o.purchase_id ORDER BY x.source_updated_at DESC,x.observed_at DESC,x.observation_id DESC LIMIT 1) AS cancelled_at
+            ${cancelledAt} AS cancelled_at
           FROM purchase_orders o WHERE o.shop_id=${shopId} AND o.order_created_at<=${observedAt}
             AND o.order_created_at >= (((CAST(${observedAt} AS timestamptz) AT TIME ZONE ${timeZone})::date - 59)::timestamp AT TIME ZONE ${timeZone})
         ), counts AS (

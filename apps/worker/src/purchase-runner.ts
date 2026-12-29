@@ -10,7 +10,7 @@ import {
 } from '@insignia/database';
 import type { TrackUsage } from '@insignia/observability';
 import type { ShopifyOrderChangesPage, ShopifyOrderChangesTarget } from '@insignia/shopify';
-import { OUTAGE_PERSISTS_MS, PurchaseReceiptFailure, WorkerTargetFailure } from './failure-detail.js';
+import { OUTAGE_PERSISTS_MS, PurchaseReceiptFailure, storeStop, WorkerTargetFailure } from './failure-detail.js';
 
 type OrderTarget = { shopId: string; installationGeneration: string; orderId: string };
 
@@ -156,7 +156,7 @@ export function createPurchaseRunner(input: {
             } catch {}
           }
         } catch (error) {
-          await input.core.purchases.failPurchaseDiscovery(claim);
+          await input.core.purchases.failPurchaseDiscovery(claim, storeStop(error));
           try {
             // A failed window stays, so its end is about when the failures began.
             const temporaryUntil = Date.parse(claim.until) + OUTAGE_PERSISTS_MS;

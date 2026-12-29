@@ -39,7 +39,10 @@ export type PublicationFailureKind =
 
 /** Deliberately carries no provider message, body, token or metafield value. */
 export class PublicationAdminError extends Error {
-  constructor(readonly kind: PublicationFailureKind) {
+  constructor(
+    readonly kind: PublicationFailureKind,
+    readonly status?: number,
+  ) {
     super(`Shopify publication Admin operation failed: ${kind}`);
     this.name = 'PublicationAdminError';
   }
@@ -216,10 +219,10 @@ function assertTarget(input: PublicationTarget): { ownerId: string; definition: 
 function unwrap(response: { status: number; body: unknown }): Record<string, unknown> {
   if (!response || !Number.isInteger(response.status)) return fail('provider_shape');
   if (response.status === 401) return fail('unauthorized');
-  if (response.status === 403) return fail('forbidden');
+  if (response.status === 403) throw new PublicationAdminError('forbidden', response.status);
   if (response.status === 429) return fail('throttled');
   if (response.status >= 500) return fail('provider_unavailable');
-  if (response.status !== 200) return fail('graphql_error');
+  if (response.status !== 200) throw new PublicationAdminError('graphql_error', response.status);
   const body = jsonObject(response.body);
   if (!body) return fail('provider_shape');
   if (body.errors !== undefined) {

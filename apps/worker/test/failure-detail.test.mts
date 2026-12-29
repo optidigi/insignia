@@ -16,6 +16,7 @@ import {
 import {
   AnalyticsUnavailableError,
   createWorkerFailureReporter,
+  storeStop,
   WorkerCredentialError,
   WorkerTargetFailure,
   withCredentialCause,
@@ -123,8 +124,10 @@ test('a purchase discovery failure names the shop, the provider failure and the 
 
 for (const [status, kind] of [
   [401, 'access_denied'],
+  [402, 'provider_unavailable'],
   [403, 'access_denied'],
   [404, 'provider_unavailable'],
+  [423, 'provider_unavailable'],
   [429, 'throttled'],
   [500, 'provider_unavailable'],
   [503, 'provider_unavailable'],
@@ -145,7 +148,7 @@ for (const [status, kind] of [
         credentialState: 'absent',
       },
     ]);
-    assert.deepEqual(levels, [status === 429 || status >= 500 ? WARN : ERROR]);
+    assert.deepEqual(levels, [status === 401 || status === 403 ? ERROR : WARN]);
     assert.deepEqual(rejected, status === 401 ? [{ shopId, installationGeneration: '2', credentialVersion: '4' }] : []);
   });
 }
@@ -354,12 +357,71 @@ test('an outage ends when the task succeeds at that store, so a later one is new
   assert.deepEqual(levels, [WARN, ERROR, WARN, WARN, WARN]);
 });
 
-test('a refusal or a missing store is an error at once in every task', async () => {
+test('a store that Shopify put out of use is no error of ours, however long it lasts', async () => {
+  const { levels, clock, report } = reporter(null);
+  const causes = [
+    [new ShopifyOrderReadError('provider_unavailable', 402), 'STORE_FROZEN'],
+    [new ShopifyOrderReadError('provider_unavailable', 404), 'STORE_CLOSED'],
+    [new CatalogReadError('http_error', 'Catalog read failed', 423), 'STORE_LOCKED'],
+    [new PublicationAdminError('graphql_error', 402), 'STORE_FROZEN'],
+    [new UninstallSubscriptionError('HTTP_OTHER', 402), 'STORE_FROZEN'],
+    [new WorkerCredentialError('refresh_unexpected_status', { status: 402 }), 'STORE_FROZEN'],
+  ] as const;
+  for (const [cause, stop] of causes) {
+    assert.equal(storeStop(cause), stop);
+    await report('PURCHASE_DISCOVERY_UNAVAILABLE', new WorkerTargetFailure(claim, cause, undefined, { final: true }));
+    clock.now += 24 * 3_600_000;
+  }
+  assert.deepEqual(levels.splice(0), Array(causes.length).fill(WARN));
+  const blocked = new ShopifyOrderReadError('access_denied', 403);
+  assert.equal(storeStop(blocked), 'STORE_BLOCKED');
+  await report('PURCHASE_DISCOVERY_UNAVAILABLE', new WorkerTargetFailure(claim, blocked));
+  assert.deepEqual(levels.splice(0), [ERROR], 'it can also be our own access');
+  for (const cause of [
+    new WorkerCredentialError('refresh_unexpected_status', { status: 403 }),
+    new ShopifyOrderReadError('access_denied', 401),
+    new ShopifyOrderReadError('access_denied'),
+  ]) {
+    assert.equal(storeStop(cause), undefined);
+    await report('PURCHASE_DISCOVERY_UNAVAILABLE', new WorkerTargetFailure(claim, cause));
+  }
+  assert.deepEqual(levels, [ERROR, ERROR, ERROR]);
+});
+
+test('a refresh that a frozen store refuses keeps its status up to the saved code', async () => {
+  const failed: unknown[] = [];
+  const credentials = {
+    acquire: async () => ({
+      kind: 'temporarily_unavailable' as const,
+      cause: 'refresh_unexpected_status' as const,
+      providerStatus: 402,
+    }),
+  };
+  const runner = createPurchaseRunner({
+    core: durableCoreFixture({
+      purchases: {
+        claimPurchaseDiscovery: async (_limit: number, visited: readonly string[]) => (visited.length ? [] : [claim]),
+        failPurchaseDiscovery: async (_claim: unknown, stop: unknown) => {
+          failed.push(stop);
+        },
+      },
+    }),
+    orders: {
+      read: async () => assert.fail('no order is read'),
+      changes: (target) =>
+        withCredentialCause(credentials, (source) => readShopifyOrderChanges(target, { credentials: source })),
+    },
+  });
+  await runner.discoverChanges();
+  assert.deepEqual(failed, ['STORE_FROZEN']);
+});
+
+test('a refusal is an error at once in every task', async () => {
   const { levels, report } = reporter(null);
   const refusals = [
     ['LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', new PublicationAdminError('unauthorized')],
     ['PURCHASE_DISCOVERY_UNAVAILABLE', new ShopifyOrderReadError('provider_order_error')],
-    ['PRODUCT_PRESENCE_UNAVAILABLE', new CatalogReadError('http_error', 'Catalog read failed', 404)],
+    ['PRODUCT_PRESENCE_UNAVAILABLE', new CatalogReadError('http_error', 'Catalog read failed', 401)],
     ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError('HTTP_OTHER')],
     ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError()],
   ] as const;

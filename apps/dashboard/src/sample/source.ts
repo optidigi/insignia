@@ -74,7 +74,11 @@ const LONG_PRODUCT =
   'Unisex heavyweight brushed-fleece zip hoodie with contrast drawcords and embroidered cuffs, sizes XS to 5XL (made to order)';
 
 const iso = (time: number) => new Date(time).toISOString();
-const seen = (plan: Plan, time: number): KnownPlan => ({ plan, at: iso(time) });
+const seen = (plan: Plan, time: number, paid = plan === 'standard' || plan === 'pro'): KnownPlan => ({
+  plan,
+  at: iso(time),
+  paid,
+});
 const only = (name: FeatureId, allowed: boolean, until: number | null): Omit<StoredException, 'storeId'> => ({
   name,
   allowed,
@@ -233,7 +237,7 @@ function build(sample: SampleName, now: number) {
     maple.exceptions.push(only('m5.production-tools', true, now - 3 * DAY));
     const nacht = store('nachtwerk-clothing');
     nacht.exceptions.push(only('m5.copy-setup', false, null));
-    nacht.plan = seen('pro', now - 5 * HOUR);
+    nacht.plan = seen('pro', now - 5 * HOUR, false);
     const polder = store('polder-sports');
     polder.plan = seen('free', now - 5 * HOUR);
     polder.exceptions.push({ name: PRODUCTS, allowed: true, places: 5, endsAt: iso(now + 160 * DAY) });
@@ -284,6 +288,7 @@ function build(sample: SampleName, now: number) {
       code: 'publication-field-conflict',
     });
     problem('connection-lost', store('halfpipe-supply').id, 3 * DAY, { code: 'reauth-required' });
+    problem('store-frozen', store('tulip-lane').id, 2 * DAY, { code: 'STORE_FROZEN', needsUs: false });
     problem('email-uncertain', store('ink-and-ivory').id, 20 * HOUR, { subject: '#884', code: 'UNCERTAIN' });
     problem('file-cleanup', store('lumen-events').id, 4 * DAY, { subject: '3 files', code: 'STORAGE_UNAVAILABLE' });
     problem('order-unmatched', 't1', 2 * DAY, { subject: '#1007', code: 'ORDER_LINE_MISMATCH' });
@@ -600,7 +605,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
               ? { count: 4, oldestAt: iso(time() - 3 * MINUTE) }
               : { count: 0, oldestAt: null },
         monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
-        schema: { version: '20261231000400', pending: 0 },
+        schema: { version: '20261231000500', pending: 0 },
         commit: '818b47cca',
       };
     },

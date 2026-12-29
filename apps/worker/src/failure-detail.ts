@@ -1,4 +1,5 @@
 import type { CredentialUnavailableCause } from '@insignia/application';
+import { STORE_STOPS, type StoreStop, type StoreStopStatus } from '@insignia/contracts';
 import { type DurableCore, PurchaseStateError } from '@insignia/database';
 import {
   describeErrorSite,
@@ -8,6 +9,7 @@ import {
   type WorkerFailureKind,
 } from '@insignia/observability';
 import {
+  CatalogReadError,
   PublicationAdminError,
   ShopifyAdminUnavailableError,
   ShopifyOrderReadError,
@@ -39,7 +41,7 @@ type CredentialSource = {
   ): Promise<
     | { kind: 'usable'; shopDomain: string; accessToken: string; accessExpiresAt: Date; credentialVersion?: string }
     | { kind: 'inactive' | 'missing' | 'reauth_required' }
-    | { kind: 'temporarily_unavailable'; cause?: CredentialUnavailableCause }
+    | { kind: 'temporarily_unavailable'; cause?: CredentialUnavailableCause; providerStatus?: number }
   >;
   rejected?(input: Target & { credentialVersion: string }): Promise<unknown>;
 };
@@ -76,9 +78,12 @@ type CredentialFailure =
 
 export class WorkerCredentialError extends Error {
   readonly kind: CredentialFailure;
-  constructor(kind: CredentialFailure, options?: { cause?: unknown }) {
+  /** Shopify's answer to the refused refresh. */
+  readonly status: number | undefined;
+  constructor(kind: CredentialFailure, { status, ...options }: { cause?: unknown; status?: number | undefined } = {}) {
     super(`Offline credential unavailable: ${kind}`, options);
     this.kind = kind;
+    this.status = status;
     this.name = 'WorkerCredentialError';
   }
 }
@@ -113,6 +118,7 @@ export function credentialFailure(
 ): WorkerCredentialError {
   return new WorkerCredentialError(
     acquired.kind === 'temporarily_unavailable' ? (acquired.cause ?? 'temporarily_unavailable') : acquired.kind,
+    { status: acquired.kind === 'temporarily_unavailable' ? acquired.providerStatus : undefined },
   );
 }
 
@@ -121,7 +127,22 @@ export class AnalyticsUnavailableError extends Error {
   override readonly name = 'AnalyticsUnavailableError';
 }
 
-/** Throttled, a timeout, a network failure or a 5xx. A refusal or a missing store (401, 403, 404) never is. */
+/** Shopify says that the store itself is out of use, and it goes on once the store is back. */
+export function storeStop(error: unknown): StoreStop | undefined {
+  if (
+    !(error instanceof ShopifyOrderReadError) &&
+    !(error instanceof CatalogReadError) &&
+    !(error instanceof PublicationAdminError) &&
+    !(error instanceof UninstallSubscriptionError) &&
+    !(error instanceof WorkerCredentialError)
+  )
+    return undefined;
+  // A refused refresh with 403 is about the app or our own address, never about one store.
+  if (error instanceof WorkerCredentialError && error.status === 403) return undefined;
+  return STORE_STOPS[error.status as StoreStopStatus];
+}
+
+/** Throttled, a timeout, a network failure or a 5xx. A refusal never is. */
 function isTemporary(error: unknown): boolean {
   if (error instanceof ShopifyAdminUnavailableError) return true;
   if (error instanceof WorkerCredentialError)
@@ -158,7 +179,7 @@ export async function withCredentialCause<T>(
       },
     });
   } catch (error) {
-    if (refused) throw new WorkerCredentialError(refused.kind, { cause: error });
+    if (refused) throw new WorkerCredentialError(refused.kind, { cause: error, status: refused.status });
     if (used) await reportRejectedCredential(source, used.scope, used.credentialVersion, error);
     throw error;
   }
@@ -167,19 +188,30 @@ export async function withCredentialCause<T>(
 function failureCodes(
   error: unknown,
 ): Pick<RuntimeLogDetails, 'failureKind' | 'providerCode' | 'httpStatus' | 'errorSite' | 'errorFunction'> {
-  if (error instanceof WorkerCredentialError) return { failureKind: `credential.${error.kind}` };
+  if (error instanceof WorkerCredentialError)
+    return {
+      failureKind: `credential.${error.kind}`,
+      ...(storeStop(error) && error.status ? { httpStatus: error.status } : {}),
+    };
   if (error instanceof Error && error.name === 'ShopifyOrderReadError' && 'kind' in error)
     return {
       failureKind: `order_read.${String(error.kind)}` as WorkerFailureKind,
       ...('status' in error && typeof error.status === 'number' ? { httpStatus: error.status } : {}),
     };
   if (error instanceof Error && error.name === 'PublicationAdminError' && 'kind' in error)
-    return { failureKind: `product_fields.${String(error.kind)}` as WorkerFailureKind };
+    return {
+      failureKind: `product_fields.${String(error.kind)}` as WorkerFailureKind,
+      ...('status' in error && typeof error.status === 'number' ? { httpStatus: error.status } : {}),
+    };
   if (error instanceof PurchaseStateError)
     return { failureKind: `purchase_state.${error.code.toLowerCase()}` as WorkerFailureKind };
   if (error instanceof Error && error.name === 'UninstallSubscriptionError') {
-    const providerCode = (error as { providerCode?: RuntimeLogDetails['providerCode'] }).providerCode;
-    return { failureKind: 'uninstall_subscription.unavailable', ...(providerCode ? { providerCode } : {}) };
+    const { providerCode, status } = error as { providerCode?: RuntimeLogDetails['providerCode']; status?: number };
+    return {
+      failureKind: 'uninstall_subscription.unavailable',
+      ...(providerCode ? { providerCode } : {}),
+      ...(status ? { httpStatus: status } : {}),
+    };
   }
   if (error instanceof Error && error.name === 'ShopifyAdminUnavailableError')
     return {
@@ -224,6 +256,9 @@ export function createWorkerFailureReporter(input: {
   const retryExpected = (errorClass: RuntimeErrorClass, failure: unknown): boolean => {
     if (!(failure instanceof WorkerTargetFailure)) return failure instanceof AnalyticsUnavailableError;
     const { cause, final, temporaryUntil } = failure;
+    // A blocked store can also mean a refused token or a missing scope.
+    const stop = storeStop(cause);
+    if (stop && stop !== 'STORE_BLOCKED') return true;
     // Tasks share a store's credential, so they share this memory too.
     if (cause instanceof WorkerCredentialError && (cause.kind === 'busy' || cause.kind === 'stale'))
       return isNew('credential', failure, CONTENTION_PERSISTS_MS, CONTENTION_FORGOTTEN_MS) && !final;

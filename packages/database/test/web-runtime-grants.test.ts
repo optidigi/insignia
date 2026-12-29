@@ -316,8 +316,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(116);
-      expect(names.slice(-57)).toEqual([
+      expect(names).toHaveLength(117);
+      expect(names.slice(-58)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -375,6 +375,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261231000200_dashboard.sql',
         '20261231000300_dashboard_analytics.sql',
         '20261231000400_development_stores.sql',
+        '20261231000500_store_plan_costs.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -472,8 +473,9 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await web.query('SELECT order_name FROM purchase_order_labels LIMIT 0');
       await web.query('UPDATE purchase_order_labels SET observed_at=observed_at WHERE false');
       expect(await core.storeAnalytics.identity(shopId)).toMatchObject({ plan: null });
-      expect(await core.storePlans.see(shopId, 'free', '2026-12-28T10:00:00.000Z')).toBeNull();
-      expect(await core.storePlans.see(shopId, 'pro', '2026-12-28T11:00:00.000Z')).toBe('free');
+      expect(await core.storePlans.see(shopId, { plan: 'free', paid: false }, '2026-12-28T10:00:00.000Z')).toBeNull();
+      expect(await core.storePlans.see(shopId, { plan: 'pro', paid: true }, '2026-12-28T11:00:00.000Z')).toBe('free');
+      expect(await core.storePlans.claimLook()).toMatchObject({ shopId });
       const [{ shop_domain: shopDomain }] = (
         await owner.query('SELECT shop_domain FROM shops WHERE shop_id=$1', [shopId])
       ).rows;

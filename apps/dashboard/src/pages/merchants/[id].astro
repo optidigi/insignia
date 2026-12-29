@@ -19,6 +19,7 @@ import {
   exceptionEnd,
   featureNames,
   featureReason,
+  isGift,
   limitText,
   planText,
   productStates,
@@ -68,7 +69,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
       <p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground">
         <Status kind={state.kind} badge class="text-foreground">{state.name}</Status>
         {store.test && <span class="flex h-6 items-center rounded-md border px-2 text-xs font-medium text-foreground">Test store</span>}
-        <span>{store.plan ? (store.plan.plan === 'none' ? 'No plan' : `${plan.name} plan`) : 'Plan not known'}</span>
+        <span>{store.plan ? (store.plan.plan === 'none' || isGift(store.plan) ? plan.name : `${plan.name} plan`) : 'Plan not known'}</span>
         <span>{store.lastOrderAt ? `Last order ${ago(store.lastOrderAt, now)}` : 'No orders yet'}</span>
       </p>
     </div>

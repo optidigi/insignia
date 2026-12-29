@@ -92,6 +92,7 @@ Every later rollback target has the first 108 migrations. Old images keep workin
 | 114 dashboard | Ignore it, but **a web image from before the dashboard has no program for its service**: take `dashboard` out of `COMPOSE_PROFILES` first. | Stop the dashboard first: it can't show anything without it. |
 | 115 dashboard analytics | Keep working. Apply it before a newer web image: without it Overview, Merchants and Analytics fail. | First an older web image, for the same reason. |
 | 116 development stores | Keep working, and know only the stores we marked: erased test stores count as merchants again. Apply it before newer images: without it the dashboard fails and no usage event is sent. | First older images, for the same reason. Refuses once an erased store is known as a test store: nothing else remembers that. |
+| 117 cost of a plan | Keep working, but an older web image doesn't update `paid` when a plan changes. Apply it before the new images: without it web saves no plans and the dashboard's stores fail. | First older web images, for the same reason. The costs are read from Shopify again. |
 
 ## Production artifact custody
 
@@ -145,7 +146,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 
 **Turning it on:**
 
-1. Migrations up to 116, and a web image that has the dashboard.
+1. Migrations up to 117, and a web image that has the dashboard.
 2. Its role, as the schema owner. Run the file again whenever it changes; it keeps the password.
    ```sh
    ssh -o BatchMode=yes prod "docker exec -i insignia-prod-db-1 psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql
@@ -208,7 +209,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 | `POSTHOG_PROJECT_ID` | worker | The project's number |
 | `POSTHOG_DELETION_KEY` | worker | The API key of PostHog's service account "Insignia production", for this one project, with all permissions, so that later uses need no new key (owner, 29 December). It needs at least `person:read`, `person:write`, `error_tracking:read` and `query:read`; the dashboard reads the errors and the Designer's daily totals with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
 
-- `store_plan_not_saved` (warn): the last known plan of a store wasn't stored, usually because migration 112 or a grant is missing. The next answer from Shopify tries again. Nothing else is affected.
+- `store_plan_not_saved` (warn): the last known plan of a store wasn't stored, because migration 112 or 117 or a grant is missing, a Partner setting is malformed (logged once at start, without a store), or Shopify gave no answer. The next answer from Shopify tries again; a background look at that store returns after a day. Nothing else is affected.
 - `development_store_not_saved` (warn): whether Shopify calls a store a development store wasn't stored: Shopify didn't say, or migration 116 or a grant is missing. The next time the app reads its installation it tries again. Nothing else is affected.
 - `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.
 - `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. As an error: a setting is missing, the key was refused or migration 109 is not applied. As a warning: PostHog gives no answer. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. A job normally takes 10 to 12 days. After 14 it counts in the monitor's [`overdueCount`](../alerts/README.md#aggregate-sources), which sends a mail.

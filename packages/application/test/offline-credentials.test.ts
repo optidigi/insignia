@@ -162,7 +162,11 @@ describe('expiring offline credential lifecycle', () => {
         target,
         () => now,
       );
-      expect(result).toEqual({ kind: 'blocked', failure: error.kind });
+      expect(result).toEqual({
+        kind: 'blocked',
+        failure: error.kind,
+        ...(error.status && { providerStatus: error.status }),
+      });
       expect(REFRESH_BLOCKED_BACKOFF_MS).toBe(60_000);
       expect(port.releaseClaim).toHaveBeenCalledExactlyOnceWith({
         shopId: target.shopId,

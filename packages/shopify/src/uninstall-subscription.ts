@@ -17,7 +17,10 @@ export type UninstallSubscriptionCreateResult =
 export class UninstallSubscriptionError extends Error {
   /** Never a provider message or body. */
   readonly providerCode?: AdminProviderCode;
-  constructor(providerCode?: AdminProviderCode) {
+  constructor(
+    providerCode?: AdminProviderCode,
+    readonly status?: number,
+  ) {
     super('Uninstall subscription unavailable');
     this.name = 'UninstallSubscriptionError';
     if (providerCode) this.providerCode = providerCode;
@@ -111,6 +114,7 @@ export function createUninstallSubscriptionClient(input: { expectedOrigin: strin
                     : status >= 500
                       ? 'HTTP_5XX'
                       : 'HTTP_OTHER',
+              status,
             );
           }
           reader = response.body?.getReader();

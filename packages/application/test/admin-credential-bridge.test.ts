@@ -130,6 +130,11 @@ describe('M3 Admin credential bridge', () => {
         kind: 'temporarily_unavailable',
         cause,
       });
+    await expect(sourceFor(claimed, { kind: 'unexpected_status', status: 402 }).acquire(input)).resolves.toEqual({
+      kind: 'temporarily_unavailable',
+      cause: 'refresh_unexpected_status',
+      providerStatus: 402,
+    });
   });
 
   describe('#790: an Admin 401 on an unexpired access token', () => {
