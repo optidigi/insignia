@@ -159,7 +159,7 @@ test('at the same amount, whether a price follows the method still needs a publi
   assert.deepEqual(live(), own('3.50'));
 });
 
-test('an adopted shop currency needs a publish, also when no amount changes', { timeout: 45000 }, async (t) => {
+async function adoptEuro(t: TestContext) {
   const f = await fixture(t, { initialDraft: ownPrice('3.50') });
   const { page } = f;
   const { publish, changed } = publishing(page);
@@ -177,7 +177,29 @@ test('an adopted shop currency needs a publish, also when no amount changes', { 
   await f.open();
   await page.getByRole('button', { name: 'Review prices in the shop currency', exact: true }).click();
   await changed();
+  const read = page.waitForResponse(
+    (answer) => answer.url().endsWith('/config') && answer.request().method() === 'GET',
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await (await read).finished();
+  await page.waitForTimeout(300);
+  return { f, page, publish };
+}
+
+test('an adopted shop currency needs a publish, also when no amount changes and after a status check', {
+  timeout: 45000,
+}, async (t) => {
+  const { f, publish } = await adoptEuro(t);
   await publish();
+  assert.equal(f.read().shopCurrency, 'EUR');
+});
+
+test('a save after a status check keeps the adopted shop currency', { timeout: 45000 }, async (t) => {
+  const { f, page } = await adoptEuro(t);
+  await openPrice(page);
+  await price(page).fill('4');
+  await close(page, 'Done');
+  assert.equal((await save(f)).product.methods[0]?.amount, '4.00');
   assert.equal(f.read().shopCurrency, 'EUR');
 });
 
