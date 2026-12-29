@@ -6,6 +6,8 @@ const local = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric'
 export const dayOf = (time: string | Date) => local.format(new Date(time));
 export const utcDay = (time: Date) => time.toISOString().slice(0, 10);
 export const addDays = (day: string, days: number) => utcDay(new Date(Date.parse(day) + days * DAY));
+export const daysBetween = (from: string, until: string) =>
+  Math.max(0, Math.round((Date.parse(until) - Date.parse(from)) / DAY));
 export const daysFrom = (first: string, count: number) => Array.from({ length: count }, (_, at) => addDays(first, at));
 /** Monday to Sunday, as far as they are among these days. */
 export function weeks(days: readonly string[]): string[][] {
@@ -18,5 +20,8 @@ export function weeks(days: readonly string[]): string[][] {
   return found;
 }
 const short = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const long = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'long' });
+/** "29 December 2026" */
+export const fullDay = (day: string) => long.format(new Date(day));
 /** "29 Dec" */
 export const dayName = (day: string) => short.format(new Date(day));

@@ -12,6 +12,7 @@ import UseLines from '../components/UseLines.astro';
 import { PERIODS, type Period } from '../data/analytics.ts';
 import Layout from '../layouts/Layout.astro';
 import { failureNames, lackNames } from '../lib/analytics-words.ts';
+import { fullDay } from '../lib/days.ts';
 import { count } from '../lib/format.ts';
 
 const input = Astro.url.searchParams;
@@ -23,7 +24,7 @@ const link = (days: Period, test = testing) => {
   if (test) query.set('stores', 'test');
   return `/analytics${query.size ? `?${query}` : ''}`;
 };
-const { known, installed, testStores, stores, started, stuck, shoppers, statisticsOff } =
+const { known, ever, installed, testStores, stores, started, stuck, shoppers, countedSince, statisticsOff } =
   await Astro.locals.data.analytics(period, testing);
 const kind = testing ? 'test store' : 'store';
 const before = (value: number) => `${value} in the ${period} days before`;
@@ -33,6 +34,17 @@ const notes = [
   stores.erased &&
     `The data of ${count(stores.erased, 'store')} here is deleted. We can’t see anymore whether ${stores.erased === 1 ? 'it was a test store' : 'some were test stores'} of our own.`,
 ].filter(Boolean);
+const { added, removed, returned } = stores;
+const nothing = known === 0 && !(added.now + added.before + removed.now + removed.before + returned);
+const allNew = started.installed + started.gaveUp + started.erased;
+const more = started.installed ? ' more' : '';
+const unfollowed = [
+  started.gaveUp &&
+    `${started.gaveUp}${more} removed Insignia before ${started.gaveUp === 1 ? 'its' : 'their'} first order.`,
+  started.erased &&
+    `${started.erased}${more} left and ${started.erased === 1 ? 'is' : 'are'} deleted, so we can’t see how far ${started.erased === 1 ? 'it' : 'they'} got.`,
+].filter(Boolean);
+const shown = shoppers.state === 'read' ? shoppers.days.length : 0;
 const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
 ---
 
@@ -50,9 +62,9 @@ const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
   {testing && <p class="mb-5 text-muted-foreground">Only our own test stores.</p>}
 
   {
-    known === 0 ? (
+    nothing ? (
       <Card flush>
-        {testing ? <Empty title="No test stores" /> : <NoMerchants testStores={testStores} href={link(period, true)} />}
+        {testing ? <Empty title="No test stores" /> : <NoMerchants testStores={testStores} left={ever} href={link(period, true)} />}
       </Card>
     ) : (
       <div class="grid gap-7">
@@ -74,8 +86,8 @@ const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
         <section aria-labelledby="started">
           <h2 id="started" class="mb-3 text-base font-semibold">Getting started <span class="ml-1 text-sm font-normal text-muted-foreground">Where do new stores get stuck?</span></h2>
           <div class="grid gap-3 lg:grid-cols-2 lg:gap-4">
-            <Card title={count(started.installed, `new ${kind}`)} note={`in ${period} days`}>
-              {started.installed ? (
+            <Card title={count(allNew, `new ${kind}`)} note={`in ${period} days`}>
+              {started.installed > 0 && (
                 <Ranks
                   label="How far the new stores got"
                   items={[
@@ -85,10 +97,9 @@ const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
                     { name: 'First order', value: started.order },
                   ]}
                 />
-              ) : (
-                <p class="text-muted-foreground">No new stores in these {period} days.</p>
               )}
-              {started.erased > 0 && <p class="mt-3 text-[0.8125rem] text-muted-foreground">Without {count(started.erased, 'new store')} whose data is deleted: we can’t see anymore how far {started.erased === 1 ? 'it' : 'they'} got.</p>}
+              {allNew === 0 && <p class="text-muted-foreground">No new stores in these {period} days.</p>}
+              {unfollowed.length > 0 && <p class="text-[0.8125rem] text-muted-foreground not-first:mt-3">{unfollowed.join(' ')}</p>}
             </Card>
             <Card title="Stuck longest" note="days since install" flush>
               {stuck.length ? (
@@ -110,17 +121,19 @@ const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
         <section aria-labelledby="shoppers">
           <h2 id="shoppers" class="mb-1 text-base font-semibold">Shoppers <span class="ml-1 text-sm font-normal text-muted-foreground">Does the Designer sell?</span></h2>
           <p class="mb-3 text-[0.8125rem] text-muted-foreground">
-            The {period} days up to yesterday. Today’s numbers come tomorrow.
+            {countedSince ? `Counted since ${fullDay(countedSince)}${shown ? ', up to yesterday' : ''}.` : `The ${period} days up to yesterday.`} Today’s numbers come tomorrow.
             {statisticsOff > 0 && (
               <Fragment>
-                {' '}<a href="/privacy" class="link">{count(statisticsOff, kind)}</a> {statisticsOff === 1 ? 'has' : 'have'} statistics off, so {statisticsOff === 1 ? 'its' : 'their'} shoppers aren’t counted.
+                {' '}<a href="/privacy" class="link">{count(statisticsOff, kind)}</a> {statisticsOff === 1 ? 'has' : 'have'} statistics off. {statisticsOff === 1 ? 'Its' : 'Their'} shoppers aren’t counted while it is off.
               </Fragment>
             )}
           </p>
           {shoppers.state !== 'read' ? (
             <p class="flex items-center gap-2.5 rounded-lg border px-4 py-3"><Status kind="wait" /><span>{shoppers.state === 'off' ? 'These numbers can’t be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so these numbers are missing. Try again in a few minutes.'}</span></p>
+          ) : shown === 0 ? (
+            <Card flush><Empty title="No full day is counted yet" /></Card>
           ) : !used && !shoppers.failures.length ? (
-            <Card flush><Empty title={`Nobody opened the Designer in these ${period} days`} /></Card>
+            <Card flush><Empty title={shown === 1 ? 'Nobody opened the Designer yesterday' : `Nobody opened the Designer in these ${shown} days`} /></Card>
           ) : (
             <div class="grid gap-3 lg:grid-cols-2 lg:gap-4">
               <Card title="Designer per day"><UseLines days={shoppers.days} /></Card>
@@ -129,8 +142,8 @@ const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
                   label="How far shoppers got"
                   items={[
                     { name: 'Opened', value: shoppers.steps.opened },
-                    { name: 'Chose quantities', value: shoppers.steps.quantities },
-                    { name: 'Saw the price', value: shoppers.steps.price },
+                    { name: 'Got to quantities', value: shoppers.steps.quantities },
+                    { name: 'Got to review', value: shoppers.steps.price },
                     { name: 'Added to cart', value: shoppers.steps.added },
                   ]}
                 />

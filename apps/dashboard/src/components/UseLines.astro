@@ -15,9 +15,11 @@ const line = Math.max(1, [1, 2, 5, 10].map((one) => one * size).find((one) => mo
 const top = Math.ceil(most / line) * line;
 const lines = Array.from({ length: Math.round(top / line) + 1 }, (_, at) => at * line);
 const y = (value: number) => HEIGHT - (value / top) * HEIGHT;
-const across = (at: number) => (at / Math.max(1, days.length - 1)) * 100;
+const across = (at: number) => (days.length > 1 ? (at / (days.length - 1)) * 100 : 100);
+// One day has no line yet, only a dot.
+const [stroke, dot] = days.length === 1 ? [7, 'h0'] : [2, ''];
 const path = (of: 'opened' | 'added') =>
-  days.map((day, at) => `${at ? 'L' : 'M'}${across(at).toFixed(2)} ${y(day[of]).toFixed(1)}`).join('');
+  days.map((day, at) => `${at ? 'L' : 'M'}${across(at).toFixed(2)} ${y(day[of]).toFixed(1)}`).join('') + dot;
 const last = days.at(-1) ?? { day: '', opened: 0, added: 0 };
 const ends = { opened: y(last.opened), added: y(last.added) };
 // The two names never cover each other.
@@ -38,8 +40,8 @@ const label = days.map(({ day, opened, added }) => `${dayName(day)}: opened ${op
   </svg>
   <svg viewBox={`0 0 100 ${HEIGHT}`} preserveAspectRatio="none" class="h-40 w-full overflow-visible" fill="none">
     {lines.map((value) => <path d={`M0 ${y(value)}H100`} class="stroke-border" vector-effect="non-scaling-stroke" />)}
-    <path d={path('added')} class="stroke-chart-soft" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
-    <path d={path('opened')} class="stroke-chart" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+    <path d={path('added')} class="stroke-chart-soft" stroke-width={stroke} stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+    <path d={path('opened')} class="stroke-chart" stroke-width={stroke} stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
     {
       days.map(({ day, opened, added }, at) => (
         <g class="group">
@@ -53,5 +55,5 @@ const label = days.map(({ day, opened, added }) => `${dayName(day)}: opened ${op
     <text x="0" y={places.opened + 1}>Opened<tspan x="0" dy="13" class="fill-muted-foreground tabular-nums">{last.opened.toLocaleString('en-GB')}</tspan></text>
     <text x="0" y={places.added + 1}>In cart<tspan x="0" dy="13" class="fill-muted-foreground tabular-nums">{last.added.toLocaleString('en-GB')}</tspan></text>
   </svg>
-  <p class="col-start-2 mt-1.5 flex justify-between"><span>{dayName(days[0]?.day ?? last.day)}</span><span>{dayName(last.day)}</span></p>
+  <p class="col-start-2 mt-1.5 flex justify-between"><span>{days[0] && days.length > 1 && dayName(days[0].day)}</span><span>{dayName(last.day)}</span></p>
 </div>

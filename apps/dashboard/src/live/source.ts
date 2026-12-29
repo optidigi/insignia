@@ -41,6 +41,9 @@ function readLogged({ id, at, by, store, reason, ...entry }: DashboardChange): L
   return { id, at, by, store, change, subject, reason };
 }
 
+/** The day that the Designer's daily totals went live. */
+const COUNTED_SINCE = '2026-12-29';
+
 export function createLiveSource(from: {
   facts: DashboardFacts;
   board: Switchboard;
@@ -88,6 +91,7 @@ export function createLiveSource(from: {
     now,
     stores: facts.stores,
     installations: facts.installations,
+    countedSince: COUNTED_SINCE,
     designerUse: from.designerUse,
     find: facts.find,
     async switches() {

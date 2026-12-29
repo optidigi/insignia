@@ -8,12 +8,12 @@ export function createPostHog(settings: Settings['posthog'], send: typeof fetch 
   const { key, project } = settings;
   return {
     project,
-    async ask(path: string, question: object, timeout = 4000): Promise<unknown> {
+    async ask(path: string, question: object): Promise<unknown> {
       const response = await send(`${HOST}/api/projects/${project}/${path}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
         body: JSON.stringify(question),
-        signal: AbortSignal.timeout(timeout),
+        signal: AbortSignal.timeout(4000),
       });
       if (!response.ok) throw new Error(`PostHog answered ${response.status}`);
       return response.json();

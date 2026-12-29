@@ -1,5 +1,5 @@
 import type { DesignerUse, StoreUse } from '../data/analytics.ts';
-import { daysFrom } from '../lib/days.ts';
+import { daysBetween, daysFrom } from '../lib/days.ts';
 import { DAY } from '../lib/format.ts';
 
 /** Quieter in the weekend. */
@@ -18,7 +18,7 @@ export function sampleUse(
   stores: readonly { id: string; from: number; until: number }[],
   { from, until }: { from: string; until: string },
 ): DesignerUse {
-  const all = daysFrom(from, Math.round((Date.parse(until) - Date.parse(from)) / DAY));
+  const all = daysFrom(from, daysBetween(from, until));
   const now = Date.parse(until);
   return {
     state: 'read',

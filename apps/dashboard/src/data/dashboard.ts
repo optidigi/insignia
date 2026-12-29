@@ -92,6 +92,8 @@ export interface Source {
   crashes(): Promise<Crashes>;
   /** Every one there ever was, also of erased stores. */
   installations(): Promise<readonly Installation[]>;
+  /** The first UTC day that PostHog has numbers of. */
+  countedSince: string;
   /** From one UTC day until another. */
   designerUse(period: { from: string; until: string }): Promise<DesignerUse>;
   /** Newest first. */
@@ -413,11 +415,12 @@ export function createDashboard(source: Source): DashboardData {
     },
     crashes: source.crashes,
     async analytics(period, test) {
+      const days = usePeriod(now(), period, source.countedSince);
       const [all, { testStores }, installations, use] = await Promise.all([
         stores(),
         switches(),
         source.installations(),
-        source.designerUse(usePeriod(now(), period)),
+        days.from < days.until ? source.designerUse(days) : ({ state: 'read', stores: [] } as const),
       ]);
       const ours = all.filter((store) => store.test === test);
       const here = ours.filter(({ uninstalledAt }) => uninstalledAt === null);
@@ -425,6 +428,7 @@ export function createDashboard(source: Source): DashboardData {
       const isNew = new Set(newStores.map(({ id }) => id));
       return {
         known: ours.length,
+        ever: ours.length > 0 || (!test && installations.some(({ erased }) => erased)),
         installed: here.length,
         testStores: all.filter((store) => store.test && store.uninstalledAt === null).length,
         stores: counts,
@@ -433,7 +437,8 @@ export function createDashboard(source: Source): DashboardData {
           erased: newStores.filter(({ erased }) => erased).length,
         },
         stuck: stuckLongest(here, now()),
-        shoppers: use.state === 'read' ? { state: 'read', ...countShoppers(use.stores, ours, now(), period) } : use,
+        shoppers: use.state === 'read' ? { state: 'read', ...countShoppers(use.stores, ours, days) } : use,
+        countedSince: days.cut ? source.countedSince : null,
         statisticsOff: here.filter(({ statistics }) => !statistics).length,
       };
     },

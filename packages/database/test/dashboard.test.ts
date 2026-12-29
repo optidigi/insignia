@@ -417,7 +417,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       erased: 0,
     });
     const started = (await facts.stores()).filter(({ id }) => id === shop.shopId || id === fresh.shopId);
-    expect(countStarted(started)).toEqual({ installed: 2, setup: 1, live: 1, order: 1 });
+    expect(countStarted(started)).toEqual({ installed: 2, setup: 1, live: 1, order: 1, gaveUp: 0 });
+    // Who removed Insignia after an order is followed, who did before it isn't.
+    const removed = started.map((store) => ({ ...store, uninstalledAt: '2026-12-20T12:00:00Z' }));
+    expect(countStarted(removed)).toEqual({ installed: 1, setup: 1, live: 1, order: 1, gaveUp: 1 });
+    const again = installations.filter(({ storeId, first }) => storeId === back.shopId && !first);
+    const twice = countStores([...installations, ...again], testStores, { now, period: 30, test: false });
+    expect([twice.returned, twice.bars.at(-1)?.installed]).toEqual([1, 2]);
     for (const { shopId } of [fresh, older, ours]) await past([dates(shopId, 1, '2026-01-01', '2026-01-02')]);
     await past([dates(back.shopId, 2, '2026-01-01', '2026-01-02')]);
   });

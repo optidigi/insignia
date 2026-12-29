@@ -29,7 +29,7 @@ export function createDesignerReader(posthog: PostHog, now = Date.now) {
     if (!posthog) return { state: 'off' };
     try {
       const query = { kind: 'HogQLQuery', query: question(from, until) };
-      const { results } = (await posthog.ask('query/', { query }, 10_000)) as { results: Row[] };
+      const { results } = (await posthog.ask('query/', { query })) as { results: Row[] };
       return {
         state: 'read',
         stores: results.map(([analyticsId, days, quantities, price, ...failures]) => ({

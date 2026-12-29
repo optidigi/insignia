@@ -20,9 +20,10 @@ test('the bars add up to the numbers beside them, for every period and situation
         assert.equal(sum('installed'), stores.added.now + stores.returned);
         assert.equal(sum('removed'), stores.removed.now);
         assert.equal(stores.bars.flatMap(({ days }) => days).length, period);
-        assert.equal(started.installed + started.erased, stores.added.now);
+        assert.equal(started.installed + started.gaveUp + started.erased, stores.added.now);
         if (shoppers.state !== 'read') continue;
-        assert.deepEqual([shoppers.days.length, shoppers.days.at(-1)?.day], [period, '2026-12-27']);
+        // The sample counts since 60 days ago.
+        assert.deepEqual([shoppers.days.length, shoppers.days.at(-1)?.day], [Math.min(period, 60), '2026-12-27']);
         assert.equal(
           shoppers.days.reduce((total, { opened }) => total + opened, 0),
           shoppers.steps.opened,
@@ -49,6 +50,35 @@ test('shoppers of our own test stores and of stores we don’t know never count 
   };
   assert.deepEqual(await read(false), [5, [], ['s1']]);
   assert.deepEqual(await read(true), [70, [{ failure: 'error_crashed', times: 3 }], ['t1']]);
+});
+
+test('days before counting began are left out, not shown as zero', async () => {
+  const asked: string[] = [];
+  const read = async (since: string) => {
+    const { countedSince, shoppers } = await dashboard('busy', () => ({
+      countedSince: since,
+      designerUse: async ({ from, until }) => {
+        asked.push(`${from} ${until}`);
+        return { state: 'read', stores: [] };
+      },
+    })).analytics(7, false);
+    return [countedSince, shoppers.state === 'read' && shoppers.days.map(({ day }) => day)];
+  };
+  assert.deepEqual(await read('2026-12-26'), ['2026-12-26', ['2026-12-26', '2026-12-27']]);
+  assert.equal((await read('2026-12-21'))[0], null);
+  assert.deepEqual(asked, ['2026-12-26 2026-12-28', '2026-12-21 2026-12-28']);
+  // The first day itself isn't over.
+  assert.deepEqual(await read('2026-12-28'), ['2026-12-28', []]);
+  assert.equal(asked.length, 2);
+});
+
+test('when the only merchant left and is erased, its installation still counts', async () => {
+  const gone = { storeId: 'x', first: true, erased: true, installedAt: '2026-12-10T12:00:00Z' };
+  const { known, ever, stores, started } = await dashboard('launch', () => ({
+    installations: async () => [{ ...gone, uninstalledAt: '2026-12-15T12:00:00Z' }],
+  })).analytics(30, false);
+  assert.deepEqual([known, ever, stores.added.now, stores.removed.now, started.erased], [0, true, 1, 1, 1]);
+  assert.equal((await dashboard('launch').analytics(30, false)).ever, false);
 });
 
 test('stuck longest names the first step that an installed merchant lacks', async () => {

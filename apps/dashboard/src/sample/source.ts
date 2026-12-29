@@ -331,6 +331,7 @@ function build(sample: SampleName, now: number) {
     over(store('lakeside-uniforms').id, 150 * DAY, 47 * DAY, false);
     store('lakeside-uniforms').installedAt = now - 16 * DAY;
     const unsold = store('copperline-goods');
+    unsold.uninstalledAt = now - 9 * DAY;
     unsold.orders = { last30Days: 0, total: 0, lastAt: null, days: Array(30).fill(0) };
   }
   if (sample === 'launch')
@@ -485,6 +486,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         })),
       ];
     },
+    countedSince: iso(started - 60 * DAY).slice(0, 10),
     async designerUse(period) {
       if (sample === 'stopped') return { state: 'failed' };
       return sampleUse(
