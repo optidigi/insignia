@@ -169,6 +169,22 @@ function compareStores(sort: StoreSort, reverse: boolean) {
   };
 }
 
+function withStores(crashes: FoundCrashes, stores: readonly StoreFacts[]): Crashes {
+  if (crashes.state !== 'read') return crashes;
+  const known = new Map(
+    stores
+      .filter(({ uninstalledAt }) => uninstalledAt === null)
+      .map((store) => [store.analyticsId, reference(store)] as const),
+  );
+  return {
+    state: 'read',
+    groups: crashes.groups.map(({ analyticsIds, ...group }) => ({
+      ...group,
+      storeRefs: analyticsIds.flatMap((id) => known.get(id) ?? []).slice(0, 10),
+    })),
+  };
+}
+
 type Store = StoreFacts & { exceptions: StoredException[] };
 
 /** Everything here is about the stores of one view, except what is named `every`, and Features and System. */
@@ -241,21 +257,6 @@ export function createDashboard(source: Source, view: View): DashboardData {
       )
       .sort((a, b) => Number(needsUsNow(b)) - Number(needsUsNow(a)))
       .slice(0, 4);
-  };
-  const withStores = async (crashes: FoundCrashes): Promise<Crashes> => {
-    if (crashes.state !== 'read') return crashes;
-    const known = new Map(
-      (await stores())
-        .filter(({ uninstalledAt }) => uninstalledAt === null)
-        .map((store) => [store.analyticsId, reference(store)]),
-    );
-    return {
-      state: 'read',
-      groups: crashes.groups.map(({ analyticsIds, ...group }) => ({
-        ...group,
-        storeRefs: analyticsIds.flatMap((id) => known.get(id) ?? []).slice(0, 10),
-      })),
-    };
   };
   const setup = (store: Store): StoreDetail['setup'] => [
     { step: 'product', done: store.liveProducts > 0 },
@@ -470,8 +471,11 @@ export function createDashboard(source: Source, view: View): DashboardData {
           .map(reference),
       };
     },
-    crashes: async () => withStores(await source.crashes(view)),
-    knownCrashes: async () => withStores(source.knownCrashes(view)),
+    async crashes() {
+      const crashes = await source.crashes(view);
+      return withStores(crashes, crashes.state === 'read' && crashes.groups.length ? await stores() : []);
+    },
+    knownCrashes: () => withStores(source.knownCrashes(view), []),
     async analytics(period) {
       const days = usePeriod(now(), period, source.countedSince);
       const [ours, installations, use] = await Promise.all([

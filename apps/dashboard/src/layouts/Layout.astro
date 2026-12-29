@@ -38,7 +38,7 @@ const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
 const problems = bare ? [] : (await data.problems()).filter(needsUsNow);
 const open = (place: string) => problemIssues(problems.filter((problem) => problemPlace(problem) === place));
 // As the tab "Needs you" counts them, but a page never waits for PostHog.
-const errors = bare ? [] : [...open('/errors'), ...errorIssues(await data.knownCrashes(), data.now())];
+const errors = bare ? [] : [...open('/errors'), ...errorIssues(data.knownCrashes(), data.now())];
 const broken = bare ? 0 : systemProblems(await data.system(), data.now()).length;
 type Screen = { href: string; name: string; icon: typeof Home; open?: number };
 const separate: Screen[] = [

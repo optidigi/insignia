@@ -265,8 +265,8 @@ export interface DashboardData {
   handled(): Promise<LoggedChange[]>;
   data(): Promise<DataOverview>;
   crashes(): Promise<Crashes>;
-  /** What was read last, without waiting for PostHog. */
-  knownCrashes(): Promise<Crashes>;
+  /** What was read last, without waiting for PostHog and without the stores. */
+  knownCrashes(): Crashes;
   analytics(period: Period): Promise<Analytics>;
   system(): Promise<SystemOverview>;
   /** Null when the store, feature or problem isn't there anymore, or the problem's store is erased. */

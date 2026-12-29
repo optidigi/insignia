@@ -12,6 +12,8 @@ import {
 } from '../src/data/dashboard.ts';
 import { AUDIENCES, FEATURES } from '../src/data/types.ts';
 import { problemAction, problemAdvice } from '../src/lib/issues.ts';
+import { storeMessage } from '../src/lib/messages.ts';
+import { needsUsNow } from '../src/lib/problems.ts';
 import type { View } from '../src/lib/view.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
@@ -166,12 +168,99 @@ test('Features and System say the same in both views', async () => {
 
 test('the search finds stores of its own view, and counts those of the other', async () => {
   const [live, own] = [sample(), sample(undefined, 'test')];
-  assert.deepEqual(await live.find('insignia-demo'), { stores: [], elsewhere: 1 });
+  assert.deepEqual(await live.find('insignia-demo'), { stores: [], elsewhere: 1, problems: [] });
   const { stores, elsewhere } = await own.find(' Insignia-Demo ');
   assert.deepEqual([stores.map(({ id }) => id), elsewhere], [['t3'], 0]);
   assert.deepEqual([await live.elsewhere({ store: 't3' }), await own.elsewhere({ store: 't3' })], ['test', null]);
   assert.deepEqual([await live.elsewhere({ problem: 'x2' }), await own.elsewhere({ problem: 'e2' })], ['test', 'live']);
   assert.equal(await live.elsewhere({ problem: 'nothing' }), null);
+});
+
+test('the search finds open problems by title, subject and store', async () => {
+  const found = async (words: string) => (await sample().find(words)).problems;
+  assert.deepEqual(
+    (await found(' #10467 ')).map(({ subject }) => subject),
+    ['#10467'],
+  );
+  assert.deepEqual(
+    (await found('Connection')).map(({ kind }) => kind),
+    ['connection-lost'],
+  );
+  assert.deepEqual(
+    (await found('ink-and-ivory-sample.myshopify.com')).map(({ kind }) => kind),
+    ['email-uncertain', 'shopify-unreachable'],
+  );
+  assert.equal((await found('shopify')).length, 4);
+  for (const words of ['', ' ', 'myshopify', '#1007']) assert.deepEqual(await found(words), [], words);
+});
+
+test('a problem that the store was told about needs us no more, until that is taken back', async () => {
+  const source = createSampleSource('busy', () => now);
+  const dashboard = () => createDashboard(source, 'live');
+  const problem = (await dashboard().problems()).find(({ kind }) => kind === 'connection-lost');
+  assert.ok(problem?.store);
+  const { id, store } = problem;
+  const read = async () => {
+    const { problems, waiting } = (await dashboard().store(store.id)) ?? {};
+    const query = { search: store.domain, filter: 'attention', page: 1, sort: 'name', reverse: false } as const;
+    const { counts, total } = await dashboard().stores(query);
+    const now = (await dashboard().problems()).find((one) => one.id === id);
+    return [problems, waiting, counts.attention, total, now && needsUsNow(now), now?.asked?.by];
+  };
+  const press = async (to: 'sent' | 'again', by: string, version?: string) => {
+    const change = { action: 'asked', problemId: id, to } as const;
+    const seen = version ?? (await dashboard().changeContext(change))?.version ?? '';
+    return { seen, answer: await dashboard().apply(change, seen, by, null) };
+  };
+  const before = [1, 0, 1, 1, true, undefined];
+  assert.deepEqual(await read(), before);
+  const { seen } = await press('sent', 'a@example.com');
+  assert.deepEqual(await read(), [0, 1, 0, 0, false, 'a@example.com']);
+  assert.equal((await press('sent', 'b@example.com', seen)).answer, 'changed-meanwhile');
+  await press('again', 'b@example.com');
+  assert.deepEqual(await read(), before);
+});
+
+test('there is a message for the store only where it can do something', async () => {
+  const problems = [...(await sample().problems()), ...(await sample(undefined, 'test').problems())];
+  for (const { id, kind, subject } of problems) {
+    const context = await sample().changeContext({ action: 'asked', problemId: id, to: 'sent' });
+    assert.equal(context !== null, storeMessage(kind, [subject]) !== null, kind);
+  }
+  assert.equal(storeMessage('order-unread', ['Shopify ID 1']), null);
+  assert.equal(storeMessage('shopify-unreachable', [null]), null);
+  const orders = (...subjects: (string | null)[]) => storeMessage('order-unmatched', subjects);
+  assert.match(orders('#1') ?? '', /^Hi! Order #1 has no design in Insignia\. Could you look at it/);
+  assert.match(orders('#1', '#2', null) ?? '', /^Hi! 3 of your orders \(#1, #2 and 1 more\) have .* them/);
+  assert.match(orders(null) ?? '', /^Hi! One of your orders has .*“Needs review”/);
+  assert.match(orders(null, null) ?? '', /^Hi! 2 of your orders have /);
+  assert.match(storeMessage('email-uncertain', [null]) ?? '', /email for one of your orders may/);
+  assert.match(storeMessage('publish-conflict', ['Cap', 'Mug']) ?? '', /“Cap” and “Mug” .* them again/);
+});
+
+test('an error names only installed stores of its own view', async () => {
+  const groups = async (view: View) => {
+    const crashes = await sample(
+      (source) => ({
+        crashes: async () => {
+          const found = await source.crashes('live');
+          if (found.state !== 'read') return found;
+          // As PostHog may still know one that is erased.
+          const analyticsIds = ['erased', ...(await source.stores()).map(({ analyticsId }) => analyticsId ?? '')];
+          return { ...found, groups: found.groups.slice(0, 1).map((group) => ({ ...group, analyticsIds })) };
+        },
+      }),
+      view,
+    ).crashes();
+    return crashes.state === 'read' ? (crashes.groups[0]?.storeRefs ?? []) : [];
+  };
+  const own = await groups('test');
+  assert.equal(own.length, (await sample(undefined, 'test').overview()).counts.installed);
+  assert.ok(own.every(({ id }) => id.startsWith('t')));
+  const live = await groups('live');
+  assert.equal(live.length, 10);
+  assert.ok(live.every(({ id }) => id.startsWith('s')));
+  assert.deepEqual(Object.keys(live[0] ?? {}), ['id', 'domain']);
 });
 
 test('the list of merchants starts with who needs us, and sorts by a number both ways', async () => {

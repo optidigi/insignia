@@ -376,6 +376,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261231000300_dashboard_analytics.sql',
         '20261231000400_development_stores.sql',
         '20261231000500_store_plan_costs.sql',
+        '20261231000600_store_asked.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
