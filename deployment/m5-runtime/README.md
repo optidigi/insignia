@@ -23,21 +23,15 @@
 - **Data.** `/srv/data/insignia/prod` with `postgres/`, `runtime-state/`, `monitor/` and `artwork-inspector/`. It is the LUKS2 volume `/dev/mapper/insignia`. Every bind uses `create_host_path: false`, so an unmounted volume stops container creation instead of creating empty folders.
 - **Secrets.** `/srv/secrets/insignia/prod`: `app.env`, and `files/` for the profiles and keys. Infra keeps them encrypted under `secrets/insignia/`. Do not create substitute credentials.
 - **Database.** Database and owner role `insignia`: `docker exec -it insignia-prod-db-1 psql -U insignia -d insignia`. It keeps the address `10.0.7.250` for the host inspector.
-- **Artwork inspector.** A separate consumer with its own role and user unit, `insignia-prod-inspector.service`. Infra's `bin/insignia-inspector prod` installs its package from GHCR ([inspector README](../artwork-inspector/README.md)).
+- **Artwork inspector.** A separate consumer with its own role and user unit, `insignia-prod-inspector.service`. Infra's `apps/insignia/install-inspector` installs its package from GHCR ([inspector README](../artwork-inspector/README.md)).
 - **Artwork bucket.** `insignia-production` (EU), prefix `artwork`.
 - **Compose by hand.** Deploys go through infra. When a step here needs Compose itself, run it as root exactly as `bin/deploy` does:
   ```sh
   export APP=insignia ENV=prod DATA_DIR=/srv/data/insignia/prod SECRETS_DIR=/srv/secrets/insignia/prod
   D=/srv/stacks/apps/insignia
-  dc() {
-    local files=(-f "$D/compose.yaml")
-    if grep -qxF 'INSIGNIA_SHOPIFY_RELEASE_HOLD=1' "$D/prod.env"; then
-      files+=(-f /srv/stacks/bin/insignia-prod-shopify-hold.yaml)
-    fi
-    docker compose -p insignia-prod --project-directory "$D" "${files[@]}" --env-file "$D/prod.env" --env-file "$SECRETS_DIR/app.env" "$@"
-  }
+  dc() { docker compose -p insignia-prod --project-directory "$D" -f "$D/compose.yaml" --env-file "$D/prod.env" --env-file "$SECRETS_DIR/app.env" "$@"; }
   ```
-  The hold file keeps signing and purchase processing paused during a Shopify version switch; without it, a recreated service would resume them. Never print `dc config` without `-q`: it renders the secrets. Never run `down -v` or change the project name.
+  Never print `dc config` without `-q`: it renders the secrets. Never run `down -v` or change the project name.
 - **Shopify Admin API by hand.** Shopify accepts only `65.109.22.104/32` for both apps and the host prefers IPv6, so force IPv4 (`curl -4`).
 - **Logs.** Web and worker write to the host's persistent journal, which survives container replacement: `journalctl CONTAINER_NAME=insignia-prod-web-1 --since '48 hours ago'`.
 
@@ -604,7 +598,7 @@ To read the rollback to Staging 15 back: `maxLineFlags` 0, `moduleHash` `912c95a
 2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, and the Active module config matches the candidate's `moduleHash`. If this fails, don't merge the infra PR; roll back.
 3. Merge the infra PR at once. Once infra's `validate` passes, infra-sync recreates web with the new profile. [Signing pauses](#signing-pause) only when the versions differ in something the store check compares.
 
-`INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in infra's `prod.env` pauses signing and purchase processing around a switch, when you need that. Infra's [README](https://github.com/Optidigi/infra#readme) says how to set and clear it.
+**Pausing around a switch, when you need that:** set `INSIGNIA_M7_BUYER_ENABLED=0` (signing) and `INSIGNIA_M8_PURCHASE_ENABLED=0` (purchase processing) in infra's `prod.env` and merge. Check that web and worker run with 0 before you switch Shopify. Keep both at 0 until step 2 confirms the sole Active version and web runs the new profile, then set them back to 1 in a separate pull request.
 
 **Verify:**
 - `/var/lib/infra/last-sync.json` on the host shows the infra commit with an empty `failed`. The containers can be healthy before that.

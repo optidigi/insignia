@@ -4,7 +4,7 @@ The inspector opens every uploaded file in a sandbox, before anyone else may use
 
 **Why.** Each hostile file is decoded in its own cgroup (`systemd-run --user`) and namespace (`/usr/bin/bwrap`): no network, no other files, no other processes. A container could only do that with the host's D-Bus or Docker socket, or with extra rights. Nothing here changes a global host policy or another app. The owner approved this one exception.
 
-[Optidigi/infra](https://github.com/Optidigi/infra/blob/main/bin/insignia-inspector) owns the live installation. `bin/insignia-inspector` pulls the package from the private registry, checks its archive and manifest, and manages the user unit `insignia-prod-inspector.service`.
+[Optidigi/infra](https://github.com/Optidigi/infra/blob/main/apps/insignia/install-inspector) owns the live installation. `apps/insignia/install-inspector` pulls the package from the private registry, checks its archive and manifest, and manages the user unit `insignia-prod-inspector.service`.
 
 | | Path |
 | --- | --- |
