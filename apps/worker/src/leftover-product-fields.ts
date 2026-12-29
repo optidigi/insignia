@@ -56,6 +56,7 @@ export function createWorkerLeftoverProductFields(input: {
   env: Record<string, string | undefined>;
   credentials: AdminCredentialSource;
   onFailure?: (failure: WorkerTargetFailure) => void;
+  onSuccess?: (target: { shopId: string; installationGeneration: string }) => void;
   observability?: Pick<Observability, 'logger'>;
   fetchImpl?: typeof fetch;
   clock?: () => number;
@@ -183,6 +184,7 @@ export function createWorkerLeftoverProductFields(input: {
           const cleaned = await withCredentialCause(input.credentials, (credentials) =>
             clean(page, credentials, stopping),
           );
+          input.onSuccess?.(page);
           summary.cleaned += cleaned;
           if (cleaned)
             try {

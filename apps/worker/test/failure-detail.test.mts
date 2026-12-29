@@ -299,6 +299,7 @@ test('order discovery that Shopify keeps failing is an error once its window is 
   for (const [minutes, failure] of [
     [0, new ShopifyOrderReadError('provider_unavailable', 503)],
     [5, new WorkerCredentialError('refresh_server_failure')],
+    [8, new ShopifyOrderReadError('provider_order_error', 500)],
     [9, new ShopifyOrderReadError('provider_unavailable')],
     [10, new ShopifyOrderReadError('provider_unavailable', 503)],
   ] as const) {
@@ -307,7 +308,7 @@ test('order discovery that Shopify keeps failing is an error once its window is 
       throw failure;
     });
   }
-  assert.deepEqual(levels, [WARN, WARN, WARN, ERROR]);
+  assert.deepEqual(levels, [WARN, WARN, WARN, WARN, ERROR]);
 });
 
 test('a task that comes back to a store after its own interval still tells a lasting outage from a passing one', async () => {
@@ -334,10 +335,30 @@ test('a task that comes back to a store after its own interval still tells a las
   }
 });
 
+test('an outage ends when the task succeeds at that store, so a later one is new', async () => {
+  const { levels, clock, report } = reporter(null);
+  const task = 'PRODUCT_PRESENCE_UNAVAILABLE';
+  const outage = new WorkerTargetFailure(claim, new ShopifyAdminUnavailableError('Catalog read failed', 'http_5xx'));
+  const after = async (minutes: number, failure: WorkerTargetFailure) => {
+    clock.now += minutes * 60_000;
+    await report(task, failure);
+  };
+  await after(0, outage);
+  report.succeeded(task, { ...claim, shopId: 'b4d9a7de-41a5-4c53-9a0e-3a52d6a3f0b1' });
+  await after(65, outage);
+  report.succeeded(task, claim);
+  await after(65, outage);
+  await after(0, busy());
+  report.succeeded(task, claim);
+  await after(10, busy());
+  assert.deepEqual(levels, [WARN, ERROR, WARN, WARN, WARN]);
+});
+
 test('a refusal or a missing store is an error at once in every task', async () => {
   const { levels, report } = reporter(null);
   const refusals = [
     ['LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', new PublicationAdminError('unauthorized')],
+    ['PURCHASE_DISCOVERY_UNAVAILABLE', new ShopifyOrderReadError('provider_order_error')],
     ['PRODUCT_PRESENCE_UNAVAILABLE', new CatalogReadError('http_error', 'Catalog read failed', 404)],
     ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError('HTTP_OTHER')],
     ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError()],

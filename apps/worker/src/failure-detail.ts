@@ -129,6 +129,7 @@ function isTemporary(error: unknown): boolean {
   if (error instanceof ShopifyOrderReadError)
     return (
       error.kind === 'throttled' ||
+      (error.kind === 'provider_order_error' && error.status === 500) ||
       (error.kind === 'provider_unavailable' && (error.status === undefined || error.status >= 500))
     );
   if (error instanceof PublicationAdminError)
@@ -202,8 +203,10 @@ export function createWorkerFailureReporter(input: {
 }) {
   const now = input.now ?? Date.now;
   const failing = new Map<string, { since: number; last: number }>();
+  const keyOf = (what: string, { shopId, installationGeneration }: Target) =>
+    JSON.stringify([what, shopId, installationGeneration]);
   const isNew = (what: string, { target }: WorkerTargetFailure, persistsMs: number, forgottenMs: number): boolean => {
-    const key = JSON.stringify([what, target.shopId, target.installationGeneration]);
+    const key = keyOf(what, target);
     const at = now();
     const seen = failing.get(key);
     const since = seen && at - seen.last < forgottenMs ? seen.since : at;
@@ -221,7 +224,7 @@ export function createWorkerFailureReporter(input: {
     const forgottenMs = OUTAGE_FORGOTTEN_MS[errorClass];
     return forgottenMs !== undefined && isNew(errorClass, failure, OUTAGE_PERSISTS_MS, forgottenMs);
   };
-  return async (errorClass: RuntimeErrorClass, failure?: unknown): Promise<void> => {
+  const report = async (errorClass: RuntimeErrorClass, failure?: unknown): Promise<void> => {
     let details: RuntimeLogDetails = { errorClass };
     try {
       if (failure instanceof WorkerTargetFailure) {
@@ -244,4 +247,11 @@ export function createWorkerFailureReporter(input: {
       input.logger[expected || receiptRetries ? 'warn' : 'error']('queue_job_rejected', details);
     } catch {}
   };
+  return Object.assign(report, {
+    /** The next failure of this task at this store is a new one. */
+    succeeded(errorClass: RuntimeErrorClass, target: Target) {
+      failing.delete(keyOf(errorClass, target));
+      failing.delete(keyOf('credential', target));
+    },
+  });
 }

@@ -80,7 +80,7 @@ export class ShopifyOrderReadError extends Error {
       | 'incomplete_order'
       | 'order_changed'
       | 'unsupported_edit',
-    /** Only 401 means a refused token. */
+    /** Only 401 means a refused token. 500 also for Shopify's own failure inside a 200 answer. */
     readonly status?: number,
   ) {
     super(`Order reconciliation unavailable: ${kind}`);
@@ -234,7 +234,10 @@ async function createOrderReadClient(
       if (codes.includes('ACCESS_DENIED')) return fail('access_denied');
       if (codes.includes('THROTTLED')) return fail('throttled');
       // Says nothing about the order's shape, and may still recur for one order.
-      return fail('provider_order_error');
+      throw new ShopifyOrderReadError(
+        'provider_order_error',
+        codes.includes('INTERNAL_SERVER_ERROR') ? 500 : undefined,
+      );
     }
     return record(payload.data);
   }

@@ -667,8 +667,7 @@ test('billing shows what the switches give, under the name and price of the plan
   assert.deepEqual(ended, [null, 2]);
 });
 
-test('a refused read from Shopify is reported with its store, whose statistics choice decides; no answer is not', async () => {
-  let failure: PartnerSubscriptionError['kind'] = 'network_or_timeout';
+test('a failed read from Shopify is reported with its store, whose statistics choice decides', async () => {
   const reports: { value: string; shopId?: string | undefined }[] = [];
   const usage = { enabled: true, track() {}, countDesigner() {}, stop: async () => {} };
   const before = process.listeners('uncaughtException');
@@ -684,12 +683,9 @@ test('a refused read from Shopify is reported with its store, whose statistics c
     switches: async () => byPlan,
     current: async () => {},
     read: async () => {
-      throw new PartnerSubscriptionError(failure);
+      throw new PartnerSubscriptionError('network_or_timeout');
     },
   });
-  assert.equal((await billing({ ...actor, tenantShopId })).status, 'unavailable');
-  assert.equal(reports.length, 0);
-  failure = 'auth_or_permission';
   assert.equal((await billing({ ...actor, tenantShopId })).status, 'unavailable');
   assert.deepEqual(
     reports.map(({ value, shopId }) => [value.split(' ')[0], shopId]),

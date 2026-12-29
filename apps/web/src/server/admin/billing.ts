@@ -94,8 +94,7 @@ export function createMerchantBillingReader(ports: {
       snapshot = await ports.read(actor);
     } catch (error) {
       if (!(error instanceof PartnerSubscriptionError)) throw error;
-      // The page shows it, and the next visit asks again.
-      logger[error.transient ? 'warn' : 'error']('admin_request_failed', {
+      logger.error('admin_request_failed', {
         adminFailure: {
           adminRoute: 'billing',
           httpMethod: 'GET',
