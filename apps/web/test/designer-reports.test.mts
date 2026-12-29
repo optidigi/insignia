@@ -86,7 +86,7 @@ test('a crash counts for the store and is reported with its place and nothing el
   assert.deepEqual(report, {
     surface: 'designer',
     type: 'TypeError',
-    value: 'page_crashed',
+    value: 'page_crashed designer at insignia-designer-frame.js 2',
     place: { file: 'insignia-designer-frame.js', line: 2, column: 900 },
     crashed: true,
     release: '0199aaaa-1111-7222-8333-444455556666',
