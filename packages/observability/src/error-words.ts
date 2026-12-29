@@ -33,7 +33,7 @@ const access = {
   what: 'Insignia can’t read orders or change products there until it is.',
 };
 const refused = {
-  title: 'A store refuses Insignia',
+  title: 'Insignia lost access to a store',
   what: 'Shopify no longer accepts our access to this store, or a permission is missing.',
   state: 'bad',
   todo: `Look for a store with a lost connection and ask it to open Insignia once. If there is none: ${COPY_REPORT}`,
@@ -226,7 +226,7 @@ const IN_DATABASE = new Set([
   'ShopPrivacyAuthorityRequired',
   'ARTWORK_CLEANUP_NEEDS_REVIEW',
 ]);
-const IN_DATABASE_WHEN_REFUSED = new Set([
+const IN_DATABASE_WHEN_SILENT = new Set([
   'PURCHASE_DISCOVERY_UNAVAILABLE',
   'PURCHASE_RECONCILIATION_UNAVAILABLE',
   'ProcessingError',
@@ -257,14 +257,21 @@ export type ErrorWords = ErrorFacts & {
 const lookup = <T>(from: Record<string, T>, key: string): T | undefined =>
   Object.hasOwn(from, key) ? from[key] : undefined;
 
-function noAnswer(name: string, { event, codes }: ErrorFacts, kinds: string[]): [string, string] | null {
-  const status = event === 'queue_job_rejected' ? Number(codes.find((code) => /^[45]\d\d$/.test(code)) ?? 0) : 0;
+/** Shopify's status in the worker. In web it is our own answer. */
+const shopifyStatus = ({ event, codes }: ErrorFacts): number =>
+  event === 'queue_job_rejected' || event === 'webhook_process_failed'
+    ? Number(codes.find((code) => /^[45]\d\d$/.test(code)) ?? 0)
+    : 0;
+
+function noAnswer(name: string, facts: ErrorFacts, kinds: string[]): [string, string] | null {
+  const status = shopifyStatus(facts);
   const lasting = status >= 400 && status < 500 && status !== 429;
-  if (name === 'ArtworkStorageError' && codes.includes('UNAVAILABLE'))
+  if (name === 'ArtworkStorageError' && facts.codes.includes('UNAVAILABLE'))
     return ['The storage for files', 'cloudflarestatus.com'];
   if (kinds.some((kind) => NO_ANSWER.has(kind))) return ['Shopify', 'shopifystatus.com'];
   if (!lasting && kinds.includes('provider_unavailable')) return ['Shopify', 'shopifystatus.com'];
-  if (!lasting && status && kinds.includes('http_error')) return ['Shopify', 'shopifystatus.com'];
+  if (!lasting && status && (kinds.includes('http_error') || kinds.includes('provider_order_error')))
+    return ['Shopify', 'shopifystatus.com'];
   return null;
 }
 
@@ -300,19 +307,19 @@ export function explainError(name: string, value: string): ErrorWords {
     return {
       ...tell({
         title: `${who} didn’t answer`,
-        what: `Insignia needed ${who === 'Shopify' ? who : 'it'} for a moment and got no answer.`,
+        what: `Insignia needed ${who === 'Shopify' ? who : 'it'} and got no answer.`,
         state: 'wait',
         todo: `Nothing. A next try usually works. If it keeps coming back, look at ${status}.`,
         next: 'Nothing to do',
       }),
       during: base.title,
-      inDatabase: IN_DATABASE_WHEN_REFUSED.has(name),
+      inDatabase: IN_DATABASE_WHEN_SILENT.has(name),
     };
   }
   if (codes.some((code) => DISCONNECTED.test(code)))
     return {
       ...tell({
-        title: 'Insignia lost a connection for a moment',
+        title: 'Insignia lost a connection',
         what: 'A part of Insignia couldn’t reach another one. This also happens during a release.',
         state: 'wait',
         todo: `Nothing. If it keeps coming back: ${COPY_REPORT}`,
@@ -320,11 +327,8 @@ export function explainError(name: string, value: string): ErrorWords {
       }),
       during: base.title,
     };
-  if (
-    kinds.some((kind) => REFUSED.has(kind)) ||
-    (event === 'queue_job_rejected' && codes.some((code) => /^40[134]$/.test(code)))
-  )
-    return { ...tell(refused), during: base.title, inDatabase: IN_DATABASE_WHEN_REFUSED.has(name) };
+  if (kinds.some((kind) => REFUSED.has(kind)) || [401, 403, 404].includes(shopifyStatus(facts)))
+    return { ...tell(refused), during: base.title, inDatabase: kinds.includes('reauth_required') };
   return {
     ...tell(base),
     inDatabase: IN_DATABASE.has(name) || event === 'offline_credential_reauth_required',

@@ -338,7 +338,7 @@ test('a new or returned error is mailed once, in plain words, with links and its
     from: { email: 'alerts@insigniacustomizer.com', name: 'Insignia Alerts' },
     to: 'insignia@optidigi.nl',
     subject: '[Insignia production] New error: Shopify didn’t answer',
-    text: `New error in Insignia production.\n\nShopify didn’t answer\nInsignia needed Shopify for a moment and got no answer.\nWhat to do: Nothing. A next try usually works. If it keeps coming back, look at shopifystatus.com.\n\nDashboard: https://dashboard.insigniacustomizer.com/errors\nPostHog: https://eu.posthog.com/project/4711/error-tracking/fingerprint/${'a1'.repeat(32)}\nCodes: PURCHASE_DISCOVERY_UNAVAILABLE queue_job_rejected credential.refresh_network_or_timeout`,
+    text: `New error in Insignia production.\n\nShopify didn’t answer\nInsignia needed Shopify and got no answer.\nWhat to do: Nothing. A next try usually works. If it keeps coming back, look at shopifystatus.com.\n\nDashboard: https://dashboard.insigniacustomizer.com/errors\nPostHog: https://eu.posthog.com/project/4711/error-tracking/fingerprint/${'a1'.repeat(32)}\nCodes: PURCHASE_DISCOVERY_UNAVAILABLE queue_job_rejected credential.refresh_network_or_timeout`,
   });
   const returned = { ...issue('issue-2'), event: '$error_tracking_issue_reopened', project: '4711' };
   await f.request('/v1/issues', returned, issuesSecret);
