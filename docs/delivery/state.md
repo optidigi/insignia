@@ -9,7 +9,7 @@ Updated 29 December 2026.
 **Two production releases before the resubmission** (owner, 25 and 28 December). There is no staging environment (owner, 29 December): [how changes are checked now](operating-model.md#work-in-verifiable-increments).
 
 1. **The hardening round, with company prices: live** since 01:19 UTC on 29 December ([deployed identities](#deployed-identities)). The store checks after it passed on `insignia-prodfresh-1214` and `insignia-hardening-eu-1125`: two paid EUR test orders, equal amounts in the Designer, cart and checkout for EUR, USD and Canada, the merchant screens, ordering at phone size, the Dutch sticky bar text (#1488) and a variant that a Market doesn't sell (#1414).
-2. **Next: usage statistics, error reports, features per store and the owners' dashboard**, all on `main`. Production has none of them: its [PostHog settings](../../deployment/m5-runtime/README.md#worker-switches-and-triage) are empty and its [dashboard](../../deployment/m5-runtime/README.md#owners-dashboard) is off. The Designer's part needs a new Shopify version. Before production: every installed store must still be ours, or its owner gets 30 days' notice of the new terms, and the "last updated" dates of the privacy page and terms become the release day.
+2. **Next: usage statistics, error reports, features per store and the owners' dashboard**, all on `main`. Production has none of them: its [PostHog settings](../../deployment/m5-runtime/README.md#worker-switches-and-triage) are empty and its [dashboard](../../deployment/m5-runtime/README.md#owners-dashboard) is off. The Designer's part needs the new Shopify version `1316048896001`, which exists and is inactive ([binding](../../deployment/m5-runtime/prod-release31-1e5940e4-20261229-release-binding.json)). Before production: every installed store must still be ours, or its owner gets 30 days' notice of the new terms, and the "last updated" dates of the privacy page and terms become the release day.
 3. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [backups](#what-the-shared-backup-must-do) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
 
 **Optidigi-AK owns** issue [#1428](https://github.com/optidigi/insignia/issues/1428). Both of its parts are merged; closing it is theirs.
@@ -27,9 +27,9 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 ### Faults on production
 
 Found by the store checks of 29 December; the fixes go into the next release. Remove a line once its fix is live and seen working.
-- **Method price:** when a product with its own price is set to follow a method price of the same amount, the editor says "Published" although it still needs a publish. Until someone publishes, the shop doesn't follow new method prices.
+- **Method price:** when a product with its own price is set to follow a method price of the same amount, the editor says "Published" although it still needs a publish. Until someone publishes, the shop doesn't follow new method prices (fix merged: [#1527](https://github.com/optidigi/insignia/pull/1527)).
 - **Photo deletion:** a photo that storage refused to delete once is never deleted again (fix merged: [#1523](https://github.com/optidigi/insignia/pull/1523)). One test photo is stuck since 28 December, and the monitor mails about it every six hours.
-- **Horizon's sticky bar:** on phones the button text is cut off, and "Customization unavailable" squeezes the bar. The owner chooses the fix from pictures.
+- **Horizon's sticky bar:** on phones the button text is cut off, and "Customization unavailable" squeezes the bar (fix merged: [#1525](https://github.com/optidigi/insignia/pull/1525)).
 
 ### Open checks
 
