@@ -598,7 +598,7 @@ To read the rollback to Staging 15 back: `maxLineFlags` 0, `moduleHash` `912c95a
 2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, and the Active module config matches the candidate's `moduleHash`. If this fails, don't merge the infra PR; roll back.
 3. Merge the infra PR at once. Once infra's `validate` passes, infra-sync recreates web with the new profile. [Signing pauses](#signing-pause) only when the versions differ in something the store check compares.
 
-**Pausing around a switch, when you need that:** set `INSIGNIA_M7_BUYER_ENABLED=0` (signing) and `INSIGNIA_M8_PURCHASE_ENABLED=0` (purchase processing) in infra's `prod.env` and merge. Check that web and worker run with 0 before you switch Shopify. Keep both at 0 until step 2 confirms the sole Active version and web runs the new profile, then set them back to 1 in a separate pull request.
+**Pausing around a switch, when you need that:** set `INSIGNIA_M7_BUYER_ENABLED=0` (signing) and `INSIGNIA_M8_PURCHASE_ENABLED=0` (purchase processing) in infra's `prod.env` and merge. Before you switch Shopify, wait until `/var/lib/infra/last-sync.json` names that commit with an empty `failed`, and check that web and worker run with 0. Until then a failed deploy goes back to the previous settings, with both at 1. Keep both at 0 until step 2 confirms the sole Active version and web runs the new profile, then set them back to 1 in a separate pull request.
 
 **Verify:**
 - `/var/lib/infra/last-sync.json` on the host shows the infra commit with an empty `failed`. The containers can be healthy before that.
