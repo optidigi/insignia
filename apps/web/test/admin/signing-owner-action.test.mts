@@ -245,6 +245,7 @@ test('current authorization generation or provider installation mismatch cannot 
       installationId: 'gid://shopify/AppInstallation/999',
       ianaTimezone: 'Asia/Tokyo',
       grantedScopes: ['write_products', 'read_cart_transforms', 'read_validations'],
+      developmentStore: null,
     });
     await f.action.start(f.actor, 'synthetic-token');
     assert.equal((await settled(f)).state, 'STOPPED');

@@ -3,6 +3,7 @@ import type { DesignerReport, UsagePlan } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
 import type { Database, DatabaseExecutor } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
+import { isTestStore } from './test-store.js';
 
 export type StoreAnalytics = { analyticsId: string; secret: Buffer; plan: UsagePlan | null; testStore: boolean };
 
@@ -22,7 +23,7 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
         test_store: boolean;
       }>`
         SELECT coalesce(p.usage_statistics, true) AS on, a.analytics_id::text, a.secret, n.plan,
-          EXISTS (SELECT 1 FROM test_stores t WHERE t.shop_id=s.shop_id) AS test_store
+          ${isTestStore} AS test_store
         FROM shops s LEFT JOIN merchant_preferences p USING (shop_id) LEFT JOIN store_analytics a USING (shop_id)
           LEFT JOIN store_plans n USING (shop_id)
         WHERE s.shop_id=${shopId}`.execute(db)

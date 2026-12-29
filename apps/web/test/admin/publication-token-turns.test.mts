@@ -99,6 +99,7 @@ async function store(t: TestContext) {
             installationId: state.externalInstallationId,
             grantedScopes: scopes,
             ianaTimezone: 'Europe/Amsterdam',
+            developmentStore: null,
           }),
         } as never,
         enrollUninstall: (async () => {}) as never,

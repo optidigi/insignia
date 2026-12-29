@@ -84,6 +84,7 @@ export const RUNTIME_EVENTS = [
   /** How often a usage event or a batch of them could not be sent. At most one line an hour. */
   'usage_events_failed',
   'store_plan_not_saved',
+  'development_store_not_saved',
 ] as const;
 export type RuntimeEvent = (typeof RUNTIME_EVENTS)[number];
 

@@ -28,6 +28,7 @@ export type ProductLimit = { limit: number | null | undefined; exception: LimitE
 export type LimitException = { limit: number | null; until: string | null; ended: boolean };
 
 export type StoreSummary = StoreRef & {
+  /** Marked by us, or a development store. */
   test: boolean;
   installedAt: string;
   uninstalledAt: string | null;
@@ -54,6 +55,9 @@ export type StoreDetail = StoreSummary & {
   features: StoreFeature[];
   productLimit: ProductLimit;
   products: { total: number; newest: StoreProduct[] };
+  /** Why it is a test store. Only our own mark can be changed, and only it gives early access to features. */
+  markedTest: boolean;
+  developmentStore: boolean;
   /** `days`: the last 30 times 24 hours, oldest first. */
   orders: { last30Days: number; total: number; days: number[] };
   statistics: boolean;
@@ -61,7 +65,7 @@ export type StoreDetail = StoreSummary & {
   changes: LoggedChange[];
 };
 
-/** Each leaves out our own test stores, which have a list of their own. */
+/** Each leaves out test stores, which have a list of their own. */
 export const STORE_FILTERS = ['installed', 'attention', 'new', 'no-product', 'test', 'uninstalled'] as const;
 export type StoreFilter = (typeof STORE_FILTERS)[number];
 export const STORE_SORTS = ['status', 'name', 'plan', 'products', 'orders', 'last-order', 'installed'] as const;
@@ -94,7 +98,7 @@ export type Problem = {
   id: string;
   kind: ProblemKind;
   store: StoreRef | null;
-  /** At one of our own stores, which Overview leaves out. */
+  /** At a test store, which Overview leaves out. */
   test: boolean;
   /** An order's name, a product's title, a number of files. */
   subject: string | null;
@@ -112,13 +116,14 @@ export type FeatureUse = {
   audience: Audience;
   /** Merchants that have it, by the reason they have it. `unknown`: it depends on a plan we don't know. */
   has: { plan: number; everyone: number; exception: number; unknown: number };
-  /** How many of our own test stores have it. */
+  /** How many of the stores we marked have it. */
   testStores: number;
   exceptions: { store: StoreRef; exception: FeatureException }[];
 };
 export type FeatureOverview = {
   features: FeatureUse[];
   productLimits: { store: StoreRef; exception: LimitException }[];
+  /** Those we marked. */
   testStores: StoreRef[];
 };
 
@@ -127,6 +132,7 @@ export type DeletionRequest = {
   kind: 'store' | 'shopper' | 'copy';
   /** Null once the store is erased: its address is deleted with it. */
   store: StoreRef | null;
+  test: boolean;
   askedAt: string;
   state: 'waiting' | 'running' | 'held' | 'done';
   finishedAt: string | null;

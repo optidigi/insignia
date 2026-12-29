@@ -83,7 +83,7 @@ export function createLiveSource(from: {
               : { places: change.to === 'unlimited' ? null : change.to, endsAt: change.until },
         });
       case 'test-store':
-        return board.setTestStore(by, change.storeId, { from: seen.test, to: change.to === 'on' });
+        return board.setTestStore(by, change.storeId, { from: seen.markedTest, to: change.to === 'on' });
       case 'statistics':
         return facts.turnStatisticsOff(by, change.storeId, { from: seen.statistics, erase: change.erase });
     }
@@ -96,7 +96,7 @@ export function createLiveSource(from: {
     designerUse: from.designerUse,
     find: facts.find,
     async switches() {
-      const { audiences, exceptions, testStores } = await board.list();
+      const { audiences, exceptions } = await board.list();
       return {
         audiences,
         exceptions: exceptions.map(({ shopId, name, allowed, places, endsAt }) => ({
@@ -106,7 +106,6 @@ export function createLiveSource(from: {
           places,
           endsAt,
         })),
-        testStores: testStores.map(({ shopId }) => shopId),
       };
     },
     async products(storeId) {

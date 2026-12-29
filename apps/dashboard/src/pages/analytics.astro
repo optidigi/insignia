@@ -31,8 +31,6 @@ const before = (value: number) => `${value} in the ${period} days before`;
 const list = testing ? '/merchants?show=test&sort=installed' : '/merchants?sort=installed';
 const notes = [
   stores.returned && `The installed bars also count ${count(stores.returned, 'store')} that came back.`,
-  stores.erased &&
-    `The data of ${count(stores.erased, 'store')} here is deleted. We can’t see anymore whether ${stores.erased === 1 ? 'it was a test store' : 'some were test stores'} of our own.`,
 ].filter(Boolean);
 const { added, removed, returned } = stores;
 const nothing = known === 0 && !(added.now + added.before + removed.now + removed.before + returned);

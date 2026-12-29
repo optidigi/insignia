@@ -9,7 +9,8 @@ import { type Kysely, sql } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
 
-/** One read of a few small rows, so callers can ask for it on every request. */
+/** One read of a few small rows, so callers can ask for it on every request. `testStore` is our own mark only: another
+ * agency's development store gets no unreleased feature. */
 export async function readStoreSwitches(db: DatabaseExecutor, shopId: string): Promise<StoreSwitches> {
   const { rows } = await sql<StoreSwitches>`SELECT
       EXISTS (SELECT 1 FROM test_stores WHERE shop_id=${shopId}) AS "testStore",
@@ -30,7 +31,6 @@ export type OperatorChange = 'changed' | 'unchanged' | 'gone' | 'changed-meanwhi
 export type SwitchList = {
   audiences: StoreSwitches['audiences'];
   exceptions: ({ shopId: string; shopDomain: string; name: keyof StoreSwitches['exceptions'] } & StoreException)[];
-  testStores: { shopId: string; shopDomain: string }[];
 };
 
 export async function recordChange(
@@ -68,10 +68,8 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
           (SELECT coalesce(jsonb_object_agg(feature, audience), '{}') FROM feature_settings) AS audiences,
           (SELECT coalesce(jsonb_agg(jsonb_build_object('shopId', shop_id, 'shopDomain', shop_domain, 'name', name,
               'allowed', allowed, 'places', places, 'endsAt', ends_at) ORDER BY name, shop_domain), '[]')
-            FROM store_exceptions JOIN shops USING (shop_id)) AS exceptions,
-          (SELECT coalesce(jsonb_agg(jsonb_build_object('shopId', shop_id, 'shopDomain', shop_domain)
-              ORDER BY shop_domain), '[]') FROM test_stores JOIN shops USING (shop_id)) AS "testStores"`.execute(db);
-      return rows[0] ?? { audiences: {}, exceptions: [], testStores: [] };
+            FROM store_exceptions JOIN shops USING (shop_id)) AS exceptions`.execute(db);
+      return rows[0] ?? { audiences: {}, exceptions: [] };
     },
     async setAudience(
       by: Operator,

@@ -44,7 +44,7 @@ test('the screens say what the application decides, for every plan, setting and 
             );
             const stored: StoredException[] = one ? [{ ...one, storeId: 's', name: feature, places: null }] : [];
             const shown = resolveFeature(
-              { plan: { plan, at: now.toISOString() }, test },
+              { plan: { plan, at: now.toISOString() }, markedTest: test },
               { audiences: { [feature]: audience }, exceptions: stored },
               feature,
               now,
@@ -61,7 +61,6 @@ test('the screens say what the application decides, for every plan, setting and 
           (await source.stores()).map((store) => ({ ...store, plan: { plan, at: now.toISOString() } })),
         switches: async () => ({
           audiences: {},
-          testStores: [],
           exceptions: exception ? [{ ...exception, storeId: 's1', name: PRODUCTS, allowed: true }] : [],
         }),
       }));
@@ -98,10 +97,11 @@ test('our own test stores stay out of the Overview, and can be found elsewhere',
   // The same number on every screen.
   const { features, testStores } = await dashboard.features();
   assert.equal(overview.counts.installed, list.counts.installed);
-  assert.equal(testStores.length, 3);
+  // Only the ones we marked get a feature early.
+  assert.equal(testStores.length, 2);
   for (const { has, testStores: ours } of features) {
     assert.ok(has.plan + has.everyone + has.exception + has.unknown <= overview.counts.installed);
-    assert.ok(ours <= 3);
+    assert.ok(ours <= 2);
   }
 });
 
@@ -151,7 +151,7 @@ test('a change that loses at the last moment shows what it is now', async () => 
   const dashboard = createDashboard({
     ...source,
     write: async (made, seen, _by, reason) => {
-      assert.equal(seen.test, false);
+      assert.equal(seen.markedTest, false);
       await source.write(made, seen, 'a@example.com', reason);
       return 'changed-meanwhile';
     },
@@ -159,8 +159,19 @@ test('a change that loses at the last moment shows what it is now', async () => 
   const { version } = (await dashboard.changeContext(change)) ?? { version: '' };
   assert.equal(await dashboard.apply(change, version, 'b@example.com', 'Second'), 'changed-meanwhile');
   const current = await dashboard.changeContext(change);
-  assert.equal(current?.store?.test, true);
+  assert.equal(current?.store?.markedTest, true);
   assert.notEqual(current?.version, version);
+});
+
+test('a development store that we didn’t mark is a test store without early access', async () => {
+  const dashboard = sample();
+  const copies = async (id: string) => {
+    const store = await dashboard.store(id);
+    const copy = store?.features.find(({ feature }) => feature === 'm5.copy-setup');
+    return [store?.test, store?.developmentStore, store?.markedTest, copy?.on];
+  };
+  assert.deepEqual(await copies('t3'), [true, true, false, false]);
+  assert.deepEqual(await copies('t1'), [true, false, true, true]);
 });
 
 test('a problem of an erased store asks for a report, because nothing can be tried again', async () => {

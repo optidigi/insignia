@@ -5,7 +5,7 @@ import {
   loggedErrorReport,
 } from '@insignia/observability/error-report';
 import type { Installation } from '../data/analytics.ts';
-import { type FoundProblem, PRODUCTS, type Source, type StoredException, type StoreFacts } from '../data/dashboard.ts';
+import { PRODUCTS, type Source, type StoredException, type StoreFacts } from '../data/dashboard.ts';
 import type {
   Audience,
   Change,
@@ -15,6 +15,7 @@ import type {
   KnownPlan,
   LoggedChange,
   Plan,
+  Problem,
   ProblemKind,
   StoreProduct,
   StoreRef,
@@ -37,7 +38,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 type Store = StoreRef & {
-  test: boolean;
+  markedTest: boolean;
+  developmentStore: boolean;
   installedAt: number;
   uninstalledAt: number | null;
   plan: KnownPlan | null;
@@ -47,7 +49,7 @@ type Store = StoreRef & {
   statistics: boolean;
   exceptions: Omit<StoredException, 'storeId'>[];
 };
-type StoredProblem = Omit<FoundProblem, 'store'> & { storeId: string | null };
+type StoredProblem = Omit<Problem, 'store' | 'test'> & { storeId: string | null };
 
 const NAMES = [
   'atelier-vlinder', 'bakfiets-en-co', 'bergkamp-teamwear', 'blue-harbour-print', 'boomgaard-shirts', 'brass-and-thread',
@@ -116,7 +118,8 @@ function makeStores(now: number, count: number): Store[] {
     return {
       id: `s${index + 1}`,
       domain: `${name}-sample.myshopify.com`,
-      test: false,
+      markedTest: false,
+      developmentStore: false,
       installedAt: now - age,
       uninstalledAt: null,
       plan: plan && seen(plan, now - (index % 9) * 7 * HOUR - HOUR),
@@ -148,7 +151,8 @@ function build(sample: SampleName, now: number) {
     ...(stores[4 + index] as Store),
     id: `t${index + 1}`,
     domain: `${name}-sample.myshopify.com`,
-    test: true,
+    markedTest: index < 2,
+    developmentStore: index > 0,
     exceptions: [],
     installedAt: now - (90 - index * 20) * DAY,
     plan: seen('free', now - 5 * HOUR),
@@ -159,7 +163,7 @@ function build(sample: SampleName, now: number) {
   const log: (Omit<LoggedChange, 'store'> & { storeId: string | null })[] = [];
   /** Installations that ended, of a store that came back or is erased. */
   const earlier: Installation[] = [];
-  const requests: (Omit<DeletionRequest, 'store'> & { storeId: string | null })[] = [];
+  const requests: (Omit<DeletionRequest, 'store' | 'test'> & { storeId: string | null })[] = [];
   const problem = (kind: ProblemKind, storeId: string | null, age: number, more: Partial<StoredProblem> = {}) => {
     problems.push({
       id: `p${problems.length + 1}`,
@@ -332,7 +336,14 @@ function build(sample: SampleName, now: number) {
     request('copy', store('tinsmith-tools').id, 2 * DAY, 'done', 1);
     request('store', null, 8 * DAY, 'done');
     const over = (storeId: string, installed: number, left: number, erased: boolean) =>
-      earlier.push({ storeId, first: true, installedAt: iso(now - installed), uninstalledAt: iso(now - left), erased });
+      earlier.push({
+        storeId,
+        first: true,
+        test: false,
+        installedAt: iso(now - installed),
+        uninstalledAt: iso(now - left),
+        erased,
+      });
     over('gone', 24 * DAY, 10 * DAY, true);
     over(store('lakeside-uniforms').id, 150 * DAY, 47 * DAY, false);
     store('lakeside-uniforms').installedAt = now - 16 * DAY;
@@ -342,7 +353,7 @@ function build(sample: SampleName, now: number) {
   }
   if (sample === 'launch')
     for (const [index, one] of stores.entries()) {
-      one.test = true;
+      one.markedTest = true;
       if (one.id.startsWith('s')) one.domain = `insignia-test-${index + 1}-sample.myshopify.com`;
     }
   return { stores, problems, audiences, log, requests, earlier };
@@ -444,9 +455,17 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     const found = state.stores.find((store) => store.id === id);
     return found ? { id: found.id, domain: found.domain } : null;
   };
+  const isTest = (store: Store) => store.markedTest || store.developmentStore;
+  const about = (id: string | null) => {
+    const found = state.stores.find((store) => store.id === id);
+    return { store: reference(id), test: found !== undefined && isTest(found) };
+  };
   const facts = (store: Store): StoreFacts => ({
     id: store.id,
     domain: store.domain,
+    test: isTest(store),
+    markedTest: store.markedTest,
+    developmentStore: store.developmentStore,
     installedAt: iso(store.installedAt),
     uninstalledAt: store.uninstalledAt === null ? null : iso(store.uninstalledAt),
     plan: store.plan,
@@ -489,7 +508,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
               },
         );
       case 'test-store':
-        if (store) store.test = change.to === 'on';
+        if (store) store.markedTest = change.to === 'on';
         return;
       case 'statistics':
         if (store) store.statistics = false;
@@ -511,7 +530,6 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       return {
         audiences: { ...state.audiences },
         exceptions: state.stores.flatMap(({ id, exceptions }) => exceptions.map((one) => ({ ...one, storeId: id }))),
-        testStores: state.stores.filter(({ test }) => test).map(({ id }) => id),
       };
     },
     async products(storeId) {
@@ -522,12 +540,12 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       };
     },
     async problems() {
-      return state.problems.map(({ storeId, ...problem }) => ({ ...problem, store: reference(storeId) }));
+      return state.problems.map(({ storeId, ...problem }) => ({ ...problem, ...about(storeId) }));
     },
     async requests() {
       return {
         requests: state.requests
-          .map(({ storeId, ...request }) => ({ ...request, store: reference(storeId) }))
+          .map(({ storeId, ...request }) => ({ ...request, ...about(storeId) }))
           .sort((a, b) => b.askedAt.localeCompare(a.askedAt)),
         posthog: sample === 'busy' ? { waiting: 1, oldestAt: iso(started - 8 * DAY) } : { waiting: 0, oldestAt: null },
       };
@@ -538,9 +556,10 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       const cameBack = new Set(state.earlier.map(({ storeId }) => storeId));
       return [
         ...state.earlier,
-        ...state.stores.map(facts).map(({ id, installedAt, uninstalledAt }) => ({
+        ...state.stores.map(facts).map(({ id, test, installedAt, uninstalledAt }) => ({
           storeId: id,
           first: !cameBack.has(id),
+          test,
           installedAt,
           uninstalledAt,
           erased: false,
@@ -562,7 +581,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       );
     },
     async find(part, atMost) {
-      const place = (store: Store) => (store.test ? 1 : store.uninstalledAt === null ? 0 : 2);
+      const place = (store: Store) => (isTest(store) ? 1 : store.uninstalledAt === null ? 0 : 2);
       return state.stores
         .filter(({ domain }) => domain.includes(part))
         .sort((a, b) => place(a) - place(b) || a.domain.localeCompare(b.domain))
@@ -581,7 +600,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
               ? { count: 4, oldestAt: iso(time() - 3 * MINUTE) }
               : { count: 0, oldestAt: null },
         monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
-        schema: { version: '20261231000300', pending: 0 },
+        schema: { version: '20261231000400', pending: 0 },
         commit: '818b47cca',
       };
     },

@@ -91,6 +91,7 @@ Every later rollback target has the first 108 migrations. Old images keep workin
 | 113 monitor reads Shopify failures | Keep working. | First remove `aggregateFiles.shopify` from the heartbeat's configuration. Otherwise the signal becomes unknown, which mails, also with an older `snapshot`. |
 | 114 dashboard | Ignore it, but **a web image from before the dashboard has no program for its service**: take `dashboard` out of `COMPOSE_PROFILES` first. | Stop the dashboard first: it can't show anything without it. |
 | 115 dashboard analytics | Keep working. Apply it before a newer web image: without it Overview, Merchants and Analytics fail. | First an older web image, for the same reason. |
+| 116 development stores | Keep working, and know only the stores we marked: erased test stores count as merchants again. Apply it before newer images: without it the dashboard fails and no usage event is sent. | First older images, for the same reason. Refuses once an erased store is known as a test store: nothing else remembers that. |
 
 ## Production artifact custody
 
@@ -144,7 +145,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 
 **Turning it on:**
 
-1. Migrations up to 115, and a web image that has the dashboard.
+1. Migrations up to 116, and a web image that has the dashboard.
 2. Its role, as the schema owner. Run the file again whenever it changes; it keeps the password.
    ```sh
    ssh -o BatchMode=yes prod "docker exec -i insignia-prod-db-1 psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql
@@ -193,7 +194,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 1. The privacy texts are live, and the owner has checked again whether merchants need 30 days' notice.
 2. A PostHog project in the EU for production only, with **Discard client IP data** on; otherwise it stores our server's address with each event. Turn error tracking on there, with a monthly spending limit for it.
-3. Migrations 109 to 113, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences, and without 112 no Designer opens and nothing can be bought or published. Mark our own stores as test stores in the dashboard. 113 is only for the [monitor's signal about Shopify](../alerts/README.md#aggregate-sources), which works without PostHog.
+3. Migrations 109 to 113 and 116, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences, and without 112 no Designer opens and nothing can be bought or published. Mark our own stores as test stores in the dashboard. 113 is only for the [monitor's signal about Shopify](../alerts/README.md#aggregate-sources), which works without PostHog.
 4. The settings below. The API key goes into infra's encrypted secrets as `POSTHOG_API_KEY`, the rest into its `apps/insignia/prod.env`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
 5. With a test store of our own on the app version whose Designer reports use:
    - Open the Designer on a product page. Shopify's proxy must pass `X-Insignia-Usage: 1` on the configuration answer, and an empty 204 on `POST …/v1/usage`.
@@ -208,6 +209,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 | `POSTHOG_DELETION_KEY` | worker | The API key of PostHog's service account "Insignia production", for this one project, with all permissions, so that later uses need no new key (owner, 29 December). It needs at least `person:read`, `person:write`, `error_tracking:read` and `query:read`; the dashboard reads the errors and the Designer's daily totals with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
 
 - `store_plan_not_saved` (warn): the last known plan of a store wasn't stored, usually because migration 112 or a grant is missing. The next answer from Shopify tries again. Nothing else is affected.
+- `development_store_not_saved` (warn): whether Shopify calls a store a development store wasn't stored: Shopify didn't say, or migration 116 or a grant is missing. The next time the app reads its installation it tries again. Nothing else is affected.
 - `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.
 - `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. As an error: a setting is missing, the key was refused or migration 109 is not applied. As a warning: PostHog gives no answer. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. A job normally takes 10 to 12 days. After 14 it counts in the monitor's [`overdueCount`](../alerts/README.md#aggregate-sources), which sends a mail.
 - **Errors.** Sent for each: the time, the kind of error, our fixed codes, the place in our code, the app version, and where known the store's random ID, plan and whether it is a test store ([spec §13.3](../../docs/specification.md#133-usage-events)). A Designer crash is sent as an event of its own, at once and without any shopper ID; it isn't only in the daily totals. PostHog's error tracking groups errors by our own fingerprint. It stays the same in a later build, but a Designer crash gets a new one with each storefront release. The full error, with its message, is only in our own log: search it for the codes in the issue. To hear of a new one, set up [these alerts](../alerts/README.md#errors-from-posthog).

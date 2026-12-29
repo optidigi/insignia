@@ -321,6 +321,46 @@ describe('installation read under Shopify throttling (#446)', () => {
       },
     },
   };
+  it('reads whether it is a development store, and does without the answer', async () => {
+    const { shop: identity, currentAppInstallation } = installed.data;
+    for (const [plan, developmentStore] of [
+      [{ partnerDevelopment: true }, true],
+      [{ partnerDevelopment: false }, false],
+      [{ partnerDevelopment: 'true' }, null],
+      [null, null],
+      [undefined, null],
+    ]) {
+      const provider = createAdminOnlineIdentity({
+        apiKey: key,
+        apiSecret: secret,
+        hostName: 'example.test',
+        fetchImpl: async () => Response.json({ data: { shop: { ...identity, plan }, currentAppInstallation } }),
+      });
+      await expect(provider.readInstallation({ shop, accessToken: 'synthetic' })).resolves.toMatchObject({
+        developmentStore,
+      });
+    }
+  });
+  it('reads the installation without the plan when Shopify refuses that', async () => {
+    for (const code of ['ACCESS_DENIED', 'undefinedField']) {
+      const asked: string[] = [];
+      const provider = createAdminOnlineIdentity({
+        apiKey: key,
+        apiSecret: secret,
+        hostName: 'example.test',
+        async fetchImpl(_url, init) {
+          const { query } = JSON.parse(String(init?.body));
+          asked.push(query);
+          return Response.json(query.includes('plan') ? { errors: [{ extensions: { code } }], data: null } : installed);
+        },
+      });
+      await expect(provider.readInstallation({ shop, accessToken: 'synthetic' })).resolves.toMatchObject({
+        installationId: 'gid://shopify/AppInstallation/9',
+        developmentStore: null,
+      });
+      expect(asked).toHaveLength(2);
+    }
+  });
   it('waits for the advertised restore time and retries a THROTTLED read', async () => {
     const replies = [throttled, throttled, installed];
     const started: number[] = [];
@@ -410,7 +450,7 @@ describe('installation read under Shopify throttling (#446)', () => {
     });
     expect(calls).toBe(3);
   });
-  it('does not retry a denied read and marks it non-transient', async () => {
+  it('tries a denied read once more, without the plan, and marks it non-transient', async () => {
     let calls = 0;
     const provider = createAdminOnlineIdentity({
       apiKey: key,
@@ -426,7 +466,7 @@ describe('installation read under Shopify throttling (#446)', () => {
       transient: false,
       providerCode: 'ACCESS_DENIED',
     });
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
   });
 });
 

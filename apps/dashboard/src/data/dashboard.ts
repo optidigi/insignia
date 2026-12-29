@@ -34,6 +34,9 @@ import {
 
 /** A store whose data isn't erased. */
 export type StoreFacts = StoreRef & {
+  test: boolean;
+  markedTest: boolean;
+  developmentStore: boolean;
   installedAt: string;
   uninstalledAt: string | null;
   plan: KnownPlan | null;
@@ -67,16 +70,14 @@ export type Switches = {
   /** Left out: by plan. */
   audiences: { [feature in FeatureId]?: Audience };
   exceptions: readonly StoredException[];
-  testStores: readonly string[];
 };
-export type FoundProblem = Omit<Problem, 'test'>;
 /** What a change is about, as the page showed it. Only what fits the change matters. */
 export type Seen = {
   audience: Audience;
   exception: StoredException | null;
-  test: boolean;
+  markedTest: boolean;
   statistics: boolean;
-  problem: FoundProblem | null;
+  problem: Problem | null;
 };
 /** The plain facts and the writing. Which of them the screens show, and what they mean, is decided here. */
 export interface Source {
@@ -86,7 +87,7 @@ export interface Source {
   find(part: string, atMost: number): Promise<readonly Omit<FoundStore, 'problems'>[]>;
   switches(): Promise<Switches>;
   products(storeId: string): Promise<StoreDetail['products']>;
-  problems(): Promise<readonly FoundProblem[]>;
+  problems(): Promise<readonly Problem[]>;
   requests(): Promise<Pick<DataOverview, 'requests' | 'posthog'>>;
   background(): Promise<Omit<SystemOverview, 'shopify'> & { installed: number }>;
   crashes(): Promise<Crashes>;
@@ -116,7 +117,7 @@ const planLimit = (plan: Plan | undefined): number | null | undefined =>
 
 /** Says what `grantedAccess` in the application package decides, and why. A test compares the two. */
 export function resolveFeature(
-  store: { plan: KnownPlan | null; test: boolean },
+  store: { plan: KnownPlan | null; markedTest: boolean },
   { audiences, exceptions }: Pick<Switches, 'audiences' | 'exceptions'>,
   feature: FeatureId,
   now: Date,
@@ -135,7 +136,7 @@ export function resolveFeature(
   if (plan && paidFor(plan)) return answer(true, 'plan');
   const audience = audiences[feature];
   if (audience === 'everyone') return answer(true, 'everyone');
-  if (audience === 'test_stores' && store.test) return answer(true, 'test_stores');
+  if (audience === 'test_stores' && store.markedTest) return answer(true, 'test_stores');
   return answer(plan ? false : null, 'plan');
 }
 const hasEnded = ({ endsAt }: StoredException, now: Date) => endsAt !== null && Date.parse(endsAt) <= now.getTime();
@@ -160,7 +161,7 @@ function compareStores(sort: StoreSort, reverse: boolean) {
   };
 }
 
-type Store = StoreFacts & { test: boolean; exceptions: StoredException[] };
+type Store = StoreFacts & { exceptions: StoredException[] };
 
 export function createDashboard(source: Source): DashboardData {
   const { now } = source;
@@ -175,19 +176,13 @@ export function createDashboard(source: Source): DashboardData {
   };
   const switches = once(source.switches);
   const stores = once(async (): Promise<Store[]> => {
-    const [found, { testStores, exceptions }] = await Promise.all([source.stores(), switches()]);
+    const [found, { exceptions }] = await Promise.all([source.stores(), switches()]);
     return found.map((store) => ({
       ...store,
-      test: testStores.includes(store.id),
       exceptions: exceptions.filter(({ storeId }) => storeId === store.id),
     }));
   });
-  const problems = once(async (): Promise<Problem[]> => {
-    const [found, { testStores }] = await Promise.all([source.problems(), switches()]);
-    return found
-      .map((problem) => ({ ...problem, test: problem.store !== null && testStores.includes(problem.store.id) }))
-      .sort((a, b) => a.since.localeCompare(b.since));
-  });
+  const problems = once(async () => [...(await source.problems())].sort((a, b) => a.since.localeCompare(b.since)));
   const installed = async () => (await stores()).filter(({ uninstalledAt }) => uninstalledAt === null);
 
   const problemKinds = once(async () => {
@@ -233,6 +228,8 @@ export function createDashboard(source: Source): DashboardData {
     const limit = limitException(store);
     return {
       ...summary,
+      markedTest: store.markedTest,
+      developmentStore: store.developmentStore,
       setup: setup(store),
       features: FEATURES.map((feature) =>
         resolveFeature(store, { audiences, exceptions: store.exceptions }, feature, now()),
@@ -252,7 +249,7 @@ export function createDashboard(source: Source): DashboardData {
     const exceptions: FeatureUse['exceptions'] = [];
     for (const store of await installed()) {
       const { on, why, exception } = resolveFeature(store, { audiences, exceptions: store.exceptions }, feature, now());
-      if (store.test) testStores += on ? 1 : 0;
+      if (store.test) testStores += on && store.markedTest ? 1 : 0;
       else if (on === null) has.unknown++;
       else if (on && why !== 'no-plan' && why !== 'test_stores') has[why]++;
       if (exception) exceptions.push({ store: reference(store), exception });
@@ -304,7 +301,7 @@ export function createDashboard(source: Source): DashboardData {
     const seen: Seen = {
       audience: (audience && audiences[change.feature]) || 'plan',
       exception: exceptions.find((one) => one.storeId === store?.id && one.name === name) ?? null,
-      test: store?.test ?? false,
+      markedTest: store?.markedTest ?? false,
       statistics: store?.statistics ?? false,
       problem,
     };
@@ -319,7 +316,7 @@ export function createDashboard(source: Source): DashboardData {
           ? [
               store.features.map(({ exception }) => exception),
               store.productLimit.exception,
-              store.test,
+              store.markedTest,
               store.statistics,
             ]
           : [seen.audience, problem?.since],
@@ -398,7 +395,7 @@ export function createDashboard(source: Source): DashboardData {
           const exception = limitException(store);
           return exception ? [{ store: reference(store), exception }] : [];
         }),
-        testStores: all.filter(({ test }) => test).map(reference),
+        testStores: all.filter(({ markedTest }) => markedTest).map(reference),
       };
     },
     problems,
@@ -418,19 +415,18 @@ export function createDashboard(source: Source): DashboardData {
     knownCrashes: source.knownCrashes,
     async analytics(period, test) {
       const days = usePeriod(now(), period, source.countedSince);
-      const [all, { testStores }, installations, use] = await Promise.all([
+      const [all, installations, use] = await Promise.all([
         stores(),
-        switches(),
         source.installations(),
         days.from < days.until ? source.designerUse(days) : ({ state: 'read', stores: [] } as const),
       ]);
       const ours = all.filter((store) => store.test === test);
       const here = ours.filter(({ uninstalledAt }) => uninstalledAt === null);
-      const { newStores, ...counts } = countStores(installations, testStores, { now: now(), period, test });
+      const { newStores, ...counts } = countStores(installations, { now: now(), period, test });
       const isNew = new Set(newStores.map(({ id }) => id));
       return {
         known: ours.length,
-        ever: ours.length > 0 || (!test && installations.some(({ erased }) => erased)),
+        ever: installations.some((one) => one.test === test),
         installed: here.length,
         testStores: all.filter((store) => store.test && store.uninstalledAt === null).length,
         stores: counts,

@@ -165,6 +165,9 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
   expect(exported.exportedReceipts).toBe(envelope.data.receipts.length);
   const imported = operation(copy, 'privacy/restore-exclusions.mts', 'import', exclusions);
   expect(imported.receipts).toBe(exported.exportedReceipts);
+  const wasTest = 'SELECT development_store FROM installation_generations WHERE shop_id=$1';
+  expect(await value(copy, wasTest, [state.erasedLater.shopId])).toBe(true);
+  expect(await value(copy, wasTest, [changes.addedAndErased.shopId])).toBeNull();
   expect(
     await value(copy, 'SELECT count(*) FROM method_catalog WHERE shop_id=ANY($1::text[])', [
       [state.erasedLater.shopId, changes.addedAndErased.shopId, state.erasedBefore.shopId],

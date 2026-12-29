@@ -7,6 +7,7 @@ type Model = {
   install: string;
   shopId: string;
   domain: string;
+  development: boolean | undefined;
   exchangeFailed: boolean;
   providerFailed: boolean;
   providerThrottled: boolean;
@@ -26,6 +27,7 @@ type Fixture = {
   core: DurableCore;
   services: AdminServices;
   model: Model;
+  tracked: [name: string, store: ReturnType<DurableCore['storeAnalytics']['identity']>][];
   shop: string;
   numericId: string;
   request: () => Request;
@@ -92,6 +94,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
     install: 'gid://shopify/AppInstallation/31',
     shopId: `gid://shopify/Shop/${numericId}`,
     domain: shop,
+    development: undefined,
     exchangeFailed: false,
     providerFailed: false,
     providerThrottled: false,
@@ -106,6 +109,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
     beforeGraphql: null,
     graphqlCalls: [],
   };
+  const tracked: Fixture['tracked'] = [];
   try {
     setAbstractFetchFunc(async (url, init) => {
       model.exchanges++;
@@ -152,7 +156,12 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
           });
         const response = Response.json({
           data: {
-            shop: { id: model.shopId, myshopifyDomain: model.domain, ianaTimezone: 'America/New_York' },
+            shop: {
+              id: model.shopId,
+              myshopifyDomain: model.domain,
+              ianaTimezone: 'America/New_York',
+              ...(model.development === undefined ? {} : { plan: { partnerDevelopment: model.development } }),
+            },
             currentAppInstallation: {
               id: model.install,
               accessScopes: [{ handle: 'read_products' }, { handle: 'write_products' }],
@@ -207,16 +216,26 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
         INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
       },
       pool,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        enabled: true,
+        // As the sender does, which reads who the store is at once.
+        track: ({ shopId }, name) => void tracked.push([name, core.storeAnalytics.identity(shopId)]),
+      },
     );
     assert.ok(services);
     const request = () =>
       new Request('https://synthetic.example/api/admin/products?shop=wrong.myshopify.com&installationId=999', {
         headers: { Authorization: `Bearer ${staffToken(shop)}` },
       });
-    await run({ core, services, model, shop, numericId, request, handleAdminRequest });
+    await run({ core, services, model, tracked, shop, numericId, request, handleAdminRequest });
   } finally {
     globalThis.fetch = oldFetch;
     setAbstractFetchFunc(oldSdkFetch);
+    await Promise.allSettled(tracked.map(([, store]) => store));
     await core.close();
   }
 }
@@ -274,6 +293,29 @@ test(
         JSON.stringify(readiness),
         /accessToken|staffId|sessionId|synthetic-bootstrap-online|privateEnvelope/,
       );
+    }),
+);
+
+test(
+  'a development store is known before its install is reported, and later answers count unless one is missing',
+  { skip: !database, timeout: 30000 },
+  async () =>
+    fixture(async ({ core, services, model, tracked, request }) => {
+      model.development = true;
+      const { tenantShopId } = required(await services.authenticate(request()));
+      const [name, store] = required(tracked[0]);
+      assert.equal(tracked.length, 1);
+      assert.equal(name, 'store_installed');
+      assert.equal((await store)?.testStore, true);
+      const isTest = async (development: boolean | undefined) => {
+        model.development = development;
+        assert.ok(await services.authenticate(request(), { fresh: true }));
+        return (await core.storeAnalytics.identity(tenantShopId))?.testStore;
+      };
+      assert.equal(await isTest(undefined), true);
+      assert.equal(await isTest(false), false);
+      assert.equal(await isTest(undefined), false);
+      assert.equal(await isTest(true), true);
     }),
 );
 

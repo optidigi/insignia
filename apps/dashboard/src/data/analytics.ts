@@ -12,7 +12,8 @@ export type Installation = {
   first: boolean;
   installedAt: string;
   uninstalledAt: string | null;
-  /** The store's data is gone, and with it whether it was one of our own test stores. */
+  test: boolean;
+  /** The store's data is gone. */
   erased: boolean;
 };
 export type DesignerFailure = Extract<
@@ -37,8 +38,6 @@ export type StoreCounts = {
   removed: Compared;
   /** Stores that came back, each once. */
   returned: number;
-  /** Stores in these numbers whose data is gone. */
-  erased: number;
   bars: { days: string[]; installed: number; removed: number }[];
   /** The stores that were new in the period. */
   newStores: { id: string; erased: boolean }[];
@@ -70,16 +69,15 @@ export type Analytics = {
   statisticsOff: number;
 };
 
-/** Merchants, or our own test stores. An erased store counts as a merchant, because nothing says that it wasn't. */
+/** Merchants, or test stores. */
 export function countStores(
   installations: readonly Installation[],
-  testStores: readonly string[],
   { now, period, test }: { now: Date; period: Period; test: boolean },
 ): StoreCounts {
   const from = addDays(dayOf(now), 1 - period);
   const before = addDays(from, -period);
   const ours = installations
-    .filter(({ storeId, erased }) => (!erased && testStores.includes(storeId)) === test)
+    .filter((one) => one.test === test)
     .map((one) => ({ ...one, start: dayOf(one.installedAt), end: one.uninstalledAt && dayOf(one.uninstalledAt) }));
   const compare = (found: (string | null)[]): Compared => ({
     now: found.filter((day) => day && day >= from).length,
@@ -87,12 +85,10 @@ export function countStores(
   });
   const first = ours.filter((one) => one.first);
   const days = daysFrom(from, period);
-  const counted = ours.filter(({ start, end }) => start >= before || (end && end >= before));
   return {
     added: compare(first.map(({ start }) => start)),
     removed: compare(ours.map(({ end }) => end)),
     returned: new Set(ours.filter((one) => !one.first && one.start >= from).map(({ storeId }) => storeId)).size,
-    erased: new Set(counted.filter(({ erased }) => erased).map(({ storeId }) => storeId)).size,
     bars: (period === 7 ? days.map((day) => [day]) : weeks(days)).map((part) => ({
       days: part,
       installed: ours.filter(({ start }) => part.includes(start)).length,

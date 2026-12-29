@@ -291,6 +291,7 @@ export function databaseRestoreFixture(owner: Pool) {
     const addedAndErased = await installed();
     await customerArtwork(addedAndErased.shopId);
     await erase(addedAndErased);
+    await owner.query('INSERT INTO test_stores VALUES($1)', [state.erasedLater.shopId]);
     await erase(state.erasedLater);
     await window.drain(state.erasedLater.shopId, [1]);
     await window.privateUninstall(state.reinstalled, 1);

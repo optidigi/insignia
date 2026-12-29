@@ -27,6 +27,7 @@ interface InstallationGenerationsTable {
   created_at: GeneratedTimestamp;
   activated_at: GeneratedTimestamp;
   deactivated_at: NullableTimestamp;
+  development_store: Generated<boolean | null>;
 }
 
 interface ProductConfigsTable {

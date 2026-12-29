@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createSwitchboard, type OperatorChange, type Switchboard } from '../src/index.js';
 import { createStoreAnalyticsRepository } from '../src/repositories/store-analytics.js';
+import { createTenantRepository } from '../src/repositories/tenant.js';
 import {
   createErasableShop,
   type ErasableShop,
@@ -110,7 +111,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
       exceptions: {},
     });
     expect(await analytics.identity(shop.shopId)).toMatchObject({ testStore: true });
-    expect((await board.list()).testStores).toContainEqual({ shopId: shop.shopId, shopDomain: shop.shopDomain });
     expect(await board.setTestStore(by, shop.shopId, { from: true, to: false })).toBe('changed');
     expect(await analytics.identity(shop.shopId)).toMatchObject({ testStore: false });
     expect((await changes(null)).at(-1)).toEqual({
@@ -124,6 +124,56 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
       [false, true],
       [true, false],
     ]);
+  });
+
+  it('follows what Shopify says about a store, which gives no early access', async () => {
+    const shop = await createErasableShop(db);
+    const says = (developmentStore: boolean, generation = '1') =>
+      createTenantRepository(db).keepDevelopmentStore(shop.shopId, generation, developmentStore);
+    const isTest = async () => (await createStoreAnalyticsRepository(db).identity(shop.shopId))?.testStore;
+    await says(true);
+    expect(await isTest()).toBe(true);
+    expect((await board.read(shop.shopId)).testStore).toBe(false);
+    await says(false);
+    expect(await isTest()).toBe(false);
+    await says(true);
+    await uninstallShop(db, shop);
+    await says(false);
+    expect(await isTest(), 'an installation that ended keeps its answer').toBe(true);
+    await reinstallShop(db, shop);
+    expect(await isTest(), 'until Shopify says something about the new one').toBe(true);
+    await says(false, '2');
+    expect(await isTest()).toBe(false);
+  });
+
+  it('keeps whether a store was a test store when it erases the rest', async () => {
+    const [marked, development, merchant] = [
+      await createErasableShop(db),
+      await createErasableShop(db),
+      await createErasableShop(db),
+    ];
+    const tenants = createTenantRepository(db);
+    await board.setTestStore(by, marked.shopId, MARK);
+    for (const [shop, answer] of [
+      [marked, false],
+      [development, true],
+      [merchant, false],
+    ] as const) {
+      await tenants.keepDevelopmentStore(shop.shopId, '1', answer);
+      await uninstallShop(db, shop);
+      await eraseShop(db, shop);
+    }
+    const kept = async (shop: ErasableShop) =>
+      (
+        await sql<{ marked: boolean; kept: boolean | null }>`SELECT development_store AS kept,
+          EXISTS (SELECT 1 FROM test_stores WHERE shop_id=${shop.shopId}) AS marked
+          FROM installation_generations WHERE shop_id=${shop.shopId}`.execute(db)
+      ).rows;
+    expect(await kept(marked)).toEqual([{ marked: false, kept: true }]);
+    expect(await kept(development)).toEqual([{ marked: false, kept: true }]);
+    expect(await kept(merchant)).toEqual([{ marked: false, kept: false }]);
+    await reinstallShop(db, marked);
+    expect(await createStoreAnalyticsRepository(db).identity(marked.shopId)).toMatchObject({ testStore: true });
   });
 
   it('changes nothing without its line in the log', async () => {

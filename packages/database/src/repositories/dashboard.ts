@@ -2,9 +2,14 @@ import { type Kysely, sql } from 'kysely';
 import type { Database, DatabaseExecutor } from '../client/database.js';
 import { RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
 import { changeLiveStore, type OperatorChange, recordChange } from './store-switches.js';
+import { isDevelopmentStore, isMarkedTest, isTestStore } from './test-store.js';
 
 type StoreRef = { id: string; domain: string };
 export type DashboardStore = StoreRef & {
+  /** Marked by us or a development store, as everywhere here. */
+  test: boolean;
+  markedTest: boolean;
+  developmentStore: boolean;
   installedAt: string;
   uninstalledAt: string | null;
   plan: { plan: 'none' | 'free' | 'standard' | 'pro'; at: string } | null;
@@ -32,7 +37,8 @@ export type DashboardInstallation = {
   first: boolean;
   installedAt: string;
   uninstalledAt: string | null;
-  /** The store's data is gone, and with it whether it was one of our own test stores. */
+  test: boolean;
+  /** The store's data is gone. */
   erased: boolean;
 };
 export type DashboardFoundStore = Pick<DashboardStore, 'id' | 'domain' | 'uninstalledAt' | 'liveProducts'>;
@@ -62,6 +68,7 @@ export type DashboardProblem = {
   code: string;
   needsUs: boolean;
   retriesUntil: string | null;
+  test: boolean;
 };
 type SeenProblem = Pick<DashboardProblem, 'id' | 'kind' | 'store' | 'since'>;
 export type DashboardRequest = {
@@ -72,6 +79,7 @@ export type DashboardRequest = {
   state: 'waiting' | 'running' | 'held' | 'done';
   finishedAt: string | null;
   orders: number | null;
+  test: boolean;
 };
 export type DashboardChange = {
   id: string;
@@ -170,7 +178,7 @@ async function findProblems(db: DatabaseExecutor): Promise<DashboardProblem[]> {
       WHERE a.cleanup_review_at IS NOT NULL OR a.quarantine_cleanup_review_at IS NOT NULL GROUP BY a.shop_id
     )
     SELECT f.id, f.kind, ${store} AS store, f.subject, ${iso('f.since')} AS since, f.code, f.needs_us AS "needsUs",
-      CASE WHEN NOT f.needs_us THEN ${iso('f.until')} END AS "retriesUntil"
+      CASE WHEN NOT f.needs_us THEN ${iso('f.until')} END AS "retriesUntil", ${isTestStore} AS test
     FROM found f LEFT JOIN shops s ON s.shop_id=f.shop_id
     WHERE NOT EXISTS (SELECT 1 FROM operator_changes c
       WHERE c.shop_id=f.shop_id AND c.action='order_problem_handled' AND c.subject=f.id)`.execute(db);
@@ -211,7 +219,8 @@ export function createDashboardRepository(db: Kysely<Database>) {
           ) one GROUP BY shop_id
         ), products AS (SELECT shop_id, count(*) AS set_up, count(*) FILTER (WHERE state='live') AS live
           FROM dashboard_products GROUP BY shop_id)
-        SELECT s.shop_id AS id, s.shop_domain AS domain, ${iso('i.activated_at')} AS "installedAt",
+        SELECT s.shop_id AS id, s.shop_domain AS domain, ${isTestStore} AS test, ${isMarkedTest} AS "markedTest",
+          ${isDevelopmentStore} AS "developmentStore", ${iso('i.activated_at')} AS "installedAt",
           ${iso('i.deactivated_at')} AS "uninstalledAt",
           CASE WHEN p.shop_id IS NOT NULL THEN jsonb_build_object('plan', p.plan, 'at', ${iso('p.seen_at')}) END AS plan,
           coalesce(r.set_up, 0)::int AS "setUpProducts", coalesce(r.live, 0)::int AS "liveProducts",
@@ -232,20 +241,19 @@ export function createDashboardRepository(db: Kysely<Database>) {
     installations: () =>
       rows(sql<DashboardInstallation>`
         SELECT i.shop_id AS "storeId", i.generation=1 AS first, ${iso('i.activated_at')} AS "installedAt",
-          ${iso('i.deactivated_at')} AS "uninstalledAt",
+          ${iso('i.deactivated_at')} AS "uninstalledAt", ${isTestStore} AS test,
           EXISTS (SELECT 1 FROM shop_privacy_fences f
             WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation) AS erased
         FROM installation_generations i JOIN shops s ON s.shop_id=i.shop_id
         ORDER BY i.activated_at, i.shop_id`),
-    /** Stores with this in their address: merchants first, then our test stores, then who left. */
+    /** Stores with this in their address: merchants first, then test stores, then who left. */
     find: (part: string, atMost: number) =>
       rows(sql<DashboardFoundStore>`
         SELECT f.shop_id AS id, f.shop_domain AS domain, ${iso('f.deactivated_at')} AS "uninstalledAt",
           (SELECT count(*)::int FROM dashboard_products p WHERE p.shop_id=f.shop_id AND p.state='live') AS "liveProducts"
         FROM (SELECT s.shop_id, s.shop_domain, i.deactivated_at,
-            CASE WHEN t.shop_id IS NOT NULL THEN 1 WHEN i.deactivated_at IS NULL THEN 0 ELSE 2 END AS place
+            CASE WHEN ${isTestStore} THEN 1 WHEN i.deactivated_at IS NULL THEN 0 ELSE 2 END AS place
           FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
-            LEFT JOIN test_stores t ON t.shop_id=s.shop_id
           WHERE strpos(s.shop_domain, ${part})>0 AND NOT EXISTS (SELECT 1 FROM shop_privacy_fences f
             WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation)
           ORDER BY place, s.shop_domain LIMIT ${atMost}) f
@@ -265,7 +273,8 @@ export function createDashboardRepository(db: Kysely<Database>) {
           ${store} AS store, ${iso('r.staged_at')} AS "askedAt",
           CASE WHEN ${erasureHeld} THEN 'held' WHEN work.busy THEN 'running' ELSE 'done' END AS state,
           CASE WHEN NOT ${erasureHeld} AND NOT work.busy THEN ${iso('coalesce(work.ended, r.staged_at)')} END AS "finishedAt",
-          CASE WHEN r.operation IN ('DATA_REQUEST_PENDING_EXPORT', 'ERASURE_STAGED') THEN r.matched_purchase_count END AS orders
+          CASE WHEN r.operation IN ('DATA_REQUEST_PENDING_EXPORT', 'ERASURE_STAGED') THEN r.matched_purchase_count END AS orders,
+          ${isTestStore} AS test
         FROM customer_privacy_receipts r JOIN shops s ON s.shop_id=r.shop_id
         LEFT JOIN uninstall_privacy_scopes scope ON scope.privacy_inbox_id=r.inbox_id
         CROSS JOIN LATERAL (
@@ -280,7 +289,7 @@ export function createDashboardRepository(db: Kysely<Database>) {
         ) work
         WHERE r.staged_at>now()-interval '90 days'
         UNION ALL SELECT m.id, CASE d.topic WHEN 'customers/data_request' THEN 'copy' WHEN 'customers/redact' THEN 'shopper'
-            ELSE 'store' END, ${store}, ${iso('m.received_at')}, 'waiting', NULL, NULL
+            ELSE 'store' END, ${store}, ${iso('m.received_at')}, 'waiting', NULL, NULL, ${isTestStore}
         FROM inbox_messages m JOIN shopify_webhook_deliveries d ON d.inbox_id=m.id LEFT JOIN shops s ON s.shop_id=m.shop_id
         WHERE d.topic IN ('customers/data_request', 'customers/redact', 'shop/redact') AND m.state<>'processed'
           AND m.received_at>now()-interval '90 days'

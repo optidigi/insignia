@@ -322,6 +322,7 @@ export interface DurableCore {
       transaction: DurableTransaction,
       input: ManagedInstallationInput,
     ): Promise<ManagedInstallationResult>;
+    keepDevelopmentStore(shopId: string, generation: string, developmentStore: boolean): Promise<void>;
     getShop(shopId: string): Promise<ShopRecord | null>;
     getShopByDomain(shopDomain: string): Promise<ShopRecord | null>;
     getCurrentAdminInstallation(shopId: string): Promise<{
@@ -728,6 +729,8 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
     tenants: {
       getManagedInstallationState: (shopDomain) => tenants.getManagedInstallationState(shopDomain),
       ensureManagedInstallation: (handle, input) => tenants.ensureManagedInstallation(resolve(handle), input),
+      keepDevelopmentStore: (shopId, generation, developmentStore) =>
+        tenants.keepDevelopmentStore(shopId, generation, developmentStore),
       getShop: (shopId) => tenants.getShop(shopId),
       getShopByDomain: (shopDomain) => tenants.getShopByDomain(shopDomain),
       getCurrentAdminInstallation: (shopId) => tenants.getCurrentAdminInstallation(shopId),

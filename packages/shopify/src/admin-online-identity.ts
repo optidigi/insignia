@@ -94,6 +94,8 @@ export type AdminInstallationRead = {
   shopId: string;
   installationId: string;
   grantedScopes: string[];
+  /** Null when Shopify didn't say. */
+  developmentStore: boolean | null;
 };
 const shopDomain = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
 const onlineExchangeSignal = new AsyncLocalStorage<AbortSignal>();
@@ -109,9 +111,10 @@ export function deadlineAwareOnlineFetch(baseFetch: typeof fetch): typeof fetch 
 const nodeSdkFetch = abstractFetch;
 setAbstractFetchFunc(deadlineAwareOnlineFetch(nodeSdkFetch));
 export const ADMIN_STAFF_INSTALLATION_QUERY = `query M5001StaffInstallation {
-  shop { id myshopifyDomain ianaTimezone }
+  shop { id myshopifyDomain ianaTimezone plan { partnerDevelopment } }
   currentAppInstallation { id accessScopes { handle } }
 }`;
+const QUERY_WITHOUT_PLAN = ADMIN_STAFF_INSTALLATION_QUERY.replace(' plan { partnerDevelopment }', '');
 function scopes(value: string | undefined): string[] {
   return (value ?? '')
     .split(',')
@@ -373,12 +376,23 @@ export function createAdminOnlineIdentity(input: {
       if (!shopDomain.test(grant.shop) || !grant.accessToken) throw new Error('Invalid online grant');
       const budget = Math.min(INSTALLATION_READ_BUDGET_MS, Number.isFinite(budgetMs) ? budgetMs : 0);
       const startedAt = Date.now();
+      let query = ADMIN_STAFF_INSTALLATION_QUERY;
       for (let attempt = 1; ; attempt++) {
         const failure: { retryAfterMs?: number } = {};
         const remaining = budget - (Date.now() - startedAt);
         try {
-          return await readInstallationOnce(grant, failure, Math.max(MIN_INSTALLATION_ATTEMPT_MS, remaining));
+          return await readInstallationOnce(grant, query, failure, Math.max(MIN_INSTALLATION_ATTEMPT_MS, remaining));
         } catch (error) {
+          // The plan can't be null, so a refusal of it alone would refuse the whole answer.
+          if (
+            query !== QUERY_WITHOUT_PLAN &&
+            error instanceof AdminOnlineIdentityError &&
+            (error.providerCode === 'ACCESS_DENIED' || error.providerCode === 'GRAPHQL_ERROR') &&
+            Date.now() - startedAt + MIN_INSTALLATION_ATTEMPT_MS <= budget
+          ) {
+            query = QUERY_WITHOUT_PLAN;
+            continue;
+          }
           const delay = Math.min(2000, Math.max(100, failure.retryAfterMs ?? 250 * attempt));
           if (
             !(error instanceof AdminOnlineIdentityError) ||
@@ -396,6 +410,7 @@ export function createAdminOnlineIdentity(input: {
   };
   async function readInstallationOnce(
     grant: Pick<OnlineStaffGrant, 'shop' | 'accessToken'>,
+    query: string,
     failure: { retryAfterMs?: number },
     timeoutMs: number,
   ): Promise<AdminInstallationRead> {
@@ -417,7 +432,7 @@ export function createAdminOnlineIdentity(input: {
             {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': grant.accessToken },
-              body: JSON.stringify({ query: ADMIN_STAFF_INSTALLATION_QUERY }),
+              body: JSON.stringify({ query }),
               redirect: 'error',
               signal,
             },
@@ -469,7 +484,12 @@ export function createAdminOnlineIdentity(input: {
           if (!data || typeof data !== 'object')
             throw new AdminOnlineIdentityError('INSTALLATION_PROVIDER_SHAPE_OR_IDENTITY_MISMATCH');
           const shop = (data as { shop?: unknown }).shop as
-            | { id?: unknown; myshopifyDomain?: unknown; ianaTimezone?: unknown }
+            | {
+                id?: unknown;
+                myshopifyDomain?: unknown;
+                ianaTimezone?: unknown;
+                plan?: { partnerDevelopment?: unknown } | null;
+              }
             | undefined;
           const install = (data as { currentAppInstallation?: unknown }).currentAppInstallation as
             | { id?: unknown; accessScopes?: unknown }
@@ -494,12 +514,14 @@ export function createAdminOnlineIdentity(input: {
           } catch {
             throw new AdminOnlineIdentityError('INSTALLATION_PROVIDER_SHAPE_OR_IDENTITY_MISMATCH');
           }
+          const development = shop.plan?.partnerDevelopment;
           return {
             shop: grant.shop,
             ianaTimezone: shop.ianaTimezone as string,
             shopId: shop.id as string,
             installationId: install.id as string,
             grantedScopes: install.accessScopes.map((scope) => scope.handle),
+            developmentStore: typeof development === 'boolean' ? development : null,
           };
         },
         'Installation read',

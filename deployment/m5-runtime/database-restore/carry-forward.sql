@@ -174,6 +174,13 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
     EXECUTE format('INSERT INTO public.%1$I (%2$s) SELECT %2$s FROM carry.%1$I
       WHERE shop_id IN (SELECT shop_id FROM erased_shop) AND %3$s ON CONFLICT DO NOTHING', t.tbl, names, t.wanted);
   END LOOP;
+  -- Its erasure kept whether it was a test store. Absent before migration 116.
+  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.installation_generations'::regclass
+      AND attname = 'development_store' AND NOT attisdropped) THEN
+    UPDATE public.installation_generations c SET development_store = s.development_store
+      FROM carry.installation_generations s JOIN erased_shop USING (shop_id)
+      WHERE c.shop_id = s.shop_id AND c.generation = s.generation;
+  END IF;
 END $$;
 -- A store that turned usage statistics off stays off, also without the config group. Absent before migration 110.
 DO $$ BEGIN

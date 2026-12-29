@@ -172,6 +172,15 @@ export function createStaffSessions({
       REINSTALLED: 'INSTALLATION_BOOTSTRAP_REINSTALLED_SUCCEEDED',
     } as const;
     succeeded(outcomes[installed.outcome]);
+    const { shopId, currentGeneration } = installed.state;
+    // Before the event, which says whether it is a test store.
+    const kept =
+      provider.developmentStore !== null &&
+      (await core.tenants.keepDevelopmentStore(shopId, currentGeneration, provider.developmentStore).then(
+        () => true,
+        () => false,
+      ));
+    if (!kept) logger.warn('development_store_not_saved', { shopId });
     if (installed.outcome !== 'REUSED')
       track?.(
         { shopId: installed.state.shopId, staffId: online.staffId },
