@@ -336,6 +336,76 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     ]);
   });
 
+  it('remembers that we wrote to a store, only for this time and until that is taken back', async () => {
+    const asker = { operator: by.operator, reason: null };
+    const { shopId } = shop;
+    const find = async (kind: string) => {
+      const found = (await facts.problems()).find((problem) => problem.kind === kind);
+      if (!found) throw new Error(`Expected ${kind}`);
+      return found;
+    };
+    const lost = await (async () => {
+      await past([["UPDATE shop_credentials SET state='reauth-required'", []]]);
+      return find('connection-lost');
+    })();
+    expect(lost.asked).toBeNull();
+    const both = await Promise.all([facts.markAsked(asker, lost, 'sent'), facts.markAsked(asker, lost, 'sent')]);
+    expect(both.sort()).toEqual(['changed', 'changed-meanwhile']);
+    const told = await find('connection-lost');
+    expect(told.asked).toEqual({ at: expect.any(String), by: by.operator });
+    expect(await facts.markAsked(asker, told, 'sent')).toBe('unchanged');
+    expect(await facts.markAsked(asker, lost, 'again'), 'nobody saw that it was sent').toBe('unchanged');
+    expect(await facts.changes({ shopId, atMost: 1 })).toMatchObject([
+      { action: 'store_asked', about: lost.id, to: { to: 'sent' }, order: null, reason: null },
+    ]);
+    expect(await facts.markAsked(asker, told, 'again')).toBe('changed');
+    expect((await find('connection-lost')).asked).toBeNull();
+    expect(await facts.markAsked(asker, told, 'again')).toBe('changed-meanwhile');
+    expect(await facts.markAsked(asker, lost, 'sent')).toBe('changed');
+    // The same ID, but the connection was lost once more.
+    await past([["UPDATE shop_credentials SET updated_at=updated_at+interval '1 day'", []]]);
+    const later = await find('connection-lost');
+    expect([later.id, later.asked]).toEqual([lost.id, null]);
+    expect(await facts.markAsked(asker, lost, 'sent')).toBe('changed-meanwhile');
+    await past([["UPDATE shop_credentials SET state='active'", []]]);
+
+    // Another problem with the same ID and start asks for something else.
+    const reading = async (code: string, minutes = 0) =>
+      past([
+        [
+          `UPDATE purchase_reconciliation_cursors SET last_error_class=$1,
+             window_until=window_until-$2*interval '1 minute', next_attempt_at=next_attempt_at+interval '5 minutes'`,
+          [code, minutes],
+        ],
+      ]);
+    await reading('STORE_BLOCKED', 120);
+    expect(await facts.markAsked(asker, await find('store-blocked'), 'sent')).toBe('changed');
+    await reading('STORE_BLOCKED');
+    expect((await find('store-blocked')).asked, 'a next failed try').not.toBeNull();
+    await reading('PURCHASE_DISCOVERY_UNAVAILABLE');
+    const away = await find('shopify-unreachable');
+    expect(away.asked).toBeNull();
+    expect(await facts.markAsked(asker, away, 'sent'), 'nothing to ask a store').toBe('unchanged');
+    expect(await facts.markAsked(asker, { ...away, kind: 'store-blocked' }, 'sent'), 'not what it is').toBe(
+      'changed-meanwhile',
+    );
+    await reading('PURCHASE_DISCOVERY_UNAVAILABLE', -120);
+
+    // Reading the same version of an order again is the same problem.
+    const wrong = await find('order-unmatched');
+    expect(await facts.markAsked(asker, wrong, 'sent')).toBe('changed');
+    const again = `INSERT INTO purchase_observations(observation_id,shop_id,installation_generation,purchase_id,source_updated_at,observed_at,digest,financial_status,exception)
+      SELECT gen_random_uuid(),shop_id,installation_generation,purchase_id,source_updated_at+$2*interval '1 minute',now(),$1,'PAID',exception
+      FROM purchase_observations WHERE exception='ORDER_LINE_MISMATCH' AND purchase_id=$3 ORDER BY source_updated_at DESC, observed_at DESC LIMIT 1`;
+    const orderId = wrong.id.split(':')[1];
+    await past([[again, ['a'.repeat(64), 0, orderId]]]);
+    const same = await find('order-unmatched');
+    expect([same.id, same.since, same.asked?.by]).toEqual([wrong.id, wrong.since, by.operator]);
+    expect(await facts.changes({ shopId, atMost: 1 })).toMatchObject([{ order: '#1001' }]);
+    await past([[again, ['b'.repeat(64), 0.5, orderId]]]);
+    expect((await find('order-unmatched')).asked, 'the order was changed').toBeNull();
+  });
+
   it('turns statistics off, and logs it with who and why', async () => {
     const { shopId } = shop;
     await owner.query("INSERT INTO store_analytics(shop_id,secret) VALUES($1,decode(repeat('00',32),'hex'))", [shopId]);
