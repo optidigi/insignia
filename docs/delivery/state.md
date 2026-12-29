@@ -10,7 +10,7 @@ Updated 29 December 2026.
 
 1. **The hardening round, with company prices: live** since 01:19 UTC on 29 December.
 2. **Usage statistics, error reports, features per store and the owners' dashboard: live** since 10:51 UTC on 29 December ([deployed identities](#deployed-identities)). Checked in our own stores: two paid EUR test orders with equal amounts in the Designer, cart, checkout and confirmation, signing in a USD and a EUR store, two publishes, the merchant screens, and the first events in PostHog, all marked as a test store. The dashboard's Analytics page and the errors in plain words, there and in the mails, followed at 18:06 UTC the same day.
-3. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [backups](#what-the-shared-backup-must-do) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
+3. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md). There is no deadline; the last resubmission was on 30 November.
 
 **Optidigi-AK owns** issue [#1428](https://github.com/optidigi/insignia/issues/1428). Both of its parts are merged; closing it is theirs.
 
@@ -132,7 +132,6 @@ One infra tracker commit moves the app and site pins together. The infra deploy 
 - The signer's 120 signatures per minute per shop (burst 60) is the next per-shop throughput cap.
 - Emergency revoke needs a staff session in the embedded admin. The signing page locks itself read-only in a browser after one start, so a second run needs another browser profile or cleared site data. An operator-only path without a staff session would need new owner decisions ([runtime README](../../deployment/m5-runtime/README.md#signing-wrapping-key-kek-custody)).
 - A new Shopify app version pauses signing only when its Functions' API version or required scopes differ, until the running profile agrees, about a minute ([runtime README](../../deployment/m5-runtime/README.md#signing-pause)).
-- The production `snapshot` service logs `heartbeat_snapshot_incomplete`. The backup marker is still an owner item ([checklist](#owneroperator-checklist)). `stalledCount` is 0 since the 19 December erasure.
 - With unsaved changes, a clicked link is held, and after Discard the merchant clicks it again. Shopify's App Bridge stops link clicks while its save bar is visible, before the app sees them, so this is the same in every embedded app.
 - **A new store's cart Functions fail open until ready ([spec §6.2](../specification.md#62-function-installation-and-projections)).** Both are created without blocking, so ordinary carts work while Shopify has not yet run them. Nothing is signed or published meanwhile: a publish answers `STORE_PREPARING` with the local time to retry. A publish at least 30 minutes after creation turns blocking on; nothing does this in the background. **Remaining risk:** if Shopify still has not run the Functions then, every cart on the store fails until it does.
 - **Deleting the chosen product in Shopify frees the Free slot.** The next publish of another product replaces the choice. Only Shopify's "no such product" answer frees it; a failed read keeps it held.
@@ -152,8 +151,7 @@ Each row is an open obligation. Private access uses existing verified SSH and cu
 
 | Item | Next action | Closes with |
 | --- | --- | --- |
-| Backups | **Before the resubmission.** The [privacy page](../../apps/site/public/privacy.html), the [terms](../../apps/site/public/terms.html) and the saved answers to Shopify's protected customer data questions say that encrypted backups exist. No backup job runs yet. **Owner:** one shared backup system for every app on the server, which does [this for Insignia](#what-the-shared-backup-must-do). | The monitor's backup signal reads `ok` (`unknown` until the first marker), and one complete restore from a downloaded backup, database and artwork, has passed: at most 24 hours of data lost, back within 4 hours. |
-| Before the first real merchant | **Owner:** backups (above), secret rotation and the inspector restart decision. The Stitchs and Superfunny pilot waits for these. | Owner confirmation. |
+| Before the first real merchant | **Owner:** secret rotation and the inspector restart decision. The Stitchs and Superfunny pilot waits for these. | Owner confirmation. |
 | Monitoring alerts | **Owner:** confirm the alert mails reach `insignia@optidigi.nl`. | Owner confirmation. |
 | Reboot recovery | **Owner go, operator:** a second reboot drill. The first (16 Nov) found the database IP clash that was fixed by moving it to `10.0.7.250`. | All containers, the inspector and the database return after reboot. |
 | VAT uninstall/privacy | **Owner/native operator:** reconcile the original VAT dispatch (`998524223812`, generation 1) through actual provider state and genuine callback evidence. It stays **UNRESOLVED_NO_RETRY**: no retry, reinstall or fabricated callback. | Actual settlement plus qualified erasure and reinstall fencing. [Record](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/delivery/evidence/technical-merchant-completion/NATIVE.json), [lifecycle runbook](../../deployment/lifecycle/README.md). |
@@ -163,12 +161,12 @@ Each row is an open obligation. Private access uses existing verified SSH and cu
 | Overdue development retention | **Retention operator:** verify and record closure of the [expired development captures and records](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/delivery-2026-11-12-to-2026-12-09.md#time-bound-retention-and-private-custody-deadlines-passed), or **owner:** close it. Deleting the encrypted dev database dump in `~/.local/share/insignia/archive-20261116/` on prod is the owner's call; it also holds the protected VAT installation record. These records authorize no new deletion. | Recorded closure per record, or the owner's closure. |
 | Merchant rollout — not approved | **Engineering lead:** decide on rollout, with a recorded basis, after the applicable gates close. **Agent/operator:** verify the exact source, artifacts, configuration and installations first. | A recorded decision. Native smoke tests and internal review are not rollout approval. |
 
-### What the shared backup must do
+### The nightly backup
 
-Insignia has no backup tool of its own (owner, 27 December 2026). The shared system must:
+Insignia has no backup tool of its own (owner, 27 December 2026). [Infra's shared backup](https://github.com/Optidigi/infra#backups) includes it since 29 December: every night at 02:30 server time, encrypted, in a private R2 bucket in the EU, and the newest one also on the server. [Open or restore one](../../deployment/m5-runtime/database-restore/README.md#1-choose-the-copy).
 
-1. **Save the database as a dump** (`pg_dump -Fc` of `insignia-prod-db-1`), never as a copy of the files of a running database, and its roles with `pg_dumpall --roles-only`: a dump doesn't restore on a new server without them.
-2. **Save the artwork too, after the database,** so that every file the dump names is in the backup. It isn't on the server but in Cloudflare R2: bucket `insignia-production`, prefix `artwork`. Use a credential that can only read.
-3. **Keep the promise of the [privacy page](../../apps/site/public/privacy.html):** every night, encrypted on the server before the upload, in a private R2 bucket with the EU jurisdiction, and the newest one also on the server. Every copy is gone after at most 7 days, also when a later backup fails. So leave out `_snapshots`, whose dumps can be older. After a restore, everything erased or expired since the backup is removed again before Insignia opens ([database restore](../../deployment/m5-runtime/database-restore/README.md)).
-4. **Leave two keys out:** `/root/insignia-luks.key` and `/srv/secrets/insignia/prod/files/signing-wrap-keys.json`. The second is in infra's repository, encrypted, which is apart enough: whoever opens a backup still needs access to that repository.
-5. **Report each verified backup** in the [marker file](../../deployment/alerts/README.md#backup-marker) that the monitor reads.
+- **In it:** a dump of the database, its roles, and the artwork (bucket `insignia-production`, prefix `artwork`), read after the dump so that every file the dump names is there.
+- **Never in it:** the deploy snapshots, `/root/insignia-luks.key` and `/srv/secrets/insignia/prod/files/signing-wrap-keys.json`. Infra's repository holds the last one, encrypted.
+- **Deadline:** every copy is gone after at most 7 days, as the [privacy page](../../apps/site/public/privacy.html) promises. Deploy snapshots go after 6 days.
+- **Watched:** the job reports each good backup in the [marker file](../../deployment/alerts/README.md#backup-marker). Without a new one for 26 hours the monitor mails.
+- **Tested on 29 December:** the first backup, downloaded from R2, loaded in 5 seconds. All 95 tables, 5,274 rows and 10 roles equalled production, and all 504 artwork files were there.
