@@ -53,7 +53,7 @@ const contextAttributes = [
 ];
 // Shadow styles yield to the theme's own disabled-button rules on the slotted trigger.
 const shadowStyle =
-  '::slotted([slot="trigger"][aria-disabled="true"]){cursor:not-allowed;opacity:.5}::slotted([slot="availability"]){display:block;margin-block-start:.5em}';
+  '::slotted([slot="trigger"][aria-disabled="true"]){cursor:not-allowed;opacity:.5}::slotted([slot="availability"]){display:block;margin-block-start:.5em}:host([quiet]) p{position:absolute;width:1px;overflow:hidden;clip-path:inset(50%)}';
 let availabilityReasons = 0;
 // Attributes that decide whether a sold-out Customise is disabled or explains an unsupported context instead.
 const marketAttributes = ['sold-out', 'repair', 'product-id', 'proxy-base', 'country', 'market-id'];
@@ -104,7 +104,7 @@ export class InsigniaBuyer extends HTMLElement {
   private shown = false;
   private cancelOpening?: () => void;
   private stopBusy?: () => void;
-  /** Set while the button reads "Unavailable" because the shop's plan leaves the product out (left-out.ts). */
+  /** Set while the button reads "Unavailable": the plan leaves the product out (left-out.ts), or a failure in a sticky bar. */
   undoLeftOut?: () => void;
   /** A theme that wrote its own button back counts as a new button: it asks again. */
   private leftOut() {
@@ -271,9 +271,9 @@ export class InsigniaBuyer extends HTMLElement {
     let reason: HTMLElement | null = this.querySelector<HTMLElement>(':scope > [slot="availability"]');
     const described = new Set((trigger?.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean));
     if (reason) described.delete(reason.id);
-    // `sold-out-quiet` (the sticky add-to-cart copy) renders no reason block, which could break a one-row bar; the
+    // `quiet` (the sticky add-to-cart copy) renders no reason block, which could break a one-row bar; the
     // reason is announced as part of the button's accessible name instead, and the visible text stays its prefix.
-    const quiet = this.hasAttribute('sold-out-quiet');
+    const quiet = this.hasAttribute('quiet');
     if (this.quietLabel && trigger) {
       trigger.removeAttribute('aria-label');
       this.quietLabel = false;
@@ -378,10 +378,21 @@ export class InsigniaBuyer extends HTMLElement {
     return new Set((this.getAttribute(attribute) ?? '').split(',').filter((id) => /^[1-9][0-9]{0,19}$/.test(id)));
   }
   private unavailableNotice() {
+    const quiet = this.hasAttribute('quiet');
+    if (quiet) this.undoLeftOut?.();
     const notice = this.root.querySelector('[role=alert]') ?? document.createElement('p');
     notice.setAttribute('role', 'alert');
     notice.textContent = this.getAttribute('unavailable-message');
     this.root.append(notice);
+    const text = this.querySelector('button[slot="trigger"]')?.lastChild;
+    if (!quiet || !text) return;
+    const label = text.textContent;
+    text.textContent = this.getAttribute('unavailable-label') || 'Unavailable';
+    this.undoLeftOut = () => {
+      this.undoLeftOut = undefined;
+      text.textContent = label;
+      notice.remove();
+    };
   }
   /** The trigger's busy state while the Designer opens. */
   private busy() {

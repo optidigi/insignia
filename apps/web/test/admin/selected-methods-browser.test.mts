@@ -402,7 +402,7 @@ for (const [width, height] of [
     assert.equal(f.writes.length, 0);
   });
 
-test('an edited method price says how many products it changes at once, and nothing when it changes none', {
+test('an edited method price says how many products it changes at once and how many keep their own price', {
   timeout: 40000,
 }, async (t) => {
   const cases = [
@@ -421,7 +421,12 @@ test('an edited method price says how many products it changes at once, and noth
       locale: 'nl',
       lines: [/^Geldt voor 1 product zodra je opslaat\.$/],
     },
-    { livePrices: { changed: 0, own: 2 }, locale: 'en', lines: [] },
+    {
+      livePrices: { changed: 0, own: 1 },
+      locale: 'nl',
+      lines: [/^1 product met een eigen prijs verandert niet\.$/],
+    },
+    { livePrices: { changed: 0, own: 0 }, locale: 'en', lines: [] },
   ];
   for (const { livePrices, locale, lines } of cases) {
     const f = await methodsFixture(t, { livePrices });
