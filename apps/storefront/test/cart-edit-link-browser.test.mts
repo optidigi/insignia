@@ -213,12 +213,12 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
         (value) => sessionStorage.setItem('insignia-cart-removed-v1', value),
         JSON.stringify([count, name]),
       ),
-    draw: (selector: string, shown: Item[]) =>
+    draw: (selector: string, shown: Item[], cell?: (link: string) => string) =>
       page.evaluate(
         ({ selector, html }) => {
           for (const list of document.querySelectorAll(selector)) list.innerHTML = html;
         },
-        { selector, html: rows(shown) },
+        { selector, html: rows(shown, cell) },
       ),
     /** The cart changes in another tab: this page hears nothing. */
     elsewhere: (next: Item[]) => {
@@ -256,16 +256,16 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
   };
 }
 /** Rows as Dawn and Horizon write them: an image link without text, and a title link. */
-const rows = (items: Item[]) =>
+const rows = (items: Item[], cell = (link: string) => link) =>
   `<table>${items
     .map(
       ({ title, variant = 222 }) =>
         `<tr><td><a href="/products/x?variant=${variant}" aria-hidden="true" tabindex="-1"> </a></td>` +
-        `<td><a href="/products/x?variant=${variant}">${title}</a><input aria-label="Quantity" value="1"></td></tr>`,
+        `<td>${cell(`<a href="/products/x?variant=${variant}">${title}</a>`)}<input aria-label="Quantity" value="1"></td></tr>`,
     )
     .join('')}</table>`;
-const cartPage = (items: Item[], tag = 'cart-items') =>
-  `<${tag}><form action="/cart-lines" id="lines">${rows(items)}</form></${tag}>` +
+const cartPage = (items: Item[], tag = 'cart-items', cell?: (link: string) => string) =>
+  `<${tag}><form action="/cart-lines" id="lines">${rows(items, cell)}</form></${tag}>` +
   '<div class="cart__ctas"><button name="checkout">Check out</button></div><footer>Footer</footer>';
 
 const linkedRows = (page: Page, scope = '') =>
@@ -333,6 +333,84 @@ test('each customized item has its own link, a plain one has none, and a changed
   await cart.draw('#lines', [mug]);
   await eventually(() => page.locator('insignia-cart-edit, .insignia-cart-line-marker').count(), 0);
   assert.equal(await button(page).count(), 0);
+});
+
+/** Horizon 4.1 to 4.2: the title shares a flex row with the button for the product's warnings. */
+const horizonTitle = (link: string) =>
+  `<div class="cart-items__product-info"><div class="cart-items__title-row">${link}
+    <anchored-popover-component><button type="button" aria-label="Warnings"><svg></svg></button>
+    <div popover="auto"><ul><li><img alt=""><p>Choking hazard</p></li></ul></div></anchored-popover-component></div></div>`;
+const horizonStyle = `<style>
+  body { margin: 0; font: 14px/1.6 sans-serif; }
+  cart-drawer { display: block; width: 320px; }
+  table { width: 100%; border-spacing: 0; }
+  tr { display: grid; grid-template-columns: clamp(2.5rem, 15%, 7.5rem) minmax(0, 1fr) 6rem; column-gap: 16px; align-items: start; }
+  td, .cart-items__product-info { min-width: 0; }
+  .cart-items__title-row { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; }
+  .cart-items__title-row a { display: block; min-width: 0; overflow-wrap: break-word; }
+  anchored-popover-component { display: inline-flex; flex-shrink: 0; width: 1em; height: 1em; }
+</style>`;
+
+test('both lines stand whole below a title that shares a flex row with a button', async (t) => {
+  const long = { ...frontTee, title: 'Insignia heavyweight tee with embroidered chest logo' };
+  const items = [long, backTee, mug];
+  const cart = await shop(t, { items });
+  const { page } = cart;
+  await cart.start(
+    `${horizonStyle}${cartPage(items, 'cart-items', horizonTitle)}
+    <cart-drawer><cart-drawer-items>${rows(items, horizonTitle)}</cart-drawer-items></cart-drawer>`,
+  );
+  /** Per row: whether each of our lines is under the one before it, in the title's column, with no word broken. */
+  const placed = () =>
+    page.locator('tr').evaluateAll((found) =>
+      found.map((row) => {
+        const lines = [...row.querySelectorAll('.insignia-cart-line-marker, insignia-cart-edit button')];
+        let above = row.querySelector('td:nth-child(2) a')?.getBoundingClientRect();
+        return lines.map((line) => {
+          const box = line.getBoundingClientRect();
+          const text = line.firstChild as Text;
+          const whole = [...text.data.matchAll(/\S+/g)].every(({ index, 0: word }) => {
+            const range = document.createRange();
+            range.setStart(text, index);
+            range.setEnd(text, index + word.length);
+            return range.getClientRects().length === 1;
+          });
+          const below = !!above && box.top >= above.bottom && Math.abs(box.left - above.left) < 1;
+          above = box;
+          return below && whole;
+        });
+      }),
+    );
+  const right = [[true, true], [true, true], []];
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await eventually(placed, [...right, ...right], `${width} wide`);
+  }
+  const link = page.locator(EDIT).nth(1);
+  await link.focus();
+  await cart.change([long, { ...backTee, quantity: 5 }, mug]);
+  await page.waitForTimeout(300);
+  assert.deepEqual(await placed(), [...right, ...right], 'after a cart change');
+  assert.equal(await focused(link), true);
+  // The theme morphs its rows, which can take one of our lines and leave the other.
+  await page
+    .locator('.insignia-cart-line-marker')
+    .first()
+    .evaluate((marker) => marker.remove());
+  await eventually(placed, [...right, ...right], 'after a morph');
+  await cart.change([backTee, mug]);
+  await cart.draw('#lines, cart-drawer-items', [backTee, mug], horizonTitle);
+  await eventually(placed, [...right.slice(1), ...right.slice(1)], 'after a re-render');
+
+  // A row that holds the image too is not the title's own: below it would be outside the title's column.
+  await cart.draw('#lines', [backTee, mug], (link) => `<div style="display:flex"><img alt="">${link}</div>`);
+  await eventually(
+    () =>
+      page
+        .locator('#lines td:nth-child(2) a')
+        .evaluateAll((titles) => titles.map((title) => title.nextElementSibling?.className ?? '')),
+    ['insignia-cart-line-marker', ''],
+  );
 });
 
 test('a customized item without a certain row leaves one button above Checkout, only on the cart page', async (t) => {
