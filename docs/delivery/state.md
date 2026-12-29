@@ -36,7 +36,7 @@ Merged changes that were not seen working yet. Remove a line once it is done.
 - **Horizon's sticky bar** ([#1525](https://github.com/optidigi/insignia/pull/1525)) in a store that runs Horizon with the app embed on. It was seen right on a phone width with the live files put into a Horizon draft theme.
 
 **Needs the owner:**
-- **Owners' dashboard:** the first login of each owner: "Production" and 25 test stores.
+- **Owners' dashboard:** each owner logs in once and sees "Production" and 25 test stores.
 - **A real iPhone and Android phone:** choosing artwork opens at once and lands on the chosen position ([#1339](https://github.com/optidigi/insignia/pull/1339)); closing the Designer and leaving at once keeps the design ([#1351](https://github.com/optidigi/insignia/pull/1351)); the row of sides slides ([#1372](https://github.com/optidigi/insignia/pull/1372)). In the Shopify app: Orders and Products show blocks ([#1358](https://github.com/optidigi/insignia/pull/1358)), a change made elsewhere appears on the order page ([#1343](https://github.com/optidigi/insignia/pull/1343)), and a tap on a problem mark opens the settings ([#1385](https://github.com/optidigi/insignia/issues/1385)).
 - **Staff logins:** with full rights, with orders and product view, and with orders only ([#1311](https://github.com/optidigi/insignia/pull/1311)); the card on Shopify's order page without owner rights ([#1424](https://github.com/optidigi/insignia/pull/1424)).
 - **Paper:** a production sheet with "Hold" and one with "Low resolution" ([#1380](https://github.com/optidigi/insignia/issues/1380), [#1409](https://github.com/optidigi/insignia/pull/1409)).

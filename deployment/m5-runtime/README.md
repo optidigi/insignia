@@ -67,15 +67,14 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
   GROUP BY 1;
   ```
 
-**The server can go back to `f80eeaa3`**, and no further: older commits can't sign on 108 migrations. The migrations stay. In this order, each step live before the next:
-1. Empty `POSTHOG_PROJECT_KEY` in infra. Keep the API key, so that deletions go on.
-2. Go [back to the previous Shopify version](#activate-a-production-shopify-version): `f80eeaa3` doesn't know the current profile and can't start with it.
-3. Take `dashboard` out of `COMPOSE_PROFILES`, then `ssh prod docker rm -f insignia-prod-dashboard-1`. Compose leaves the container of a switched-off profile running, and an unhealthy one fails every later deploy.
-4. Release `f80eeaa3` ([Release channels](#release-channels)). The public pages get their old dates back.
+**The server can go back to `f80eeaa3`**, and no further: older commits can't sign on 108 migrations. The migrations stay. It has no PostHog code: it sends nothing, and deletions in PostHog wait until a newer release. In this order, each step live before the next:
+1. Go [back to the previous Shopify version](#activate-a-production-shopify-version): `f80eeaa3` doesn't know the current profile and can't start with it.
+2. Take `dashboard` out of `COMPOSE_PROFILES`, then `ssh prod docker rm -f insignia-prod-dashboard-1`. Compose leaves the container of a switched-off profile running, and an unhealthy one fails every later deploy.
+3. Release `f80eeaa3` ([Release channels](#release-channels)). The public pages get their old dates back.
 
 If a merged infra change fails to deploy, the server is back on its old settings but infra's `main` still has the bad ones, and every deploy tries them again: revert that pull request first.
 
- What each earlier migration does to old images is in Git: [up to 108](https://github.com/optidigi/insignia/blob/ef49b91dfd761219ca7716644de2c6c2e96c78fd/deployment/m5-runtime/README.md#rollback-limits).
+What each earlier migration does to old images is in Git: [up to 108](https://github.com/optidigi/insignia/blob/ef49b91dfd761219ca7716644de2c6c2e96c78fd/deployment/m5-runtime/README.md#rollback-limits).
 
 Every later rollback target has the first 108 migrations. Old images keep working on newer schemas except as listed. Migrate down only through the [guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner), and only after the old images are back.
 
