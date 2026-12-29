@@ -235,6 +235,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
   } finally {
     globalThis.fetch = oldFetch;
     setAbstractFetchFunc(oldSdkFetch);
+    await Promise.allSettled(tracked.map(([, store]) => store));
     await core.close();
   }
 }

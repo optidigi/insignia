@@ -20,11 +20,10 @@ BEGIN
   RETURN NEW;
 END $$;
 
--- Insignia was never in the App Store before this migration, so every store that is erased by now was a test store.
+-- Insignia was never in the App Store before this migration, so every store that has left by now was a test store.
 UPDATE public.installation_generations i SET development_store = true
-FROM public.shops s JOIN public.shop_privacy_fences f
-  ON f.shop_id = s.shop_id AND f.installation_generation = s.current_generation
-WHERE i.shop_id = s.shop_id;
+FROM public.shops s JOIN public.installation_generations c ON c.shop_id = s.shop_id AND c.generation = s.current_generation
+WHERE i.shop_id = s.shop_id AND c.deactivated_at IS NOT NULL;
 
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_dashboard') THEN

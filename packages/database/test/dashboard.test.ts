@@ -376,8 +376,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     await uninstallShop(db, ours);
   });
 
-  it('takes stores that were erased before migration 116 for test stores, and never forgets that', async () => {
-    const [gone, left] = [await createErasableShop(db), await createErasableShop(db)];
+  it('takes stores that left before migration 116 for test stores, and never forgets that of an erased one', async () => {
+    const [gone, left, here] = [
+      await createErasableShop(db),
+      await createErasableShop(db),
+      await createErasableShop(db),
+    ];
     for (const one of [gone, left]) await uninstallShop(db, one);
     await eraseShop(db, gone);
     const source = migrations.find(({ version }) => version === '20261231000400')?.source ?? '';
@@ -388,18 +392,20 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       await client.query(down);
       await client.query(up);
       const { rows } = await client.query(
-        'SELECT shop_id, development_store FROM installation_generations WHERE shop_id=ANY($1) ORDER BY 2',
-        [[gone.shopId, left.shopId]],
+        'SELECT shop_id, development_store FROM installation_generations WHERE shop_id=ANY($1) ORDER BY array_position($1, shop_id)',
+        [[gone.shopId, left.shopId, here.shopId]],
       );
       expect(rows).toEqual([
         { shop_id: gone.shopId, development_store: true },
-        { shop_id: left.shopId, development_store: null },
+        { shop_id: left.shopId, development_store: true },
+        { shop_id: here.shopId, development_store: null },
       ]);
       await expect(client.query(down)).rejects.toThrow('which erased stores were test stores');
     } finally {
       await client.query('ROLLBACK');
       client.release();
     }
+    await uninstallShop(db, here);
   });
 
   it('counts what was installed and removed, also of stores that came back or are erased', async () => {
