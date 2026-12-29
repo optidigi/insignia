@@ -127,7 +127,7 @@ export class AnalyticsUnavailableError extends Error {
   override readonly name = 'AnalyticsUnavailableError';
 }
 
-/** Shopify says that the store itself is out of use. Nothing of ours failed, and it goes on once the store is back. */
+/** Shopify says that the store itself is out of use, and it goes on once the store is back. */
 export function storeStop(error: unknown): StoreStop | undefined {
   if (
     !(error instanceof ShopifyOrderReadError) &&
@@ -256,7 +256,9 @@ export function createWorkerFailureReporter(input: {
   const retryExpected = (errorClass: RuntimeErrorClass, failure: unknown): boolean => {
     if (!(failure instanceof WorkerTargetFailure)) return failure instanceof AnalyticsUnavailableError;
     const { cause, final, temporaryUntil } = failure;
-    if (storeStop(cause)) return true;
+    // A blocked store can also mean a refused token or a missing scope.
+    const stop = storeStop(cause);
+    if (stop && stop !== 'STORE_BLOCKED') return true;
     // Tasks share a store's credential, so they share this memory too.
     if (cause instanceof WorkerCredentialError && (cause.kind === 'busy' || cause.kind === 'stale'))
       return isNew('credential', failure, CONTENTION_PERSISTS_MS, CONTENTION_FORGOTTEN_MS) && !final;

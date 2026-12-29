@@ -94,8 +94,8 @@ type ProblemWords = {
 const orders = (subject: string | null, n: number, one: string, many: string) =>
   n > 1 ? `${n} ${many}` : `Order ${subject ?? 'without a known number'} ${one}`;
 const stop = (status: keyof typeof STORE_STOP_WORDS): ProblemWords => {
-  const { title, ...words } = STORE_STOP_WORDS[status];
-  return { ...words, title: () => title, area: 'Shopify', next: 'Nothing to do', action: null };
+  const { title, what, todo, next = 'Nothing to do' } = STORE_STOP_WORDS[status];
+  return { title: () => title, area: 'Shopify', next, what, todo, action: null };
 };
 export const problemWords: Record<ProblemKind, ProblemWords> = {
   'order-unmatched': {
@@ -396,8 +396,8 @@ export function explainChange(change: Change, context: ChangeContext): Explained
       };
   }
 }
-/** Shopify answered that the store itself is out of use. */
-export const isStoreStop = ({ kind }: Pick<Problem, 'kind'>) => kind.startsWith('store-');
+/** Shopify answered that the store itself is out of use. A blocked one may be about our access. */
+export const isStoreStop = ({ kind }: Pick<Problem, 'kind'>) => kind.startsWith('store-') && kind !== 'store-blocked';
 export const problemTitle = (problem: Problem) => problemWords[problem.kind].title(problem.subject, 1);
 export const problemWait = (problem: Problem) =>
   problem.retriesUntil

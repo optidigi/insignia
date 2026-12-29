@@ -78,12 +78,19 @@ export function startStorePlanLooks(env: NodeJS.ProcessEnv): void {
     env;
   if (!DATABASE_URL || !INSIGNIA_SHOPIFY_APP_ID || !INSIGNIA_PARTNER_ORGANIZATION_ID || !INSIGNIA_PARTNER_ACCESS_TOKEN)
     return;
-  const partner = createActiveSubscriptionClient({
-    transport: createPartnerGraphqlTransport({
-      organizationId: INSIGNIA_PARTNER_ORGANIZATION_ID,
-      accessToken: INSIGNIA_PARTNER_ACCESS_TOKEN,
-    }),
-  });
+  let partner: ReturnType<typeof createActiveSubscriptionClient>;
+  try {
+    partner = createActiveSubscriptionClient({
+      transport: createPartnerGraphqlTransport({
+        organizationId: INSIGNIA_PARTNER_ORGANIZATION_ID,
+        accessToken: INSIGNIA_PARTNER_ACCESS_TOKEN,
+      }),
+    });
+  } catch {
+    // A malformed setting must not stop web.
+    webObservability.logger.warn('store_plan_not_saved');
+    return;
+  }
   const core = createDurableCore(
     reportPoolClientErrors(
       new Pool({ connectionString: DATABASE_URL, max: 1, connectionTimeoutMillis: 5000, query_timeout: 5000 }),

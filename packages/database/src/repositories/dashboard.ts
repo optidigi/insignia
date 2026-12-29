@@ -131,7 +131,8 @@ async function findProblems(db: DatabaseExecutor): Promise<DashboardProblem[]> {
       -- A failed reading of new orders keeps its window, so that says when it began.
       UNION ALL SELECT 'shopify:'||p.shop_id,
         CASE WHEN p.stopped THEN lower(replace(p.last_error_class, '_', '-')) ELSE 'shopify-unreachable' END,
-        p.shop_id, NULL, p.since, p.last_error_class, NOT p.stopped AND p.since<now()-interval '1 hour', NULL
+        p.shop_id, NULL, p.since, p.last_error_class,
+        (NOT p.stopped OR p.last_error_class='STORE_BLOCKED') AND p.since<now()-interval '1 hour', NULL
       FROM (SELECT shop_id, installation_generation, last_error_class, coalesce(window_until, next_attempt_at) AS since,
           last_error_class=ANY(${Object.values(STORE_STOPS)}::text[]) AS stopped
         FROM purchase_reconciliation_cursors) p

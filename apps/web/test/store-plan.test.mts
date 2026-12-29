@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { costsMoney, keepStorePlan, lookAtStorePlan } from '../src/server/store-plan.ts';
+import { webObservability } from '../src/server/observability.ts';
+import { costsMoney, keepStorePlan, lookAtStorePlan, startStorePlanLooks } from '../src/server/store-plan.ts';
 
 const flat = (amount: string) => ({
   kind: 'flat' as const,
@@ -116,4 +117,18 @@ test('a look reads only a claimed store, and a failure stays inside', async () =
   assert.deepEqual(kept, []);
   await look(shop);
   assert.deepEqual(kept, [['shop', { plan: 'pro', paid: true }]]);
+});
+
+test('a malformed Partner setting never stops web', (context) => {
+  const warn = context.mock.method(webObservability.logger, 'warn', () => {});
+  startStorePlanLooks({
+    DATABASE_URL: 'postgres://nobody@127.0.0.1:1/none',
+    INSIGNIA_SHOPIFY_APP_ID: '1',
+    INSIGNIA_PARTNER_ORGANIZATION_ID: 'not a number',
+    INSIGNIA_PARTNER_ACCESS_TOKEN: 'synthetic',
+  });
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [['store_plan_not_saved']],
+  );
 });

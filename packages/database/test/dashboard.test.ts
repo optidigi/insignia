@@ -304,15 +304,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       return (await facts.problems()).find(({ id }) => id === `shopify:${shopId}`);
     };
     await owner.query("UPDATE purchase_reconciliation_cursors SET window_until=window_until-interval '2 hours'");
-    for (const [code, kind] of [
-      ['STORE_FROZEN', 'store-frozen'],
-      ['STORE_LOCKED', 'store-locked'],
-      ['STORE_BLOCKED', 'store-blocked'],
-      ['STORE_CLOSED', 'store-closed'],
+    for (const [code, kind, needsUs] of [
+      ['STORE_FROZEN', 'store-frozen', false],
+      ['STORE_LOCKED', 'store-locked', false],
+      ['STORE_BLOCKED', 'store-blocked', true],
+      ['STORE_CLOSED', 'store-closed', false],
     ] as const)
-      expect(await state(code), code).toMatchObject({ kind, code, needsUs: false });
+      expect(await state(code), code).toMatchObject({ kind, code, needsUs });
     expect(await state('PURCHASE_DISCOVERY_UNAVAILABLE')).toMatchObject({ kind: 'shopify-unreachable', needsUs: true });
     await owner.query("UPDATE purchase_reconciliation_cursors SET window_until=window_until+interval '2 hours'");
+    expect(await state('STORE_BLOCKED'), 'not in the first hour').toMatchObject({ needsUs: false });
+    await state('PURCHASE_DISCOVERY_UNAVAILABLE');
 
     const seen = Date.parse((await facts.background()).workerSeenAt ?? '');
     expect(Math.abs(seen - minutesAgo(2).getTime())).toBeLessThan(10_000);

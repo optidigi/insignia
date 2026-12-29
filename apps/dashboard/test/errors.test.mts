@@ -116,15 +116,15 @@ test('only our own faults are called a bug', () => {
     says(job('PRODUCT_PRESENCE_UNAVAILABLE', { failureKind: 'catalog.http_error', httpStatus: 503 })),
     shopify,
   );
-  for (const [httpStatus, title] of [
+  for (const [httpStatus, title, state = 'wait'] of [
     [402, 'This store is frozen by Shopify'],
-    [403, 'This store is blocked by Shopify'],
+    [403, 'This store may be blocked by Shopify', 'bad'],
     [404, 'This store doesn’t answer; it may be closed'],
     [423, 'This store is locked by Shopify'],
   ] as const)
     assert.deepEqual(
       says(job('PRODUCT_PRESENCE_UNAVAILABLE', { failureKind: 'catalog.http_error', httpStatus })),
-      ['wait', title],
+      [state, title],
       title,
     );
   assert.deepEqual(

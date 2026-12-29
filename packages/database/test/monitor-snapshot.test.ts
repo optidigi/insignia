@@ -141,7 +141,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production monitor counts', (
     for (const [code, count] of [
       ['STORE_FROZEN', 0],
       ['STORE_LOCKED', 0],
-      ['STORE_CLOSED', 0],
+      ['STORE_CLOSED', 4],
       ['STORE_BLOCKED', 4],
     ] as const) {
       await stores([900, 900, 900, 900]);

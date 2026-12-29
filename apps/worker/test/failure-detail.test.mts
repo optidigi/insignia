@@ -148,7 +148,7 @@ for (const [status, kind] of [
         credentialState: 'absent',
       },
     ]);
-    assert.deepEqual(levels, [status === 401 ? ERROR : WARN]);
+    assert.deepEqual(levels, [status === 401 || status === 403 ? ERROR : WARN]);
     assert.deepEqual(rejected, status === 401 ? [{ shopId, installationGeneration: '2', credentialVersion: '4' }] : []);
   });
 }
@@ -361,7 +361,6 @@ test('a store that Shopify put out of use is no error of ours, however long it l
   const { levels, clock, report } = reporter(null);
   const causes = [
     [new ShopifyOrderReadError('provider_unavailable', 402), 'STORE_FROZEN'],
-    [new ShopifyOrderReadError('access_denied', 403), 'STORE_BLOCKED'],
     [new ShopifyOrderReadError('provider_unavailable', 404), 'STORE_CLOSED'],
     [new CatalogReadError('http_error', 'Catalog read failed', 423), 'STORE_LOCKED'],
     [new PublicationAdminError('graphql_error', 402), 'STORE_FROZEN'],
@@ -374,6 +373,10 @@ test('a store that Shopify put out of use is no error of ours, however long it l
     clock.now += 24 * 3_600_000;
   }
   assert.deepEqual(levels.splice(0), Array(causes.length).fill(WARN));
+  const blocked = new ShopifyOrderReadError('access_denied', 403);
+  assert.equal(storeStop(blocked), 'STORE_BLOCKED');
+  await report('PURCHASE_DISCOVERY_UNAVAILABLE', new WorkerTargetFailure(claim, blocked));
+  assert.deepEqual(levels.splice(0), [ERROR], 'it can also be our own access');
   for (const cause of [
     new WorkerCredentialError('refresh_unexpected_status', { status: 403 }),
     new ShopifyOrderReadError('access_denied', 401),
