@@ -863,6 +863,7 @@ test('wrong amounts, another currency, and two staff at once', { skip: !database
     s.currency.value = 'EUR';
     await s.method(id, '9.00', '5');
     assert.deepEqual(required(await s.live('301')).prices, [winner, winner], 'a price in another currency stays out');
+    assert.equal((await s.view('301')).publishedCurrency, 'USD');
   } finally {
     await s.core.close();
   }

@@ -410,6 +410,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   let exists = !scenario.absent;
   let state: 'DRAFT' | 'REMOTE_PENDING' | 'ACTIVE' = 'DRAFT';
   let published: SelectedProductSetup | null = null;
+  let publishedCurrency: string | undefined;
   const mutations: Mutation[] = [];
   const reconciliations: Mutation[] = [];
   let lost = 0;
@@ -421,6 +422,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   let storePreparingUntil = scenario.storePreparingUntil;
   function view() {
     const read = selectedConfigView(currentDraft, version, exists, state, published);
+    if (read.config && publishedCurrency) read.config.publishedCurrency = publishedCurrency;
     if (scenario.images) read.product = { ...read.product, images: scenario.images };
     return storePreparingUntil ? { ...read, storePreparingUntil } : read;
   }
@@ -521,7 +523,10 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
     }
     assert.equal(body.action, 'publish');
     state = scenario.publicationPending ? 'REMOTE_PENDING' : 'ACTIVE';
-    if (state === 'ACTIVE') published = MerchantDraftSchema.parse(currentDraft).selectedSetup ?? null;
+    if (state === 'ACTIVE') {
+      published = MerchantDraftSchema.parse(currentDraft).selectedSetup ?? null;
+      publishedCurrency = currentDraft.shopCurrency;
+    }
     return route.fulfill({ status: 202, json: { kind: 'accepted', state, revisionId: 'revision-selected-111' } });
   });
   async function open(locale = 'en') {

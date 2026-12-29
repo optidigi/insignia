@@ -613,6 +613,7 @@ export function createSelectedProductClient(input: {
       config: {
         ...config,
         publishedSetup: value.setup,
+        publishedCurrency: MerchantDraftSchema.parse(config.draft).shopCurrency,
         publication: {
           ...config.publication,
           state: 'ACTIVE',

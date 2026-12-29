@@ -182,6 +182,8 @@ export interface ProductEditorAdapter {
   saveIssues?(product: PlacementProduct): PlacementPublicationIssue[];
   publication: PlacementPublicationState | null;
   publishedBindings?: MethodBindings;
+  /** Absent from an older server. */
+  publishedCurrency?: string | undefined;
   settled?: PlacementProduct;
   editor?: { current: ProductEditorHandle | null };
   revision(): number;
@@ -829,6 +831,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const publishedCurrent =
     !!publication?.published &&
     !adapter.pending() &&
+    (adapter.publishedCurrency ?? adapter.currency) === adapter.currency &&
     sameAsPublished(draft.current, { product: publication.published, bindings: adapter.publishedBindings ?? {} }) &&
     !geometryInput;
   const setupStatus = translateUi(
