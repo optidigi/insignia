@@ -1,4 +1,5 @@
 import type { Crashes } from '../data/types.ts';
+import type { View } from '../lib/view.ts';
 import { HOST, logUnavailable, type PostHog } from './posthog.ts';
 
 const MINUTE = 60_000;
@@ -11,8 +12,7 @@ type Issue = {
   aggregations?: { occurrences: number; users: number; volume_buckets?: { value: number }[] } | null;
 };
 
-/** Open errors of the last 30 days. PostHog is asked at most once a minute, also when it doesn't answer. */
-export function createCrashReader(posthog: PostHog, now = Date.now) {
+function createViewReader(posthog: PostHog, view: View, now: () => number) {
   let known: Crashes = { state: 'off' };
   let last: { at: number; crashes: Promise<Crashes> } | undefined;
   async function read({ project, ask }: NonNullable<PostHog>): Promise<Crashes> {
@@ -22,6 +22,10 @@ export function createCrashReader(posthog: PostHog, now = Date.now) {
         dateRange: { date_from: '-30d' },
         orderBy: 'last_seen',
         filterTestAccounts: false,
+        // `is_not` also finds what names no store, such as a crash of the server.
+        filterGroup: [
+          { key: 'is_test_store', type: 'event', operator: view === 'test' ? 'exact' : 'is_not', value: ['true'] },
+        ],
         // One part per day.
         volumeResolution: 30,
         limit: 100,
@@ -59,5 +63,14 @@ export function createCrashReader(posthog: PostHog, now = Date.now) {
       void crashes();
       return known;
     },
+  };
+}
+
+/** Open errors of the last 30 days. PostHog is asked at most once a minute per view, also when it doesn't answer. */
+export function createCrashReader(posthog: PostHog, now = Date.now) {
+  const readers = { live: createViewReader(posthog, 'live', now), test: createViewReader(posthog, 'test', now) };
+  return {
+    crashes: (view: View) => readers[view].crashes(),
+    knownCrashes: (view: View) => readers[view].knownCrashes(),
   };
 }

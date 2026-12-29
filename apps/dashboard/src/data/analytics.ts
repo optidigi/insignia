@@ -56,7 +56,6 @@ export type Analytics = {
   /** Whether there ever was one, also erased. */
   ever: boolean;
   installed: number;
-  testStores: number;
   stores: Omit<StoreCounts, 'newStores'>;
   /** Of the new stores. Left out of the steps, because we can't tell how far they got: who removed Insignia before
    * a first order (`gaveUp`; an uninstall also takes the products off), and who is `erased`. */

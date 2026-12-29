@@ -1,23 +1,34 @@
 ---
+import Chevron from '@lucide/astro/icons/chevron-right';
 import Status from '../../components/Status.astro';
 import { shortDomain } from '../../lib/format.ts';
+import { otherView, viewNames, viewPath } from '../../lib/view.ts';
 import { storeState } from '../../lib/words.ts';
 
 /** The suggestions under the search field. `partial`: only this, without a page around it. */
 export const partial = true;
 const search = (Astro.url.searchParams.get('search') ?? '').slice(0, 100);
-const found = await Astro.locals.data.find(search);
+const { data, view, inView } = Astro.locals;
+const { stores, elsewhere } = await data.find(search);
+const other = otherView(view);
 ---
 
 {
-  found.map((store) => {
+  stores.map((store) => {
     const { kind, name } = storeState(store);
     return (
-      <a id={`found-${store.id}`} role="option" aria-selected="false" tabindex="-1" href={`/merchants/${encodeURIComponent(store.id)}`} class="flex min-h-9 items-center gap-3 rounded-md px-2.5 py-1.5 hover:bg-muted aria-selected:bg-muted max-lg:min-h-11">
+      <a id={`found-${store.id}`} role="option" aria-selected="false" tabindex="-1" href={inView(`/merchants/${encodeURIComponent(store.id)}`)} class="flex min-h-9 items-center gap-3 rounded-md px-2.5 py-1.5 hover:bg-muted aria-selected:bg-muted max-lg:min-h-11">
         <span class="min-w-0 flex-1 truncate">{shortDomain(store.domain)}</span>
         <Status kind={kind} class="text-xs text-muted-foreground">{name}</Status>
       </a>
     );
   })
 }
-{found.length === 0 && <p class="px-2.5 py-2 text-muted-foreground">No store has “{search}” in its address.</p>}
+{stores.length === 0 && <p class="px-2.5 py-2 text-muted-foreground">No store {elsewhere > 0 && 'here '}has “{search}” in its address.</p>}
+{
+  stores.length === 0 && elsewhere > 0 && (
+    <a id="found-elsewhere" role="option" aria-selected="false" tabindex="-1" href={viewPath(other, `/merchants?${new URLSearchParams({ search, go: '1' })}`)} class="flex min-h-9 items-center gap-3 rounded-md px-2.5 py-1.5 font-medium hover:bg-muted aria-selected:bg-muted max-lg:min-h-11">
+      {elsewhere} in {viewNames[other]}<Chevron class="ml-auto size-4 text-muted-foreground" aria-hidden="true" />
+    </a>
+  )
+}

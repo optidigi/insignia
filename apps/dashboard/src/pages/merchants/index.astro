@@ -14,9 +14,12 @@ import { STORE_FILTERS, STORE_SORTS, type StoreFilter, type StoreSort } from '..
 import Layout from '../../layouts/Layout.astro';
 import { count, formatDay } from '../../lib/format.ts';
 import { button } from '../../lib/ui.ts';
+import { otherView, viewNames, viewPath, viewWords } from '../../lib/view.ts';
 import { planText, storeState } from '../../lib/words.ts';
 
-const { data } = Astro.locals;
+const { data, view, inView } = Astro.locals;
+const words = viewWords[view];
+const other = otherView(view);
 const input = Astro.url.searchParams;
 const search = (input.get('search') ?? '').trim().slice(0, 100);
 const asked = STORE_FILTERS.find((name) => name === input.get('show'));
@@ -26,24 +29,22 @@ const read = (filter: StoreFilter) =>
   data.stores({ search, filter, sort, reverse, page: Number.parseInt(input.get('page') ?? '1', 10) || 1 });
 let filter = asked ?? 'installed';
 let result = await read(filter);
-// A search that finds no merchant shows our own test stores or the stores that left.
-const elsewhere = (['test', 'uninstalled'] as const).find((name) => result.counts[name]);
-if (!asked && search && !result.total && elsewhere) {
-  filter = elsewhere;
+// A search that finds no installed store shows the ones that left.
+if (!asked && search && !result.total && result.counts.uninstalled) {
+  filter = 'uninstalled';
   result = await read(filter);
 }
 const none = filter === 'installed' && !search && !result.total;
 // From the search on top of each page, straight to the one store it finds.
 const [single] = result.stores;
 if (input.get('go') && search && result.total === 1 && single)
-  return Astro.redirect(`/merchants/${encodeURIComponent(single.id)}`);
+  return Astro.redirect(inView(`/merchants/${encodeURIComponent(single.id)}`));
 
 const names: Record<StoreFilter, string> = {
   installed: 'All',
   attention: 'Needs you',
   new: 'New this week',
   'no-product': 'Not live',
-  test: 'Test stores',
   uninstalled: 'Left',
 };
 const link = (to: { show?: StoreFilter; sort?: StoreSort; reverse?: boolean; page?: number }) => {
@@ -68,10 +69,10 @@ const columns: { sort: StoreSort; name: string; right?: true; mostFirst?: true; 
 const first = (result.page - 1) * 20 + 1;
 ---
 
-<Layout title="Merchants" search={false}>
+<Layout title={words.list} search={false}>
   <div class="mb-4 flex flex-wrap items-center gap-3">
     <Tabs label="Show" items={STORE_FILTERS.map((name) => ({ href: link({ show: name }), name: names[name], count: result.counts[name], current: name === filter, alert: name === 'attention' }))} />
-    <form action="/merchants" class="relative w-full sm:ml-auto sm:w-72">
+    <form action={inView('/merchants')} class="relative w-full sm:ml-auto sm:w-72">
       <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <input data-find name="search" type="search" value={search} maxlength="100" placeholder="Find a store" aria-label="Find a store" autocomplete="off" class="field pl-9 lg:pr-14" />
       <kbd class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border px-1.5 py-0.5 font-sans text-[0.6875rem] text-muted-foreground max-lg:hidden">Ctrl K</kbd>
@@ -82,10 +83,11 @@ const first = (result.page - 1) * 20 + 1;
   <Card flush>
     {
       none ? (
-        <NoMerchants testStores={result.counts.test} left={result.counts.uninstalled > 0} />
+        <NoMerchants left={result.counts.uninstalled > 0} />
       ) : result.stores.length === 0 ? (
-        <Empty title={search ? `No store has “${search}” in its address` : 'No stores in this list'}>
-          {(search || filter !== 'installed') && <a class={`${button()} mt-3 text-foreground`} href="/merchants">Show all merchants</a>}
+        <Empty title={search ? `No store ${result.elsewhere ? 'here ' : ''}has “${search}” in its address` : 'No stores in this list'}>
+          {result.elsewhere > 0 && <a class={`${button('primary')} mt-3 mr-2`} href={viewPath(other, `/merchants?${new URLSearchParams({ search, go: '1' })}`)}>{result.elsewhere} in {viewNames[other]}</a>}
+          {(search || filter !== 'installed') && <a class={`${button()} mt-3 text-foreground`} href={inView('/merchants')}>Show all {words.one}s</a>}
         </Empty>
       ) : (
         <table class="data-table">
@@ -97,7 +99,7 @@ const first = (result.page - 1) * 20 + 1;
                 const Mark = here ? (rises ? Up : Down) : Both;
                 return (
                   <th aria-sort={here ? (rises ? 'ascending' : 'descending') : undefined} class:list={[column.right && 'text-right', column.class]}>
-                    <a href={link({ sort: column.sort, reverse: here && !reverse })} class:list={['inline-flex items-center gap-1 hover:text-foreground', here && 'text-foreground']}>
+                    <a href={inView(link({ sort: column.sort, reverse: here && !reverse }))} class:list={['inline-flex items-center gap-1 hover:text-foreground', here && 'text-foreground']}>
                       {column.name}<Mark class:list={['size-3.5', !here && 'opacity-50']} aria-hidden="true" />
                     </a>
                   </th>
@@ -111,10 +113,7 @@ const first = (result.page - 1) * 20 + 1;
               return (
                 <tr class="max-lg:flex max-lg:items-center">
                   <td class="w-[36%] max-w-0 max-lg:h-auto max-lg:max-w-none max-lg:min-w-0 max-lg:flex-1 max-lg:py-3">
-                    <span class="flex items-center gap-2">
-                      <StoreName store={store} class="row-link font-medium" />
-                      {store.test && <span class="rounded border px-1.5 text-xs text-muted-foreground">Test</span>}
-                    </span>
+                    <span class="flex"><StoreName store={store} class="row-link font-medium" /></span>
                     <span class="mt-0.5 block truncate text-[0.8125rem] text-muted-foreground lg:hidden">
                       {store.plan ? planText(store.plan).name : 'Plan not known'} · {count(store.ordersLast30Days, 'order')} in 30 days
                     </span>
@@ -139,8 +138,8 @@ const first = (result.page - 1) * 20 + 1;
     result.pages > 1 && (
       <nav class="mt-3 flex items-center gap-2" aria-label="Pages">
         <p class="mr-auto text-[0.8125rem] text-muted-foreground tabular-nums">{first}–{first + result.stores.length - 1} of {result.total}</p>
-        {result.page > 1 && <a class={button()} href={link({ page: result.page - 1 })}>Previous</a>}
-        {result.page < result.pages && <a class={button()} href={link({ page: result.page + 1 })}>Next</a>}
+        {result.page > 1 && <a class={button()} href={inView(link({ page: result.page - 1 }))}>Previous</a>}
+        {result.page < result.pages && <a class={button()} href={inView(link({ page: result.page + 1 }))}>Next</a>}
       </nav>
     )
   }

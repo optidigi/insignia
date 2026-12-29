@@ -12,19 +12,22 @@ import { errorIssue, issueStates, problemAction, problemAdvice, problemIssue } f
 import { groupProblems, problemPlace } from '../../lib/problems.ts';
 import { asksReport, report } from '../../lib/report.ts';
 import { button } from '../../lib/ui.ts';
+import { viewPath } from '../../lib/view.ts';
 import { actionNames, problemTitle, problemWait, problemWords } from '../../lib/words.ts';
 
-const { data } = Astro.locals;
+const { data, inView } = Astro.locals;
 const id = Astro.params.id ?? '';
 const problems = await data.problems();
 const own = problems.find((problem) => problem.id === id);
-const group =
-  own && groupProblems(problems.filter(({ test }) => test === own.test)).find(({ all }) => all.includes(own));
+const group = own && groupProblems(problems).find(({ all }) => all.includes(own));
 const crashes = group ? null : await data.crashes();
 const crash = crashes?.state === 'read' ? crashes.groups.find((one) => one.id === id) : undefined;
 const known = crash && errorIssue(crash, data.now());
 const issue = group ? problemIssue(group) : known;
-if (!issue) return Astro.rewrite('/404');
+if (!issue) {
+  const other = await data.elsewhere({ problem: id });
+  return other ? Astro.redirect(viewPath(other, Astro.url.pathname + Astro.url.search)) : Astro.rewrite('/404');
+}
 const words = group && problemWords[group.first.kind];
 const action = group && problemAction(group.first);
 const everywhere = group?.first.kind === 'shopify-unreachable';
@@ -97,7 +100,7 @@ const text =
                 <p class="truncate">{problem.subject ?? (words?.area === 'Order' ? 'Order number not known' : problemTitle(problem))}</p>
                 <p class="text-[0.8125rem] text-muted-foreground"><Time at={problem.since} /></p>
               </div>
-              {action && <a class={button()} data-opens="dialog" href={changeUrl({ action, problemId: problem.id })}>{actionNames[action]}<span class="sr-only"> {problem.subject}</span></a>}
+              {action && <a class={button()} data-opens="dialog" href={inView(changeUrl({ action, problemId: problem.id }))}>{actionNames[action]}<span class="sr-only"> {problem.subject}</span></a>}
             </li>
           ))}
         </ul>
@@ -128,10 +131,10 @@ const text =
     {
       (text || (action && group?.all.length === 1) || (issue.store && !action)) && (
         <footer class="[dialog_&]:sticky [dialog_&]:bottom-0 mt-auto flex flex-wrap gap-2 rounded-b-lg border-t bg-popover px-5 py-3.5">
-          {action && group && <a class={button('primary', 'md')} data-opens="dialog" href={changeUrl({ action, problemId: group.first.id })}>{actionNames[action]}</a>}
+          {action && group && <a class={button('primary', 'md')} data-opens="dialog" href={inView(changeUrl({ action, problemId: group.first.id }))}>{actionNames[action]}</a>}
           {text && <button type="button" data-copy={text} class={button(action || issue.state === 'wait' ? 'outline' : 'primary', 'md')}>Copy report</button>}
           {crash && <a class={button('outline', 'md')} href={crash.url} rel="noreferrer">Details in PostHog<Out /></a>}
-          {issue.store && <a class={button('outline', 'md')} href={`/merchants/${encodeURIComponent(issue.store.id)}`}>Open the store</a>}
+          {issue.store && <a class={button('outline', 'md')} href={inView(`/merchants/${encodeURIComponent(issue.store.id)}`)}>Open the store</a>}
           {issue.store && words?.todo.startsWith('Ask') && <a class={button('ghost', 'md')} href="https://partners.shopify.com" rel="noreferrer">Contact address<Out /></a>}
         </footer>
       )

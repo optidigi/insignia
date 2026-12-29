@@ -135,9 +135,9 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
     return answer();
   }) as typeof fetch);
   const { crashes: read, knownCrashes } = createCrashReader(posthog, () => at);
-  assert.deepEqual(knownCrashes(), { state: 'off' }, 'the menu waits for no answer');
-  const crashes = await read();
-  assert.equal(knownCrashes(), crashes);
+  assert.deepEqual(knownCrashes('live'), { state: 'off' }, 'the menu waits for no answer');
+  const crashes = await read('live');
+  assert.equal(knownCrashes('live'), crashes);
   assert.equal(JSON.parse(String(asked[0]?.[1].body)).limit, 100);
   assert.deepEqual(
     crashes.state === 'read' &&
@@ -147,14 +147,20 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
       ['Without a name', 0, 0, '2026-12-28T10:00:00.000Z', []],
     ],
   );
-  await read();
+  await read('live');
   assert.equal(asked.length, 1);
+  await read('test');
+  await read('test');
+  assert.deepEqual(
+    asked.map(([, { body }]) => JSON.parse(String(body)).filterGroup),
+    ['is_not', 'exact'].map((operator) => [{ key: 'is_test_store', type: 'event', operator, value: ['true'] }]),
+  );
   assert.equal(asked[0]?.[0], 'https://eu.posthog.com/api/projects/7/error_tracking/query/issues/');
   at = 61_000;
   answer = () => new Response('', { status: 403 });
-  assert.deepEqual(await read(), { state: 'failed' });
-  assert.equal(knownCrashes(), crashes, 'the last good answer');
-  assert.deepEqual(await createCrashReader(null).crashes(), { state: 'off' });
+  assert.deepEqual(await read('live'), { state: 'failed' });
+  assert.equal(knownCrashes('live'), crashes, 'the last good answer');
+  assert.deepEqual(await createCrashReader(null).crashes('live'), { state: 'off' });
 });
 
 test('the use of the Designer is kept for some minutes per period, and a failure is told', async (t) => {

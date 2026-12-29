@@ -17,18 +17,13 @@ import { count } from '../lib/format.ts';
 
 const input = Astro.url.searchParams;
 const period = PERIODS.find((days) => String(days) === input.get('days')) ?? 30;
-const testing = input.get('stores') === 'test';
-const link = (days: Period, test = testing) => {
-  const query = new URLSearchParams();
-  if (days !== 30) query.set('days', String(days));
-  if (test) query.set('stores', 'test');
-  return `/analytics${query.size ? `?${query}` : ''}`;
-};
-const { known, ever, installed, testStores, stores, started, stuck, shoppers, countedSince, statisticsOff } =
-  await Astro.locals.data.analytics(period, testing);
-const kind = testing ? 'test store' : 'store';
+const link = (days: Period) => `/analytics${days === 30 ? '' : `?days=${days}`}`;
+const { data, view, inView } = Astro.locals;
+const { known, ever, installed, stores, started, stuck, shoppers, countedSince, statisticsOff } =
+  await data.analytics(period);
+const kind = view === 'test' ? 'test store' : 'store';
 const before = (value: number) => `${value} in the ${period} days before`;
-const list = testing ? '/merchants?show=test&sort=installed' : '/merchants?sort=installed';
+const list = '/merchants?sort=installed';
 const notes = [
   stores.returned && `The installed bars also count ${count(stores.returned, 'store')} that came back.`,
 ].filter(Boolean);
@@ -49,30 +44,20 @@ const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
 <Layout title="Analytics">
   <div class="mb-5 flex flex-wrap items-center gap-3">
     <Tabs label="Period" items={PERIODS.map((days) => ({ href: link(days), name: `${days} days`, current: days === period }))} />
-    {
-      (testStores > 0 || testing) && (
-        <a href={link(period, !testing)} class="ml-auto flex items-center text-[0.8125rem] text-muted-foreground hover:text-foreground max-lg:-my-1.5 max-lg:h-11">
-          {testing ? 'Back to merchants' : `Test stores ${testStores}`}
-        </a>
-      )
-    }
   </div>
-  {testing && <p class="mb-5 text-muted-foreground">Only our own test stores.</p>}
 
   {
     nothing ? (
-      <Card flush>
-        {testing ? <Empty title="No test stores" /> : <NoMerchants testStores={testStores} left={ever} href={link(period, true)} />}
-      </Card>
+      <Card flush><NoMerchants left={ever} /></Card>
     ) : (
       <div class="grid gap-7">
         <section aria-labelledby="stores">
           <h2 id="stores" class="mb-3 text-base font-semibold">Stores <span class="ml-1 text-sm font-normal text-muted-foreground">Are we growing?</span></h2>
           <div class="grid gap-3 lg:grid-cols-2 lg:gap-4">
             <div class="grid grid-cols-3 gap-3 max-sm:gap-2 lg:gap-4">
-              <Figure name="Installed" value={installed} note="now" href={testing ? '/merchants?show=test' : '/merchants'} />
+              <Figure name="Installed" value={installed} note="now" href="/merchants" />
               <Figure name="New" value={stores.added.now} note={before(stores.added.before)} href={list} />
-              <Figure name="Removed" value={stores.removed.now} note={before(stores.removed.before)} href={testing ? list : '/merchants?show=uninstalled&sort=installed'} />
+              <Figure name="Removed" value={stores.removed.now} note={before(stores.removed.before)} href="/merchants?show=uninstalled&sort=installed" />
             </div>
             <Card title={period === 7 ? 'Per day' : 'Per week'} note={period === 7 ? undefined : 'from Monday'}>
               <StoreBars bars={stores.bars} />
@@ -122,7 +107,7 @@ const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
             {countedSince ? `Counted since ${fullDay(countedSince)}${shown ? ', up to yesterday' : ''}.` : `The ${period} days up to yesterday.`} Today’s numbers come tomorrow.
             {statisticsOff > 0 && (
               <Fragment>
-                {' '}<a href="/privacy" class="link">{count(statisticsOff, kind)}</a> {statisticsOff === 1 ? 'has' : 'have'} statistics off. {statisticsOff === 1 ? 'Its' : 'Their'} shoppers aren’t counted while it is off.
+                {' '}<a href={inView('/privacy')} class="link">{count(statisticsOff, kind)}</a> {statisticsOff === 1 ? 'has' : 'have'} statistics off. {statisticsOff === 1 ? 'Its' : 'Their'} shoppers aren’t counted while it is off.
               </Fragment>
             )}
           </p>

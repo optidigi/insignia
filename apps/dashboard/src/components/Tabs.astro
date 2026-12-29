@@ -14,7 +14,7 @@ const { label, look = 'pill', items } = Astro.props;
       items.map(({ href, name, count, current, alert }) => (
         <li>
           <a
-            href={href}
+            href={Astro.locals.inView(href)}
             aria-current={current ? 'page' : undefined}
             class:list={[
               'flex items-center gap-1.5 whitespace-nowrap font-medium -outline-offset-2 transition-colors',

@@ -8,15 +8,13 @@ import Layout from '../../layouts/Layout.astro';
 import { changeUrl } from '../../lib/change.ts';
 import { count, formatDay } from '../../lib/format.ts';
 import { button } from '../../lib/ui.ts';
+import { viewPath } from '../../lib/view.ts';
 import { audienceNames, featureNames, limitText } from '../../lib/words.ts';
 
-const { data } = Astro.locals;
+const { data, inView } = Astro.locals;
 const feature = FEATURES.find((one) => one === Astro.params.id);
 if (!feature && Astro.params.id !== 'products') return Astro.rewrite('/404');
-const [{ features, productLimits, testStores }, { counts }] = await Promise.all([
-  data.features(),
-  data.stores({ search: '', filter: 'installed', page: 1, sort: 'name', reverse: false }),
-]);
+const { merchants, features, productLimits, marked } = await data.features();
 const use = features.find((one) => one.feature === feature);
 const about = feature
   ? featureNames[feature]
@@ -29,7 +27,7 @@ const by = use && [
 ];
 const explains: Record<Audience, string> = {
   plan: 'Stores on Pro.',
-  test_stores: `Stores on Pro, and our ${count(testStores.length, 'test store')}.`,
+  test_stores: `Stores on Pro, and the ${count(marked.length, 'test store')} we marked.`,
   everyone: 'Every store with a plan, also Free and Standard.',
 };
 const exceptions = use
@@ -68,7 +66,7 @@ exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
                       {chosen ? (
                         <p class="font-medium" aria-current="true">{audienceNames[audience]}</p>
                       ) : (
-                        <a class="row-link font-medium" data-opens="dialog" href={changeUrl({ action: 'audience', feature, to: audience })}>{audienceNames[audience]}</a>
+                        <a class="row-link font-medium" data-opens="dialog" href={inView(changeUrl({ action: 'audience', feature, to: audience }))}>{audienceNames[audience]}</a>
                       )}
                       <p class="text-[0.8125rem] text-muted-foreground">{explains[audience]}</p>
                     </div>
@@ -89,7 +87,7 @@ exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
         )
       }
       <Card title="Exceptions" note={exceptions.length ? String(exceptions.length) : undefined} flush>
-        <a slot="action" class={button()} data-opens="dialog" href={feature ? `/choose?action=feature&feature=${feature}` : '/choose?action=products'}>Add</a>
+        <a slot="action" class={button()} data-opens="dialog" href={inView(feature ? `/choose?action=feature&feature=${feature}` : '/choose?action=products')}>Add</a>
         {
           exceptions.length ? (
             <table class="data-table">
@@ -100,7 +98,7 @@ exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
                     <td class="w-2/5 max-w-0 max-lg:h-auto max-lg:w-auto max-lg:max-w-none max-lg:min-w-0 max-lg:truncate max-lg:p-0!"><StoreName store={store} class="font-medium" /></td>
                     <td class="max-lg:order-3 max-lg:h-auto max-lg:p-0! max-lg:text-[0.8125rem] max-lg:flex max-lg:items-center">{ended ? 'Ended' : feature ? <Status kind={on ? 'good' : 'none'}>{state}</Status> : state}<span class="text-muted-foreground lg:hidden">{until ? `, until ${formatDay(until)}` : ', no end date'}</span></td>
                     <td class="text-muted-foreground max-lg:hidden">{until ? formatDay(until) : 'No end date'}</td>
-                    <td class="w-0 text-right max-lg:row-span-2 max-lg:w-auto max-lg:h-auto max-lg:p-0!">{!ended && end && <a class={button()} data-opens="dialog" href={end}>End<span class="sr-only"> the exception for {store.domain}</span></a>}</td>
+                    <td class="w-0 text-right max-lg:row-span-2 max-lg:w-auto max-lg:h-auto max-lg:p-0!">{!ended && end && <a class={button()} data-opens="dialog" href={viewPath(store.test ? 'test' : 'live', end)}>End<span class="sr-only"> the exception for {store.domain}</span></a>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -114,10 +112,10 @@ exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
     {
       by && (
         <aside aria-label="Who has it" class="grid gap-3 max-lg:rounded-lg max-lg:border max-lg:p-4">
-          {counts.installed === 0 ? (
+          {merchants === 0 ? (
             <p class="font-medium">No merchants</p>
           ) : (
-            <p class="flex items-baseline gap-2"><span class="text-2xl font-semibold tracking-tight tabular-nums">{has}</span><span class="text-muted-foreground">of {count(counts.installed, 'merchant')} {counts.installed === 1 ? 'has' : 'have'} it</span></p>
+            <p class="flex items-baseline gap-2"><span class="text-2xl font-semibold tracking-tight tabular-nums">{has}</span><span class="text-muted-foreground">of {count(merchants, 'merchant')} {merchants === 1 ? 'has' : 'have'} it</span></p>
           )}
           {has > 0 && (
             <dl class="grid gap-2.5">
@@ -127,7 +125,7 @@ exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
             </dl>
           )}
           {use && use.has.unknown > 0 && <p class="border-t pt-3 text-[0.8125rem] text-muted-foreground">{count(use.has.unknown, 'more merchant')} may have it. We don’t know {use.has.unknown === 1 ? 'its plan' : 'their plans'} yet.</p>}
-          {use && testStores.length > 0 && <p class="flex justify-between gap-3 border-t pt-3"><span class="text-muted-foreground">Our test stores</span><span class="tabular-nums">{use.testStores} of {testStores.length}</span></p>}
+          {use && marked.length > 0 && <p class="flex justify-between gap-3 border-t pt-3"><span class="text-muted-foreground">Marked by us</span><span class="tabular-nums">{use.marked} of {marked.length}</span></p>}
         </aside>
       )
     }

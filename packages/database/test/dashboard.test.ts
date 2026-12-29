@@ -404,6 +404,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     await board.setTestStore(by, ours.shopId, { from: false, to: true });
     await createTenantRepository(db).keepDevelopmentStore(ours.shopId, '1', false);
     expect(await read()).toEqual([true, true, false]);
+    // The limit counts only what is asked for.
+    const latest = async (test: boolean) => (await facts.changes({ test, atMost: 1 })).map(({ store }) => store?.id);
+    expect(await latest(true)).toEqual([ours.shopId]);
+    expect(await latest(false)).not.toEqual([ours.shopId]);
+    await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'everyone' });
+    expect(await latest(true)).toEqual([ours.shopId]);
+    expect(await facts.changes({ test: false, atMost: 1 })).toMatchObject([{ action: 'feature_setting', store: null }]);
+    await board.setAudience(by, 'm5.copy-setup', { from: 'everyone', to: 'plan' });
     await uninstallShop(db, ours);
   });
 

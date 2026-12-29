@@ -1,20 +1,23 @@
 ---
-import { count } from '../lib/format.ts';
-import { button } from '../lib/ui.ts';
 import Empty from './Empty.astro';
 
-/** Before the first merchant, or after the last one left. */
+/** Before the first store of this view, or after the last one left. */
 interface Props {
-  testStores: number;
   left?: boolean;
-  /** Where to see the test stores. */
-  href?: string;
 }
-const { testStores, left = false, href = '/merchants?show=test' } = Astro.props;
-const title = left ? 'No merchants now' : 'No merchants yet';
+const { left = false } = Astro.props;
+const [kind, how] =
+  Astro.locals.view === 'test'
+    ? [
+        'test stores',
+        'A store shows up here when we mark it on Features, or when Shopify says it’s a development store.',
+      ]
+    : [
+        'merchants',
+        left
+          ? 'A shop shows up here when it installs Insignia.'
+          : 'Real shops show up here once Insignia is in the App Store.',
+      ];
 ---
 
-<Empty title={title}>
-  {testStores ? `Our own ${count(testStores, 'test store')} ${testStores === 1 ? 'doesn’t' : 'don’t'} count here.` : 'A store shows up here when it installs Insignia.'}
-  {testStores > 0 && <p><a class={`${button()} mt-3 text-foreground`} href={href}>Show test stores</a></p>}
-</Empty>
+<Empty title={`No ${kind} ${left ? 'now' : 'yet'}`}>{how}</Empty>

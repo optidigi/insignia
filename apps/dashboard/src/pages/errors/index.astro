@@ -21,15 +21,11 @@ const FILTERS = {
   handled: 'Handled',
 } as const;
 type Filter = keyof typeof FILTERS;
-const { data } = Astro.locals;
+const { data, inView } = Astro.locals;
 const [problems, crashes, handled] = await Promise.all([data.problems(), data.crashes(), data.handled()]);
 const input = Astro.url.searchParams;
 const listed = problems.filter((problem) => problemPlace(problem) === '/errors');
-const testing = input.get('stores') === 'test';
-const found = problemIssues(listed.filter(({ test }) => test === testing));
-// What PostHog has can be at any store, so test stores have none of their own.
-const reported = testing ? [] : errorIssues(crashes, data.now());
-const every: Issue[] = [...found, ...reported];
+const every: Issue[] = [...problemIssues(listed), ...errorIssues(crashes, data.now())];
 const urgency = { bad: 0, bug: 1, wait: 2 };
 const lists: Record<Exclude<Filter, 'handled'>, Issue[]> = {
   all: every.sort((a, b) => urgency[a.state] - urgency[b.state]),
@@ -39,14 +35,7 @@ const lists: Record<Exclude<Filter, 'handled'>, Issue[]> = {
 };
 const filter = (Object.keys(FILTERS) as Filter[]).find((name) => name === input.get('show')) ?? 'all';
 const issues = filter === 'handled' ? [] : lists[filter];
-const unread = crashes.state !== 'read' && !testing && filter !== 'handled';
-const link = (show: Filter, test = testing) => {
-  const query = new URLSearchParams();
-  if (show !== 'all') query.set('show', show);
-  if (test) query.set('stores', 'test');
-  return `/errors${query.size ? `?${query}` : ''}`;
-};
-const atTestStores = problemIssues(listed.filter(({ test }) => test)).length;
+const unread = crashes.state !== 'read' && filter !== 'handled';
 const nothing = {
   all: 'No open problems',
   needs: 'Nothing needs you',
@@ -57,17 +46,9 @@ const nothing = {
 ---
 
 <Layout title="Errors">
-  <div class="mb-4 flex flex-wrap items-center gap-3">
-    <Tabs label="Show" items={(Object.keys(FILTERS) as Filter[]).map((name) => ({ href: link(name), name: FILTERS[name], count: name === 'handled' ? undefined : lists[name].length, current: name === filter, alert: name === 'needs' }))} />
-    {
-      (atTestStores > 0 || testing) && (
-        <a href={link(filter, !testing)} class="ml-auto flex items-center gap-2 text-[0.8125rem] text-muted-foreground hover:text-foreground max-lg:-my-1.5 max-lg:h-11">
-          {testing ? 'Back to merchants' : `Test stores ${atTestStores}`}
-        </a>
-      )
-    }
+  <div class="mb-4">
+    <Tabs label="Show" items={(Object.keys(FILTERS) as Filter[]).map((name) => ({ href: name === 'all' ? '/errors' : `/errors?show=${name}`, name: FILTERS[name], count: name === 'handled' ? undefined : lists[name].length, current: name === filter, alert: name === 'needs' }))} />
   </div>
-  {testing && <p class="mb-3 text-muted-foreground">Only our own test stores.</p>}
   {
     unread && (
       <p class="mb-3 flex items-center gap-2.5 rounded-lg border px-4 py-3"><Status kind="wait" /><span>{crashes.state === 'off' ? 'Not every error can be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so errors may be missing here. Try again in a few minutes.'}</span></p>
@@ -107,7 +88,7 @@ const nothing = {
             {issues.map((issue) => (
               <tr class="max-lg:flex max-lg:items-center">
                 <td class="w-2/5 max-w-0 max-lg:h-auto max-lg:max-w-none max-lg:min-w-0 max-lg:flex-1 max-lg:py-3">
-                  <p class="truncate font-medium"><a href={issueHref(issue.id)} data-opens="sheet" class="row-link" title={issue.title}>{issue.title}</a></p>
+                  <p class="truncate font-medium"><a href={inView(issueHref(issue.id))} data-opens="sheet" class="row-link" title={issue.title}>{issue.title}</a></p>
                   <p class="mt-0.5 flex min-w-0 gap-1.5 text-[0.8125rem] text-muted-foreground">
                     {issue.store && <StoreName store={issue.store} plain />}
                     {issue.store && issue.detail && <span aria-hidden="true">·</span>}

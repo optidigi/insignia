@@ -42,7 +42,6 @@ export type DashboardInstallation = {
   /** The store's data is gone. */
   erased: boolean;
 };
-export type DashboardFoundStore = Pick<DashboardStore, 'id' | 'domain' | 'uninstalledAt' | 'liveProducts'>;
 export type DashboardProduct = {
   title: string | null;
   state: 'live' | 'draft' | 'publishing' | 'stopped' | 'off' | 'deleted';
@@ -261,18 +260,6 @@ export function createDashboardRepository(db: Kysely<Database>) {
             WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation) AS erased
         FROM installation_generations i JOIN shops s ON s.shop_id=i.shop_id
         ORDER BY i.activated_at, i.shop_id`),
-    /** Stores with this in their address: merchants first, then test stores, then who left. */
-    find: (part: string, atMost: number) =>
-      rows(sql<DashboardFoundStore>`
-        SELECT f.shop_id AS id, f.shop_domain AS domain, ${iso('f.deactivated_at')} AS "uninstalledAt",
-          (SELECT count(*)::int FROM dashboard_products p WHERE p.shop_id=f.shop_id AND p.state='live') AS "liveProducts"
-        FROM (SELECT s.shop_id, s.shop_domain, i.deactivated_at,
-            CASE WHEN ${isTestStore} THEN 1 WHEN i.deactivated_at IS NULL THEN 0 ELSE 2 END AS place
-          FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
-          WHERE strpos(s.shop_domain, ${part})>0 AND NOT EXISTS (SELECT 1 FROM shop_privacy_fences f
-            WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation)
-          ORDER BY place, s.shop_domain LIMIT ${atMost}) f
-        ORDER BY f.place, f.shop_domain`),
     async products(shopId: string, atMost: number): Promise<{ total: number; newest: DashboardProduct[] }> {
       const found = await rows(sql<DashboardProduct & { total: number }>`
         SELECT title, state, ${iso('changed_at')} AS "changedAt", (count(*) OVER ())::int AS total
@@ -336,7 +323,20 @@ export function createDashboardRepository(db: Kysely<Database>) {
       return found;
     },
     /** Newest first. */
-    changes: ({ shopId, id, by, atMost }: { shopId?: string; id?: string; by?: string; atMost: number }) =>
+    /** `test`: only about test stores, or only the others with what is about no store. */
+    changes: ({
+      shopId,
+      id,
+      by,
+      test,
+      atMost,
+    }: {
+      shopId?: string;
+      id?: string;
+      by?: string;
+      test?: boolean;
+      atMost: number;
+    }) =>
       rows(sql<DashboardChange>`
         SELECT c.change_id::text AS id, ${iso('c.changed_at')} AS at, c.operator AS by, ${store} AS store, c.action,
           c.subject AS about, c.new_value AS to, l.order_name AS order, c.reason
@@ -346,6 +346,7 @@ export function createDashboardRepository(db: Kysely<Database>) {
         WHERE (${shopId ?? null}::text IS NULL OR c.shop_id=${shopId ?? null})
           AND (${id ?? null}::bigint IS NULL OR c.change_id=${id ?? null}::bigint)
           AND (${by ?? null}::text IS NULL OR c.operator=${by ?? null})
+          AND (${test ?? null}::boolean IS NULL OR ${isTestStore}=${test ?? null}::boolean)
         ORDER BY c.change_id DESC LIMIT ${atMost}`),
 
     async turnStatisticsOff(

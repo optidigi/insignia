@@ -16,16 +16,19 @@ import { count, formatMoment } from '../lib/format.ts';
 import { errorIssues, problemIssues } from '../lib/issues.ts';
 import { systemProblems } from '../lib/system.ts';
 import { button } from '../lib/ui.ts';
+import { viewWords } from '../lib/view.ts';
 
 const SHOWN = 6;
-const { data } = Astro.locals;
+const { data, view, inView } = Astro.locals;
+const { one } = viewWords[view];
 const now = data.now();
-const [{ problems, newStores, counts, orderDays, paying, testStores, changes }, system, crashes] = await Promise.all([
+const [{ problems, newStores, counts, orderDays, paying, changes }, system, crashes] = await Promise.all([
   data.overview(),
   data.system(),
   data.crashes(),
 ]);
-const broken = systemProblems(system, now);
+// They are about both views, so they are said once.
+const broken = view === 'live' ? systemProblems(system, now) : [];
 const found = problemIssues(problems);
 const reported = errorIssues(crashes, now);
 const issues = [...found, ...reported];
@@ -44,7 +47,7 @@ const bugs = crashes.state === 'read' ? reported.filter(({ state }) => state ===
     <p class="text-xl font-semibold tracking-tight">{open ? `${count(open, 'thing')} need${open === 1 ? 's' : ''} you` : bugs === 0 ? 'Everything is fine' : 'Nothing needs you'}</p>
     <p class="text-muted-foreground max-sm:w-full sm:ml-auto">Checked {formatMoment(now)}</p>
     {bugs !== 0 && (
-      <p class="w-full text-muted-foreground"><a href="/errors?show=bug" class="inline-flex items-center gap-1 hover:text-foreground max-lg:min-h-11">
+      <p class="w-full text-muted-foreground"><a href={inView('/errors?show=bug')} class="inline-flex items-center gap-1 hover:text-foreground max-lg:min-h-11">
         {bugs ? `${count(bugs, 'open bug')} in Insignia` : 'Bugs in Insignia can’t be read now'}<Chevron class="size-4" aria-hidden="true" />
       </a></p>
     )}
@@ -52,21 +55,21 @@ const bugs = crashes.state === 'read' ? reported.filter(({ state }) => state ===
 
   <div class="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-4">
   {counts.installed === 0 ? (
-  <Card class="lg:col-span-2" flush><NoMerchants testStores={testStores} left={counts.left > 0} /></Card>
+  <Card class="lg:col-span-2" flush><NoMerchants left={counts.left > 0} /></Card>
   ) : (
   <div class="grid grid-cols-2 gap-3 self-stretch max-lg:order-1 lg:col-span-2 lg:grid-cols-4 lg:gap-4">
     <Figure name="Orders, last 24 hours" value={counts.ordersLastDay} note={`${counts.ordersDayBefore} the day before`}>
       <Bars days={orderDays} unit="order" class="h-9 w-full" />
     </Figure>
-    <Figure name="Merchants" value={counts.installed} note={`${newStores.length} new this week`} href="/merchants">
+    <Figure name={view === 'test' ? 'Test stores' : 'Merchants'} value={counts.installed} note={`${newStores.length} new this week`} href="/merchants">
       <Share parts={[counts.live]} whole={counts.installed} />
-      <p class="mt-2 text-xs text-muted-foreground">{notLive ? `${notLive} not live yet` : 'All live'}</p>
+      <p class="mt-2 text-xs text-muted-foreground">{notLive ? `${notLive} without a live product` : 'All have a live product'}</p>
     </Figure>
-    <Figure name="Sold in the last 30 days" value={counts.selling} note={`of ${count(counts.installed, 'merchant')}`} href="/merchants?sort=orders">
+    <Figure name="Sold in the last 30 days" value={counts.selling} note={`of ${count(counts.installed, one)}`} href="/merchants?sort=orders">
       <Share parts={[counts.selling]} whole={counts.installed} />
       <p class="mt-2 text-xs text-muted-foreground">{counts.installed - counts.selling} didn’t sell</p>
     </Figure>
-    <Figure name="On a paid plan" value={paid} note={`of ${count(counts.installed, 'merchant')}`} href="/merchants?sort=plan">
+    <Figure name="On a paid plan" value={paid} note={`of ${count(counts.installed, one)}`} href="/merchants?sort=plan">
       <Share parts={[paying.pro, paying.standard]} whole={counts.installed} />
       <p class="mt-2 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
         <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-chart" aria-hidden="true"></span>Pro {paying.pro}</span>
@@ -77,7 +80,7 @@ const bugs = crashes.state === 'read' ? reported.filter(({ state }) => state ===
   )}
 
     <Card title="Needs you" note={open ? String(open) : undefined} flush>
-      {ours.length > room && <a slot="action" href="/errors?show=needs" class={`${button('ghost')} -mr-2`}>View all<Chevron /></a>}
+      {ours.length > room && <a slot="action" href={inView('/errors?show=needs')} class={`${button('ghost')} -mr-2`}>View all<Chevron /></a>}
       {
         open === 0 ? (
           <Empty title="Nothing needs you" kind="good">New problems show up here.</Empty>
@@ -89,7 +92,7 @@ const bugs = crashes.state === 'read' ? reported.filter(({ state }) => state ===
                   <li class="relative flex items-center gap-3 px-4 py-2.5 hover:bg-muted/60">
                     <Status kind="bad" />
                     <div class="grid min-w-0 flex-1 gap-0.5">
-                      <p class="truncate font-medium"><a href="/system" class="row-link">{name}</a></p>
+                      <p class="truncate font-medium"><a href={inView('/system')} class="row-link">{name}</a></p>
                       <p class="truncate text-[0.8125rem] text-muted-foreground">{says}</p>
                     </div>
                     <span class="shrink-0 text-[0.8125rem] text-muted-foreground max-sm:hidden">{next}</span>
@@ -104,7 +107,7 @@ const bugs = crashes.state === 'read' ? reported.filter(({ state }) => state ===
       }
       {
         waiting > 0 && (
-          <a slot="foot" href="/errors?show=waiting" class="flex min-h-11 items-center gap-3 rounded-b-lg border-t px-4 text-[0.8125rem] text-muted-foreground hover:bg-muted/60">
+          <a slot="foot" href={inView('/errors?show=waiting')} class="flex min-h-11 items-center gap-3 rounded-b-lg border-t px-4 text-[0.8125rem] text-muted-foreground hover:bg-muted/60">
             <Status kind="wait" />{count(waiting, 'other')} solve{waiting === 1 ? 's itself' : ' themselves'}
             <Chevron class="ml-auto size-4" aria-hidden="true" />
           </a>
@@ -113,7 +116,7 @@ const bugs = crashes.state === 'read' ? reported.filter(({ state }) => state ===
     </Card>
 
     <div class="grid gap-3 max-lg:order-2 lg:gap-4">
-      {counts.installed > 0 && <Card title="New merchants" note="this week" flush>
+      {counts.installed > 0 && <Card title={`New ${one}s`} note="this week" flush>
         {
           newStores.length ? (
             <ul class="divide-y">
@@ -128,7 +131,7 @@ const bugs = crashes.state === 'read' ? reported.filter(({ state }) => state ===
               ))}
             </ul>
           ) : (
-            <p class="p-4 text-muted-foreground">No new merchants this week.</p>
+            <p class="p-4 text-muted-foreground">No new {one}s this week.</p>
           )
         }
       </Card>}

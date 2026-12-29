@@ -9,6 +9,6 @@ Astro.response.status = 404;
 <Layout title="Not found">
   <Empty title="Nothing here">
     The page doesn’t exist, or what it was about is already solved or deleted.
-    <p><a class={`${button()} mt-4`} href="/">To the overview</a></p>
+    <p><a class={`${button()} mt-4`} href={Astro.locals.inView('/')}>To the overview</a></p>
   </Empty>
 </Layout>

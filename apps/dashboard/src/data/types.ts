@@ -1,3 +1,4 @@
+import type { View } from '../lib/view.ts';
 import type { Analytics, Period } from './analytics.ts';
 
 /** Everything the screens show and change (`dashboard.ts`), from the database or from the sample. Times are ISO strings. */
@@ -9,11 +10,15 @@ export const AUDIENCES = ['plan', 'test_stores', 'everyone'] as const;
 export type Audience = (typeof AUDIENCES)[number];
 export type Plan = 'none' | 'free' | 'standard' | 'pro';
 
-/** Only Shopify knows a store's plan now. This is the last one it told us. */
-/** `paid`: whether it costs the store money, also during a trial. Null before we looked. */
+/**
+ * Only Shopify knows a store's plan now. This is the last one it told us.
+ * `paid`: whether it costs the store money, also during a trial. Null before we looked.
+ */
 export type KnownPlan = { plan: Plan; at: string; paid: boolean | null };
 
 export type StoreRef = { id: string; domain: string };
+/** For a page that shows stores of both views. */
+export type ViewedStoreRef = StoreRef & { test: boolean };
 
 /** An exception that ended stays readable, so that nobody wonders why a feature is gone. */
 export type FeatureException = { on: boolean; until: string | null; ended: boolean };
@@ -28,9 +33,7 @@ export type StoreFeature = {
 export type ProductLimit = { limit: number | null | undefined; exception: LimitException | null };
 export type LimitException = { limit: number | null; until: string | null; ended: boolean };
 
-export type StoreSummary = StoreRef & {
-  /** Marked by us, or a development store. */
-  test: boolean;
+export type StoreSummary = ViewedStoreRef & {
   installedAt: string;
   uninstalledAt: string | null;
   plan: KnownPlan | null;
@@ -66,8 +69,7 @@ export type StoreDetail = StoreSummary & {
   changes: LoggedChange[];
 };
 
-/** Each leaves out test stores, which have a list of their own. */
-export const STORE_FILTERS = ['installed', 'attention', 'new', 'no-product', 'test', 'uninstalled'] as const;
+export const STORE_FILTERS = ['installed', 'attention', 'new', 'no-product', 'uninstalled'] as const;
 export type StoreFilter = (typeof STORE_FILTERS)[number];
 export const STORE_SORTS = ['status', 'name', 'plan', 'products', 'orders', 'last-order', 'installed'] as const;
 export type StoreSort = (typeof STORE_SORTS)[number];
@@ -78,6 +80,8 @@ export type StorePage = {
   pages: number;
   page: number;
   counts: Record<StoreFilter, number>;
+  /** How many stores of the other view the search finds. */
+  elsewhere: number;
 };
 
 /** Most urgent first. */
@@ -103,7 +107,7 @@ export type Problem = {
   id: string;
   kind: ProblemKind;
   store: StoreRef | null;
-  /** At a test store, which Overview leaves out. */
+  /** At a test store. */
   test: boolean;
   /** An order's name, a product's title, a number of files. */
   subject: string | null;
@@ -122,14 +126,16 @@ export type FeatureUse = {
   /** Merchants that have it, by the reason they have it. `unknown`: it depends on a plan we don't know. */
   has: { plan: number; everyone: number; exception: number; unknown: number };
   /** How many of the stores we marked have it. */
-  testStores: number;
-  exceptions: { store: StoreRef; exception: FeatureException }[];
+  marked: number;
+  exceptions: { store: ViewedStoreRef; exception: FeatureException }[];
 };
 export type FeatureOverview = {
+  /** How many have Insignia installed. */
+  merchants: number;
   features: FeatureUse[];
-  productLimits: { store: StoreRef; exception: LimitException }[];
-  /** Those we marked. */
-  testStores: StoreRef[];
+  productLimits: { store: ViewedStoreRef; exception: LimitException }[];
+  /** The test stores that we marked. */
+  marked: ViewedStoreRef[];
 };
 
 export type DeletionRequest = {
@@ -182,7 +188,7 @@ export type Crashes = { state: 'off' | 'failed' } | { state: 'read'; groups: Cra
 
 export type Overview = {
   problems: Problem[];
-  newStores: (StoreSummary & { stepsDone: number })[];
+  newStores: (StoreRef & { installedAt: string; stepsDone: number })[];
   /** `live`: with a live product. `left`: uninstalled, and not erased yet. */
   counts: {
     installed: number;
@@ -194,11 +200,8 @@ export type Overview = {
   };
   /** The last 30 times 24 hours, oldest first. */
   orderDays: number[];
-  plans: Record<Plan | 'unknown', number>;
   /** Merchants whose plan costs money. */
   paying: { standard: number; pro: number };
-  /** Everything else here leaves these out. */
-  testStores: number;
   changes: LoggedChange[];
 };
 
@@ -227,20 +230,25 @@ export type ChangeContext = {
   problem: Problem | null;
   feature: FeatureUse | null;
   /** Stores that gain or lose the feature with this audience; `unknown` depend on a plan we don't know. `testStores`:
-   * how many of the ones that gain or lose it are our own. */
+   * how many of the ones that gain or lose it are test stores. */
   effect: { gain: number; lose: number; unknown: number; testStores: number } | null;
   /** What it is now. Saving names it, so that a change made meanwhile isn't overwritten. */
   version: string;
 };
 
+/** All of it is about one view: merchants, or test stores. Only Features and System are about both. */
 export interface DashboardData {
   now(): Date;
   overview(): Promise<Overview>;
   stores(query: StoreQuery): Promise<StorePage>;
   store(id: string): Promise<StoreDetail | null>;
-  /** The first six stores with this in their address. */
-  find(search: string): Promise<FoundStore[]>;
-  findStore(domain: string): Promise<StoreRef | null>;
+  /** The first six stores with this in their address, and how many the other view has. */
+  find(search: string): Promise<{ stores: FoundStore[]; elsewhere: number }>;
+  /** The store with this address, or else the installed stores with this in it. `elsewhere`: how many the other view has,
+   * unless `everywhere` finds those too. */
+  named(name: string, everywhere: boolean): Promise<{ stores: StoreRef[]; elsewhere: number }>;
+  /** The other view, when this store or problem is there. */
+  elsewhere(about: { store?: string | undefined; problem?: string | undefined }): Promise<View | null>;
   features(): Promise<FeatureOverview>;
   /** Everything open, oldest first; also what Privacy shows. */
   problems(): Promise<Problem[]>;
@@ -250,8 +258,7 @@ export interface DashboardData {
   crashes(): Promise<Crashes>;
   /** What was read last, without waiting for PostHog. */
   knownCrashes(): Crashes;
-  /** Of merchants, or of our own test stores. */
-  analytics(period: Period, test: boolean): Promise<Analytics>;
+  analytics(period: Period): Promise<Analytics>;
   system(): Promise<SystemOverview>;
   /** Null when the store, feature or problem isn't there anymore, or the problem's store is erased. */
   changeContext(change: Change): Promise<ChangeContext | null>;

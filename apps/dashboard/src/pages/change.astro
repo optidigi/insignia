@@ -14,9 +14,10 @@ import {
 } from '../lib/change.ts';
 import { personName, shortDomain } from '../lib/format.ts';
 import { button } from '../lib/ui.ts';
+import { viewPath, viewWords } from '../lib/view.ts';
 import { explainChange, LAST_DAY } from '../lib/words.ts';
 
-const { data, operator } = Astro.locals;
+const { data, operator, view, inView } = Astro.locals;
 const saving = Astro.request.method === 'POST';
 const input = new URLSearchParams(Astro.url.searchParams);
 if (saving)
@@ -32,8 +33,11 @@ if (wrongNumber) input.set('to', '1');
 const change = parsed ?? (wrongNumber ? readChange(input) : null);
 const found = change && (await data.changeContext(change));
 // A form that is sent twice can be about something that is gone. Its body is read, so another page can't be shown here.
-if (!change || !found) return saving ? Astro.redirect(change ? returnPath(change) : '/', 303) : Astro.rewrite('/404');
+if (!change || !found)
+  return saving ? Astro.redirect(inView(change ? returnPath(change) : '/'), 303) : Astro.rewrite('/404');
 let context = found;
+const other = saving ? null : await data.elsewhere({ store: found.store?.id, problem: found.problem?.id });
+if (other) return Astro.redirect(viewPath(other, Astro.url.pathname + Astro.url.search));
 
 const reasonText = input.get('reason') ?? '';
 const reason = readReason(reasonText);
@@ -50,9 +54,9 @@ if (saving && end !== 'invalid' && !Object.values(problems).includes(true)) {
   const complete = change.action === 'feature' || change.action === 'products' ? { ...change, until: end } : change;
   const answer = await data.apply(complete, input.get('version') ?? '', operator, reason);
   if (answer !== 'changed-meanwhile')
-    return Astro.redirect(returnPath(change) + (answer.saved ? `?saved=${answer.saved}` : ''), 303);
+    return Astro.redirect(inView(returnPath(change) + (answer.saved ? `?saved=${answer.saved}` : '')), 303);
   const now = await data.changeContext(change);
-  if (!now) return Astro.redirect(returnPath(change), 303);
+  if (!now) return Astro.redirect(inView(returnPath(change)), 303);
   context = now;
   meanwhile = true;
 }
@@ -68,7 +72,9 @@ const parents = {
   handled: { name: 'Errors', href: '/errors' },
 } as const;
 const parent =
-  change.action in parents ? parents[change.action as keyof typeof parents] : { name: 'Merchants', href: '/merchants' };
+  change.action in parents
+    ? parents[change.action as keyof typeof parents]
+    : { name: viewWords[view].list, href: '/merchants' };
 const label = 'text-[0.8125rem] font-medium';
 const wrong = 'mt-1.5 text-[0.8125rem] text-bad';
 ---
@@ -76,7 +82,7 @@ const wrong = 'mt-1.5 text-[0.8125rem] text-bad';
 <Layout title={text.title} parent={parent}>
   <Panel title={text.title} back={back}>
     {store && <p slot="under" class="mt-1 wrap-anywhere text-muted-foreground">{shortDomain(store.domain)}</p>}
-    <form method="post" action={changeUrl(change)} class="flex flex-1 flex-col">
+    <form method="post" action={inView(changeUrl(change))} class="flex flex-1 flex-col">
       <div class="grid gap-5 px-5 py-5">
         {
           failed && (
@@ -135,7 +141,7 @@ const wrong = 'mt-1.5 text-[0.8125rem] text-bad';
         <input type="hidden" name="version" value={context.version} />
       </div>
       <footer class="[dialog_&]:sticky [dialog_&]:bottom-0 mt-auto flex justify-end gap-2 rounded-b-xl border-t bg-popover px-5 py-3.5">
-        <a class={button('outline', 'md')} data-close href={back}>Cancel</a>
+        <a class={button('outline', 'md')} data-close href={inView(back)}>Cancel</a>
         <button class={`${button('primary', 'md')} aria-busy:opacity-60`}>{text.button}</button>
       </footer>
     </form>
