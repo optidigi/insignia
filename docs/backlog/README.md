@@ -19,7 +19,7 @@ From the first real merchant on, a new Shopify version must first be tried with 
 
 The owner plans a server-wide refactor of app and database naming after the App Store review. Fold these leftovers into it; each needs a restart.
 
-- **Old database alias `insignia-rewrite-m5-019-database`.** Only the release verifier's startup file used it. Once that container is gone, remove the alias from infra's `apps/insignia/compose.yaml`. That recreates the database container (about one minute offline with its clients).
+- **Old database alias `insignia-rewrite-m5-019-database`.** Only the release verifier used it, and that is gone. Remove the alias from infra's `apps/insignia/compose.yaml`. That recreates the database container (about one minute offline with its clients).
 - **Fixed address `10.0.7.250`**. The host artwork inspector reaches the database by IP from `inspection.env`, which infra installs from `secrets/insignia/prod.files/`. Keep a fixed address or give the inspector another route.
 - **Folder name.** `deployment/m5-runtime` is a historical name for the live runbook and grants.
 

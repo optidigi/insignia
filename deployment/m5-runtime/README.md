@@ -4,7 +4,7 @@
 
 | You need to | Go to |
 | --- | --- |
-| Release to production | [Promote to production](#promote-to-production) · [Next production release](#next-production-release) |
+| Release to production | [Promote to production](#promote-to-production) |
 | Roll a release back | [Release channels](#release-channels) · [Rollback limits](#rollback-limits) |
 | Make, switch or roll back a Shopify version | [Deploy next](#deploy-next) · [Activate a production Shopify version](#activate-a-production-shopify-version) |
 | Find a publish that did not finish | [Unfinished publishes](#unfinished-publishes) |
@@ -73,63 +73,20 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
   GROUP BY 1;
   ```
 
-- **Products with more than 100 variant photos or positions.** The storefront file with #1317 must be live in every store before a server with #1318 can save such a product. It is live when `git merge-base --is-ancestor 0b70d9adf <theme source commit of the Active version>` exits 0. Once such a product is published, don't roll Shopify or the server back past them. An older storefront file can't open its Designer, and with the product in the cart no other customized item can be added or changed. A server from before #1317 can't read the product; one between the two can't save it.
+- **Products with more than 100 variant photos or positions.** Once such a product is published, don't roll Shopify back to Staging 21b. Its storefront file is from before [#1317](https://github.com/optidigi/insignia/pull/1317): it can't open that product's Designer, and with the product in the cart no other customized item can be added or changed.
 
-Every production rollback target has the first 97 migrations. Old images keep working on newer schemas except as listed. Migrate down only through the [guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner), and only after the old images are back.
+**The server has no rollback now: fix forward.** Production has 108 migrations, and the previous production commit `3ee3ab1d` can't sign on 108. The next release makes `f80eeaa3` the first rollback target. What each earlier migration does to old images is in Git: [up to 108](https://github.com/optidigi/insignia/blob/ef49b91dfd761219ca7716644de2c6c2e96c78fd/deployment/m5-runtime/README.md#rollback-limits).
+
+Every later rollback target has the first 108 migrations. Old images keep working on newer schemas except as listed. Migrate down only through the [guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner), and only after the old images are back.
 
 | Migration | Images from before it | Migrating down |
 | --- | --- | --- |
-| 98 copied product fields | Leave copied fields alone; the new worker goes on when it is back. | The next version reads every shop's products again. |
-| 99 included products | Ignore the columns and read only `free_product_id`. | Refuses once a shop has a stored choice for a plan of more than one product. |
-| 100 waiting method prices | Web saves a method price only in the drafts, and the worker puts no waiting price live. Before the new web returns, run `UPDATE product_configs SET waiting_prices=NULL WHERE waiting_prices IS NOT NULL`, or an older price could replace a newer one. | A price that still waits goes live with the product's next publish. |
-| 101 counts of edited orders | Show an edited order as one that needs review, without a production sheet. | Edited orders need review until they are read again after another change. |
-| 102 artwork taken by the store | Don't record a download, so with the new web back the shopper can still change that file. The order's history shows both. | Loses which files the store has taken; the next version counts all as taken. |
-| 103 designs in a cart for 90 days | Follow each record's own deadline. Web stops a shop's uploads at 50 GiB of kept artwork instead of 200. | New designs get 72 hours again. Extended deadlines stay. |
-| 104 larger artwork | After a file over 5 MiB is stored: the inspector refuses it while it waits, and web can't download it for staff. | Refuses while a file over 5 MiB or an upload link of over 5 minutes is on record. |
-| 105 provisional signing sets removed | Web reads the dropped columns and **fails every acceptance, renewal and cart read**. | Migrate down before an older web returns. |
-| 106 no publish hold | **Can't publish, list products or run the `snapshot` queries.** | Put the old images back and migrate down right after. An unfinished publish then goes on in the old image. |
-| 107 no activation evidence | Keep working. | Gives finished publishes an empty evidence mark, for the older images. |
-| 108 no release records | From before 107: **can't sign, publish or admit orders.** From 107 on: work on either schema. | Puts empty tables back, without the old verifier or its roles. That doesn't bring an image from before 107 back: fix forward. |
 | 109 usage events | Keep working, and send none. | Refuses once a store has an ID or a deletion waits: these rows are the only way to find a store in PostHog. Leave the tables in place. |
 | 110 usage statistics switch | Ignore it, and **an image with 109 sends for stores that turned it off**: clear `POSTHOG_PROJECT_KEY` in web and worker first. | Refuses while a store has it off. |
 | 111 Designer totals | Keep working, and count nothing. | Drops the days that weren't sent yet. |
 | 112 features per store | Ignore them: every store has what its plan gives. | Refuses while a store has an exception or a change is on record. |
 | 113 monitor reads Shopify failures | Keep working. | First remove `aggregateFiles.shopify` from the heartbeat's configuration. Otherwise the signal becomes unknown, which mails, also with an older `snapshot`. |
 | 114 dashboard | Ignore it, but **a web image from before the dashboard has no program for its service**: take `dashboard` out of `COMPOSE_PROFILES` first. | Stop the dashboard first: it can't show anything without it. |
-
-### Next production release
-
-Production runs an image from before migration 98. **The server goes first, on the running Shopify version's profile, and the Shopify version last.** So signing never pauses; publishing and saving some method prices fail for the few minutes between steps 3 and 4.
-
-**The release is one fixed commit on `main`:** `f80eeaa3a9ee343f66af8c839109cd29b1a0be33`, which adds the profile `prod-staging30-ad59f28f-20261228`. `main` goes on meanwhile, with later migrations and Shopify versions, and a later fix goes into the next release. So take everything from this commit, never from the newest `main`:
-- **Migrations:** `IMG=ghcr.io/optidigi/insignia-heartbeat:sha-<commit>`. This release ends at 108; later rows in the table above don't belong to it.
-- **Promote check:** from a checkout of this commit.
-- **Images:** `gh workflow run release.yml -f commit=<commit>`. Without `commit` it releases the newest `main`.
-- **Infra:** its Compose file must keep working with this commit. Until this release is done, a setting or service that only a later commit knows must stay optional and off.
-
-Do it in one session:
-
-1. **Prepare.** The Shopify version exists, inactive: `1314793881601` ([binding](prod-staging30-ad59f28f-20261228-release-binding.json)). Remove `TRACK_VERIFIER_IMAGE` and `DERIVE_VERIFIER_MANIFEST_SHA256` from infra's `prod.env`: no verifier image is built any more, and the tracker waits until all tracked images are from one build. Keep `VERIFIER_IMAGE` and `VERIFIER_MANIFEST_SHA256`; the verifier keeps running until step 4. Have two infra changes ready: the tracker (`bin/images.py`) must read far enough back to find this commit's images, because it only sees the newest 500 versions of each; and a reviewed pull request that takes out the verifier, its own tests included, to merge in step 4.
-2. **No unfinished publish.** Both counts must be 0, now and again right before step 3: the new images can't restore a product that the old one still holds. Then apply migrations 98 to 104.
-   ```sql
-   SELECT count(*) FROM m4_publication_progress WHERE phase<>'active';
-   SELECT count(*) FROM m5_activation_state WHERE hold IS NOT NULL AND kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED');
-   ```
-3. **The images.** In the [promote check](#promote-to-production) only the line `production ledger` may fail, with exactly 105 to 108 as not applied.
-4. **At once after the images:** first check that infra's deploy is finished and good (it starts only after infra's `validate` passes on the tracker's commit, and is normally done about 10 minutes after `:stable` moves), because it may still put `3ee3ab1d` back, which can't sign after 105: `/var/lib/infra/last-sync.json` names the tracker's commit with an empty `failed`, and the new images run. The second count must be 0 again, or 106 refuses; the first may not be, because a new publish can't finish before 107. If the second isn't 0, release `3ee3ab1d` again and finish that publish there. Then 105, 106 and 107. Until 107 no publish can finish, and a method price that live products inherit can't be saved. The monitor's snapshot needs 106. Then check signing, a publish and an order. Next, merge the infra pull request that takes out the `verifier` service and its two settings in `prod.env`, and check that its container is gone: it doesn't know the new profile, so it would fail the deploy of step 5 and infra would put the old profile back. Then apply 108. After 105 there is no way back to `3ee3ab1d` without migrating down and, once the verifier is out, putting it back first; after 108 none at all.
-5. **The Shopify version**, then the profile ([step 5](#deploy-next)). Until both are live, don't publish a product with more than 100 variant photos and don't take customization off: the old storefront file can't open such a product, and the old Functions don't refuse a taken-off one.
-6. **Clean up** once no older image is needed. Remove what is left of the verifier, and the publish hold's settings, scripts and secrets, from infra. Then drop the five unused roles. Migrations can't, because roles belong to the whole server. As the schema owner, in each database of that server:
-   ```sql
-   DROP OWNED BY insignia_publication_hold, insignia_publication_operator, insignia_release_append;
-   DROP OWNED BY insignia_release_operator, insignia_release_owner;
-   ```
-   and then once:
-   ```sql
-   DROP ROLE insignia_publication_hold, insignia_publication_operator, insignia_release_append;
-   DROP ROLE insignia_release_operator, insignia_release_owner;
-   ```
-
-Delete this section when this release is done.
 
 ## Production artifact custody
 
@@ -548,7 +505,7 @@ On weekdays at 09:00 UTC the workflow releases the newest `main` by itself, but 
 - The Git tag `stable` is an ancestor of `main`, and Renovate is the only author and co-author since then.
 - Only dependency files changed (`AUTO_PATHS` in the workflow): manifests, the pnpm lockfile, Dockerfiles, workflows and the Node pins. So a migration, a release profile, a Shopify Function input, a Wasm pin or any source file waits for a person.
 - pg-boss, pg, kysely, `@shopify/shopify-api` and the Node major are the same, every check on the commit is green, and its five images exist.
-- The Git tag `release-hold` doesn't exist. A manual release of anything but the newest `main` sets it, and a manual release of the newest `main` removes it. To pause by hand: `git push -f origin origin/main:refs/tags/release-hold`.
+- The Git tag `release-hold` must not exist. A manual release of anything but the newest `main` sets it, and a manual release of the newest `main` removes it. To pause by hand: `git push -f origin origin/main:refs/tags/release-hold`.
 
 Automatic releases aren't recorded in [Deployed identities](../../docs/delivery/state.md#deployed-identities). Before a rollback, take the previous commit from the runs of [release.yml](../../.github/workflows/release.yml).
 
@@ -588,7 +545,7 @@ Additive migrations stay applied when images roll back, so the `production ledge
 
 The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do this and names the versions that must never be released. Record the basis first; it covers going back to the current Active version too. Take the candidate's identities from its release binding, and those of the Active version and its rollback from [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
-To read the rollback to Staging 15 back: `maxLineFlags` 0, `moduleHash` `912c95ae…`, theme asset version `01a299c7-fb0c-7b10-9719-bd0208dae0d7` with 22 assets (`6528984c`), Functions `75db1b4c` (API 2026-10) with modules `45533d90…` / `b4a9ec5e…`, [infra #92](https://github.com/Optidigi/infra/pull/92). Once production runs a later image than `3ee3ab1d`, Staging 15 no longer works: fix forward until a next version is Active and Staging 21b is its rollback.
+To read the rollback to Staging 21b back: `maxLineFlags` 1 and the identities in [its binding](prod-staging21b-6dab481b-20261223-release-binding.json).
 
 **Before activating:**
 1. Release the images that carry the binding to `:stable` under the current profile ([Promote to production](#promote-to-production)), and read production back.
@@ -601,6 +558,7 @@ To read the rollback to Staging 15 back: `maxLineFlags` 0, `moduleHash` `912c95a
    ```sh
    shopify app release --config shopify.app.prod.toml --version "$CANDIDATE_VERSION_TAG" --allow-updates
    ```
+   Run it from the candidate's package with the order card's `node_modules` in place. Without them the CLI refuses before it releases anything ("Type reference for admin.order-details.block.render could not be found").
 2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, and the Active module config matches the candidate's `moduleHash`. If this fails, don't merge the infra PR; roll back.
 3. Merge the infra PR at once. Once infra's `validate` passes, infra-sync recreates web with the new profile. [Signing pauses](#signing-pause) only when the versions differ in something the store check compares.
 
@@ -614,18 +572,9 @@ To read the rollback to Staging 15 back: `maxLineFlags` 0, `moduleHash` `912c95a
 - Record the activation in [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
 **Rollback:**
-- **Shopify and profile.** To a profile with a lower `maxLineFlags`, change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. To Staging 15: revert [infra #99](https://github.com/Optidigi/infra/pull/99) with the current image pins, then run `shopify app release --config shopify.app.prod.toml --version prod-staging15-6528984c-20261221 --allow-updates`.
-- **What shoppers lose on Staging 15.** Its theme and Functions refuse carts signed with flags 1 until the customer renews them, and in currencies other than USD and EUR customizing doesn't work. So count the sets first ([rollback limits](#rollback-limits)) and prefer fixing forward.
-- **Server.** To the commit in [Deployed identities](../../docs/delivery/state.md#deployed-identities), which runs the same profile. The oldest one possible is `c9e8f718`, which doesn't know Staging 21b: first put the profile and Shopify back on Staging 15.
-
-  | Image | `c83c37b91dda1e73e61504714cf9dd8b56e15a9a` (current rollback) | `c9e8f7183345c69ea938c7c0d767a825443048a2` (only after Staging 15 is back) |
-  | --- | --- | --- |
-  | Web | `sha256:163c0aa7256c660d9055757dafc9ff996cdd67822a2e2171ebf71e5857a50482` | `sha256:f962425e15adda88982a1d1b24b18d0374fd3f022017192e68be8a056a30d671` |
-  | Worker and signer | `sha256:e593ea4371a425706b186e0c88e105e6cd562e275244b8f1483cf8afa279d222` | `sha256:2d06ee97da3abc2ebd7266cbe631a4b563411bfb73d1c6822aa128e7d34cf31a` |
-  | Monitor | `sha256:61e5fd79cc434db17d7338356964935cc98fcf814e61169d9d76376426b42618` | `sha256:34ed32cc5b1ef1af55e8c8aaf28920419bf1e227f28ce6729842d87c0c7e6699` |
-  | Host inspector | `sha256:af01c45059f8e3a3e9e5d880ab731ee9d99ed6c593379f57e2f54c69d92dfa60` | `sha256:e8ac7e57e9523bee20733cdc3b5ef588b279ab0ff533a184e0b3f184aceebde0` |
-  | Site | `sha256:8a5f4ece2465c232e7296411890fb9aa7beefe9a5be08cc8ce102f6768fbe967` | `sha256:5c6641327ec7eecd738732b7c1f1753bf86894c811f884474a16defc49bb0b23` |
-
+- **Shopify and profile.** To a profile with a lower `maxLineFlags`, change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. To Staging 21b: revert [infra #141](https://github.com/Optidigi/infra/pull/141) with the current image pins. Then, from the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-staging21b-6dab481b-20261223 --allow-updates --allow-deletes`. It removes the order card, which the CLI refuses without `--allow-deletes`.
+- **What Staging 21b lacks.** The order card on Shopify's order page. On its profile company customers can't add or renew customized items, though its Functions still accept company prices that are already signed. It also doesn't refuse a product whose customization was taken off. So prefer fixing forward.
+- **Server.** None now ([rollback limits](#rollback-limits)).
 - **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, web runs the restored profile, and web and worker are healthy.
 
 ## Apply a migration through the guarded schema owner

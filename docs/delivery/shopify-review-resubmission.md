@@ -7,7 +7,7 @@ This is the live checklist. The owner decides when to resubmit ([active assignme
 2. **Reviewer instructions.** Paste v10 into Shopify ([where it is](#reviewer-instructions)), not the older text that is saved there.
 3. **Listing text.**
    - Customized products sell in every active Market and every currency Shopify offers.
-   - Company customers (Shopify B2B) buy at their own prices. Say this only once production runs with company prices ([state](state.md#active-assignment)); until then say that customers signed in to a company account can't buy customized products yet. Volume prices are not supported either way.
+   - Company customers (Shopify B2B) buy at their own prices. Volume prices are not supported.
    - Gift cards can't be customized.
    - After an uninstall, the designs and files of orders stay until Shopify asks for erasure (about 48 hours) or at most 72 hours, and are back after a reinstall in that time. A setup's uploaded photos stay until that request, or 30 days. Uploads that were never ordered go at once; a design already in a cart is kept like the design of an order.
 4. **Screenshots.** Replace those that show the old **Preview** and **Test** buttons (now **Preview in store**) or the old Products page.
@@ -27,7 +27,7 @@ Shopify reported this on 9 December. Every fault is fixed and live in production
 | 2.1.1 Artwork | **Browse files** closed the uploader without a usable file chooser | The chooser opens, cancelling keeps the uploader open, and a chosen file lands on the design |
 | 4.5.4, 4.5.5 Reviewer access | | Follow the instructions from an independent session, in the Shopify admin and in the store. Nothing outside Shopify may ask for a login |
 
-**Last full checks:** on 23 December, part A of the instructions and a paid EUR test order on production, and part B with the test app in a new pound store. On 26 December the table above and part B passed on Staging 28 in a new euro store, except a reviewer's own login. Production needs them again after the next release.
+**Last full checks:** on 23 December, part A of the instructions and a paid EUR test order on production, and part B with the test app in a new pound store. On 26 December the table above and part B passed on Staging 28 in a new euro store, except a reviewer's own login. Production needs them again: it has a new release since 29 December.
 
 **Not checked:** the native Safari file chooser on macOS and iOS (the same steps passed in Playwright's WebKit; the owner chose to skip Safari unless a Mac or iPhone becomes available), and opening the Shopify admin with a reviewer's own login.
 
@@ -35,7 +35,7 @@ Shopify reported this on 9 December. Every fault is fixed and live in production
 
 The text to paste is **v10**, outside Git because it is private: `~/insignia-qa/shopify-review/block-v10.txt` on the operator host. The store password is only in Shopify. Part A uses the product on `insignia-rewrite-dev`, which sells in the United States only and has no country selector: USD 10.00 plus USD 5.00 for a print, two pieces for USD 30.00. Part B uses the reviewer's own store and covers countries, orders and plans.
 
-It describes the next release, with artwork up to 20 MB. Before you paste it, walk through it on production after that release. Production until then matches v9, in the same folder.
+It describes what production runs since 29 December, with artwork up to 20 MB. Before you paste it, walk through it on production.
 
 ## During the next review
 
