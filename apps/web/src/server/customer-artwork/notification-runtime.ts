@@ -203,7 +203,10 @@ export function ensureCustomerArtworkNotificationRuntime(env: NodeJS.ProcessEnv 
           try {
             const result = await delivery.deliverPending(1);
             if (result.sent) webObservability.logger.info('customer_artwork_notification', { count: result.sent });
-            return { ...result, ...(result.deferred || result.uncertain ? { unavailable: true } : {}) };
+            const unsent = (result.deferred ?? 0) + (result.uncertain ?? 0);
+            // A later attempt, the dashboard or the monitor's count of waiting emails takes it from here.
+            if (unsent) webObservability.logger.warn('customer_artwork_notification', { count: unsent });
+            return { ...result, ...(unsent ? { unavailable: true } : {}) };
           } finally {
             activeSignal = undefined;
           }

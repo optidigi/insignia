@@ -3,6 +3,8 @@ import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import type { RuntimeErrorClass, RuntimeEvent, RuntimeLogDetails } from '@insignia/observability';
 import { createObservability } from '@insignia/observability';
+import { UninstallSubscriptionError } from '@insignia/shopify';
+import { WorkerTargetFailure } from '../dist/failure-detail.js';
 import { createHeldRowReporter } from '../dist/held-rows.js';
 import { createWorkerReconciliation } from '../dist/reconciliation.js';
 import type { PgBossRuntime } from '../dist/runtime.js';
@@ -537,6 +539,28 @@ test('signing key destruction is a known runtime event for the real logger', () 
   });
 });
 
+test('an enrollment that worked in between makes a later outage a new one', async () => {
+  const store = { shopId: '0cb4bd8b-db47-477a-bb79-c07b9691fa73', installationGeneration: '2' };
+  const outage = async () => {
+    throw new WorkerTargetFailure(store, new UninstallSubscriptionError('HTTP_5XX'));
+  };
+  const errorsAfter = async (between: () => Promise<typeof store | undefined>) => {
+    const input = fixture();
+    let at = Date.parse('2026-12-01T00:00:00Z');
+    input.clock = () => new Date(at);
+    const maintenance = createWorkerReconciliation(input);
+    for (const runOnce of [outage, between, outage]) {
+      input.lifecycle = { runOnce };
+      await maintenance.runOnce();
+      at += 10 * 3_600_000;
+    }
+    await maintenance.stop();
+    return input.errors.filter(({ metadata }) => metadata?.errorClass === 'UNINSTALL_ENROLLMENT_UNAVAILABLE').length;
+  };
+  assert.equal(await errorsAfter(async () => store), 0);
+  assert.equal(await errorsAfter(async () => undefined), 1);
+});
+
 test('every class reconciliation reports reaches the operator through the real logger', async () => {
   const lines: Record<string, unknown>[] = [];
   const real = createObservability({
@@ -582,7 +606,7 @@ test('every class reconciliation reports reaches the operator through the real l
   Object.assign(input.core, clean.core);
   input.artwork.cleanup = clean.artwork.cleanup;
   input.purchases = { recover: async () => undefined, discoverChanges: async () => undefined };
-  input.lifecycle = { runOnce: async () => {} };
+  input.lifecycle = { runOnce: async () => undefined };
   keysFail = false;
   input.core.uninstallPrivacy.status = async () => ({
     blockedReceiptCount: 0,

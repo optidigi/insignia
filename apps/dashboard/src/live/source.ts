@@ -1,4 +1,5 @@
 import type { DashboardChange, DashboardFacts, OperatorChange, Switchboard } from '@insignia/database';
+import type { DesignerUse } from '../data/analytics.ts';
 import { PRODUCTS, type Seen, type Source } from '../data/dashboard.ts';
 import type { Change, Crashes, LoggedChange } from '../data/types.ts';
 import { readMonitor } from './monitor.ts';
@@ -40,10 +41,15 @@ function readLogged({ id, at, by, store, reason, ...entry }: DashboardChange): L
   return { id, at, by, store, change, subject, reason };
 }
 
+/** The day that the Designer's daily totals went live. */
+const COUNTED_SINCE = '2026-12-29';
+
 export function createLiveSource(from: {
   facts: DashboardFacts;
   board: Switchboard;
   crashes: () => Promise<Crashes>;
+  knownCrashes: () => Crashes;
+  designerUse: (period: { from: string; until: string }) => Promise<DesignerUse>;
   monitor: string | null;
   release: { commit: string; migrations: readonly string[] };
 }): Source {
@@ -85,6 +91,9 @@ export function createLiveSource(from: {
   return {
     now,
     stores: facts.stores,
+    installations: facts.installations,
+    countedSince: COUNTED_SINCE,
+    designerUse: from.designerUse,
     find: facts.find,
     async switches() {
       const { audiences, exceptions, testStores } = await board.list();
@@ -127,6 +136,7 @@ export function createLiveSource(from: {
       };
     },
     crashes: from.crashes,
+    knownCrashes: from.knownCrashes,
     async changes({ store, id, atMost }) {
       // An ID comes from the address bar.
       if (id !== undefined && !/^\d{1,18}$/.test(id)) return [];

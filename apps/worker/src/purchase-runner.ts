@@ -10,7 +10,7 @@ import {
 } from '@insignia/database';
 import type { TrackUsage } from '@insignia/observability';
 import type { ShopifyOrderChangesPage, ShopifyOrderChangesTarget } from '@insignia/shopify';
-import { PurchaseReceiptFailure, WorkerTargetFailure } from './failure-detail.js';
+import { OUTAGE_PERSISTS_MS, PurchaseReceiptFailure, WorkerTargetFailure } from './failure-detail.js';
 
 type OrderTarget = { shopId: string; installationGeneration: string; orderId: string };
 
@@ -79,7 +79,7 @@ export function createPurchaseRunner(input: {
         failureClass: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
       });
       const final = hint.attempts >= PURCHASE_RECEIPT_ATTEMPTS;
-      throw new PurchaseReceiptFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE', final);
+      throw new PurchaseReceiptFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE', { final });
     }
   }
   const unreadable = new Map<string, { kind: PurchaseDiscoverySkip['failureKind']; attempts: number }>();
@@ -151,14 +151,19 @@ export function createPurchaseRunner(input: {
             try {
               input.onError?.(
                 'PURCHASE_DISCOVERY_ORDER_SKIPPED',
-                new WorkerTargetFailure(claim, error, 'Discovery skipped an unreadable order', true),
+                new WorkerTargetFailure(claim, error, 'Discovery skipped an unreadable order', { final: true }),
               );
             } catch {}
           }
         } catch (error) {
           await input.core.purchases.failPurchaseDiscovery(claim);
           try {
-            input.onError?.('PURCHASE_DISCOVERY_UNAVAILABLE', new WorkerTargetFailure(claim, error));
+            // A failed window stays, so its end is about when the failures began.
+            const temporaryUntil = Date.parse(claim.until) + OUTAGE_PERSISTS_MS;
+            input.onError?.(
+              'PURCHASE_DISCOVERY_UNAVAILABLE',
+              new WorkerTargetFailure(claim, error, undefined, { temporaryUntil }),
+            );
           } catch {}
         }
       }
@@ -177,7 +182,10 @@ export function createPurchaseRunner(input: {
           try {
             input.onError?.(
               'PURCHASE_DISCOVERY_UNAVAILABLE',
-              new WorkerTargetFailure(skip, error, 'Discovery skip retry failed'),
+              // The skip itself was an error, and the dashboard lists the order until it is read.
+              new WorkerTargetFailure(skip, error, 'Discovery skip retry failed', {
+                temporaryUntil: Number.POSITIVE_INFINITY,
+              }),
             );
           } catch {}
         }

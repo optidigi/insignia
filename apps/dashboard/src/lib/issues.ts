@@ -1,5 +1,6 @@
 import { COPY_REPORT, COPY_REPORT_SHORT, type ErrorWords, explainError } from '@insignia/observability/error-words';
 import type { Crashes, CrashGroup, Problem, ProblemKind, StoreRef } from '../data/types.ts';
+import { DAY } from './format.ts';
 import { groupProblems, type ProblemGroup } from './problems.ts';
 import { type Area, problemWords } from './words.ts';
 
@@ -57,7 +58,6 @@ export function problemIssue({ first, all }: ProblemGroup): Issue {
 }
 export const problemIssues = (problems: readonly Problem[]) => groupProblems(problems).map(problemIssue);
 
-const DAY = 24 * 60 * 60_000;
 /** An error from PostHog in plain words. Null when the database already shows it, or for an outage that is over. */
 export function errorIssue(error: CrashGroup, now: Date): (Issue & { words: ErrorWords }) | null {
   const words = explainError(error.title, error.detail);

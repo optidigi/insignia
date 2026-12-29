@@ -5,7 +5,7 @@ export type Settings = {
   /** The address in the browser. Only its own pages may change something. */
   origin: string;
   database: string;
-  /** A key that may only read error tracking. */
+  /** A key that may read error tracking and query events. */
   posthog: { key: string; project: string } | null;
   /** Where the server's monitor writes its counts. */
   monitor: string | null;

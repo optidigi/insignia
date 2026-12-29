@@ -1,3 +1,5 @@
+import type { Analytics, Period } from './analytics.ts';
+
 /** Everything the screens show and change (`dashboard.ts`), from the database or from the sample. Times are ISO strings. */
 
 /** `SWITCHABLE_FEATURES` and `FEATURE_AUDIENCES` of @insignia/contracts; `live/source.ts` fails to compile otherwise. */
@@ -227,12 +229,16 @@ export interface DashboardData {
   find(search: string): Promise<FoundStore[]>;
   findStore(domain: string): Promise<StoreRef | null>;
   features(): Promise<FeatureOverview>;
-  /** Everything open, oldest first; also what Data shows. */
+  /** Everything open, oldest first; also what Privacy shows. */
   problems(): Promise<Problem[]>;
   /** What was tried again or marked as handled, newest first. */
   handled(): Promise<LoggedChange[]>;
   data(): Promise<DataOverview>;
   crashes(): Promise<Crashes>;
+  /** What was read last, without waiting for PostHog. */
+  knownCrashes(): Crashes;
+  /** Of merchants, or of our own test stores. */
+  analytics(period: Period, test: boolean): Promise<Analytics>;
   system(): Promise<SystemOverview>;
   /** Null when the store, feature or problem isn't there anymore, or the problem's store is erased. */
   changeContext(change: Change): Promise<ChangeContext | null>;

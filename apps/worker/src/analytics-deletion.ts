@@ -1,5 +1,6 @@
 import type { StoreAnalyticsRepository } from '@insignia/database';
 import { posthogHost } from '@insignia/observability';
+import { AnalyticsUnavailableError } from './failure-detail.js';
 
 const PAGE = 100;
 /** PostHog deletes at most this many persons per call; a store with more gets the rest a day later. */
@@ -7,6 +8,10 @@ const MAX_PERSONS = 1000;
 /** For all calls of one pass together, so that a stopping worker never waits longer. */
 const PASS_MS = 15_000;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+const unavailable = (): never => {
+  throw new AnalyticsUnavailableError('PostHog gave no answer');
+};
 
 /** Deletes an erased store's persons, with their events, from PostHog (specification §13.3). */
 export function createAnalyticsDeletion(input: {
@@ -28,9 +33,13 @@ export function createAnalyticsDeletion(input: {
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         redirect: 'error',
         signal,
-      });
+      }).catch(unavailable);
+      if (response.status === 429 || response.status >= 500) return unavailable();
       if (!response.ok) throw new Error(`PostHog answered ${response.status}`);
-      return response.json();
+      return response.json().catch((error: unknown) => {
+        if (error instanceof SyntaxError) throw error;
+        return unavailable();
+      });
     };
   }
   async function personsOf(call: ReturnType<typeof api>, analyticsId: string) {

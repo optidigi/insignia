@@ -350,7 +350,7 @@ test('the last queue attempt hands a receipt with attempts left to the recovery 
       target,
       new ShopifyOrderReadError('order_changed'),
       'PURCHASE_RECONCILIATION_UNAVAILABLE',
-      false,
+      { final: false },
     );
   });
   await assert.rejects(attempt(0), /Webhook processing failed/);
@@ -382,7 +382,7 @@ test('the last queue attempt of an exhausted receipt keeps the final failure: th
       target,
       new ShopifyOrderReadError('order_changed'),
       'PURCHASE_RECONCILIATION_UNAVAILABLE',
-      true,
+      { final: true },
     );
   });
   await assert.rejects(attempt(QUEUE_POLICY.retryLimit), /Webhook processing failed/);
@@ -412,7 +412,7 @@ test("only the job's own last attempt hands a receipt over, whatever its stored 
       target,
       new ShopifyOrderReadError('order_changed'),
       'PURCHASE_RECONCILIATION_UNAVAILABLE',
-      false,
+      { final: false },
     );
   });
   await assert.rejects(attempt(QUEUE_POLICY.retryLimit - 1), /Webhook processing failed/);
@@ -451,7 +451,7 @@ test("a receipt's own last attempt logs an error on any queue attempt; the job s
       target,
       new ShopifyOrderReadError('order_changed'),
       'PURCHASE_RECONCILIATION_UNAVAILABLE',
-      final,
+      { final },
     );
   });
   await assert.rejects(attempt(0), /Webhook processing failed/);

@@ -20,4 +20,4 @@ export function groupProblems(problems: readonly Problem[]): ProblemGroup[] {
 }
 
 /** The screen that shows it. */
-export const problemPlace = ({ kind }: Problem) => (kind === 'erasure-held' ? '/data' : '/errors');
+export const problemPlace = ({ kind }: Problem) => (kind === 'erasure-held' ? '/privacy' : '/errors');

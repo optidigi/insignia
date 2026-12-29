@@ -138,6 +138,12 @@ test('only our own faults are called a bug', () => {
     'wait',
     'The storage for files didn’t answer',
   ]);
+  const reconciled = (more: object) =>
+    says(job('PURCHASE_RECOVERY_UNAVAILABLE', { failureKind: 'order_read.provider_order_error', ...more }));
+  assert.deepEqual(reconciled({ httpStatus: 500 }), shopify);
+  assert.equal(reconciled({})?.[0], 'bug');
+  for (const providerKind of ['shop_context.access_denied', 'variant_availability.access_denied'])
+    assert.equal(says(buyer({ providerKind }))?.[0], 'bad', providerKind);
   assert.equal(says(job('ANALYTICS_DELETION_UNAVAILABLE'))?.[0], 'bad');
 });
 
@@ -147,9 +153,20 @@ test('an outage that is over and what the database shows are not listed, but a l
   assert.equal(shown(outage, 25), null);
   assert.ok(shown(page('designer'), 24 * 20));
   const orders = 'PURCHASE_DISCOVERY_UNAVAILABLE';
-  for (const failureKind of ['order_read.throttled', 'order_read.access_denied', 'credential.reauth_required'])
+  for (const failureKind of ['order_read.throttled', 'credential.reauth_required'])
     assert.equal(shown(job(orders, { failureKind })), null, failureKind);
-  assert.equal(shown(job(orders, { failureKind: 'order_read.provider_unavailable', httpStatus: 404 })), null);
+  for (const httpStatus of [401, 403, 404]) {
+    const failureKind = httpStatus === 404 ? 'order_read.provider_unavailable' : 'order_read.access_denied';
+    for (const event of ['queue_job_rejected', 'webhook_process_failed'] as const) {
+      const errorClass = event === 'queue_job_rejected' ? orders : 'ProcessingError';
+      const issue = shown(loggedErrorReport('worker', event, { errorClass, failureKind, httpStatus }));
+      assert.deepEqual(
+        [issue?.state, issue?.title],
+        ['bad', 'Insignia lost access to a store'],
+        `${event} ${httpStatus}`,
+      );
+    }
+  }
   assert.ok(shown(job(orders, { failureKind: 'order_read.invalid_provider_shape' })));
   assert.equal(shown(job('ShopPrivacyAuthorityRequired')), null);
 });

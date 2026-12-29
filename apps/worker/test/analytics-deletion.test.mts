@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createAnalyticsDeletion } from '../dist/analytics-deletion.js';
+import { AnalyticsUnavailableError } from '../dist/failure-detail.js';
 
 const store = '3a5f3c8e-7d4b-4c57-9b57-0d7f5f0a8a11';
 const person = (index: number, owner = store) => ({
@@ -74,4 +75,34 @@ test('the job stays, and nothing is deleted, without a key, on an error, or when
     assert.deepEqual(settled, []);
     assert.ok(requests.every(({ init }) => init.method !== 'POST'));
   }
+});
+
+test('only an answer that PostHog could not give counts as temporary', async () => {
+  const failure = (env: NodeJS.ProcessEnv, answer: () => Promise<Response>) =>
+    createAnalyticsDeletion({
+      env,
+      store: {
+        claimDeletion: async () => ({ analyticsId: store, personUuid: null }),
+        rememberDeletedPerson: async () => {},
+        settleDeletion: async () => {},
+      },
+      fetch: answer,
+    })
+      .runOnce()
+      .then(
+        () => assert.fail('the job must fail'),
+        (error: unknown) => error instanceof AnalyticsUnavailableError,
+      );
+  const status = (code: number) => async () => new Response('{}', { status: code });
+  assert.equal(await failure(configured, status(503)), true);
+  assert.equal(await failure(configured, status(429)), true);
+  assert.equal(
+    await failure(configured, async () => {
+      throw new DOMException('timed out', 'TimeoutError');
+    }),
+    true,
+  );
+  assert.equal(await failure(configured, status(401)), false);
+  assert.equal(await failure(configured, async () => new Response('<html>')), false);
+  assert.equal(await failure({}, status(200)), false);
 });
