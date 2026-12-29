@@ -40,13 +40,6 @@ export interface FunctionBuild {
   readonly transform: { readonly inputQuerySha256: string };
   readonly validation: { readonly inputQuerySha256: string };
 }
-/** Reads header flags 3: a set signed at a company's own garment prices (docs/architecture/CART-LINE-V3.md). */
-const COMPANY_PRICE_BUILD: FunctionBuild = Object.freeze({
-  sourceCommit: '34019d1b5a61d9e2c9344bba45c21f5510c5d131',
-  apiVersion: '2026-10',
-  transform: { inputQuerySha256: 'b2839750c8c3c5eb324abe77b89a276aea0f96d852e09d2b8e6be5d79f1e3520' },
-  validation: { inputQuerySha256: 'a2adb4d16d6be035cec3bf3f3891274660210e3492093af13bff3ae3dd91f208' },
-});
 /** Refuses customized items of a product whose customization was taken off, and a line without a signed base price. */
 const NO_MARKET_BUILD: FunctionBuild = Object.freeze({
   sourceCommit: 'f1e6813cfb70feebec850fe53e93e1a5c87144c8',
@@ -79,13 +72,6 @@ const entries = [
     functions: NO_MARKET_BUILD,
     app: SHOPIFY_APPS.production,
     maxLineFlags: 3,
-  },
-  {
-    name: 'prod-staging21b-6dab481b-20261223',
-    activeVersionRef: '1308188803073',
-    functions: COMPANY_PRICE_BUILD,
-    app: SHOPIFY_APPS.production,
-    maxLineFlags: 1,
   },
   {
     name: 'staging-insignia-staging-30-ad59f28f',
