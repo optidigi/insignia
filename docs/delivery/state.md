@@ -8,7 +8,7 @@ Updated 29 December 2026.
 
 **Two production releases before the resubmission** (owner, 25 and 28 December). There is no staging environment (owner, 29 December): [how changes are checked now](operating-model.md#work-in-verifiable-increments).
 
-1. **The hardening round, with company prices: live** since 01:19 UTC on 29 December ([deployed identities](#deployed-identities)). Signing, a publish and a paid test order (EUR) were checked on `insignia-prodfresh-1214` during the release.
+1. **The hardening round, with company prices: live** since 01:19 UTC on 29 December ([deployed identities](#deployed-identities)). The store checks after it passed on `insignia-prodfresh-1214` and `insignia-hardening-eu-1125`: two paid EUR test orders, equal amounts in the Designer, cart and checkout for EUR, USD and Canada, the merchant screens, and ordering at phone size.
 2. **Next: usage statistics, error reports, features per store and the owners' dashboard**, all on `main`. Production has none of them: its [PostHog settings](../../deployment/m5-runtime/README.md#worker-switches-and-triage) are empty and its [dashboard](../../deployment/m5-runtime/README.md#owners-dashboard) is off. The Designer's part needs a new Shopify version. Before production: every installed store must still be ours, or its owner gets 30 days' notice of the new terms, and the "last updated" dates of the privacy page and terms become the release day.
 3. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [backups](#what-the-shared-backup-must-do) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
 
@@ -24,14 +24,19 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 - **Translations:** no native speaker has read the newest German, French, Spanish and Italian texts.
 - **Accessibility:** NVDA, JAWS and VoiceOver, and any screen reader inside a real store. Orca was run against local pages on 20 December; where the focus goes during an upload and after Open request changed after that. Also a configured sold-out product and missing variant-cell descriptions in a live store.
 
+### Faults on production
+
+Found by the store checks of 29 December; the fixes go into the next release. Remove a line once its fix is live and seen working.
+- **Method price:** when a product with its own price is set to follow a method price of the same amount, the editor says "Published" although it still needs a publish. Until someone publishes, the shop doesn't follow new method prices.
+- **Photo deletion:** a photo that storage refused to delete once is never deleted again ([#1523](https://github.com/optidigi/insignia/pull/1523)). One test photo is stuck since 28 December, and the monitor mails about it every six hours.
+- **Horizon's sticky bar:** on phones the button text is cut off, and "Customization unavailable" squeezes the bar. The owner chooses the fix from pictures.
+
 ### Open checks
 
 Merged changes that were not seen working yet. Remove a line once it is done.
 
 **On our own test store in production:**
-- [#1340](https://github.com/optidigi/insignia/pull/1340): the shipping words of Orders and of Shopify's own list are the same in Dutch, and for a Scheduled order. The other states matched in English.
-- [#1488](https://github.com/optidigi/insignia/pull/1488): "Customization unavailable" in the shop's language in the sticky bar, on a real theme.
-- [#1414](https://github.com/optidigi/insignia/pull/1414): a variant that the shopper's Market doesn't sell. No test store has one yet.
+- [#1340](https://github.com/optidigi/insignia/pull/1340): the shipping words of Orders and of Shopify's own list are the same in Dutch, and for a Scheduled order. Unfulfilled and In progress matched in English.
 
 **On our own test store in production, right after the release with statistics and the dashboard, and before the first real merchant.** The crash list and the deletion need one PostHog key for production from the owner.
 - **Owners' dashboard:** an owner's first login. Look at its screens and changes before that, locally with sample data (`corepack pnpm dev:dashboard`).
