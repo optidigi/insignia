@@ -56,6 +56,9 @@ const failure = (read: Promise<unknown>) =>
   );
 
 describe.each(Object.entries(readers))('%s read', (_name, read) => {
+  it.each([permanent[401], permanent[403]])('a refusal has its own kind', async (fetchImpl) => {
+    expect(await failure(read(fetchImpl))).toMatchObject({ kind: 'access_denied' });
+  });
   it.each(Object.entries(transient))('%s is transient', async (_case, fetchImpl) => {
     expect((await failure(read(fetchImpl))).transient).toBe(true);
   });

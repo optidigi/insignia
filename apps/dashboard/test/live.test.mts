@@ -134,8 +134,11 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
     asked.push([url, init]);
     return answer();
   }) as typeof fetch);
-  const read = createCrashReader(posthog, () => at);
+  const { crashes: read, knownCrashes } = createCrashReader(posthog, () => at);
+  assert.deepEqual(knownCrashes(), { state: 'off' }, 'the menu waits for no answer');
   const crashes = await read();
+  assert.equal(knownCrashes(), crashes);
+  assert.equal(JSON.parse(String(asked[0]?.[1].body)).limit, 100);
   assert.deepEqual(
     crashes.state === 'read' &&
       crashes.groups.map(({ title, times, stores, lastSeenAt, days }) => [title, times, stores, lastSeenAt, days]),
@@ -150,7 +153,8 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
   at = 61_000;
   answer = () => new Response('', { status: 403 });
   assert.deepEqual(await read(), { state: 'failed' });
-  assert.deepEqual(await createCrashReader(null)(), { state: 'off' });
+  assert.equal(knownCrashes(), crashes, 'the last good answer');
+  assert.deepEqual(await createCrashReader(null).crashes(), { state: 'off' });
 });
 
 test('the use of the Designer is kept for some minutes per period, and a failure is told', async (t) => {

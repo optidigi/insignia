@@ -48,6 +48,7 @@ export function createLiveSource(from: {
   facts: DashboardFacts;
   board: Switchboard;
   crashes: () => Promise<Crashes>;
+  knownCrashes: () => Crashes;
   designerUse: (period: { from: string; until: string }) => Promise<DesignerUse>;
   monitor: string | null;
   release: { commit: string; migrations: readonly string[] };
@@ -135,6 +136,7 @@ export function createLiveSource(from: {
       };
     },
     crashes: from.crashes,
+    knownCrashes: from.knownCrashes,
     async changes({ store, id, atMost }) {
       // An ID comes from the address bar.
       if (id !== undefined && !/^\d{1,18}$/.test(id)) return [];

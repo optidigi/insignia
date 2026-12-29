@@ -13,7 +13,7 @@ import StoreName from '../components/StoreName.astro';
 import Time from '../components/Time.astro';
 import Layout from '../layouts/Layout.astro';
 import { count, formatMoment } from '../lib/format.ts';
-import { problemIssues } from '../lib/issues.ts';
+import { errorIssues, problemIssues } from '../lib/issues.ts';
 import { systemProblems } from '../lib/system.ts';
 import { button } from '../lib/ui.ts';
 
@@ -26,24 +26,26 @@ const [{ problems, newStores, counts, orderDays, plans, testStores, changes }, s
   data.crashes(),
 ]);
 const broken = systemProblems(system, now);
-const issues = problemIssues(problems);
-const ours = issues.filter(({ state }) => state === 'bad');
-const waiting = issues.length - ours.length;
+const found = problemIssues(problems);
+const reported = errorIssues(crashes, now);
+const issues = [...found, ...reported];
+const ours = [...found.filter(({ state }) => state !== 'wait'), ...reported.filter(({ state }) => state === 'bad')];
+const waiting = issues.filter(({ state }) => state === 'wait').length;
 const open = broken.length + ours.length;
 const room = Math.max(1, SHOWN - broken.length);
 const paid = plans.standard + plans.pro;
 const notLive = counts.installed - counts.live;
-const crashed = crashes.state === 'read' ? crashes.groups.length : null;
+const bugs = crashes.state === 'read' ? reported.filter(({ state }) => state === 'bug').length : null;
 ---
 
 <Layout title="Overview">
   <div class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1">
     <Status kind={open ? 'bad' : 'good'} class="size-6" />
-    <p class="text-xl font-semibold tracking-tight">{open ? `${count(open, 'thing')} need${open === 1 ? 's' : ''} you` : crashed === 0 ? 'Everything is fine' : 'Nothing needs you'}</p>
+    <p class="text-xl font-semibold tracking-tight">{open ? `${count(open, 'thing')} need${open === 1 ? 's' : ''} you` : bugs === 0 ? 'Everything is fine' : 'Nothing needs you'}</p>
     <p class="text-muted-foreground max-sm:w-full sm:ml-auto">Checked {formatMoment(now)}</p>
-    {crashed !== 0 && (
-      <p class="w-full text-muted-foreground"><a href="/errors?show=crash" class="inline-flex items-center gap-1 hover:text-foreground max-lg:min-h-11">
-        {crashed ? `${count(crashed, 'open crash', 'open crashes')} in our own code, for a developer` : 'Crashes in our own code can’t be read now'}<Chevron class="size-4" aria-hidden="true" />
+    {bugs !== 0 && (
+      <p class="w-full text-muted-foreground"><a href="/errors?show=bug" class="inline-flex items-center gap-1 hover:text-foreground max-lg:min-h-11">
+        {bugs ? `${count(bugs, 'open bug')} in Insignia` : 'Bugs in Insignia can’t be read now'}<Chevron class="size-4" aria-hidden="true" />
       </a></p>
     )}
   </div>

@@ -1,3 +1,9 @@
+import {
+  browserErrorReport,
+  type ErrorReport,
+  exceptionProperties,
+  loggedErrorReport,
+} from '@insignia/observability/error-report';
 import type { Installation } from '../data/analytics.ts';
 import { type FoundProblem, PRODUCTS, type Source, type StoredException, type StoreFacts } from '../data/dashboard.ts';
 import type {
@@ -19,7 +25,7 @@ import { sampleUse } from './analytics.ts';
 export const SAMPLES = {
   busy: 'Busy day',
   quiet: 'All fine',
-  crashes: 'Fine, with crashes',
+  crashes: 'Fine, with bugs',
   launch: 'No merchants yet',
   stopped: 'Work stopped',
   offline: 'No database',
@@ -342,26 +348,82 @@ function build(sample: SampleName, now: number) {
   return { stores, problems, audiences, log, requests, earlier };
 }
 
+/** As web, worker and the Designer report them. */
+const REPORTS: [ErrorReport, latest: number[], stores: number, age: number][] = [
+  [
+    browserErrorReport('designer', { type: 'TypeError', file: 'designer.js', line: 812, column: 14 }, {}),
+    [2, 3, 1, 4, 6, 11, 14],
+    6,
+    12 * MINUTE,
+  ],
+  [
+    loggedErrorReport('worker', 'queue_job_rejected', {
+      errorClass: 'ARTWORK_FILE_FAILED',
+      failureKind: 'unexpected.error',
+      errorSite: 'apps/worker/dist/artwork-runner.js:88',
+      errorFunction: 'inspectNext',
+    }),
+    [1, 0, 0, 2],
+    2,
+    9 * HOUR,
+  ],
+  [
+    loggedErrorReport('server', 'admin_request_failed', {
+      errorClass: 'ShopifyAdminUnavailableError',
+      providerCode: 'TIMEOUT',
+      adminRoute: 'catalog',
+    }),
+    [2, 0, 1, 0, 3, 0, 0, 1, 0, 0, 0, 2],
+    4,
+    3 * HOUR,
+  ],
+  [
+    loggedErrorReport('worker', 'queue_job_rejected', {
+      errorClass: 'LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE',
+      failureKind: 'product_fields.unauthorized',
+    }),
+    [1],
+    1,
+    5 * HOUR,
+  ],
+  // Over, and already a problem of the store.
+  [
+    loggedErrorReport('server', 'buyer_request_failed', {
+      errorClass: 'ProviderReadUnavailable',
+      providerKind: 'shop_context.network',
+      buyerStage: 'config',
+    }),
+    [3, 0, 0],
+    1,
+    2 * DAY,
+  ],
+  [
+    loggedErrorReport('worker', 'queue_job_rejected', {
+      errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE',
+      failureKind: 'order_read.throttled',
+    }),
+    [23],
+    23,
+    25 * MINUTE,
+  ],
+];
 const CRASHES: Record<'busy' | 'none', Crashes> = {
   busy: {
     state: 'read',
-    groups: (
-      [
-        ['TypeError', 'designer, frame.ts, showPlacement', [2, 3, 1, 4, 6, 11, 14], 6, 12 * MINUTE],
-        ['merchant_products_failed', 'server, SHOPIFY_TIMEOUT', [2, 0, 1, 0, 3, 0, 0, 1, 0, 0, 0, 2], 4, 3 * HOUR],
-        ['worker_task_failed', 'worker, STORAGE_UNAVAILABLE', [3, 0, 0], 1, 2 * DAY],
-      ] as const
-    ).map(([title, detail, latest, stores, age], at) => ({
-      id: `e${at + 1}`,
-      title,
-      detail,
-      times: latest.reduce((sum: number, day) => sum + day, 0),
-      stores,
-      days: [...Array(30 - latest.length).fill(0), ...latest],
-      firstSeenAt: iso(Date.now() - latest.length * DAY + 2 * HOUR),
-      lastSeenAt: iso(Date.now() - age),
-      url: 'https://eu.posthog.com/error-tracking',
-    })),
+    groups: REPORTS.map(([sent, latest, stores, age], at) => {
+      const [first] = exceptionProperties(sent).$exception_list;
+      return {
+        id: `e${at + 1}`,
+        title: first?.type ?? '',
+        detail: first?.value ?? '',
+        times: latest.reduce((sum, day) => sum + day, 0),
+        stores,
+        days: [...Array(30 - latest.length).fill(0), ...latest],
+        firstSeenAt: iso(Date.now() - latest.length * DAY + 2 * HOUR),
+        lastSeenAt: iso(Date.now() - age),
+        url: 'https://eu.posthog.com/error-tracking',
+      };
+    }),
   },
   none: { state: 'read', groups: [] },
 };
@@ -376,6 +438,8 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
   const started = clock().getTime();
   const time = () => clock().getTime();
   const state = build(sample, started);
+  const crashes: Crashes =
+    sample === 'stopped' ? { state: 'failed' } : CRASHES[sample === 'busy' || sample === 'crashes' ? 'busy' : 'none'];
   const reference = (id: string | null): StoreRef | null => {
     const found = state.stores.find((store) => store.id === id);
     return found ? { id: found.id, domain: found.domain } : null;
@@ -468,11 +532,8 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         posthog: sample === 'busy' ? { waiting: 1, oldestAt: iso(started - 8 * DAY) } : { waiting: 0, oldestAt: null },
       };
     },
-    async crashes() {
-      return sample === 'stopped'
-        ? { state: 'failed' }
-        : CRASHES[sample === 'busy' || sample === 'crashes' ? 'busy' : 'none'];
-    },
+    crashes: async () => crashes,
+    knownCrashes: () => crashes,
     async installations() {
       const cameBack = new Set(state.earlier.map(({ storeId }) => storeId));
       return [

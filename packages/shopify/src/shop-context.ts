@@ -26,6 +26,7 @@ export class ShopContextError extends Error {
       | 'credential_unavailable'
       | 'network'
       | 'provider_unavailable'
+      | 'access_denied'
       | 'provider_error'
       | 'invalid_shape'
       | 'wrong_shop',
@@ -81,6 +82,7 @@ export async function readShopContext(
     );
     if (response.status !== 200) await response.body?.cancel().catch(() => {});
     if (transientStatus(response.status)) throw new ShopContextError('provider_unavailable');
+    if (response.status === 401 || response.status === 403) throw new ShopContextError('access_denied');
     if (response.status !== 200) throw new ShopContextError('provider_error');
     if (!response.body) throw new ShopContextError('invalid_shape');
     const reader = response.body.getReader();

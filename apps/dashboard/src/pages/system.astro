@@ -3,7 +3,9 @@ import Card from '../components/Card.astro';
 import Status from '../components/Status.astro';
 import Layout from '../layouts/Layout.astro';
 import { count } from '../lib/format.ts';
+import { asksReport, report } from '../lib/report.ts';
 import { systemChecks } from '../lib/system.ts';
+import { button } from '../lib/ui.ts';
 
 const { data } = Astro.locals;
 const system = await data.system();
@@ -36,6 +38,7 @@ const elsewhere = [
                 <p class="font-medium">{name}</p>
                 <p class="text-muted-foreground">{says}</p>
                 {todo && <p class:list={['mt-1', state === 'bad' && 'font-medium']}>{todo}</p>}
+                {asksReport(todo) && <button type="button" class={`${button()} mt-2`} data-copy={report(name, { 'What the dashboard says': says, Seen: data.now().toISOString(), 'Database version': system.schema.version, 'Version of the dashboard': system.commit })}>Copy report</button>}
               </div>
               <Status kind={state}>{words[state]}</Status>
             </li>

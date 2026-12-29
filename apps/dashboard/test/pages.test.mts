@@ -105,15 +105,21 @@ test('the old address of Privacy still works', async () => {
   assert.match((await ask('busy', '/privacy')).html, /<h1[^>]*>Privacy</);
 });
 
-test('Overview says that everything is fine only when crashes are read and there are none', async () => {
+test('Overview says that everything is fine only when bugs are read and there are none', async () => {
   const says = async (sample: string) => {
     const { html } = await ask(sample, '/');
-    return [
-      html.includes('Everything is fine'),
-      /(\d+ open crash|Crashes in our own code can’t be read)/.exec(html)?.[1],
-    ];
+    return [html.includes('Everything is fine'), /(\d+ open bug|Bugs in Insignia can’t be read)/.exec(html)?.[1]];
   };
   assert.deepEqual(await says('quiet'), [true, undefined]);
-  assert.deepEqual(await says('crashes'), [false, '3 open crash']);
-  assert.deepEqual(await says('stopped'), [false, 'Crashes in our own code can’t be read']);
+  assert.deepEqual(await says('crashes'), [false, '2 open bug']);
+  assert.deepEqual(await says('stopped'), [false, 'Bugs in Insignia can’t be read']);
+});
+
+test('the menu counts what needs us as the tab on Errors does', async () => {
+  const { html } = await ask('busy', '/errors');
+  const text = html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  const [, menu] = /Errors (\d+) need you/.exec(text) ?? [];
+  const [, tab] = /All \d+ Needs you (\d+)/.exec(text) ?? [];
+  assert.ok(tab);
+  assert.equal(menu, tab);
 });

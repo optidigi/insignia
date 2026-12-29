@@ -235,6 +235,8 @@ export interface DashboardData {
   handled(): Promise<LoggedChange[]>;
   data(): Promise<DataOverview>;
   crashes(): Promise<Crashes>;
+  /** What was read last, without waiting for PostHog. */
+  knownCrashes(): Crashes;
   /** Of merchants, or of our own test stores. */
   analytics(period: Period, test: boolean): Promise<Analytics>;
   system(): Promise<SystemOverview>;

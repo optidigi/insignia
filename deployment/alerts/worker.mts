@@ -1,3 +1,5 @@
+import { explainError } from '../../packages/observability/src/error-words.ts';
+
 const REQUIRED = ['availability', 'backup', 'processing', 'deletion'] as const;
 /** `shopify`: optional, because a server from before it doesn't send it. */
 const COMPONENTS = [...REQUIRED, 'shopify'] as const;
@@ -165,9 +167,10 @@ function validIssue(value: unknown): value is Issue {
 }
 const issueMail = (issue: Issue): Mail => {
   const state = ISSUE_EVENTS[issue.event as keyof typeof ISSUE_EVENTS];
+  const { title, what, todo } = explainError(issue.name, issue.description);
   return {
-    subject: `[Insignia production] ${state} error: ${issue.name}`,
-    text: `${state} error in Insignia production.\nError: ${issue.name}\nDetails: ${issue.description}\nhttps://eu.posthog.com/project/${issue.project}/error-tracking/fingerprint/${issue.fingerprint}`,
+    subject: `[Insignia production] ${state} error: ${title}`,
+    text: `${state} error in Insignia production.\n\n${title}\n${what}\nWhat to do: ${todo}\n\nDashboard: https://dashboard.insigniacustomizer.com/errors\nPostHog: https://eu.posthog.com/project/${issue.project}/error-tracking/fingerprint/${issue.fingerprint}\nCodes: ${issue.name} ${issue.description}`,
   };
 };
 const noticeMail = (details: Details, now: number): Mail => ({

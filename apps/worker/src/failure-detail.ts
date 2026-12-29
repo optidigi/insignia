@@ -181,6 +181,14 @@ function failureCodes(
     const providerCode = (error as { providerCode?: RuntimeLogDetails['providerCode'] }).providerCode;
     return { failureKind: 'uninstall_subscription.unavailable', ...(providerCode ? { providerCode } : {}) };
   }
+  if (error instanceof Error && error.name === 'ShopifyAdminUnavailableError')
+    return {
+      failureKind: `shopify_admin.${(error as { reason?: string }).reason ?? 'unavailable'}` as WorkerFailureKind,
+    };
+  if (error instanceof Error && error.name === 'CatalogReadError') {
+    const { kind, status } = error as { kind?: string; status?: number };
+    return { failureKind: `catalog.${kind}` as WorkerFailureKind, ...(status ? { httpStatus: status } : {}) };
+  }
   return { failureKind: 'unexpected.error', ...describeErrorSite(error) };
 }
 

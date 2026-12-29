@@ -24,6 +24,7 @@ export class VariantAvailabilityError extends Error {
       | 'invalid_request'
       | 'credential_unavailable'
       | 'provider_unavailable'
+      | 'access_denied'
       | 'provider_error'
       | 'invalid_provider_shape'
       | 'wrong_identity',
@@ -88,6 +89,7 @@ export async function readVariantAvailability(
         );
         if (response.status !== 200) await response.body?.cancel().catch(() => {});
         if (transientStatus(response.status)) throw new VariantAvailabilityError('provider_unavailable');
+        if (response.status === 401 || response.status === 403) throw new VariantAvailabilityError('access_denied');
         if (response.status !== 200) throw new VariantAvailabilityError('provider_error');
         const payload = jsonObject(await responseBody.read(response));
         if (graphqlTransient(payload?.errors)) throw new VariantAvailabilityError('provider_unavailable');

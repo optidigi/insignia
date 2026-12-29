@@ -49,7 +49,7 @@ test('a crash belongs to the store of the session, never to the staff member', a
   assert.deepEqual(report, {
     surface: 'admin',
     type: 'TypeError',
-    value: 'page_crashed',
+    value: 'page_crashed admin at Gone.js 1',
     place: { file: 'Gone.AbCdEf12.js', line: 1, column: 40 },
     crashed: true,
     release: undefined,

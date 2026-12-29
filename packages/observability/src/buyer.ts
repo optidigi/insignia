@@ -1,6 +1,7 @@
 import {
   type ErrorStore,
   providerKinds,
+  SHOPIFY_READ_KINDS,
   type UnexpectedErrorDiagnostic,
   UUID,
   unexpectedErrorDetails,
@@ -82,6 +83,7 @@ export const BUYER_PROVIDER_KINDS = [
     'invalid_request',
     'credential_unavailable',
     'provider_unavailable',
+    'access_denied',
     'provider_error',
     'invalid_provider_shape',
     'wrong_identity',
@@ -108,6 +110,7 @@ export const BUYER_PROVIDER_KINDS = [
     'credential_unavailable',
     'network',
     'provider_unavailable',
+    'access_denied',
     'provider_error',
     'invalid_shape',
     'wrong_shop',
@@ -125,23 +128,7 @@ export const BUYER_PROVIDER_KINDS = [
     'malformed_response',
   ] as const),
   ...providerKinds('catalog_context', ['missing', 'stale', 'wrong_identity', 'invalid', 'rate_conflict'] as const),
-  ...providerKinds('catalog', [
-    'credential_unavailable',
-    'http_error',
-    'missing_body',
-    'too_large',
-    'invalid_json',
-    'graphql_error',
-    'invalid_shape',
-  ] as const),
-  ...providerKinds('shopify_admin', [
-    'timeout',
-    'throttled',
-    'http_5xx',
-    'internal_server_error',
-    'network',
-    'unavailable',
-  ] as const),
+  ...SHOPIFY_READ_KINDS,
 ];
 export type BuyerProviderKind = (typeof BUYER_PROVIDER_KINDS)[number];
 const BUYER_PROVIDER_KIND_SET: ReadonlySet<string> = new Set(BUYER_PROVIDER_KINDS);

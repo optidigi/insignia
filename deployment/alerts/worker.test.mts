@@ -329,7 +329,7 @@ const issue = (eventId = 'issue-1') => ({
   name: 'PURCHASE_DISCOVERY_UNAVAILABLE',
   description: 'queue_job_rejected credential.refresh_network_or_timeout',
 });
-test('a new or returned error is mailed once, with its codes and a link', async () => {
+test('a new or returned error is mailed once, in plain words, with links and its codes', async () => {
   const f = fixture();
   for (let index = 0; index < 2; index++)
     assert.equal((await f.request('/v1/issues', issue(), issuesSecret)).status, 200);
@@ -337,8 +337,8 @@ test('a new or returned error is mailed once, with its codes and a link', async 
   assert.deepEqual(f.messages[0], {
     from: { email: 'alerts@insigniacustomizer.com', name: 'Insignia Alerts' },
     to: 'insignia@optidigi.nl',
-    subject: '[Insignia production] New error: PURCHASE_DISCOVERY_UNAVAILABLE',
-    text: `New error in Insignia production.\nError: PURCHASE_DISCOVERY_UNAVAILABLE\nDetails: queue_job_rejected credential.refresh_network_or_timeout\nhttps://eu.posthog.com/project/4711/error-tracking/fingerprint/${'a1'.repeat(32)}`,
+    subject: '[Insignia production] New error: Shopify didn’t answer',
+    text: `New error in Insignia production.\n\nShopify didn’t answer\nInsignia needed Shopify and got no answer.\nWhat to do: Nothing. A next try usually works. If it keeps coming back, look at shopifystatus.com.\n\nDashboard: https://dashboard.insigniacustomizer.com/errors\nPostHog: https://eu.posthog.com/project/4711/error-tracking/fingerprint/${'a1'.repeat(32)}\nCodes: PURCHASE_DISCOVERY_UNAVAILABLE queue_job_rejected credential.refresh_network_or_timeout`,
   });
   const returned = { ...issue('issue-2'), event: '$error_tracking_issue_reopened', project: '4711' };
   await f.request('/v1/issues', returned, issuesSecret);

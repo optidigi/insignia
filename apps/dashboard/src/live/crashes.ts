@@ -11,8 +11,9 @@ type Issue = {
   aggregations?: { occurrences: number; users: number; volume_buckets?: { value: number }[] } | null;
 };
 
-/** Open crash groups of the last 30 days. PostHog is asked at most once a minute, also when it doesn't answer. */
+/** Open errors of the last 30 days. PostHog is asked at most once a minute, also when it doesn't answer. */
 export function createCrashReader(posthog: PostHog, now = Date.now) {
+  let known: Crashes = { state: 'off' };
   let last: { at: number; crashes: Promise<Crashes> } | undefined;
   async function read({ project, ask }: NonNullable<PostHog>): Promise<Crashes> {
     try {
@@ -23,9 +24,9 @@ export function createCrashReader(posthog: PostHog, now = Date.now) {
         filterTestAccounts: false,
         // One part per day.
         volumeResolution: 30,
-        limit: 20,
+        limit: 100,
       })) as { results: Issue[] };
-      return {
+      known = {
         state: 'read',
         groups: results.map(({ id, name, description, first_seen, last_seen, aggregations }) => ({
           id,
@@ -40,14 +41,23 @@ export function createCrashReader(posthog: PostHog, now = Date.now) {
           url: `${HOST}/project/${project}/error-tracking/${encodeURIComponent(id)}`,
         })),
       };
+      return known;
     } catch (error) {
       logUnavailable('dashboard_crashes_unavailable', error);
       return { state: 'failed' };
     }
   }
-  return async (): Promise<Crashes> => {
+  const crashes = async (): Promise<Crashes> => {
     if (!posthog) return { state: 'off' };
     if (!last || now() - last.at > MINUTE) last = { at: now(), crashes: read(posthog) };
     return last.crashes;
+  };
+  return {
+    crashes,
+    /** The last good answer, at once. A new one is asked for meanwhile. */
+    knownCrashes(): Crashes {
+      void crashes();
+      return known;
+    },
   };
 }

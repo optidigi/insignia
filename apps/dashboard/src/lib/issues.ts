@@ -1,15 +1,17 @@
-import type { CrashGroup, Problem, StoreRef } from '../data/types.ts';
+import { COPY_REPORT, COPY_REPORT_SHORT, type ErrorWords, explainError } from '@insignia/observability/error-words';
+import type { Crashes, CrashGroup, Problem, ProblemKind, StoreRef } from '../data/types.ts';
+import { DAY } from './format.ts';
 import { groupProblems, type ProblemGroup } from './problems.ts';
 import { type Area, problemWords } from './words.ts';
 
-/** A row on Errors: problems of one kind at one store, or a crash in our own code. */
+/** A row on Errors: problems of one kind at one store, or an error that PostHog has. */
 export type Issue = {
   id: string;
-  state: 'bad' | 'wait' | 'crash';
+  state: 'bad' | 'wait' | 'bug';
   title: string;
   /** Under the title, beside the store. */
   detail: string | null;
-  area: Area | 'Crash';
+  area: Area | 'Insignia';
   store: StoreRef | null;
   stores: number;
   times: number;
@@ -18,26 +20,30 @@ export type Issue = {
   lastAt: string;
   next: string;
 };
-export const issueStates = { bad: 'Needs you', wait: 'Solves itself', crash: 'For a developer' } as const;
+export const issueStates = { bad: 'Needs you', wait: 'Solves itself', bug: 'Bug in Insignia' } as const;
 export const issueHref = (id: string) => `/errors/${encodeURIComponent(id)}`;
 
 /** What we can do about it here. Of an erased store nothing is left to change. */
 export function problemAction({ kind, needsUs, store }: Problem) {
   return needsUs && store ? problemWords[kind].action : null;
 }
-const NO_RETRY = 'Send the code to a developer';
 /** The next step of a problem that needs us, short and in full. */
 export function problemAdvice(problem: Problem): { next: string; todo: string } {
   const { next, todo, action } = problemWords[problem.kind];
-  return action === 'retry' && !problemAction(problem) ? { next: NO_RETRY, todo: `${NO_RETRY}.` } : { next, todo };
+  return action === 'retry' && !problemAction(problem)
+    ? { next: COPY_REPORT_SHORT, todo: COPY_REPORT }
+    : { next, todo };
 }
+
+/** Work of ours that is stuck. Nobody but us can do something about it. */
+const BUGS: ReadonlySet<ProblemKind> = new Set(['message-failed', 'erasure-held']);
 
 export function problemIssue({ first, all }: ProblemGroup): Issue {
   const words = problemWords[first.kind];
   const everywhere = first.kind === 'shopify-unreachable' && all.length > 1;
   return {
     id: first.id,
-    state: first.needsUs ? 'bad' : 'wait',
+    state: !first.needsUs ? 'wait' : BUGS.has(first.kind) ? 'bug' : 'bad',
     title: words.title(first.subject, all.length),
     detail: words.subjectBeside && all.length === 1 ? first.subject : null,
     area: words.area,
@@ -52,27 +58,25 @@ export function problemIssue({ first, all }: ProblemGroup): Issue {
 }
 export const problemIssues = (problems: readonly Problem[]) => groupProblems(problems).map(problemIssue);
 
-const PLACES: Record<string, string> = {
-  designer: 'Crash in the Designer',
-  admin: 'Crash in the merchant pages',
-  server: 'Error on our server',
-  worker: 'Error in background work',
-};
-export function crashIssue(crash: CrashGroup): Issue {
-  const [place = '', ...where] = crash.detail.split(', ');
-  const known = PLACES[place];
+/** An error from PostHog in plain words. Null when the database already shows it, or for an outage that is over. */
+export function errorIssue(error: CrashGroup, now: Date): (Issue & { words: ErrorWords }) | null {
+  const words = explainError(error.title, error.detail);
+  if (words.inDatabase || (words.state === 'wait' && now.getTime() - Date.parse(error.lastSeenAt) > DAY)) return null;
   return {
-    id: crash.id,
-    state: 'crash',
-    title: known ?? crash.title,
-    detail: known ? [crash.title, ...where].join(' · ') : crash.detail,
-    area: 'Crash',
+    id: error.id,
+    state: words.state,
+    title: words.title,
+    detail: words.during,
+    area: words.title.startsWith('Shopify') ? 'Shopify' : 'Insignia',
     store: null,
-    stores: crash.stores,
-    times: crash.times,
-    days: crash.days,
-    firstAt: crash.firstSeenAt,
-    lastAt: crash.lastSeenAt,
-    next: 'Send the link to a developer',
+    stores: error.stores,
+    times: error.times,
+    days: error.days,
+    firstAt: error.firstSeenAt,
+    lastAt: error.lastSeenAt,
+    next: words.next,
+    words,
   };
 }
+export const errorIssues = (crashes: Crashes, now: Date) =>
+  crashes.state === 'read' ? crashes.groups.flatMap((error) => errorIssue(error, now) ?? []) : [];

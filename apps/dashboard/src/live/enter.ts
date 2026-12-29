@@ -32,7 +32,7 @@ function open() {
     source: createLiveSource({
       facts: createDashboardFacts(pool),
       board: createSwitchboard(pool),
-      crashes: createCrashReader(posthog),
+      ...createCrashReader(posthog),
       designerUse: createDesignerReader(posthog),
       monitor: settings.monitor,
       release: { commit: __COMMIT__, migrations: __MIGRATIONS__ },

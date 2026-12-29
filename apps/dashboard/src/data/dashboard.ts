@@ -90,6 +90,7 @@ export interface Source {
   requests(): Promise<Pick<DataOverview, 'requests' | 'posthog'>>;
   background(): Promise<Omit<SystemOverview, 'shopify'> & { installed: number }>;
   crashes(): Promise<Crashes>;
+  knownCrashes(): Crashes;
   /** Every one there ever was, also of erased stores. */
   installations(): Promise<readonly Installation[]>;
   /** The first UTC day that PostHog has numbers of. */
@@ -414,6 +415,7 @@ export function createDashboard(source: Source): DashboardData {
       };
     },
     crashes: source.crashes,
+    knownCrashes: source.knownCrashes,
     async analytics(period, test) {
       const days = usePeriod(now(), period, source.countedSince);
       const [all, { testStores }, installations, use] = await Promise.all([
