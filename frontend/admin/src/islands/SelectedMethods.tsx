@@ -792,15 +792,13 @@ export default function SelectedMethods({
                               });
                             }}
                           />
-                          {newPrice && affected && affected.changed + affected.own > 0 && (
+                          {newPrice && affected && affected.changed > 0 && (
                             <s-box paddingBlockStart="small-200">
-                              {affected.changed > 0 && (
-                                <s-paragraph>
-                                  <s-text type="strong">
-                                    {t('methods:workflow.fields.livePrices', formatCount(affected.changed))}
-                                  </s-text>
-                                </s-paragraph>
-                              )}
+                              <s-paragraph>
+                                <s-text type="strong">
+                                  {t('methods:workflow.fields.livePrices', formatCount(affected.changed))}
+                                </s-text>
+                              </s-paragraph>
                               {affected.own > 0 && (
                                 <s-paragraph color="subdued">
                                   {t('methods:workflow.fields.ownPrices', formatCount(affected.own))}
