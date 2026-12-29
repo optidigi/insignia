@@ -1,8 +1,11 @@
 import { adminRequestPolicy } from './admin-request-policy.ts';
-import { readFreshBridgeToken } from './bridge-token.ts';
+import { needsRenewal, readFreshBridgeToken } from './bridge-token.ts';
 
 // A publication never shares an ordinary request's token promise.
 const tokenRequests = new Map<string, Promise<string>>();
+let lastToken: string | undefined;
+/** For a report that can't wait for a token because the page is leaving. */
+export const heldSessionToken = () => (lastToken && !needsRenewal(lastToken, 2000) ? lastToken : undefined);
 async function browserDeadline<T>(
   task: (signal: AbortSignal) => Promise<T>,
   caller?: AbortSignal | null,
@@ -210,6 +213,7 @@ function authenticatedRequest<T>(
         // A request answered 401 had no effect: a retry that fails before it is sent is not dispatched.
         dispatching(false);
         const token = await sessionToken(fresh, policy);
+        lastToken = token;
         signal.throwIfAborted();
         dispatching(true);
         return fetch(path, {

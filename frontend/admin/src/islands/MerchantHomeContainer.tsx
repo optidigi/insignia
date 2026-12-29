@@ -256,8 +256,8 @@ function MerchantHomeContainer() {
                 },
         );
         if (planSelection && claimPlanSelectionPrompt(() => window.sessionStorage)) {
-          window.open(planSelection, '_top');
           reportUsage('plan_page_opened', { screen: 'home', automatic: true });
+          window.open(planSelection, '_top');
         }
       } catch {
         /* A failed observation never implies an inactive plan. Billing owns recovery. */

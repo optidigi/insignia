@@ -1,5 +1,6 @@
 import type { BrowserUsageEvent } from '@insignia/contracts';
 import { type BrowserError, onOwnBrowserError } from '@insignia/contracts/browser-error';
+import { heldSessionToken } from './admin-request.ts';
 import { planPageUrl } from './plan-prompt.ts';
 
 type Name = BrowserUsageEvent['name'];
@@ -11,7 +12,9 @@ const currentScreen = () => globalThis.document?.documentElement?.dataset.usageS
 
 async function send(report: { name: Name; properties: object } | { error: BrowserError }): Promise<void> {
   const { shopify } = window as unknown as { shopify?: { idToken?: () => Promise<string> } };
-  const token = await shopify?.idToken?.();
+  // Opening the plan page leaves this one, perhaps before App Bridge answers.
+  const held = 'name' in report && report.name === 'plan_page_opened' && heldSessionToken();
+  const token = held || (await shopify?.idToken?.());
   if (!token) return;
   await fetch('/api/admin/events', {
     method: 'POST',
