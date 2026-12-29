@@ -1,0 +1,14 @@
+{
+  "versionId": "1316321427457",
+  "versionTag": "prod-release32-9895060d-20261229",
+  "candidateObservedAt": "2026-12-29T13:44:18.880Z",
+  "activeVersionIdAtObservation": "1316048896001",
+  "moduleHash": "f982c5a740f7a866bb0893a45ec9f7ebbf34ff159596d969ce969eaebaf0a753",
+  "foundationCommit": "9895060d3cf672aaaeb2fefa95af89feba030593",
+  "themeAssetVersion": "01a2c20b-5257-768a-acda-84cca12ceb96",
+  "functionsSourceCommit": "f1e6813cfb70feebec850fe53e93e1a5c87144c8",
+  "functionModuleIds": {
+    "transform": "019b968e-220c-4846-bcb6-6e8ba16010a3",
+    "validation": "253bfdf2-3e9a-46cc-9bdd-979b95e3d3dc"
+  }
+}
