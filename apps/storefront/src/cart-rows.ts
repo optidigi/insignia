@@ -15,6 +15,29 @@ type Link = {
   carrier?: string;
 };
 
+/**
+ * The title, or the inline flex row it shares with no more than a button (Horizon 4.1 and 4.2): beside the
+ * title there our lines would be squeezed. Read from styles, not sizes, because a closed drawer has none.
+ */
+function titleBlock(title: Element) {
+  const row = title.parentElement;
+  if (!row?.parentElement) return title;
+  const { display, flexDirection } = getComputedStyle(row);
+  const stacked = /^(block|flow-root|inline-block|list-item|table-cell)$/.test(
+    getComputedStyle(row.parentElement).display,
+  );
+  if (!stacked || display !== 'inline-flex' || !flexDirection.startsWith('row')) return title;
+  const shared = [row, ...row.querySelectorAll('*')].some(
+    (part) =>
+      !title.contains(part) &&
+      !part.closest(`.${MARKER}, ${EDIT}`) &&
+      !row.contains(part.closest('[popover]')) &&
+      (part.matches('a, img, input, select') ||
+        [...part.childNodes].some((node) => node instanceof Text && node.data.trim())),
+  );
+  return shared ? title : row;
+}
+
 export function takeRemoved(texts: HTMLElement) {
   try {
     // Same key as `cartJournal` in buyer.ts.
@@ -224,12 +247,14 @@ export function createCartRows(input: {
         }
       }
     }
+    const blocks = new Map([...texts.keys()].map((anchor) => [titleBlock(anchor), anchor]));
     for (const marker of document.querySelectorAll(`.${MARKER}`))
-      if (!marker.previousElementSibling || !texts.has(marker.previousElementSibling)) marker.remove();
+      if (!marker.previousElementSibling || !blocks.has(marker.previousElementSibling)) marker.remove();
     const kept = new Set<Element>();
     const linkedLines = new Set<string>();
-    for (const [anchor, text] of texts) {
-      let marker = anchor.nextElementSibling as HTMLElement | null;
+    for (const [block, anchor] of blocks) {
+      const text = texts.get(anchor) ?? '';
+      let marker = block.nextElementSibling as HTMLElement | null;
       if (!marker?.classList.contains(MARKER)) {
         marker = document.createElement('span');
         marker.className = MARKER;
@@ -239,7 +264,7 @@ export function createCartRows(input: {
           marginBlockStart: '0.25rem',
           overflowWrap: 'anywhere',
         });
-        anchor.after(marker);
+        block.after(marker);
       }
       if (marker.textContent !== text) marker.textContent = text;
       if (!edits.has(anchor)) continue;
