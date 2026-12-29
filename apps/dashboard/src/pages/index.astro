@@ -63,7 +63,7 @@ const bugs = crashes.state === 'read' ? reported.filter(({ state }) => state ===
     </Figure>
     <Figure name={view === 'test' ? 'Test stores' : 'Merchants'} value={counts.installed} note={`${newStores.length} new this week`} href="/merchants">
       <Share parts={[counts.live]} whole={counts.installed} />
-      <p class="mt-2 text-xs text-muted-foreground">{notLive ? `${notLive} not live yet` : 'All live'}</p>
+      <p class="mt-2 text-xs text-muted-foreground">{notLive ? `${notLive} without a live product` : 'All have a live product'}</p>
     </Figure>
     <Figure name="Sold in the last 30 days" value={counts.selling} note={`of ${count(counts.installed, one)}`} href="/merchants?sort=orders">
       <Share parts={[counts.selling]} whole={counts.installed} />
