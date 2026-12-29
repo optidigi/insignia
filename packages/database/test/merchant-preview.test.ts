@@ -459,7 +459,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('merchant-owned preview lifecy
       ]),
     ).rejects.toMatchObject({ code: '23514' });
   });
-  it('rotates more unresolved deletions than the batch limit without starving later absence reconciliation', async () => {
+  it('rotates more unresolved deletions than the batch limit without starving later ones', async () => {
     const rows: MerchantPreviewRecord[] = [];
     for (let index = 0; index < 4; index++) {
       const f = await fixture();
@@ -498,7 +498,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('merchant-owned preview lifecy
         },
         remove: async () => {
           mutations++;
-          throw Error('must not retry');
+          throw Error('must not delete changed content');
         },
       },
       onCleanupError: () => {

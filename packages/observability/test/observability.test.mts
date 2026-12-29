@@ -155,10 +155,18 @@ test('running cleanup failures retain actionable categories without arbitrary er
     logger.error('queue_job_rejected', { errorClass, error: new Error('SECRET'), rawBody: 'SECRET' });
     assert.equal(parseRecord(lastLine(output)).errorClass, errorClass);
   }
+  const assetId = 'ea49c7f9-e500-42bb-9c73-359c834b4ea0';
+  const errorClass = 'MERCHANT_PREVIEW_CLEANUP_UNAVAILABLE';
+  logger.error('queue_job_rejected', { errorClass, assetId, failureKind: 'merchant_preview.UNRESOLVED' });
+  const photo = parseRecord(lastLine(output));
+  assert.equal(photo.assetId, assetId);
+  assert.equal(photo.failureKind, 'merchant_preview.UNRESOLVED');
+  logger.error('queue_job_rejected', { errorClass, assetId: 'originals/SECRET' });
+  assert.equal(parseRecord(lastLine(output)).assetId, undefined);
   logger.warn('queue_job_rejected', { errorClass: 'ARTWORK_CLEANUP_NEEDS_REVIEW', attempt: 12 });
-  const { event, errorClass, attempt, level } = parseRecord(lastLine(output));
+  const review = parseRecord(lastLine(output));
   assert.deepEqual(
-    { event, errorClass, attempt, level },
+    { event: review.event, errorClass: review.errorClass, attempt: review.attempt, level: review.level },
     { event: 'queue_job_rejected', errorClass: 'ARTWORK_CLEANUP_NEEDS_REVIEW', attempt: 12, level: 40 },
   );
   // @ts-expect-error Deliberately inject an arbitrary Error to verify omission.

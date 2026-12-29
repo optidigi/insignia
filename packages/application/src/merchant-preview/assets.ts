@@ -55,7 +55,11 @@ export type MerchantPreviewCaptureInputs = {
   readImage(scope: MerchantPreviewScope, productId: string, imageRevisionId: string): Promise<Uint8Array | null>;
   inspect(bytes: Uint8Array): Promise<ArtworkInspection>;
   clock?: () => Date;
-  onCleanupError?: (code: 'MERCHANT_PREVIEW_CLEANUP_UNAVAILABLE') => void;
+  onCleanupError?: (
+    code: 'MERCHANT_PREVIEW_CLEANUP_UNAVAILABLE',
+    assetId: string,
+    failure: MerchantPreviewError['code'],
+  ) => void;
 };
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 function fail(code: ConstructorParameters<typeof MerchantPreviewError>[0]): never {
@@ -183,16 +187,9 @@ export function createMerchantPreviewCapture(input: MerchantPreviewCaptureInputs
       let deleted = 0;
       for (const assetId of await input.store.selectCleanup(limit, clock())) {
         try {
-          const row = await input.store.markDeleting(assetId, clock());
-          if (!row) {
-            const pending = await input.store.readDeleting(assetId);
-            if (!pending) continue;
-            // A previous crash/lost DELETE response only permits absence reconciliation, never redispatch.
-            await absent(pending);
-            await input.store.finishDeleting(assetId, clock());
-            deleted++;
-            continue;
-          }
+          // Repeating an unfinished deletion is safe: no other photo has these keys, and they are never written again.
+          const row = (await input.store.markDeleting(assetId, clock())) ?? (await input.store.readDeleting(assetId));
+          if (!row) continue;
           const m = owned(row);
           for (const [key, length, expected] of [
             [row.originalKey, m.byteLength, m.sha256],
@@ -208,7 +205,11 @@ export function createMerchantPreviewCapture(input: MerchantPreviewCaptureInputs
         } catch (error) {
           if (!input.onCleanupError) throw error;
           try {
-            input.onCleanupError('MERCHANT_PREVIEW_CLEANUP_UNAVAILABLE');
+            input.onCleanupError(
+              'MERCHANT_PREVIEW_CLEANUP_UNAVAILABLE',
+              assetId,
+              error instanceof MerchantPreviewError ? error.code : 'UNAVAILABLE',
+            );
           } catch {
             /* Reporting cannot starve unrelated rows. */
           }
