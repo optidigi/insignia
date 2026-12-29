@@ -117,6 +117,39 @@ test('an own price with the method’s number can be saved as following; a typed
   assert.deepEqual((await save(f)).methodBindings[methodId]?.prices.default, own('3.50'));
 });
 
+test('at the same amount, whether a price follows the method still needs a publish, both ways', {
+  timeout: 45000,
+}, async (t) => {
+  const f = await fixture(t, { initialDraft: ownPrice('3.50') });
+  const { page } = f;
+  await f.open();
+  const publish = page.locator('s-page > s-button[slot="primary-action"]');
+  const status = (text: string) => page.locator('.placement-panel-heading').getByText(text, { exact: true }).waitFor();
+  const published = async () => {
+    await publish.evaluate((button: HTMLElement) => button.click());
+    await status('Published');
+    assert.equal(await publish.getAttribute('disabled'), '');
+  };
+  const change = async (edit: () => Promise<void>) => {
+    await openPrice(page);
+    await edit();
+    await close(page, 'Done');
+    await save(f);
+    await page.locator('s-page > s-button[slot="primary-action"]:not([disabled])').waitFor({ state: 'attached' });
+    await status('Draft changes');
+    await published();
+  };
+  const live = () => f.view().config?.publishedSetup?.methodBindings[methodId]?.prices.default;
+  await published();
+  await change(() => use(page));
+  assert.deepEqual(live(), follows);
+  await change(async () => {
+    await price(page).fill('4');
+    await price(page).fill('3.50');
+  });
+  assert.deepEqual(live(), own('3.50'));
+});
+
 test('with a price per size, only the size with its own price has a way back', { timeout: 45000 }, async (t) => {
   const f = await fixture(t, { initialDraft: ownSizePrice() });
   const { page } = f;

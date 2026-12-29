@@ -771,6 +771,7 @@ function SelectedProductContainer({
           currency: adopted ? currency.current! : storedCurrency!,
           selectionScope: selectionScope.current,
           publication,
+          publishedBindings: view.config?.publishedSetup?.methodBindings ?? {},
           settled,
           copyPorts,
           readOnly: !canEdit.current || currencyReview || !!view.product.isGiftCard,

@@ -27,6 +27,17 @@ type CurrentMethod = {
   };
   version: string;
 };
+/** Whether a new price of the method reaches the product, or with a price per size the size of `priceKey`. */
+export function followsMethodPrice(
+  pricing: 'fixed' | 'product',
+  binding: Pick<MethodDraftBinding, 'prices'> | undefined,
+  priceKey: string,
+): boolean {
+  if (!binding) return false;
+  return pricing === 'fixed'
+    ? binding.prices.default?.source !== 'product'
+    : binding.prices[priceKey]?.source === 'catalog';
+}
 const inherited = (field: MethodField, value: string): MethodField => ({
   source: field.source,
   value: field.source === 'catalog' ? value : field.value,

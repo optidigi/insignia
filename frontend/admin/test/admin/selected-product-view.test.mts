@@ -557,17 +557,91 @@ test('#1369: a product nobody set up starts with its first Shopify photo, which 
   assert.equal(withFirstPhoto({ config: null }, own, 'first', 'View'), own, 'a view that is there stays');
 });
 
+type Follows = Record<string, 'catalog' | 'product'>;
+const priced = (methods: Record<string, string>, sizes: Record<string, string>, follows: Follows | null) => ({
+  product: placementProductSchema.parse({
+    ...saved,
+    methods: Object.entries(methods).map(([id, amount]) => ({
+      id,
+      name: id,
+      explanation: '',
+      pricing: amount ? 'fixed' : 'product',
+      amount,
+    })),
+    views: saved.views.map((view) => ({
+      ...view,
+      placements: view.placements.map((placement) => ({
+        ...placement,
+        id: 'chest',
+        methodIds: ['used'],
+        sizes: Object.entries(sizes).map(([id, price]) => ({
+          id,
+          name: id,
+          widthPercent: '50',
+          prices: price ? { used: price } : {},
+        })),
+      })),
+    })),
+  }),
+  bindings: follows
+    ? Object.fromEntries(
+        Object.keys(methods).map((id) => [
+          id,
+          {
+            catalogMethodId: id,
+            observedVersion: '1',
+            name: { source: 'catalog' as const, value: id },
+            explanation: { source: 'catalog' as const, value: '' },
+            translations: {},
+            prices: Object.fromEntries(
+              Object.entries(follows).map(([size, source]) => [
+                size === 'default' ? size : JSON.stringify(['chest', size]),
+                { source, value: '5.00' },
+              ]),
+            ),
+            review: null,
+          },
+        ]),
+      )
+    : {},
+});
+
+test('whether one price for the method follows it is a change to publish, also at the same amount', () => {
+  const price = (follows: Follows | null) => priced({ used: '5.00' }, { small: '' }, follows);
+  const own = price({ default: 'product', small: 'product' });
+  const follows = price({ default: 'catalog', small: 'catalog' });
+  assert.equal(sameAsPublished(follows, own), false);
+  assert.equal(sameAsPublished(own, follows), false);
+  assert.equal(sameAsPublished(own, own), true);
+  assert.equal(sameAsPublished(follows, follows), true);
+  assert.equal(sameAsPublished(price(null), price(null)), true, 'a setup from before links were stored');
+  assert.equal(sameAsPublished(price(null), own), true, 'without a link a price is the product’s own');
+  assert.equal(sameAsPublished(follows, price({ default: 'catalog' })), true, 'only the one price counts');
+});
+
+test('whether a size follows the method is a change to publish, also at the same amount', () => {
+  const sizes = (small: 'catalog' | 'product', large = '') =>
+    priced({ used: '' }, { small: '5.00', other: '9.00', large }, { small, other: 'product', large: small });
+  assert.equal(sameAsPublished(sizes('catalog'), sizes('product')), false);
+  assert.equal(sameAsPublished(sizes('product'), sizes('catalog')), false);
+  assert.equal(sameAsPublished(sizes('catalog'), sizes('catalog')), true);
+  const unpriced = (large: 'catalog' | 'product') => priced({ used: '' }, { small: '5.00', large: '' }, { large });
+  assert.equal(sameAsPublished(unpriced('catalog'), unpriced('product')), true, 'a size without a price isn’t offered');
+});
+
 test('#1345: a new price of a method that no placement uses leaves nothing to publish', () => {
   const method = (id: string, amount: string) => ({ id, name: id, explanation: '', pricing: 'fixed', amount });
-  const product = (used: string, unused: string, methodIds = ['used']) =>
-    placementProductSchema.parse({
+  const product = (used: string, unused: string, methodIds = ['used']) => ({
+    bindings: {},
+    product: placementProductSchema.parse({
       ...saved,
       methods: [method('used', used), method('unused', unused)],
       views: saved.views.map((view) => ({
         ...view,
         placements: view.placements.map((placement) => ({ ...placement, methodIds })),
       })),
-    });
+    }),
+  });
   assert.equal(sameAsPublished(product('5.00', '6.00'), product('5.00', '5.00')), true);
   assert.equal(sameAsPublished(product('6.00', '5.00'), product('5.00', '5.00')), false);
   assert.equal(sameAsPublished(product('5.00', '5.00', ['used', 'unused']), product('5.00', '5.00')), false);
