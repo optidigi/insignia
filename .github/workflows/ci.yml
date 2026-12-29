@@ -388,7 +388,7 @@ jobs:
         run: |
           # Prepare policy metadata for the derived frozen lockfile using normal npm reads.
           # The actual candidate packaging below stays offline; no trust/policy bypass.
-          corepack pnpm --filter @insignia/worker deploy --prod --frozen-lockfile --config.inject-workspace-packages=true /tmp/insignia-m5-024-cache-primer
+          corepack pnpm --filter @insignia/worker deploy --prod --config.inject-workspace-packages=true /tmp/insignia-m5-024-cache-primer
           corepack pnpm install --offline --frozen-lockfile --ignore-scripts --prod=false
           bash scripts/worker/build-worker.sh /tmp/insignia-m5-024-worker
           M5_WORKER_PACKAGE_ENTRY=/tmp/insignia-m5-024-worker/dist/main.js node --test scripts/worker/portable-process.test.mts
@@ -444,7 +444,7 @@ jobs:
         run: |
           # Prepare policy metadata for the derived frozen lockfile using normal npm reads.
           # The actual candidate packaging below stays offline; no trust/policy bypass.
-          corepack pnpm --filter @insignia/worker deploy --prod --frozen-lockfile --config.inject-workspace-packages=true /tmp/insignia-m5-024-cache-primer
+          corepack pnpm --filter @insignia/worker deploy --prod --config.inject-workspace-packages=true /tmp/insignia-m5-024-cache-primer
           corepack pnpm install --offline --frozen-lockfile --ignore-scripts --prod=false
           bash scripts/worker/build-worker.sh /tmp/insignia-m5-024-worker
           M5_WORKER_PACKAGE_ENTRY=/tmp/insignia-m5-024-worker/dist/main.js node --test scripts/worker/portable-process.test.mts
