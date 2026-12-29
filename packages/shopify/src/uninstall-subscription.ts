@@ -1,5 +1,10 @@
 import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
-import { withAdminDeadline } from './admin-deadline.js';
+import {
+  graphqlInternalError,
+  graphqlThrottled,
+  ShopifyAdminUnavailableError,
+  withAdminDeadline,
+} from './admin-deadline.js';
 import type { AdminProviderCode } from './admin-online-identity.js';
 
 export type UninstallSubscriptionGrant = { shop: string; accessToken: string };
@@ -25,6 +30,9 @@ const deleteQuery = `mutation LifecycleRetire($id: ID!) { webhookSubscriptionDel
 const findQuery = `query LifecycleSettle($uri: String!, $after: String) { webhookSubscriptions(first: 100, after: $after, topics: [APP_UNINSTALLED], uri: $uri) { nodes {id topic uri} pageInfo {hasNextPage endCursor} } }`;
 const fail = (): never => {
   throw new UninstallSubscriptionError();
+};
+const unreachable = (): never => {
+  throw new UninstallSubscriptionError('NETWORK');
 };
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : fail();
@@ -89,7 +97,7 @@ export function createUninstallSubscriptionClient(input: { expectedOrigin: strin
               body: JSON.stringify({ query: queryText, variables }),
               signal,
             },
-          );
+          ).catch(unreachable);
           if (!response.ok) {
             await response.body?.cancel().catch(() => {});
             const status = response.status;
@@ -111,7 +119,7 @@ export function createUninstallSubscriptionClient(input: { expectedOrigin: strin
           let size = 0;
           try {
             for (;;) {
-              const part = await reader.read();
+              const part = await reader.read().catch(unreachable);
               if (part.done) break;
               size += part.value.byteLength;
               if (size > 262144) return fail();
@@ -128,6 +136,8 @@ export function createUninstallSubscriptionClient(input: { expectedOrigin: strin
             offset += chunk.byteLength;
           }
           const root = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+          if (graphqlThrottled(root.errors)) throw new UninstallSubscriptionError('THROTTLED');
+          if (graphqlInternalError(root.errors)) throw new UninstallSubscriptionError('INTERNAL_SERVER_ERROR');
           if (root.errors !== undefined && root.errors !== null) return fail();
           return record(root.data);
         },
@@ -138,6 +148,7 @@ export function createUninstallSubscriptionClient(input: { expectedOrigin: strin
       );
     } catch (error) {
       if (error instanceof UninstallSubscriptionError) throw error;
+      if (error instanceof ShopifyAdminUnavailableError) throw new UninstallSubscriptionError('TIMEOUT');
       return fail();
     }
   }
