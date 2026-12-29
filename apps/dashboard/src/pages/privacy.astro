@@ -37,9 +37,9 @@ const filter = (['open', 'done'] as const).find((name) => name === Astro.url.sea
 const shown = [...lists[filter]].sort((a, b) => Number(a.state === 'done') - Number(b.state === 'done'));
 const used = ({ askedAt }: DeletionRequest) => Math.min(TERM, Math.floor((now.getTime() - Date.parse(askedAt)) / DAY));
 const tabs = [
-  { href: '/data', name: 'All', count: lists.all.length, current: filter === 'all' },
-  { href: '/data?show=open', name: 'Open', count: lists.open.length, current: filter === 'open' },
-  { href: '/data?show=done', name: 'Done', count: lists.done.length, current: filter === 'done' },
+  { href: '/privacy', name: 'All', count: lists.all.length, current: filter === 'all' },
+  { href: '/privacy?show=open', name: 'Open', count: lists.open.length, current: filter === 'open' },
+  { href: '/privacy?show=done', name: 'Done', count: lists.done.length, current: filter === 'done' },
 ];
 const byMail = [
   {
@@ -53,7 +53,7 @@ const byMail = [
 ];
 ---
 
-<Layout title="Data">
+<Layout title="Privacy">
   <p class="mb-4 flex flex-wrap items-center gap-x-2.5 gap-y-1">
     <Status kind={issues.length ? 'bad' : 'good'} class="size-5" />
     <span class="text-base font-semibold">{issues.length ? `${count(issues.length, 'deletion')} need${issues.length === 1 ? 's' : ''} you` : 'All deletions are on time'}</span>

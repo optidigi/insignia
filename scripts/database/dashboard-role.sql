@@ -52,6 +52,7 @@ GRANT SELECT (shop_id, installation_generation, source_inbox_id) ON public.shop_
   public.shop_privacy_finalization_targets TO insignia_dashboard;
 GRANT SELECT (shop_id, installation_generation, drained_at) ON public.shop_privacy_finalization TO insignia_dashboard;
 GRANT SELECT (shop_id, asset_id, source_inbox_id) ON public.customer_asset_erasure_fences TO insignia_dashboard;
+GRANT SELECT (shop_id, analytics_id) ON public.store_analytics TO insignia_dashboard;
 GRANT SELECT (requested_at) ON public.analytics_deletions TO insignia_dashboard;
 GRANT SELECT (version) ON public.schema_migrations TO insignia_dashboard;
 

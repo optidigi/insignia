@@ -1,0 +1,57 @@
+---
+import type { Shoppers } from '../data/analytics.ts';
+import { dayName } from '../lib/days.ts';
+import { count } from '../lib/format.ts';
+
+/** How often the Designer was opened and ended in the cart, per day. The text is beside the drawing, so it keeps its size. */
+interface Props {
+  days: Shoppers['days'];
+}
+const { days } = Astro.props;
+const HEIGHT = 160;
+const most = Math.max(...days.map(({ opened, added }) => Math.max(opened, added)), 1);
+const size = 10 ** Math.floor(Math.log10(most / 2));
+const line = Math.max(1, [1, 2, 5, 10].map((one) => one * size).find((one) => most / one <= 3) ?? size * 10);
+const top = Math.ceil(most / line) * line;
+const lines = Array.from({ length: Math.round(top / line) + 1 }, (_, at) => at * line);
+const y = (value: number) => HEIGHT - (value / top) * HEIGHT;
+const across = (at: number) => (at / Math.max(1, days.length - 1)) * 100;
+const path = (of: 'opened' | 'added') =>
+  days.map((day, at) => `${at ? 'L' : 'M'}${across(at).toFixed(2)} ${y(day[of]).toFixed(1)}`).join('');
+const last = days.at(-1) ?? { day: '', opened: 0, added: 0 };
+const ends = { opened: y(last.opened), added: y(last.added) };
+// The two names never cover each other.
+const near = Math.max(0, 30 - Math.abs(ends.added - ends.opened)) / 2;
+const upper = Math.min(ends.opened, ends.added);
+const shift = Math.max(0, 8 - (upper - near)) - Math.max(0, Math.max(ends.opened, ends.added) + near - (HEIGHT - 4));
+const places = {
+  opened: ends.opened + (ends.opened <= ends.added ? -near : near) + shift,
+  added: ends.added + (ends.opened <= ends.added ? near : -near) + shift,
+};
+const half = 50 / Math.max(1, days.length - 1);
+const label = days.map(({ day, opened, added }) => `${dayName(day)}: opened ${opened}, in cart ${added}`).join('. ');
+---
+
+<div role="img" aria-label={label} class="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 text-[0.6875rem] text-muted-foreground">
+  <svg width={8 + 6 * lines.at(-1)!.toLocaleString('en-GB').length} height={HEIGHT} class="overflow-visible fill-muted-foreground tabular-nums">
+    {lines.map((value) => <text x="100%" y={y(value) + 4} text-anchor="end">{value.toLocaleString('en-GB')}</text>)}
+  </svg>
+  <svg viewBox={`0 0 100 ${HEIGHT}`} preserveAspectRatio="none" class="h-40 w-full overflow-visible" fill="none">
+    {lines.map((value) => <path d={`M0 ${y(value)}H100`} class="stroke-border" vector-effect="non-scaling-stroke" />)}
+    <path d={path('added')} class="stroke-chart-soft" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+    <path d={path('opened')} class="stroke-chart" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+    {
+      days.map(({ day, opened, added }, at) => (
+        <g class="group">
+          <path d={`M${across(at)} 0V${HEIGHT}`} class="stroke-muted-foreground opacity-0 group-hover:opacity-60" vector-effect="non-scaling-stroke" />
+          <rect x={across(at) - half} y="0" width={half * 2} height={HEIGHT} fill="transparent" data-tip={`${count(opened, 'time')} opened, ${added.toLocaleString('en-GB')} in cart`} data-tip-note={dayName(day)} />
+        </g>
+      ))
+    }
+  </svg>
+  <svg width="64" height={HEIGHT} class="overflow-visible fill-foreground">
+    <text x="0" y={places.opened + 1}>Opened<tspan x="0" dy="13" class="fill-muted-foreground tabular-nums">{last.opened.toLocaleString('en-GB')}</tspan></text>
+    <text x="0" y={places.added + 1}>In cart<tspan x="0" dy="13" class="fill-muted-foreground tabular-nums">{last.added.toLocaleString('en-GB')}</tspan></text>
+  </svg>
+  <p class="col-start-2 mt-1.5 flex justify-between"><span>{dayName(days[0]?.day ?? last.day)}</span><span>{dayName(last.day)}</span></p>
+</div>

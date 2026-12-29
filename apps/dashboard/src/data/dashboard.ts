@@ -1,3 +1,13 @@
+import { DAY } from '../lib/format.ts';
+import {
+  countShoppers,
+  countStarted,
+  countStores,
+  type DesignerUse,
+  type Installation,
+  stuckLongest,
+  usePeriod,
+} from './analytics.ts';
 import {
   type Audience,
   type Change,
@@ -27,6 +37,8 @@ export type StoreFacts = StoreRef & {
   installedAt: string;
   uninstalledAt: string | null;
   plan: KnownPlan | null;
+  /** Products with a setup, live or not. */
+  setUpProducts: number;
   liveProducts: number;
   orders: {
     lastDay: number;
@@ -40,6 +52,7 @@ export type StoreFacts = StoreRef & {
   /** The steps that the store ticked itself. */
   ticked: readonly string[];
   statistics: boolean;
+  analyticsId: string | null;
 };
 export const PRODUCTS = 'included-products';
 export type StoredException = {
@@ -77,6 +90,10 @@ export interface Source {
   requests(): Promise<Pick<DataOverview, 'requests' | 'posthog'>>;
   background(): Promise<Omit<SystemOverview, 'shopify'> & { installed: number }>;
   crashes(): Promise<Crashes>;
+  /** Every one there ever was, also of erased stores. */
+  installations(): Promise<readonly Installation[]>;
+  /** From one UTC day until another. */
+  designerUse(period: { from: string; until: string }): Promise<DesignerUse>;
   /** Newest first. */
   changes(about: { store?: string; id?: string; atMost: number }): Promise<LoggedChange[]>;
   /** Changes it and logs it in one transaction, which also checks that it is still as `seen`. */
@@ -88,7 +105,6 @@ export interface Source {
   ): Promise<{ id: string } | 'unchanged' | 'changed-meanwhile'>;
 }
 
-const DAY = 24 * 60 * 60_000;
 const PAGE_SIZE = 20;
 /** Free and Standard have none of the features that can be switched. */
 const paidFor = (plan: Plan) => plan === 'pro';
@@ -396,6 +412,31 @@ export function createDashboard(source: Source): DashboardData {
       };
     },
     crashes: source.crashes,
+    async analytics(period, test) {
+      const [all, { testStores }, installations, use] = await Promise.all([
+        stores(),
+        switches(),
+        source.installations(),
+        source.designerUse(usePeriod(now(), period)),
+      ]);
+      const ours = all.filter((store) => store.test === test);
+      const here = ours.filter(({ uninstalledAt }) => uninstalledAt === null);
+      const { newStores, ...counts } = countStores(installations, testStores, { now: now(), period, test });
+      const isNew = new Set(newStores.map(({ id }) => id));
+      return {
+        known: ours.length,
+        installed: here.length,
+        testStores: all.filter((store) => store.test && store.uninstalledAt === null).length,
+        stores: counts,
+        started: {
+          ...countStarted(ours.filter(({ id }) => isNew.has(id))),
+          erased: newStores.filter(({ erased }) => erased).length,
+        },
+        stuck: stuckLongest(here, now()),
+        shoppers: use.state === 'read' ? { state: 'read', ...countShoppers(use.stores, ours, now(), period) } : use,
+        statisticsOff: here.filter(({ statistics }) => !statistics).length,
+      };
+    },
     async system() {
       const [{ installed: stores, ...background }, found] = await Promise.all([source.background(), problems()]);
       const unreachable = found.filter(({ kind }) => kind === 'shopify-unreachable');

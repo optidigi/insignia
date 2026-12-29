@@ -1,3 +1,4 @@
+import type { Installation } from '../data/analytics.ts';
 import { type FoundProblem, PRODUCTS, type Source, type StoredException, type StoreFacts } from '../data/dashboard.ts';
 import type {
   Audience,
@@ -12,6 +13,7 @@ import type {
   StoreProduct,
   StoreRef,
 } from '../data/types.ts';
+import { sampleUse } from './analytics.ts';
 
 /** Made-up stores, so that the screens can be judged before they read the database. Changes last until a restart. */
 export const SAMPLES = {
@@ -101,7 +103,7 @@ function products(count: number, index: number, now: number): StoreProduct[] {
 function makeStores(now: number, count: number): Store[] {
   return NAMES.slice(0, count).map((name, index) => {
     const plan = (['free', 'pro', 'standard', 'free', 'pro', null, 'free', 'standard'] as const)[index % 8] ?? null;
-    const age = index < 4 ? (index * 40 + 5) * HOUR : (index * 5 + 9) * DAY;
+    const age = index < 4 ? (index * 40 + 5) * HOUR : (index * 3 - 3) * DAY;
     const live = index < 4 ? index % 2 : index % 9 === 0 ? 0 : plan === 'free' || !plan ? 1 : (index % 12) + 2;
     const monthly = live ? ((index * 7) % 23) * (plan === 'pro' ? 4 : 1) : 0;
     const lastAt = monthly ? now - ((index * 5) % 47) * HOUR - 20 * MINUTE : null;
@@ -149,6 +151,8 @@ function build(sample: SampleName, now: number) {
   const problems: StoredProblem[] = [];
   const audiences: { [feature in FeatureId]?: Audience } = {};
   const log: (Omit<LoggedChange, 'store'> & { storeId: string | null })[] = [];
+  /** Installations that ended, of a store that came back or is erased. */
+  const earlier: Installation[] = [];
   const requests: (Omit<DeletionRequest, 'store'> & { storeId: string | null })[] = [];
   const problem = (kind: ProblemKind, storeId: string | null, age: number, more: Partial<StoredProblem> = {}) => {
     problems.push({
@@ -321,13 +325,20 @@ function build(sample: SampleName, now: number) {
     request('shopper', long.id, 3 * HOUR, 'waiting', 4);
     request('copy', store('tinsmith-tools').id, 2 * DAY, 'done', 1);
     request('store', null, 8 * DAY, 'done');
+    const over = (storeId: string, installed: number, left: number, erased: boolean) =>
+      earlier.push({ storeId, first: true, installedAt: iso(now - installed), uninstalledAt: iso(now - left), erased });
+    over('gone', 24 * DAY, 10 * DAY, true);
+    over(store('lakeside-uniforms').id, 150 * DAY, 47 * DAY, false);
+    store('lakeside-uniforms').installedAt = now - 16 * DAY;
+    const unsold = store('copperline-goods');
+    unsold.orders = { last30Days: 0, total: 0, lastAt: null, days: Array(30).fill(0) };
   }
   if (sample === 'launch')
     for (const [index, one] of stores.entries()) {
       one.test = true;
       if (one.id.startsWith('s')) one.domain = `insignia-test-${index + 1}-sample.myshopify.com`;
     }
-  return { stores, problems, audiences, log, requests };
+  return { stores, problems, audiences, log, requests, earlier };
 }
 
 const CRASHES: Record<'busy' | 'none', Crashes> = {
@@ -374,6 +385,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     installedAt: iso(store.installedAt),
     uninstalledAt: store.uninstalledAt === null ? null : iso(store.uninstalledAt),
     plan: store.plan,
+    setUpProducts: store.products.length,
     liveProducts: store.products.filter(({ state: at }) => at === 'live').length,
     orders: {
       ...store.orders,
@@ -383,6 +395,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     },
     ticked: [store.steps.theme && 'storefront', store.steps.card && 'order-card'].filter((step) => step !== false),
     statistics: store.statistics,
+    analyticsId: store.id,
   });
   const change = (change: Change) => {
     const store = 'storeId' in change ? state.stores.find(({ id }) => id === change.storeId) : undefined;
@@ -459,6 +472,32 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         ? { state: 'failed' }
         : CRASHES[sample === 'busy' || sample === 'crashes' ? 'busy' : 'none'];
     },
+    async installations() {
+      const cameBack = new Set(state.earlier.map(({ storeId }) => storeId));
+      return [
+        ...state.earlier,
+        ...state.stores.map(facts).map(({ id, installedAt, uninstalledAt }) => ({
+          storeId: id,
+          first: !cameBack.has(id),
+          installedAt,
+          uninstalledAt,
+          erased: false,
+        })),
+      ];
+    },
+    async designerUse(period) {
+      if (sample === 'stopped') return { state: 'failed' };
+      return sampleUse(
+        state.stores
+          .filter(({ statistics, products }) => statistics && products.some(({ state: at }) => at === 'live'))
+          .map(({ id, installedAt, uninstalledAt }) => ({
+            id,
+            from: installedAt,
+            until: uninstalledAt ?? Number.POSITIVE_INFINITY,
+          })),
+        period,
+      );
+    },
     async find(part, atMost) {
       const place = (store: Store) => (store.test ? 1 : store.uninstalledAt === null ? 0 : 2);
       return state.stores
@@ -479,7 +518,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
               ? { count: 4, oldestAt: iso(time() - 3 * MINUTE) }
               : { count: 0, oldestAt: null },
         monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
-        schema: { version: '20261231000200', pending: 0 },
+        schema: { version: '20261231000300', pending: 0 },
         commit: '818b47cca',
       };
     },

@@ -1,0 +1,23 @@
+---
+/** Bars from left to right, each with its name and number. */
+interface Props {
+  label: string;
+  items: { name: string; value: number }[];
+}
+const { label, items } = Astro.props;
+const most = Math.max(...items.map(({ value }) => value), 1);
+---
+
+<ul aria-label={label} class="grid gap-3">
+  {
+    items.map(({ name, value }) => (
+      <li class="grid grid-cols-[9.5rem_minmax(0,1fr)_3.5rem] items-center gap-3 max-sm:grid-cols-[8.5rem_minmax(0,1fr)_3rem]">
+        <span class="leading-tight">{name}</span>
+        <svg width="100%" height="12" aria-hidden="true" class="block">
+          {value > 0 && <rect width={`${Math.max(1, (value / most) * 100)}%`} height="12" rx="3" class="fill-chart" />}
+        </svg>
+        <span class="text-right tabular-nums">{value.toLocaleString('en-GB')}</span>
+      </li>
+    ))
+  }
+</ul>

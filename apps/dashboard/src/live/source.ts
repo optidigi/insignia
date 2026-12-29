@@ -1,4 +1,5 @@
 import type { DashboardChange, DashboardFacts, OperatorChange, Switchboard } from '@insignia/database';
+import type { DesignerUse } from '../data/analytics.ts';
 import { PRODUCTS, type Seen, type Source } from '../data/dashboard.ts';
 import type { Change, Crashes, LoggedChange } from '../data/types.ts';
 import { readMonitor } from './monitor.ts';
@@ -44,6 +45,7 @@ export function createLiveSource(from: {
   facts: DashboardFacts;
   board: Switchboard;
   crashes: () => Promise<Crashes>;
+  designerUse: (period: { from: string; until: string }) => Promise<DesignerUse>;
   monitor: string | null;
   release: { commit: string; migrations: readonly string[] };
 }): Source {
@@ -85,6 +87,8 @@ export function createLiveSource(from: {
   return {
     now,
     stores: facts.stores,
+    installations: facts.installations,
+    designerUse: from.designerUse,
     find: facts.find,
     async switches() {
       const { audiences, exceptions, testStores } = await board.list();

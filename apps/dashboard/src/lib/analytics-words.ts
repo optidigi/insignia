@@ -1,0 +1,42 @@
+import type { DesignerFailure, Step } from '../data/analytics.ts';
+
+/** What gets in a shopper's way, short enough for a list. */
+export const failureNames: Record<DesignerFailure, string> = {
+  refused_file_too_large: 'File too large',
+  refused_unsupported_file_type: 'Wrong file type',
+  refused_dimensions_too_large: 'Image has too many pixels',
+  refused_too_large_to_process: 'Image too heavy to process',
+  refused_inspection_rejected: 'File didn’t pass our check',
+  error_read_failed: 'File couldn’t be read',
+  error_upload_failed: 'Upload failed',
+  error_processing_failed: 'File couldn’t be processed',
+  error_processing_timeout: 'Processing took too long',
+  error_open_failed: 'Designer didn’t open',
+  error_not_found: 'Product not live',
+  error_other_session: 'Cart item of another visit',
+  error_item_gone: 'Cart item can’t be ordered',
+  error_unknown: 'Unknown error',
+  error_unavailable: 'Insignia didn’t answer',
+  error_review_required: 'Product changed meanwhile',
+  error_artwork_expired: 'Artwork expired',
+  error_position_invalid: 'Artwork position not allowed',
+  error_product_unavailable: 'Product not for sale',
+  error_unsupported_market: 'Country or currency not served',
+  error_country_required: 'No country chosen',
+  error_entitlement_denied: 'Not in the store’s plan',
+  error_capacity: 'Too many designs in the cart',
+  error_cart_lines: 'Too many items in the cart',
+  error_busy: 'Too busy at that moment',
+  error_rate_limited: 'Too many tries from one network',
+  error_session_limited: 'Too many tries by one shopper',
+  error_session_quota: 'Shopper reached the limit',
+  error_company_buyer: 'Not for company customers',
+  error_cart_busy: 'Cart open in another tab',
+  error_cart_rejected: 'Shopify refused the cart',
+  error_cart_rejected_stock: 'Out of stock',
+  error_cart_undone_stock: 'Not enough in stock',
+  error_cart_unconfirmed: 'Cart couldn’t be confirmed',
+  error_crashed: 'Designer crashed',
+};
+/** What a store that is stuck lacks. */
+export const lackNames: Record<Step, string> = { setup: 'nothing set up', live: 'not live', order: 'no order' };

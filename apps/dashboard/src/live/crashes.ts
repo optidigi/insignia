@@ -1,7 +1,6 @@
 import type { Crashes } from '../data/types.ts';
-import type { Settings } from './settings.ts';
+import { HOST, logUnavailable, type PostHog } from './posthog.ts';
 
-const HOST = 'https://eu.posthog.com';
 const MINUTE = 60_000;
 type Issue = {
   id: string;
@@ -13,26 +12,19 @@ type Issue = {
 };
 
 /** Open crash groups of the last 30 days. PostHog is asked at most once a minute, also when it doesn't answer. */
-export function createCrashReader(posthog: Settings['posthog'], send: typeof fetch = fetch, now = Date.now) {
+export function createCrashReader(posthog: PostHog, now = Date.now) {
   let last: { at: number; crashes: Promise<Crashes> } | undefined;
-  async function read({ key, project }: NonNullable<Settings['posthog']>): Promise<Crashes> {
+  async function read({ project, ask }: NonNullable<PostHog>): Promise<Crashes> {
     try {
-      const response = await send(`${HOST}/api/projects/${project}/error_tracking/query/issues/`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          status: 'active',
-          dateRange: { date_from: '-30d' },
-          orderBy: 'last_seen',
-          filterTestAccounts: false,
-          // One part per day.
-          volumeResolution: 30,
-          limit: 20,
-        }),
-        signal: AbortSignal.timeout(4000),
-      });
-      if (!response.ok) throw new Error(`PostHog answered ${response.status}`);
-      const { results } = (await response.json()) as { results: Issue[] };
+      const { results } = (await ask('error_tracking/query/issues/', {
+        status: 'active',
+        dateRange: { date_from: '-30d' },
+        orderBy: 'last_seen',
+        filterTestAccounts: false,
+        // One part per day.
+        volumeResolution: 30,
+        limit: 20,
+      })) as { results: Issue[] };
       return {
         state: 'read',
         groups: results.map(({ id, name, description, first_seen, last_seen, aggregations }) => ({
@@ -49,8 +41,7 @@ export function createCrashReader(posthog: Settings['posthog'], send: typeof fet
         })),
       };
     } catch (error) {
-      const said = error instanceof Error ? error.message : 'unknown';
-      console.error(JSON.stringify({ level: 40, event: 'dashboard_crashes_unavailable', said }));
+      logUnavailable('dashboard_crashes_unavailable', error);
       return { state: 'failed' };
     }
   }
