@@ -97,8 +97,8 @@ export interface Source {
   countedSince: string;
   /** From one UTC day until another. */
   designerUse(period: { from: string; until: string }): Promise<DesignerUse>;
-  /** Newest first. */
-  changes(about: { store?: string; id?: string; atMost: number }): Promise<LoggedChange[]>;
+  /** Newest first. `view`: what isn't about a store, such as a feature's setting, is in Live. */
+  changes(about: { store?: string; id?: string; view?: View; atMost: number }): Promise<LoggedChange[]>;
   /** Changes it and logs it in one transaction, which also checks that it is still as `seen`. */
   write(
     change: Change,
@@ -188,12 +188,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
   const everyProblem = once(async () => [...(await source.problems())].sort((a, b) => a.since.localeCompare(b.since)));
   const problems = async () => (await everyProblem()).filter(here);
   const everyInstalled = async () => (await everyStore()).filter(({ uninstalledAt }) => uninstalledAt === null);
-  /** The latest, newest first. What isn't about a store, such as a feature's setting, is in Live. */
-  const changes = once(async () => {
-    const [latest, all] = await Promise.all([source.changes({ atMost: 200 }), everyStore()]);
-    const testStores = new Set(all.filter(({ test }) => test).map(({ id }) => id));
-    return latest.filter(({ store }) => here({ test: store !== null && testStores.has(store.id) }));
-  });
+  const changes = once(() => source.changes({ view, atMost: 200 }));
 
   const problemKinds = once(async () => {
     const kinds = new Map<string, Set<string>>();
@@ -390,12 +385,14 @@ export function createDashboard(source: Source, view: View): DashboardData {
       const sorted = found.sort((a, b) => left(a) - left(b) || a.domain.localeCompare(b.domain));
       return { stores: sorted.slice(0, 6), elsewhere };
     },
-    async named(name) {
+    async named(name, everywhere) {
       const every = await everyStore();
       const exact = every.find(({ domain }) => domain === (name.includes('.') ? name : `${name}.myshopify.com`));
-      return exact
-        ? [reference(exact)]
-        : every.filter(({ domain, uninstalledAt }) => uninstalledAt === null && domain.includes(name)).map(reference);
+      const all = exact
+        ? [exact]
+        : every.filter(({ domain, uninstalledAt }) => uninstalledAt === null && domain.includes(name));
+      const found = everywhere ? all : all.filter(here);
+      return { stores: found.map(reference), elsewhere: all.length - found.length };
     },
     async elsewhere({ store, problem }) {
       const other = otherView(view);

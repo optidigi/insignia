@@ -333,7 +333,9 @@ export function explainChange(change: Change, context: ChangeContext): Explained
               'It loses features that only test stores have.',
               ...(context.store?.developmentStore
                 ? ['It stays in Test, and its use still counts as a test in our statistics.']
-                : ['It moves from Test to Live in this dashboard.', 'Its use counts in our statistics from now on.']),
+                : context.store?.test
+                  ? ['It moves from Test to Live in this dashboard.', 'Its use counts in our statistics from now on.']
+                  : []),
             ],
             button: 'Take off the mark',
           };

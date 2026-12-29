@@ -27,7 +27,8 @@ const [{ problems, newStores, counts, orderDays, paying, changes }, system, cras
   data.system(),
   data.crashes(),
 ]);
-const broken = systemProblems(system, now);
+// They are about both views, so they are said once.
+const broken = view === 'live' ? systemProblems(system, now) : [];
 const found = problemIssues(problems);
 const reported = errorIssues(crashes, now);
 const issues = [...found, ...reported];

@@ -146,6 +146,8 @@ test('the switch keeps the page, or leads to the list of what isn’t in the oth
   assert.deepEqual(await twin('/test/errors/x2'), ['/errors', '/test/errors']);
   assert.deepEqual(await twin('/features/products'), ['/features/products', '/test/features/products']);
   assert.deepEqual(await twin('/test/nothing'), ['/', '/test']);
+  assert.deepEqual(await twin('/merchants/?show=new'), ['/merchants?show=new', '/test/merchants?show=new']);
+  assert.deepEqual(await twin('/test/errors/'), ['/errors', '/test/errors']);
 });
 
 test('the address of a store or problem of the other view leads there', async () => {
@@ -176,8 +178,33 @@ test('a change in Test is saved there, and a store that is marked moves to it', 
   const unmark = async (id: string) => (await ask('quiet', `/test/change?action=test-store&store=${id}&to=off`)).html;
   assert.match(await unmark('t1'), /It moves from Test to Live/);
   assert.match(await unmark('t2'), /It stays in Test/);
+  // Not marked anymore.
+  assert.doesNotMatch((await ask('quiet', '/change?action=test-store&store=s5&to=off')).html, /It (?:moves|stays)/);
   const known = (await ask('quiet', '/test/change?action=test-store&store=t7&to=on')).html;
   assert.doesNotMatch(known, /It moves from/);
+});
+
+test('turning statistics off finds only a store of the view, and says where the other is', async () => {
+  const choose = (path: string) => ask('busy', path);
+  const { status, html } = await choose('/test/choose?action=statistics&domain=canal-street-caps');
+  assert.equal(status, 200);
+  assert.match(html, /href="\/choose\?action=statistics[^"]*domain=canal-street-caps"[^>]*>1 in Live</);
+  assert.match((await choose('/choose?action=statistics&domain=canal-street-caps')).to ?? '', /^\/change\?/);
+  assert.match((await choose('/choose?action=statistics&domain=insignia-demo')).html, />1 in Test</);
+  assert.match((await choose('/test/choose?action=statistics&domain=insignia-demo')).to ?? '', /^\/test\/change\?/);
+  assert.match((await choose('/choose?action=test-store&to=on&domain=studio-north')).to ?? '', /^\/change\?/);
+});
+
+test('a problem of the system is on the Overview of Live only, and in both menus', async () => {
+  const [live, own] = [(await ask('stopped', '/')).html, (await ask('stopped', '/test')).html];
+  const listed = (html: string) => / href="(?:\/test)?\/system"/.test(mainOf(html));
+  assert.deepEqual([listed(live), listed(own)], [true, false]);
+  const menu = (html: string) =>
+    /System\s*(\d+)/.exec(
+      (/<nav aria-label="Screens">[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '').replace(/<[^>]*>/g, ' '),
+    )?.[1];
+  assert.ok(menu(live));
+  assert.equal(menu(own), menu(live));
 });
 
 test('a page of Test that fails says so', async () => {

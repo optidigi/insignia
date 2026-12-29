@@ -323,7 +323,20 @@ export function createDashboardRepository(db: Kysely<Database>) {
       return found;
     },
     /** Newest first. */
-    changes: ({ shopId, id, by, atMost }: { shopId?: string; id?: string; by?: string; atMost: number }) =>
+    /** `test`: only about test stores, or only the others with what is about no store. */
+    changes: ({
+      shopId,
+      id,
+      by,
+      test,
+      atMost,
+    }: {
+      shopId?: string;
+      id?: string;
+      by?: string;
+      test?: boolean;
+      atMost: number;
+    }) =>
       rows(sql<DashboardChange>`
         SELECT c.change_id::text AS id, ${iso('c.changed_at')} AS at, c.operator AS by, ${store} AS store, c.action,
           c.subject AS about, c.new_value AS to, l.order_name AS order, c.reason
@@ -333,6 +346,7 @@ export function createDashboardRepository(db: Kysely<Database>) {
         WHERE (${shopId ?? null}::text IS NULL OR c.shop_id=${shopId ?? null})
           AND (${id ?? null}::bigint IS NULL OR c.change_id=${id ?? null}::bigint)
           AND (${by ?? null}::text IS NULL OR c.operator=${by ?? null})
+          AND (${test ?? null}::boolean IS NULL OR ${isTestStore}=${test ?? null}::boolean)
         ORDER BY c.change_id DESC LIMIT ${atMost}`),
 
     async turnStatisticsOff(

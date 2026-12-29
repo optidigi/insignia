@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { grantedAccess } from '@insignia/application';
-import { createDashboard, PRODUCTS, resolveFeature, type Source, type StoredException } from '../src/data/dashboard.ts';
+import {
+  createDashboard,
+  PRODUCTS,
+  resolveFeature,
+  type Seen,
+  type Source,
+  type StoredException,
+} from '../src/data/dashboard.ts';
 import { AUDIENCES, FEATURES } from '../src/data/types.ts';
 import { problemAction, problemAdvice } from '../src/lib/issues.ts';
 import type { View } from '../src/lib/view.ts';
@@ -127,6 +134,20 @@ test('every fact is in one view: merchants in Live, test stores in Test', async 
   assert.ok(own.stores && own.problems && own.requests);
   assert.deepEqual([live.erased, own.erased], [2, 1]);
   assert.deepEqual([live.settings, own.settings], [1, 0]);
+});
+
+test('many changes in one view don’t push out those of the other', async () => {
+  const source = createSampleSource('busy', () => now);
+  const read = async (view: View) => {
+    const dashboard = createDashboard(source, view);
+    return [(await dashboard.overview()).changes, await dashboard.handled()];
+  };
+  const before = await read('live');
+  assert.ok(before[0]?.length && before[1]?.length);
+  const change = { action: 'statistics', storeId: 't1', to: 'off', erase: false } as const;
+  for (let index = 0; index < 250; index++) await source.write(change, {} as Seen, 'a@example.com', 'Again');
+  assert.deepEqual(await read('live'), before);
+  assert.equal((await read('test'))[0]?.[0]?.store?.id, 't1');
 });
 
 test('Features and System say the same in both views', async () => {

@@ -1,12 +1,14 @@
 ---
+import Chevron from '@lucide/astro/icons/chevron-right';
 import Panel from '../components/Panel.astro';
 import { FEATURES } from '../data/types.ts';
 import Layout from '../layouts/Layout.astro';
 import { button } from '../lib/ui.ts';
+import { otherView, viewNames, viewPath } from '../lib/view.ts';
 import { featureNames } from '../lib/words.ts';
 
 /** Which store a change is for, when it doesn't start on the store's own page. */
-const { data, inView } = Astro.locals;
+const { data, view, inView } = Astro.locals;
 const input = Astro.url.searchParams;
 const feature = FEATURES.find((one) => one === input.get('feature'));
 const questions: Record<string, { title: string; parent: string; back: string } | undefined> = {
@@ -24,13 +26,18 @@ const question = questions[action];
 if (!question) return Astro.rewrite('/404');
 
 const domain = (input.get('domain') ?? '').trim().slice(0, 100);
+const other = otherView(view);
 let missing = '';
+let elsewhere = 0;
 if (domain) {
   const name = domain
     .toLowerCase()
     .replace(/^https?:\/\//, '')
     .replace(/\/.*$/, '');
-  const [found, ...more] = await data.named(name);
+  // Features is one page for both views. Privacy is about one.
+  const answer = await data.named(name, action !== 'statistics');
+  const [found, ...more] = answer.stores;
+  if (!found) elsewhere = answer.elsewhere;
   if (found && !more.length) {
     const next = new URLSearchParams({ action, store: found.id });
     if (feature) next.set('feature', feature);
@@ -40,7 +47,9 @@ if (domain) {
   }
   missing = found
     ? `${more.length + 1} stores have this in their address. Type more of it.`
-    : 'We have no store with this address. Check the spelling.';
+    : elsewhere
+      ? 'No store here has this address.'
+      : 'We have no store with this address. Check the spelling.';
 }
 ---
 
@@ -55,6 +64,7 @@ if (domain) {
           <label for="domain" class="text-[0.8125rem] font-medium">Store</label>
           <input id="domain" name="domain" required maxlength="100" placeholder="name.myshopify.com" value={domain} autocomplete="off" autocapitalize="off" spellcheck="false" class="field mt-1.5" aria-invalid={missing ? 'true' : undefined} aria-describedby={missing ? 'missing' : undefined} />
           {missing && <p id="missing" role="alert" tabindex="-1" class="mt-1.5 text-[0.8125rem] text-bad outline-none">{missing}</p>}
+          {elsewhere > 0 && <a href={viewPath(other, `/choose?${new URLSearchParams({ action, domain })}`)} class="mt-1.5 inline-flex min-h-6 items-center gap-1 text-[0.8125rem] font-medium hover:underline max-lg:min-h-11">{elsewhere} in {viewNames[other]}<Chevron class="size-4" aria-hidden="true" /></a>}
         </div>
         {feature && (
           <fieldset>

@@ -244,8 +244,9 @@ export interface DashboardData {
   store(id: string): Promise<StoreDetail | null>;
   /** The first six stores with this in their address, and how many the other view has. */
   find(search: string): Promise<{ stores: FoundStore[]; elsewhere: number }>;
-  /** In both views: the store with this address, or else the installed stores with this in it. */
-  named(name: string): Promise<StoreRef[]>;
+  /** The store with this address, or else the installed stores with this in it. `elsewhere`: how many the other view has,
+   * unless `everywhere` finds those too. */
+  named(name: string, everywhere: boolean): Promise<{ stores: StoreRef[]; elsewhere: number }>;
   /** The other view, when this store or problem is there. */
   elsewhere(about: { store?: string | undefined; problem?: string | undefined }): Promise<View | null>;
   features(): Promise<FeatureOverview>;

@@ -649,9 +649,10 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         commit: '818b47cca',
       };
     },
-    async changes({ store, id, atMost }) {
+    async changes({ store, id, view, atMost }) {
       return state.log
         .filter((entry) => (store === undefined || entry.storeId === store) && (id === undefined || entry.id === id))
+        .filter(({ storeId }) => view === undefined || about(storeId).test === (view === 'test'))
         .map(({ storeId, ...entry }) => ({ ...entry, store: reference(storeId) }))
         .sort((a, b) => b.at.localeCompare(a.at))
         .slice(0, atMost);

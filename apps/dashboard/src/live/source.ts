@@ -136,12 +136,13 @@ export function createLiveSource(from: {
     },
     crashes: from.crashes,
     knownCrashes: from.knownCrashes,
-    async changes({ store, id, atMost }) {
+    async changes({ store, id, view, atMost }) {
       // An ID comes from the address bar.
       if (id !== undefined && !/^\d{1,18}$/.test(id)) return [];
       const found = await facts.changes({
         ...(store === undefined ? {} : { shopId: store }),
         ...(id === undefined ? {} : { id }),
+        ...(view === undefined ? {} : { test: view === 'test' }),
         atMost,
       });
       return found.map(readLogged);
