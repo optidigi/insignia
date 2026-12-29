@@ -35,7 +35,7 @@ Shopify reported this on 9 December. Every fault is fixed and live in production
 
 The text to paste is **v11**, outside Git because it is private: `~/insignia-qa/shopify-review/block-v11.txt` on the operator host. The store password is only in Shopify. Part A uses the product on `insignia-rewrite-dev`, which sells in the United States only and has no country selector: USD 10.00 plus USD 5.00 for a print, two pieces for USD 30.00. Part B uses the reviewer's own store and covers countries, orders and plans.
 
-It describes what production runs since 29 December, with artwork up to 20 MB. The walk-through of 29 December followed v10; v11 corrects the steps that didn't match a new store: the test payment gateway, the country selector and the cart after a currency change.
+It describes what production runs since 29 December, with artwork up to 20 MB. The walk-through of 29 December followed v10; v11 corrects the button's name in part A, the method and placement step, the test payment gateway, the country selector and the cart after a currency change.
 
 ## During the next review
 
