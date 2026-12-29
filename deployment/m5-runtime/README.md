@@ -75,7 +75,7 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 
 - **Products with more than 100 variant photos or positions.** Once such a product is published, don't roll Shopify back to Staging 21b. Its storefront file is from before [#1317](https://github.com/optidigi/insignia/pull/1317): it can't open that product's Designer, and with the product in the cart no other customized item can be added or changed.
 
-**The server has no rollback now: fix forward.** Production has 108 migrations, and images from before 107 can't sign on 108. The next release makes `f80eeaa3` the first rollback target. What each earlier migration does to old images is in Git: [up to 108](https://github.com/optidigi/insignia/blob/ef49b91dfd761219ca7716644de2c6c2e96c78fd/deployment/m5-runtime/README.md#rollback-limits).
+**The server has no rollback now: fix forward.** Production has 108 migrations, and the previous production commit `3ee3ab1d` can't sign on 108. The next release makes `f80eeaa3` the first rollback target. What each earlier migration does to old images is in Git: [up to 108](https://github.com/optidigi/insignia/blob/ef49b91dfd761219ca7716644de2c6c2e96c78fd/deployment/m5-runtime/README.md#rollback-limits).
 
 Every later rollback target has the first 108 migrations. Old images keep working on newer schemas except as listed. Migrate down only through the [guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner), and only after the old images are back.
 
@@ -505,7 +505,7 @@ On weekdays at 09:00 UTC the workflow releases the newest `main` by itself, but 
 - The Git tag `stable` is an ancestor of `main`, and Renovate is the only author and co-author since then.
 - Only dependency files changed (`AUTO_PATHS` in the workflow): manifests, the pnpm lockfile, Dockerfiles, workflows and the Node pins. So a migration, a release profile, a Shopify Function input, a Wasm pin or any source file waits for a person.
 - pg-boss, pg, kysely, `@shopify/shopify-api` and the Node major are the same, every check on the commit is green, and its five images exist.
-- The Git tag `release-hold` doesn't exist. A manual release of anything but the newest `main` sets it, and a manual release of the newest `main` removes it. To pause by hand: `git push -f origin origin/main:refs/tags/release-hold`.
+- The Git tag `release-hold` must not exist. A manual release of anything but the newest `main` sets it, and a manual release of the newest `main` removes it. To pause by hand: `git push -f origin origin/main:refs/tags/release-hold`.
 
 Automatic releases aren't recorded in [Deployed identities](../../docs/delivery/state.md#deployed-identities). Before a rollback, take the previous commit from the runs of [release.yml](../../.github/workflows/release.yml).
 
@@ -572,8 +572,8 @@ To read the rollback to Staging 21b back: `maxLineFlags` 1 and the identities in
 - Record the activation in [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
 **Rollback:**
-- **Shopify and profile.** To a profile with a lower `maxLineFlags`, change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. To Staging 21b: revert [infra #141](https://github.com/Optidigi/infra/pull/141) with the current image pins, then run `shopify app release --config shopify.app.prod.toml --version prod-staging21b-6dab481b-20261223 --allow-updates`.
-- **What Staging 21b lacks.** Its Functions refuse carts at company prices (flags 3) until the customer renews them, and don't refuse a product whose customization was taken off. So count the sets first ([rollback limits](#rollback-limits)) and prefer fixing forward.
+- **Shopify and profile.** To a profile with a lower `maxLineFlags`, change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. To Staging 21b: revert [infra #141](https://github.com/Optidigi/infra/pull/141) with the current image pins. Then, from the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-staging21b-6dab481b-20261223 --allow-updates --allow-deletes`. It removes the order card, which the CLI refuses without `--allow-deletes`.
+- **What Staging 21b lacks.** The order card on Shopify's order page. On its profile company customers can't add or renew customized items, though its Functions still accept company prices that are already signed. It also doesn't refuse a product whose customization was taken off. So prefer fixing forward.
 - **Server.** None now ([rollback limits](#rollback-limits)).
 - **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, web runs the restored profile, and web and worker are healthy.
 
