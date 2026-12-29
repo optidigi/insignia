@@ -50,7 +50,12 @@ try {
   const merchantPreviews = merchantPreviewsEnabled
     ? createMerchantPreviewCapture({
         store: core.merchantPreviews,
-        onCleanupError: (errorClass) => observability.logger.error('queue_job_rejected', { errorClass }),
+        onCleanupError: (errorClass, assetId, failure) =>
+          observability.logger.error('queue_job_rejected', {
+            errorClass,
+            assetId,
+            failureKind: `merchant_preview.${failure}`,
+          }),
         storage,
         // This process never reads Shopify.
         readImage: async () => {

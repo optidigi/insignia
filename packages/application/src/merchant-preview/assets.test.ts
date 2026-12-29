@@ -243,7 +243,31 @@ it('settles an acknowledged capture retired by generation drift and cleans only 
   expect(f.row()).toMatchObject({ state: 'DELETED', manifest: null });
 });
 
-it('reconciles an uncertain DELETE only through absence and never repeats a mutation', async () => {
+it.each(['originals/', 'previews/'])(
+  'deletes again on the next pass after storage failed once on %s',
+  async (failing) => {
+    const f = fixture(),
+      service = createMerchantPreviewCapture(f.input);
+    await service.capture(scope, request);
+    const remove = f.input.storage.remove;
+    let failed = false;
+    f.input.storage.remove = async (input) => {
+      if (!failed && input.key.startsWith(failing)) {
+        failed = true;
+        throw Error('storage unavailable');
+      }
+      await remove(input);
+    };
+    await expect(service.cleanup()).rejects.toThrow('storage unavailable');
+    expect(f.row()?.state).toBe('DELETING');
+    expect([...f.objects.keys()].some((key) => key.startsWith(failing))).toBe(true);
+    expect(await service.cleanup()).toBe(1);
+    expect(f.objects.size).toBe(0);
+    expect(f.row()).toMatchObject({ state: 'DELETED', manifest: null });
+  },
+);
+
+it('counts a file as deleted when its delete succeeded but the response was lost', async () => {
   const f = fixture(),
     service = createMerchantPreviewCapture(f.input);
   await service.capture(scope, request);
@@ -253,13 +277,10 @@ it('reconciles an uncertain DELETE only through absence and never repeats a muta
     throw Error('lost delete response');
   };
   await expect(service.cleanup()).rejects.toThrow('lost delete response');
+  await expect(service.cleanup()).rejects.toThrow('lost delete response');
+  expect(f.objects.size).toBe(0);
   expect(f.row()?.state).toBe('DELETING');
-  const before = [...f.calls];
-  await expect(service.cleanup()).rejects.toMatchObject({ code: 'UNRESOLVED' });
-  expect(f.calls).toEqual(before);
-  f.objects.clear();
   expect(await service.cleanup()).toBe(1);
-  expect(f.calls.filter((v) => v === 'remove')).toHaveLength(1);
   expect(f.row()?.state).toBe('DELETED');
 });
 
@@ -269,6 +290,8 @@ it('does not delete mismatched object bytes or accept a DELETE acknowledgment as
   const row = await a.capture(scope, request);
   if (!row) throw Error('capture missing');
   mismatched.objects.set(row.originalKey, Uint8Array.from([1, 2]));
+  await expect(a.cleanup()).rejects.toMatchObject({ code: 'CONFLICT' });
+  expect(mismatched.row()?.state).toBe('DELETING');
   await expect(a.cleanup()).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(mismatched.calls).not.toContain('remove');
   const retained = fixture(),
@@ -291,12 +314,13 @@ it('cleanup reporting preserves unresolved custody while continuing unrelated du
   const row = blocked.row();
   if (!row) throw Error('missing');
   row.state = 'DELETING';
+  blocked.objects.set(row.originalKey, Uint8Array.from([1, 2]));
   const choose = (id: string) => (id === request.assetId ? blocked : due);
-  const errors: string[] = [];
+  const errors: string[][] = [];
   const cleanup = createMerchantPreviewCapture({
     ...blocked.input,
-    onCleanupError: (code) => {
-      errors.push(code);
+    onCleanupError: (...error) => {
+      errors.push(error);
     },
     store: {
       ...blocked.input.store,
@@ -312,7 +336,7 @@ it('cleanup reporting preserves unresolved custody while continuing unrelated du
     },
   });
   expect(await cleanup.cleanup()).toBe(1);
-  expect(errors).toEqual(['MERCHANT_PREVIEW_CLEANUP_UNAVAILABLE']);
+  expect(errors).toEqual([['MERCHANT_PREVIEW_CLEANUP_UNAVAILABLE', request.assetId, 'CONFLICT']]);
   expect(blocked.row()?.state).toBe('DELETING');
   expect(blocked.calls).not.toContain('remove');
   expect(due.row()?.state).toBe('DELETED');

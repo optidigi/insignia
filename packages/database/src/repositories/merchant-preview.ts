@@ -233,7 +233,7 @@ export function createMerchantPreviewRepository(pool: Pool): MerchantPreviewStor
           ).rows[0];
           if (!candidate) return null;
           if (row.state === 'DELETING') {
-            // Rotates attempted reads behind unvisited rows; never a new DELETE claim.
+            // Rotates attempted rows behind unvisited ones; the caller repeats the deletion through readDeleting.
             await c.query(
               "UPDATE merchant_preview_assets SET updated_at=GREATEST(updated_at + interval '1 microsecond',$2::timestamptz,clock_timestamp()) WHERE asset_id=$1",
               [id, now],

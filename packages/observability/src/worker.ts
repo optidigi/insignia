@@ -106,6 +106,13 @@ export const WORKER_FAILURE_KINDS = [
     'refused',
     'unexpected',
   ] as const),
+  ...providerKinds('merchant_preview', [
+    'INVALID_INPUT',
+    'NOT_FOUND',
+    'CONFLICT',
+    'UNRESOLVED',
+    'UNAVAILABLE',
+  ] as const),
   ...providerKinds('product_fields', [
     'invalid_request',
     'credential_missing',
@@ -152,7 +159,7 @@ export function schemaLedgerDetails(input: RuntimeLogDetails) {
 /** Whitelist the complete event envelope; no merchant payload or error object enters Pino. */
 export function safeDetails(input: RuntimeLogDetails): RuntimeLogDetails {
   const result: RuntimeLogDetails = {};
-  for (const key of ['inboxId', 'shopId', 'jobId'] as const) {
+  for (const key of ['inboxId', 'shopId', 'jobId', 'assetId'] as const) {
     const value = input[key];
     if (typeof value === 'string' && UUID.test(value)) result[key] = value;
   }

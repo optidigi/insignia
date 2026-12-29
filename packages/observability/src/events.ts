@@ -114,6 +114,7 @@ export interface RuntimeLogDetails {
   inboxId?: string;
   shopId?: string;
   jobId?: string;
+  assetId?: string;
   topic?: string;
   queue?: string;
   attempt?: number;
