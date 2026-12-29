@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keepStorePlan } from '../src/server/store-plan.ts';
+import { costsMoney, keepStorePlan, lookAtStorePlan } from '../src/server/store-plan.ts';
+
+const flat = (amount: string) => ({
+  kind: 'flat' as const,
+  providerTypename: 'FlatRatePrice' as const,
+  active: true,
+  currency: 'USD',
+  amount,
+});
 
 test('only an answer that names one of our plans, or none, is kept, and a change is reported', async () => {
   const seen: unknown[] = [];
@@ -21,7 +29,9 @@ test('only an answer that names one of our plans, or none, is kept, and a change
       {
         active,
         observedAt: '2026-12-28T12:00:00.000Z',
-        items: handles.map((handle) => ({ handle })) as unknown as Parameters<typeof keepStorePlan>[3]['items'],
+        items: handles.map((handle) => ({ handle, price: flat('9.00'), discount: null })) as unknown as Parameters<
+          typeof keepStorePlan
+        >[3]['items'],
       },
     );
   await keep(true, 'insignia-free');
@@ -30,7 +40,10 @@ test('only an answer that names one of our plans, or none, is kept, and a change
   await keep(false);
   assert.deepEqual(
     seen,
-    ['free', 'none'].map((plan) => ['shop', plan, '2026-12-28T12:00:00.000Z']),
+    [
+      { plan: 'free', paid: true },
+      { plan: 'none', paid: false },
+    ].map((plan) => ['shop', plan, '2026-12-28T12:00:00.000Z']),
   );
   assert.deepEqual(tracked, []);
   before = 'free';
@@ -44,4 +57,63 @@ test('a database that fails never fails the answer', async () => {
     items: [],
     observedAt: '2026-12-28T12:00:00.000Z',
   });
+});
+
+test('a plan costs money unless its price is zero or all of it is taken off for good', () => {
+  const none = {
+    amount: null,
+    percentage: null,
+    originalDiscountCycles: null,
+    remainingDiscountCycles: null,
+    discountEndsAt: null,
+  };
+  const costs = (amount: string, discount: Partial<typeof none> | Record<string, unknown> | null = null) =>
+    costsMoney({ price: flat(amount), discount: discount && ({ ...none, ...discount } as typeof none) });
+  assert.equal(costs('69.99'), true);
+  assert.equal(costs('0.00'), false);
+  for (const percentage of ['1.0', '100']) {
+    assert.equal(costs('69.99', { percentage }), false, percentage);
+    assert.equal(costs('69.99', { percentage, discountEndsAt: '2027-02-01T00:00:00.000Z' }), true);
+    assert.equal(costs('69.99', { percentage, originalDiscountCycles: 3, remainingDiscountCycles: 2 }), true);
+  }
+  assert.equal(costs('69.99', { percentage: '0.5' }), true);
+  assert.equal(costs('69.99', { percentage: '50' }), true);
+  assert.equal(costs('69.99', { amount: '69.99' }), false);
+  assert.equal(costs('69.99', { amount: '20.00' }), true);
+});
+
+test('a look reads only a claimed store, and a failure stays inside', async () => {
+  const kept: unknown[] = [];
+  const read: string[] = [];
+  const look = (claimed: { shopId: string; shopGid: string } | null, fails = false) =>
+    lookAtStorePlan(
+      {
+        storePlans: {
+          claimLook: async () => claimed,
+          see: async (shopId, plan) => {
+            kept.push([shopId, plan]);
+            return null;
+          },
+        },
+      },
+      async (shopGid) => {
+        read.push(shopGid);
+        if (fails) throw new Error('throttled');
+        // A trial of a paid plan, as Shopify answers it.
+        return {
+          active: true,
+          observedAt: '2026-12-28T12:00:00.000Z',
+          trialEndsAt: '2027-01-10T12:00:00.000Z',
+          items: [{ handle: 'insignia-pro', price: flat('69.99'), discount: null, usage: null }],
+        } as unknown as Awaited<ReturnType<Parameters<typeof lookAtStorePlan>[1]>>;
+      },
+      undefined,
+    );
+  await look(null);
+  assert.deepEqual(read, []);
+  const shop = { shopId: 'shop', shopGid: 'gid://shopify/Shop/1' };
+  await look(shop, true);
+  assert.deepEqual(kept, []);
+  await look(shop);
+  assert.deepEqual(kept, [['shop', { plan: 'pro', paid: true }]]);
 });

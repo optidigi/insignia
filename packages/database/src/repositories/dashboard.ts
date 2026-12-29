@@ -1,6 +1,7 @@
+import { STORE_STOPS } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
 import type { Database, DatabaseExecutor } from '../client/database.js';
-import { RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
+import { cancelledAt, RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
 import { changeLiveStore, type OperatorChange, recordChange } from './store-switches.js';
 import { isDevelopmentStore, isMarkedTest, isTestStore } from './test-store.js';
 
@@ -12,7 +13,7 @@ export type DashboardStore = StoreRef & {
   developmentStore: boolean;
   installedAt: string;
   uninstalledAt: string | null;
-  plan: { plan: 'none' | 'free' | 'standard' | 'pro'; at: string } | null;
+  plan: { plan: 'none' | 'free' | 'standard' | 'pro'; at: string; paid: boolean | null } | null;
   /** Products with a setup, live or not. */
   setUpProducts: number;
   liveProducts: number;
@@ -53,6 +54,10 @@ export type DashboardProblem = {
   kind:
     | 'connection-lost'
     | 'shopify-unreachable'
+    | 'store-frozen'
+    | 'store-locked'
+    | 'store-blocked'
+    | 'store-closed'
     | 'order-unmatched'
     | 'order-changed'
     | 'order-unread'
@@ -124,9 +129,11 @@ async function findProblems(db: DatabaseExecutor): Promise<DashboardProblem[]> {
       FROM shop_credentials c JOIN installed n ON n.shop_id=c.shop_id AND n.generation=c.installation_generation
       WHERE c.state='reauth-required'
       -- A failed reading of new orders keeps its window, so that says when it began.
-      UNION ALL SELECT 'shopify:'||p.shop_id, 'shopify-unreachable', p.shop_id, NULL, p.since, p.last_error_class,
-        p.since<now()-interval '1 hour', NULL
-      FROM (SELECT shop_id, installation_generation, last_error_class, coalesce(window_until, next_attempt_at) AS since
+      UNION ALL SELECT 'shopify:'||p.shop_id,
+        CASE WHEN p.stopped THEN lower(replace(p.last_error_class, '_', '-')) ELSE 'shopify-unreachable' END,
+        p.shop_id, NULL, p.since, p.last_error_class, NOT p.stopped AND p.since<now()-interval '1 hour', NULL
+      FROM (SELECT shop_id, installation_generation, last_error_class, coalesce(window_until, next_attempt_at) AS since,
+          last_error_class=ANY(${Object.values(STORE_STOPS)}::text[]) AS stopped
         FROM purchase_reconciliation_cursors) p
       JOIN shop_credentials c ON c.shop_id=p.shop_id AND c.installation_generation=p.installation_generation
       JOIN installed n ON n.shop_id=p.shop_id AND n.generation=p.installation_generation
@@ -201,28 +208,35 @@ export function createDashboardRepository(db: Kysely<Database>) {
         )
       : 'gone';
   return {
-    /** Every store whose data isn't erased. Test orders don't count. */
+    /** Every store whose data isn't erased. Cancelled orders don't count, and test orders only for a test store. Both do tick `test`. */
     stores: () =>
       rows(sql<DashboardStore>`
-        WITH orders AS (
-          SELECT shop_id, count(*) FILTER (WHERE is_test IS NOT TRUE) AS total,
-            count(*) FILTER (WHERE is_test IS NOT TRUE AND order_created_at>now()-interval '1 day') AS last_day,
-            count(*) FILTER (WHERE is_test IS NOT TRUE AND order_created_at>now()-interval '2 days'
-              AND order_created_at<=now()-interval '1 day') AS day_before,
-            count(*) FILTER (WHERE is_test IS NOT TRUE AND order_created_at>now()-interval '30 days') AS month,
-            max(order_created_at) FILTER (WHERE is_test IS NOT TRUE) AS last_at
-          FROM purchase_orders GROUP BY shop_id
+        -- Few orders were ever cancelled. Only for those the newest reading is looked up, which is slow for all.
+        WITH ever_cancelled AS MATERIALIZED (
+          SELECT DISTINCT purchase_id FROM purchase_observations WHERE cancelled_at IS NOT NULL
+        ), ours AS MATERIALIZED (
+          SELECT s.shop_id FROM shops s WHERE ${isTestStore}
+        ), seen AS MATERIALIZED (
+          SELECT o.shop_id, o.order_created_at AS at, (o.is_test IS NOT TRUE OR o.shop_id IN (SELECT shop_id FROM ours))
+            AND (o.purchase_id NOT IN (SELECT purchase_id FROM ever_cancelled) OR ${cancelledAt} IS NULL) AS sold
+          FROM purchase_orders o
+        ), orders AS (
+          SELECT shop_id, count(*) FILTER (WHERE sold) AS total,
+            count(*) FILTER (WHERE sold AND at>now()-interval '1 day') AS last_day,
+            count(*) FILTER (WHERE sold AND at>now()-interval '2 days' AND at<=now()-interval '1 day') AS day_before,
+            count(*) FILTER (WHERE sold AND at>now()-interval '30 days') AS month, max(at) FILTER (WHERE sold) AS last_at
+          FROM seen GROUP BY shop_id
         ), days AS (
           SELECT shop_id, jsonb_object_agg(age, orders) AS orders FROM (
-            SELECT shop_id, greatest(0, floor(extract(epoch FROM now()-order_created_at)/86400))::int AS age, count(*) AS orders
-            FROM purchase_orders WHERE is_test IS NOT TRUE AND order_created_at>now()-interval '30 days' GROUP BY 1, 2
+            SELECT shop_id, greatest(0, floor(extract(epoch FROM now()-at)/86400))::int AS age, count(*) AS orders
+            FROM seen WHERE sold AND at>now()-interval '30 days' GROUP BY 1, 2
           ) one GROUP BY shop_id
         ), products AS (SELECT shop_id, count(*) AS set_up, count(*) FILTER (WHERE state='live') AS live
           FROM dashboard_products GROUP BY shop_id)
         SELECT s.shop_id AS id, s.shop_domain AS domain, ${isTestStore} AS test, ${isMarkedTest} AS "markedTest",
           ${isDevelopmentStore} AS "developmentStore", ${iso('i.activated_at')} AS "installedAt",
           ${iso('i.deactivated_at')} AS "uninstalledAt",
-          CASE WHEN p.shop_id IS NOT NULL THEN jsonb_build_object('plan', p.plan, 'at', ${iso('p.seen_at')}) END AS plan,
+          CASE WHEN p.shop_id IS NOT NULL THEN jsonb_build_object('plan', p.plan, 'at', ${iso('p.seen_at')}, 'paid', p.paid) END AS plan,
           coalesce(r.set_up, 0)::int AS "setUpProducts", coalesce(r.live, 0)::int AS "liveProducts",
           jsonb_build_object('lastDay', coalesce(o.last_day, 0), 'dayBefore', coalesce(o.day_before, 0),
             'last30Days', coalesce(o.month, 0), 'total', coalesce(o.total, 0), 'lastAt', ${iso('o.last_at')},

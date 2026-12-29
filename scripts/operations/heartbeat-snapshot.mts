@@ -64,10 +64,12 @@ const usageDeletionSql =
   "SELECT count(requested_at)::text AS late FROM public.analytics_deletions WHERE requested_at<statement_timestamp()-interval '14 days'";
 
 // The worker reads each store's changed orders every 5 minutes. `window_until` stays at the first failed reading until one
-// succeeds. A store that is no longer read, such as one without a valid login, counts on neither side.
+// succeeds. A store that is no longer read, such as one without a valid login, counts on neither side. One that is frozen,
+// locked or closed doesn't fail: Shopify answered. A blocked one does, because Shopify could be refusing Insignia itself.
 const UNREACHABLE_STORES = 3;
 const unreachableSql = `SELECT count(*)::text AS stores,
- (count(*) FILTER (WHERE last_error_class IS NOT NULL AND window_until<statement_timestamp()-interval '10 minutes'))::text AS failing
+ (count(*) FILTER (WHERE last_error_class IS NOT NULL
+  AND last_error_class NOT IN ('STORE_FROZEN','STORE_LOCKED','STORE_CLOSED') AND window_until<statement_timestamp()-interval '10 minutes'))::text AS failing
  FROM public.purchase_reconciliation_cursors p
  JOIN public.shops s ON s.shop_id=p.shop_id AND s.current_generation=p.installation_generation
  JOIN public.installation_generations i ON i.shop_id=p.shop_id AND i.generation=p.installation_generation

@@ -116,10 +116,17 @@ test('only our own faults are called a bug', () => {
     says(job('PRODUCT_PRESENCE_UNAVAILABLE', { failureKind: 'catalog.http_error', httpStatus: 503 })),
     shopify,
   );
-  assert.equal(
-    says(job('PRODUCT_PRESENCE_UNAVAILABLE', { failureKind: 'catalog.http_error', httpStatus: 403 }))?.[0],
-    'bad',
-  );
+  for (const [httpStatus, title] of [
+    [402, 'This store is frozen by Shopify'],
+    [403, 'This store is blocked by Shopify'],
+    [404, 'This store doesn’t answer; it may be closed'],
+    [423, 'This store is locked by Shopify'],
+  ] as const)
+    assert.deepEqual(
+      says(job('PRODUCT_PRESENCE_UNAVAILABLE', { failureKind: 'catalog.http_error', httpStatus })),
+      ['wait', title],
+      title,
+    );
   assert.deepEqual(
     says(
       job('UNINSTALL_ENROLLMENT_UNAVAILABLE', {
@@ -155,17 +162,13 @@ test('an outage that is over and what the database shows are not listed, but a l
   const orders = 'PURCHASE_DISCOVERY_UNAVAILABLE';
   for (const failureKind of ['order_read.throttled', 'credential.reauth_required'])
     assert.equal(shown(job(orders, { failureKind })), null, failureKind);
-  for (const httpStatus of [401, 403, 404]) {
-    const failureKind = httpStatus === 404 ? 'order_read.provider_unavailable' : 'order_read.access_denied';
-    for (const event of ['queue_job_rejected', 'webhook_process_failed'] as const) {
-      const errorClass = event === 'queue_job_rejected' ? orders : 'ProcessingError';
-      const issue = shown(loggedErrorReport('worker', event, { errorClass, failureKind, httpStatus }));
-      assert.deepEqual(
-        [issue?.state, issue?.title],
-        ['bad', 'Insignia lost access to a store'],
-        `${event} ${httpStatus}`,
-      );
-    }
+  for (const event of ['queue_job_rejected', 'webhook_process_failed'] as const) {
+    const errorClass = event === 'queue_job_rejected' ? orders : 'ProcessingError';
+    const failed = (failureKind: string, httpStatus: number) =>
+      shown(loggedErrorReport('worker', event, { errorClass, failureKind, httpStatus }));
+    const refused = failed('order_read.access_denied', 401);
+    assert.deepEqual([refused?.state, refused?.title], ['bad', 'Insignia lost access to a store'], event);
+    assert.equal(failed('order_read.provider_unavailable', 402), null, 'the dashboard shows a frozen store itself');
   }
   assert.ok(shown(job(orders, { failureKind: 'order_read.invalid_provider_shape' })));
   assert.equal(shown(job('ShopPrivacyAuthorityRequired')), null);

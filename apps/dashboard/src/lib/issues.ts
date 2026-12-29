@@ -2,7 +2,7 @@ import { COPY_REPORT, COPY_REPORT_SHORT, type ErrorWords, explainError } from '@
 import type { Crashes, CrashGroup, Problem, ProblemKind, StoreRef } from '../data/types.ts';
 import { DAY } from './format.ts';
 import { groupProblems, type ProblemGroup } from './problems.ts';
-import { type Area, problemWords } from './words.ts';
+import { type Area, isStoreStop, problemWords } from './words.ts';
 
 /** A row on Errors: problems of one kind at one store, or an error that PostHog has. */
 export type Issue = {
@@ -53,7 +53,7 @@ export function problemIssue({ first, all }: ProblemGroup): Issue {
     days: null,
     firstAt: first.since,
     lastAt: all.at(-1)?.since ?? first.since,
-    next: first.needsUs ? problemAdvice(first).next : 'Tries again by itself',
+    next: first.needsUs || isStoreStop(first) ? problemAdvice(first).next : 'Tries again by itself',
   };
 }
 export const problemIssues = (problems: readonly Problem[]) => groupProblems(problems).map(problemIssue);

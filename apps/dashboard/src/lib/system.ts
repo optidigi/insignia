@@ -33,7 +33,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
     });
   else checks.push({ name: work, state: 'good', says: `Last seen ${duration(age(workerSeenAt))} ago` });
 
-  if (!shopify.unreachable) checks.push({ name: 'Shopify', state: 'good', says: 'Answers for all stores' });
+  if (!shopify.unreachable) checks.push({ name: 'Shopify', state: 'good', says: 'Answers' });
   else {
     const long = age(shopify.since) > 60 * MINUTE;
     checks.push({

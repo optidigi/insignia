@@ -136,7 +136,7 @@ export function createAdminReadCredentialSource(config: {
     }): Promise<
       | { kind: 'usable'; shopDomain: string; accessToken: string; accessExpiresAt: Date; credentialVersion?: string }
       | { kind: 'inactive' | 'missing' | 'reauth_required' }
-      | { kind: 'temporarily_unavailable'; cause: CredentialUnavailableCause }
+      | { kind: 'temporarily_unavailable'; cause: CredentialUnavailableCause; providerStatus?: number }
     > {
       const scope = await config.tenants.getActiveProviderScope(input);
       if (!scope || scope.shopId !== input.shopId || scope.installationGeneration !== input.installationGeneration)
@@ -145,7 +145,15 @@ export function createAdminReadCredentialSource(config: {
       if (acquired.kind === 'missing' || acquired.kind === 'inactive' || acquired.kind === 'reauth_required')
         return { kind: acquired.kind };
       if (acquired.kind !== 'usable' && acquired.kind !== 'refreshed')
-        return { kind: 'temporarily_unavailable', cause: unavailableCause(acquired) };
+        return {
+          kind: 'temporarily_unavailable',
+          cause: unavailableCause(acquired),
+          ...(acquired.kind === 'blocked' &&
+          acquired.failure === 'unexpected_status' &&
+          acquired.providerStatus !== undefined
+            ? { providerStatus: acquired.providerStatus }
+            : {}),
+        };
       const current = await config.tenants.getActiveProviderScope(input);
       if (
         !current ||

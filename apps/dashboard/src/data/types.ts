@@ -10,7 +10,8 @@ export type Audience = (typeof AUDIENCES)[number];
 export type Plan = 'none' | 'free' | 'standard' | 'pro';
 
 /** Only Shopify knows a store's plan now. This is the last one it told us. */
-export type KnownPlan = { plan: Plan; at: string };
+/** `paid`: whether it costs the store money, also during a trial. Null before we looked. */
+export type KnownPlan = { plan: Plan; at: string; paid: boolean | null };
 
 export type StoreRef = { id: string; domain: string };
 
@@ -83,6 +84,10 @@ export type StorePage = {
 export const PROBLEM_KINDS = [
   'connection-lost',
   'shopify-unreachable',
+  'store-frozen',
+  'store-locked',
+  'store-blocked',
+  'store-closed',
   'order-unmatched',
   'order-changed',
   'order-unread',
@@ -190,6 +195,8 @@ export type Overview = {
   /** The last 30 times 24 hours, oldest first. */
   orderDays: number[];
   plans: Record<Plan | 'unknown', number>;
+  /** Merchants whose plan costs money. */
+  paying: { standard: number; pro: number };
   /** Everything else here leaves these out. */
   testStores: number;
   changes: LoggedChange[];

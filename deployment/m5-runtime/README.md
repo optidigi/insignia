@@ -92,6 +92,7 @@ Every later rollback target has the first 108 migrations. Old images keep workin
 | 114 dashboard | Ignore it, but **a web image from before the dashboard has no program for its service**: take `dashboard` out of `COMPOSE_PROFILES` first. | Stop the dashboard first: it can't show anything without it. |
 | 115 dashboard analytics | Keep working. Apply it before a newer web image: without it Overview, Merchants and Analytics fail. | First an older web image, for the same reason. |
 | 116 development stores | Keep working, and know only the stores we marked: erased test stores count as merchants again. Apply it before newer images: without it the dashboard fails and no usage event is sent. | First older images, for the same reason. Refuses once an erased store is known as a test store: nothing else remembers that. |
+| 117 cost of a plan | Keep working, but an older web image doesn't update `paid` when a plan changes. Apply it before the new images: without it web saves no plans and the dashboard's stores fail. | First older web images, for the same reason. The costs are read from Shopify again. |
 
 ## Production artifact custody
 
@@ -145,7 +146,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 
 **Turning it on:**
 
-1. Migrations up to 116, and a web image that has the dashboard.
+1. Migrations up to 117, and a web image that has the dashboard.
 2. Its role, as the schema owner. Run the file again whenever it changes; it keeps the password.
    ```sh
    ssh -o BatchMode=yes prod "docker exec -i insignia-prod-db-1 psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql

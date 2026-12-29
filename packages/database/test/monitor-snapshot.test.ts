@@ -138,5 +138,15 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production monitor counts', (
     expect(await stores([12, 12]), 'too few to tell').toBe(0);
     expect(await stores([900, 900, 900, ...Array(12).fill(null)]), 'a few stores with a reason of their own').toBe(0);
     expect(await stores([900, 900, 900, 900], -40), 'no longer read').toBe(0);
+    for (const [code, count] of [
+      ['STORE_FROZEN', 0],
+      ['STORE_LOCKED', 0],
+      ['STORE_CLOSED', 0],
+      ['STORE_BLOCKED', 4],
+    ] as const) {
+      await stores([900, 900, 900, 900]);
+      await client.query('UPDATE purchase_reconciliation_cursors SET last_error_class=$1', [code]);
+      expect(await unreachable(), code).toBe(count);
+    }
   });
 });

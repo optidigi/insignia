@@ -143,7 +143,7 @@ export function createUninstallEnrollmentReconciliation(input: {
     }): Promise<
       | { kind: 'usable'; shopDomain: string; accessToken: string; accessExpiresAt: Date; credentialVersion?: string }
       | { kind: 'inactive' | 'missing' | 'reauth_required' }
-      | { kind: 'temporarily_unavailable'; cause?: CredentialUnavailableCause }
+      | { kind: 'temporarily_unavailable'; cause?: CredentialUnavailableCause; providerStatus?: number }
     >;
     rejected?(input: { shopId: string; installationGeneration: string; credentialVersion: string }): Promise<unknown>;
   };

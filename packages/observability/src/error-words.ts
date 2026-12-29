@@ -1,3 +1,4 @@
+import type { StoreStopStatus } from '@insignia/contracts';
 import type { RuntimeEvent } from './events.js';
 import type { RuntimeErrorClass } from './worker.js';
 
@@ -39,6 +40,30 @@ const refused = {
   todo: `Look for a store with a lost connection and ask it to open Insignia once. If there is none: ${COPY_REPORT}`,
   next: 'Ask the store to open Insignia',
 } as const;
+const goesOn = 'Nothing. Insignia keeps looking, and goes on by itself once';
+/** The store itself is out of use, by the status of Shopify's answer. The dashboard has the same words. */
+export const STORE_STOP_WORDS = {
+  402: {
+    title: 'This store is frozen by Shopify',
+    what: 'The store has an unpaid bill at Shopify. Until it pays, Insignia can’t read orders or change products there.',
+    todo: `${goesOn} the store has paid Shopify.`,
+  },
+  403: {
+    title: 'This store is blocked by Shopify',
+    what: 'Shopify does this with a store that it closed for fraud. Insignia can’t read orders or change products there.',
+    todo: `Nothing for one store. If several stores show this at once, Shopify may refuse Insignia itself: ${COPY_REPORT}`,
+  },
+  404: {
+    title: 'This store doesn’t answer; it may be closed',
+    what: 'Shopify finds no store at this address, so Insignia can’t read orders or change products there.',
+    todo: `${goesOn} the store is back.`,
+  },
+  423: {
+    title: 'This store is locked by Shopify',
+    what: 'Shopify does this when something is wrong with the store’s account. Insignia can’t read orders or change products there.',
+    todo: `${goesOn} Shopify opens the store again.`,
+  },
+} as const satisfies Record<StoreStopStatus, Story>;
 const background = {
   title: 'Work in the background stopped',
   what: 'New orders and messages wait until it runs again. It starts again by itself.',
@@ -327,7 +352,14 @@ export function explainError(name: string, value: string): ErrorWords {
       }),
       during: base.title,
     };
-  if (kinds.some((kind) => REFUSED.has(kind)) || [401, 403, 404].includes(shopifyStatus(facts)))
+  const stop = lookup<Story>(STORE_STOP_WORDS, String(shopifyStatus(facts)));
+  if (stop)
+    return {
+      ...tell({ ...stop, state: 'wait', next: 'Nothing to do' }),
+      during: base.title,
+      inDatabase: IN_DATABASE_WHEN_SILENT.has(name),
+    };
+  if (kinds.some((kind) => REFUSED.has(kind)) || shopifyStatus(facts) === 401)
     return { ...tell(refused), during: base.title, inDatabase: kinds.includes('reauth_required') };
   return {
     ...tell(base),

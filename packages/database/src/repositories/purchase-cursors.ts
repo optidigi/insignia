@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { StoreStop } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 export type PurchaseDiscoveryClaim = {
@@ -159,8 +160,8 @@ export function createPurchaseCursorRepository(db: Kysely<Database>) {
         db,
       );
     },
-    async failPurchaseDiscovery(input: PurchaseDiscoveryClaim) {
-      await sql`UPDATE purchase_reconciliation_cursors SET claim_token=NULL,claim_until=NULL,last_error_class='PURCHASE_DISCOVERY_UNAVAILABLE',next_attempt_at=clock_timestamp()+interval '5 minutes'
+    async failPurchaseDiscovery(input: PurchaseDiscoveryClaim, stop?: StoreStop) {
+      await sql`UPDATE purchase_reconciliation_cursors SET claim_token=NULL,claim_until=NULL,last_error_class=${stop ?? 'PURCHASE_DISCOVERY_UNAVAILABLE'},next_attempt_at=clock_timestamp()+interval '5 minutes'
       WHERE shop_id=${input.shopId} AND installation_generation=${input.installationGeneration}::bigint AND claim_token=${input.claimToken}::uuid`.execute(
         db,
       );

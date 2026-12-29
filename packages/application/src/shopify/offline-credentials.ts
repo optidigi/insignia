@@ -101,7 +101,7 @@ export type RefreshWorkflowResult =
   /** `transition` is present only when this call moved the credential to `reauth-required`. */
   | { kind: 'reauth_required'; transition?: ReauthTransition }
   | { kind: 'busy' | 'inactive' | 'missing' | 'stale' }
-  | { kind: 'retryable' | 'blocked'; failure: string }
+  | { kind: 'retryable' | 'blocked'; failure: string; providerStatus?: number }
   | { kind: 'blocked'; failure: 'refused_fleet'; providerStatus?: number };
 
 export class InvalidOfflineCredentialError extends Error {
@@ -245,7 +245,8 @@ export async function refreshExpiringOfflineCredentials(
       throw error;
     }
     await credentials.releaseClaim({ ...claim, retryAfterMs: REFRESH_BLOCKED_BACKOFF_MS });
-    return { kind: 'blocked', failure: blocked };
+    const providerStatus = refreshFailureStatus(error);
+    return { kind: 'blocked', failure: blocked, ...(providerStatus === undefined ? {} : { providerStatus }) };
   }
   // Shopify has retired the old refresh token, so retry a failed store once. The claim and version fence it,
   // not the lease.

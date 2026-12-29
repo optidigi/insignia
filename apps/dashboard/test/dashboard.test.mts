@@ -44,7 +44,7 @@ test('the screens say what the application decides, for every plan, setting and 
             );
             const stored: StoredException[] = one ? [{ ...one, storeId: 's', name: feature, places: null }] : [];
             const shown = resolveFeature(
-              { plan: { plan, at: now.toISOString() }, markedTest: test },
+              { plan: { plan, at: now.toISOString(), paid: plan !== 'free' }, markedTest: test },
               { audiences: { [feature]: audience }, exceptions: stored },
               feature,
               now,
@@ -58,7 +58,10 @@ test('the screens say what the application decides, for every plan, setting and 
     const products = async (exception: Pick<StoredException, 'places' | 'endsAt'> | null) => {
       const dashboard = sample((source) => ({
         stores: async () =>
-          (await source.stores()).map((store) => ({ ...store, plan: { plan, at: now.toISOString() } })),
+          (await source.stores()).map((store) => ({
+            ...store,
+            plan: { plan, at: now.toISOString(), paid: plan !== 'free' },
+          })),
         switches: async () => ({
           audiences: {},
           exceptions: exception ? [{ ...exception, storeId: 's1', name: PRODUCTS, allowed: true }] : [],
