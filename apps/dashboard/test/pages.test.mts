@@ -86,6 +86,25 @@ test('a page that fails names no cause, also when a form was sent', async () => 
   }
 });
 
+test('Analytics stays useful without PostHog, and before the first merchant leads to the test stores', async () => {
+  const stopped = (await ask('stopped', '/analytics')).html;
+  assert.match(stopped, /PostHog doesn’t answer now/);
+  assert.match(stopped, /Stuck longest/);
+  const launch = (await ask('launch', '/analytics?days=7')).html;
+  assert.match(launch, /No merchants yet/);
+  assert.match(launch, /Our own 25 test stores/);
+  assert.match(launch, /href="\/analytics\?days=7&#38;stores=test"|href="\/analytics\?days=7&amp;stores=test"/);
+  const own = (await ask('launch', '/analytics?stores=test')).html;
+  assert.match(own, /Only our own test stores/);
+  assert.match(own, /Busiest stores/);
+});
+
+test('the old address of Privacy still works', async () => {
+  const { status, to } = await ask('busy', '/data?show=open');
+  assert.deepEqual([status, to], [301, '/privacy?show=open']);
+  assert.match((await ask('busy', '/privacy')).html, /<h1[^>]*>Privacy</);
+});
+
 test('Overview says that everything is fine only when crashes are read and there are none', async () => {
   const says = async (sample: string) => {
     const { html } = await ask(sample, '/');

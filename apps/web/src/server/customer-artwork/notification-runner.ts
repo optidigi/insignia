@@ -5,6 +5,7 @@ export type CustomerNotificationRun = { state: 'ready' | 'stopped' | 'unavailabl
 export function createCustomerArtworkNotificationRunner(input: {
   deliver(signal: AbortSignal): Promise<{ sent: number; unavailable?: boolean }>;
   close?(): Promise<void>;
+  /** The delivery itself failed, not one email. */
   onUnavailable?(): void;
   intervalMs?: number;
 }) {
@@ -26,7 +27,6 @@ export function createCustomerArtworkNotificationRunner(input: {
         if (stopped) return { state: 'stopped' as const, sent: 0 };
         const result = await input.deliver(controller.signal);
         snapshot = { state: result.unavailable ? 'unavailable' : 'ready', sent: result.sent };
-        if (result.unavailable) input.onUnavailable?.();
         return snapshot;
       } catch {
         snapshot = { state: 'unavailable', sent: 0 };

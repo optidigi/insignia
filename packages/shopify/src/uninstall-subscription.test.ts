@@ -175,15 +175,19 @@ test('malformed user errors cannot assert definite rejection after dispatch', as
   expect(await f.client.create(grant, context, uri)).toEqual({ kind: 'unknown' });
 });
 
-test('#480: a refused call carries only its bounded HTTP status class', async () => {
+test('#480: a refused or lost call carries only its bounded code', async () => {
   for (const [status, providerCode] of [
     [401, 'HTTP_401'],
     [403, 'HTTP_403'],
     [429, 'HTTP_429'],
     [503, 'HTTP_5XX'],
     [404, 'HTTP_OTHER'],
+    [200, 'THROTTLED'],
+    [200, 'INTERNAL_SERVER_ERROR'],
+    [null, 'NETWORK'],
   ] as const) {
-    const f = fixture([new Response('secret body', { status })]);
+    const body = JSON.stringify({ errors: [{ message: 'secret body', extensions: { code: providerCode } }] });
+    const f = fixture([status === null ? new Error('secret address') : new Response(body, { status })]);
     const error = await f.client.read(grant, context, subscription.id).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(UninstallSubscriptionError);
     expect(error).toMatchObject({ providerCode, message: 'Uninstall subscription unavailable' });

@@ -8,6 +8,8 @@ export type DashboardStore = StoreRef & {
   installedAt: string;
   uninstalledAt: string | null;
   plan: { plan: 'none' | 'free' | 'standard' | 'pro'; at: string } | null;
+  /** Products with a setup, live or not. */
+  setUpProducts: number;
   liveProducts: number;
   orders: {
     lastDay: number;
@@ -21,6 +23,17 @@ export type DashboardStore = StoreRef & {
   /** The steps of Getting started that the store ticked, and `test` once an order was read. */
   ticked: string[];
   statistics: boolean;
+  /** How PostHog knows the store, if it ever sent something. */
+  analyticsId: string | null;
+};
+export type DashboardInstallation = {
+  storeId: string;
+  /** False when the store came back. */
+  first: boolean;
+  installedAt: string;
+  uninstalledAt: string | null;
+  /** The store's data is gone, and with it whether it was one of our own test stores. */
+  erased: boolean;
 };
 export type DashboardFoundStore = Pick<DashboardStore, 'id' | 'domain' | 'uninstalledAt' | 'liveProducts'>;
 export type DashboardProduct = {
@@ -196,24 +209,34 @@ export function createDashboardRepository(db: Kysely<Database>) {
             SELECT shop_id, greatest(0, floor(extract(epoch FROM now()-order_created_at)/86400))::int AS age, count(*) AS orders
             FROM purchase_orders WHERE is_test IS NOT TRUE AND order_created_at>now()-interval '30 days' GROUP BY 1, 2
           ) one GROUP BY shop_id
-        ), live AS (SELECT shop_id, count(*) AS products FROM dashboard_products WHERE state='live' GROUP BY shop_id)
+        ), products AS (SELECT shop_id, count(*) AS set_up, count(*) FILTER (WHERE state='live') AS live
+          FROM dashboard_products GROUP BY shop_id)
         SELECT s.shop_id AS id, s.shop_domain AS domain, ${iso('i.activated_at')} AS "installedAt",
           ${iso('i.deactivated_at')} AS "uninstalledAt",
           CASE WHEN p.shop_id IS NOT NULL THEN jsonb_build_object('plan', p.plan, 'at', ${iso('p.seen_at')}) END AS plan,
-          coalesce(live.products, 0)::int AS "liveProducts",
+          coalesce(r.set_up, 0)::int AS "setUpProducts", coalesce(r.live, 0)::int AS "liveProducts",
           jsonb_build_object('lastDay', coalesce(o.last_day, 0), 'dayBefore', coalesce(o.day_before, 0),
             'last30Days', coalesce(o.month, 0), 'total', coalesce(o.total, 0), 'lastAt', ${iso('o.last_at')},
             'days', (SELECT jsonb_agg(coalesce(days.orders->ago::text, '0') ORDER BY ago DESC)
               FROM generate_series(0, 29) AS ago)) AS orders,
           coalesce(m.guidance->'completedSteps', '[]') || CASE WHEN o.shop_id IS NULL THEN '[]' ELSE '["test"]' END::jsonb
             AS ticked,
-          coalesce(m.usage_statistics, true) AS statistics
+          coalesce(m.usage_statistics, true) AS statistics, a.analytics_id::text AS "analyticsId"
         FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
           LEFT JOIN store_plans p ON p.shop_id=s.shop_id LEFT JOIN merchant_preferences m ON m.shop_id=s.shop_id
           LEFT JOIN orders o ON o.shop_id=s.shop_id LEFT JOIN days ON days.shop_id=s.shop_id
-          LEFT JOIN live ON live.shop_id=s.shop_id
+          LEFT JOIN products r ON r.shop_id=s.shop_id LEFT JOIN store_analytics a ON a.shop_id=s.shop_id
         WHERE NOT EXISTS (SELECT 1 FROM shop_privacy_fences f
           WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation)`),
+    /** Every installation there ever was. Its dates outlive the store's erasure. */
+    installations: () =>
+      rows(sql<DashboardInstallation>`
+        SELECT i.shop_id AS "storeId", i.generation=1 AS first, ${iso('i.activated_at')} AS "installedAt",
+          ${iso('i.deactivated_at')} AS "uninstalledAt",
+          EXISTS (SELECT 1 FROM shop_privacy_fences f
+            WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation) AS erased
+        FROM installation_generations i JOIN shops s ON s.shop_id=i.shop_id
+        ORDER BY i.activated_at, i.shop_id`),
     /** Stores with this in their address: merchants first, then our test stores, then who left. */
     find: (part: string, atMost: number) =>
       rows(sql<DashboardFoundStore>`

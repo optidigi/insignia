@@ -88,6 +88,7 @@ Every later rollback target has the first 108 migrations. Old images keep workin
 | 112 features per store | Ignore them: every store has what its plan gives. | Refuses while a store has an exception or a change is on record. |
 | 113 monitor reads Shopify failures | Keep working. | First remove `aggregateFiles.shopify` from the heartbeat's configuration. Otherwise the signal becomes unknown, which mails, also with an older `snapshot`. |
 | 114 dashboard | Ignore it, but **a web image from before the dashboard has no program for its service**: take `dashboard` out of `COMPOSE_PROFILES` first. | Stop the dashboard first: it can't show anything without it. |
+| 115 dashboard analytics | Keep working. Apply it before a newer web image: without it Overview, Merchants and Analytics fail. | First an older web image, for the same reason. |
 
 ## Production artifact custody
 
@@ -141,7 +142,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 
 **Turning it on:**
 
-1. Migrations up to 114, and a web image that has the dashboard.
+1. Migrations up to 115, and a web image that has the dashboard.
 2. Its role, as the schema owner. Run the file again whenever it changes; it keeps the password.
    ```sh
    ssh -o BatchMode=yes prod "docker exec -i insignia-prod-db-1 psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql
@@ -158,7 +159,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 | `INSIGNIA_DASHBOARD_OPERATORS` | The owners' addresses, separated by commas |
 | `INSIGNIA_DASHBOARD_ORIGIN` | `https://<host>`, the only page that changes are accepted from. Only `https://dashboard.insigniacustomizer.com` counts as production |
 | `DATABASE_URL` | The role above |
-| `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: the [key for PostHog](#worker-switches-and-triage) and the project's number, for the crash list |
+| `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: the [key for PostHog](#worker-switches-and-triage) and the project's number, for the crash list and the shoppers on Analytics |
 | `INSIGNIA_DASHBOARD_MONITOR_DIR` | Optional: the monitor's `aggregates` directory, read-only, for the last backup and overdue deletions |
 
 - **503 on every page:** a required setting is missing or wrong. The log line `dashboard_not_set_up` names it, without its value.
@@ -184,7 +185,7 @@ JOIN m4_publication_progress p USING (shop_id, config_id, operation_id) ORDER BY
 
 Run the queries as the schema owner; none selects a token. Change a switch in infra's `apps/insignia/compose.yaml`; it needs a worker restart.
 
-**Product presence** (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables). Marks setups whose product was deleted in Shopify, and logs `product_presence` with a count. `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is a failed read of one shop: nothing is written, and it is tried again after an hour.
+**Product presence** (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables). Marks setups whose product was deleted in Shopify, and logs `product_presence` with a count. `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is a failed read of one shop: nothing is written, and it is tried again after an hour. No answer from Shopify is a warning the first time and an error the second.
 
 **Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. To switch on:
 
@@ -202,11 +203,11 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 | `POSTHOG_HOST` | web, worker | Only when it isn't `https://eu.i.posthog.com` |
 | `INSIGNIA_COMMIT` | web, worker | Don't set it: each image carries its own commit, which events report as the app version. `unknown` means it was built without one |
 | `POSTHOG_PROJECT_ID` | worker | The project's number |
-| `POSTHOG_DELETION_KEY` | worker | The API key of PostHog's service account "Insignia production", for this one project, with all permissions, so that later uses need no new key (owner, 29 December). It needs at least `person:read`, `person:write` and `error_tracking:read`; the dashboard reads the crash list with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
+| `POSTHOG_DELETION_KEY` | worker | The API key of PostHog's service account "Insignia production", for this one project, with all permissions, so that later uses need no new key (owner, 29 December). It needs at least `person:read`, `person:write`, `error_tracking:read` and `query:read`; the dashboard reads the crash list and the Designer's daily totals with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
 
 - `store_plan_not_saved` (warn): the last known plan of a store wasn't stored, usually because migration 112 or a grant is missing. The next answer from Shopify tries again. Nothing else is affected.
 - `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.
-- `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. A setting is missing, the key was refused, PostHog is down or migration 109 is not applied. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. A job normally takes 10 to 12 days. After 14 it counts in the monitor's [`overdueCount`](../alerts/README.md#aggregate-sources), which sends a mail.
+- `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. As an error: a setting is missing, the key was refused or migration 109 is not applied. As a warning: PostHog gives no answer. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. A job normally takes 10 to 12 days. After 14 it counts in the monitor's [`overdueCount`](../alerts/README.md#aggregate-sources), which sends a mail.
 - **Errors.** Sent for each: the time, the kind of error, our fixed codes, the place in our code, the app version, and where known the store's random ID, plan and whether it is a test store ([spec §13.3](../../docs/specification.md#133-usage-events)). A Designer crash is sent as an event of its own, at once and without any shopper ID; it isn't only in the daily totals. PostHog's error tracking groups errors by our own fingerprint. It stays the same in a later build, but a Designer crash gets a new one with each storefront release. The full error, with its message, is only in our own log: search it for the codes in the issue. To hear of a new one, set up [these alerts](../alerts/README.md#errors-from-posthog).
   - An issue of the Designer (`surface` is `designer`) names a built file, line and column, and `shopify_release`, the ID of the theme asset version: `cdn.shopify.com/extensions/<ID>/…` in the addresses of the storefront's files. Check out the [theme source commit](../../docs/delivery/state.md#deployed-identities) of that version, install, build `@insignia/contracts`, and then:
 
@@ -222,7 +223,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 **Leftover product fields** (`INSIGNIA_LEFTOVER_PRODUCT_FIELDS`, on by default, `off` disables). Removes fields that an earlier installation or Shopify's Duplicate left, which keep a product from being bought ([publication flow](../../docs/architecture/publication-flow.md#after-a-reinstall)).
 - `leftover_product_fields` has the number of products cleaned.
-- `LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE` (`queue_job_rejected`, with `failureKind`): a page failed and is tried again after 5 minutes.
+- `LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE` (`queue_job_rejected`, with `failureKind`): a page failed and is tried again after 5 minutes. No answer from Shopify is a warning for the first 10 minutes.
 - `unrecorded_product_fields` (warn, once per product and worker start): products with finished Insignia fields but no recorded publish, left alone. Check for a restored database, or a duplicate whose fields Shopify dated later than expected.
 - Progress: `SELECT installation_generation,next_at,skipped,rereads,reread_at,watching,fenced_until FROM leftover_product_fields WHERE shop_id='<shopId>'`. `watching` is true once all products were read; `reread_at` is set while a product with an open publish is left out.
 

@@ -1,0 +1,178 @@
+---
+import Card from '../components/Card.astro';
+import Empty from '../components/Empty.astro';
+import Figure from '../components/Figure.astro';
+import NoMerchants from '../components/NoMerchants.astro';
+import Ranks from '../components/Ranks.astro';
+import Status from '../components/Status.astro';
+import StoreBars from '../components/StoreBars.astro';
+import StoreName from '../components/StoreName.astro';
+import Tabs from '../components/Tabs.astro';
+import UseLines from '../components/UseLines.astro';
+import { PERIODS, type Period } from '../data/analytics.ts';
+import Layout from '../layouts/Layout.astro';
+import { failureNames, lackNames } from '../lib/analytics-words.ts';
+import { fullDay } from '../lib/days.ts';
+import { count } from '../lib/format.ts';
+
+const input = Astro.url.searchParams;
+const period = PERIODS.find((days) => String(days) === input.get('days')) ?? 30;
+const testing = input.get('stores') === 'test';
+const link = (days: Period, test = testing) => {
+  const query = new URLSearchParams();
+  if (days !== 30) query.set('days', String(days));
+  if (test) query.set('stores', 'test');
+  return `/analytics${query.size ? `?${query}` : ''}`;
+};
+const { known, ever, installed, testStores, stores, started, stuck, shoppers, countedSince, statisticsOff } =
+  await Astro.locals.data.analytics(period, testing);
+const kind = testing ? 'test store' : 'store';
+const before = (value: number) => `${value} in the ${period} days before`;
+const list = testing ? '/merchants?show=test&sort=installed' : '/merchants?sort=installed';
+const notes = [
+  stores.returned && `The installed bars also count ${count(stores.returned, 'store')} that came back.`,
+  stores.erased &&
+    `The data of ${count(stores.erased, 'store')} here is deleted. We can’t see anymore whether ${stores.erased === 1 ? 'it was a test store' : 'some were test stores'} of our own.`,
+].filter(Boolean);
+const { added, removed, returned } = stores;
+const nothing = known === 0 && !(added.now + added.before + removed.now + removed.before + returned);
+const allNew = started.installed + started.gaveUp + started.erased;
+const more = started.installed ? ' more' : '';
+const unfollowed = [
+  started.gaveUp &&
+    `${started.gaveUp}${more} removed Insignia before ${started.gaveUp === 1 ? 'its' : 'their'} first order.`,
+  started.erased &&
+    `${started.erased}${more} left and ${started.erased === 1 ? 'is' : 'are'} deleted, so we can’t see how far ${started.erased === 1 ? 'it' : 'they'} got.`,
+].filter(Boolean);
+const shown = shoppers.state === 'read' ? shoppers.days.length : 0;
+const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
+---
+
+<Layout title="Analytics">
+  <div class="mb-5 flex flex-wrap items-center gap-3">
+    <Tabs label="Period" items={PERIODS.map((days) => ({ href: link(days), name: `${days} days`, current: days === period }))} />
+    {
+      (testStores > 0 || testing) && (
+        <a href={link(period, !testing)} class="ml-auto flex items-center text-[0.8125rem] text-muted-foreground hover:text-foreground max-lg:-my-1.5 max-lg:h-11">
+          {testing ? 'Back to merchants' : `Test stores ${testStores}`}
+        </a>
+      )
+    }
+  </div>
+  {testing && <p class="mb-5 text-muted-foreground">Only our own test stores.</p>}
+
+  {
+    nothing ? (
+      <Card flush>
+        {testing ? <Empty title="No test stores" /> : <NoMerchants testStores={testStores} left={ever} href={link(period, true)} />}
+      </Card>
+    ) : (
+      <div class="grid gap-7">
+        <section aria-labelledby="stores">
+          <h2 id="stores" class="mb-3 text-base font-semibold">Stores <span class="ml-1 text-sm font-normal text-muted-foreground">Are we growing?</span></h2>
+          <div class="grid gap-3 lg:grid-cols-2 lg:gap-4">
+            <div class="grid grid-cols-3 gap-3 max-sm:gap-2 lg:gap-4">
+              <Figure name="Installed" value={installed} note="now" href={testing ? '/merchants?show=test' : '/merchants'} />
+              <Figure name="New" value={stores.added.now} note={before(stores.added.before)} href={list} />
+              <Figure name="Removed" value={stores.removed.now} note={before(stores.removed.before)} href={testing ? list : '/merchants?show=uninstalled&sort=installed'} />
+            </div>
+            <Card title={period === 7 ? 'Per day' : 'Per week'} note={period === 7 ? undefined : 'from Monday'}>
+              <StoreBars bars={stores.bars} />
+            </Card>
+          </div>
+          {notes.length > 0 && <p class="mt-3 text-[0.8125rem] text-muted-foreground">{notes.join(' ')}</p>}
+        </section>
+
+        <section aria-labelledby="started">
+          <h2 id="started" class="mb-3 text-base font-semibold">Getting started <span class="ml-1 text-sm font-normal text-muted-foreground">Where do new stores get stuck?</span></h2>
+          <div class="grid gap-3 lg:grid-cols-2 lg:gap-4">
+            <Card title={count(allNew, `new ${kind}`)} note={`in ${period} days`}>
+              {started.installed > 0 && (
+                <Ranks
+                  label="How far the new stores got"
+                  items={[
+                    { name: 'Installed', value: started.installed },
+                    { name: 'Set up a product', value: started.setup },
+                    { name: 'Product is live', value: started.live },
+                    { name: 'First order', value: started.order },
+                  ]}
+                />
+              )}
+              {allNew === 0 && <p class="text-muted-foreground">No new stores in these {period} days.</p>}
+              {unfollowed.length > 0 && <p class="text-[0.8125rem] text-muted-foreground not-first:mt-3">{unfollowed.join(' ')}</p>}
+            </Card>
+            <Card title="Stuck longest" note="days since install" flush>
+              {stuck.length ? (
+                <ul class="divide-y">
+                  {stuck.map(({ store, lacks, days }) => (
+                    <li class="relative flex min-h-11 items-center gap-3 px-4 hover:bg-muted/60">
+                      <StoreName store={store} class="row-link min-w-0 flex-1" />
+                      <span class="shrink-0 text-[0.8125rem] text-muted-foreground tabular-nums">{lackNames[lacks]} · {days ? count(days, 'day') : 'today'}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p class="p-4 text-muted-foreground">{installed ? 'Every installed store has had an order.' : 'No store is installed now.'}</p>
+              )}
+            </Card>
+          </div>
+        </section>
+
+        <section aria-labelledby="shoppers">
+          <h2 id="shoppers" class="mb-1 text-base font-semibold">Shoppers <span class="ml-1 text-sm font-normal text-muted-foreground">Does the Designer sell?</span></h2>
+          <p class="mb-3 text-[0.8125rem] text-muted-foreground">
+            {countedSince ? `Counted since ${fullDay(countedSince)}${shown ? ', up to yesterday' : ''}.` : `The ${period} days up to yesterday.`} Today’s numbers come tomorrow.
+            {statisticsOff > 0 && (
+              <Fragment>
+                {' '}<a href="/privacy" class="link">{count(statisticsOff, kind)}</a> {statisticsOff === 1 ? 'has' : 'have'} statistics off. {statisticsOff === 1 ? 'Its' : 'Their'} shoppers aren’t counted while it is off.
+              </Fragment>
+            )}
+          </p>
+          {shoppers.state !== 'read' ? (
+            <p class="flex items-center gap-2.5 rounded-lg border px-4 py-3"><Status kind="wait" /><span>{shoppers.state === 'off' ? 'These numbers can’t be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so these numbers are missing. Try again in a few minutes.'}</span></p>
+          ) : shown === 0 ? (
+            <Card flush><Empty title="No full day is counted yet" /></Card>
+          ) : !used && !shoppers.failures.length ? (
+            <Card flush><Empty title={shown === 1 ? 'Nobody opened the Designer yesterday' : `Nobody opened the Designer in these ${shown} days`} /></Card>
+          ) : (
+            <div class="grid gap-3 lg:grid-cols-2 lg:gap-4">
+              <Card title="Designer per day"><UseLines days={shoppers.days} /></Card>
+              <Card title="Where shoppers stop">
+                <Ranks
+                  label="How far shoppers got"
+                  items={[
+                    { name: 'Opened', value: shoppers.steps.opened },
+                    { name: 'Got to quantities', value: shoppers.steps.quantities },
+                    { name: 'Got to review', value: shoppers.steps.price },
+                    { name: 'Added to cart', value: shoppers.steps.added },
+                  ]}
+                />
+              </Card>
+              <Card title="What gets in their way">
+                {shoppers.failures.length ? (
+                  <Ranks label="Refused files and errors" items={shoppers.failures.map(({ failure, times }) => ({ name: failureNames[failure], value: times }))} />
+                ) : (
+                  <p class="text-muted-foreground">No refused files and no errors.</p>
+                )}
+              </Card>
+              <Card title="Busiest stores" flush>
+                {shoppers.busiest.length ? (
+                  <ul class="divide-y">
+                    {shoppers.busiest.map(({ store, opened, added }) => (
+                      <li class="relative flex min-h-11 items-center gap-3 px-4 hover:bg-muted/60">
+                        <StoreName store={store} class="row-link min-w-0 flex-1" />
+                        <span class="shrink-0 text-[0.8125rem] text-muted-foreground tabular-nums">{opened.toLocaleString('en-GB')} opened · {added.toLocaleString('en-GB')} in cart</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p class="p-4 text-muted-foreground">No store’s Designer was opened.</p>
+                )}
+              </Card>
+            </div>
+          )}
+        </section>
+      </div>
+    )
+  }
+</Layout>

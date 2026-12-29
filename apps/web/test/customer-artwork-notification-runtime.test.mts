@@ -111,15 +111,22 @@ test('customer qualification is a durable reviewed private grant with exact bind
   );
 });
 
-test('known unavailable pending delivery reports an alert without losing known successful send count', async () => {
+test('one unsent email is no alert and keeps the count of what was sent; a failed delivery is one', async () => {
   let alerts = 0;
+  let failing = false;
   const runner = createCustomerArtworkNotificationRunner({
-    deliver: async () => ({ sent: 1, unavailable: true }),
+    deliver: async () => {
+      if (failing) throw new Error('database unavailable');
+      return { sent: 1, unavailable: true };
+    },
     onUnavailable: () => {
       alerts++;
     },
   });
   assert.deepEqual(await runner.runOnce(), { state: 'unavailable', sent: 1 });
+  assert.equal(alerts, 0);
+  failing = true;
+  await runner.runOnce();
   assert.equal(alerts, 1);
   await runner.stop();
 });

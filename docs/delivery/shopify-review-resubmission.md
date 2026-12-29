@@ -41,7 +41,7 @@ It describes what production runs since 29 December, with artwork up to 20 MB. T
 
 In the last review, the review stores stopped answering our order reading (HTTP 404) 22–28 minutes after reinstall, and were uninstalled later. That looks like Shopify cleaning up its store; Shopify never confirmed it ([#790](https://github.com/Optidigi/insignia/issues/790)).
 
-Write down when the reviewer reinstalls and watch minutes 15–30. Compare the worker's first `PURCHASE_DISCOVERY_UNAVAILABLE` with the HTTP status in the Dev Dashboard, the reviewer's last activity and the uninstall. A 404 after the reviewer left, followed by an uninstall, is fine. Reopen #790 for a 401 or 403, for a 404 while the reviewer is working, or for order reading that goes on after the uninstall.
+Write down when the reviewer reinstalls and watch minutes 15–30. Compare the worker's first `PURCHASE_DISCOVERY_UNAVAILABLE` with the HTTP status in the Dev Dashboard, the reviewer's last activity and the uninstall. The first 404, 401 or 403 is an error at once; a 429, 5xx or timeout is only a warning in the worker's log until it lasts 10 minutes. A 404 after the reviewer left, followed by an uninstall, is fine. Reopen #790 for a 401 or 403, for a 404 while the reviewer is working, or for order reading that goes on after the uninstall.
 
 ## Other review items
 

@@ -23,6 +23,7 @@ export function createWorkerProductPresence(input: {
   /** Acquired outside every database lock. */
   credentials: { acquire(scope: Target): Promise<OfflineCredential> };
   onFailure?: (failure: WorkerTargetFailure) => void;
+  onSuccess?: (target: { shopId: string; installationGeneration: string }) => void;
   observability?: Pick<Observability, 'logger'>;
   fetchImpl?: typeof fetch;
   clock?: () => number;
@@ -63,6 +64,7 @@ export function createWorkerProductPresence(input: {
             }),
           );
           const observation = await reader.productPresence(batch.shopGid, batch.productIds);
+          input.onSuccess?.(target);
           if ((await input.core.productPresence.apply(batch, observation)) !== 'applied') continue;
           summary.marked += observation.deleted.length;
           summary.checked += observation.present.length;

@@ -1,4 +1,5 @@
-const ZONE = 'Europe/Amsterdam';
+export const DAY = 24 * 60 * 60_000;
+export const ZONE = 'Europe/Amsterdam';
 const day = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, day: 'numeric', month: 'short', year: 'numeric' });
 const moment = new Intl.DateTimeFormat('en-GB', {
   timeZone: ZONE,

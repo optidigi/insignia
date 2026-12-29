@@ -7,12 +7,14 @@ import Empty from './Empty.astro';
 interface Props {
   testStores: number;
   left?: boolean;
+  /** Where to see the test stores. */
+  href?: string;
 }
-const { testStores, left = false } = Astro.props;
+const { testStores, left = false, href = '/merchants?show=test' } = Astro.props;
 const title = left ? 'No merchants now' : 'No merchants yet';
 ---
 
 <Empty title={title}>
   {testStores ? `Our own ${count(testStores, 'test store')} ${testStores === 1 ? 'doesn’t' : 'don’t'} count here.` : 'A store shows up here when it installs Insignia.'}
-  {testStores > 0 && <p><a class={`${button()} mt-3 text-foreground`} href="/merchants?show=test">Show test stores</a></p>}
+  {testStores > 0 && <p><a class={`${button()} mt-3 text-foreground`} href={href}>Show test stores</a></p>}
 </Empty>

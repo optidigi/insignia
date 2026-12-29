@@ -4,7 +4,9 @@ import { Pool } from 'pg';
 import { createDashboard } from '../data/dashboard.ts';
 import { environmentOf } from '../lib/environment.ts';
 import { createCrashReader } from './crashes.ts';
+import { createDesignerReader } from './designer.ts';
 import { createDoor } from './door.ts';
+import { createPostHog } from './posthog.ts';
 import { readSettings } from './settings.ts';
 import { createLiveSource } from './source.ts';
 
@@ -23,13 +25,15 @@ function open() {
     new Pool({ connectionString: settings.database, max: 4, connectionTimeoutMillis: 4000, query_timeout: 6000 }),
     (error) => log('dashboard_database_connection_lost', { code: (error as { code?: unknown })?.code ?? null }),
   );
+  const posthog = createPostHog(settings.posthog);
   return {
     environment: environmentOf(settings.origin),
     door: createDoor(settings),
     source: createLiveSource({
       facts: createDashboardFacts(pool),
       board: createSwitchboard(pool),
-      crashes: createCrashReader(settings.posthog),
+      crashes: createCrashReader(posthog),
+      designerUse: createDesignerReader(posthog),
       monitor: settings.monitor,
       release: { commit: __COMMIT__, migrations: __MIGRATIONS__ },
     }),
