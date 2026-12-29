@@ -27,7 +27,7 @@ Shopify reported this on 9 December. Every fault is fixed and live in production
 | 2.1.1 Artwork | **Browse files** closed the uploader without a usable file chooser | The chooser opens, cancelling keeps the uploader open, and a chosen file lands on the design |
 | 4.5.4, 4.5.5 Reviewer access | | Follow the instructions from an independent session, in the Shopify admin and in the store. Nothing outside Shopify may ask for a login |
 
-**Last full checks:** on 23 December, part A of the instructions and a paid EUR test order on production, and part B on staging in a new pound store. On 26 December the table above and part B passed on Staging 28 in a new euro store, except a reviewer's own login. Production needs them again after the next release.
+**Last full checks:** on 23 December, part A of the instructions and a paid EUR test order on production, and part B with the test app in a new pound store. On 26 December the table above and part B passed on Staging 28 in a new euro store, except a reviewer's own login. Production needs them again after the next release.
 
 **Not checked:** the native Safari file chooser on macOS and iOS (the same steps passed in Playwright's WebKit; the owner chose to skip Safari unless a Mac or iPhone becomes available), and opening the Shopify admin with a reviewer's own login.
 

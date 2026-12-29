@@ -4,15 +4,15 @@ This file owns current status, deployed identities, known limits and open owner/
 
 ## Active assignment
 
-Updated 28 December 2026.
+Updated 29 December 2026.
 
-**One hardening round before the resubmission** (owner, 25 December). Everything is built and reviewed on staging first; production gets it in one release with one Shopify app version.
+**One hardening round before the resubmission** (owner, 25 December). Production gets it in one release with one Shopify app version. There is no staging environment (owner, 29 December): [how changes are checked now](operating-model.md#work-in-verifiable-increments).
 
-1. **Build: done.** Publishing without the hold, the release verifier or the `read_publications` scope is live on staging. Docs and code comments are shortened.
+1. **Build: done.** Publishing without the hold, the release verifier or the `read_publications` scope is on `main`. Docs and code comments are shortened.
 2. **Review of everything since the last production commit: done** on 26 December, in five parts, with its fixes merged.
-3. **Last round on Staging 28: done** on 26 December, as merchant, shopper and Shopify reviewer. Its one fault, the customer's upload page after a refresh ([#1477](https://github.com/optidigi/insignia/pull/1477)), is fixed and works on staging. What was merged after it, up to Staging 29, was tested there on 27 December without faults (order #1046 on `insignia-staging-u8gmwyhx`). #1485 to #1488 passed on Staging 30 the same day (order #1047 on the same store). What the rounds could not check is in the [open checks](#open-checks).
-4. **Release**, with company prices (`maxLineFlags` 3; owner, 28 December). Their last check passed that day on `insignia-t3-b2b-1222` (staging): a draft that the company customer had submitted was approved after its signed days and kept its price and design (order #1023, €545.00), with [one extra step for staff](../specification.md#company-buyers-shopify-b2b). The Shopify version is ready and inactive ([deployed identities](#deployed-identities)). The release is one fixed commit on `main`; its [order](../../deployment/m5-runtime/README.md#next-production-release) is fixed too, and a later fix goes into the next release.
-5. **The release after it: usage statistics, error reports, features per store and the owners' dashboard** (owner, 28 December), also before the resubmission. All four are on `main` and on in staging. Production has none of them: its [PostHog settings](../../deployment/m5-runtime/README.md#worker-switches-and-triage) are empty and its [dashboard](../../deployment/m5-runtime/README.md#owners-dashboard) is off. The Designer's part needs a new staging Shopify version, which waits for the [expired-cart check](#open-checks) of 2 January. Before production: every installed store must still be ours, or its owner gets 30 days' notice of the new terms, and the "last updated" dates of the privacy page and terms become the release day.
+3. **Last rounds with the test app, up to Staging 30: done** on 26 and 27 December, as merchant, shopper and Shopify reviewer. What they could not check is in the [open checks](#open-checks).
+4. **Release**, with company prices (`maxLineFlags` 3; owner, 28 December). Their last check passed that day on `insignia-t3-b2b-1222` (test app): a draft that the company customer had submitted was approved after its signed days and kept its price and design (order #1023, €545.00), with [one extra step for staff](../specification.md#company-buyers-shopify-b2b). The Shopify version is ready and inactive ([deployed identities](#deployed-identities)). The release is one fixed commit on `main`; its [order](../../deployment/m5-runtime/README.md#next-production-release) is fixed too, and a later fix goes into the next release.
+5. **The release after it: usage statistics, error reports, features per store and the owners' dashboard** (owner, 28 December), also before the resubmission. All four are on `main`. Production has none of them: its [PostHog settings](../../deployment/m5-runtime/README.md#worker-switches-and-triage) are empty and its [dashboard](../../deployment/m5-runtime/README.md#owners-dashboard) is off. The Designer's part needs a new Shopify version. Before production: every installed store must still be ours, or its owner gets 30 days' notice of the new terms, and the "last updated" dates of the privacy page and terms become the release day.
 6. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [backups](#what-the-shared-backup-must-do) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
 
 **Optidigi-AK owns** issue [#1428](https://github.com/optidigi/insignia/issues/1428). Both of its parts are merged; closing it is theirs.
@@ -25,19 +25,20 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 - **Reviewer access (4.5.4, 4.5.5):** opening the Shopify admin with a reviewer's own login.
 - **Artwork chooser (2.1.1):** the native Safari file panel on macOS and iOS. The owner chose to skip it unless a Mac or iPhone check becomes available. The [WebKit check](shopify-review-resubmission.md#what-the-last-reviewer-found) passed.
 - **Translations:** no native speaker has read the newest German, French, Spanish and Italian texts.
-- **Accessibility:** NVDA, JAWS and VoiceOver, and any screen reader inside a real store. Orca was run against local pages on 20 December; where the focus goes during an upload and after Open request changed after that. Also a configured sold-out product and missing variant-cell descriptions on live staging.
+- **Accessibility:** NVDA, JAWS and VoiceOver, and any screen reader inside a real store. Orca was run against local pages on 20 December; where the focus goes during an upload and after Open request changed after that. Also a configured sold-out product and missing variant-cell descriptions in a live store.
 
 ### Open checks
 
 Merged changes that were not seen working yet. Remove a line once it is done.
 
-**On staging:**
+**On our own test store in production, after the next release:**
 - [#1340](https://github.com/optidigi/insignia/pull/1340): the shipping words of Orders and of Shopify's own list are the same in Dutch, and for a Scheduled order. The other states matched in English.
-- **Expired carts**, in `insignia-s5-review-1222` from 29 December. First [#1445](https://github.com/optidigi/insignia/pull/1445): opening the cart page renews its prices without a click. Then [#1383](https://github.com/optidigi/insignia/pull/1383), once the shopper's session is over (from 2 January): the cart says "Can't be ordered anymore", "Remove it" takes only that item out, and checkout opens after that.
 - [#1488](https://github.com/optidigi/insignia/pull/1488): "Customization unavailable" in the shop's language in the sticky bar, on a real theme.
-- **Owners' dashboard** (`dashboard-staging.insigniacustomizer.com`, on since 28 December): an owner's first login, and a round over every screen and change.
-- **PostHog**, project "Insignia staging". An event from an admin page and the mail about a new error arrived on 28 December. Not seen yet: the crash list in the dashboard and the deletion of a store's data, which both wait for the owner's API key, and the Designer's reports.
 - [#1414](https://github.com/optidigi/insignia/pull/1414): a variant that the shopper's Market doesn't sell. No test store has one yet.
+
+**On our own test store in production, right after the release with statistics and the dashboard, and before the first real merchant.** The crash list and the deletion need one PostHog key for production from the owner.
+- **Owners' dashboard:** an owner's first login. Look at its screens and changes before that, locally with sample data (`corepack pnpm dev:dashboard`).
+- **PostHog:** the crash list in the dashboard, the deletion of a store's data, and the Designer's reports.
 
 **Needs the owner:**
 - **A real iPhone and Android phone:** choosing artwork opens at once and lands on the chosen position ([#1339](https://github.com/optidigi/insignia/pull/1339)); closing the Designer and leaving at once keeps the design ([#1351](https://github.com/optidigi/insignia/pull/1351)); the row of sides slides ([#1372](https://github.com/optidigi/insignia/pull/1372)). In the Shopify app: Orders and Products show blocks ([#1358](https://github.com/optidigi/insignia/pull/1358)), a change made elsewhere appears on the order page ([#1343](https://github.com/optidigi/insignia/pull/1343)), and a tap on a problem mark opens the settings ([#1385](https://github.com/optidigi/insignia/issues/1385)).
@@ -56,9 +57,9 @@ Merged changes that were not seen working yet. Remove a line once it is done.
 
 All other deferred work is in the [backlog](../backlog/README.md).
 
-**Test stores and test orders stay** (owner, 14 December) on both environments until after the resubmission and its final confirmation. One cleanup follows then; don't uninstall or remove any before it. It covers:
+**Test stores and test orders stay** (owner, 14 December), of both apps, until after the resubmission and its final confirmation. One cleanup follows then; don't uninstall or remove any before it. It covers:
 - **Production stores:** `insignia-produsd-1214`, `insignia-prodfresh-1214`, `insignia-review-1220`, `insignia-rv-1221`, `insignia-review-1221b`, `insignia-final-blind-1221`, `insignia-final-nl-1221`, `insignia-final-rv-1221`, `insignia-recheck-rv-1221`, `insignia-recheck-mer-1221`, `insignia-last-rv-1221`, `insignia-last-gbp-1221`, `insignia-prel-gbp-1223`, and the "Philippines" Market added to `insignia-produsd-1214` for a country check.
-- **Staging stores:** `insignia-blind-1214`, `insignia-reg-a-1214`, `insignia-reg-e-1214`, `insignia-v992-1214`, `insignia-embed-1214`, `insignia-s8fresh-1214`, `insignia-free958-1214`, `insignia-blind-1221`, `insignia-t2-gbp-1222`, `insignia-t2-jpy-1222`, `insignia-t3-b2b-1222` (its company contact with the owner's mailbox must go in the cleanup too), `insignia-t4-life-1222`, `insignia-t5-review-1222`, `insignia-t7-nl-1222`, `insignia-r4-keep-1222` (uninstalled on 22 December to follow a real erasure), `insignia-r5-review-1222`, `insignia-s2-shop-1222`, `insignia-s3-edit-1222`, `insignia-s4-back-1222`, `insignia-s5-review-1222`, `insignia-r20-home-1222`, `insignia-checks-1224`, `insignia-r21-review-1223` and `insignia-r28-review-1226`.
+- **Test app stores:** `insignia-staging-us-review`, `insignia-staging-u8gmwyhx`, `insignia-blind-1214`, `insignia-reg-a-1214`, `insignia-reg-e-1214`, `insignia-v992-1214`, `insignia-embed-1214`, `insignia-s8fresh-1214`, `insignia-free958-1214`, `insignia-blind-1221`, `insignia-t2-gbp-1222`, `insignia-t2-jpy-1222`, `insignia-t3-b2b-1222` (its company contact with the owner's mailbox must go in the cleanup too), `insignia-t4-life-1222`, `insignia-t5-review-1222`, `insignia-t7-nl-1222`, `insignia-r4-keep-1222` (uninstalled on 22 December to follow a real erasure), `insignia-r5-review-1222`, `insignia-s2-shop-1222`, `insignia-s3-edit-1222`, `insignia-s4-back-1222`, `insignia-s5-review-1222`, `insignia-r20-home-1222`, `insignia-checks-1224`, `insignia-r21-review-1223` and `insignia-r28-review-1226`.
 - **Orders**, with their test uploads, drafts and published test products: every test order on the stores above, on `insignia-hardening-eu-1125` (the EUR/two-Market fixture), `insignia-staging-u8gmwyhx` and `insignia-staging-us-review`.
 
 **Standing owner decisions.**
@@ -71,13 +72,13 @@ All other deferred work is in the [backlog](../backlog/README.md).
 ### Picking this up
 
 1. **Verify the checkout.** `git fetch origin`, then check branch, `HEAD` and `git status -sb`. Start new work from current `origin/main`; keep unfinished work and other worktrees as they are.
-2. **Find undeployed changes.** Check the running staging digests against the pins in infra's `staging.env`. Production runs the commit in [Deployed identities](#deployed-identities). `git diff --stat <deployed commit> origin/main -- <service paths> ':!*.md'` lists a service's undeployed code. Storefront and Designer changes also need a Shopify version release.
+2. **Find undeployed changes.** Production runs the commit in [Deployed identities](#deployed-identities). `git diff --stat <deployed commit> origin/main -- <service paths> ':!*.md'` lists a service's undeployed code. Storefront and Designer changes also need a Shopify version release.
 3. **Read** this section, [known behaviour and limits](#known-behaviour-limits-and-open-follow-ups) and the [checklist](#owneroperator-checklist) rows that your task touches. What the product must do is in the [specification](../specification.md), workflow and permissions in the [operating model](operating-model.md), deploys and migrations in the [runtime README](../../deployment/m5-runtime/README.md).
 4. **Try it on the dev host:** `~/insignia-qa/RECIPE.md` (outside the repo) drives the Designer iframe with T3 preview tools; `~/insignia-qa/load/loadtest.mjs` is a small load test with scripted buyers. All browsers on the host share one visitor address, so new buyer sessions count against the limit of 60 per hour. Leave room for others, empty every cart, and place no order unless the task needs one.
 
 ## Deployed identities
 
-`Optidigi/infra` (`apps/insignia/`) owns the live Compose file, image pins and environment for both environments. A manual production change records its identities here.
+`Optidigi/infra` (`apps/insignia/`) owns the live Compose file, image pins and settings. A manual production change records its identities here.
 
 **Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Released on 23 December 2026. All six images follow `:stable` at `3ee3ab1da25ed9ad5f90687ff547ffaf1940f035`, tree `1c260b394359bfbfc5ef92ad3a3beba6292f3e01`. [Production tracker](https://github.com/optidigi/infra/commit/69bbb0b7) · [Release workflow](https://github.com/optidigi/insignia/actions/runs/51335066251). A server rollback goes to `c83c37b9` ([digests](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version)), with the same schema, profile and Shopify version. To leave Staging 21b, put the profile and Shopify back on v15; the server images stay. Only after that can the server go further back, to `c9e8f718` (same table). Data is on the encrypted volume at `/srv/data/insignia/prod`.
 
@@ -99,19 +100,14 @@ Only the owner's development and review stores are installed in production, amon
 
 One infra tracker commit moves the app and site pins together. The infra deploy then runs in order: the app containers, the host inspector (it restarts only when its unit changes, and the unit path names the release's source tree, so every new commit restarts it), then the site. Both trail the web switch by about a minute.
 
-**Staging**, Compose project `insignia-staging`, `app-staging.insigniacustomizer.com`. Staging is pinned by hand in infra, until its cart check on 2 January 2027. Preserve the database, dev stores, orders, R2 bucket, dashboard, inspector and separate PostHog project through the open review checks. See [infra staging](https://github.com/optidigi/infra/blob/main/docs/staging.md). Application schema 108 through `20261225000500`, queue schema 49. There are no `heartbeat` or `snapshot` containers. The [staging deployment route](../../deployment/m5-runtime/README.md#release-channels) applies pending migrations automatically unless they require manual application.
+**The Shopify test app**, Insignia Staging (client `10e4569ab23b399437095bed15d68842`), stays with its test stores and orders until after the resubmission. There is no staging environment any more, so no server is behind it:
 
-- **Newest:** Staging 30 `1313831059457`, profile `staging-insignia-staging-30-ad59f28f`, from `ad59f28f`, live since 27 December 21:50 UTC ([infra #118](https://github.com/optidigi/infra/pull/118)). Only the theme differs from Staging 29. [Binding](../../deployment/m5-runtime/insignia-staging-30-ad59f28f-release-binding.json).
-- **Before it, and its rollback:** Staging 29 `1313753137153`, profile `staging-insignia-staging-29-409bc3eb` ([infra #117](https://github.com/optidigi/infra/pull/117)), theme and order card from `409bc3eb`. [Binding](../../deployment/m5-runtime/insignia-staging-29-409bc3eb-release-binding.json).
-- **Both:** Functions source `f1e6813c`, `maxLineFlags` 3, without the `read_publications` scope. Server images from this binding on no longer have the profiles of Staging 27 and 28.
-
-Long-lived staging development stores: `insignia-staging-us-review` and `insignia-staging-u8gmwyhx`. The test stores are in the [active assignment](#active-assignment).
-
-**Staging boundaries.** The Shopify Admin API IP allowlist stays enforced on staging, as on production; manual Admin calls from the host must use IPv4 ([runtime README](../../deployment/m5-runtime/README.md)).
+- **Active version:** Staging 30 `1313831059457`, profile `staging-insignia-staging-30-ad59f28f`, Functions source `f1e6813c`, `maxLineFlags` 3. [Binding](../../deployment/m5-runtime/insignia-staging-30-ad59f28f-release-binding.json).
+- **In its stores** the Insignia pages and the **Customize** buttons don't work. The test orders stay in Shopify, but their designs and print files are gone.
 
 ### Production custody
 
-- Infra holds the live configuration: `apps/insignia/compose.yaml`, `prod.env` and `staging.env`, deployed as Compose project `insignia-<env>`. Secrets are under `/srv/secrets/insignia/<env>` (`app.env`, `files/`), data under `/srv/data/insignia/<env>`. The database and its owner role are `insignia`.
+- Infra holds the live configuration: `apps/insignia/compose.yaml` and `prod.env`, deployed as Compose project `insignia-prod`. Secrets are under `/srv/secrets/insignia/prod` (`app.env`, `files/`), data under `/srv/data/insignia/prod`. The database and its owner role are `insignia`.
 - The encrypted volume holds `postgres/`, `runtime-state/`, `monitor/` and the [artwork inspector's](../../deployment/artwork-inspector/README.md) package.
 - The host has no checkout: services use fixed images and packages. Run deployment tools from the canonical checkout ([artifact custody](../../deployment/m5-runtime/README.md#production-artifact-custody)).
 
@@ -129,11 +125,12 @@ Long-lived staging development stores: `insignia-staging-us-review` and `insigni
 - On a same-page reopen, an unapplied Designer quantity edit is kept. After a reload the cart quantity is used.
 - Cart replacement adds new lines before removing old ones, so it briefly needs extra stock. After a 422 it falls back to `cart/change.js`. That pairing is heuristic and can still refuse when stock is tight ([spec §8.4](../specification.md#84-acceptance-and-cart-application)).
 - Installations from before 19 November 2026 may still hold `read_all_orders`. The active release declares `read_orders` ([review items](shopify-review-resubmission.md#other-review-items)).
-- The first publish of a product takes 6.9–9.3 s on production (median, from the click to "Published"); staging is slower.
+- The first publish of a product takes 6.9–9.3 s on production (median, from the click to "Published").
 - While a first publish or **Take off customization** runs, the product page can answer 404 for some seconds, at most about 15 in the tests.
 - When Shopify's prices show two rates for one currency, for example during a rate change, shoppers in that currency are asked to try again for up to a minute. The answer is shared for 60 seconds to spare the store's API budget.
 - A garment with a price of zero can't confirm an exchange rate, so its rate is accepted unchecked. Refusing it would stop stores that sell a free garment with paid decoration.
 - A product with volume prices for a company can't be customized for that company.
+- Just after a cart's last valid day, Shopify can still show its saved price, so the first visit to the cart says nothing. Checkout refuses, and the next visit to the cart renews the prices.
 - **Buy again** on a past order adds the plain product, without its customization.
 - In Shopify's **Edit order**, "+" does nothing on an Insignia line (seen on 26 December); removing units or a line works.
 - A merchant's preview photo of 40 to 50 megapixels is refused as unavailable; artwork may have 50.
@@ -146,7 +143,7 @@ Long-lived staging development stores: `insignia-staging-us-review` and `insigni
 - With unsaved changes, a clicked link is held, and after Discard the merchant clicks it again. Shopify's App Bridge stops link clicks while its save bar is visible, before the app sees them, so this is the same in every embedded app.
 - **A new store's cart Functions fail open until ready ([spec §6.2](../specification.md#62-function-installation-and-projections)).** Both are created without blocking, so ordinary carts work while Shopify has not yet run them. Nothing is signed or published meanwhile: a publish answers `STORE_PREPARING` with the local time to retry. A publish at least 30 minutes after creation turns blocking on; nothing does this in the background. **Remaining risk:** if Shopify still has not run the Functions then, every cart on the store fails until it does.
 - **Deleting the chosen product in Shopify frees the Free slot.** The next publish of another product replaces the choice. Only Shopify's "no such product" answer frees it; a failed read keeps it held.
-- `outbox_events` rows stay `pending` by design: nothing sends them ([spec §10.3](../specification.md#103-atomicity-and-external-work)). The worker erases their payload once `purge_after` passes, from 15 May 2027 in production and 8 June 2027 on staging.
+- `outbox_events` rows stay `pending` by design: nothing sends them ([spec §10.3](../specification.md#103-atomicity-and-external-work)). The worker erases their payload once `purge_after` passes, from 15 May 2027.
 - The protected VAT installation (`stitchs-vat-verification`) has no stored credential. The worker logs `lifecycle_credential_unavailable` at warn, once per process start and then at most hourly. It stays `UNRESOLVED_NO_RETRY`. Its leftover per-shop uninstall subscription stays by owner decision.
 - Rollback limits are in the [runtime README](../../deployment/m5-runtime/README.md#current-state).
 - Production artwork bucket `insignia-production` (EU jurisdiction): CORS allows any origin for GET/PUT/HEAD with `Content-Type`; signed URLs authorize each request. Objects under `artwork/quarantine/` are deleted 1 day after upload, and unfinished multipart uploads after 7 days.

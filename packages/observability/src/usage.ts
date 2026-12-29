@@ -70,11 +70,6 @@ export function posthogHost(env: NodeJS.ProcessEnv): string {
   return url.origin;
 }
 
-const APP_ORIGINS: Readonly<Record<string, string>> = {
-  'https://app.insigniacustomizer.com': 'production',
-  'https://app-staging.insigniacustomizer.com': 'staging',
-};
-
 /** Usage events for PostHog (specification §13.3). Without `POSTHOG_PROJECT_KEY` it does nothing. */
 export function createUsageTracking(input: {
   env: NodeJS.ProcessEnv;
@@ -112,7 +107,7 @@ export function createUsageTracking(input: {
   }
   const version = env.INSIGNIA_COMMIT ?? '';
   const context = {
-    environment: APP_ORIGINS[env.APP_URL?.replace(/\/$/, '') ?? ''] ?? 'other',
+    environment: env.APP_URL?.replace(/\/$/, '') === 'https://app.insigniacustomizer.com' ? 'production' : 'other',
     app_version: /^[A-Za-z0-9._-]{1,64}$/.test(version) ? version : 'unknown',
   };
 

@@ -96,7 +96,7 @@ beforeAll(async () => {
     await owner.query('INSERT INTO public.schema_migrations VALUES($1)', [migration.version]);
   }
   await owner.query('GRANT USAGE ON SCHEMA public TO insignia_worker');
-  // As on staging and production: recovery is granted to the worker and again to its parent role.
+  // As on production: recovery is granted to the worker and again to its parent role.
   await owner.query(
     'GRANT EXECUTE ON FUNCTION public.recover_pending_uninstall_privacy(integer) TO insignia_worker,insignia_queue_consume',
   );

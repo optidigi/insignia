@@ -100,7 +100,7 @@ test('a migration marked for manual apply is refused unless the operator allows 
   }
 });
 
-test('only migration 88 carries the manual-apply marker, so staging applies every other one automatically', () => {
+test('only migration 88 carries the manual-apply marker, so every other one applies without --allow-manual', () => {
   const file = '20261218000100_shop_redact_uninstall_window.sql';
   assert.deepEqual(
     migrations.filter(({ source }) => marksManualApply(source)).map((migration) => migration.file),

@@ -71,6 +71,12 @@ test('a form that is sent twice ends on the list, or says that someone changed i
   assert.equal((await ask('busy', '/change?action=handled&problem=p1')).status, 404);
 });
 
+test('made-up data never looks like production', async () => {
+  const { html } = await ask('busy', '/');
+  assert.match(html, /<aside aria-label="Whose data this is"[^>]*>\s*<p>Made-up data<\/p>/);
+  assert.doesNotMatch(html, />Production</);
+});
+
 test('a page that fails names no cause, also when a form was sent', async () => {
   for (const form of [undefined, { version: 'x' }]) {
     const { status, html } = await ask('offline', '/change?action=handled&problem=p1', form);

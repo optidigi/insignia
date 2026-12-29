@@ -42,7 +42,7 @@ function setup(
     env: {
       POSTHOG_PROJECT_KEY: 'phc_test',
       INSIGNIA_COMMIT: 'abc123',
-      APP_URL: 'https://app-staging.insigniacustomizer.com',
+      APP_URL: 'https://app.insigniacustomizer.com',
       ...options.env,
     },
     store: () => ({
@@ -83,7 +83,7 @@ test('sends the event with the store as random ID, group and property, and nothi
   assert.equal(typeof version, 'string');
   assert.deepEqual(properties, {
     code: 'FREE_PRODUCT_TAKEN',
-    environment: 'staging',
+    environment: 'production',
     app_version: 'abc123',
     store: analyticsId,
     is_test_store: false,
@@ -294,7 +294,7 @@ test('a logged error becomes an exception of its store with only fixed codes and
       plan: 'pro',
       is_test_store: true,
       app_version: 'abc123',
-      environment: 'staging',
+      environment: 'production',
       $groups: { store: analyticsId },
       $set: { store: analyticsId },
       $geoip_disable: true,

@@ -1,5 +1,5 @@
 -- Runs the worker's erasure passes in an isolated copy, where no worker runs (README.md in this directory, step 4).
--- NEVER for staging or production: it erases. It runs only on a server started as a practice copy (step 4 sets
+-- NEVER for production: it erases. It runs only on a server started as a practice copy (step 4 sets
 -- insignia.practice_copy) that no runtime login is connected to.
 \set ON_ERROR_STOP 1
 DO $$ BEGIN

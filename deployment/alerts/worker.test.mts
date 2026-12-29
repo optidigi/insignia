@@ -354,7 +354,7 @@ test('PostHog’s key opens nothing else, and anything but our codes is refused'
     { description: 'jan@example.com' },
     { event: '$exception' },
     { project: '../1' },
-    { environment: 'elsewhere' },
+    { environment: 'other' },
     { fingerprint: 'x' },
     { to: 'other@example.com' },
   ])
@@ -363,7 +363,7 @@ test('PostHog’s key opens nothing else, and anything but our codes is refused'
   assert.equal((await f.request('/v1/issues', issue(), issuesSecret)).status, 503);
   assert.equal(f.messages.length, 0);
 });
-test('crashes, errors and outages, and staging and production, use up only their own mails', async () => {
+test('crashes, errors and outages use up only their own mails', async () => {
   const f = fixture();
   const mails = async (prefix: string, change: object) => {
     const before = f.messages.length;
@@ -374,8 +374,6 @@ test('crashes, errors and outages, and staging and production, use up only their
   const crash = { name: 'TypeError', description: 'page_crashed' };
   assert.equal(await mails('crash', crash), 3);
   assert.equal(await mails('error', {}), 10);
-  assert.equal(await mails('staging-crash', { ...crash, environment: 'staging' }), 3);
-  assert.equal(await mails('staging-error', { environment: 'staging' }), 10);
   const before = f.messages.length;
   await f.request('/v1/alerts', alert());
   assert.equal(f.messages.length, before + 1);

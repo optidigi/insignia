@@ -9,14 +9,18 @@ Renovate opens dependency PRs daily (lock file maintenance weekly) under the [sh
 - PRs that pass CI merge automatically, majors after a 14-day wait. Database engine majors are not proposed.
 - Node majors, the Shopify Function build (Rust toolchain and crates) and pg-boss wait for approval on the [Dependency Dashboard](https://github.com/Optidigi/insignia/issues/728) and never merge automatically.
 - A security update for the Function build or pg-boss opens at once, without that approval. A person still merges it. pg-boss first needs its [queue schema step](../../deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49).
-- Merged updates don't deploy by themselves: staging is [pinned by hand](../../deployment/m5-runtime/README.md#release-channels), and production gets them with the next [release](../../deployment/m5-runtime/README.md#release-channels).
+- Merged updates don't deploy by themselves: production gets them with the next [release](../../deployment/m5-runtime/README.md#release-channels).
+
+## Trying a Shopify version before it goes to merchants
+
+From the first real merchant on, a new Shopify version must first be tried with the test app (`shopify.app.staging.toml`) and a local run of Insignia. There is no recipe for that run yet: write and try one before that merchant. The test app needs a server at `app-staging.insigniacustomizer.com`, its own database, bucket and secrets, and an address that Shopify's [IP allowlist](../../deployment/m5-runtime/README.md#live-layout) accepts.
 
 ## Server refactor input (Insignia)
 
 The owner plans a server-wide refactor of app and database naming after the App Store review. Fold these leftovers into it; each needs a restart.
 
 - **Old database alias `insignia-rewrite-m5-019-database`.** Only the release verifier's startup file used it. Once that container is gone, remove the alias from infra's `apps/insignia/compose.yaml`. That recreates the database container (about one minute offline with its clients).
-- **Fixed address `10.0.7.250`** (staging `10.250.7.250`). The host artwork inspector reaches the database by IP from `inspection.env`, which infra installs from `secrets/insignia/<env>.files/`. Keep a fixed address or give the inspector another route.
+- **Fixed address `10.0.7.250`**. The host artwork inspector reaches the database by IP from `inspection.env`, which infra installs from `secrets/insignia/prod.files/`. Keep a fixed address or give the inspector another route.
 - **Folder name.** `deployment/m5-runtime` is a historical name for the live runbook and grants.
 
 ## Rehearsed live restore
