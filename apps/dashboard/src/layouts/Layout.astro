@@ -44,7 +44,7 @@ const screens: { href: string; name: string; icon: typeof Home; open?: number }[
 ];
 const savedId = Astro.url.searchParams.get('saved');
 const saved = savedId && !bare ? await data.change(savedId) : null;
-const strip = { production: '', other: 'Not production', sample: 'Made-up data' }[environment];
+const strip = __SAMPLE__ ? 'Made-up data' : environment === 'production' ? '' : 'Not production';
 ---
 
 <!doctype html>
