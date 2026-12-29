@@ -70,7 +70,7 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 **The server can go back to `92e228ff`.** It has the same migrations but doesn't know the current profile, so first go [back to the previous Shopify version](#activate-a-production-shopify-version) with its profile. Once web and worker run that profile, release `92e228ff` ([Release channels](#release-channels)).
 
 **It can go back to `f80eeaa3` too**, and no further: older commits can't sign on 108 migrations. The migrations stay. It has no PostHog code: it sends nothing, and deletions in PostHog wait until a newer release. In this order, each step live before the next:
-1. Go [back to Staging 30's Shopify version](#activate-a-production-shopify-version) in the same way, with `prod-staging30-ad59f28f-20261228` as both the version and `INSIGNIA_RELEASE_PROFILE`: `f80eeaa3` doesn't know a later profile and can't start with one. The Designer then reports no use or crashes, and Horizon's sticky bar cuts off its button again.
+1. Go [back to Staging 30's Shopify version](#activate-a-production-shopify-version) in the same way, with `prod-staging30-ad59f28f-20261228` as both the version and `INSIGNIA_RELEASE_PROFILE`: `f80eeaa3` doesn't know a later profile and can't start with one. The Designer then reports no use or crashes, Horizon's sticky bar cuts off its button again, and in Horizon 4.1 to 4.2 our cart lines are squeezed beside the product name again.
 2. Take `dashboard` out of `COMPOSE_PROFILES`, then `ssh prod docker rm -f insignia-prod-dashboard-1`. Compose leaves the container of a switched-off profile running, and an unhealthy one fails every later deploy.
 3. Release `f80eeaa3` ([Release channels](#release-channels)). The public pages get their old dates back.
 
