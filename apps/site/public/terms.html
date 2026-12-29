@@ -69,7 +69,7 @@
 <li>HTTPS for all traffic. Data at rest is encrypted: an encrypted database volume and encrypted file storage. Credentials and signing keys are stored encrypted.</li>
 <li>Access limited to two named staff members, with two-factor authentication and key-based server login. Each service has its own least-privilege database role.</li>
 <li>Request and login logging, and an audit log of operator commands.</li>
-<li>Encrypted backups on a separate server that Optidigi owns and operates in the Netherlands, kept at most 7 days, with a restore procedure that applies earlier deletions again before the service resumes.</li>
+<li>Encrypted nightly backups, kept at most 7 days. After a restore, earlier deletions are applied again.</li>
 <li>Automatic retention and erasure jobs, and a written incident response plan.</li>
 </ul>
 </div></main>

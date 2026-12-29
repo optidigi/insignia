@@ -315,7 +315,7 @@ Signing keys don't expire ([spec §5.5](../../docs/specification.md#55-keyconfig
   ```json
   {"version":1,"currentKeyId":"signing-20261111","keys":{"signing-20261111":"<base64 of exactly 32 random bytes>"}}
   ```
-- **Backup:** infra's encrypted file is the source. Back it up apart from database backups, under a different custody, so a database backup alone never yields a private key. Losing it costs availability only: rotate every shop to a new key under a new KEK.
+- **Backup:** infra's encrypted file is the source. Never put it in a database backup, so that an opened backup alone never yields a private key. Losing it costs availability only: rotate every shop to a new key under a new KEK.
 
 **Database access.** Only `insignia_signer` can read `signing_keys.private_envelope`. Web can erase an envelope when it retires or revokes a key, never replace one. The worker only destroys keys whose window has closed. On a new database, apply as the schema owner:
 1. [signing-key-runtime-grants.sql](signing-key-runtime-grants.sql);

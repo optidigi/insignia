@@ -3,7 +3,7 @@
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases.
 
 **Left to do (owner):**
-1. **Encrypted backups on a separate server.** The privacy page, the terms and the protected customer data answers say that they exist, but no backup job runs yet ([what it must do](state.md#what-the-shared-backup-must-do)). Set them up first.
+1. **Encrypted backups.** The privacy page, the terms and the protected customer data answers say that they exist, but no backup job runs yet ([what it must do](state.md#what-the-shared-backup-must-do)). Set them up first.
 2. **Reviewer instructions.** Paste v11 into Shopify ([where it is](#reviewer-instructions)), not the older text that is saved there.
 3. **Listing text.**
    - Customized products sell in every active Market and every currency Shopify offers.
