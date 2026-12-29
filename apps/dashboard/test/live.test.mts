@@ -6,8 +6,10 @@ import { test } from 'node:test';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { environmentOf } from '../src/lib/environment.ts';
 import { createCrashReader } from '../src/live/crashes.ts';
+import { createDesignerReader } from '../src/live/designer.ts';
 import { createDoor } from '../src/live/door.ts';
 import { readMonitor } from '../src/live/monitor.ts';
+import { createPostHog } from '../src/live/posthog.ts';
 import { readSettings } from '../src/live/settings.ts';
 
 const production = 'a'.repeat(64);
@@ -128,14 +130,11 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
       ],
     });
   const asked: [string, RequestInit][] = [];
-  const read = createCrashReader(
-    { key: 'phx_test', project: '7' },
-    (async (url: string, init: RequestInit) => {
-      asked.push([url, init]);
-      return answer();
-    }) as typeof fetch,
-    () => at,
-  );
+  const posthog = createPostHog({ key: 'phx_test', project: '7' }, (async (url: string, init: RequestInit) => {
+    asked.push([url, init]);
+    return answer();
+  }) as typeof fetch);
+  const read = createCrashReader(posthog, () => at);
   const crashes = await read();
   assert.deepEqual(
     crashes.state === 'read' &&
@@ -152,6 +151,72 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
   answer = () => new Response('', { status: 403 });
   assert.deepEqual(await read(), { state: 'failed' });
   assert.deepEqual(await createCrashReader(null)(), { state: 'off' });
+});
+
+test('the use of the Designer is kept for some minutes per period, and a failure is told', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let at = 0;
+  let answer = () =>
+    Response.json({
+      results: [
+        [
+          'a1',
+          [
+            ['2026-12-27', 5, 1],
+            ['2026-12-28', 7, null],
+          ],
+          6,
+          4,
+          3,
+          ...Array(33).fill(0),
+          2,
+        ],
+        ['a2', [], null, null],
+      ],
+    });
+  const asked: string[] = [];
+  const posthog = createPostHog({ key: 'phx_test', project: '7' }, (async (url: string, init: RequestInit) => {
+    assert.equal(url, 'https://eu.posthog.com/api/projects/7/query/');
+    asked.push(JSON.parse(String(init.body)).query.query);
+    return answer();
+  }) as typeof fetch);
+  const read = createDesignerReader(posthog, () => at);
+  const week = { from: '2026-12-22', until: '2026-12-29' };
+  const use = await read(week);
+  assert.ok(use.state === 'read');
+  const [first, second] = use.stores;
+  assert.deepEqual(first?.days, [
+    { day: '2026-12-27', opened: 5, added: 1 },
+    { day: '2026-12-28', opened: 7, added: 0 },
+  ]);
+  assert.deepEqual([first.quantities, first.price, second?.quantities], [6, 4, 0]);
+  assert.deepEqual(
+    Object.entries(first.failures).filter(([, times]) => times),
+    [
+      ['refused_file_too_large', 3],
+      ['error_crashed', 2],
+    ],
+  );
+  assert.match(asked[0] ?? '', /GROUP BY uuid[\s\S]*LIMIT 50000/);
+  assert.match(asked[0] ?? '', /'2026-12-22 00:00:00'[\s\S]*< toDateTime\('2026-12-29 00:00:00'\)/);
+
+  await read(week);
+  assert.equal(asked.length, 1);
+  await read({ ...week, from: '2026-11-29' });
+  assert.equal(asked.length, 2);
+  at = 301_000;
+  for (const broken of [
+    () => new Response('', { status: 403 }),
+    () => Response.json({ results: null }),
+    () => {
+      throw new TypeError('fetch failed');
+    },
+  ]) {
+    answer = broken;
+    assert.deepEqual(await read(week), { state: 'failed' });
+    at += 301_000;
+  }
+  assert.deepEqual(await createDesignerReader(createPostHog(null))(week), { state: 'off' });
 });
 
 test('the monitor files are optional, and an old count is no count', async () => {

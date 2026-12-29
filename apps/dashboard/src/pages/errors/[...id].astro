@@ -26,8 +26,8 @@ if (!issue) return Astro.rewrite('/404');
 const words = group && problemWords[group.first.kind];
 const action = group && problemAction(group.first);
 const everywhere = group?.first.kind === 'shopify-unreachable';
-const back = group && problemPlace(group.first) === '/data' ? '/data' : '/errors';
-const place = back === '/data' ? 'Data' : 'Errors';
+const back = group && problemPlace(group.first) === '/privacy' ? '/privacy' : '/errors';
+const place = back === '/privacy' ? 'Privacy' : 'Errors';
 const codes = group ? [...new Set(group.all.map(({ code }) => code))] : [];
 ---
 

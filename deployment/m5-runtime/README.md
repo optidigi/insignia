@@ -88,6 +88,7 @@ Every later rollback target has the first 108 migrations. Old images keep workin
 | 112 features per store | Ignore them: every store has what its plan gives. | Refuses while a store has an exception or a change is on record. |
 | 113 monitor reads Shopify failures | Keep working. | First remove `aggregateFiles.shopify` from the heartbeat's configuration. Otherwise the signal becomes unknown, which mails, also with an older `snapshot`. |
 | 114 dashboard | Ignore it, but **a web image from before the dashboard has no program for its service**: take `dashboard` out of `COMPOSE_PROFILES` first. | Stop the dashboard first: it can't show anything without it. |
+| 115 dashboard analytics | Keep working. Apply it before a newer web image: without it Overview, Merchants and Analytics fail. | First an older web image, for the same reason. |
 
 ## Production artifact custody
 
@@ -141,7 +142,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 
 **Turning it on:**
 
-1. Migrations up to 114, and a web image that has the dashboard.
+1. Migrations up to 115, and a web image that has the dashboard.
 2. Its role, as the schema owner. Run the file again whenever it changes; it keeps the password.
    ```sh
    ssh -o BatchMode=yes prod "docker exec -i insignia-prod-db-1 psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql
@@ -158,7 +159,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 | `INSIGNIA_DASHBOARD_OPERATORS` | The owners' addresses, separated by commas |
 | `INSIGNIA_DASHBOARD_ORIGIN` | `https://<host>`, the only page that changes are accepted from. Only `https://dashboard.insigniacustomizer.com` counts as production |
 | `DATABASE_URL` | The role above |
-| `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: the [key for PostHog](#worker-switches-and-triage) and the project's number, for the crash list |
+| `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: the [key for PostHog](#worker-switches-and-triage) and the project's number, for the crash list and the shoppers on Analytics |
 | `INSIGNIA_DASHBOARD_MONITOR_DIR` | Optional: the monitor's `aggregates` directory, read-only, for the last backup and overdue deletions |
 
 - **503 on every page:** a required setting is missing or wrong. The log line `dashboard_not_set_up` names it, without its value.
@@ -202,7 +203,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 | `POSTHOG_HOST` | web, worker | Only when it isn't `https://eu.i.posthog.com` |
 | `INSIGNIA_COMMIT` | web, worker | Don't set it: each image carries its own commit, which events report as the app version. `unknown` means it was built without one |
 | `POSTHOG_PROJECT_ID` | worker | The project's number |
-| `POSTHOG_DELETION_KEY` | worker | The API key of PostHog's service account "Insignia production", for this one project, with all permissions, so that later uses need no new key (owner, 29 December). It needs at least `person:read`, `person:write` and `error_tracking:read`; the dashboard reads the crash list with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
+| `POSTHOG_DELETION_KEY` | worker | The API key of PostHog's service account "Insignia production", for this one project, with all permissions, so that later uses need no new key (owner, 29 December). It needs at least `person:read`, `person:write`, `error_tracking:read` and `query:read`; the dashboard reads the crash list and the Designer's daily totals with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
 
 - `store_plan_not_saved` (warn): the last known plan of a store wasn't stored, usually because migration 112 or a grant is missing. The next answer from Shopify tries again. Nothing else is affected.
 - `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.

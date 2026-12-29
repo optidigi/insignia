@@ -1,11 +1,12 @@
 ---
 import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
 import Activity from '@lucide/astro/icons/activity';
+import Chart from '@lucide/astro/icons/chart-column';
 import Chevron from '@lucide/astro/icons/chevron-right';
 import Home from '@lucide/astro/icons/house';
 import Menu from '@lucide/astro/icons/menu';
 import Search from '@lucide/astro/icons/search';
-import Database from '@lucide/astro/icons/shield-check';
+import Shield from '@lucide/astro/icons/shield-check';
 import Store from '@lucide/astro/icons/store';
 import Toggle from '@lucide/astro/icons/toggle-right';
 import Alert from '@lucide/astro/icons/triangle-exclamation-point';
@@ -38,8 +39,9 @@ const screens: { href: string; name: string; icon: typeof Home; open?: number }[
   { href: '/', name: 'Overview', icon: Home },
   { href: '/merchants', name: 'Merchants', icon: Store },
   { href: '/features', name: 'Features', icon: Toggle },
+  { href: '/analytics', name: 'Analytics', icon: Chart },
   { href: '/errors', name: 'Errors', icon: Alert, open: open('/errors') },
-  { href: '/data', name: 'Data', icon: Database, open: open('/data') },
+  { href: '/privacy', name: 'Privacy', icon: Shield, open: open('/privacy') },
   { href: '/system', name: 'System', icon: Activity, open: broken },
 ];
 const savedId = Astro.url.searchParams.get('saved');

@@ -1045,6 +1045,11 @@ One place where Insignia's owners see how stores are doing, give or take a featu
 - **Handled** only takes a problem off the list. The same problem on a later change of the order comes back.
 - **Test stores** count nowhere as merchants: not in the numbers, not in the lists of merchants and not in what needs attention. They have a list of their own under Merchants and a filter on Errors.
 - **Crashes** in our own code come from PostHog's error tracking. When it can't be read, the screen says so and everything else works.
+- **Analytics** shows counts of the last 7, 30 or 90 days: how many stores came and left, how far new stores get, and what shoppers do in the Designer. No percentages or averages. Merchants only; "Test stores" shows the same page for our own.
+  - *Stores* counts calendar days in Amsterdam, today included. New is a store's first installation; a store that came back counts in the bars only. An erased store stays in the counts, because its installation dates remain. Whether it was a test store is erased with it, so it counts as a merchant and the page says so. A store that installs again after its erasure is new.
+  - *Getting started* follows the new stores to their first order; a later step includes the earlier ones. It leaves out new stores that removed Insignia before their first order, because an uninstall takes their products off, and erased stores. It says how many of each. "Stuck longest" is about all installed stores, whenever they came, in days since the install.
+  - *Shoppers* adds up `designer_day_counted` ([§13.3](#133-usage-events)) from PostHog over whole UTC days up to yesterday, from 29 December 2026, when counting began, and kept for five minutes. The steps say where shoppers arrived, not what they chose. An event counts once per `uuid`. The dashboard finds the store by its random ID in `store_analytics` and takes test stores from `test_stores`; it may not read the secret beside that ID. A store that is erased, or whose earlier statistics were deleted, isn't counted. When PostHog doesn't answer, the page says so and shows the rest.
+- **Privacy** shows what Shopify asked us to delete or copy, and which stores have statistics off.
 
 ## 14. What must be proven
 
