@@ -190,7 +190,12 @@ async function composition(env: Record<string, string> = {}) {
     const variants = { nodes: [], ...page };
     const answers: Record<string, unknown> = {
       M5001StaffInstallation: {
-        shop: { id: shopId, myshopifyDomain: shop, ianaTimezone: 'America/New_York' },
+        shop: {
+          id: shopId,
+          myshopifyDomain: shop,
+          ianaTimezone: 'America/New_York',
+          plan: { partnerDevelopment: true },
+        },
         currentAppInstallation: { id: installationId, accessScopes: scopes.map((handle) => ({ handle })) },
       },
       M5001Products: { products: { nodes: [{ ...product, variants }], ...page } },
