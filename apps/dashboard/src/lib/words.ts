@@ -11,6 +11,7 @@ import type {
   Problem,
   ProblemKind,
   SetupStep,
+  StoreDetail,
   StoreFeature,
   StoreProduct,
 } from '../data/types.ts';
@@ -235,10 +236,21 @@ const PRO_WORDS =
   'The store pays for Pro, but Insignia tells it there that this is “part of Insignia Pro”. So tell the store yourself.';
 const onOff = (on: boolean | null) => (on === null ? 'Not known' : on ? 'On' : 'Off');
 
+/** Whether it is a test store, and who says so. */
+export const testStoreText = ({ markedTest, developmentStore }: Pick<StoreDetail, 'markedTest' | 'developmentStore'>) =>
+  [developmentStore && 'Shopify says it’s a development store', markedTest && 'Marked by us']
+    .filter(Boolean)
+    .join('. ') || 'No';
+
 /** What the confirmation says. `context` comes from the same read as the version that is saved over. */
 export function explainChange(change: Change, context: ChangeContext): Explained {
   const store = context.store ? shortDomain(context.store.domain) : '';
-  const storeNow = context.store?.test ? 'Test store' : 'Ordinary store';
+  const storeKind = (markedTest = context.store?.markedTest) =>
+    markedTest
+      ? 'Test store'
+      : context.store?.developmentStore
+        ? 'Test store, because Shopify says it’s a development store'
+        : 'Ordinary store';
   switch (change.action) {
     case 'feature': {
       const { name } = featureNames[change.feature];
@@ -290,8 +302,8 @@ export function explainChange(change: Change, context: ChangeContext): Explained
       return change.to === 'on'
         ? {
             title: 'Mark as a test store',
-            now: storeNow,
-            after: 'Test store',
+            now: storeKind(),
+            after: storeKind(true),
             happens: [
               'It gets every feature that Features gives to test stores.',
               'Its use counts as a test in our statistics.',
@@ -300,10 +312,15 @@ export function explainChange(change: Change, context: ChangeContext): Explained
             button: 'Mark as a test store',
           }
         : {
-            title: 'No longer a test store',
-            now: storeNow,
-            after: 'Ordinary store',
-            happens: ['It loses features that only test stores have.', 'Its use counts in our statistics from now on.'],
+            title: 'Take off the test store mark',
+            now: storeKind(),
+            after: storeKind(false),
+            happens: [
+              'It loses features that only test stores have.',
+              context.store?.developmentStore
+                ? 'Its use still counts as a test in our statistics.'
+                : 'Its use counts in our statistics from now on.',
+            ],
             button: 'Take off the mark',
           };
     case 'statistics':

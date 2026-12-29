@@ -331,6 +331,12 @@ export function createTenantRepository(executor: DatabaseExecutor) {
       if (!installed) throw new ManagedInstallationError('state_changed');
       return { outcome: 'REINSTALLED', state: installed };
     },
+    /** Shopify's newest answer. It stays as it was when the installation ends. */
+    async keepDevelopmentStore(shopId: string, generation: string, developmentStore: boolean): Promise<void> {
+      await sql`UPDATE installation_generations SET development_store=${developmentStore}
+        WHERE shop_id=${shopId} AND generation=${generation} AND deactivated_at IS NULL
+          AND development_store IS DISTINCT FROM ${developmentStore}`.execute(executor);
+    },
     async getActiveAuthorizationScope(input: {
       shopId: string;
       installationGeneration: string;

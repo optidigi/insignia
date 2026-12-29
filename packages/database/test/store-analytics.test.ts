@@ -7,6 +7,7 @@ import { createDurableCore } from '../src/index.js';
 import { createMerchantPreferencesRepository } from '../src/repositories/merchant-preferences.js';
 import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createStoreAnalyticsRepository } from '../src/repositories/store-analytics.js';
+import { createTenantRepository } from '../src/repositories/tenant.js';
 import {
   createErasableShop,
   type ErasableShop,
@@ -292,6 +293,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     try {
       const shop = await createShop();
       const id = (await worker.storeAnalytics.identity(shop.shopId))?.analyticsId;
+      await createTenantRepository(db).keepDevelopmentStore(shop.shopId, '1', true);
+      expect(await worker.storeAnalytics.identity(shop.shopId)).toMatchObject({ testStore: true });
+      await expect(worker.tenants.keepDevelopmentStore(shop.shopId, '1', false)).rejects.toMatchObject({
+        code: '42501',
+      });
       for (const refused of [
         'DELETE FROM store_analytics',
         "UPDATE store_plans SET plan='pro'",

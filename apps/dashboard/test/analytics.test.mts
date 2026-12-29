@@ -72,12 +72,18 @@ test('days before counting began are left out, not shown as zero', async () => {
   assert.equal(asked.length, 2);
 });
 
-test('when the only merchant left and is erased, its installation still counts', async () => {
+test('an erased store still counts, as a merchant or as a test store', async () => {
   const gone = { storeId: 'x', first: true, erased: true, installedAt: '2026-12-10T12:00:00Z' };
-  const { known, ever, stores, started } = await dashboard('launch', () => ({
-    installations: async () => [{ ...gone, uninstalledAt: '2026-12-15T12:00:00Z' }],
-  })).analytics(30, false);
-  assert.deepEqual([known, ever, stores.added.now, stores.removed.now, started.erased], [0, true, 1, 1, 1]);
+  const read = async (test: boolean, own: boolean) => {
+    const { ever, stores, started } = await dashboard('launch', () => ({
+      installations: async () => [{ ...gone, test, uninstalledAt: '2026-12-15T12:00:00Z' }],
+    })).analytics(30, own);
+    return [ever, stores.added.now, stores.removed.now, started.erased];
+  };
+  for (const test of [true, false]) {
+    assert.deepEqual(await read(test, test), [true, 1, 1, 1]);
+    assert.deepEqual(await read(test, !test), [false, 0, 0, 0]);
+  }
   assert.equal((await dashboard('launch').analytics(30, false)).ever, false);
 });
 

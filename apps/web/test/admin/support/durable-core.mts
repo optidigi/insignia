@@ -288,6 +288,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     tenants: {
       getManagedInstallationState: unexpected,
       ensureManagedInstallation: unexpected,
+      keepDevelopmentStore: unexpected,
       getShop: unexpected,
       getShopByDomain: unexpected,
       getCurrentAdminInstallation: unexpected,

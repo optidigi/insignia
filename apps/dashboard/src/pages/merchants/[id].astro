@@ -24,6 +24,7 @@ import {
   productStates,
   setupNames,
   storeState,
+  testStoreText,
 } from '../../lib/words.ts';
 
 const { data } = Astro.locals;
@@ -198,8 +199,8 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
               {store.statistics && <a class={button()} data-opens="dialog" href={changeUrl({ action: 'statistics', storeId: store.id, to: 'off', erase: false })}>Turn off<span class="sr-only"> statistics</span></a>}
             </div>
             <div class="flex items-center justify-between gap-3">
-              <div><p>Test store</p><p class="text-[0.8125rem] text-muted-foreground">{store.test ? 'Yes, one of our own' : 'No'}</p></div>
-              <a class={button()} data-opens="dialog" href={changeUrl({ action: 'test-store', storeId: store.id, to: store.test ? 'off' : 'on' })}>{store.test ? 'Unmark' : 'Mark'}<span class="sr-only"> as a test store</span></a>
+              <div><p>Test store</p><p class="text-[0.8125rem] text-muted-foreground">{testStoreText(store)}</p></div>
+              <a class={button()} data-opens="dialog" href={changeUrl({ action: 'test-store', storeId: store.id, to: store.markedTest ? 'off' : 'on' })}>{store.markedTest ? 'Unmark' : 'Mark'}<span class="sr-only"> as a test store</span></a>
             </div>
           </div>
         )

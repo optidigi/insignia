@@ -1,10 +1,11 @@
 -- The database role of the owners' dashboard. The schema owner runs this once, after migration
--- 20261231000200, and again whenever this file changes: it takes back every grant first. The password is set apart.
+-- 20261231000400, and again whenever this file changes: it takes back every grant first. The password is set apart.
 -- Only columns that the screens show. Never a token, envelope, ciphertext, payload, design, or a shopper's data.
 BEGIN;
 DO $$ BEGIN
-  IF to_regprocedure('public.turn_statistics_off(text, boolean)') IS NULL THEN
-    RAISE EXCEPTION 'migration 20261231000200 first';
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.installation_generations'::regclass
+      AND attname = 'development_store' AND NOT attisdropped) THEN
+    RAISE EXCEPTION 'migration 20261231000400 first';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_dashboard') THEN
     CREATE ROLE insignia_dashboard LOGIN;
@@ -24,7 +25,8 @@ DROP OWNED BY insignia_dashboard;
 GRANT USAGE ON SCHEMA public TO insignia_dashboard;
 
 GRANT SELECT (shop_id, shop_domain, current_generation), UPDATE (updated_at) ON public.shops TO insignia_dashboard;
-GRANT SELECT (shop_id, generation, activated_at, deactivated_at) ON public.installation_generations TO insignia_dashboard;
+GRANT SELECT (shop_id, generation, activated_at, deactivated_at, development_store)
+  ON public.installation_generations TO insignia_dashboard;
 GRANT SELECT (shop_id, installation_generation, state, updated_at) ON public.shop_credentials TO insignia_dashboard;
 GRANT SELECT (shop_id, guidance, usage_statistics) ON public.merchant_preferences TO insignia_dashboard;
 GRANT SELECT ON public.dashboard_products, public.unfinished_publications, public.store_plans TO insignia_dashboard;

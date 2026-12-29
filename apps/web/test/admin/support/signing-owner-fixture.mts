@@ -109,6 +109,7 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
         installationId: 'gid://shopify/AppInstallation/321',
         ianaTimezone: 'Asia/Tokyo',
         grantedScopes: ['write_products', 'read_cart_transforms', 'read_validations'],
+        developmentStore: null,
       };
     },
   };
