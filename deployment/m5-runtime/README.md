@@ -67,9 +67,15 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
   GROUP BY 1;
   ```
 
-- **Products with more than 100 variant photos or positions.** Once such a product is published, don't roll Shopify back to Staging 21b. Its storefront file is from before [#1317](https://github.com/optidigi/insignia/pull/1317): it can't open that product's Designer, and with the product in the cart no other customized item can be added or changed.
+**The server can go back to `f80eeaa3`**, and no further: older commits can't sign on 108 migrations. The migrations stay. In this order, each step live before the next:
+1. Empty `POSTHOG_PROJECT_KEY` in infra. Keep the API key, so that deletions go on.
+2. Go [back to the previous Shopify version](#activate-a-production-shopify-version): `f80eeaa3` doesn't know the current profile and can't start with it.
+3. Take `dashboard` out of `COMPOSE_PROFILES`, then `ssh prod docker rm -f insignia-prod-dashboard-1`. Compose leaves the container of a switched-off profile running, and an unhealthy one fails every later deploy.
+4. Release `f80eeaa3` ([Release channels](#release-channels)). The public pages get their old dates back.
 
-**The server has no rollback now: fix forward.** Production has 108 migrations, and the previous production commit `3ee3ab1d` can't sign on 108. The next release makes `f80eeaa3` the first rollback target. What each earlier migration does to old images is in Git: [up to 108](https://github.com/optidigi/insignia/blob/ef49b91dfd761219ca7716644de2c6c2e96c78fd/deployment/m5-runtime/README.md#rollback-limits).
+If a merged infra change fails to deploy, the server is back on its old settings but infra's `main` still has the bad ones, and every deploy tries them again: revert that pull request first.
+
+ What each earlier migration does to old images is in Git: [up to 108](https://github.com/optidigi/insignia/blob/ef49b91dfd761219ca7716644de2c6c2e96c78fd/deployment/m5-runtime/README.md#rollback-limits).
 
 Every later rollback target has the first 108 migrations. Old images keep working on newer schemas except as listed. Migrate down only through the [guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner), and only after the old images are back.
 
@@ -195,7 +201,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 | `POSTHOG_HOST` | web, worker | Only when it isn't `https://eu.i.posthog.com` |
 | `INSIGNIA_COMMIT` | web, worker | Don't set it: each image carries its own commit, which events report as the app version. `unknown` means it was built without one |
 | `POSTHOG_PROJECT_ID` | worker | The project's number |
-| `POSTHOG_DELETION_KEY` | worker | An API key for this one project, with only `person:read`, `person:write` and `error_tracking:read`; the dashboard reads the crash list with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
+| `POSTHOG_DELETION_KEY` | worker | The API key of PostHog's service account "Insignia production", for this one project, with all permissions, so that later uses need no new key (owner, 29 December). It needs at least `person:read`, `person:write` and `error_tracking:read`; the dashboard reads the crash list with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
 
 - `store_plan_not_saved` (warn): the last known plan of a store wasn't stored, usually because migration 112 or a grant is missing. The next answer from Shopify tries again. Nothing else is affected.
 - `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.
@@ -539,7 +545,7 @@ Additive migrations stay applied when images roll back, so the `production ledge
 
 The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do this and names the versions that must never be released. Record the basis first; it covers going back to the current Active version too. Take the candidate's identities from its release binding, and those of the Active version and its rollback from [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
-To read the rollback to Staging 21b back: `maxLineFlags` 1 and the identities in [its binding](prod-staging21b-6dab481b-20261223-release-binding.json).
+To read the rollback to Staging 30 back: `maxLineFlags` 3 and the identities in [its binding](prod-staging30-ad59f28f-20261228-release-binding.json).
 
 **Before activating:**
 1. Release the images that carry the binding to `:stable` under the current profile ([Promote to production](#promote-to-production)), and read production back.
@@ -566,9 +572,9 @@ To read the rollback to Staging 21b back: `maxLineFlags` 1 and the identities in
 - Record the activation in [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
 **Rollback:**
-- **Shopify and profile.** To a profile with a lower `maxLineFlags`, change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. To Staging 21b: revert [infra #141](https://github.com/Optidigi/infra/pull/141) with the current image pins. Then, from the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-staging21b-6dab481b-20261223 --allow-updates --allow-deletes`. It removes the order card, which the CLI refuses without `--allow-deletes`.
-- **What Staging 21b lacks.** The order card on Shopify's order page. On its profile company customers can't add or renew customized items, though its Functions still accept company prices that are already signed. It also doesn't refuse a product whose customization was taken off. So prefer fixing forward.
-- **Server.** None now ([rollback limits](#rollback-limits)).
+- **Shopify and profile.** To Staging 30: revert [infra #148](https://github.com/optidigi/infra/pull/148) with the current image pins. Then, from the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-staging30-ad59f28f-20261228 --allow-updates`. Only the theme files change: the Designer then reports no use or crashes, and Horizon's sticky bar cuts off its button again.
+- **To a profile with a lower `maxLineFlags`**, always change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. A version without an extension that the Active one has also needs `--allow-deletes`.
+- **Server.** To `f80eeaa3`, [in this order](#rollback-limits).
 - **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, web runs the restored profile, and web and worker are healthy.
 
 ## Apply a migration through the guarded schema owner

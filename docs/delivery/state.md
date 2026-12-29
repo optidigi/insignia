@@ -8,8 +8,8 @@ Updated 29 December 2026.
 
 **Two production releases before the resubmission** (owner, 25 and 28 December). There is no staging environment (owner, 29 December): [how changes are checked now](operating-model.md#work-in-verifiable-increments).
 
-1. **The hardening round, with company prices: live** since 01:19 UTC on 29 December ([deployed identities](#deployed-identities)). The store checks after it passed on `insignia-prodfresh-1214` and `insignia-hardening-eu-1125`: two paid EUR test orders, equal amounts in the Designer, cart and checkout for EUR, USD and Canada, the merchant screens, ordering at phone size, the Dutch sticky bar text (#1488) and a variant that a Market doesn't sell (#1414).
-2. **Next: usage statistics, error reports, features per store and the owners' dashboard**, all on `main`. Production has none of them: its [PostHog settings](../../deployment/m5-runtime/README.md#worker-switches-and-triage) are empty and its [dashboard](../../deployment/m5-runtime/README.md#owners-dashboard) is off. The Designer's part needs the new Shopify version `1316048896001`, which exists and is inactive ([binding](../../deployment/m5-runtime/prod-release31-1e5940e4-20261229-release-binding.json)). Before production: every installed store must still be ours, or its owner gets 30 days' notice of the new terms, and the "last updated" dates of the privacy page and terms become the release day.
+1. **The hardening round, with company prices: live** since 01:19 UTC on 29 December.
+2. **Usage statistics, error reports, features per store and the owners' dashboard: live** since 10:51 UTC on 29 December ([deployed identities](#deployed-identities)). Checked in our own stores: two paid EUR test orders with equal amounts in the Designer, cart, checkout and confirmation, signing in a USD and a EUR store, two publishes, the merchant screens, and the first events in PostHog, all marked as a test store.
 3. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md), and set up the [backups](#what-the-shared-backup-must-do) before it: the public pages and the answers to Shopify already say that they exist. There is no deadline; the last resubmission was on 30 November.
 
 **Optidigi-AK owns** issue [#1428](https://github.com/optidigi/insignia/issues/1428). Both of its parts are merged; closing it is theirs.
@@ -24,13 +24,6 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 - **Translations:** no native speaker has read the newest German, French, Spanish and Italian texts.
 - **Accessibility:** NVDA, JAWS and VoiceOver, and any screen reader inside a real store. Orca was run against local pages on 20 December; where the focus goes during an upload and after Open request changed after that. Also a configured sold-out product and missing variant-cell descriptions in a live store.
 
-### Faults on production
-
-Found by the store checks of 29 December; the fixes go into the next release. Remove a line once its fix is live and seen working.
-- **Method price:** when a product with its own price is set to follow a method price of the same amount, the editor says "Published" although it still needs a publish. Until someone publishes, the shop doesn't follow new method prices (fix merged: [#1527](https://github.com/optidigi/insignia/pull/1527)).
-- **Photo deletion:** a photo that storage refused to delete once is never deleted again (fix merged: [#1523](https://github.com/optidigi/insignia/pull/1523)). One test photo is stuck since 28 December, and the monitor mails about it every six hours.
-- **Horizon's sticky bar:** on phones the button text is cut off, and "Customization unavailable" squeezes the bar (fix merged: [#1525](https://github.com/optidigi/insignia/pull/1525)).
-
 ### Open checks
 
 Merged changes that were not seen working yet. Remove a line once it is done.
@@ -38,11 +31,12 @@ Merged changes that were not seen working yet. Remove a line once it is done.
 **On our own test store in production:**
 - [#1340](https://github.com/optidigi/insignia/pull/1340): the shipping words of Orders and of Shopify's own list are the same in Dutch, and for a Scheduled order. Unfulfilled and In progress matched in English.
 
-**On our own test store in production, right after the release with statistics and the dashboard, and before the first real merchant.** The crash list and the deletion need one PostHog key for production from the owner.
-- **Owners' dashboard:** an owner's first login. Look at its screens and changes before that, locally with sample data (`corepack pnpm dev:dashboard`).
-- **PostHog:** the crash list in the dashboard, the deletion of a store's data, and the Designer's reports.
+**Before the first real merchant, on our own test stores in production:**
+- **PostHog:** the first daily total of the Designer (`designer_day_counted`, sent after midnight UTC), a real error in the dashboard's crash list and as a mail, and the deletion of a store's data.
+- **Horizon's sticky bar** ([#1525](https://github.com/optidigi/insignia/pull/1525)) in a store that runs Horizon with the app embed on. It was seen right on a phone width with the live files put into a Horizon draft theme.
 
 **Needs the owner:**
+- **Owners' dashboard:** the first login of each owner: "Production" and 25 test stores.
 - **A real iPhone and Android phone:** choosing artwork opens at once and lands on the chosen position ([#1339](https://github.com/optidigi/insignia/pull/1339)); closing the Designer and leaving at once keeps the design ([#1351](https://github.com/optidigi/insignia/pull/1351)); the row of sides slides ([#1372](https://github.com/optidigi/insignia/pull/1372)). In the Shopify app: Orders and Products show blocks ([#1358](https://github.com/optidigi/insignia/pull/1358)), a change made elsewhere appears on the order page ([#1343](https://github.com/optidigi/insignia/pull/1343)), and a tap on a problem mark opens the settings ([#1385](https://github.com/optidigi/insignia/issues/1385)).
 - **Staff logins:** with full rights, with orders and product view, and with orders only ([#1311](https://github.com/optidigi/insignia/pull/1311)); the card on Shopify's order page without owner rights ([#1424](https://github.com/optidigi/insignia/pull/1424)).
 - **Paper:** a production sheet with "Hold" and one with "Low resolution" ([#1380](https://github.com/optidigi/insignia/issues/1380), [#1409](https://github.com/optidigi/insignia/pull/1409)).
@@ -80,19 +74,21 @@ All other deferred work is in the [backlog](../backlog/README.md).
 
 `Optidigi/infra` (`apps/insignia/`) owns the live Compose file, image pins and settings. A manual production change records its identities here.
 
-**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Released on 29 December 2026. All images follow `:stable` at `f80eeaa3a9ee343f66af8c839109cd29b1a0be33`, tree `5be489fb1c7644bc62f67eef3caaa6430b65c989`. [Production tracker](https://github.com/optidigi/infra/commit/4bf434b5) · [Release workflow](https://github.com/optidigi/insignia/actions/runs/52422018963). There is [no server rollback](../../deployment/m5-runtime/README.md#rollback-limits) now: fix forward. Automatic weekday releases are [paused](../../deployment/m5-runtime/README.md#release-channels) until someone releases the newest `main`. Data is on the encrypted volume at `/srv/data/insignia/prod`.
+**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Released on 29 December 2026. All images follow `:stable` at `92e228ff2bd8139fdc4b4c4d6563c1232ae211ef`, tree `1d9a6d3596bf4e56a836dfdd59e37cf92c94e220`. [Production tracker](https://github.com/optidigi/infra/commit/f68dc24e) · [Release workflow](https://github.com/optidigi/insignia/actions/runs/52502122219). The server can go back to `f80eeaa3` ([in this order](../../deployment/m5-runtime/README.md#rollback-limits)). Automatic weekday releases are [on](../../deployment/m5-runtime/README.md#release-channels). Data is on the encrypted volume at `/srv/data/insignia/prod`.
 
 | Component | Identity | Source |
 | --- | --- | --- |
-| Shopify Active version | Production Staging 30 `1314793881601`, profile `prod-staging30-ad59f28f-20261228`, theme and order card source `ad59f28f`, `maxLineFlags` 3, without the `read_publications` scope. Sole Active since 01:17 UTC on 29 December; web has run its profile since 01:19 UTC. `moduleHash` `928e8bc972ce061496b47eb29edd921c7dc62d4b11e038d9fa26e52676324e0b`. | [Binding](../../deployment/m5-runtime/prod-staging30-ad59f28f-20261228-release-binding.json), [infra #141](https://github.com/optidigi/infra/pull/141) |
-| Shopify rollback | Staging 21b `1308188803073`, profile `prod-staging21b-6dab481b-20261223`, `maxLineFlags` 1. v15 and older are historical. Versions `1248762724353` and `1308184510465` must never be released. | [Production rollback procedure](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) |
+| Shopify Active version | `1316048896001`, profile `prod-release31-1e5940e4-20261229`, theme source `1e5940e4`, order card source `ad59f28f`, `maxLineFlags` 3. Sole Active since 10:47 UTC on 29 December; web has run its profile since 10:49 UTC. `moduleHash` `ddc4f0c57d9e22364c7cb83aa659b8a678b4de501f0e93a100e150a0cf25ac79`. | [Binding](../../deployment/m5-runtime/prod-release31-1e5940e4-20261229-release-binding.json), [infra #148](https://github.com/optidigi/infra/pull/148) |
+| Shopify rollback | Production Staging 30 `1314793881601`, profile `prod-staging30-ad59f28f-20261228`, `maxLineFlags` 3. Only its theme files differ. Older versions are historical. Versions `1248762724353` and `1308184510465` must never be released. | [Production rollback procedure](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) |
 | Functions | Cart transform module `019b968e…`, cart validation module `253bfdf2…`. Both keep their registrations. | `f1e6813cfb70feebec850fe53e93e1a5c87144c8` |
-| Web | `ghcr.io/optidigi/insignia-web@sha256:774dd2c6b796469cf4dd9ed00712067d6f37ac8253726231e3c714702c7bb804` | `f80eeaa3` |
-| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:912256b0944d605d4337ba7e15e5076b1c2927e2ab550451e39caecc91ae18ff` for both. Automatic shop erasure is enabled. See [production custody](#production-custody) for configuration ownership. | `f80eeaa3` |
-| Monitor | `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:dc35d91d0df037a95826316b4d1380131a1493c11b5f5751377683d0e021c6ca`. State is in `/srv/data/insignia/prod/monitor`. | `f80eeaa3` |
-| Host inspector | `insignia-prod-inspector.service` from `ghcr.io/optidigi/insignia-inspector-host@sha256:5309e01b74090f1d4ae143af33e4018c36999e7009611f3a8f6cdf7f4351c571`, active since 01:09 UTC on 29 December. | `f80eeaa3` |
-| Database | PostgreSQL 18.7, database and owner `insignia`, container `insignia-prod-db-1`. Application schema 108 through `20261225000500`, queue schema 49 (pg-boss 12.42.1). | [Rollback limits](../../deployment/m5-runtime/README.md#rollback-limits) |
-| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker. Image `ghcr.io/optidigi/insignia-site@sha256:709907d09667c0f2b858e4c63e84bc3f27a3ba1f28d9f81c54dce0c3726aef11`. | `f80eeaa3` |
+| Web | `ghcr.io/optidigi/insignia-web@sha256:a04b4d099c7227c7da11ca4b673214d10e8acd0e6e3b80bc2e7270646b4b4094` | `92e228ff` |
+| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:8da19d2c2210c817f1eef32fe4a483e84670581614b357dc54b40b79d9c7fb6e` for both. Automatic shop erasure is enabled. See [production custody](#production-custody) for configuration ownership. | `92e228ff` |
+| Monitor | `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:96080fc75f455563f398cda84fd846a29297ddac6cbeaf87a985a0e1add1c58b`. It also reports trouble with Shopify. State is in `/srv/data/insignia/prod/monitor`. | `92e228ff` |
+| Host inspector | `insignia-prod-inspector.service` from `ghcr.io/optidigi/insignia-inspector-host@sha256:196a4eee0f6b401d246d9cf4692f1c8ee447c26ba69ca6cfee998bd16e6de0ff`, active since 10:40 UTC on 29 December. | `92e228ff` |
+| Owners' dashboard | `insignia-prod-dashboard-1` from the web image, `dashboard.insigniacustomizer.com` behind Cloudflare Access. | [infra #146](https://github.com/optidigi/infra/pull/146) |
+| PostHog | EU, project 389261 (Insignia), on since 10:51 UTC on 29 December. | [infra #149](https://github.com/optidigi/infra/pull/149) |
+| Database | PostgreSQL 18.7, database and owner `insignia`, container `insignia-prod-db-1`. Application schema 114 through `20261231000200`, queue schema 49 (pg-boss 12.42.1). | [Rollback limits](../../deployment/m5-runtime/README.md#rollback-limits) |
+| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker. Image `ghcr.io/optidigi/insignia-site@sha256:15dd451fc42743f723e9647256d14133d07e63e5c2a1739a105c42d32ff7bc60`. | `92e228ff` |
 
 Only the owner's development and review stores are installed in production, among them the [test stores](#active-assignment).
 
@@ -160,7 +156,7 @@ Each row is an open obligation. Private access uses existing verified SSH and cu
 | Backups | **Before the resubmission.** The [privacy page](../../apps/site/public/privacy.html), the [terms](../../apps/site/public/terms.html) and the saved answers to Shopify's protected customer data questions say that encrypted backups exist. No backup job runs yet. **Owner:** one shared backup system for every app on the server, which does [this for Insignia](#what-the-shared-backup-must-do). | The monitor's backup signal reads `ok` (`unknown` until the first marker), and one complete restore from the other server, database and artwork, has passed: at most 24 hours of data lost, back within 4 hours. |
 | Before the first real merchant | **Owner:** backups (above), secret rotation and the inspector restart decision. The Stitchs and Superfunny pilot waits for these. | Owner confirmation. |
 | Monitoring alerts | **Owner:** confirm the alert mails reach `insignia@optidigi.nl`. | Owner confirmation. |
-| Release leftovers | **Operator:** merge [infra #144](https://github.com/optidigi/infra/pull/144), then drop the old database alias ([backlog](../backlog/README.md)). **Owner go:** delete what infra [#120](https://github.com/optidigi/infra/pull/120) and #144 list as left on the server. | Both are gone. |
+| Release leftovers | **Operator:** drop the old database alias ([backlog](../backlog/README.md)). **Owner go:** delete what infra [#120](https://github.com/optidigi/infra/pull/120) and [#144](https://github.com/optidigi/infra/pull/144) list as left on the server. | Both are gone. |
 | Reboot recovery | **Owner go, operator:** a second reboot drill. The first (16 Nov) found the database IP clash that was fixed by moving it to `10.0.7.250`. | All containers, the inspector and the database return after reboot. |
 | VAT uninstall/privacy | **Owner/native operator:** reconcile the original VAT dispatch (`998524223812`, generation 1) through actual provider state and genuine callback evidence. It stays **UNRESOLVED_NO_RETRY**: no retry, reinstall or fabricated callback. | Actual settlement plus qualified erasure and reinstall fencing. [Record](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/delivery/evidence/technical-merchant-completion/NATIVE.json), [lifecycle runbook](../../deployment/lifecycle/README.md). |
 | Merchant UI and Designer visual acceptance | **Agent:** support review of the deployed UI on wide and narrow screens. **Owner:** accept the native admin and Designer UI. | Explicit owner acceptance of real screens. |
