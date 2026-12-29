@@ -1,16 +1,19 @@
 import { defineMiddleware } from 'astro:middleware';
 import { enter } from '#source';
+import { viewOf, viewPath } from './lib/view.ts';
 
 /** Everything a page may do. */
 const POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 export const onRequest = defineMiddleware(async (context, next) => {
-  const entered = await enter(context);
+  // A rewritten address has lost it, but the request still knows it.
+  const view = context.locals.view ?? viewOf(context.url.pathname);
+  const entered = await enter(context, view);
   let response: Response;
   if (entered instanceof Response) response = entered;
   else {
-    Object.assign(context.locals, entered);
+    Object.assign(context.locals, entered, { view, inView: (path: string) => viewPath(view, path) });
     response = await next();
   }
   if (import.meta.env.PROD) response.headers.set('Content-Security-Policy', POLICY);

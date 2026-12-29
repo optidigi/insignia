@@ -6,7 +6,7 @@ import { button } from '../lib/ui.ts';
 import { featureNames } from '../lib/words.ts';
 
 /** Which store a change is for, when it doesn't start on the store's own page. */
-const { data } = Astro.locals;
+const { data, inView } = Astro.locals;
 const input = Astro.url.searchParams;
 const feature = FEATURES.find((one) => one === input.get('feature'));
 const questions: Record<string, { title: string; parent: string; back: string } | undefined> = {
@@ -30,31 +30,23 @@ if (domain) {
     .toLowerCase()
     .replace(/^https?:\/\//, '')
     .replace(/\/.*$/, '');
-  const exact = await data.findStore(name.includes('.') ? name : `${name}.myshopify.com`);
-  const query = { search: name, page: 1, sort: 'name', reverse: false } as const;
-  const [merchants, own] = [
-    await data.stores({ ...query, filter: 'installed' }),
-    await data.stores({ ...query, filter: 'test' }),
-  ];
-  const similar = [...merchants.stores, ...own.stores.filter(({ uninstalledAt }) => !uninstalledAt)];
-  const total = merchants.total + own.total;
-  const id = exact?.id ?? (similar.length === 1 ? similar[0]?.id : undefined);
-  if (id) {
-    const next = new URLSearchParams({ action, store: id });
+  const [found, ...more] = await data.named(name);
+  if (found && !more.length) {
+    const next = new URLSearchParams({ action, store: found.id });
     if (feature) next.set('feature', feature);
     const to = input.get('to');
     if (to) next.set('to', to);
-    return Astro.redirect(`/change?${next}`);
+    return Astro.redirect(inView(`/change?${next}`));
   }
-  missing = similar.length
-    ? `${total} stores have this in their address. Type more of it.`
+  missing = found
+    ? `${more.length + 1} stores have this in their address. Type more of it.`
     : 'We have no store with this address. Check the spelling.';
 }
 ---
 
 <Layout title={question.title} parent={{ name: question.parent, href: question.back }}>
   <Panel title={question.title} back={question.back}>
-    <form action="/choose" data-opens="dialog">
+    <form action={inView('/choose')} data-opens="dialog">
       <input type="hidden" name="action" value={action} />
       {feature && <input type="hidden" name="feature" value={feature} />}
       {action === 'test-store' && <input type="hidden" name="to" value="on" />}
@@ -75,7 +67,7 @@ if (domain) {
         )}
       </div>
       <footer class="flex justify-end gap-2 rounded-b-xl border-t px-5 py-3.5">
-        <a class={button('outline', 'md')} data-close href={question.back}>Cancel</a>
+        <a class={button('outline', 'md')} data-close href={inView(question.back)}>Cancel</a>
         <button class={button('primary', 'md')}>Continue</button>
       </footer>
     </form>

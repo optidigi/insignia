@@ -3,6 +3,7 @@ import type { APIContext } from 'astro';
 import { Pool } from 'pg';
 import { createDashboard } from '../data/dashboard.ts';
 import { environmentOf } from '../lib/environment.ts';
+import type { View } from '../lib/view.ts';
 import { createCrashReader } from './crashes.ts';
 import { createDesignerReader } from './designer.ts';
 import { createDoor } from './door.ts';
@@ -42,7 +43,10 @@ function open() {
 const opened = open();
 
 /** Who asks, and the facts for one request. Everything but `/live`, which says nothing, needs a login. */
-export async function enter({ request, url }: APIContext): Promise<App.Locals | Response> {
+export async function enter(
+  { request, url }: APIContext,
+  view: View,
+): Promise<Omit<App.Locals, 'view' | 'inView'> | Response> {
   if (url.pathname === '/live') return Response.json({ status: 'live' });
   if (!opened) return say(503, 'The dashboard is not set up.');
   const visitor = await opened.door(request);
@@ -50,5 +54,5 @@ export async function enter({ request, url }: APIContext): Promise<App.Locals | 
     log('dashboard_refused', { why: visitor.refused });
     return say(403, 'No access. Open the dashboard at its own address and sign in again.');
   }
-  return { data: createDashboard(opened.source), operator: visitor.operator, environment: opened.environment };
+  return { data: createDashboard(opened.source, view), operator: visitor.operator, environment: opened.environment };
 }

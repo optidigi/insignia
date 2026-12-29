@@ -73,7 +73,8 @@ document.addEventListener('submit', async (event) => {
     if (form.dataset.opens && submitter instanceof HTMLButtonElement) {
       event.preventDefault();
       openPanel(
-        `${form.action}?${new URLSearchParams(new FormData(form, submitter) as unknown as URLSearchParams)}`,
+        // Not `form.action`: that is its hidden field with that name.
+        `${form.getAttribute('action')}?${new URLSearchParams(new FormData(form, submitter) as unknown as URLSearchParams)}`,
         form.dataset.opens,
         form.closest('dialog'),
       );
@@ -184,7 +185,7 @@ if (search && list && panel) {
     if (!words) return show(false);
     await new Promise((done) => setTimeout(done, 120));
     if (mine !== asked) return;
-    const response = await fetch(`/merchants/find?search=${encodeURIComponent(words)}`).catch(() => null);
+    const response = await fetch(`${search.form?.action}/find?search=${encodeURIComponent(words)}`).catch(() => null);
     if (mine !== asked || !response?.ok) return;
     const page = new DOMParser().parseFromString(await response.text(), 'text/html');
     list.replaceChildren(...[...page.body.children].map((one) => document.importNode(one, true)));

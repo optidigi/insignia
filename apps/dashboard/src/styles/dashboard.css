@@ -3,10 +3,19 @@
 
 /* The neutral theme of shadcn/ui, with slightly darker greys for text and controls. */
 :root {
-  /* The height of the strip that says this is not production. Whatever opens over the page starts below it. */
-  --strip: 0rem;
+  /* The height of what stays on top: the strip that says this is not production, and the bar of the test stores.
+     Whatever opens over the page starts below it. */
+  --not-production: 0rem;
+  --test-bar: 0rem;
+  --strip: calc(var(--not-production) + var(--test-bar));
   &[data-strip] {
-    --strip: 2rem;
+    --not-production: 2rem;
+  }
+  &[data-testing] {
+    --test-bar: 2.5rem;
+    @media (width < 40rem) {
+      --test-bar: 3.25rem;
+    }
   }
   color-scheme: light dark;
   --background: light-dark(oklch(1 0 0), oklch(0.145 0 0));

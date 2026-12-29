@@ -5,12 +5,13 @@ import { grantedAccess } from '@insignia/application';
 import { createDashboard, PRODUCTS, resolveFeature, type Source, type StoredException } from '../src/data/dashboard.ts';
 import { AUDIENCES, FEATURES } from '../src/data/types.ts';
 import { problemAction, problemAdvice } from '../src/lib/issues.ts';
+import type { View } from '../src/lib/view.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
 const now = new Date('2026-12-28T12:00:00Z');
-const sample = (change: (source: Source) => Partial<Source> = () => ({})) => {
+const sample = (change: (source: Source) => Partial<Source> = () => ({}), view: View = 'live') => {
   const source = createSampleSource('busy', () => now);
-  return createDashboard({ ...source, ...change(source) });
+  return createDashboard({ ...source, ...change(source) }, view);
 };
 
 test('the screens say what the application decides, for every plan, setting and exception', async () => {
@@ -86,37 +87,70 @@ test('the screens say what the application decides, for every plan, setting and 
   }
 });
 
-test('our own test stores stay out of the Overview, and can be found elsewhere', async () => {
-  const dashboard = sample();
-  const [overview, problems, list] = [
-    await dashboard.overview(),
-    await dashboard.problems(),
-    await dashboard.stores({ search: '', filter: 'test', page: 1, sort: 'name', reverse: false }),
-  ];
-  assert.equal(problems.filter(({ test }) => test).length, 1);
-  assert.equal(overview.problems.length, problems.length - 1);
-  assert.equal(list.total, 3);
-  assert.equal(overview.testStores, 3);
-  // The same number on every screen.
-  const { features, testStores } = await dashboard.features();
-  assert.equal(overview.counts.installed, list.counts.installed);
-  // Only the ones we marked get a feature early.
-  assert.equal(testStores.length, 2);
-  for (const { has, testStores: ours } of features) {
-    assert.ok(has.plan + has.everyone + has.exception + has.unknown <= overview.counts.installed);
-    assert.ok(ours <= 2);
+test('every fact is in one view: merchants in Live, test stores in Test', async () => {
+  const source = createSampleSource('busy', () => now);
+  const facts = async (view: View) => {
+    const dashboard = createDashboard(source, view);
+    const query = { search: '', page: 1, sort: 'name', reverse: false } as const;
+    const all = await Promise.all(
+      (['installed', 'uninstalled'] as const).map(
+        async (filter) => (await dashboard.stores({ ...query, filter })).total,
+      ),
+    );
+    const { counts, changes } = await dashboard.overview();
+    const { requests, problems: held, statisticsOff } = await dashboard.data();
+    const { stuck, shoppers, installed } = await dashboard.analytics(30);
+    assert.deepEqual([counts.installed, counts.left, installed], [...all, all[0]]);
+    const named = [
+      ...(await dashboard.problems()),
+      ...held,
+      ...requests,
+      ...changes,
+      ...(await dashboard.handled()),
+      ...stuck,
+      ...(shoppers.state === 'read' ? shoppers.busiest : []),
+      ...statisticsOff.map((store) => ({ store })),
+    ];
+    for (const { store } of named) assert.ok(!store || store.id.startsWith(view === 'test' ? 't' : 's'), store?.id);
+    return {
+      stores: all[0]! + all[1]!,
+      problems: (await dashboard.problems()).length,
+      requests: requests.length,
+      erased: requests.filter(({ store }) => !store).length,
+      settings: changes.filter(({ store }) => !store).length,
+    };
+  };
+  const [live, own] = [await facts('live'), await facts('test')];
+  assert.equal(live.stores + own.stores, (await source.stores()).length);
+  assert.equal(live.problems + own.problems, (await source.problems()).length);
+  assert.equal(live.requests + own.requests, (await source.requests()).requests.length);
+  assert.ok(own.stores && own.problems && own.requests);
+  assert.deepEqual([live.erased, own.erased], [2, 1]);
+  assert.deepEqual([live.settings, own.settings], [1, 0]);
+});
+
+test('Features and System say the same in both views', async () => {
+  const [live, own] = [sample(), sample(undefined, 'test')];
+  assert.deepEqual(await live.features(), await own.features());
+  assert.deepEqual(await live.system(), await own.system());
+  const { merchants, marked, features } = await live.features();
+  assert.equal(merchants, (await live.overview()).counts.installed);
+  // The other company's store isn't ours to try a feature on.
+  assert.equal(marked.length, (await own.overview()).counts.installed - 1);
+  for (const { has, marked: ours } of features) {
+    assert.ok(has.plan + has.everyone + has.exception + has.unknown <= merchants);
+    assert.ok(ours <= marked.length);
   }
 });
 
-test('before the first merchant only our own test stores are there, and none of them counts', async () => {
-  const dashboard = createDashboard(createSampleSource('launch', () => now));
-  const { counts, orderDays, newStores, testStores } = await dashboard.overview();
-  assert.deepEqual(counts, { installed: 0, live: 0, left: 0, selling: 0, ordersLastDay: 0, ordersDayBefore: 0 });
-  assert.ok(orderDays.every((one) => one === 0));
-  assert.deepEqual([newStores.length, testStores], [0, 25]);
-  const query = { search: '', page: 1, sort: 'status', reverse: false } as const;
-  assert.equal((await dashboard.stores({ ...query, filter: 'installed' })).total, 0);
-  assert.equal((await dashboard.stores({ ...query, filter: 'test' })).total, 25);
+test('the search finds stores of its own view, and counts those of the other', async () => {
+  const [live, own] = [sample(), sample(undefined, 'test')];
+  assert.deepEqual(await live.find('insignia-demo'), { stores: [], elsewhere: 1 });
+  const { stores, elsewhere } = await own.find(' Insignia-Demo ');
+  assert.deepEqual([stores.map(({ id }) => id), elsewhere], [['t3'], 0]);
+  assert.deepEqual([await live.elsewhere({ store: 't3' }), await own.elsewhere({ store: 't3' })], ['test', null]);
+  assert.deepEqual([await live.elsewhere({ problem: 'x2' }), await own.elsewhere({ problem: 'e2' })], ['test', 'live']);
+  assert.equal(await live.elsewhere({ problem: 'nothing' }), null);
 });
 
 test('the list of merchants starts with who needs us, and sorts by a number both ways', async () => {
@@ -137,7 +171,7 @@ test('the list of merchants starts with who needs us, and sorts by a number both
 });
 
 test('a change that someone else made first is not written over', async () => {
-  const dashboard = () => createDashboard(source);
+  const dashboard = () => createDashboard(source, 'live');
   const source = createSampleSource('quiet', () => now);
   const change = { action: 'products', storeId: 's1', to: 3, until: null } as const;
   const { version } = (await dashboard().changeContext(change)) ?? { version: '' };
@@ -151,14 +185,17 @@ test('a change that someone else made first is not written over', async () => {
 test('a change that loses at the last moment shows what it is now', async () => {
   const source = createSampleSource('quiet', () => now);
   const change = { action: 'test-store', storeId: 's1', to: 'on' } as const;
-  const dashboard = createDashboard({
-    ...source,
-    write: async (made, seen, _by, reason) => {
-      assert.equal(seen.markedTest, false);
-      await source.write(made, seen, 'a@example.com', reason);
-      return 'changed-meanwhile';
+  const dashboard = createDashboard(
+    {
+      ...source,
+      write: async (made, seen, _by, reason) => {
+        assert.equal(seen.markedTest, false);
+        await source.write(made, seen, 'a@example.com', reason);
+        return 'changed-meanwhile';
+      },
     },
-  });
+    'live',
+  );
   const { version } = (await dashboard.changeContext(change)) ?? { version: '' };
   assert.equal(await dashboard.apply(change, version, 'b@example.com', 'Second'), 'changed-meanwhile');
   const current = await dashboard.changeContext(change);
@@ -167,13 +204,13 @@ test('a change that loses at the last moment shows what it is now', async () => 
 });
 
 test('a development store that we didn’t mark is a test store without early access', async () => {
-  const dashboard = sample();
+  const dashboard = sample(undefined, 'test');
   const copies = async (id: string) => {
     const store = await dashboard.store(id);
     const copy = store?.features.find(({ feature }) => feature === 'm5.copy-setup');
     return [store?.test, store?.developmentStore, store?.markedTest, copy?.on];
   };
-  assert.deepEqual(await copies('t3'), [true, true, false, false]);
+  assert.deepEqual(await copies('t7'), [true, true, false, false]);
   assert.deepEqual(await copies('t1'), [true, false, true, true]);
 });
 

@@ -17,7 +17,7 @@ const { title, back } = Astro.props;
       <h1 id="panel-title" tabindex="-1" autofocus class="text-lg leading-snug font-semibold tracking-tight text-balance outline-none">{title}</h1>
       <slot name="under" />
     </div>
-    <a href={back} data-close role="button" aria-label="Close" class:list={[button('ghost', 'icon'), '-mt-1.5 -mr-2']}><Close /></a>
+    <a href={Astro.locals.inView(back)} data-close role="button" aria-label="Close" class:list={[button('ghost', 'icon'), '-mt-1.5 -mr-2']}><Close /></a>
   </header>
   <slot />
 </article>

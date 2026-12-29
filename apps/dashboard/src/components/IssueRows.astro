@@ -21,7 +21,7 @@ const { issues, hideStore = false } = Astro.props;
         <AreaIcon issue={issue} />
         <div class="grid min-w-0 flex-1 gap-0.5">
           <p class="truncate font-medium">
-            <a href={issueHref(issue.id)} data-opens="sheet" class="row-link">{issue.title}</a>
+            <a href={Astro.locals.inView(issueHref(issue.id))} data-opens="sheet" class="row-link">{issue.title}</a>
           </p>
           <p class="flex min-w-0 gap-1.5 text-[0.8125rem] text-muted-foreground">
             {issue.store && !hideStore ? (

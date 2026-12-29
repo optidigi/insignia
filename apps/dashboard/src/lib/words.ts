@@ -318,6 +318,7 @@ export function explainChange(change: Change, context: ChangeContext): Explained
             now: storeKind(),
             after: storeKind(true),
             happens: [
+              ...(context.store?.test ? [] : ['It moves from Live to Test in this dashboard.']),
               'It gets every feature that Features gives to test stores.',
               'Its use counts as a test in our statistics.',
               'Shoppers and the store see no difference.',
@@ -330,9 +331,9 @@ export function explainChange(change: Change, context: ChangeContext): Explained
             after: storeKind(false),
             happens: [
               'It loses features that only test stores have.',
-              context.store?.developmentStore
-                ? 'Its use still counts as a test in our statistics.'
-                : 'Its use counts in our statistics from now on.',
+              ...(context.store?.developmentStore
+                ? ['It stays in Test, and its use still counts as a test in our statistics.']
+                : ['It moves from Test to Live in this dashboard.', 'Its use counts in our statistics from now on.']),
             ],
             button: 'Take off the mark',
           };
@@ -358,8 +359,8 @@ export function explainChange(change: Change, context: ChangeContext): Explained
           effect.lose ? `${count(effect.lose, 'store')} lose${effect.lose === 1 ? 's' : ''} it.` : '',
           effect.testStores
             ? effect.testStores === effect.gain + effect.lose
-              ? 'Only our own test stores.'
-              : `That includes ${count(effect.testStores, 'test store')} of our own.`
+              ? 'Only test stores.'
+              : `That includes ${count(effect.testStores, 'test store')}.`
             : '',
           effect.unknown ? `For ${count(effect.unknown, 'store')} we don’t know the plan, so it may change too.` : '',
           effect.gain + effect.lose + effect.unknown === 0 ? 'No store gets or loses it now.' : '',

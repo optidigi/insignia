@@ -1,6 +1,9 @@
 declare namespace App {
   interface Locals {
     data: import('./data/types.ts').DashboardData;
+    view: import('./lib/view.ts').View;
+    /** Each link and redirect to a page of ours goes through this, so that it stays in the view. */
+    inView: (path: string) => string;
     /** The address of who is signed in. */
     operator: string;
     /** Whose data this is. Every page says it. */

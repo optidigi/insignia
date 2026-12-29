@@ -2,6 +2,7 @@ import type { DashboardChange, DashboardFacts, OperatorChange, Switchboard } fro
 import type { DesignerUse } from '../data/analytics.ts';
 import { PRODUCTS, type Seen, type Source } from '../data/dashboard.ts';
 import type { Change, Crashes, LoggedChange } from '../data/types.ts';
+import type { View } from '../lib/view.ts';
 import { readMonitor } from './monitor.ts';
 
 type Exception = { allowed: boolean; places: number | null; endsAt: string | null } | null;
@@ -47,8 +48,8 @@ const COUNTED_SINCE = '2026-12-29';
 export function createLiveSource(from: {
   facts: DashboardFacts;
   board: Switchboard;
-  crashes: () => Promise<Crashes>;
-  knownCrashes: () => Crashes;
+  crashes: (view: View) => Promise<Crashes>;
+  knownCrashes: (view: View) => Crashes;
   designerUse: (period: { from: string; until: string }) => Promise<DesignerUse>;
   monitor: string | null;
   release: { commit: string; migrations: readonly string[] };
@@ -94,7 +95,6 @@ export function createLiveSource(from: {
     installations: facts.installations,
     countedSince: COUNTED_SINCE,
     designerUse: from.designerUse,
-    find: facts.find,
     async switches() {
       const { audiences, exceptions } = await board.list();
       return {

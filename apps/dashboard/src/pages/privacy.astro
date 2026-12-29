@@ -16,7 +16,7 @@ import { button } from '../lib/ui.ts';
 const DAY = 24 * 60 * 60_000;
 /** Shopify gives 30 days. */
 const TERM = 30;
-const { data } = Astro.locals;
+const { data, inView } = Astro.locals;
 const { requests, posthog, problems, statisticsOff } = await data.data();
 const now = data.now();
 const issues = problemIssues(problems);
@@ -111,7 +111,7 @@ const byMail = [
         <ul class="divide-y">
           <li class="grid justify-items-start gap-2.5 p-4">
             <p class="font-medium">A store or its staff doesn’t want to be measured</p>
-            <a class={button()} data-opens="dialog" href="/choose?action=statistics">Turn off statistics</a>
+            <a class={button()} data-opens="dialog" href={inView('/choose?action=statistics')}>Turn off statistics</a>
           </li>
           {byMail.map(({ who, what }) => (
             <li>

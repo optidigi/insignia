@@ -47,7 +47,10 @@ test('a reason is needed and stays short', () => {
 
 test('only what other screens do not list yet counts as a problem of the system', async () => {
   const count = async (sample: 'busy' | 'quiet' | 'stopped') => {
-    const data = createDashboard(createSampleSource(sample, () => now));
+    const data = createDashboard(
+      createSampleSource(sample, () => now),
+      'live',
+    );
     return systemProblems(await data.system(), now).map(({ name }) => name);
   };
   assert.deepEqual(await count('busy'), []);
