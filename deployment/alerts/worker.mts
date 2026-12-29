@@ -34,7 +34,7 @@ type MonitorState = {
   incidents: Partial<Record<Component | 'watchdog', { id: string; lastNotice: number }>>;
   day: string;
   sent: number;
-  /** Mails about errors, apart from `sent`: per environment, with crashed pages counted on their own. */
+  /** Mails about errors, apart from `sent`, with crashed pages counted on their own. */
   issuesSent?: Record<string, number>;
   suppressed: number;
   duplicates: number;
@@ -73,7 +73,7 @@ const SIX_HOURS = 21_600_000;
 const SEVEN_DAYS = 604_800_000;
 const MAX_EVENTS = 20_000;
 const MAILS_A_DAY = 20;
-/** Per environment. Errors have their own number, so they leave the mails about an outage alone. */
+/** Errors have their own number, so they leave the mails about an outage alone. */
 const ISSUE_MAILS_A_DAY = 10;
 /** Anyone can forge a crash of a shopper's page, so these can't use up the mails about other errors. */
 const CRASH_MAILS_A_DAY = 3;
@@ -156,7 +156,7 @@ function validIssue(value: unknown): value is Issue {
     keys(value, ['event', 'eventId', 'environment', 'project', 'fingerprint', 'name', 'description']) &&
     member(value.event, ['$error_tracking_issue_created', '$error_tracking_issue_reopened']) &&
     opaque(value.eventId) &&
-    member(value.environment, ['production', 'staging']) &&
+    value.environment === 'production' &&
     /^[1-9]\d{0,11}$/.test(String(value.project)) &&
     typeof value.fingerprint === 'string' &&
     /^[a-f0-9]{64}$/.test(value.fingerprint) &&
@@ -166,8 +166,8 @@ function validIssue(value: unknown): value is Issue {
 const issueMail = (issue: Issue): Mail => {
   const state = ISSUE_EVENTS[issue.event as keyof typeof ISSUE_EVENTS];
   return {
-    subject: `[Insignia ${issue.environment}] ${state} error: ${issue.name}`,
-    text: `${state} error in Insignia ${issue.environment}.\nError: ${issue.name}\nDetails: ${issue.description}\nhttps://eu.posthog.com/project/${issue.project}/error-tracking/fingerprint/${issue.fingerprint}`,
+    subject: `[Insignia production] ${state} error: ${issue.name}`,
+    text: `${state} error in Insignia production.\nError: ${issue.name}\nDetails: ${issue.description}\nhttps://eu.posthog.com/project/${issue.project}/error-tracking/fingerprint/${issue.fingerprint}`,
   };
 };
 const noticeMail = (details: Details, now: number): Mail => ({
@@ -414,7 +414,7 @@ export class AlertMonitor {
         if (!validIssue(raw)) return persist({ error: 'invalid_payload' }, 400);
         if (state.eventCount >= MAX_EVENTS - 32) return persist({ error: 'dedup_capacity' }, 429);
         const crash = raw.description.startsWith('page_crashed');
-        const budget = `${raw.environment} ${crash ? 'crashes' : 'errors'}`;
+        const budget = crash ? 'crashes' : 'errors';
         const sent = state.issuesSent?.[budget] ?? 0;
         const allowed = sent < (crash ? CRASH_MAILS_A_DAY : ISSUE_MAILS_A_DAY);
         const outcome = await claim(`issue:${raw.eventId}`, issueMail(raw), allowed, () => {

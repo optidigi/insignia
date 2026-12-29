@@ -9,8 +9,7 @@ interface Props {
   left?: boolean;
 }
 const { testStores, left = false } = Astro.props;
-const title =
-  Astro.locals.environment === 'staging' ? 'No merchants on staging' : left ? 'No merchants now' : 'No merchants yet';
+const title = left ? 'No merchants now' : 'No merchants yet';
 ---
 
 <Empty title={title}>

@@ -1,6 +1,6 @@
-# Production and staging runbook
+# Production runbook
 
-[Optidigi/infra](https://github.com/Optidigi/infra/tree/main/apps/insignia) owns the live Compose file, image pins, settings and secrets for both environments. This runbook owns Insignia's own procedures on top of it. [Delivery state](../../docs/delivery/state.md#deployed-identities) records what runs now, and the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do what.
+[Optidigi/infra](https://github.com/Optidigi/infra/tree/main/apps/insignia) owns the live Compose file, image pins, settings and secrets. This runbook owns Insignia's own procedures on top of it. [Delivery state](../../docs/delivery/state.md#deployed-identities) records what runs now, and the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do what.
 
 | You need to | Go to |
 | --- | --- |
@@ -18,13 +18,13 @@
 
 ## Live layout
 
-- **Configuration.** `/srv/stacks` on the host is a read-only checkout of infra's `validated` branch, which CI moves once `validate` passes on `main`; local edits are thrown away. The app is `/srv/stacks/apps/insignia/compose.yaml` with `prod.env` and `staging.env` beside it. `infra-sync` runs every minute and calls `bin/deploy` for what changed.
-- **Projects.** `insignia-prod` runs `db`, `signer`, `web`, `worker`, `heartbeat` and `snapshot`. `insignia-staging` has no `heartbeat` and `snapshot`. Containers are named `insignia-<env>-<service>-1`.
-- **Data.** `/srv/data/insignia/<env>` with `postgres/`, `runtime-state/`, `monitor/` and `artwork-inspector/`. Production's is the LUKS2 volume `/dev/mapper/insignia`. Every bind uses `create_host_path: false`, so an unmounted volume stops container creation instead of creating empty folders.
-- **Secrets.** `/srv/secrets/insignia/<env>`: `app.env`, and `files/` for the profiles and keys. Infra keeps them encrypted under `secrets/insignia/`. Do not create substitute credentials.
-- **Database.** Database and owner role `insignia`: `docker exec -it insignia-prod-db-1 psql -U insignia -d insignia`. Production keeps the address `10.0.7.250` for the host inspector.
-- **Artwork inspector.** A separate consumer with its own role and user unit, `insignia-<env>-inspector.service`. Infra's `bin/insignia-inspector <env>` installs its package from GHCR ([inspector README](../artwork-inspector/README.md)).
-- **Artwork bucket.** Production uses `insignia-production` (EU), prefix `artwork`.
+- **Configuration.** `/srv/stacks` on the host is a read-only checkout of infra's `validated` branch, which CI moves once `validate` passes on `main`; local edits are thrown away. The app is `/srv/stacks/apps/insignia/compose.yaml` with `prod.env` beside it. `infra-sync` runs every minute and calls `bin/deploy` for what changed.
+- **Project.** `insignia-prod` runs `db`, `signer`, `web`, `worker`, `heartbeat` and `snapshot`. Containers are named `insignia-prod-<service>-1`.
+- **Data.** `/srv/data/insignia/prod` with `postgres/`, `runtime-state/`, `monitor/` and `artwork-inspector/`. It is the LUKS2 volume `/dev/mapper/insignia`. Every bind uses `create_host_path: false`, so an unmounted volume stops container creation instead of creating empty folders.
+- **Secrets.** `/srv/secrets/insignia/prod`: `app.env`, and `files/` for the profiles and keys. Infra keeps them encrypted under `secrets/insignia/`. Do not create substitute credentials.
+- **Database.** Database and owner role `insignia`: `docker exec -it insignia-prod-db-1 psql -U insignia -d insignia`. It keeps the address `10.0.7.250` for the host inspector.
+- **Artwork inspector.** A separate consumer with its own role and user unit, `insignia-prod-inspector.service`. Infra's `bin/insignia-inspector prod` installs its package from GHCR ([inspector README](../artwork-inspector/README.md)).
+- **Artwork bucket.** `insignia-production` (EU), prefix `artwork`.
 - **Compose by hand.** Deploys go through infra. When a step here needs Compose itself, run it as root exactly as `bin/deploy` does:
   ```sh
   export APP=insignia ENV=prod DATA_DIR=/srv/data/insignia/prod SECRETS_DIR=/srv/secrets/insignia/prod
@@ -46,7 +46,7 @@
 [Delivery state](../../docs/delivery/state.md#deployed-identities) owns the live Shopify version, release profile, image digests and schema versions. Settings that matter here:
 
 - **`INSIGNIA_STORE_SETUP_ENABLED=1`** in web: web sets up a new store's Functions and its first signing key by itself ([spec §6.2](../../docs/specification.md#62-function-installation-and-projections)). Any other value, or none, stops that.
-- **`INSIGNIA_WORKER_HEALTH_HOST`** accepts only `127.0.0.1` (default) and `0.0.0.0`. The worker serves `/live`, `/ready` and `/metrics` on port 4301. Infra sets `0.0.0.0` and publishes it on the host's loopback only (production `127.0.0.1:9464`, staging `9465`) for the [heartbeat](../alerts/README.md#vps-producer-and-aggregate-sources). Never publish it on a public interface.
+- **`INSIGNIA_WORKER_HEALTH_HOST`** accepts only `127.0.0.1` (default) and `0.0.0.0`. The worker serves `/live`, `/ready` and `/metrics` on port 4301. Infra sets `0.0.0.0` and publishes it on the host's loopback only (`127.0.0.1:9464`) for the [heartbeat](../alerts/README.md#vps-producer-and-aggregate-sources). Never publish it on a public interface.
 - **Plans.** Infra's Compose file carries the deployed mapping, now [monthly-plan-entitlement-policy-candidate.json](../m8-journey/monthly-plan-entitlement-policy-candidate.json). Changes follow the [monthly plan rollout](../m8-journey/monthly-plan-rollout.md).
 
 A release changes only image pins and `INSIGNIA_RELEASE_PROFILE` in infra. Any other change is a reviewed infra change first. Keep these when you edit Compose: non-root users, read-only root filesystems, `cap_drop: ALL`, `init: true`, the signer without port or router labels, the worker without the proxy network but with outbound DNS and TLS, and web's `stop_grace_period` at 40 seconds.
@@ -101,11 +101,11 @@ Every production rollback target has the first 97 migrations. Old images keep wo
 
 Production runs an image from before migration 98. **The server goes first, on the running Shopify version's profile, and the Shopify version last.** So signing never pauses; publishing and saving some method prices fail for the few minutes between steps 3 and 4.
 
-**The release is one fixed commit on `main`:** `f80eeaa3a9ee343f66af8c839109cd29b1a0be33`, which adds the profile `prod-staging30-ad59f28f-20261228`. `main` and staging go on meanwhile, with later migrations and Shopify versions, and a later fix goes into the next release. So take everything from this commit, never from the newest `main`:
+**The release is one fixed commit on `main`:** `f80eeaa3a9ee343f66af8c839109cd29b1a0be33`, which adds the profile `prod-staging30-ad59f28f-20261228`. `main` goes on meanwhile, with later migrations and Shopify versions, and a later fix goes into the next release. So take everything from this commit, never from the newest `main`:
 - **Migrations:** `IMG=ghcr.io/optidigi/insignia-heartbeat:sha-<commit>`. This release ends at 108; later rows in the table above don't belong to it.
 - **Promote check:** from a checkout of this commit.
 - **Images:** `gh workflow run release.yml -f commit=<commit>`. Without `commit` it releases the newest `main`.
-- **Infra:** staging and production share one Compose file. Until this release is done, a setting or service that only a later commit knows must stay optional and off in production.
+- **Infra:** its Compose file must keep working with this commit. Until this release is done, a setting or service that only a later commit knows must stay optional and off.
 
 Do it in one session:
 
@@ -116,7 +116,7 @@ Do it in one session:
    SELECT count(*) FROM m5_activation_state WHERE hold IS NOT NULL AND kind NOT IN ('RESTORED','RESOLVED','ABANDON_RESTORED');
    ```
 3. **The images.** In the [promote check](#promote-to-production) only the line `production ledger` may fail, with exactly 105 to 108 as not applied.
-4. **At once after the images:** first check that infra's deploy is finished and good (it starts only after infra's `validate` passes on the tracker's commit, and is normally done about 10 minutes after `:stable` moves), because it may still put `3ee3ab1d` back, which can't sign after 105: `/var/lib/infra/last-sync.json` names the tracker's commit with an empty `failed`, and the new images run. The second count must be 0 again, or 106 refuses; the first may not be, because a new publish can't finish before 107. If the second isn't 0, release `3ee3ab1d` again and finish that publish there. Then 105, 106 and 107. Until 107 no publish can finish, and a method price that live products inherit can't be saved. The monitor's snapshot needs 106. Then check signing, a publish and an order. Next, merge the infra pull request that takes out the `verifier` service and its two settings in both env files, and check that its container is gone: it doesn't know the new profile, so it would fail the deploy of step 5 and infra would put the old profile back. Then apply 108. After 105 there is no way back to `3ee3ab1d` without migrating down and, once the verifier is out, putting it back first; after 108 none at all.
+4. **At once after the images:** first check that infra's deploy is finished and good (it starts only after infra's `validate` passes on the tracker's commit, and is normally done about 10 minutes after `:stable` moves), because it may still put `3ee3ab1d` back, which can't sign after 105: `/var/lib/infra/last-sync.json` names the tracker's commit with an empty `failed`, and the new images run. The second count must be 0 again, or 106 refuses; the first may not be, because a new publish can't finish before 107. If the second isn't 0, release `3ee3ab1d` again and finish that publish there. Then 105, 106 and 107. Until 107 no publish can finish, and a method price that live products inherit can't be saved. The monitor's snapshot needs 106. Then check signing, a publish and an order. Next, merge the infra pull request that takes out the `verifier` service and its two settings in `prod.env`, and check that its container is gone: it doesn't know the new profile, so it would fail the deploy of step 5 and infra would put the old profile back. Then apply 108. After 105 there is no way back to `3ee3ab1d` without migrating down and, once the verifier is out, putting it back first; after 108 none at all.
 5. **The Shopify version**, then the profile ([step 5](#deploy-next)). Until both are live, don't publish a product with more than 100 variant photos and don't take customization off: the old storefront file can't open such a product, and the old Functions don't refuse a taken-off one.
 6. **Clean up** once no older image is needed. Remove what is left of the verifier, and the publish hold's settings, scripts and secrets, from infra. Then drop the five unused roles. Migrations can't, because roles belong to the whole server. As the schema owner, in each database of that server:
    ```sql
@@ -129,7 +129,7 @@ Do it in one session:
    DROP ROLE insignia_release_operator, insignia_release_owner;
    ```
 
-Delete this section when both environments are done.
+Delete this section when this release is done.
 
 ## Production artifact custody
 
@@ -140,13 +140,13 @@ Delete this section when both environments are done.
 
 ## Deploy next
 
-**Server images:** staging is pinned by hand in infra and production follows `:stable` ([release channels](#release-channels)).
+**Server images:** production follows `:stable` ([release channels](#release-channels)).
 
 **Theme or other app-version change.** Release the server images first under the current profile, unless [delivery state](../../docs/delivery/state.md) gives another order. Then:
 
 1. Create the candidate once, inactive (`shopify app deploy --config <toml> --no-build --no-release`), from the frozen package of the current profile. Shopify CLI refuses a version message over 200 characters. Replace only the changed files. Theme assets come from the CI build of the source (artifact `m1-001-foundation-<sha>`, kept by that commit's merge-group run). Functions keep their frozen package bytes unless a Function change is authorized.
 
-   **Production has its own Function UIDs.** The `uid` in `extensions/insignia-cart-*/shopify.extension.toml` is the staging app's. In a production package, use transform `c56038d4-146a-405e-b47d-a055249eeeb3` and validation `552059da-2dc1-47f8-8fc0-14a5ccb6f665`. The theme's `uid` is the same for both apps. With another `uid`, Shopify creates a new Function registration, and releasing that version removes the one that every store's cart transform and validation belong to. Compare each `uid` with the live version's identifier before you create the candidate.
+   **Production has its own Function UIDs.** The `uid` in `extensions/insignia-cart-*/shopify.extension.toml` is the test app's. In a production package, use transform `c56038d4-146a-405e-b47d-a055249eeeb3` and validation `552059da-2dc1-47f8-8fc0-14a5ccb6f665`. The theme's `uid` is the same for both apps. With another `uid`, Shopify creates a new Function registration, and releasing that version removes the one that every store's cart transform and validation belong to. Compare each `uid` with the live version's identifier before you create the candidate.
 
    **The theme's manifest is the native one.** `extensions/insignia-theme/shopify.extension.toml` in this repository is for local preview. Keep the package's own manifest, Function targets and `.shopify/project.json`; copy blocks, snippets, locales and CI assets into it, and leave out cached deploy bundles.
 
@@ -157,19 +157,19 @@ Delete this section when both environments are done.
    - Put the extension with this `dist/` in the package, with its `node_modules` reachable. After creating the candidate, compare the file with `.shopify/deploy-bundle/<card uid>/dist/insignia-order-card.js`.
 2. Read the candidate back through App Management: one new version, still inactive; the Active version unchanged; the same module registrations (uuid and identifier) in both versions, plus one for the order card in an app's first version with it; only the expected modules changed. Unchanged Functions keep identical config, `module_wasm_size_bytes` included. Record the binding's `moduleHash` ([method](#adding-a-release-profile)).
 3. Bind it while it is inactive, in a PR from a `release/` branch, so CI keeps the qualified archives. It holds one release profile entry and one binding file ([steps](#adding-a-release-profile)).
-4. Let the binding reach the running images. The new profile stays unused until the environment selects it.
+4. Let the binding reach the running images. The new profile stays unused until production selects it.
 5. Release the candidate with exactly one `app release`, then switch `INSIGNIA_RELEASE_PROFILE` for web in one infra change. On production, follow [Activate a production Shopify version](#activate-a-production-shopify-version).
 6. Check that a store gets a signed price and that the worker matches its order.
 
 ### Adding a release profile
 
-[`runtime-release-profile.ts`](../../packages/shopify/src/runtime-release-profile.ts) lists the running and the rollback release of each environment, with what the [store check](../../docs/specification.md#store-check) expects of a store. There is no default. For a new version, in one PR:
+[`runtime-release-profile.ts`](../../packages/shopify/src/runtime-release-profile.ts) lists production's running, next and rollback releases and the newest one of the test app "Insignia Staging", with what the [store check](../../docs/specification.md#store-check) expects of a store. There is no default. For a new version, in one PR:
 
-- Add an entry, as the first of its app: `name` (production: the version tag; staging: `staging-` plus the version tag), `activeVersionRef` (the version's ID), `functions` (the Function build it runs), `app` and `maxLineFlags` (the highest header `flags` its Functions accept: 1 for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price), 3 also for [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices)).
+- Add an entry, as the first of its app: `name` (production: the version tag; test app: `staging-` plus the version tag), `activeVersionRef` (the version's ID), `functions` (the Function build it runs), `app` and `maxLineFlags` (the highest header `flags` its Functions accept: 1 for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price), 3 also for [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices)).
 - Add `<version tag>-release-binding.json` here, with the readback of the inactive version. `scripts/release/profiles.test.mts` fails unless every entry has its binding file and the two agree.
 - Only for a new Function build: add its constant in the same file (source commit, API version, input-query hashes) and the header flags it reads in `profiles.test.mts`. `CURRENT_FUNCTION_BUILD` in [`profiles.mts`](../../scripts/release/profiles.mts) always describes the current source.
 - Only for other scopes: change `REQUIRED_SCOPES` in the same file. All profiles share it, so a scope that a running version doesn't request yet stops signing for its stores.
-- Delete the entry and binding file of a release that is no longer the running or rollback release of its environment.
+- Delete the entry and binding file of a production release that is no longer running or its rollback, and of the test app's previous one.
 
 A binding's `moduleHash` is the SHA-256 of the canonical JSON (keys sorted at every level, no whitespace) of one object built from the version's App Management modules (`appVersionByTag(...).appModuleVersions`): each key is `<handle>|<specification.identifier>` and each value is `{"uuid": registrationUuid, "userIdentifier": registrationId, "config": config}`.
 
@@ -181,24 +181,24 @@ Creating the candidate changes nothing at runtime. In step 5 signing and publish
 
 What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard). It is the service `dashboard` in infra's Compose file, from the web image, with `/srv/insignia/web/dashboard/server/entry.mjs` as its program. The Compose profile `dashboard` turns it on.
 
-**Turning it on**, per environment:
+**Turning it on:**
 
 1. Migrations up to 114, and a web image that has the dashboard.
 2. Its role, as the schema owner. Run the file again whenever it changes; it keeps the password.
    ```sh
-   ssh -o BatchMode=yes prod "docker exec -i <db container> psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql
+   ssh -o BatchMode=yes prod "docker exec -i insignia-prod-db-1 psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql
    ```
    Then set the password with `\password insignia_dashboard` in an interactive `psql`, so that no log or history has it.
 3. In infra's encrypted secrets, `DASHBOARD_DATABASE_URL` with that password.
 4. The host under `access:` in infra's `platform/cloudflare/domains.yaml`, before the container starts.
-5. Add `dashboard` to `COMPOSE_PROFILES`. Then log in once, and open the address in a private window: it must ask for a login. Production says "Production" under the name Insignia; staging has a black or white strip on top.
+5. Add `dashboard` to `COMPOSE_PROFILES`. Then log in once, and open the address in a private window: it must ask for a login. It says "Production" under the name Insignia; a strip "Not production" on top means that `INSIGNIA_DASHBOARD_ORIGIN` is wrong.
 
 | Setting | Value |
 | --- | --- |
 | `INSIGNIA_DASHBOARD_ACCESS_TEAM` | The team's Access domain, `<team>.cloudflareaccess.com` |
-| `INSIGNIA_DASHBOARD_ACCESS_AUDIENCE` | The audience of this environment's Access application. Never the other one's |
+| `INSIGNIA_DASHBOARD_ACCESS_AUDIENCE` | The audience of the dashboard's own Access application |
 | `INSIGNIA_DASHBOARD_OPERATORS` | The owners' addresses, separated by commas |
-| `INSIGNIA_DASHBOARD_ORIGIN` | `https://<host>`, the only page that changes are accepted from. It also decides whether the pages say production or staging |
+| `INSIGNIA_DASHBOARD_ORIGIN` | `https://<host>`, the only page that changes are accepted from. Only `https://dashboard.insigniacustomizer.com` counts as production |
 | `DATABASE_URL` | The role above |
 | `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: the [key for PostHog](#worker-switches-and-triage) and the project's number, for the crash list |
 | `INSIGNIA_DASHBOARD_MONITOR_DIR` | Optional: the monitor's `aggregates` directory, read-only, for the last backup and overdue deletions |
@@ -228,15 +228,15 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 **Product presence** (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables). Marks setups whose product was deleted in Shopify, and logs `product_presence` with a count. `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is a failed read of one shop: nothing is written, and it is tried again after an hour.
 
-**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. To switch on, staging first:
+**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. To switch on:
 
 1. The privacy texts are live, and the owner has checked again whether merchants need 30 days' notice.
-2. A PostHog project in the EU for this environment only, with **Discard client IP data** on; otherwise it stores our server's address with each event. Turn error tracking on there, with a monthly spending limit for it.
+2. A PostHog project in the EU for production only, with **Discard client IP data** on; otherwise it stores our server's address with each event. Turn error tracking on there, with a monthly spending limit for it.
 3. Migrations 109 to 113, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences, and without 112 no Designer opens and nothing can be bought or published. Mark our own stores as test stores in the dashboard. 113 is only for the [monitor's signal about Shopify](../alerts/README.md#aggregate-sources), which works without PostHog.
-4. The settings below. The API key goes into infra's encrypted secrets as `POSTHOG_API_KEY`, the rest into its `apps/insignia/<environment>.env`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
-5. On staging, with a test store on the app version whose Designer reports use:
+4. The settings below. The API key goes into infra's encrypted secrets as `POSTHOG_API_KEY`, the rest into its `apps/insignia/prod.env`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
+5. With a test store of our own on the app version whose Designer reports use:
    - Open the Designer on a product page. Shopify's proxy must pass `X-Insignia-Usage: 1` on the configuration answer, and an empty 204 on `POST …/v1/usage`.
-   - Turn its statistics off on its page in the dashboard, with the deletion in PostHog, then `UPDATE analytics_deletions SET next_attempt_at=now()`. Its persons disappear from PostHog, and days later its events and the row.
+   - Turn its statistics off on its page in the dashboard, with the deletion in PostHog. A day later its persons disappear from PostHog, and days after that its events and the row.
 
 | Setting | Where | Value |
 | --- | --- | --- |
@@ -335,7 +335,7 @@ Both refuse an active or unknown generation. Public keys stay, so recorded order
 Insignia's origin admits only traffic that came through Cloudflare. Infra enforces it for every app on the host:
 
 - The host publishes no web port. Cloudflare Tunnel is the only way in and hands requests to Traefik on the `edge` network.
-- Both Insignia routers (`insignia-web` and `insignia-uninstall-private`, staging `insignia-staging-…`) carry the middleware `cloudflare-only@file`, which matches the TCP peer, so a client-supplied `X-Forwarded-For` can't satisfy it ([middlewares.yml](https://github.com/Optidigi/infra/blob/main/platform/traefik/dynamic/middlewares.yml)).
+- Both Insignia routers (`insignia-web` and `insignia-uninstall-private`) carry the middleware `cloudflare-only@file`, which matches the TCP peer, so a client-supplied `X-Forwarded-For` can't satisfy it ([middlewares.yml](https://github.com/Optidigi/infra/blob/main/platform/traefik/dynamic/middlewares.yml)).
 - The uninstall router keeps access logs and tracing off.
 
 After a change in infra, check that a storefront app-proxy request succeeds and that the host answers no web request sent to its own address.
@@ -344,13 +344,13 @@ After a change in infra, check that a storefront app-proxy request succeeds and 
 
 Signing keys don't expire ([spec §5.5](../../docs/specification.md#55-keyconfiguration-rollout)). Each private half is stored encrypted under one wrapping key (KEK), and only while its signing key is pending or active. Retiring, revoking or destroying a key erases it for good.
 
-**The signer** (service `signer`, container `insignia-<env>-signer-1`) is the only process that has the KEK. It runs the worker image with `node /srv/insignia/worker/dist/signer-main.js`, as `10101:1000`, on the `private` network.
-- Web asks it for signatures over `/run/insignia/signer/signer.sock` (host: `/srv/data/insignia/<env>/runtime-state/signer-socket`, mode 0710), which web mounts read-only.
+**The signer** (service `signer`, container `insignia-prod-signer-1`) is the only process that has the KEK. It runs the worker image with `node /srv/insignia/worker/dist/signer-main.js`, as `10101:1000`, on the `private` network.
+- Web asks it for signatures over `/run/insignia/signer/signer.sock` (host: `/srv/data/insignia/prod/runtime-state/signer-socket`, mode 0710), which web mounts read-only.
 - It logs one JSON line per request (`signer_sign`, `signer_provision`) and hourly counts, never key material.
 - When it is down, quotes fail with a retryable 503 (`SignerUnavailable`).
 
 **The KEK file.**
-- **Host:** `/srv/secrets/insignia/<env>/files/signing-wrap-keys.json`, which infra installs from `secrets/insignia/<env>.files/signing-wrap-keys.json.sops`. A regular file, owner uid 10101, mode 0400, at most 4096 bytes.
+- **Host:** `/srv/secrets/insignia/prod/files/signing-wrap-keys.json`, which infra installs from `secrets/insignia/prod.files/signing-wrap-keys.json.sops`. A regular file, owner uid 10101, mode 0400, at most 4096 bytes.
 - **Container:** mounted read-only at `/run/insignia/signing-wrap-keys.json`. The signer refuses a symlink, another owner, or any mode other than 0400 and 0600.
 - **Format** (1 to 4 keys). `currentKeyId` seals new envelopes; the others only open envelopes during a replacement.
   ```json
@@ -530,21 +530,16 @@ docker logout ghcr.io
 
 App and marketing site are one product with one release and one Git tag.
 
-- **Staging (`:main`).** Image custody moves `:main` to the newest commit whose five images all exist. The app staging stack does not follow it: it is pinned by hand in infra, until its cart check on 2 January 2027. Verify the five-image build, the inspector manifest and migrations, then change the staging pins and matching release profile in a reviewed infra change. It deploys once `validate` passes on infra `main`; confirm the deployed digests before testing. Preview the static site locally.
+- **`:main`.** Image custody moves it to the newest commit whose five images all exist. Nothing is deployed from it.
 - **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) tags the five images of one commit as `:stable`, without a rebuild, and moves the Git tag `stable`. For a commit without a full set it takes the newest earlier one that has all five. It runs when started by hand, by a `v*` tag, or on its [weekday schedule](#automatic-releases). A tag is for a new release only, because it runs the `release.yml` of the tagged commit; release an older commit through Actions. The infra tracker then pins the new digests, and once infra's `validate` passes the server deploys them: about 10 minutes.
 - **Rollback.** Release an older commit (Actions → release, `commit=<sha>`); app and site go back together and stay there until someone releases again: a release of anything but the newest `main` pauses the schedule. First check the [rollback limits](#rollback-limits) and run the [promote check for a rollback](#promote-check-for-a-rollback).
 
-**Migrations** are separate from the images. Write them by the [migration rules](../../packages/database/README.md#writing-a-migration).
+**Migrations** are separate from the images. Write them by the [migration rules](../../packages/database/README.md#writing-a-migration), and apply each one [by hand](#apply-a-migration-through-the-guarded-schema-owner), before or after the images as its notes say. The migrator refuses two kinds:
 
-- **Staging applies them on deploy**, through infra's `bin/insignia-migrate`, one by one before the new images start. The first refusal or error stops the deploy and the old containers keep running.
-- **Production stays manual:** apply each one [by hand](#apply-a-migration-through-the-guarded-schema-owner), before or after the images as its notes say.
-- **Marked `-- insignia:manual-apply`, or using `transaction:false`:** the staging deploy refuses these, and every later deploy waits. On staging, except for migration 88, which has its [own runbook](privacy-uninstall-window/README.md):
-  1. Apply the file with the [commands below](#apply-a-migration-through-the-guarded-schema-owner), with `IMG` of the merged commit and `DB=insignia-staging-db-1`: first `migrate <rows> <last> --allow-manual --dry-run`, then without `--dry-run`. A `transaction:false` file is refused even then and needs its own procedure in its notes.
-  2. Apply any separate grants file its notes name.
-  3. Rerun the stopped deploy, as root on the host: `/srv/stacks/bin/infra-sync --only insignia staging`. Never `--all`: it redeploys every app on the host, production included.
-  4. Do any "after the images" step its notes name.
+- **Marked `-- insignia:manual-apply`:** its [notes](#notes-for-a-new-migration) have extra steps. Read them, then add `--allow-manual`.
+- **`transaction:false`:** always refused. It needs its own procedure in its notes.
 
-**A rejected image.** A failed deploy puts the last good images back and lists the new ones in `/var/lib/infra/rejected/insignia-<env>`; the tracker never pins those again. First pause automatic releases, because the next one has new images and would bring the same fault back: `git push -f origin origin/main:refs/tags/release-hold`. If the cause was outside the images and is fixed, wait for the infra commit that pins the old images again (`back to last good images for`), then have root remove that file.
+**A rejected image.** A failed deploy puts the last good images back and lists the new ones in `/var/lib/infra/rejected/insignia-prod`; the tracker never pins those again. First pause automatic releases, because the next one has new images and would bring the same fault back: `git push -f origin origin/main:refs/tags/release-hold`. If the cause was outside the images and is fixed, wait for the infra commit that pins the old images again (`back to last good images for`), then have root remove that file.
 
 #### Automatic releases
 
@@ -635,7 +630,7 @@ To read the rollback to Staging 15 back: `maxLineFlags` 0, `moduleHash` `912c95a
 
 ## Apply a migration through the guarded schema owner
 
-Staging applies migrations by itself on deploy; production applies each one by hand ([which, and when](#release-channels)), after a dry run on an isolated restore of its checkpoint. Applied migrations are immutable.
+Each migration is applied to production by hand ([when](#release-channels)), after a dry run on an isolated restore of its checkpoint. Applied migrations are immutable.
 
 - **Schema owner.** The database role `insignia`. `psql` inside the `db` container connects as it over the local socket, so no password is read, typed or printed. Never apply a migration as a runtime role.
 - **Migrator.** `scripts/operations/guarded-migration.mts`, in the operations image `insignia-heartbeat`. It prints the SQL of the **next** migration only, in one transaction with a `lock_timeout` of 5 seconds. You pass the ledger you expect: its row count and last version. Any difference, or any failure, leaves nothing applied. It refuses a migration that is older than one already applied: give it a new timestamp.
@@ -644,7 +639,7 @@ Staging applies migrations by itself on deploy; production applies each one by h
 
 ```sh
 IMG=ghcr.io/optidigi/insignia-heartbeat:sha-<commit>
-DB=insignia-staging-db-1   # set it for every run: production is insignia-prod-db-1
+DB=insignia-prod-db-1
 # migrate <ledger rows before> <last version before> [--dry-run] [--allow-manual]
 # psql runs only when the command succeeded; a pull failure or refused ledger stops before it.
 migrate() { ssh -o BatchMode=yes prod "sql=\$(docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /srv/insignia/bin/node $IMG scripts/operations/guarded-migration.mts $*) && printf '%s\n' \"\$sql\" | docker exec -i $DB psql -X -U insignia -d insignia"; }
@@ -659,26 +654,26 @@ migrate() { local sql; sql=$(node scripts/operations/guarded-migration.mts "$@")
 1. **Baseline** (read-only, `SET default_transaction_read_only=on`): `SELECT count(*), max(version) FROM schema_migrations`, the ACL digests (the `digest|` lines of [state.sql](privacy-apply-2026-12/state.sql)), and the rows the migration touches.
 2. **Checkpoint**, database only, in a private directory on the host:
    ```sh
-   ssh -o BatchMode=yes prod 'umask 077; d=$HOME/tmp/insignia-<env>-checkpoint-<date>; mkdir -p "$d"
-     docker exec <db container> pg_dump -U insignia -d insignia -Fc > "$d/pre-<version>.dump"
-     sha256sum "$d/pre-<version>.dump"; docker exec -i <db container> pg_restore -l < "$d/pre-<version>.dump" | grep -c "TABLE DATA"'
+   ssh -o BatchMode=yes prod 'umask 077; d=$HOME/tmp/insignia-prod-checkpoint-<date>; mkdir -p "$d"
+     docker exec insignia-prod-db-1 pg_dump -U insignia -d insignia -Fc > "$d/pre-<version>.dump"
+     sha256sum "$d/pre-<version>.dump"; docker exec -i insignia-prod-db-1 pg_restore -l < "$d/pre-<version>.dump" | grep -c "TABLE DATA"'
    ```
    Delete it once the readback passes. Keep it if anything is off.
 3. **Dry run** on the live database, rolled back: `migrate <rows> <last> --dry-run`. The row above `(1 row)` must still show the old count.
 4. **Apply**, one migration per run, in order: `migrate <rows> <last>`. The row above `(1 row)` must show `<rows>+1` and the new version. Note the UTC time.
-5. **Read back:** the new objects exist and are owned by `insignia`; the runtime roles' privileges match `packages/database/test/web-runtime-grants.test.ts`; the digests are unchanged unless its notes say otherwise; `docker logs --since <apply time> insignia-<env>-worker-1` shows no level 40 or 50 lines for at least a minute, except one [`schema_ledger_drift`](#worker-switches-and-triage).
+5. **Read back:** the new objects exist and are owned by `insignia`; the runtime roles' privileges match `packages/database/test/web-runtime-grants.test.ts`; the digests are unchanged unless its notes say otherwise; `docker logs --since <apply time> insignia-prod-worker-1` shows no level 40 or 50 lines for at least a minute, except one [`schema_ledger_drift`](#worker-switches-and-triage).
 
 On an existing installation, apply only the grants a migration names. Don't rerun old bootstrap grants over later ones.
 
 ### Notes for a new migration
 
-Most migrations need none. One that needs steps beyond the commands above gets a short subsection here: before or after the images, the separate grants file, any `transaction:false` procedure, and the readback. Add its row to the [rollback limits](#rollback-limits) in the same PR. Once it is applied on staging and production, delete the steps and keep the row while a rollback target is older.
+Most migrations need none. One that needs steps beyond the commands above gets a short subsection here: before or after the images, the separate grants file, any `transaction:false` procedure, and the readback. Add its row to the [rollback limits](#rollback-limits) in the same PR. Once it is applied on production, delete the steps and keep the row while a rollback target is older.
 
 For a restored database that still needs an older migration, the steps are in Git: [up to 88](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/runbook-through-2026-12-19.md#applied-migrations), [89 and 90](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/delivery-2026-12-20.md#migration-89-on-staging-and-production), [94 to 97](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/delivery-2026-12-23.md#migrations-94-to-97), and the [rollback rows up to 97](https://github.com/optidigi/insignia/blob/6d12e18b5/deployment/m5-runtime/README.md#rollback-limits). Migration 88 starts irreversible shop erasures and has its [own runbook](privacy-uninstall-window/README.md).
 
 ## Upgrade the queue schema from 48 to 49
 
-Both environments run queue schema 49 (pg-boss 12.42.1). Web and worker never migrate the queue, and each accepts exactly one schema: with another one the worker exits at start and web answers webhooks and buyer artwork with 503. A later pg-boss release that changes the schema needs its own reviewed SQL in [install-queue.mts](../../scripts/database/install-queue.mts). The schema owner applies that right before the new images start, while nothing else can restart the old ones. The [procedure used for 49](https://github.com/optidigi/insignia/blob/6d12e18b5/deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49), with its abort and rollback, is the example to follow. [queue-acl.sql](queue-acl.sql) lists the grants to compare before and after.
+Production runs queue schema 49 (pg-boss 12.42.1). Web and worker never migrate the queue, and each accepts exactly one schema: with another one the worker exits at start and web answers webhooks and buyer artwork with 503. A later pg-boss release that changes the schema needs its own reviewed SQL in [install-queue.mts](../../scripts/database/install-queue.mts). The schema owner applies that right before the new images start, while nothing else can restart the old ones. The [procedure used for 49](https://github.com/optidigi/insignia/blob/6d12e18b5/deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49), with its abort and rollback, is the example to follow. [queue-acl.sql](queue-acl.sql) lists the grants to compare before and after.
 
 ### Restore an archive taken on queue 48
 
@@ -703,7 +698,7 @@ The last version shown is 49. It is one transaction: any failure leaves nothing 
 
 A last resort. Follow [database-restore](database-restore/README.md). It says what is lost for good, and repeats every erasure and expiry since the copy. **Never** put a copy in service without that.
 
-**The copies that exist.** Every production deploy first dumps the database to `/srv/data/insignia/prod/_snapshots/db-<UTC time>.dump`. Only root can read that folder, infra keeps the newest three, and they are on the same volume as the database. A dump has no artwork files. Staging's are in `/srv/data/insignia/staging/_checkpoints`, before a migration only. Keep `AUTO_RESTORE_DB_SNAPSHOT=0` in infra's `prod.env`: otherwise a failed deploy restores a dump by itself and skips every step above.
+**The copies that exist.** Every production deploy first dumps the database to `/srv/data/insignia/prod/_snapshots/db-<UTC time>.dump`. Only root can read that folder, infra keeps the newest three, and they are on the same volume as the database. A dump has no artwork files. Keep `AUTO_RESTORE_DB_SNAPSHOT=0` in infra's `prod.env`: otherwise a failed deploy restores a dump by itself and skips every step above.
 
 To only look inside a copy, do steps 1 and 4 of that procedure: they build it beside the live database and stop nothing. It can hold data of people who were erased since, so delete it when you are done, within 7 days: `docker exec "$DB" dropdb -U insignia "$COPY"` and `rm -rf "$W"`.
 

@@ -13,8 +13,7 @@ name: Release image custody
 # qualified host tar is wrapped without changing its bytes. Runs only from the default branch's
 # workflow file. The main job then points :main at the newest main commit that has
 # all five images; it is serialized and converges, so overlapping runs cannot split or rewind :main.
-# release.yml later tags the same digests :stable (prod follows it); nothing is rebuilt. Staging is
-# pinned by hand in infra.
+# release.yml later tags the same digests :stable (prod follows it); nothing is rebuilt.
 on:
   workflow_run:
     workflows: [CI]

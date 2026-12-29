@@ -30,7 +30,7 @@ One result is required: `ci` in `.github/workflows/ci.yml`. It waits for every j
 ## Judging a test
 
 - A local pass does not explain a failure in CI. Name the head, the step that failed and what you could reproduce.
-- Local tests, staging, production and the owner's opinion of a screen are separate facts. Report each as what it is.
+- Local tests, production and the owner's opinion of a screen are separate facts. Report each as what it is.
 - The test database trusts every local login. When you change a login or its grants, also test with real password authentication, and keep the tests that must be denied.
 - Wait for work through its completion call. A readable status can appear before the last file is written.
 

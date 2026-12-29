@@ -11,7 +11,7 @@ import { readMonitor } from '../src/live/monitor.ts';
 import { readSettings } from '../src/live/settings.ts';
 
 const production = 'a'.repeat(64);
-const staging = 'b'.repeat(64);
+const otherApp = 'b'.repeat(64);
 const env = {
   INSIGNIA_DASHBOARD_ACCESS_TEAM: 'example.cloudflareaccess.com',
   INSIGNIA_DASHBOARD_ACCESS_AUDIENCE: production,
@@ -34,13 +34,13 @@ test('without every setting nobody gets in, and only the name of what is wrong i
 test('only the one address of production is called production', () => {
   assert.equal(environmentOf('https://dashboard.insigniacustomizer.com'), 'production');
   for (const origin of [
-    'https://dashboard-staging.insigniacustomizer.com',
+    'https://dashboard-other.insigniacustomizer.com',
     'https://dashboard.insigniacustomizer.com.evil.example',
     'https://dashboard.insigniacustomizer.com:8443',
     'http://dashboard.insigniacustomizer.com',
     '',
   ])
-    assert.equal(environmentOf(origin), 'staging', origin);
+    assert.equal(environmentOf(origin), 'other', origin);
 });
 
 test('only an owner with a token for this dashboard gets in, and only its own pages may change something', async () => {
@@ -79,7 +79,7 @@ test('only an owner with a token for this dashboard gets in, and only its own pa
   for (const [change, refused] of [
     [null, 'no_token'],
     ['nonsense', 'err_jws_invalid'],
-    [{ audience: staging }, 'err_jwt_claim_validation_failed'],
+    [{ audience: otherApp }, 'err_jwt_claim_validation_failed'],
     [{ issuer: 'https://other.cloudflareaccess.com' }, 'err_jwt_claim_validation_failed'],
     [{ email: '' }, 'err_jwt_claim_validation_failed'],
     [{ expires: '-1m' }, 'err_jwt_expired'],
@@ -98,7 +98,7 @@ test('only an owner with a token for this dashboard gets in, and only its own pa
     'null',
     'https://evil.example',
     'http://dashboard.example.com',
-    'https://dashboard-staging.example.com',
+    'https://dashboard-other.example.com',
     'https://dashboard.example.com.evil.example',
   ])
     assert.deepEqual(await post(origin), { refused: 'foreign_origin' }, String(origin));

@@ -211,7 +211,7 @@ async function main() {
     process.exit(1);
   }
   console.log(
-    '\nAll checks pass. You may move :stable to this staging-verified commit. docs/delivery/operating-model.md says what else on production is allowed and on which basis. Pins for apps/insignia/prod.env:',
+    '\nAll checks pass. You may move :stable to this commit once its CI is green and it is reviewed. docs/delivery/operating-model.md says what else on production is allowed and on which basis. Pins for apps/insignia/prod.env:',
   );
   for (const pin of result.pins) console.log(pin);
 }

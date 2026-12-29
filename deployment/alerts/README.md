@@ -27,7 +27,7 @@ JSON is at most 4,096 bytes and has exactly these fields:
 
 - 5 minutes without a heartbeat: one mail, a reminder every 6 hours, and one when it returns. Before the first heartbeat ever, this watch is off.
 - A signal that is `problem` or `unknown`: the same rhythm per component. `unknown` never counts as recovered.
-- At most 20 mails per UTC day about signals. Apart from those, per environment at most 10 about errors and 3 about crashed pages, because anyone can forge a crash of a shopper's page. What goes over is recorded, not sent later.
+- At most 20 mails per UTC day about signals. Apart from those, at most 10 about errors and 3 about crashed pages, because anyone can forge a crash of a shopper's page. What goes over is recorded, not sent later.
 
 **It never sends the same mail twice.** The decision is stored before the mail goes out. If the provider gives no clear answer, the result is `unknown`: check the provider's log before you act. A later reminder can repeat such a mail. "Submitted" means that the provider took it, not that it arrived.
 
@@ -35,7 +35,7 @@ Event IDs are kept for 7 days. The same ID with the same content returns the ear
 
 ### Errors from PostHog
 
-PostHog's own alerts about [errors](../../docs/specification.md#133-usage-events) can't mail, so they call this Worker. In each environment's project, under error tracking, add two alerts with an HTTP webhook: one for an issue created and one for an issue reopened. Both:
+PostHog's own alerts about [errors](../../docs/specification.md#133-usage-events) can't mail, so they call this Worker. In production's project, under error tracking, add two alerts with an HTTP webhook: one for an issue created and one for an issue reopened. Both:
 
 - **URL:** the Worker's origin with `/v1/issues`, method `POST`.
 - **Secret header:** `Authorization` with `Bearer <ISSUES_SECRET>` (32–128 printable ASCII characters).
@@ -52,7 +52,7 @@ PostHog's own alerts about [errors](../../docs/specification.md#133-usage-events
   }
   ```
 
-`environment` is `production` or `staging`, that of the project. The Worker refuses any other field and any text that isn't one of our codes. The mail has the environment, the error's codes and a link to it in PostHog.
+`environment` is always `production`. The Worker refuses any other value or field and any text that isn't one of our codes. The mail has the error's codes and a link to it in PostHog.
 
 ## VPS producer and aggregate sources
 

@@ -1,6 +1,6 @@
 # Migration 88: shop erasure uninstall window
 
-`20261218000100_shop_redact_uninstall_window.sql` lets the worker accept a `shop/redact` that arrived up to 5 minutes before the private uninstall proof ([the rule](../../../docs/architecture/shop-erasure-reinstalled-shops.md#uninstall-window-migration-88)). **It is applied on staging and production.** This page stays for a restored database from before it, for pausing shop erasure, and for finding out why a request is held.
+`20261218000100_shop_redact_uninstall_window.sql` lets the worker accept a `shop/redact` that arrived up to 5 minutes before the private uninstall proof ([the rule](../../../docs/architecture/shop-erasure-reinstalled-shops.md#uninstall-window-migration-88)). **It is applied on production.** This page stays for a restored database from before it, for pausing shop erasure, and for finding out why a request is held.
 
 **The commit itself starts erasure.** The worker runs every 30 seconds; its first pass afterwards writes a fence for every case the rule selects, and that deletes rows. So pause first. The file is marked `-- insignia:manual-apply`.
 

@@ -9,9 +9,8 @@ name: release
 # Moves the :stable channel to the images CI already built for one commit. Prod follows :stable
 # while its infra env tracks it: the server's tracker pins the new digests in infra and, once infra's
 # `validate` passes, the server deploys them, about 10 minutes in all (Optidigi/infra README, "Release
-# channels"). So moving :stable deploys production. Staging is pinned by hand in infra. Nothing
-# is rebuilt: :stable is exactly the bytes CI tested. The git tag STABLE_GIT_TAG marks the chosen
-# commit; when that commit has no images of its own, the summary names the commit whose images
+# channels"). So moving :stable deploys production. Nothing is rebuilt: :stable is exactly the
+# bytes CI tested. The git tag STABLE_GIT_TAG marks the chosen commit; when that commit has no images of its own, the summary names the commit whose images
 # were released.
 #
 #   Actions → release                 release current main

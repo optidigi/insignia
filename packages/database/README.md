@@ -23,15 +23,15 @@ Put another command after `--` to run it in the same kind of server. That server
 node scripts/database/isolated.mts -- corepack pnpm check:database
 ```
 
-For a disposable database of your own, use `DATABASE_URL=… corepack pnpm check:database`. Never point it at staging or production.
+For a disposable database of your own, use `DATABASE_URL=… corepack pnpm check:database`. Never point it at production.
 
 The ordinary run skips tests that need roles, a worker process or a dump and restore; a skip is not a pass. CI's `postgres-tools` job runs the privacy-restore, uninstall-window and database-restore rehearsals and the launcher's own test, and fails when one cannot run.
 
 ## Writing a migration
 
-Staging applies new migrations automatically on deploy, one file at a time, while the previous release still serves ([runtime README](../../deployment/m5-runtime/README.md#release-channels)). Write each migration for that:
+Migrations are applied to production by hand, one file at a time, while the previous release still serves ([runtime README](../../deployment/m5-runtime/README.md#release-channels)). Write each migration for that:
 
-- **Keep the previous release working (expand/contract).** Add the tables, columns, functions and grants that the new code needs, and leave what the running release uses. Drop or tighten the old shape in a later merge, after the release that stops using it is deployed everywhere.
+- **Keep the previous release working (expand/contract).** Add the tables, columns, functions and grants that the new code needs, and leave what the running release uses. Drop or tighten the old shape in a later merge, after the release that stops using it is deployed.
 - **Put the grants it needs inside the migration**, each guarded by the role's existence:
   ```sql
   DO $$ BEGIN
@@ -42,6 +42,4 @@ Staging applies new migrations automatically on deploy, one file at a time, whil
   ```
   In the same PR, add the grant to that role's file for fresh installations (`scripts/database/*-grants.sql`, `scripts/worker/queue-roles.sql`, [`deployment/m8-journey/web-runtime-grants.sql`](../../deployment/m8-journey/README.md) or `deployment/m5-runtime/signer-runtime-grants.sql`). A fresh installation runs the migrations before those files create the roles, so the guarded grant is skipped there. Do not add a separate grants file for existing installations.
 - **Decide what an erasure does with new shop data.** A table that belongs to a shop needs a place in the shop erasure ([how it works](../../docs/architecture/shop-erasure-reinstalled-shops.md)).
-- **Mark everything else `-- insignia:manual-apply`**, on its own line at the top with the reason after it: SQL that needs psql variables or private roles, a separate grants file, or a step after the new images start. Any spelling of "manual apply" anywhere in the file, even in another comment, refuses it. Describe the extra steps in the runtime README. The migrator always refuses `transaction:false`.
-
-A marked migration merges normally. The staging deploy then refuses it before the new images start, and the previous release keeps serving. Run the file by hand after the merge, with `--allow-manual` and the merged commit's image, then any separate grants file, then the deploy again. Only a step for after the images comes last ([staging steps](../../deployment/m5-runtime/README.md#release-channels)).
+- **Mark everything else `-- insignia:manual-apply`**, on its own line at the top with the reason after it: SQL that needs psql variables or private roles, a separate grants file, or a step after the new images start. Any spelling of "manual apply" anywhere in the file, even in another comment, refuses it. The migrator then refuses it without `--allow-manual`, so nobody misses the extra steps. Describe them in the [runtime README](../../deployment/m5-runtime/README.md#notes-for-a-new-migration). The migrator always refuses `transaction:false`.

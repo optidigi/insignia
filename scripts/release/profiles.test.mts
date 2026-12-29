@@ -22,7 +22,7 @@ test('every profile matches the binding file read back from Shopify, and every b
     assert.equal(file, `${binding.versionTag}-release-binding.json`);
     assert.ok(binding.versionTag.includes(binding.foundationCommit.slice(0, 8)), file);
     assert.match(binding.moduleHash, /^[0-9a-f]{64}$/, file);
-    // Staging's profile name has a `staging-` prefix, so it can never pass for production's.
+    // The test app's profile name has a `staging-` prefix, so it can never pass for production's.
     const staging = binding.versionTag.startsWith('insignia-staging-');
     const name = staging ? `staging-${binding.versionTag}` : binding.versionTag;
     const profile = resolveRuntimeReleaseProfile(name);

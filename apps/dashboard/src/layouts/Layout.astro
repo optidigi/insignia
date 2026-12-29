@@ -12,7 +12,6 @@ import Alert from '@lucide/astro/icons/triangle-exclamation-point';
 import Close from '@lucide/astro/icons/x';
 import logo from '../../../site/public/logo.png?url';
 import Status from '../components/Status.astro';
-import { PRODUCTION, STAGING } from '../lib/environment.ts';
 import { personName } from '../lib/format.ts';
 import { groupProblems, problemPlace } from '../lib/problems.ts';
 import { systemProblems } from '../lib/system.ts';
@@ -45,11 +44,11 @@ const screens: { href: string; name: string; icon: typeof Home; open?: number }[
 ];
 const savedId = Astro.url.searchParams.get('saved');
 const saved = savedId && !bare ? await data.change(savedId) : null;
-const mark = { production: '', staging: 'Staging · ', sample: 'Sample · ' }[environment];
+const strip = __SAMPLE__ ? 'Made-up data' : environment === 'production' ? '' : 'Not production';
 ---
 
 <!doctype html>
-<html lang="en" class="group/page" data-strip={mark ? '' : undefined}>
+<html lang="en" class="group/page" data-strip={strip ? '' : undefined}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
@@ -57,7 +56,7 @@ const mark = { production: '', staging: 'Staging · ', sample: 'Sample · ' }[en
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href={logo} type="image/png" />
     <link rel="preload" href={inter} as="font" type="font/woff2" crossorigin />
-    <title>{mark}{title} · Insignia dashboard</title>
+    <title>{strip && `${strip} · `}{title} · Insignia dashboard</title>
   </head>
   <body class="flex min-h-dvh flex-col">
     <a href="#main" class:list={[button('primary'), 'fixed top-2 left-2 z-50 not-focus:sr-only']}>Skip to the content</a>
@@ -66,16 +65,9 @@ const mark = { production: '', staging: 'Staging · ', sample: 'Sample · ' }[en
     </div>
 
     {
-      mark && (
-        <aside aria-label="Whose data this is" class="sticky top-0 z-30 flex h-(--strip) shrink-0 items-center justify-center gap-4 bg-foreground px-4 text-[0.8125rem] font-medium whitespace-nowrap text-background">
-          {__SAMPLE__ ? (
-            <p>Made-up data</p>
-          ) : (
-            <Fragment>
-              <p>Staging: test stores only<span class="max-sm:sr-only">, no real merchants</span></p>
-              <a href={PRODUCTION} class="flex h-full items-center underline underline-offset-4 focus-visible:-outline-offset-4 focus-visible:outline-background">Go to production</a>
-            </Fragment>
-          )}
+      strip && (
+        <aside aria-label="Whose data this is" class="sticky top-0 z-30 flex h-(--strip) shrink-0 items-center justify-center bg-foreground px-4 text-[0.8125rem] font-medium whitespace-nowrap text-background">
+          <p>{strip}</p>
         </aside>
       )
     }
@@ -85,8 +77,7 @@ const mark = { production: '', staging: 'Staging · ', sample: 'Sample · ' }[en
         <div class="flex h-14 shrink-0 items-center gap-2.5 px-4">
           <img src={logo} alt="" width="28" height="28" />
           <p class="leading-tight font-semibold">Insignia{environment === 'production' && <span class="block text-xs font-normal text-muted-foreground">Production</span>}</p>
-          {environment === 'production' && <a href={STAGING} class="ml-auto flex items-center text-xs text-muted-foreground hover:text-foreground max-lg:h-11 lg:h-8">Go to staging</a>}
-          <button type="button" popovertarget="menu" popovertargetaction="hide" aria-label="Close the menu" class:list={[button('ghost', 'icon'), environment !== 'production' && 'ml-auto', 'lg:hidden']}><Close /></button>
+          <button type="button" popovertarget="menu" popovertargetaction="hide" aria-label="Close the menu" class:list={[button('ghost', 'icon'), 'ml-auto lg:hidden']}><Close /></button>
         </div>
         <ul class="grid gap-0.5 px-2.5 py-2">
           {

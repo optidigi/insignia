@@ -1,5 +1,5 @@
-/** Prints SQL for psql that applies the next migration only if the ledger matches exactly. Refuses manual-apply and
- * `transaction:false` migrations, so automatic deploys stop. */
+/** Prints SQL for psql that applies the next migration only if the ledger matches exactly. Refuses
+ * `transaction:false` migrations, and manual-apply ones without --allow-manual. */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ export function readMigrations(directory: string): Migration[] {
     .map((file) => ({ version: file.slice(0, 14), file, source: readFileSync(join(directory, file), 'utf8') }));
 }
 
-// Fails closed: only NFKC case-folded letters are compared. infra's bin/insignia-migrate folds the same way.
+// Fails closed: only NFKC case-folded letters are compared.
 export const marksManualApply = (source: string) =>
   source
     .normalize('NFKC')

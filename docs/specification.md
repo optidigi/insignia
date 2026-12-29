@@ -65,7 +65,7 @@ Signing in to the admin isn't permission for every action. A valid App Proxy sig
 - Packages export explicitly. Zod 4 validates at the boundaries; it is no reason to pass database rows around.
 - `packages/database/migrations`, run by dbmate, is the only source of the application's schema. pg-boss manages its own.
 - `.node-version`, the root `package.json`, `rust-toolchain.toml` and the lockfiles fix every version. Actions are pinned by commit, and nothing that runs uses `latest`.
-- `shopify.app.prod.toml` and `shopify.app.staging.toml` are the two apps. There is deliberately no default `shopify.app.toml`.
+- `shopify.app.prod.toml` and `shopify.app.staging.toml` are the two apps: production's, and the test app "Insignia Staging". There is deliberately no default `shopify.app.toml`.
 
 ## 3. Domain model and invariants
 
@@ -1037,10 +1037,10 @@ Insignia reports to PostHog (EU) which steps stores take, and how often shoppers
 
 One place where Insignia's owners see how stores are doing, give or take a feature ([§6.6](#features-given-or-taken-per-store)), and handle problems and data requests. Merchants and shoppers never see it.
 
-- **Who gets in.** Cloudflare Access asks for the login. The dashboard checks Access's token itself on every page (signature, issuer, end, and the audience of this environment) and then its own list of owners. Without all of its settings it lets nobody in.
+- **Who gets in.** Cloudflare Access asks for the login. The dashboard checks Access's token itself on every page (signature, issuer, end, and the dashboard's own audience) and then its own list of owners. Without all of its settings it lets nobody in.
 - **What it can read.** Its own database role, `insignia_dashboard`, has only the columns that the screens show: never a token, key, payload, design, or a shopper's name or address. It has no Shopify access and no signing or credential keys.
 - **What it can change.** Features, the number of products, test stores, turning a store's statistics off, trying a failed order or file deletion again, and marking a problem as handled. A change shows first what will happen, is refused when something changed in between, and is stored in one transaction with its line in `operator_changes`. It can't change or remove such a line.
-- **Whose data it is** shows on every page. Production says so quietly beside the name. Staging, and the build with made-up data, have a strip over the full width. The real dashboard decides it from its own configured address: only `https://dashboard.insigniacustomizer.com` is production.
+- **Whose data it is** shows on every page. Production says so quietly beside the name. Any other address, and the build with made-up data, has a strip over the full width that says so. The real dashboard decides it from its own configured address: only `https://dashboard.insigniacustomizer.com` is production.
 - **Handled** only takes a problem off the list. The same problem on a later change of the order comes back.
 - **Test stores** count nowhere as merchants: not in the numbers, not in the lists of merchants and not in what needs attention. They have a list of their own under Merchants and a filter on Errors.
 - **Crashes** in our own code come from PostHog's error tracking. When it can't be read, the screen says so and everything else works.

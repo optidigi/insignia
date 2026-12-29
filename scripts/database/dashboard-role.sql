@@ -1,4 +1,4 @@
--- The database role of the owners' dashboard. The schema owner runs this once per environment, after migration
+-- The database role of the owners' dashboard. The schema owner runs this once, after migration
 -- 20261231000200, and again whenever this file changes: it takes back every grant first. The password is set apart.
 -- Only columns that the screens show. Never a token, envelope, ciphertext, payload, design, or a shopper's data.
 BEGIN;
