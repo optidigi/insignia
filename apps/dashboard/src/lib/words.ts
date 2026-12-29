@@ -1,3 +1,4 @@
+import { COPY_REPORT, COPY_REPORT_SHORT } from '@insignia/observability/error-words';
 import type {
   Audience,
   Change,
@@ -109,7 +110,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `${n} orders couldn’t be read` : 'An order couldn’t be read'),
     what: 'We tried for 7 days. The store doesn’t see this order in Insignia.',
-    todo: 'Try once more. If it comes back, send the code to a developer.',
+    todo: `Try once more. If it comes back: ${COPY_REPORT}`,
     action: 'retry',
   },
   'publish-stopped': {
@@ -127,7 +128,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `Publishing failed for ${n} products` : 'Publishing failed'),
     what: 'Something else changed Insignia’s fields on this product.',
-    todo: 'Ask the store to publish it again. If that is refused, send the code to a developer.',
+    todo: `Ask the store to publish it again. If that is refused: ${COPY_REPORT}`,
     action: null,
   },
   'connection-lost': {
@@ -143,7 +144,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
     next: 'Look at shopifystatus.com',
     title: () => 'Shopify can’t be reached',
     what: 'New orders appear later in Insignia. None get lost.',
-    todo: 'Look at shopifystatus.com. If all is well there, tell a developer.',
+    todo: `Look at shopifystatus.com. If all is well there: ${COPY_REPORT}`,
     action: null,
   },
   'email-uncertain': {
@@ -159,11 +160,11 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'message-failed': {
     area: 'Message',
-    next: 'Send the code to a developer',
+    next: COPY_REPORT_SHORT,
     title: (_, n) =>
       n > 1 ? `${n} messages from Shopify weren’t processed` : 'A message from Shopify wasn’t processed',
     what: 'It isn’t about an order; those we find ourselves.',
-    todo: 'Send the code to a developer.',
+    todo: COPY_REPORT,
     action: null,
   },
   'file-cleanup': {
@@ -176,10 +177,10 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'erasure-held': {
     area: 'Deletion',
-    next: 'Send the code to a developer',
+    next: COPY_REPORT_SHORT,
     title: () => 'Store data not deleted yet',
     what: 'Shopify asked for it, but we can’t prove yet that it may go. Shopify gives us 30 days.',
-    todo: 'Send the code to a developer.',
+    todo: COPY_REPORT,
     action: null,
   },
 };

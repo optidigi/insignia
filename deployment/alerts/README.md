@@ -6,7 +6,7 @@ An "ok" here never means that the app or a merchant's shop works: it means that 
 
 ## The Worker
 
-[`wrangler.toml`](wrangler.toml) is a template: one SQLite Durable Object and a cron every minute. The deployed configuration is private and adds `account_id` and the HTTPS route. The sender and recipient are fixed.
+[`wrangler.toml`](wrangler.toml) is a template to bundle from a whole checkout, because the Worker takes its words from `packages/observability`: one SQLite Durable Object and a cron every minute. The deployed configuration is private and adds `account_id` and the HTTPS route. The sender and recipient are fixed.
 
 Every request needs `Authorization: Bearer <RELAY_SECRET>`: 32–128 printable ASCII characters, the same in the Worker and on the server. To change it, replace both; requests fail in between. Only `/v1/issues` has its own, `ISSUES_SECRET`.
 
@@ -52,7 +52,7 @@ PostHog's own alerts about [errors](../../docs/specification.md#133-usage-events
   }
   ```
 
-`environment` is always `production`. The Worker refuses any other value or field and any text that isn't one of our codes. The mail has the error's codes and a link to it in PostHog.
+`environment` is always `production`. The Worker refuses any other value or field and any text that isn't one of our codes. The mail has the same plain words as the [dashboard](../../docs/specification.md#134-the-owners-dashboard), links to both, and the codes. The words come from [`error-words.ts`](../../packages/observability/src/error-words.ts), so new words reach the mails only after the Worker is deployed again.
 
 ## VPS producer and aggregate sources
 

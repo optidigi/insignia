@@ -7,6 +7,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./error-report": {
+      "types": "./dist/error-report.d.ts",
+      "default": "./dist/error-report.js"
+    },
+    "./error-words": {
+      "types": "./dist/error-words.d.ts",
+      "default": "./dist/error-words.js"
     }
   },
   "scripts": {

@@ -98,3 +98,24 @@ export function providerKinds<Reader extends string, Kind extends string>(
 
 /** Whose error it is: that store's choice about usage statistics counts. Neither is sent. */
 export type ErrorStore = { shopId?: string | undefined; shopDomain?: string | undefined };
+
+/** What a read of Shopify's Admin API fails with, in web and worker. */
+export const SHOPIFY_READ_KINDS = [
+  ...providerKinds('catalog', [
+    'credential_unavailable',
+    'http_error',
+    'missing_body',
+    'too_large',
+    'invalid_json',
+    'graphql_error',
+    'invalid_shape',
+  ] as const),
+  ...providerKinds('shopify_admin', [
+    'timeout',
+    'throttled',
+    'http_5xx',
+    'internal_server_error',
+    'network',
+    'unavailable',
+  ] as const),
+] as const;

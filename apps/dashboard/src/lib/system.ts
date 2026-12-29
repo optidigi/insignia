@@ -1,3 +1,4 @@
+import { COPY_REPORT, COPY_REPORT_SHORT } from '@insignia/observability/error-words';
 import type { SystemOverview } from '../data/types.ts';
 import { count, duration } from './format.ts';
 
@@ -27,8 +28,8 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
       name: work,
       state: 'bad',
       says: `Stopped ${duration(age(workerSeenAt))} ago`,
-      todo: 'Tell a developer now. New orders wait until it runs again.',
-      next: 'Tell a developer now',
+      todo: `New orders wait until it runs again. ${COPY_REPORT}`,
+      next: COPY_REPORT_SHORT,
     });
   else checks.push({ name: work, state: 'good', says: `Last seen ${duration(age(workerSeenAt))} ago` });
 
@@ -40,7 +41,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
       state: long ? 'bad' : 'wait',
       says: `No answer for ${shopify.unreachable} of ${count(shopify.stores, 'store')}, for ${duration(age(shopify.since))}`,
       todo: long
-        ? 'Look at shopifystatus.com. If all is well there, tell a developer.'
+        ? `Look at shopifystatus.com. If all is well there: ${COPY_REPORT}`
         : 'We try again every 5 minutes. Nothing to do.',
       listed: true,
     });
@@ -53,7 +54,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
     says: waiting.count
       ? `${waiting.count} waiting, the oldest for ${duration(age(waiting.oldestAt))}`
       : 'All processed',
-    ...(late && { todo: 'Tell a developer. Orders appear late in Insignia.', next: 'Tell a developer' }),
+    ...(late && { todo: `Orders appear late in Insignia. ${COPY_REPORT}`, next: COPY_REPORT_SHORT }),
   });
   if (monitor) {
     const { backupAt, overdue } = monitor;
@@ -62,7 +63,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
       name: 'Backup',
       state: old ? 'bad' : 'good',
       says: backupAt ? `The last good one is from ${duration(age(backupAt))} ago` : 'No good one found',
-      ...(old && { todo: 'Tell a developer today.', next: 'Tell a developer today' }),
+      ...(old && { todo: COPY_REPORT, next: COPY_REPORT_SHORT }),
     });
     if (overdue === null)
       checks.push({ name: 'Deleting old data', state: 'none', says: 'Not counted in the last hour' });
@@ -71,7 +72,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
         name: 'Deleting old data',
         state: overdue ? 'bad' : 'good',
         says: overdue ? `${count(overdue, 'piece')} past the date` : 'On time',
-        ...(overdue && { todo: 'Tell a developer today.', next: 'Tell a developer today' }),
+        ...(overdue && { todo: COPY_REPORT, next: COPY_REPORT_SHORT }),
       });
   }
   checks.push(
@@ -80,7 +81,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
           name: 'Database version',
           state: 'wait',
           says: `${count(schema.pending, 'step')} behind this release`,
-          todo: 'Normal during a release. Tell a developer if it is still so in an hour.',
+          todo: `Normal during a release. If it is still so in an hour: ${COPY_REPORT}`,
         }
       : { name: 'Database version', state: 'good', says: `Fits this release (${schema.version})` },
   );

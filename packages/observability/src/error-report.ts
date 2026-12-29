@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { BrowserError } from '@insignia/contracts';
+import type { ErrorEvent } from './error-words.js';
 import { describeUnexpectedError, type ErrorStore } from './errors.js';
-import type { RuntimeEvent } from './events.js';
 
 /** `designer`: a shopper's page. */
 type Surface = 'server' | 'worker' | 'admin' | 'designer';
@@ -16,7 +16,7 @@ export type ErrorPlace = {
 export type ErrorReport = {
   surface: Surface;
   type: string;
-  /** What else is known of it, in fixed codes. */
+  /** The event, the surface, what else is known in fixed codes, and the place: `error-words.ts` reads it again. */
   value: string;
   /** The same for each occurrence of one fault. Also in a later build, except for a crash of the Designer: its place is
    * in a built file, so each storefront release gives a new one. */
@@ -53,22 +53,34 @@ function sitePlace(site: unknown, name: unknown): ErrorPlace | undefined {
   return file ? { file, line: Number(line), ...(typeof name === 'string' ? { function: name } : {}) } : undefined;
 }
 
+/** Within what the alert Worker accepts. Only a name of ours follows the line, never the source of a merchant page. */
+function errorValue(event: string, surface: Surface, codes: unknown[], place?: ErrorPlace): string {
+  const where = place && ['at', stableFile(place.file).split('/').at(-1), place.line, place.function];
+  return [event, surface, ...codes, ...(where ?? [])]
+    .filter(Boolean)
+    .map((part) => String(part).replace(/[^\w.-]/g, '-'))
+    .join(' ')
+    .slice(0, 255)
+    .trimEnd();
+}
+
 /** `details` are those of the log line, already checked against their lists. */
 export function loggedErrorReport(
   surface: Surface,
-  event: RuntimeEvent,
+  event: ErrorEvent,
   details: Readonly<Record<string, unknown>>,
 ): ErrorReport {
   const pick = (keys: readonly string[]) => keys.flatMap((key) => (details[key] === undefined ? [] : [details[key]]));
   const type = String(details.errorClass ?? event);
   const place = sitePlace(details.errorSite, details.errorFunction);
-  const codes = pick(CODES).join(' ');
+  const codes = pick(CODES);
+  const context = pick(CONTEXT);
   return {
     surface,
     type,
-    value: [event, codes, ...pick(CONTEXT)].filter(Boolean).join(' '),
+    value: errorValue(event, surface, [...codes, ...context], place),
     // One fault can show on many routes; its function tells it apart better.
-    fingerprint: fingerprint(surface, event, type, codes, stablePlace(place, pick(CONTEXT).join(' '))),
+    fingerprint: fingerprint(surface, event, type, codes.join(' '), stablePlace(place, context.join(' '))),
     place,
     crashed: false,
     ...(typeof details.inboxId === 'string' ? { inboxId: details.inboxId } : {}),
@@ -83,7 +95,7 @@ export function processCrashReport(surface: Surface, error: unknown): ErrorRepor
   return {
     surface,
     type: errorClass,
-    value: ['process_crashed', errorCode].filter(Boolean).join(' '),
+    value: errorValue('process_crashed', surface, [errorCode], place),
     fingerprint: fingerprint(surface, 'process_crashed', errorClass, errorCode, stablePlace(place)),
     place,
     crashed: true,
@@ -97,10 +109,11 @@ export function browserErrorReport(
   store: Pick<ErrorReport, 'shopId' | 'shopDomain'>,
   source?: ErrorPlace | null,
 ): ErrorReport {
+  const { function: _source, ...place } = source ?? { file, line, column };
   return {
     surface,
     type,
-    value: 'page_crashed',
+    value: errorValue('page_crashed', surface, [], place),
     fingerprint: fingerprint(surface, type, source ? stablePlace(source) : `${file} ${line} ${column}`),
     place: source ?? { file, line, column },
     crashed: true,

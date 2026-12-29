@@ -9,7 +9,7 @@ import Tabs from '../../components/Tabs.astro';
 import Time from '../../components/Time.astro';
 import Layout from '../../layouts/Layout.astro';
 import { count, personName } from '../../lib/format.ts';
-import { crashIssue, type Issue, issueHref, issueStates, problemIssues } from '../../lib/issues.ts';
+import { errorIssues, type Issue, issueHref, issueStates, problemIssues } from '../../lib/issues.ts';
 import { problemPlace } from '../../lib/problems.ts';
 import { changeText } from '../../lib/words.ts';
 
@@ -17,7 +17,7 @@ const FILTERS = {
   all: 'All',
   needs: 'Needs you',
   waiting: 'Solves itself',
-  crash: 'Crashes',
+  bug: 'Bugs',
   handled: 'Handled',
 } as const;
 type Filter = keyof typeof FILTERS;
@@ -27,18 +27,19 @@ const input = Astro.url.searchParams;
 const listed = problems.filter((problem) => problemPlace(problem) === '/errors');
 const testing = input.get('stores') === 'test';
 const found = problemIssues(listed.filter(({ test }) => test === testing));
-// A crash can be at any store, so test stores have none of their own.
-const broken = crashes.state === 'read' && !testing ? crashes.groups.map(crashIssue) : [];
-const urgency = { bad: 0, crash: 1, wait: 2 };
+// What PostHog has can be at any store, so test stores have none of their own.
+const reported = testing ? [] : errorIssues(crashes, data.now());
+const every: Issue[] = [...found, ...reported];
+const urgency = { bad: 0, bug: 1, wait: 2 };
 const lists: Record<Exclude<Filter, 'handled'>, Issue[]> = {
-  all: [...found, ...broken].sort((a, b) => urgency[a.state] - urgency[b.state]),
-  needs: found.filter(({ state }) => state === 'bad'),
-  waiting: found.filter(({ state }) => state === 'wait'),
-  crash: broken,
+  all: every.sort((a, b) => urgency[a.state] - urgency[b.state]),
+  needs: every.filter(({ state }) => state === 'bad'),
+  waiting: every.filter(({ state }) => state === 'wait'),
+  bug: every.filter(({ state }) => state === 'bug'),
 };
 const filter = (Object.keys(FILTERS) as Filter[]).find((name) => name === input.get('show')) ?? 'all';
 const issues = filter === 'handled' ? [] : lists[filter];
-const unread = crashes.state !== 'read' && (filter === 'all' || filter === 'crash');
+const unread = crashes.state !== 'read' && !testing && filter !== 'handled';
 const link = (show: Filter, test = testing) => {
   const query = new URLSearchParams();
   if (show !== 'all') query.set('show', show);
@@ -50,7 +51,7 @@ const nothing = {
   all: 'No open problems',
   needs: 'Nothing needs you',
   waiting: 'Nothing is being tried again',
-  crash: 'No open crashes',
+  bug: 'No open bugs',
   handled: '',
 };
 ---
@@ -69,7 +70,7 @@ const nothing = {
   {testing && <p class="mb-3 text-muted-foreground">Only our own test stores.</p>}
   {
     unread && (
-      <p class="mb-3 flex items-center gap-2.5 rounded-lg border px-4 py-3"><Status kind="wait" /><span>{crashes.state === 'off' ? 'Crashes can’t be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so crashes are missing here. Try again in a few minutes.'}</span></p>
+      <p class="mb-3 flex items-center gap-2.5 rounded-lg border px-4 py-3"><Status kind="wait" /><span>{crashes.state === 'off' ? 'Not every error can be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so errors may be missing here. Try again in a few minutes.'}</span></p>
     )
   }
   <Card flush>
@@ -96,7 +97,7 @@ const nothing = {
           <Empty title="Nothing handled yet">What you try again or mark as handled shows up here.</Empty>
         )
       ) : issues.length === 0 ? (
-        <Empty title={unread ? (filter === 'crash' ? 'Crashes aren’t known now' : 'No other open problems') : nothing[filter]} kind={unread ? 'none' : 'good'} />
+        <Empty title={unread ? 'No other open problems' : nothing[filter]} kind={unread ? 'none' : 'good'} />
       ) : (
         <table class="data-table">
           <thead>
@@ -120,7 +121,7 @@ const nothing = {
                 <td class="max-lg:hidden">
                   <span class="flex items-center justify-end gap-2">
                     {issue.days && <Bars days={issue.days.slice(-14)} unit="time" atLeast width={56} height={18} still class="h-4.5 w-14" />}
-                    {issue.state === 'crash' ? <span title={`At least ${count(issue.times, 'time')}`}><span class="sr-only">At least </span>{issue.times}<span aria-hidden="true">+</span></span> : issue.times}
+                    {issue.days ? <span title={`At least ${count(issue.times, 'time')}`}><span class="sr-only">At least </span>{issue.times}<span aria-hidden="true">+</span></span> : issue.times}
                   </span>
                 </td>
                 <td class="text-muted-foreground max-xl:hidden"><Time at={issue.firstAt} /></td>
@@ -133,8 +134,8 @@ const nothing = {
     }
   </Card>
   {
-    filter === 'crash' && (
-      <p class="mt-3 text-[0.8125rem] text-muted-foreground"><a class="inline-flex items-center gap-1 hover:text-foreground" href="https://eu.posthog.com/error-tracking" rel="noreferrer">All crashes in PostHog<Out class="size-3.5" aria-hidden="true" /></a></p>
+    filter === 'bug' && (
+      <p class="mt-3 text-[0.8125rem] text-muted-foreground"><a class="inline-flex items-center gap-1 hover:text-foreground" href="https://eu.posthog.com/error-tracking" rel="noreferrer">All errors in PostHog<Out class="size-3.5" aria-hidden="true" /></a></p>
     )
   }
 </Layout>

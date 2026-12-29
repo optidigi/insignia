@@ -22,6 +22,7 @@ export class CatalogReadError extends Error {
     readonly status?: number,
   ) {
     super(message);
+    this.name = 'CatalogReadError';
   }
   get transient(): boolean {
     return false;

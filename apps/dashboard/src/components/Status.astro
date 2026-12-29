@@ -7,18 +7,18 @@ import Clock from '@lucide/astro/icons/clock';
 
 /** A small mark with its own shape and colour. With text beside it, as a badge or plain. */
 interface Props {
-  kind: 'good' | 'bad' | 'wait' | 'none' | 'crash';
+  kind: 'good' | 'bad' | 'wait' | 'none' | 'bug';
   badge?: boolean;
   class?: string;
 }
 const { kind, badge = false, class: extra } = Astro.props;
-const Mark = { good: Done, bad: Alert, wait: Clock, none: Empty, crash: Bug }[kind];
+const Mark = { good: Done, bad: Alert, wait: Clock, none: Empty, bug: Bug }[kind];
 const color = {
   good: 'text-good',
   bad: 'text-bad',
   wait: 'text-wait',
   none: 'text-muted-foreground',
-  crash: 'text-muted-foreground',
+  bug: 'text-muted-foreground',
 }[kind];
 ---
 

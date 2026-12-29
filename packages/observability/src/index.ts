@@ -10,6 +10,7 @@ import {
 } from './admin.js';
 import { buyerFailureDetails, buyerTimingDetails, eligibilityFailureDetails } from './buyer.js';
 import { databasePoolErrorDetails } from './database-pool.js';
+import type { ErrorEvent } from './error-words.js';
 import { RUNTIME_EVENTS, type RuntimeEvent, type RuntimeLogDetails } from './events.js';
 import { errorLogged } from './logged-errors.js';
 import { drainDetails, functionBlockingDetails, preparationStoppedDetails } from './publication.js';
@@ -84,6 +85,7 @@ export {
   CREDENTIAL_UNPERSISTED_STAGES,
   type CredentialStateDiagnostic,
   type CredentialUnpersistedStage,
+  RUNTIME_ERROR_CLASSES,
   type RuntimeErrorClass,
   WORKER_FAILURE_KINDS,
   type WorkerFailureKind,
@@ -156,7 +158,7 @@ export function createObservability(options: { stream?: Writable; level?: 'debug
       if (!EVENTS.has(event)) throw new Error('Invalid runtime event');
       rawLogger.warn({ event, ...eventDetails(event, details) });
     },
-    error(event: RuntimeEvent, details: RuntimeLogDetails = {}) {
+    error(event: ErrorEvent, details: RuntimeLogDetails = {}) {
       if (!EVENTS.has(event)) throw new Error('Invalid runtime event');
       const checked = eventDetails(event, details);
       rawLogger.error({ event, ...checked });

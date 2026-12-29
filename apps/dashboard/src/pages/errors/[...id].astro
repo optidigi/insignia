@@ -8,8 +8,9 @@ import Time from '../../components/Time.astro';
 import Layout from '../../layouts/Layout.astro';
 import { changeUrl } from '../../lib/change.ts';
 import { count, formatMoment } from '../../lib/format.ts';
-import { crashIssue, issueStates, problemAction, problemAdvice, problemIssue } from '../../lib/issues.ts';
+import { errorIssue, issueStates, problemAction, problemAdvice, problemIssue } from '../../lib/issues.ts';
 import { groupProblems, problemPlace } from '../../lib/problems.ts';
+import { asksReport, report } from '../../lib/report.ts';
 import { button } from '../../lib/ui.ts';
 import { actionNames, problemTitle, problemWait, problemWords } from '../../lib/words.ts';
 
@@ -21,14 +22,42 @@ const group =
   own && groupProblems(problems.filter(({ test }) => test === own.test)).find(({ all }) => all.includes(own));
 const crashes = group ? null : await data.crashes();
 const crash = crashes?.state === 'read' ? crashes.groups.find((one) => one.id === id) : undefined;
-const issue = group ? problemIssue(group) : crash && crashIssue(crash);
+const known = crash && errorIssue(crash, data.now());
+const issue = group ? problemIssue(group) : known;
 if (!issue) return Astro.rewrite('/404');
 const words = group && problemWords[group.first.kind];
 const action = group && problemAction(group.first);
 const everywhere = group?.first.kind === 'shopify-unreachable';
 const back = group && problemPlace(group.first) === '/data' ? '/data' : '/errors';
 const place = back === '/data' ? 'Data' : 'Errors';
-const codes = group ? [...new Set(group.all.map(({ code }) => code))] : [];
+const todo = group
+  ? group.first.needsUs
+    ? problemAdvice(group.first).todo
+    : problemWait(group.first)
+  : (known?.words.todo ?? '');
+const during = known?.words.during;
+const what = words?.what ?? (known && `${known.words.what}${during ? ` ${during}.` : ''}`);
+const codes = group
+  ? [...new Set(group.all.map(({ code }) => code))]
+  : crash && known
+    ? [...new Set([crash.title, known.words.event, ...known.words.codes])]
+    : [];
+const often =
+  crash && `At least ${count(crash.times, 'time')} in 30 days, at up to ${count(Math.max(1, crash.stores), 'store')}`;
+const text =
+  (crash || asksReport(todo)) &&
+  report(issue.title, {
+    'What happened': what,
+    Codes: codes.join(' '),
+    'Part of Insignia': known?.words.surface,
+    'Place in the code': known?.words.place,
+    'Store ID': issue.store?.id,
+    Order: group?.first.kind === 'order-unread' ? group.all.map(({ subject }) => subject).join(', ') : null,
+    'How often': often ?? count(group?.all.length ?? 1, 'time'),
+    'First seen': issue.firstAt,
+    'Last seen': issue.lastAt,
+    PostHog: crash?.url,
+  });
 ---
 
 <Layout title={issue.title} parent={{ name: place, href: back }}>
@@ -39,17 +68,19 @@ const codes = group ? [...new Set(group.all.map(({ code }) => code))] : [];
     </p>
 
     <div class="grid grid-cols-[minmax(0,1fr)] gap-5 px-5 py-5">
-      {issue.detail && <p class="wrap-anywhere">{issue.detail}</p>}
+      {group && issue.detail && <p class="wrap-anywhere">{issue.detail}</p>}
       <div class="rounded-lg bg-muted p-4">
         <p class="text-xs font-medium text-muted-foreground">What to do</p>
         <p class="mt-1 font-medium text-pretty">
-          {crash ? 'Send the link to PostHog to a developer. Mark it as solved there.' : group && (group.first.needsUs ? problemAdvice(group.first).todo : problemWait(group.first))}
+          {todo}
         </p>
+        {crash && <p class="mt-1 text-[0.8125rem] text-muted-foreground">{issue.state === 'wait' ? 'It goes off this list a day after the last time.' : 'Mark it as solved in PostHog. Then it goes off this list.'}</p>}
       </div>
-      {(words || crash) && (
+      {what && (
         <div>
           <p class="text-xs font-medium text-muted-foreground">What happened</p>
-          <p class="mt-1 text-pretty">{words ? words.what : `Our own code failed at least ${count(crash?.times ?? 0, 'time')} in 30 days, ${(crash?.stores ?? 0) <= 1 ? 'at one store at most' : `at up to ${count(crash?.stores ?? 0, 'store')}`}.`}</p>
+          <p class="mt-1 text-pretty">{what}</p>
+          {often && <p class="mt-1 text-muted-foreground">{often}.</p>}
         </div>
       )}
       {crash && (
@@ -82,6 +113,7 @@ const codes = group ? [...new Set(group.all.map(({ code }) => code))] : [];
       <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 border-t pt-4 [&_dt]:text-muted-foreground">
         <dt>First seen</dt><dd>{formatMoment(issue.firstAt)} <span class="text-muted-foreground">· <Time at={issue.firstAt} /></span></dd>
         {issue.lastAt !== issue.firstAt && <Fragment><dt>Last seen</dt><dd>{formatMoment(issue.lastAt)} <span class="text-muted-foreground">· <Time at={issue.lastAt} /></span></dd></Fragment>}
+        {known?.words.place && <Fragment><dt>Place</dt><dd class="font-mono text-xs leading-5 wrap-anywhere">{known.words.place}</dd></Fragment>}
         {codes.length > 0 && (
           <Fragment>
             <dt>Code</dt>
@@ -94,10 +126,11 @@ const codes = group ? [...new Set(group.all.map(({ code }) => code))] : [];
     </div>
 
     {
-      (crash || (action && group?.all.length === 1) || (issue.store && !action)) && (
+      (text || (action && group?.all.length === 1) || (issue.store && !action)) && (
         <footer class="[dialog_&]:sticky [dialog_&]:bottom-0 mt-auto flex flex-wrap gap-2 rounded-b-lg border-t bg-popover px-5 py-3.5">
-          {crash && <a class={button('primary', 'md')} href={crash.url} rel="noreferrer">Open in PostHog<Out /></a>}
           {action && group && <a class={button('primary', 'md')} data-opens="dialog" href={changeUrl({ action, problemId: group.first.id })}>{actionNames[action]}</a>}
+          {text && <button type="button" data-copy={text} class={button(action || issue.state === 'wait' ? 'outline' : 'primary', 'md')}>Copy report</button>}
+          {crash && <a class={button('outline', 'md')} href={crash.url} rel="noreferrer">Details in PostHog<Out /></a>}
           {issue.store && <a class={button('outline', 'md')} href={`/merchants/${encodeURIComponent(issue.store.id)}`}>Open the store</a>}
           {issue.store && words?.todo.startsWith('Ask') && <a class={button('ghost', 'md')} href="https://partners.shopify.com" rel="noreferrer">Contact address<Out /></a>}
         </footer>

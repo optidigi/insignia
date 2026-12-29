@@ -86,15 +86,12 @@ test('a page that fails names no cause, also when a form was sent', async () => 
   }
 });
 
-test('Overview says that everything is fine only when crashes are read and there are none', async () => {
+test('Overview says that everything is fine only when bugs are read and there are none', async () => {
   const says = async (sample: string) => {
     const { html } = await ask(sample, '/');
-    return [
-      html.includes('Everything is fine'),
-      /(\d+ open crash|Crashes in our own code can’t be read)/.exec(html)?.[1],
-    ];
+    return [html.includes('Everything is fine'), /(\d+ open bug|Bugs in Insignia can’t be read)/.exec(html)?.[1]];
   };
   assert.deepEqual(await says('quiet'), [true, undefined]);
-  assert.deepEqual(await says('crashes'), [false, '3 open crash']);
-  assert.deepEqual(await says('stopped'), [false, 'Crashes in our own code can’t be read']);
+  assert.deepEqual(await says('crashes'), [false, '2 open bug']);
+  assert.deepEqual(await says('stopped'), [false, 'Bugs in Insignia can’t be read']);
 });

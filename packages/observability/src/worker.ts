@@ -1,9 +1,16 @@
 import { ADMIN_PROVIDER_CODES } from './admin.js';
-import { ERROR_SITE, isHttpErrorStatus, providerKinds, UUID, validErrorFunction } from './errors.js';
+import {
+  ERROR_SITE,
+  isHttpErrorStatus,
+  providerKinds,
+  SHOPIFY_READ_KINDS,
+  UUID,
+  validErrorFunction,
+} from './errors.js';
 import type { RuntimeLogDetails } from './events.js';
 
 /** RuntimeLogDetails types errorClass against this list, so no emitter can add a class the log would drop. */
-const RUNTIME_ERROR_CLASSES = [
+export const RUNTIME_ERROR_CLASSES = [
   'CUSTOMER_EMAIL_RUNTIME_UNAVAILABLE',
   'QueueStartupError',
   'ProcessingError',
@@ -129,6 +136,7 @@ export const WORKER_FAILURE_KINDS = [
     'provider_shape',
     'owner_mismatch',
   ] as const),
+  ...SHOPIFY_READ_KINDS,
   'unexpected.error',
 ] as const;
 export type WorkerFailureKind = (typeof WORKER_FAILURE_KINDS)[number];

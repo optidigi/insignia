@@ -16,6 +16,7 @@
   "dependencies": {
     "@astrojs/node": "11.2.2",
     "@insignia/database": "workspace:*",
+    "@insignia/observability": "workspace:*",
     "astro": "7.5.3",
     "jose": "6.3.1",
     "pg": "8.23.1"

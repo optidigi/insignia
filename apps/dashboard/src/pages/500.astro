@@ -1,7 +1,13 @@
 ---
 import Status from '../components/Status.astro';
 import Layout from '../layouts/Layout.astro';
+import { report } from '../lib/report.ts';
 import { button } from '../lib/ui.ts';
+
+const text = report('Insignia and its dashboard don’t work', {
+  'Page of the dashboard': Astro.url.pathname,
+  Seen: new Date().toISOString(),
+});
 ---
 
 <Layout title="Something went wrong" bare>
@@ -12,7 +18,7 @@ import { button } from '../lib/ui.ts';
     <p class="mt-1 text-muted-foreground">The app may have the same trouble. Open Insignia in a test store to see whether it works.</p>
     <dl class="mt-5 divide-y rounded-lg border">
       <div class="p-4"><dt class="font-medium">It works there</dt><dd class="text-muted-foreground">Only the dashboard has a problem. Try again in a few minutes.</dd></div>
-      <div class="p-4"><dt class="font-medium">It doesn’t</dt><dd class="text-muted-foreground">Tell a developer now. You also get a mail about it.</dd></div>
+      <div class="p-4"><dt class="font-medium">It doesn’t</dt><dd class="text-muted-foreground">Copy the report and give it now to whoever fixes Insignia. You also get a mail about it.</dd><dd class="mt-2"><button type="button" data-copy={text} class={button()}>Copy report</button></dd></div>
     </dl>
     <a class={`${button('primary', 'md')} mt-5`} href={Astro.url.pathname + Astro.url.search}>Try again</a>
   </div>

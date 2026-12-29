@@ -32,7 +32,7 @@ Merged changes that were not seen working yet. Remove a line once it is done.
 - [#1340](https://github.com/optidigi/insignia/pull/1340): the shipping words of Orders and of Shopify's own list are the same in Dutch, and for a Scheduled order. Unfulfilled and In progress matched in English.
 
 **Before the first real merchant, on our own test stores in production:**
-- **PostHog:** the first daily total of the Designer (`designer_day_counted`, sent after midnight UTC), a real error in the dashboard's crash list and as a mail, and the deletion of a store's data.
+- **PostHog:** the first daily total of the Designer (`designer_day_counted`, sent after midnight UTC), a real error on the dashboard and as a mail, and the deletion of a store's data.
 
 **Needs the owner:**
 - **Owners' dashboard:** each owner logs in once and sees "Production" and 26 test stores.

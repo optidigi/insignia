@@ -233,6 +233,9 @@ importers:
       '@insignia/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@insignia/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       astro:
         specifier: 7.5.3
         version: 7.5.3(@types/node@26.6.12)(aws4fetch@1.0.20)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)

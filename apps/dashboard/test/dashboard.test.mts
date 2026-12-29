@@ -163,7 +163,7 @@ test('a change that loses at the last moment shows what it is now', async () => 
   assert.notEqual(current?.version, version);
 });
 
-test('a problem of an erased store asks for a developer, because nothing can be tried again', async () => {
+test('a problem of an erased store asks for a report, because nothing can be tried again', async () => {
   const dashboard = sample((source) => ({
     problems: async () => (await source.problems()).map((problem) => ({ ...problem, store: null })),
   }));

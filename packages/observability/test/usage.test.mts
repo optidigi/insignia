@@ -265,7 +265,7 @@ test('a logged error becomes an exception of its store with only fixed codes and
   assert.deepEqual(event?.properties.$exception_list, [
     {
       type: 'PURCHASE_DISCOVERY_UNAVAILABLE',
-      value: 'queue_job_rejected unexpected.error 503',
+      value: 'queue_job_rejected worker unexpected.error 503 at purchase-runner.js 120 discoverOrder',
       mechanism: { type: 'generic', handled: true, synthetic: false },
       stacktrace: {
         type: 'raw',
@@ -407,7 +407,8 @@ test('a crash is reported without its message, and ends the process as before', 
     const { batch } = JSON.parse(output) as { batch: Sent[] };
     assert.equal(batch.length, 1);
     const { type, value, mechanism } = exception(batch[0]);
-    assert.deepEqual([type, value], ['OrderFault', 'process_crashed']);
+    assert.equal(type, 'OrderFault');
+    assert.match(value, /^process_crashed worker\b/);
     assert.deepEqual(mechanism, { type: 'generic', handled: false, synthetic: false });
     assert.equal(batch[0]?.properties.$exception_level, 'fatal');
     assert.ok(!output.includes('jan@'));

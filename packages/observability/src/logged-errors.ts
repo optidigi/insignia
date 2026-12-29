@@ -1,6 +1,6 @@
-import type { RuntimeEvent } from './events.js';
+import type { ErrorEvent } from './error-words.js';
 
-type Listener = (event: RuntimeEvent, details: Readonly<Record<string, unknown>>) => void;
+type Listener = (event: ErrorEvent, details: Readonly<Record<string, unknown>>) => void;
 let listener: Listener | undefined;
 
 /** Hears every line at level error, of every logger in this process. */

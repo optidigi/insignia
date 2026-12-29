@@ -24,10 +24,10 @@ const icons: Record<Issue['area'], typeof Bag> = {
   Message,
   Files: File,
   Deletion: Trash,
-  Crash: Bug,
+  Insignia: Bug,
 };
 const Mark = icons[issue.area];
-const color = { bad: 'text-bad', wait: 'text-wait', crash: 'text-muted-foreground' }[issue.state];
+const color = { bad: 'text-bad', wait: 'text-wait', bug: 'text-muted-foreground' }[issue.state];
 ---
 
 <Mark class={`size-4 shrink-0 ${color}`} aria-hidden="true" />

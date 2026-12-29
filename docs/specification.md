@@ -1043,7 +1043,8 @@ One place where Insignia's owners see how stores are doing, give or take a featu
 - **Whose data it is** shows on every page. Production says so quietly beside the name. Any other address, and the build with made-up data, has a strip over the full width that says so. The real dashboard decides it from its own configured address: only `https://dashboard.insigniacustomizer.com` is production.
 - **Handled** only takes a problem off the list. The same problem on a later change of the order comes back.
 - **Test stores** count nowhere as merchants: not in the numbers, not in the lists of merchants and not in what needs attention. They have a list of their own under Merchants and a filter on Errors.
-- **Crashes** in our own code come from PostHog's error tracking. When it can't be read, the screen says so and everything else works.
+- **An error says what it asks for.** "Solves itself": something outside Insignia gave no answer, and it is tried again. "Needs you": an owner or a store can do something, and it says what. "Bug in Insignia": our own code failed or work of ours is stuck. Its button copies a report with the codes, place, counts and times for whoever fixes Insignia.
+- **Errors from PostHog's error tracking** stand between the problems from the database. Each has a plain title; the codes stay visible under "Code". [`error-words.ts`](../packages/observability/src/error-words.ts) has the words, also for the mails, and a code can't be added without them. What the database already shows isn't listed twice, and an outage that wasn't seen for a day is over. An error is marked as solved in PostHog. When PostHog can't be read, the screen says so and everything else works.
 
 ## 14. What must be proven
 
