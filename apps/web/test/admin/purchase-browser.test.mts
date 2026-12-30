@@ -4,7 +4,9 @@ import { readGeometry } from './support/merchant-draft.mts';
 import './support/browser-state.mts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
 import type { Page } from 'playwright';
@@ -407,7 +409,11 @@ test('a refused artwork tells the merchant which limit it broke, and the next fi
   const { page, storage, image, attachable, choose } = await openUploader(t);
   const said = (text: string) => page.getByText(text, { exact: true }).waitFor();
   await said('Up to 20 MB.');
-  await choose('heavy.svg', Buffer.alloc(20 * 1024 * 1024 + 1));
+  // From disk: sending this many bytes to the browser can take longer than a test may wait.
+  const folder = await mkdtemp(join(tmpdir(), 'insignia-heavy-'));
+  t.after(() => rm(folder, { recursive: true }));
+  await writeFile(join(folder, 'heavy.svg'), Buffer.alloc(20 * 1024 * 1024 + 1));
+  await page.locator('s-drop-zone input[type=file]').setInputFiles(join(folder, 'heavy.svg'));
   await said('Choose an image no larger than 20 MB.');
   assert.equal(storage.admissions, 0, 'a file over the byte limit is never sent');
   for (const [rejection, text] of [
