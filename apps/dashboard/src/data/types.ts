@@ -247,6 +247,8 @@ export type Overview = {
   };
   /** The last 30 times 24 hours, oldest first. */
   orderDays: number[];
+  /** The last 7 times 24 hours, and the 7 before those: orders with a design, and how many stores had one. */
+  weeks: { orders: { last: number; before: number }; stores: { last: number; before: number } };
   /** Merchants whose plan costs money. */
   paying: { standard: number; pro: number };
 };

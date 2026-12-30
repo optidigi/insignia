@@ -421,6 +421,23 @@ test('a number on Home opens exactly the stores that it counts', async () => {
   }
 });
 
+test('Home counts the last 7 days and the 7 before them, orders and the stores that had one', async () => {
+  const source = createSampleSource('busy', () => now);
+  const [one, two, ...others] = (await source.stores()).filter(({ id }) => id.startsWith('s'));
+  assert.ok(one && two);
+  const selling = (store: typeof one, ordered: Record<number, number>) => ({
+    ...store,
+    orders: { ...store.orders, days: Array.from({ length: 30 }, (_, day) => ordered[day] ?? 0) },
+  });
+  const stores = [
+    selling(one, { 15: 100, 16: 1, 22: 2, 23: 4, 29: 8 }),
+    selling(two, { 29: 1 }),
+    ...others.map((store) => selling(store, {})),
+  ];
+  const { weeks } = await createDashboard({ ...source, stores: async () => stores }, 'live').overview();
+  assert.deepEqual(weeks, { orders: { last: 13, before: 3 }, stores: { last: 2, before: 1 } });
+});
+
 test('every problem that needs us is one job on Home, and none once the store was told', async () => {
   const problems = [...(await sample().problems()), ...(await sample(undefined, 'test').problems())];
   const jobs = {

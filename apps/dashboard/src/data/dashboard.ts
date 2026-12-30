@@ -499,6 +499,10 @@ export function createDashboard(source: Source, view: View): DashboardData {
       const installed = own.filter(({ uninstalledAt }) => uninstalledAt === null);
       const sum = (one: (orders: StoreFacts['orders']) => number) =>
         own.reduce((total, { orders }) => total + one(orders), 0);
+      const between = ({ days }: StoreFacts['orders'], from: number, until: number) =>
+        days.slice(from, until).reduce((total, day) => total + day, 0);
+      const selling = (from: number, until: number) =>
+        own.filter(({ orders }) => between(orders, from, until) > 0).length;
       const added = installed.filter(filters.new).sort((a, b) => b.installedAt.localeCompare(a.installedAt));
       return {
         problems: await problems(),
@@ -517,6 +521,10 @@ export function createDashboard(source: Source, view: View): DashboardData {
           ordersDayBefore: sum(({ dayBefore }) => dayBefore),
         },
         orderDays: Array.from({ length: 30 }, (_, day) => sum(({ days }) => days[day] ?? 0)),
+        weeks: {
+          orders: { last: sum((orders) => between(orders, 23, 30)), before: sum((orders) => between(orders, 16, 23)) },
+          stores: { last: selling(23, 30), before: selling(16, 23) },
+        },
         paying: {
           standard: installed.filter(({ plan }) => isPaying(plan) && plan?.plan === 'standard').length,
           pro: installed.filter(({ plan }) => isPaying(plan) && plan?.plan === 'pro').length,
