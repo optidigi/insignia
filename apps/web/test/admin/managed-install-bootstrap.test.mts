@@ -222,8 +222,12 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
       undefined,
       {
         enabled: true,
-        // As the sender does, which reads who the store is at once.
-        track: ({ shopId }, name) => void tracked.push([name, core.storeAnalytics.identity(shopId)]),
+        // As the sender does, which reads who the store is at once and lets a failed read go.
+        track({ shopId }, name) {
+          const store = core.storeAnalytics.identity(shopId);
+          store.catch(() => {});
+          tracked.push([name, store]);
+        },
       },
     );
     assert.ok(services);
