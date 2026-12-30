@@ -38,15 +38,15 @@ const read = async () => {
   // A page never waits for PostHog to count.
   const [problems, crashes, system] = await Promise.all([data.problems(), data.knownCrashes(), data.system()]);
   const here = readTodo({ problems, crashes, system: view === 'live' ? system : null }, data.now());
-  return { home: here.count, errors: here.errors.needs.length, system: systemProblems(system, data.now()).length };
+  return { home: here.count, errors: here.errors.all.length, system: systemProblems(system, data.now()).length };
 };
 const open = bare ? { home: 0, errors: 0, system: 0 } : await read();
-type Screen = { href: string; name: string; icon: typeof Home; open?: number };
+type Screen = { href: string; name: string; icon: typeof Home; open?: number; says?: string };
 const separate: Screen[] = [
   { href: '/', name: 'Home', icon: Home, open: open.home },
   { href: '/merchants', name: viewWords[view].list, icon: Store },
   { href: '/analytics', name: 'Analytics', icon: Chart },
-  { href: '/errors', name: 'Errors', icon: Warning, open: open.errors },
+  { href: '/errors', name: 'Errors', icon: Warning, open: open.errors, says: 'open' },
 ];
 const both: Screen[] = [
   { href: '/features', name: 'Features', icon: Toggle },
@@ -110,11 +110,11 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
             {
               [separate, both].map((screens) => (
                 <ul class:list={['grid gap-1 max-wide:gap-2', screens === both && 'foot mt-auto']}>
-                  {screens.map(({ href, name, icon: Mark, open: waiting = 0 }) => (
+                  {screens.map(({ href, name, icon: Mark, open: waiting = 0, says = 'need you' }) => (
                     <li>
                       <a href={inView(href)} aria-current={path === href ? 'page' : chosen === href ? 'true' : undefined} class="nav">
                         <Mark class="icon" aria-hidden="true" />{name}
-                        {waiting > 0 && <b>{waiting}<span class="sr-only"> need you</span></b>}
+                        {waiting > 0 && <b>{waiting}<span class="sr-only"> {says}</span></b>}
                       </a>
                     </li>
                   ))}
