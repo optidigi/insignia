@@ -26,7 +26,7 @@ import { storeMessage, toldTo } from '../src/lib/messages.ts';
 import { isPressing, needsUsNow } from '../src/lib/problems.ts';
 import { readTodo } from '../src/lib/todo.ts';
 import type { View } from '../src/lib/view.ts';
-import { changeText, featureReason, lostText, reportReturns } from '../src/lib/words.ts';
+import { changeText, featureReason, leftOutText, lostText, reportReturns } from '../src/lib/words.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
 const now = new Date('2026-12-28T12:00:00Z');
@@ -697,10 +697,42 @@ test('past use is counted for merchants only, apart from who has a feature now',
   );
   assert.partialDeepStrictEqual(asked[0], { from: '2026-11-28', until: '2026-12-28' });
   assert.deepEqual((await read().feature('m5.logo-later')).used, { state: 'read', stores: 2, onMoreDays: null });
+  assert.deepEqual([tools.plansUnknown, tools.statisticsOff], [1, 0]);
   for (const state of ['off', 'failed'] as const) {
     const unread = await few({ audience: 10 }, { featureUse: async () => ({ state }) })
       .read()
       .feature(TOOLS);
     assert.deepEqual([unread.has, unread.used, unread.before], [2, { state }, []]);
   }
+});
+
+test('what we don’t know about a store is never shown as no use or no feature', async () => {
+  const seen = async (used: string[], facts: Record<string, Partial<StoreFacts>>) => {
+    const { state, read } = few(
+      {},
+      {
+        featureUse: async () => ({
+          state: 'read',
+          features: { [TOOLS]: used.map((name) => ({ analyticsId: `a-${name}`, days: 1, lastDay: '2026-12-27' })) },
+        }),
+      },
+    );
+    for (const [name, , own] of state.people) Object.assign(own, facts.all, facts[name]);
+    return read().feature(TOOLS);
+  };
+  const left = { uninstalledAt: '2026-12-27T12:00:00Z' };
+  const known = await seen(['unknown-8', 'free-3'], {});
+  assert.deepEqual(
+    [known.used, known.before.map(({ domain }) => domain)],
+    [{ state: 'read', stores: 2, onMoreDays: 0 }, ['free-3']],
+  );
+  assert.deepEqual((await seen(['unknown-8'], { 'unknown-8': left })).before.map(lostText), ['Removed Insignia']);
+  assert.deepEqual((await seen([], {})).used, { state: 'read', stores: 0, onMoreDays: 0 });
+  const nobody = await seen([], { all: { statistics: false } });
+  assert.deepEqual([nobody.statisticsOff, nobody.used], [5, { state: 'read', stores: null, onMoreDays: null }]);
+  assert.equal(
+    leftOutText(nobody),
+    'We don’t know the plan of 1 store. 5 stores have statistics off, so their use isn’t counted.',
+  );
+  assert.equal(leftOutText({ plansUnknown: 0, statisticsOff: 0 }), '');
 });

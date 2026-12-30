@@ -10,7 +10,8 @@ const USED: Record<FeatureId, string> = {
 };
 const used = Object.entries(USED);
 
-/** A day is a UTC day, whatever time zone the project has. An event that arrives twice changes nothing. */
+/** A day is a UTC day, whatever time zone the project has. An event that arrives twice changes nothing. What a store did
+ * while it was a test store isn't a merchant's use. */
 const question = (from: string, until: string) => `
   SELECT multiIf(${used.map(([feature, when]) => `${when}, '${feature}'`).join(', ')}, '') AS feature,
     toString(properties.store) AS store,
@@ -18,6 +19,7 @@ const question = (from: string, until: string) => `
     toString(max(toDate(toTimeZone(timestamp, 'UTC')))) AS last_day
   FROM events
   WHERE timestamp >= toDateTime('${from} 00:00:00', 'UTC') AND timestamp < toDateTime('${until} 00:00:00', 'UTC')
+    AND toString(properties.is_test_store) = 'false'
     AND (${used.map(([, when]) => `(${when})`).join(' OR ')})
   GROUP BY feature, store
   LIMIT 50000`;

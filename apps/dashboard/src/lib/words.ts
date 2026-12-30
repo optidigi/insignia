@@ -3,6 +3,7 @@ import { COPY_REPORT, COPY_REPORT_SHORT, explainError, STORE_STOP_WORDS } from '
 import type {
   ChangeContext,
   FeatureId,
+  FeatureOverview,
   FeatureStore,
   FoundStore,
   KnownPlan,
@@ -89,6 +90,16 @@ export const reasonNames: Record<FeatureReason, string> = {
 };
 export const lostText = ({ uninstalledAt, plan, why }: FeatureStore) =>
   uninstalledAt ? 'Removed Insignia' : plan?.plan === 'none' ? 'No active plan' : reasonNames[why];
+
+/** What the numbers of a feature leave out. */
+export const leftOutText = ({ plansUnknown, statisticsOff }: Pick<FeatureOverview, 'plansUnknown' | 'statisticsOff'>) =>
+  [
+    plansUnknown > 0 && `We don’t know the plan of ${count(plansUnknown, 'store')}.`,
+    statisticsOff > 0 &&
+      `${count(statisticsOff, 'store')} ${statisticsOff === 1 ? 'has statistics off, so its' : 'have statistics off, so their'} use isn’t counted.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
 export function featureReason({ why, on, exception }: StoreFeature, plan: KnownPlan | null): string {
   if (plan?.plan === 'none') return 'the store has no active plan';

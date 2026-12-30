@@ -71,6 +71,16 @@ test('who gets a feature is saved from both views, and only as it was shown', as
   assert.equal((await ask('busy', '/change?action=audience&feature=m5.copy-setup&to=plan')).status, 404);
 });
 
+test('Features says which stores its numbers leave out', async () => {
+  for (const path of ['/features', '/features/m5.copy-setup'])
+    assert.match(
+      mainOf((await ask('busy', path)).html),
+      /We don’t know the plan of 7 stores\. 1 store has statistics off, so its use isn’t counted\./,
+      path,
+    );
+  assert.match(mainOf((await ask('launch', '/features/m5.copy-setup')).html), /<b>–<\/b> stores used it/);
+});
+
 test('Features shows no zero for use that can’t be read', async () => {
   for (const path of ['/features', '/features/m5.copy-setup']) {
     const { html } = await ask('stopped', path);

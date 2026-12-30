@@ -13,7 +13,7 @@ import { changeUrl } from '../../lib/change.ts';
 import { fullDay } from '../../lib/days.ts';
 import { count, formatDay } from '../../lib/format.ts';
 import { viewPath } from '../../lib/view.ts';
-import { featureNames, limitText, lostText, planList, reasonNames, whoText } from '../../lib/words.ts';
+import { featureNames, leftOutText, limitText, lostText, planList, reasonNames, whoText } from '../../lib/words.ts';
 
 const { data, inView } = Astro.locals;
 const feature = FEATURES.find((one) => one === Astro.params.id);
@@ -50,6 +50,7 @@ const others = use
       },
     ].filter(({ stores }) => stores > 0)
   : [];
+const leftOut = use && leftOutText(use);
 const testStores = use?.testStores
   ? ` ${count(use.testStores, 'test store')} ${use.testStores === 1 ? 'has' : 'have'} it too, not counted below.`
   : '';
@@ -100,12 +101,13 @@ exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
         <Heading title="Used it" note={`${use.usedSince ? `Since ${fullDay(use.usedSince)}` : 'In the last 30 days'}, also stores that don’t have it today`} />
         {use.used.state === 'read' ? (
           <div class="card figures two">
-            <div><span class="font-medium"><b>{use.used.stores}</b> {use.used.stores === 1 ? 'store' : 'stores'} used it</span><span class="quiet small">counted up to yesterday</span></div>
-            <div><span class="font-medium"><b>{use.used.onMoreDays ?? '–'}</b> on more than one day</span><span class="quiet small">{use.used.onMoreDays === null ? 'not known: a changed order counts again' : `part of the same ${count(use.used.stores, 'store')}`}</span></div>
+            <div><span class="font-medium"><b>{use.used.stores ?? '–'}</b> {use.used.stores === 1 ? 'store' : 'stores'} used it</span><span class="quiet small">{use.used.stores === null ? 'not known: there is no store whose use is counted' : 'counted up to yesterday'}</span></div>
+            <div><span class="font-medium"><b>{use.used.onMoreDays ?? '–'}</b> on more than one day</span><span class="quiet small">{use.used.stores === null ? 'not known' : use.used.onMoreDays === null ? 'not known: a changed order counts again' : `part of the same ${count(use.used.stores, 'store')}`}</span></div>
           </div>
         ) : (
           <div class="card row"><NotRead state={use.used.state} /></div>
         )}
+        {leftOut && <p class="note">{leftOut}</p>}
         <Heading title="Stores that have it today" note={String(use.now.length)} />
         {use.now.length ? (
           <ul class="card">
@@ -118,7 +120,7 @@ exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
             ))}
           </ul>
         ) : (
-          <p class="card row quiet">No merchant has it today.</p>
+          <p class="card row quiet">{use.by['plan-unknown'] ? 'No merchant that we know of has it today.' : 'No merchant has it today.'}</p>
         )}
         {use.before.length > 0 && (
           <Fragment>

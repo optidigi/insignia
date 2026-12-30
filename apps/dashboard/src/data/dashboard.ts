@@ -319,6 +319,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
       changes: await source.changes({ store: id, atMost: 50 }),
     };
   }
+  const merchants = async () => (await everyInstalled()).filter(({ test }) => !test);
   const period = () => usePeriod(now(), 30, source.countedSince);
   const featureUse = once(() => source.featureUse(period()));
   /** What merchants used, by the store's ID. Null when it can't be read. */
@@ -352,21 +353,27 @@ export function createDashboard(source: Source, view: View): DashboardData {
       if (on) has++;
     }
     const [counted, { state }] = await Promise.all([countedAt(feature), featureUse()]);
-    const onMoreDays = COUNTED_AGAIN.includes(feature)
-      ? null
-      : [...(counted?.values() ?? [])].filter(({ days }) => days > 1).length;
+    const uses = [...(counted?.values() ?? [])];
+    const known =
+      uses.length > 0 || (await merchants()).some(({ statistics, analyticsId }) => statistics && analyticsId);
+    const onMoreDays = COUNTED_AGAIN.includes(feature) ? null : uses.filter(({ days }) => days > 1).length;
     return {
       feature,
       audience: audiences[feature] ?? 'plan',
       has,
       by,
-      used: state === 'read' ? { state, stores: counted?.size ?? 0, onMoreDays } : { state },
+      used:
+        state === 'read'
+          ? { state, ...(known ? { stores: uses.length, onMoreDays } : { stores: null, onMoreDays: null }) }
+          : { state },
       testStores,
       exceptions,
     };
   }
   const countedStores = async () => ({
-    merchants: (await everyInstalled()).filter(({ test }) => !test).length,
+    merchants: (await merchants()).length,
+    plansUnknown: (await merchants()).filter(({ plan }) => !plan).length,
+    statisticsOff: (await merchants()).filter(({ statistics }) => !statistics).length,
     usedSince: period().cut ? source.countedSince : null,
   });
   async function featureDetail(feature: FeatureId): Promise<FeatureDetail> {
@@ -380,13 +387,14 @@ export function createDashboard(source: Source, view: View): DashboardData {
         const { plan, statistics, uninstalledAt } = store;
         const lastUsed = counted?.get(store.id)?.lastDay ?? null;
         const shown = { ...withView(store), plan, statistics, uninstalledAt, why, lastUsed };
-        return { has: on && uninstalledAt === null, shown };
+        const left = uninstalledAt !== null;
+        return { has: on && !left, hasNot: left || on === false, shown };
       });
     return {
       ...(await use(feature)),
       ...(await countedStores()),
       now: stores.filter(({ has }) => has).map(({ shown }) => shown),
-      before: stores.filter(({ has, shown }) => !has && shown.lastUsed).map(({ shown }) => shown),
+      before: stores.filter(({ hasNot, shown }) => hasNot && shown.lastUsed).map(({ shown }) => shown),
       changes: await source.changes({ feature, atMost: 50 }),
     };
   }

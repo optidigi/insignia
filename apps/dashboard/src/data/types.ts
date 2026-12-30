@@ -139,8 +139,8 @@ export type FeatureUse = {
   has: number;
   /** Installed merchants, by the reason they have it or not. */
   by: Record<FeatureReason, number>;
-  /** Merchants that used it, also ones that don't have it now. `onMoreDays` null: that can't be known. */
-  used: { state: 'off' | 'failed' } | { state: 'read'; stores: number; onMoreDays: number | null };
+  /** Merchants that used it, also ones that don't have it now. Null: that can't be known. */
+  used: { state: 'off' | 'failed' } | { state: 'read'; stores: number | null; onMoreDays: number | null };
   testStores: number;
   exceptions: { store: ViewedStoreRef; exception: FeatureException }[];
 };
@@ -151,10 +151,10 @@ export type FeatureStore = ViewedStoreRef &
     lastUsed: string | null;
   };
 /** `usedSince`: the first UTC day that use is counted, when that is less than 30 days ago. */
-type Counted = { merchants: number; usedSince: string | null };
+type Counted = { merchants: number; plansUnknown: number; statisticsOff: number; usedSince: string | null };
 export type FeatureDetail = FeatureUse &
   Counted & {
-    /** Merchants that have it now, and merchants that used it but don't have it now. */
+    /** Merchants that have it now, and merchants that used it but surely don't have it now. */
     now: FeatureStore[];
     before: FeatureStore[];
     changes: LoggedChange[];
