@@ -81,13 +81,6 @@ const entries = [
     maxLineFlags: 3,
   },
   {
-    name: 'prod-staging30-ad59f28f-20261228',
-    activeVersionRef: '1314793881601',
-    functions: NO_MARKET_BUILD,
-    app: SHOPIFY_APPS.production,
-    maxLineFlags: 3,
-  },
-  {
     name: 'staging-insignia-staging-30-ad59f28f',
     activeVersionRef: '1313831059457',
     functions: NO_MARKET_BUILD,

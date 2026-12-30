@@ -67,14 +67,9 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
   GROUP BY 1;
   ```
 
-**The server can go back to `1136bc41`** without other steps: [release it](#release-channels). The dashboard then has its old shape. It lists a report that was passed on as a message to a store, and counts that problem as open again. The marketing site stays the same.
-
-**It can go back to `92e228ff` too.** That commit doesn't know the current profile, so first go [back to the previous Shopify version](#activate-a-production-shopify-version) with its profile. Once web and worker run that profile, release `92e228ff` ([Release channels](#release-channels)).
-
-**It can go back to `f80eeaa3` too**, and no further: older commits can't sign on 108 migrations. The migrations stay. It has no PostHog code: it sends nothing, and deletions in PostHog wait until a newer release. In this order, each step live before the next:
-1. Go [back to Staging 30's Shopify version](#activate-a-production-shopify-version) in the same way, with `prod-staging30-ad59f28f-20261228` as both the version and `INSIGNIA_RELEASE_PROFILE`: `f80eeaa3` doesn't know a later profile and can't start with one. The Designer then reports no use or crashes, Horizon's sticky bar cuts off its button again, and in Horizon 4.1 to 4.2 our cart lines are squeezed beside the product name again.
-2. Take `dashboard` out of `COMPOSE_PROFILES`, then `ssh prod docker rm -f insignia-prod-dashboard-1`. Compose leaves the container of a switched-off profile running, and an unhealthy one fails every later deploy.
-3. Release `f80eeaa3` ([Release channels](#release-channels)). The public pages get their old dates back.
+**The server can go back to `f2ab5c41`** (release 36), and to `1136bc41` before it. Neither knows the profile of release 37, so while production runs that one, first go [back to the previous Shopify version](#activate-a-production-shopify-version) with its profile. Once web and worker run it, [release](#release-channels) the older commit. The migrations stay.
+- With `f2ab5c41`, staff without the "Manage settings" permission can't publish, and limited staff see errors instead of an explanation.
+- With `1136bc41`, the dashboard also has its old shape. It lists a report that was passed on as a message to a store, and counts that problem as open again.
 
 If a merged infra change fails to deploy, the server is back on its old settings but infra's `main` still has the bad ones, and every deploy tries them again: revert that pull request first.
 
@@ -554,7 +549,7 @@ Additive migrations stay applied when images roll back, so the `production ledge
 
 The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do this and names the versions that must never be released. Record the basis first; it covers going back to the current Active version too. Take the candidate's identities from its release binding, and those of the Active version and its rollback from [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
-To read the rollback to release 31 back: `maxLineFlags` 3 and the identities in [its binding](prod-release31-1e5940e4-20261229-release-binding.json).
+To read the rollback to release 32 back: `maxLineFlags` 3 and the identities in [its binding](prod-release32-9895060d-20261229-release-binding.json).
 
 **Before activating:**
 1. Release the images that carry the binding to `:stable` under the current profile ([Promote to production](#promote-to-production)), and read production back.
@@ -581,9 +576,9 @@ To read the rollback to release 31 back: `maxLineFlags` 3 and the identities in 
 - Record the activation in [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
 **Rollback:**
-- **Shopify and profile.** To release 31: revert [infra #155](https://github.com/optidigi/infra/pull/155) with the current image pins. Then, from the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-release31-1e5940e4-20261229 --allow-updates`. Only the theme files change: in Horizon 4.1 to 4.2 our cart lines are squeezed beside the product name again.
+- **Shopify and profile.** To release 32: revert the infra pull request that selected release 37's profile, with the current image pins. Then, from the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-release32-9895060d-20261229 --allow-updates`. Only the theme files change: the small visual flaws in the Designer come back.
 - **To a profile with a lower `maxLineFlags`**, always change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. A version without an extension that the Active one has also needs `--allow-deletes`.
-- **Server.** To `1136bc41`, `92e228ff` or `f80eeaa3`, [as described](#rollback-limits).
+- **Server.** To `f2ab5c41` or `1136bc41`, [as described](#rollback-limits).
 - **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, web runs the restored profile, and web and worker are healthy.
 
 ## Apply a migration through the guarded schema owner
