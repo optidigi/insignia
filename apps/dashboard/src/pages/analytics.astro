@@ -4,10 +4,10 @@ import Empty from '../components/Empty.astro';
 import Figure from '../components/Figure.astro';
 import Heading from '../components/Heading.astro';
 import NoMerchants from '../components/NoMerchants.astro';
+import NotRead from '../components/NotRead.astro';
 import Page from '../components/Page.astro';
 import Ranks from '../components/Ranks.astro';
 import Row from '../components/Row.astro';
-import Status from '../components/Status.astro';
 import StoreBars from '../components/StoreBars.astro';
 import StoreName from '../components/StoreName.astro';
 import Tabs from '../components/Tabs.astro';
@@ -107,7 +107,7 @@ const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
           )}
         </p>
         {shoppers.state !== 'read' ? (
-          <div class="card row"><Status kind="wait">{shoppers.state === 'off' ? 'These numbers can’t be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so these numbers are missing. Try again in a few minutes.'}</Status></div>
+          <div class="card row"><NotRead state={shoppers.state} /></div>
         ) : shown === 0 ? (
           <div class="card"><Empty title="No full day is counted yet" /></div>
         ) : !used && !shoppers.failures.length ? (

@@ -8,6 +8,7 @@ import { environmentOf } from '../src/lib/environment.ts';
 import { createCrashReader } from '../src/live/crashes.ts';
 import { createDesignerReader } from '../src/live/designer.ts';
 import { createDoor } from '../src/live/door.ts';
+import { createFeatureUseReader } from '../src/live/feature-use.ts';
 import { readMonitor } from '../src/live/monitor.ts';
 import { createPostHog, storeEventsUrl } from '../src/live/posthog.ts';
 import { readSettings } from '../src/live/settings.ts';
@@ -242,6 +243,38 @@ test('the use of the Designer is kept for some minutes per period, and a failure
     at += 301_000;
   }
   assert.deepEqual(await createDesignerReader(createPostHog(null))(week), { state: 'off' });
+});
+
+test('the use of features is asked per whole UTC day, and what can’t be read is no zero', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let answer = () =>
+    Response.json({
+      results: [
+        ['m5.copy-setup', 'a1', 3, '2026-12-28'],
+        ['m5.copy-setup', 'a2', 1, '2026-12-02'],
+        ['m5.logo-later', 'a1', 1, '2026-12-05'],
+      ],
+    });
+  let asked = '';
+  const posthog = createPostHog({ key: 'phx_test', project: '7' }, (async (_: string, init: RequestInit) => {
+    asked = JSON.parse(String(init.body)).query.query;
+    return answer();
+  }) as typeof fetch);
+  const month = { from: '2026-11-29', until: '2026-12-29' };
+  assert.deepEqual(await createFeatureUseReader(posthog)(month), {
+    state: 'read',
+    features: {
+      'm5.copy-setup': [
+        { analyticsId: 'a1', days: 3, lastDay: '2026-12-28' },
+        { analyticsId: 'a2', days: 1, lastDay: '2026-12-02' },
+      ],
+      'm5.logo-later': [{ analyticsId: 'a1', days: 1, lastDay: '2026-12-05' }],
+    },
+  });
+  assert.match(asked, /'2026-11-29 00:00:00', 'UTC'\)[\s\S]*< toDateTime\('2026-12-29 00:00:00', 'UTC'\)/);
+  answer = () => new Response('', { status: 403 });
+  assert.deepEqual(await createFeatureUseReader(posthog)(month), { state: 'failed' });
+  assert.deepEqual(await createFeatureUseReader(null)(month), { state: 'off' });
 });
 
 test('the monitor files are optional, and an old count is no count', async () => {

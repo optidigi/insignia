@@ -1,12 +1,13 @@
+import { type FeatureReason, plansWith } from '@insignia/application';
 import { COPY_REPORT, COPY_REPORT_SHORT, explainError, STORE_STOP_WORDS } from '@insignia/observability/error-words';
 import type {
-  Audience,
-  Change,
   ChangeContext,
   FeatureId,
+  FeatureStore,
   FoundStore,
   KnownPlan,
   LoggedChange,
+  OtherChange,
   Plan,
   Problem,
   ProblemKind,
@@ -31,18 +32,23 @@ export const featureNames: Record<FeatureId, { name: string; explains: string }>
   },
 };
 export const planNames: Record<Plan, string> = { none: 'No plan', free: 'Free', standard: 'Standard', pro: 'Pro' };
-const audienceNames: Record<Exclude<Audience, number>, string> = {
-  plan: 'By plan',
-  test_stores: 'Plan and test stores',
-  everyone: 'Everyone',
-};
 /** The log can also name what isn't there anymore, or not yet. */
 const known = <Value>(names: Record<string, Value>, name: unknown): Value | undefined =>
   typeof name === 'string' && Object.hasOwn(names, name) ? names[name] : undefined;
-export const audienceText = (audience: unknown) =>
-  typeof audience === 'number'
-    ? `Plan and ${audience}% of other stores`
-    : (known(audienceNames, audience) ?? `something this dashboard doesn’t know (${JSON.stringify(audience)})`);
+/** The plans that have a feature, such as "Standard and Pro". */
+export const planList = (feature: FeatureId) =>
+  plansWith(feature)
+    .map((plan) => planNames[plan])
+    .join(' and ');
+/** Who has a feature, in a few words. */
+export function whoText(feature: FeatureId, audience: unknown): string {
+  const plans = `${planList(feature)} plan`.trim();
+  if (typeof audience === 'number') return `${plans} and ${audience}% of other stores`;
+  return (
+    known({ plan: plans, test_stores: `${plans} and test stores`, everyone: 'Every store' }, audience) ??
+    `something this dashboard doesn’t know (${JSON.stringify(audience)})`
+  );
+}
 const featureName = (feature: string) => known(featureNames, feature)?.name ?? feature;
 export const setupNames: Record<SetupStep, string> = {
   product: 'A product is live',
@@ -70,12 +76,26 @@ export function planText(plan: KnownPlan | null): { name: string; note: string }
     : { name: 'Not known', note: 'not seen yet' };
 }
 
+/** Why a store has a feature or not, in a list of stores. */
+export const reasonNames: Record<FeatureReason, string> = {
+  plan: 'In their plan',
+  share: 'Chosen by the percentage',
+  test_stores: 'Test store',
+  everyone: 'Every store has it',
+  given: 'Given by hand',
+  taken: 'Taken by hand',
+  'plan-unknown': 'Plan not known',
+  none: 'Not in their plan',
+};
+export const lostText = ({ uninstalledAt, plan, why }: FeatureStore) =>
+  uninstalledAt ? 'Removed Insignia' : plan?.plan === 'none' ? 'No active plan' : reasonNames[why];
+
 export function featureReason({ why, on, exception }: StoreFeature, plan: KnownPlan | null): string {
   if (plan?.plan === 'none') return 'the store has no active plan';
   if (why === 'given' || why === 'taken')
     return `${on ? 'extra' : 'blocked'} for this store${exception?.until ? ` until ${formatDay(exception.until)}` : ''}`;
   if (why === 'test_stores') return 'because it is a test store';
-  if (why === 'everyone') return 'on for everyone';
+  if (why === 'everyone') return 'on for every store';
   if (why === 'share') return 'chosen by the percentage';
   if (why === 'plan-unknown')
     return `${exception && !exception.ended ? 'extra for this store, but it ' : ''}depends on the plan, which we don’t know`;
@@ -103,7 +123,6 @@ type ProblemWords = {
   todo: string;
   action: 'handled' | 'retry' | null;
 };
-const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const orders = (subject: string | null, n: number, one: string, many: string) =>
   n > 1 ? `${n} ${many}` : `Order ${subject ?? 'without a known number'} ${one}`;
 const stop = (status: keyof typeof STORE_STOP_WORDS): ProblemWords => {
@@ -229,7 +248,7 @@ export function changeText({ change, subject, report }: Pick<LoggedChange, 'chan
     case 'statistics':
       return change.erase ? 'turned off statistics and had the old ones deleted' : 'turned off statistics';
     case 'audience':
-      return `set “${featureName(change.feature)}” to: ${lowerFirst(audienceText(change.to))}`;
+      return `set “${featureName(change.feature)}” to: ${whoText(change.feature, change.to)}`;
     case 'retry':
       return `tried again${subject ? `: ${subject}` : ''}`;
     case 'handled':
@@ -249,7 +268,7 @@ export type Explained = { title: string; now: string; after: string; happens: st
 /** Beside the field for the last day of an exception. */
 export const LAST_DAY = 'After it the plan decides again. Insignia doesn’t warn the store.';
 
-const takingAway: Record<FeatureId, string[]> = {
+export const takingAway: Record<FeatureId, string[]> = {
   'm5.logo-later': [
     'New shoppers must send their artwork before they order.',
     'Orders that were already placed keep working.',
@@ -305,7 +324,7 @@ function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext, 
 }
 
 /** What the confirmation says. `context` comes from the same read as the version that is saved over. */
-export function explainChange(change: Change, context: ChangeContext, now: Date): Explained {
+export function explainChange(change: OtherChange, context: ChangeContext, now: Date): Explained {
   const store = context.store ? shortDomain(context.store.domain) : '';
   const storeKind = (markedTest = context.store?.markedTest) =>
     markedTest
@@ -336,7 +355,9 @@ export function explainChange(change: Change, context: ChangeContext, now: Date)
         happens: [
           'It works within a minute.',
           ...(on ? giving : takingAway)[change.feature],
-          ...(!on && context.store?.plan?.plan === 'pro' ? [PRO_WORDS] : []),
+          ...(!on && context.store?.plan?.plan === 'pro' && planList(change.feature).includes('Pro')
+            ? [PRO_WORDS]
+            : []),
           ...(context.store?.plan?.plan === 'none'
             ? ['The store has no active plan, so it gets nothing until it chooses one.']
             : []),
@@ -399,28 +420,6 @@ export function explainChange(change: Change, context: ChangeContext, now: Date)
         ],
         button: 'Turn off',
       };
-    case 'audience': {
-      const effect = context.effect ?? { gain: 0, lose: 0, unknown: 0, testStores: 0 };
-      return {
-        title: `Who gets “${featureNames[change.feature].name}”`,
-        now: context.feature ? audienceText(context.feature.audience) : 'Not known',
-        after: audienceText(change.to),
-        happens: [
-          effect.gain ? `${count(effect.gain, 'store')} get${effect.gain === 1 ? 's' : ''} it.` : '',
-          effect.lose ? `${count(effect.lose, 'store')} lose${effect.lose === 1 ? 's' : ''} it.` : '',
-          effect.testStores
-            ? effect.testStores === effect.gain + effect.lose
-              ? 'Only test stores.'
-              : `That includes ${count(effect.testStores, 'test store')}.`
-            : '',
-          effect.unknown ? `For ${count(effect.unknown, 'store')} we don’t know the plan, so it may change too.` : '',
-          effect.gain + effect.lose + effect.unknown === 0 ? 'No store gets or loses it now.' : '',
-          ...(effect.lose ? takingAway[change.feature] : []),
-          'It works within a minute. Exceptions per store stay.',
-        ].filter(Boolean),
-        button: 'Change it',
-      };
-    }
     case 'retry':
       return {
         title: 'Try again',

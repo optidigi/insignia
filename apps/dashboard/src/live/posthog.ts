@@ -36,6 +36,18 @@ export function storeEventsUrl(project: string, analyticsId: string): string {
   };
   return `${HOST}/project/${project}/activity/explore#q=${encodeURIComponent(JSON.stringify(query))}`;
 }
+const KEPT = 5 * 60_000;
+/** Asks once per period of UTC days, and keeps each answer for some minutes, also a failure. */
+export function keepAnswers<Answer>(read: (from: string, until: string) => Promise<Answer>, now: () => number) {
+  const kept = new Map<string, { at: number; answer: Promise<Answer> }>();
+  return ({ from, until }: { from: string; until: string }): Promise<Answer> => {
+    for (const [key, { at }] of kept) if (now() - at > KEPT) kept.delete(key);
+    const key = `${from} ${until}`;
+    const found = kept.get(key) ?? { at: now(), answer: read(from, until) };
+    kept.set(key, found);
+    return found.answer;
+  };
+}
 export type PostHog = ReturnType<typeof createPostHog>;
 export function logUnavailable(event: string, error: unknown) {
   const said = error instanceof Error ? error.message : 'unknown';

@@ -1,7 +1,7 @@
 import type { DashboardChange, DashboardFacts, OperatorChange, Switchboard } from '@insignia/database';
 import type { DesignerUse } from '../data/analytics.ts';
 import { type FoundCrashes, PRODUCTS, type Seen, type Source } from '../data/dashboard.ts';
-import type { Change, LoggedChange, ProblemKind } from '../data/types.ts';
+import type { Change, FoundUse, LoggedChange, ProblemKind } from '../data/types.ts';
 import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
 import { readMonitor } from './monitor.ts';
@@ -69,6 +69,7 @@ export function createLiveSource(from: {
   crashes: (view: View) => Promise<FoundCrashes>;
   knownCrashes: (view: View) => FoundCrashes;
   designerUse: (period: { from: string; until: string }) => Promise<DesignerUse>;
+  featureUse: (period: { from: string; until: string }) => Promise<FoundUse>;
   eventsUrl: (analyticsId: string) => string | null;
   monitor: string | null;
   release: { commit: string; migrations: readonly string[] };
@@ -116,6 +117,7 @@ export function createLiveSource(from: {
     installations: facts.installations,
     countedSince: COUNTED_SINCE,
     designerUse: from.designerUse,
+    featureUse: from.featureUse,
     eventsUrl: from.eventsUrl,
     async switches() {
       const { audiences, exceptions } = await board.list();
@@ -154,9 +156,10 @@ export function createLiveSource(from: {
     crashes: from.crashes,
     knownCrashes: from.knownCrashes,
     passedOn: (view) => facts.passedOn({ test: view === 'test' }),
-    async changes({ store, ids, view, atMost }) {
+    async changes({ store, feature, ids, view, atMost }) {
       const found = await facts.changes({
         ...(store === undefined ? {} : { shopId: store }),
+        ...(feature && { feature }),
         // They come from the address bar.
         ...(ids && { ids: ids.filter((id) => /^\d{1,18}$/.test(id)) }),
         ...(view === undefined ? {} : { test: view === 'test' }),

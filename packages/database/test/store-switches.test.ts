@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createSwitchboard, type OperatorChange, type Switchboard } from '../src/index.js';
+import { createDashboardRepository } from '../src/repositories/dashboard.js';
 import { createStoreAnalyticsRepository } from '../src/repositories/store-analytics.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import {
@@ -164,6 +165,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
         sql.raw(`INSERT INTO feature_settings VALUES ('m5.logo-later', ${values})`).execute(db),
       ).rejects.toMatchObject({ code: '23514' });
     expect(await read()).toEqual({ [feature]: 'everyone' });
+    // A feature's page lists who gets it and its exceptions, of all stores and of no other feature.
+    const { shopId } = shop;
+    expect(
+      await board.setException(by, shopId, { name: feature, from: null, to: { allowed: false, endsAt: null } }),
+    ).toEqual(saved);
+    expect(await board.setTestStore(by, shopId, { from: false, to: true })).toEqual(saved);
+    expect(await board.setAudience(by, 'm5.logo-later', { from: 'plan', to: 'everyone' })).toEqual(saved);
+    expect(await createDashboardRepository(db).changes({ feature, atMost: 2 })).toMatchObject([
+      { action: 'store_exception', about: feature, store: { id: shopId } },
+      { action: 'feature_setting', about: feature, to: 'everyone', store: null },
+    ]);
   });
 
   it('follows what Shopify says about a store, which gives no early access', async () => {

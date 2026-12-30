@@ -16,7 +16,7 @@ import { personName, shortDomain } from '../lib/format.ts';
 import { viewPath } from '../lib/view.ts';
 import { explainChange, LAST_DAY } from '../lib/words.ts';
 
-const { data, view, operator, inView } = Astro.locals;
+const { data, operator, inView } = Astro.locals;
 const saving = Astro.request.method === 'POST';
 const input = new URLSearchParams(Astro.url.searchParams);
 if (saving)
@@ -65,7 +65,7 @@ const text = explainChange(change, context, data.now());
 const store = context.store ?? context.problem?.store ?? null;
 const back = returnPath(change);
 const tomorrow = new Date(data.now().getTime() + 24 * 60 * 60_000).toISOString().slice(0, 10);
-const parent = back.startsWith('/merchants') ? '/merchants' : back === '/features' ? '/features' : '/errors';
+const parent = back.startsWith('/merchants') ? '/merchants' : '/errors';
 ---
 
 <Layout title={text.title} parent={parent}>
@@ -76,7 +76,6 @@ const parent = back.startsWith('/merchants') ? '/merchants' : back === '/feature
         <div class="stack">
           {failed && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{meanwhile ? 'Not saved: someone changed this in the meantime. Look at what it is now and save again.' : 'Not saved yet. Look at the marked field.'}</p>}
           <p data-failed hidden role="alert" class="border border-bad p-3">Not sent: no connection. Try again.</p>
-          {view === 'test' && change.action === 'audience' && <p class="strong">This also changes it for merchants.</p>}
           <dl class="pairs">
             <dt>Now</dt><dd>{text.now}</dd>
             {!choosing && <Fragment><dt>After</dt><dd class="font-medium">{text.after}</dd></Fragment>}

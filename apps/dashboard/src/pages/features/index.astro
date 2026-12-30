@@ -1,55 +1,64 @@
 ---
 import Chevron from '@lucide/astro/icons/chevron-right';
 import Heading from '../../components/Heading.astro';
+import NotRead from '../../components/NotRead.astro';
 import Page from '../../components/Page.astro';
 import Row from '../../components/Row.astro';
 import StoreName from '../../components/StoreName.astro';
 import Layout from '../../layouts/Layout.astro';
+import { fullDay } from '../../lib/days.ts';
 import { count } from '../../lib/format.ts';
 import { viewPath } from '../../lib/view.ts';
-import { audienceText, featureNames } from '../../lib/words.ts';
+import { featureNames, whoText } from '../../lib/words.ts';
 
 const { data, inView } = Astro.locals;
-const { merchants, features, productLimits, marked } = await data.features();
+const [{ merchants, usedSince, features, marked }, limits] = await Promise.all([data.features(), data.productLimits()]);
 const SHOWN = 5;
-const exceptions = (all: readonly { exception: { ended: boolean } }[]) => {
-  const active = all.filter(({ exception }) => !exception.ended).length;
-  return active ? count(active, 'exception') : 'No exceptions';
-};
-const rows = [
-  ...features.map(({ feature, audience, has, marked: ours, exceptions: own }) => ({
-    href: `/features/${feature}`,
-    ...featureNames[feature],
-    who: audienceText(audience),
-    has: [
-      merchants
-        ? `${has.plan + has.share + has.everyone + has.given} of ${count(merchants, 'merchant')}`
-        : 'No merchants',
-      marked.length ? `${ours} of ${count(marked.length, 'marked store')}` : 'No marked stores',
-      exceptions(own),
-    ],
-  })),
-  {
-    href: '/features/products',
-    name: 'Number of products',
-    explains: 'Free has one live product. Standard and Pro have no limit.',
-    who: audienceText('plan'),
-    has: [exceptions(productLimits)],
-  },
+const active = limits.filter(({ exception }) => !exception.ended).length;
+const rows = features.map(({ feature, audience, has, used }) => ({
+  href: `/features/${feature}`,
+  ...featureNames[feature],
+  who: whoText(feature, audience),
+  has,
+  used: used.state === 'read' ? used.stores : null,
+  onMoreDays: used.state === 'read' ? used.onMoreDays : null,
+}));
+const unread = features.map(({ used }) => used.state).find((state) => state !== 'read');
+const notes = [
+  `Counted at ${count(merchants, 'merchant')}, without test stores.`,
+  !unread && 'Stores that used it may not have it today.',
+  !unread && usedSince && `Use is counted since ${fullDay(usedSince)}.`,
 ];
 ---
 
 <Layout title="Features">
   <Page title="Features" note="Who gets what. The same for live and test.">
-    <ul class="card">
-      {rows.map((row) => (
-        <Row title={row.name} href={row.href}>
-          <Fragment slot="about">{row.explains}<div class="phone">{[row.who, ...row.has].join(' · ')}</div></Fragment>
-          <div class="computer text-right"><p>{row.who}</p><p class="quiet small">{row.has.join(' · ')}</p></div>
+    <ul class="card counted">
+      <li class="row computer" aria-hidden="true">
+        <span class="text"></span>
+        <span class="gets quiet small">Who gets it</span>
+        <span class="number quiet small">Has it<br />today</span>
+        <span class="number quiet small">Used it in<br />30 days</span>
+        <span class="number quiet small">On more than<br />one day</span>
+        <span class="icon"></span>
+      </li>
+      {rows.map(({ href, name, explains, who, has, used, onMoreDays }) => (
+        <Row title={name} href={href}>
+          <Fragment slot="about">{explains}<div class="phone text-foreground">{who}<br />{count(has, 'store')} {has === 1 ? 'has' : 'have'} it today<br />{used === null ? 'Use not known' : `In 30 days: ${used} used it${onMoreDays === null ? '' : `, ${onMoreDays} on more than one day`}`}</div></Fragment>
+          <span class="gets computer">{who}</span>
+          <span class="number computer"><span class="sr-only">Has it today: </span>{has}</span>
+          <span class="number computer"><span class="sr-only">Used it in 30 days: </span>{used ?? '–'}</span>
+          <span class="number computer"><span class="sr-only">On more than one day: </span>{onMoreDays ?? '–'}</span>
           <Chevron class="icon quiet" aria-hidden="true" />
         </Row>
       ))}
+      <Row title="Number of products" href="/features/products">
+        <Fragment slot="about">Free has one live product. Standard and Pro have no limit.{active > 0 && ` ${count(active, 'exception')}.`}</Fragment>
+        <Chevron class="icon quiet" aria-hidden="true" />
+      </Row>
     </ul>
+    {unread && <div class="note"><NotRead state={unread} /></div>}
+    <p class="note">{notes.filter(Boolean).join(' ')}{!unread && rows.some(({ onMoreDays }) => onMoreDays === null) && <span class="computer"> “–” is not known.</span>}</p>
     <Heading title="Marked by us" note="Test stores that get features early">
       {marked.length > SHOWN && <a href={viewPath('test', '/merchants')} class="more">All test stores</a>}
     </Heading>

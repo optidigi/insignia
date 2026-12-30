@@ -1,52 +1,71 @@
 ---
-import Done from '@lucide/astro/icons/check';
 import Heading from '../../components/Heading.astro';
+import LastUsed from '../../components/LastUsed.astro';
+import NotRead from '../../components/NotRead.astro';
 import Page from '../../components/Page.astro';
 import Row from '../../components/Row.astro';
 import Status from '../../components/Status.astro';
 import StoreName from '../../components/StoreName.astro';
-import { AUDIENCES, type Audience, FEATURES } from '../../data/types.ts';
+import Story from '../../components/Story.astro';
+import { FEATURES } from '../../data/types.ts';
 import Layout from '../../layouts/Layout.astro';
 import { changeUrl } from '../../lib/change.ts';
+import { fullDay } from '../../lib/days.ts';
 import { count, formatDay } from '../../lib/format.ts';
 import { viewPath } from '../../lib/view.ts';
-import { audienceText, featureNames, limitText } from '../../lib/words.ts';
+import { featureNames, limitText, lostText, planList, reasonNames, whoText } from '../../lib/words.ts';
 
 const { data, inView } = Astro.locals;
 const feature = FEATURES.find((one) => one === Astro.params.id);
 if (!feature && Astro.params.id !== 'products') return Astro.rewrite('/404');
-const { merchants, features, productLimits, marked } = await data.features();
-const use = features.find((one) => one.feature === feature);
+const use = feature && (await data.feature(feature));
 const about = feature
   ? featureNames[feature]
   : { name: 'Number of products', explains: 'How many products a store can have live.' };
-const has = use ? use.has.plan + use.has.share + use.has.everyone + use.has.given : 0;
-const by = [
-  { name: 'by plan', stores: use?.has.plan ?? 0 },
-  { name: 'by percentage', stores: use?.has.share ?? 0 },
-  { name: 'because everyone gets it', stores: use?.has.everyone ?? 0 },
-  { name: 'by exception', stores: use?.has.given ?? 0 },
-].filter(({ stores }) => stores > 0);
-const unknown = use?.has.unknown ?? 0;
+const onPlan = feature && `on ${planList(feature)}`;
+const share = typeof use?.audience === 'number' ? use.audience : null;
+const reasons = use
+  ? [
+      { name: reasonNames.plan, about: `On ${planList(use.feature)}`, stores: use.by.plan },
+      use.audience === 'everyone' && {
+        name: reasonNames.everyone,
+        about: 'Also on the other plans',
+        stores: use.by.everyone,
+      },
+      share && {
+        name: reasonNames.share,
+        about: `${share}% of the stores that don’t have it in their plan`,
+        stores: use.by.share,
+      },
+      { name: reasonNames.given, about: 'Each for one store', stores: use.by.given },
+    ].filter((one) => !!one)
+  : [];
+const others = use
+  ? [
+      { name: reasonNames.taken, about: 'They don’t have it', stores: use.by.taken },
+      {
+        name: reasonNames['plan-unknown'],
+        about: `They have it if they ${use.audience === 'everyone' ? 'have a plan' : `are ${onPlan}`}${share ? ', or if the percentage chooses them' : ''}`,
+        stores: use.by['plan-unknown'],
+      },
+    ].filter(({ stores }) => stores > 0)
+  : [];
+const testStores = use?.testStores
+  ? ` ${count(use.testStores, 'test store')} ${use.testStores === 1 ? 'has' : 'have'} it too, not counted below.`
+  : '';
 const plans = [
   ['Free', '1 product'],
   ['Standard', 'No limit'],
   ['Pro', 'No limit'],
 ];
-const audiences: readonly Audience[] = typeof use?.audience === 'number' ? [use.audience, ...AUDIENCES] : AUDIENCES;
-const explains: Record<Audience, string> = {
-  plan: 'Stores on Pro.',
-  test_stores: `Stores on Pro, and the ${count(marked.length, 'test store')} we marked.`,
-  everyone: 'Every store with a plan, also Free and Standard.',
-};
 const exceptions = use
   ? use.exceptions.map(({ store, exception }) => ({
       store,
       ...exception,
       state: exception.on ? 'On' : 'Off',
-      end: feature && changeUrl({ action: 'feature', storeId: store.id, feature, to: 'default', until: null }),
+      end: changeUrl({ action: 'feature', storeId: store.id, feature: use.feature, to: 'default', until: null }),
     }))
-  : productLimits.map(({ store, exception }) => ({
+  : (await data.productLimits()).map(({ store, exception }) => ({
       store,
       ...exception,
       on: true,
@@ -58,23 +77,63 @@ exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
 
 <Layout title={about.name} parent="/features">
   <Page title={about.name} note={about.explains} back={{ href: '/features', name: 'Features' }}>
-    {use && feature ? (
+    {use ? (
       <Fragment>
-        <div class="card figures">
-          <div><span class="font-medium"><b>{has}</b> of {count(merchants, 'merchant')}</span><span class="quiet small">{has ? by.map(({ name, stores }) => `${stores} ${name}`).join(', ') : 'nobody has it'}</span></div>
-          <div><span class="font-medium"><b>{use.marked}</b> of {count(marked.length, 'store')} marked by us</span><span class="quiet small">test stores that get features early</span></div>
-          <div><span class="font-medium"><b>{unknown}</b> not known</span><span class="quiet small">{unknown ? 'they may have it; we don’t know their plan yet' : 'we know the plan of every merchant'}</span></div>
+        <div class="card">
+          <div class="row">
+            <div class="text"><p class="font-medium">{whoText(use.feature, use.audience)}</p><p class="quiet small">For all stores, live and test.{testStores}</p></div>
+            <a class="button" data-opens="dialog" href={inView(`/features/who?feature=${use.feature}`)}>Change</a>
+          </div>
         </div>
-        <Heading title="Who gets it" />
+        <Heading title="Has it today" note={`${use.has} of ${count(use.merchants, 'merchant')}`} />
         <ul class="card">
-          {audiences.map((audience) =>
-            audience === use.audience ? (
-              <li class="row" aria-current="true"><span class="tile good"><Done class="icon" aria-hidden="true" /></span><div class="text"><p class="font-medium">{audienceText(audience)}</p><p class="quiet small">{explains[audience] ?? explains.test_stores}</p></div><span class="quiet small">Now</span></li>
-            ) : (
-              <Row title={audienceText(audience)} href={changeUrl({ action: 'audience', feature, to: audience })} opens="dialog"><span slot="tile" class="tile"></span><Fragment slot="about">{explains[audience] ?? explains.test_stores}</Fragment><span class="small font-medium">Choose</span></Row>
-            ),
-          )}
+          {reasons.map(({ name, about, stores }) => <li class="row"><div class="text"><p class="font-medium">{name}</p><p class="quiet small">{about}</p></div><b class="number">{stores}</b></li>)}
         </ul>
+        {others.length > 0 && (
+          <Fragment>
+            <Heading title="Not counted above" />
+            <ul class="card">
+              {others.map(({ name, about, stores }) => <li class="row"><div class="text"><p class="font-medium">{name}</p><p class="quiet small">{about}</p></div><b class="number">{stores}</b></li>)}
+            </ul>
+          </Fragment>
+        )}
+        <Heading title="Used it" note={`${use.usedSince ? `Since ${fullDay(use.usedSince)}` : 'In the last 30 days'}, also stores that don’t have it today`} />
+        {use.used.state === 'read' ? (
+          <div class="card figures two">
+            <div><span class="font-medium"><b>{use.used.stores}</b> {use.used.stores === 1 ? 'store' : 'stores'} used it</span><span class="quiet small">counted up to yesterday</span></div>
+            <div><span class="font-medium"><b>{use.used.onMoreDays ?? '–'}</b> on more than one day</span><span class="quiet small">{use.used.onMoreDays === null ? 'not known: a changed order counts again' : `part of the same ${count(use.used.stores, 'store')}`}</span></div>
+          </div>
+        ) : (
+          <div class="card row"><NotRead state={use.used.state} /></div>
+        )}
+        <Heading title="Stores that have it today" note={String(use.now.length)} />
+        {use.now.length ? (
+          <ul class="card">
+            {use.now.map((store) => (
+              <Row>
+                <StoreName slot="title" store={store} cover />
+                <Fragment slot="about">{reasonNames[store.why]}<LastUsed store={store} read={use.used.state === 'read'} class="phone" /></Fragment>
+                <LastUsed store={store} read={use.used.state === 'read'} class="computer text-right" />
+              </Row>
+            ))}
+          </ul>
+        ) : (
+          <p class="card row quiet">No merchant has it today.</p>
+        )}
+        {use.before.length > 0 && (
+          <Fragment>
+            <Heading title="Used it, but don’t have it today" note={String(use.before.length)} />
+            <ul class="card">
+              {use.before.map((store) => (
+                <Row>
+                  <StoreName slot="title" store={store} cover />
+                  <Fragment slot="about">{lostText(store)}<LastUsed store={store} read class="phone" /></Fragment>
+                  <LastUsed store={store} read class="computer text-right" />
+                </Row>
+              ))}
+            </ul>
+          </Fragment>
+        )}
       </Fragment>
     ) : (
       <Fragment>
@@ -82,16 +141,22 @@ exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
         <ul class="card">{plans.map(([plan, limit]) => <li class="row"><p class="text font-medium">{plan}</p><p>{limit}</p></li>)}</ul>
       </Fragment>
     )}
-    <Heading title="Exceptions" note={exceptions.length ? String(exceptions.length) : undefined} />
+    <Heading title="Exceptions" note={feature ? 'Given or taken by hand' : exceptions.length ? String(exceptions.length) : undefined} />
     <ul class="card">
       {exceptions.map(({ store, state, on, ended, until, end }) => (
         <li class="row">
           <div class="text"><p class="font-medium"><StoreName store={store} /></p><p class="quiet small">{ended ? 'Ended' : feature ? '' : state}{ended || !feature ? ' · ' : ''}{until ? `until ${formatDay(until)}` : 'no end date'}</p></div>
           {!ended && feature && <Status kind={on ? 'good' : 'none'}>{state}</Status>}
-          {!ended && end && <a class="button" data-opens="dialog" href={viewPath(store.test ? 'test' : 'live', end)}>End<span class="sr-only"> the exception for {store.domain}</span></a>}
+          {!ended && <a class="button" data-opens="dialog" href={viewPath(store.test ? 'test' : 'live', end)}>End<span class="sr-only"> the exception for {store.domain}</span></a>}
         </li>
       ))}
       <li class="row"><p class="text quiet">{exceptions.length ? 'An exception always wins.' : 'None. Give it to one store, or take it away there. That always wins.'}</p><a class="button" data-opens="dialog" href={inView(feature ? `/choose?action=feature&feature=${feature}` : '/choose?action=products')}>Add an exception</a></li>
     </ul>
+    {use && (
+      <Fragment>
+        <Heading title="Changes by us" note={use.changes.length ? String(use.changes.length) : undefined} />
+        {use.changes.length ? <Story changes={use.changes} /> : <p class="card row quiet">Nobody changed anything yet.</p>}
+      </Fragment>
+    )}
   </Page>
 </Layout>

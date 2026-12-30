@@ -11,14 +11,22 @@ import {
   type StoreFacts,
   type Switches,
 } from '../src/data/dashboard.ts';
-import type { Change, KnownPlan, Problem, ProblemKind, StoreFilter } from '../src/data/types.ts';
+import type {
+  Audience,
+  Change,
+  KnownPlan,
+  Problem,
+  ProblemKind,
+  StoreFilter,
+  ViewedStoreRef,
+} from '../src/data/types.ts';
 import { ownPath } from '../src/lib/back.ts';
 import { errorIssues, problemAction, problemIssue, problemIssues } from '../src/lib/issues.ts';
 import { storeMessage, toldTo } from '../src/lib/messages.ts';
 import { isPressing, needsUsNow } from '../src/lib/problems.ts';
 import { readTodo } from '../src/lib/todo.ts';
 import type { View } from '../src/lib/view.ts';
-import { changeText, featureReason, reportReturns } from '../src/lib/words.ts';
+import { changeText, featureReason, lostText, reportReturns } from '../src/lib/words.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
 const now = new Date('2026-12-28T12:00:00Z');
@@ -90,7 +98,7 @@ test('a store says what it may use and why, and an unknown plan is never shown a
     exceptions: [{ storeId: 's1', name: 'm5.copy-setup', allowed, places: null, endsAt: null } as const],
   });
   assert.deepEqual(await said(facts(on('pro'))), [true, 'part of Pro']);
-  assert.deepEqual(await said(facts(on('free'))), [true, 'on for everyone']);
+  assert.deepEqual(await said(facts(on('free'))), [true, 'on for every store']);
   assert.deepEqual(await said(facts(on('free'), { audiences: {} })), [false, 'not in Free']);
   assert.deepEqual(await said(facts(on('free'), own(false))), [false, 'blocked for this store']);
   assert.deepEqual(await said(facts(on('none'), own(true))), [false, 'the store has no active plan']);
@@ -106,8 +114,8 @@ test('a store says what it may use and why, and an unknown plan is never shown a
       switches: async () => ({ audiences: { 'm5.copy-setup': 'everyone' }, exceptions: [] }),
     }));
     const { features, merchants } = await dashboard.features();
-    const { everyone, unknown } = features.find(({ feature }) => feature === 'm5.copy-setup')?.has ?? {};
-    return [everyone === merchants, unknown === merchants];
+    const { has, by } = features.find(({ feature }) => feature === 'm5.copy-setup') ?? {};
+    return [has === merchants && by?.everyone === merchants, has === 0 && by?.['plan-unknown'] === merchants];
   };
   assert.deepEqual(await uses(on('free').plan), [true, false]);
   assert.deepEqual(await uses(null), [false, true]);
@@ -116,8 +124,8 @@ test('a store says what it may use and why, and an unknown plan is never shown a
 test('the log tells a share, and what this dashboard doesn’t know in readable words', () => {
   const said = (feature: string, to: unknown) =>
     changeText({ change: { action: 'audience', feature, to } as Change, subject: null, report: false });
-  assert.equal(said('m5.copy-setup', 'test_stores'), 'set “Copy a setup” to: plan and test stores');
-  assert.equal(said('m5.copy-setup', 10), 'set “Copy a setup” to: plan and 10% of other stores');
+  assert.equal(said('m5.copy-setup', 'test_stores'), 'set “Copy a setup” to: Pro plan and test stores');
+  assert.equal(said('m5.copy-setup', 10), 'set “Copy a setup” to: Pro plan and 10% of other stores');
   assert.equal(
     said('m5.copy-setup', 'nobody'),
     'set “Copy a setup” to: something this dashboard doesn’t know ("nobody")',
@@ -190,10 +198,11 @@ test('Features and System say the same in both views', async () => {
   assert.equal(merchants, (await live.overview()).counts.installed);
   // The other company's store isn't ours to try a feature on.
   assert.equal(marked.length, (await own.overview()).counts.installed - 1);
-  for (const { has, marked: ours } of features) {
-    assert.ok(has.plan + has.share + has.everyone + has.given + has.unknown <= merchants);
-    assert.ok(ours <= marked.length);
-  }
+  for (const { by } of features)
+    assert.equal(
+      Object.values(by).reduce((sum, stores) => sum + stores),
+      merchants,
+    );
 });
 
 test('the search finds stores of its own view, and counts those of the other', async () => {
@@ -544,4 +553,154 @@ test('no link to PostHog without an ID, with statistics off or without a project
   assert.equal(await link({ analyticsId: null }), null);
   assert.equal(await link({ statistics: false }), null);
   assert.equal(await link({}, false), null);
+});
+
+const TOOLS = 'm5.production-tools';
+type Few = { audience?: Audience; exceptions?: Pick<StoredException, 'storeId' | 'allowed' | 'endsAt'>[] };
+/** Some stores, named after their plan and their place for this feature, and a way to read and change who has it. */
+function few({ audience = 'plan', exceptions = [] }: Few = {}, more: Partial<Source> = {}) {
+  const plan = (name: 'free' | 'pro') => ({ plan: name, at: now.toISOString(), paid: name === 'pro' });
+  const people: [name: string, id: string, facts: Partial<StoreFacts>][] = [
+    ['free-3', 'shop-46', { plan: plan('free') }],
+    ['free-15', 'shop-5', { plan: plan('free') }],
+    ['free-90', 'shop-66', { plan: plan('free') }],
+    ['pro-40', 'shop-97', { plan: plan('pro') }],
+    ['unknown-8', 'shop-41', { plan: null }],
+    ['ours-8', 'shop-55', { plan: plan('free'), test: true, markedTest: true }],
+    ['theirs-8', 'shop-315', { plan: plan('free'), test: true, developmentStore: true }],
+  ];
+  const state = { audience, people };
+  const read = () =>
+    sample((source) => ({
+      stores: async () => {
+        const [any] = await source.stores();
+        assert.ok(any);
+        return state.people.map(([domain, id, facts]) => ({
+          ...any,
+          id,
+          domain,
+          analyticsId: `a-${domain}`,
+          ...facts,
+        }));
+      },
+      switches: async () => ({
+        audiences: { [TOOLS]: state.audience },
+        exceptions: exceptions.map((one) => ({ ...one, name: TOOLS, places: null })),
+      }),
+      write: async (change, seen) => {
+        if (change.action !== 'audience' || seen.audience !== state.audience) return 'changed-meanwhile';
+        state.audience = change.to;
+        return { id: '1' };
+      },
+      ...more,
+    }));
+  const change = (to: Audience) => ({ action: 'audience', feature: TOOLS, to }) as const;
+  const preview = async (to: Audience) => {
+    const context = await read().changeContext(change(to));
+    assert.ok(context?.preview);
+    const { gain, lose, mayGain, mayLose, ...rest } = context.preview;
+    const names = (stores: ViewedStoreRef[]) => stores.map(({ domain }) => domain).join(' ');
+    return { ...rest, gain: names(gain), lose: names(lose), mayGain: names(mayGain), mayLose: names(mayLose) };
+  };
+  return { state, read, change, preview };
+}
+
+test('who gets a feature is previewed by name, with the decision that the application makes', async () => {
+  const none = { gain: '', lose: '', mayGain: '', mayLose: '', unknown: 0, chosen: 0, mayBeChosen: 0 };
+  assert.deepEqual(await few().preview('plan'), { ...none, now: 'plan', unknown: 1 });
+  assert.deepEqual(await few().preview(10), {
+    ...none,
+    now: 'plan',
+    gain: 'free-3 ours-8',
+    mayGain: 'unknown-8',
+    chosen: 1,
+    mayBeChosen: 1,
+  });
+  // A store keeps its place, so a larger share only adds stores.
+  const next = { ...none, now: 10, gain: 'free-15', unknown: 1, chosen: 2, mayBeChosen: 1 };
+  assert.deepEqual(await few({ audience: 10 }).preview(25), next);
+  assert.deepEqual(await few({ audience: 10 }).preview(1), {
+    ...none,
+    now: 10,
+    lose: 'free-3',
+    mayLose: 'unknown-8',
+  });
+  assert.deepEqual(await few({ audience: 10 }).preview('everyone'), {
+    ...none,
+    now: 10,
+    gain: 'free-15 free-90 theirs-8',
+    unknown: 1,
+  });
+  const exceptions = [
+    { storeId: 'shop-46', allowed: false, endsAt: null },
+    { storeId: 'shop-5', allowed: true, endsAt: null },
+    { storeId: 'shop-55', allowed: false, endsAt: '2026-12-27T12:00:00Z' },
+  ];
+  assert.deepEqual(await few({ exceptions }).preview(25), {
+    ...none,
+    now: 'plan',
+    gain: 'ours-8',
+    mayGain: 'unknown-8',
+    mayBeChosen: 1,
+  });
+});
+
+test('who gets a feature is saved only over the setting and the stores that were shown', async () => {
+  const save = async (during: (state: ReturnType<typeof few>['state']) => void = () => {}) => {
+    const { state, read, change } = few({ audience: 10 });
+    const { version = '' } = (await read().changeContext(change(25))) ?? {};
+    during(state);
+    return [await read().apply(change(25), version, 'a@example.com', 'Next step'), state.audience];
+  };
+  assert.deepEqual(await save(), [{ saved: '1' }, 25]);
+  assert.deepEqual(
+    await save((state) => {
+      state.audience = 11;
+    }),
+    ['changed-meanwhile', 11],
+  );
+  assert.deepEqual(
+    await save((state) => {
+      state.people.push(['unknown-20', 'shop-91', { plan: null }]);
+    }),
+    ['changed-meanwhile', 10],
+  );
+});
+
+test('past use is counted for merchants only, apart from who has a feature now', async () => {
+  const used = (domain: string, days: number) => ({ analyticsId: `a-${domain}`, days, lastDay: '2026-12-27' });
+  const rows = [used('free-3', 2), used('free-90', 1), used('ours-8', 5), used('erased', 3)];
+  const features = { [TOOLS]: rows, 'm5.logo-later': rows };
+  const asked: unknown[] = [];
+  const read = few(
+    { audience: 10 },
+    {
+      featureUse: async (period) => {
+        asked.push(period);
+        return { state: 'read', features };
+      },
+    },
+  ).read;
+  const tools = await read().feature(TOOLS);
+  assert.deepEqual([tools.has, tools.merchants, tools.testStores], [2, 5, 1]);
+  assert.deepEqual(tools.used, { state: 'read', stores: 2, onMoreDays: 1 });
+  assert.deepEqual(
+    tools.now.map(({ domain, why, lastUsed }) => [domain, why, lastUsed]),
+    [
+      ['free-3', 'share', '2026-12-27'],
+      ['pro-40', 'plan', null],
+    ],
+  );
+  assert.deepEqual(
+    tools.before.map((store) => [store.domain, lostText(store)]),
+    [['free-90', 'Not in their plan']],
+  );
+  assert.partialDeepStrictEqual(asked[0], { from: '2026-11-28', until: '2026-12-28' });
+  assert.deepEqual((await read().feature('m5.logo-later')).used, { state: 'read', stores: 2, onMoreDays: null });
+  for (const state of ['off', 'failed'] as const) {
+    const unread = await few({ audience: 10 }, { featureUse: async () => ({ state }) })
+      .read()
+      .feature(TOOLS);
+    assert.deepEqual([unread.has, unread.used, unread.before], [2, { state }, []]);
+  }
 });

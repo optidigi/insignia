@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDashboard } from '../src/data/dashboard.ts';
-import type { Change } from '../src/data/types.ts';
-import { changeUrl, readChange, readEndDate, readReason } from '../src/lib/change.ts';
+import type { OtherChange } from '../src/data/types.ts';
+import { changeUrl, readAudience, readChange, readEndDate, readReason } from '../src/lib/change.ts';
 import { systemProblems } from '../src/lib/system.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
@@ -10,13 +10,12 @@ const now = new Date('2026-12-28T12:00:00Z');
 const read = (query: string) => readChange(new URLSearchParams(query));
 
 test('a change survives its own address, and anything else is refused', () => {
-  const changes: Change[] = [
+  const changes: OtherChange[] = [
     { action: 'feature', storeId: 'a b', feature: 'm5.logo-later', to: 'on', until: null },
     { action: 'products', storeId: 's1', to: 5, until: null },
     { action: 'products', storeId: 's1', to: 'unlimited', until: null },
     { action: 'test-store', storeId: 's1', to: 'off' },
     { action: 'statistics', storeId: 's1', to: 'off', erase: false },
-    { action: 'audience', feature: 'm5.copy-setup', to: 'everyone' },
     { action: 'retry', problemId: 'p1' },
     { action: 'asked', problemId: 'connection:s 1', to: 'again' },
   ];
@@ -28,12 +27,25 @@ test('a change survives its own address, and anything else is refused', () => {
     'action=products&store=s1&to=0',
     'action=products&store=s1&to=1001',
     'action=products&store=s1&to=5e2',
-    'action=audience&feature=m5.copy-setup&to=nobody',
+    'action=audience&feature=m5.copy-setup&to=everyone',
     'action=handled',
     'action=asked&problem=p1',
     'action=asked&problem=p1&to=on',
   ])
     assert.equal(read(query), null, query);
+});
+
+test('a share is a whole number from 1 to 99', () => {
+  const audience = (query: string) => readAudience(new URLSearchParams(query));
+  assert.deepEqual(['to=plan&share=10', 'to=share&share=1', 'to=share&share=99'].map(audience), ['plan', 1, 99]);
+  for (const query of [
+    '',
+    'to=nobody',
+    'to=10',
+    'to=share',
+    ...['0', '100', '2.5', '1e1', '-5', ' 7'].map((n) => `to=share&share=${n}`),
+  ])
+    assert.equal(audience(query), null, query);
 });
 
 test('an end date is a real day after now and includes that day', () => {

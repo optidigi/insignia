@@ -1,0 +1,155 @@
+---
+import Page from '../../components/Page.astro';
+import Panel from '../../components/Panel.astro';
+import StoreName from '../../components/StoreName.astro';
+import { FEATURES, type ViewedStoreRef } from '../../data/types.ts';
+import Layout from '../../layouts/Layout.astro';
+import { AUDIENCES, MAX_REASON, readAudience, readReason } from '../../lib/change.ts';
+import { count, personName } from '../../lib/format.ts';
+import { featureNames, planList, takingAway, whoText } from '../../lib/words.ts';
+
+/** Who gets a feature. It shows what the choice does, and only that is saved. */
+const { data, operator, inView } = Astro.locals;
+const saving = Astro.request.method === 'POST';
+const input = new URLSearchParams(Astro.url.searchParams);
+if (saving)
+  for (const [name, value] of await Astro.request.formData()) if (typeof value === 'string') input.set(name, value);
+const feature = FEATURES.find((one) => one === input.get('feature'));
+if (!feature) return saving ? Astro.redirect(inView('/features'), 303) : Astro.rewrite('/404');
+const back = `/features/${feature}`;
+
+let now = await data.audience(feature);
+const QUICK = [5, 10, 25, 50];
+if (!input.has('to')) input.set('to', typeof now === 'number' ? 'share' : now);
+if (!input.has('share')) input.set('share', String(typeof now === 'number' ? now : 10));
+const chosen = input.get('to');
+const to = readAudience(input);
+const change = to ? { action: 'audience' as const, feature, to } : null;
+let context = change && (await data.changeContext(change));
+
+const reasonText = input.get('reason') ?? '';
+const reason = readReason(reasonText);
+const problems = { choice: !change, reason: saving && !reason };
+const shown = input.get('shown') === String(to);
+let meanwhile = false;
+if (saving && change && reason && shown) {
+  const answer = await data.apply(change, input.get('version') ?? '', operator, reason);
+  if (answer !== 'changed-meanwhile')
+    return Astro.redirect(inView(back + (answer.saved ? `?saved=${answer.saved}` : '')), 303);
+  now = await data.audience(feature);
+  context = await data.changeContext(change);
+  meanwhile = true;
+}
+if (saving) Astro.response.status = meanwhile ? 409 : 422;
+const failed = meanwhile
+  ? 'Not saved: this changed in the meantime. Look at what it does now and save again.'
+  : problems.choice || problems.reason
+    ? 'Not saved yet. Look at the marked field.'
+    : 'Not saved yet. Look at what it does and save again.';
+
+const title = `Who gets “${featureNames[feature].name}”`;
+const plans = planList(feature);
+const options = {
+  plan: { name: 'Only the plan', about: `Stores on ${plans}` },
+  test_stores: { name: 'Test stores', about: `${plans}, and the test stores we marked` },
+  share: { name: 'A share of stores', about: `${plans}, our test stores and a part of the others` },
+  everyone: { name: 'Every store', about: 'Every store with a plan' },
+};
+const isNow = (one: string) => one === (typeof now === 'number' ? 'share' : now);
+const found = context?.preview;
+const group = (stores: readonly ViewedStoreRef[], one: string, many: string, note = '') =>
+  [false, true].map((test) => {
+    const own = stores.filter((store) => store.test === test);
+    const about = note || (test && typeof to === 'number' ? 'not counted in the share' : '');
+    return {
+      stores: own,
+      says: `${count(own.length, test ? 'test store' : 'store')} ${own.length === 1 ? one : many}`,
+      about,
+    };
+  });
+const groups = found
+  ? [
+      ...group(found.gain, 'gets it', 'get it'),
+      ...group(found.lose, 'loses it', 'lose it'),
+      ...group(found.mayGain, 'may get it', 'may get it', 'we don’t know the plan'),
+      ...group(found.mayLose, 'may lose it', 'may lose it', 'we don’t know the plan'),
+    ].filter(({ stores }) => stores.length > 0)
+  : [];
+const lines = found
+  ? [
+      ...(typeof to === 'number'
+        ? [
+            found.chosen + found.mayBeChosen === 0
+              ? `No store falls into this ${to}% now, but a new store can.`
+              : `This ${to}% is ${count(found.chosen, 'store')} now${found.mayBeChosen ? `, and maybe ${found.mayBeChosen} whose plan we don’t know` : ''}. New stores can fall into it too.`,
+            'The test stores we marked have it too. They are never counted in the share.',
+          ]
+        : []),
+      ...(found.unknown
+        ? [
+            `We don’t know the plan of ${found.mayGain.length + found.mayLose.length ? `${found.unknown} more` : count(found.unknown, 'store')}. Nothing changes there.`,
+          ]
+        : []),
+      ...(found.lose.length + found.mayLose.length
+        ? [...takingAway[feature], 'Insignia doesn’t tell the stores that lose it.']
+        : []),
+      'What was given or taken by hand stays.',
+    ]
+  : [];
+---
+
+<Layout title={title} parent="/features">
+  <Page title={title} back={{ href: back, name: featureNames[feature].name }}>
+    <Panel title={title} back={back}>
+      <p slot="under" class="quiet">For all stores, live and test</p>
+      <form method="post" action={inView('/features/who')} data-preview>
+        <input type="hidden" name="feature" value={feature} />
+        <div class="stack">
+          {saving && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{failed}</p>}
+          <p data-failed hidden role="alert" class="border border-bad p-3">Not sent: no connection. Try again.</p>
+          <fieldset>
+            <legend class="sr-only">Who gets it</legend>
+            <div class="boxed">
+              {AUDIENCES.map((one) => (
+                <div class:list={['choose', one === chosen && 'chosen']}>
+                  <label><input type="radio" name="to" value={one} checked={one === chosen} /><span class="text"><span class="font-medium">{options[one].name}</span><span class="quiet small block">{options[one].about}</span></span>{isNow(one) && <span class="quiet small">Now{one === 'share' && ` ${now}%`}</span>}</label>
+                  {one === 'share' && (
+                    <div class="share">
+                      <input name="share" type="number" inputmode="numeric" min="1" max="99" step="1" value={input.get('share')} class="field" aria-label="Percentage" aria-invalid={problems.choice && chosen === 'share' ? 'true' : undefined} /><span>%</span>
+                      <span class="picks">{QUICK.map((quick) => <a class="button" data-share={quick} href={inView(`/features/who?feature=${feature}&to=share&share=${quick}`)}>{quick}%</a>)}</span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </fieldset>
+          <button formmethod="get" formnovalidate class="button without-scripts">Show who that is</button>
+          <div class="preview" data-shown aria-live="polite">
+            {!context || !found ? (
+              <p class="wrong">{chosen === 'share' ? 'Fill in a whole number from 1 to 99.' : 'Choose who gets it.'}</p>
+            ) : (
+              <Fragment>
+                <input type="hidden" name="shown" value={String(to)} />
+                <input type="hidden" name="version" value={context.version} />
+                <dl class="pairs">
+                  <dt>Now</dt><dd>{whoText(feature, now)}</dd>
+                  <dt>After</dt><dd class="font-medium">{whoText(feature, to)}</dd>
+                </dl>
+                {groups.length === 0 && <p class="font-medium">No store changes.{to === now && ' This is how it is now.'}</p>}
+                {groups.map(({ stores, says, about }) => <div><p class="font-medium">{says}{about && <span class="quiet font-normal">, {about}</span>}</p><ul class="names">{stores.map((store) => <li><StoreName store={store} /></li>)}</ul></div>)}
+                <ul class="quiet text-pretty">{lines.map((line) => <li>{line}</li>)}</ul>
+              </Fragment>
+            )}
+          </div>
+          <div class="ask">
+            <label for="reason">Why?</label>
+            <input id="reason" name="reason" type="text" required minlength="3" maxlength={MAX_REASON} value={reasonText} placeholder="For example: the next step" autocomplete="off" class="field" aria-invalid={problems.reason ? 'true' : undefined} aria-describedby={problems.reason ? 'reason-error reason-hint' : 'reason-hint'} />
+            {problems.reason && <p id="reason-error" class="wrong">Say in a few words why.</p>}
+            <p id="reason-hint" class="quiet small">Saved with your name, {personName(operator)}. No customer names.</p>
+          </div>
+        </div>
+        <div class="end justify-end"><a class="button" data-close href={inView(back)}>Cancel</a><button class="button primary">Change it</button></div>
+      </form>
+    </Panel>
+  </Page>
+</Layout>

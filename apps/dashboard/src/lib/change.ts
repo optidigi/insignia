@@ -1,4 +1,4 @@
-import { AUDIENCES, type Change, FEATURES } from '../data/types.ts';
+import { type Audience, FEATURES, type OtherChange } from '../data/types.ts';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -9,8 +9,17 @@ export const MAX_PRODUCTS = 1000;
 const oneOf = <Value extends string>(value: string | null, allowed: readonly Value[]): Value | null =>
   allowed.find((known) => known === value) ?? null;
 
-/** The change that an address or a form names, or null. The end date is asked on the form itself: see `readEndDate`. */
-export function readChange(input: URLSearchParams): Change | null {
+/** Who can get a feature. A share comes with its percentage. */
+export const AUDIENCES = ['plan', 'test_stores', 'share', 'everyone'] as const;
+export function readAudience(input: URLSearchParams): Audience | null {
+  const chosen = oneOf(input.get('to'), AUDIENCES);
+  if (chosen !== 'share') return chosen;
+  const share = input.get('share') ?? '';
+  return /^[1-9][0-9]?$/.test(share) ? Number(share) : null;
+}
+
+/** The change that an address or a form of `/change` names, or null. The end date is asked on the form itself: see `readEndDate`. */
+export function readChange(input: URLSearchParams): OtherChange | null {
   const storeId = input.get('store');
   const problemId = input.get('problem');
   const feature = oneOf(input.get('feature'), FEATURES);
@@ -33,10 +42,6 @@ export function readChange(input: URLSearchParams): Change | null {
     }
     case 'statistics':
       return storeId ? { action: 'statistics', storeId, to: 'off', erase: input.get('erase') === 'yes' } : null;
-    case 'audience': {
-      const value = oneOf(to, AUDIENCES);
-      return feature && value ? { action: 'audience', feature, to: value } : null;
-    }
     case 'retry':
     case 'handled':
       return problemId ? { action: input.get('action') as 'retry' | 'handled', problemId } : null;
@@ -59,21 +64,20 @@ export function readEndDate(value: string | null, now: Date): string | null | 'i
 }
 
 /** What we do about a problem speaks for itself. */
-export const needsReason = (change: Change) => !('problemId' in change);
+export const needsReason = (change: OtherChange) => !('problemId' in change);
 export function readReason(value: string | null): string | null {
   const reason = (value ?? '').replace(/\s+/g, ' ').trim();
   return reason.length >= 3 && reason.length <= MAX_REASON ? reason : null;
 }
 
 /** Where to go after saving; only to a page of our own. */
-export function returnPath(change: Change): string {
-  if (change.action === 'audience') return '/features';
+export function returnPath(change: OtherChange): string {
   if (change.action === 'asked') return '/';
   if (change.action === 'retry' || change.action === 'handled') return '/errors';
   return `/merchants/${encodeURIComponent(change.storeId)}`;
 }
 
-export function changeUrl(change: Change): string {
+export function changeUrl(change: OtherChange): string {
   const query = new URLSearchParams({ action: change.action });
   if ('storeId' in change) query.set('store', change.storeId);
   if ('problemId' in change) query.set('problem', change.problemId);
