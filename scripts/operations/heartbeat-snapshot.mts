@@ -116,6 +116,15 @@ export async function collectDatabaseSnapshot(client: AggregateDatabase, now = D
   }
 }
 
+/** Reports overdue records only once their count has been above 0 for `graceMs` without a 0 in between. */
+export function createOverdueGrace(graceMs: number) {
+  let since: number | undefined;
+  return ({ observedAt, overdueCount }: { observedAt: number; overdueCount: number }) => {
+    since = overdueCount ? (since ?? observedAt) : undefined;
+    return { observedAt, overdueCount: since !== undefined && observedAt - since >= graceMs ? overdueCount : 0 };
+  };
+}
+
 async function privateFile(path: string, maxBytes = 4096) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
@@ -193,6 +202,8 @@ async function run() {
     connectionTimeoutMillis: 5000,
     query_timeout: 6000,
   });
+  // The worker deletes a record shortly after its deadline, so a brief count is normal.
+  const lasting = createOverdueGrace(process.argv.includes('--loop') ? 900_000 : 0);
   const once = async () => {
     const now = Date.now();
     const backupCompletedAt = await readBackupMarker(config.markerFile, now).catch(() => null);
@@ -217,7 +228,7 @@ async function run() {
     await writeSnapshot(
       config.outputDirectory,
       'deletion',
-      database?.deletion ?? { observedAt: now, overdueCount: null },
+      database ? lasting(database.deletion) : { observedAt: now, overdueCount: null },
     );
     await writeSnapshot(
       config.outputDirectory,
