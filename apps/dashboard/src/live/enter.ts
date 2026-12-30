@@ -7,7 +7,7 @@ import type { View } from '../lib/view.ts';
 import { createCrashReader } from './crashes.ts';
 import { createDesignerReader } from './designer.ts';
 import { createDoor } from './door.ts';
-import { createPostHog } from './posthog.ts';
+import { createPostHog, storeEventsUrl } from './posthog.ts';
 import { readSettings } from './settings.ts';
 import { createLiveSource } from './source.ts';
 
@@ -35,6 +35,7 @@ function open() {
       board: createSwitchboard(pool),
       ...createCrashReader(posthog),
       designerUse: createDesignerReader(posthog),
+      eventsUrl: (analyticsId) => posthog && storeEventsUrl(posthog.project, analyticsId),
       monitor: settings.monitor,
       release: { commit: __COMMIT__, migrations: __MIGRATIONS__ },
     }),

@@ -68,6 +68,8 @@ export type StoreDetail = StoreSummary & {
   /** `days`: the last 30 times 24 hours, oldest first. */
   orders: { last30Days: number; total: number; days: number[] };
   statistics: boolean;
+  /** Its events in PostHog. */
+  eventsUrl: string | null;
   openProblems: Problem[];
   changes: LoggedChange[];
 };

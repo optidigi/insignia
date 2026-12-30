@@ -497,3 +497,17 @@ test('a problem of an erased store asks for a report, because nothing can be tri
   }
   assert.ok((await sample().problems()).some((problem) => problemAction(problem) === 'retry'));
 });
+
+test('no link to PostHog without an ID, with statistics off or without a project', async () => {
+  const link = async (facts: { analyticsId?: null; statistics?: boolean }, project = true) =>
+    (
+      await sample((source) => ({
+        stores: async () => (await source.stores()).map((store) => ({ ...store, ...facts })),
+        ...(!project && { eventsUrl: () => null }),
+      })).store('s1')
+    )?.eventsUrl;
+  assert.ok(await link({}));
+  assert.equal(await link({ analyticsId: null }), null);
+  assert.equal(await link({ statistics: false }), null);
+  assert.equal(await link({}, false), null);
+});

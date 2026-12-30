@@ -111,6 +111,8 @@ export interface Source {
   installations(): Promise<readonly Installation[]>;
   /** The first UTC day that PostHog has numbers of. */
   countedSince: string;
+  /** Where PostHog shows a store's events. Null without its project. */
+  eventsUrl(analyticsId: string): string | null;
   /** From one UTC day until another. */
   designerUse(period: { from: string; until: string }): Promise<DesignerUse>;
   /** Newest first. `view`: what isn't about a store, such as a feature's setting, is in Live. */
@@ -302,6 +304,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
       products: await source.products(id),
       orders: { last30Days: store.orders.last30Days, total: store.orders.total, days: store.orders.days },
       statistics: store.statistics,
+      eventsUrl: store.statistics && store.analyticsId ? source.eventsUrl(store.analyticsId) : null,
       openProblems: (await everyProblem()).filter((problem) => problem.store?.id === id),
       changes: await source.changes({ store: id, atMost: 50 }),
     };

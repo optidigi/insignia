@@ -160,7 +160,7 @@ const note = left
             )}
             <Heading title="Open in" />
             <a href="https://partners.shopify.com" rel="noreferrer">Shopify Partners<Out class="icon quiet" aria-hidden="true" /></a>
-            <a href="https://eu.posthog.com" rel="noreferrer">PostHog<Out class="icon quiet" aria-hidden="true" /></a>
+            {store.eventsUrl && <a href={store.eventsUrl} rel="noreferrer"><span class="sr-only">Open in </span>PostHog<Out class="icon quiet" aria-hidden="true" /></a>}
           </aside>
         </div>
       </Fragment>

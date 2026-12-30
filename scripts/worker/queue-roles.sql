@@ -97,10 +97,11 @@ DO $$ BEGIN
   GRANT SELECT(shop_id, usage_statistics) ON public.merchant_preferences TO insignia_queue_consume;
  END IF;
 END $$;
--- The store's plan, and which stores are our own test stores, for its usage events.
+-- The store's plan, which stores are our own test stores, and who has which feature, for its usage events.
 DO $$ BEGIN
  IF to_regclass('public.test_stores') IS NOT NULL THEN
-  GRANT SELECT ON public.test_stores, public.store_plans TO insignia_queue_consume;
+  GRANT SELECT ON public.test_stores, public.store_plans, public.feature_settings, public.store_exceptions
+    TO insignia_queue_consume;
  END IF;
 END $$;
 -- A waiting method price goes live as a new product version, copied from the live one.

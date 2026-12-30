@@ -9,7 +9,7 @@ import { createCrashReader } from '../src/live/crashes.ts';
 import { createDesignerReader } from '../src/live/designer.ts';
 import { createDoor } from '../src/live/door.ts';
 import { readMonitor } from '../src/live/monitor.ts';
-import { createPostHog } from '../src/live/posthog.ts';
+import { createPostHog, storeEventsUrl } from '../src/live/posthog.ts';
 import { readSettings } from '../src/live/settings.ts';
 
 const production = 'a'.repeat(64);
@@ -264,4 +264,15 @@ test('the monitor files are optional, and an old count is no count', async () =>
   } finally {
     await rm(directory, { recursive: true });
   }
+});
+
+test("a store's events open in our project, filtered on its random ID", () => {
+  const id = '0b9f3a52-6a1e-4f0e-9f57-1f2f3f4f5f6f';
+  const url = new URL(storeEventsUrl('7', id));
+  assert.equal(url.origin + url.pathname, 'https://eu.posthog.com/project/7/activity/explore');
+  assert.match(url.hash, /^#q=[^{}" ]+$/);
+  const { kind, source } = JSON.parse(decodeURIComponent(url.hash.slice('#q='.length)));
+  assert.equal(kind, 'DataTableNode');
+  assert.equal(source.kind, 'EventsQuery');
+  assert.deepEqual(source.properties, [{ type: 'event', key: 'store', operator: 'exact', value: [id] }]);
 });

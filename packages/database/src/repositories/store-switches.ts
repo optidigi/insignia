@@ -9,15 +9,17 @@ import { type Kysely, sql } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
 
-/** One read of a few small rows, so callers can ask for it on every request. `testStore` is our own mark only: another
- * agency's development store gets no unreleased feature. */
-export async function readStoreSwitches(db: DatabaseExecutor, shopId: string): Promise<StoreSwitches> {
-  const { rows } = await sql<StoreSwitches>`SELECT
+/** The columns of `StoreSwitches`. `testStore` is our own mark only: another agency's development store gets no unreleased
+ * feature. */
+export const storeSwitchColumns = (shopId: string) => sql`
       EXISTS (SELECT 1 FROM test_stores WHERE shop_id=${shopId}) AS "testStore",
       (SELECT coalesce(jsonb_object_agg(feature, audience), '{}') FROM feature_settings) AS audiences,
       (SELECT coalesce(jsonb_object_agg(name,
           jsonb_build_object('allowed', allowed, 'places', places, 'endsAt', ends_at)), '{}')
-        FROM store_exceptions WHERE shop_id=${shopId}) AS exceptions`.execute(db);
+        FROM store_exceptions WHERE shop_id=${shopId}) AS exceptions`;
+/** One read of a few small rows, so callers can ask for it on every request. */
+export async function readStoreSwitches(db: DatabaseExecutor, shopId: string): Promise<StoreSwitches> {
+  const { rows } = await sql<StoreSwitches>`SELECT ${storeSwitchColumns(shopId)}`.execute(db);
   const [switches] = rows;
   if (!switches) throw new Error('Store switches unavailable');
   return switches;

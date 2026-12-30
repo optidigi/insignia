@@ -28,6 +28,7 @@ import type {
 } from '../data/types.ts';
 import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
+import { storeEventsUrl } from '../live/posthog.ts';
 import { sampleUse } from './analytics.ts';
 
 /** Made-up stores, so that the screens can be judged before they read the database. Changes last until a restart. */
@@ -667,6 +668,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         })),
       ];
     },
+    eventsUrl: (analyticsId) => storeEventsUrl('0', analyticsId),
     countedSince: iso(started - 60 * DAY).slice(0, 10),
     async designerUse(period) {
       if (sample === 'stopped') return { state: 'failed' };
@@ -693,7 +695,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
               : { count: 0, oldestAt: null },
         posthog: sample === 'busy' ? { waiting: 1, oldestAt: iso(started - 8 * DAY) } : { waiting: 0, oldestAt: null },
         monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
-        schema: { version: '20261231000600', pending: 0 },
+        schema: { version: '20261231000700', pending: 0 },
         commit: '818b47cca',
       };
     },

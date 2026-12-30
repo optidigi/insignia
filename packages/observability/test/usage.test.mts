@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
+import { designerDay } from '@insignia/contracts';
 import {
   browserErrorReport,
   createObservability,
@@ -46,7 +47,13 @@ function setup(
       ...options.env,
     },
     store: () => ({
-      identity: async () => ({ analyticsId, secret: Buffer.alloc(32, 7), plan: 'free', testStore: false }),
+      identity: async () => ({
+        analyticsId,
+        secret: Buffer.alloc(32, 7),
+        plan: 'free',
+        testStore: false,
+        features: [],
+      }),
       countDesigner: async () => {},
       shopId: async (domain) => (domain === shopDomain ? shopId : null),
       inboxShopId: async () => null,
@@ -66,6 +73,11 @@ function setup(
   });
   return { usage, sent, urls, raw, logged, pass: (ms: number) => (time += ms) };
 }
+
+const featuresOf = (sent: Sent | undefined) =>
+  Object.entries(sent?.properties ?? {})
+    .filter(([name]) => name.startsWith('feature_'))
+    .sort();
 
 test('sends the event with the store as random ID, group and property, and nothing that identifies it', async () => {
   const { usage, sent, urls, raw, logged } = setup();
@@ -88,6 +100,9 @@ test('sends the event with the store as random ID, group and property, and nothi
     store: analyticsId,
     is_test_store: false,
     plan: 'free',
+    feature_artwork_after_checkout: false,
+    feature_copy_setup: false,
+    feature_production_tools: false,
     $set: { store: analyticsId },
     $groups: { store: analyticsId },
     $lib: 'posthog-node',
@@ -126,11 +141,36 @@ test('gives an event the time it is about', async () => {
 });
 
 test('marks our own test stores', async () => {
-  const identity = async () => ({ analyticsId, secret: Buffer.alloc(32, 7), plan: null, testStore: true });
+  const identity = async () => ({
+    analyticsId,
+    secret: Buffer.alloc(32, 7),
+    plan: null,
+    testStore: true,
+    features: null,
+  });
   const { usage, sent } = setup({ store: { identity } });
   usage.track({ shopId }, 'setup_created', {});
   await usage.stop(2000);
   assert.equal(sent[0]?.properties.is_test_store, true);
+  assert.deepEqual(featuresOf(sent[0]), []);
+});
+
+test('a daily total says which features the store has', async () => {
+  const identity = async () => ({
+    analyticsId,
+    secret: Buffer.alloc(32, 7),
+    plan: 'standard' as const,
+    testStore: false,
+    features: ['m5.copy-setup'],
+  });
+  const { usage, sent } = setup({ store: { identity } });
+  usage.track({ shopId }, 'designer_day_counted', designerDay({ opened: 1 }));
+  await usage.stop(2000);
+  assert.deepEqual(featuresOf(sent[0]), [
+    ['feature_artwork_after_checkout', false],
+    ['feature_copy_setup', true],
+    ['feature_production_tools', false],
+  ]);
 });
 
 test('drops an event of an erased store and one that is not on the list', async () => {
@@ -205,7 +245,7 @@ test('a full waiting list drops new events instead of growing', async () => {
       identity: async () => {
         reads++;
         await gate;
-        return { analyticsId, secret: randomBytes(32), plan: null, testStore: false };
+        return { analyticsId, secret: randomBytes(32), plan: null, testStore: false, features: null };
       },
     },
   });
@@ -239,7 +279,13 @@ const exception = (sent: Sent | undefined) => {
 test('a logged error becomes an exception of its store with only fixed codes and a place', async () => {
   const { usage, sent, raw } = setup({
     store: {
-      identity: async () => ({ analyticsId, secret: Buffer.alloc(32, 7), plan: 'pro', testStore: true }),
+      identity: async () => ({
+        analyticsId,
+        secret: Buffer.alloc(32, 7),
+        plan: 'pro',
+        testStore: true,
+        features: ['m5.logo-later', 'm5.production-tools'],
+      }),
     },
   });
   const logger = errorLog(usage);
@@ -300,6 +346,11 @@ test('a logged error becomes an exception of its store with only fixed codes and
       $geoip_disable: true,
     },
   );
+  assert.deepEqual(featuresOf(event), [
+    ['feature_artwork_after_checkout', true],
+    ['feature_copy_setup', false],
+    ['feature_production_tools', true],
+  ]);
   for (const secret of [shopId, inboxId, 'fancy-shirts']) assert.ok(!raw.join().includes(secret));
 });
 

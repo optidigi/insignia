@@ -20,6 +20,22 @@ export function createPostHog(settings: Settings['posthog'], send: typeof fetch 
     },
   };
 }
+
+/** The last 30 days of a store's events on PostHog's Activity page, which reads its query from the address. */
+export function storeEventsUrl(project: string, analyticsId: string): string {
+  const query = {
+    kind: 'DataTableNode',
+    full: true,
+    source: {
+      kind: 'EventsQuery',
+      select: ['*', 'event', 'person', 'timestamp'],
+      orderBy: ['timestamp DESC'],
+      after: '-30d',
+      properties: [{ type: 'event', key: 'store', operator: 'exact', value: [analyticsId] }],
+    },
+  };
+  return `${HOST}/project/${project}/activity/explore#q=${encodeURIComponent(JSON.stringify(query))}`;
+}
 export type PostHog = ReturnType<typeof createPostHog>;
 export function logUnavailable(event: string, error: unknown) {
   const said = error instanceof Error ? error.message : 'unknown';

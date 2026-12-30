@@ -4,6 +4,7 @@ import {
   type StoreSwitches,
   SWITCHABLE_FEATURES,
   type SwitchableFeature,
+  type UsagePlan,
 } from '@insignia/contracts';
 import type { ProviderTenantScopePort } from '../shopify/provider-scope.js';
 export type ProviderSubscriptionSnapshot = {
@@ -93,6 +94,14 @@ function planIncludedProducts(plan: PlanGrant): number | null {
   return plan.includedProducts ?? (plan.features.includes('m5.one-product') ? 1 : null);
 }
 type PlanGrant = Pick<PlanFeaturePolicy, 'features' | 'includedProducts'>;
+
+/** The switchable features of a plan in `store_plans`, for where the deployed policy isn't configured. A test compares it
+ * with that mapping. */
+export const PLAN_FEATURES: Record<Exclude<UsagePlan, 'none'>, readonly string[]> = {
+  free: [],
+  standard: [],
+  pro: ['m5.logo-later', 'm5.production-tools'],
+};
 
 /**
  * What a store on this plan may use at that moment: the store's exception first, then the feature's setting, then the

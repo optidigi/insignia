@@ -1,11 +1,20 @@
 import { randomBytes } from 'node:crypto';
-import type { DesignerReport, UsagePlan } from '@insignia/contracts';
-import { type Kysely, sql } from 'kysely';
+import { grantedAccess, PLAN_FEATURES } from '@insignia/application';
+import type { DesignerReport, StoreSwitches, UsagePlan } from '@insignia/contracts';
+import { type Kysely, type RawBuilder, sql } from 'kysely';
 import type { Database, DatabaseExecutor } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
+import { storeSwitchColumns } from './store-switches.js';
 import { isTestStore } from './test-store.js';
 
-export type StoreAnalytics = { analyticsId: string; secret: Buffer; plan: UsagePlan | null; testStore: boolean };
+export type StoreAnalytics = {
+  analyticsId: string;
+  secret: Buffer;
+  plan: UsagePlan | null;
+  testStore: boolean;
+  /** What the store may use now. Null without a known plan. */
+  features: string[] | null;
+};
 
 /** The runbook's block for an objection takes the same lock. */
 export const lockDesignerDays = (tx: DatabaseExecutor, shopId: string) =>
@@ -14,24 +23,40 @@ export const lockDesignerDays = (tx: DatabaseExecutor, shopId: string) =>
 export function createStoreAnalyticsRepository(db: Kysely<Database>) {
   /** `off` when the store turned usage statistics off, null without a row. */
   async function read(shopId: string): Promise<StoreAnalytics | 'off' | null> {
-    const row = (
-      await sql<{
-        on: boolean;
-        analytics_id: string | null;
-        secret: Buffer;
-        plan: UsagePlan | null;
-        test_store: boolean;
-      }>`
+    const facts = (switches: RawBuilder<unknown>) =>
+      sql<
+        {
+          on: boolean;
+          analytics_id: string | null;
+          secret: Buffer;
+          plan: UsagePlan | null;
+          test_store: boolean;
+        } & (StoreSwitches | { audiences: null })
+      >`
         SELECT coalesce(p.usage_statistics, true) AS on, a.analytics_id::text, a.secret, n.plan,
-          ${isTestStore} AS test_store
+          ${isTestStore} AS test_store, ${switches}
         FROM shops s LEFT JOIN merchant_preferences p USING (shop_id) LEFT JOIN store_analytics a USING (shop_id)
           LEFT JOIN store_plans n USING (shop_id)
-        WHERE s.shop_id=${shopId}`.execute(db)
-    ).rows[0];
+        WHERE s.shop_id=${shopId}`.execute(db);
+    const { rows } = await facts(storeSwitchColumns(shopId)).catch((error) => {
+      // Before migration 119 the worker may not read who has which feature. Its events then go without them.
+      if (error?.code !== '42501') throw error;
+      return facts(sql`NULL AS audiences`);
+    });
+    const row = rows[0];
     if (row && !row.on) return 'off';
-    return row?.analytics_id
-      ? { analyticsId: row.analytics_id, secret: row.secret, plan: row.plan, testStore: row.test_store }
-      : null;
+    if (!row?.analytics_id) return null;
+    const { plan } = row;
+    return {
+      analyticsId: row.analytics_id,
+      secret: row.secret,
+      plan,
+      testStore: row.test_store,
+      features:
+        plan && plan !== 'none' && row.audiences
+          ? grantedAccess({ features: PLAN_FEATURES[plan] }, row, new Date()).features
+          : null,
+    };
   }
   /** Null while the store has usage statistics off, and once its data is erased until it installs again. */
   async function identity(shopId: string): Promise<StoreAnalytics | null> {
