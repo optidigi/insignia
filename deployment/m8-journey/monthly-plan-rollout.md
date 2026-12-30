@@ -1,6 +1,6 @@
 # Shopify monthly plans
 
-The [entitlement candidate](monthly-plan-entitlement-policy-candidate.json) maps the Shopify App Pricing handles of the [three plans](../../docs/specification.md#66-recurring-only-commercial-contract) to features. The deployed policy is `INSIGNIA_M5_ENTITLEMENT_POLICY_JSON` in infra's [Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml).
+The [entitlement candidate](monthly-plan-entitlement-policy-candidate.json) maps the Shopify App Pricing handles of the [three plans](../../docs/specification.md#66-recurring-only-commercial-contract) to features. The deployed policy is `INSIGNIA_M5_ENTITLEMENT_POLICY_JSON` in infra's [Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml). Change the mapping in this repository and `PLAN_FEATURES` in [`provider-policy.ts`](../../packages/application/src/entitlement/provider-policy.ts), which usage events use, before infra's copy.
 
 A plan in the policy can also have:
 

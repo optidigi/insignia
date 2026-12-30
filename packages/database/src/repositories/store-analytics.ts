@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { grantedAccess, PLAN_FEATURES } from '@insignia/application';
 import type { DesignerReport, StoreSwitches, UsagePlan } from '@insignia/contracts';
-import { type Kysely, type RawBuilder, sql } from 'kysely';
+import { type Kysely, sql } from 'kysely';
 import type { Database, DatabaseExecutor } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
 import { storeSwitchColumns } from './store-switches.js';
@@ -23,27 +23,22 @@ export const lockDesignerDays = (tx: DatabaseExecutor, shopId: string) =>
 export function createStoreAnalyticsRepository(db: Kysely<Database>) {
   /** `off` when the store turned usage statistics off, null without a row. */
   async function read(shopId: string): Promise<StoreAnalytics | 'off' | null> {
-    const facts = (switches: RawBuilder<unknown>) =>
-      sql<
+    const row = (
+      await sql<
         {
           on: boolean;
           analytics_id: string | null;
           secret: Buffer;
           plan: UsagePlan | null;
           test_store: boolean;
-        } & (StoreSwitches | { audiences: null })
+        } & StoreSwitches
       >`
         SELECT coalesce(p.usage_statistics, true) AS on, a.analytics_id::text, a.secret, n.plan,
-          ${isTestStore} AS test_store, ${switches}
+          ${isTestStore} AS test_store, ${storeSwitchColumns(shopId)}
         FROM shops s LEFT JOIN merchant_preferences p USING (shop_id) LEFT JOIN store_analytics a USING (shop_id)
           LEFT JOIN store_plans n USING (shop_id)
-        WHERE s.shop_id=${shopId}`.execute(db);
-    const { rows } = await facts(storeSwitchColumns(shopId)).catch((error) => {
-      // Before migration 119 the worker may not read who has which feature. Its events then go without them.
-      if (error?.code !== '42501') throw error;
-      return facts(sql`NULL AS audiences`);
-    });
-    const row = rows[0];
+        WHERE s.shop_id=${shopId}`.execute(db)
+    ).rows[0];
     if (row && !row.on) return 'off';
     if (!row?.analytics_id) return null;
     const { plan } = row;
@@ -53,9 +48,7 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
       plan,
       testStore: row.test_store,
       features:
-        plan && plan !== 'none' && row.audiences
-          ? grantedAccess({ features: PLAN_FEATURES[plan] }, row, new Date()).features
-          : null,
+        plan === 'none' ? [] : plan && grantedAccess({ features: PLAN_FEATURES[plan] }, row, new Date()).features,
     };
   }
   /** Null while the store has usage statistics off, and once its data is erased until it installs again. */

@@ -94,7 +94,7 @@ Every later rollback target has the first 108 migrations. Old images keep workin
 | 116 development stores | Keep working, and know only the stores we marked: erased test stores count as merchants again. Apply it before newer images: without it the dashboard fails and no usage event is sent. | First older images, for the same reason. Refuses once an erased store is known as a test store: nothing else remembers that. |
 | 117 cost of a plan | Keep working, but an older web image doesn't update `paid` when a plan changes. Apply it before the new images: without it web saves no plans and the dashboard's stores fail. | First older web images, for the same reason. The costs are read from Shopify again. |
 | 118 stores we wrote to | Keep working, but an older dashboard fails on pages that list a "sent" line. Apply it before a newer web image: without it "I've sent it" fails. | First an older web image. Refuses once such a line exists. |
-| 119 worker reads features per store | Keep working. Apply it before a newer worker image: without it the worker's events and errors go out without the features. | Any time, with the same effect. |
+| 119 worker reads features per store | Keep working. Apply it before a newer worker image: without it the worker's usage events and error reports are lost (`usage_events_failed`). | First older images, for the same reason. |
 
 ## Production artifact custody
 
