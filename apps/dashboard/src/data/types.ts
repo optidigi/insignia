@@ -47,7 +47,8 @@ export type StoreSummary = ViewedStoreRef & {
 };
 
 /** What a suggestion under the search field shows. */
-export type FoundStore = StoreRef & Pick<StoreSummary, 'uninstalledAt' | 'liveProducts' | 'problems' | 'waiting'>;
+export type FoundStore = StoreRef &
+  Pick<StoreSummary, 'uninstalledAt' | 'liveProducts' | 'lastOrderAt' | 'problems' | 'waiting'>;
 
 export type SetupStep = 'product' | 'theme' | 'test' | 'order-card';
 export type StoreProduct = {
@@ -71,17 +72,14 @@ export type StoreDetail = StoreSummary & {
   changes: LoggedChange[];
 };
 
-export const STORE_FILTERS = ['installed', 'attention', 'new', 'no-product', 'uninstalled'] as const;
+/** `all`: also the ones that left. */
+export const STORE_FILTERS = ['all', 'attention', 'new', 'no-product', 'paying', 'uninstalled'] as const;
 export type StoreFilter = (typeof STORE_FILTERS)[number];
 export const STORE_SORTS = ['status', 'name', 'plan', 'products', 'orders', 'last-order', 'installed'] as const;
 export type StoreSort = (typeof STORE_SORTS)[number];
-export type StoreQuery = { search: string; filter: StoreFilter; page: number; sort: StoreSort; reverse: boolean };
-export type StorePage = {
+export type StoreQuery = { search: string; filter: StoreFilter; sort: StoreSort };
+export type StoreList = {
   stores: StoreSummary[];
-  total: number;
-  pages: number;
-  page: number;
-  counts: Record<StoreFilter, number>;
   /** How many stores of the other view the search finds. */
   elsewhere: number;
 };
@@ -120,8 +118,11 @@ export type Problem = {
   needsUs: boolean;
   /** When we stop trying again by itself. */
   retriesUntil: string | null;
-  /** Who told the store about this occurrence. Null when nobody did, or when it was taken back. */
+  /** Who told the store about this occurrence, or passed on the report (`toldTo`). Null when nobody did, when it was
+   * taken back, or when it needs us again. */
   asked: { at: string; by: string } | null;
+  /** The end of Shopify's 30 days, for a privacy request that is stuck. */
+  dueAt: string | null;
 };
 
 export type FeatureUse = {
@@ -153,6 +154,8 @@ export type DeletionRequest = {
   finishedAt: string | null;
   /** Orders the request matched. */
   orders: number | null;
+  /** Who passed on the report of a held one. */
+  asked: Problem['asked'];
 };
 export type DataOverview = {
   requests: DeletionRequest[];
@@ -188,13 +191,15 @@ export type CrashGroup = {
   url: string;
   /** Installed stores of this view where it happened, the latest first, at most ten. Empty when that can't be read. */
   storeRefs: StoreRef[];
+  /** Who passed on the report. Null when nobody did, when it was taken back, or when it's still seen a week later. */
+  asked: Problem['asked'];
 };
 /** `off`: no key for it. `failed`: no answer. */
 export type Crashes = { state: 'off' | 'failed' } | { state: 'read'; groups: CrashGroup[] };
 
 export type Overview = {
   problems: Problem[];
-  newStores: (StoreRef & { installedAt: string; stepsDone: number })[];
+  newStores: (StoreRef & { installedAt: string; stepsDone: number; next: SetupStep | null })[];
   /** `live`: with a live product. `left`: uninstalled, and not erased yet. */
   counts: {
     installed: number;
@@ -208,7 +213,6 @@ export type Overview = {
   orderDays: number[];
   /** Merchants whose plan costs money. */
   paying: { standard: number; pro: number };
-  changes: LoggedChange[];
 };
 
 export type Change =
@@ -219,7 +223,8 @@ export type Change =
   | { action: 'audience'; feature: FeatureId; to: Audience }
   | { action: 'retry'; problemId: string }
   | { action: 'handled'; problemId: string }
-  /** `sent`: we wrote to the store about it. `again`: that is taken back. */
+  /** `sent`: we wrote to the store about it, or passed on the report. `again`: that is taken back. The problem can also
+   * be an error from PostHog, by its ID there. */
   | { action: 'asked'; problemId: string; to: 'sent' | 'again' };
 
 export type LoggedChange = {
@@ -230,12 +235,16 @@ export type LoggedChange = {
   change: Change;
   /** What `retry`, `handled` and `asked` were about. */
   subject: string | null;
+  /** `asked` was about a report, not about a message to the store. */
+  report: boolean;
   /** Null only where `needsReason` asks for none. */
   reason: string | null;
 };
 export type ChangeContext = {
   store: StoreDetail | null;
   problem: Problem | null;
+  /** An error that PostHog has. */
+  error: CrashGroup | null;
   feature: FeatureUse | null;
   /** Stores that gain or lose the feature with this audience; `unknown` depend on a plan we don't know. `testStores`:
    * how many of the ones that gain or lose it are test stores. */
@@ -244,11 +253,13 @@ export type ChangeContext = {
   version: string;
 };
 
+/** How many of our changes System lists. */
+export const CHANGES = 200;
 /** All of it is about one view: merchants, or test stores. Only Features and System are about both. */
 export interface DashboardData {
   now(): Date;
   overview(): Promise<Overview>;
-  stores(query: StoreQuery): Promise<StorePage>;
+  stores(query: StoreQuery): Promise<StoreList>;
   store(id: string): Promise<StoreDetail | null>;
   /** The first six stores with this in their address, and how many the other view has. Also the first four open problems
    * with it in their title, subject or store. */
@@ -261,12 +272,14 @@ export interface DashboardData {
   features(): Promise<FeatureOverview>;
   /** Everything open, oldest first; also what Privacy shows. */
   problems(): Promise<Problem[]>;
-  /** What was tried again or marked as handled, newest first. */
+  /** What we did about problems and errors, newest first. */
   handled(): Promise<LoggedChange[]>;
+  /** What we changed at the stores of both views and on Features, newest first. */
+  everyChange(): Promise<LoggedChange[]>;
   data(): Promise<DataOverview>;
   crashes(): Promise<Crashes>;
   /** What was read last, without waiting for PostHog and without the stores. */
-  knownCrashes(): Crashes;
+  knownCrashes(): Promise<Crashes>;
   analytics(period: Period): Promise<Analytics>;
   system(): Promise<SystemOverview>;
   /** Null when the store, feature or problem isn't there anymore, or the problem's store is erased. */
@@ -278,5 +291,6 @@ export interface DashboardData {
     by: string,
     reason: string | null,
   ): Promise<{ saved: string | null } | 'changed-meanwhile'>;
-  change(id: string): Promise<LoggedChange | null>;
+  /** What these IDs from `apply` are about. */
+  saved(ids: readonly string[]): Promise<LoggedChange[]>;
 }

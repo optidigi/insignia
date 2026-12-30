@@ -11,6 +11,12 @@ const moment = new Intl.DateTimeFormat('en-GB', {
 
 export const count = (value: number, one: string, many = `${one}s`) =>
   `${value.toLocaleString('en-GB')} ${value === 1 ? one : many}`;
+const clock = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, hour: '2-digit', minute: '2-digit' });
+export const formatClock = (time: Date) => clock.format(time);
+export function greeting(time: Date) {
+  const hour = Number(formatClock(time).slice(0, 2));
+  return hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon';
+}
 export const formatDay = (time: string | Date) => day.format(new Date(time));
 export const formatMoment = (time: string | Date) => moment.format(new Date(time));
 
@@ -27,8 +33,10 @@ export const since = (time: string, now: Date) => duration(now.getTime() - Date.
 export function ago(time: string, now: Date): string {
   const milliseconds = now.getTime() - Date.parse(time);
   if (milliseconds < 60_000) return 'just now';
-  const days = Math.round(milliseconds / 86_400_000);
-  if (milliseconds >= 86_400_000) return days === 1 ? 'yesterday' : `${days} days ago`;
+  if (milliseconds >= DAY) {
+    const yesterday = formatDay(time) === formatDay(new Date(now.getTime() - DAY));
+    return yesterday ? 'yesterday' : `${count(Math.floor(milliseconds / DAY), 'day')} ago`;
+  }
   return `${duration(milliseconds).replace(/ minutes?$/, ' min')} ago`;
 }
 /** A person signs in with an address; the screens show the part before the @. */

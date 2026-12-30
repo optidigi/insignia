@@ -72,7 +72,8 @@ function createViewReader(posthog: PostHog, view: View, now: () => number) {
       return known;
     } catch (error) {
       logUnavailable('dashboard_crashes_unavailable', error);
-      return { state: 'failed' };
+      known = { state: 'failed' };
+      return known;
     }
   }
   const crashes = async (): Promise<FoundCrashes> => {
@@ -82,7 +83,7 @@ function createViewReader(posthog: PostHog, view: View, now: () => number) {
   };
   return {
     crashes,
-    /** The last good answer, at once. A new one is asked for meanwhile. */
+    /** The last answer, at once. A new one is asked for meanwhile. */
     knownCrashes(): FoundCrashes {
       void crashes();
       return known;

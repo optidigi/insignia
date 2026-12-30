@@ -17,7 +17,12 @@ export {
   publicationRunning,
 } from './repositories/current-publication.js';
 export type { CustomerPrivacyProcessing, CustomerPrivacyRepository } from './repositories/customer-privacy.js';
-export type { AskedProblemKind, DashboardChange, DashboardProblem } from './repositories/dashboard.js';
+export type {
+  AskedProblemKind,
+  DashboardChange,
+  DashboardProblem,
+  ReportedProblemKind,
+} from './repositories/dashboard.js';
 export type { LeftoverFieldsPage, LeftoverProductFieldsRepository } from './repositories/leftover-product-fields.js';
 export type { LivePriceUse, PreparedDrafts } from './repositories/live-prices.js';
 export { createMerchantPreviewRepository } from './repositories/merchant-preview.js';

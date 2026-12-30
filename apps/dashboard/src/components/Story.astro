@@ -1,0 +1,64 @@
+---
+import Done from '@lucide/astro/icons/check';
+import Bag from '@lucide/astro/icons/shopping-bag';
+import Shop from '@lucide/astro/icons/store';
+import Toggle from '@lucide/astro/icons/toggle-right';
+import type { LoggedChange, StoreDetail } from '../data/types.ts';
+import { personName } from '../lib/format.ts';
+import { type Issue, issueHref, problemIssues } from '../lib/issues.ts';
+import { changeText } from '../lib/words.ts';
+import AreaIcon from './AreaIcon.astro';
+import StoreName from './StoreName.astro';
+import Time from './Time.astro';
+
+/** What happened, newest first: what we changed, and at a store also its problems and dates. */
+interface Props {
+  changes: readonly LoggedChange[];
+  store?: StoreDetail;
+  atMost?: number;
+}
+const { changes, store, atMost = Number.POSITIVE_INFINITY } = Astro.props;
+type Event = { at: string } & ({ change: LoggedChange } | { issue: Issue } | { icon: typeof Bag; says: string });
+const events: Event[] = [
+  ...changes.map((change) => ({ at: change.at, change })),
+  ...(store
+    ? [
+        ...problemIssues(store.openProblems).map((issue) => ({ at: issue.lastAt, issue })),
+        ...(store.lastOrderAt ? [{ at: store.lastOrderAt, icon: Bag, says: 'Last order with a design' }] : []),
+        ...(store.uninstalledAt ? [{ at: store.uninstalledAt, icon: Shop, says: 'Removed Insignia' }] : []),
+        { at: store.installedAt, icon: Shop, says: 'Installed Insignia' },
+      ]
+    : []),
+];
+const shown = events.sort((a, b) => b.at.localeCompare(a.at)).slice(0, atMost);
+---
+
+<ul>
+  {
+    shown.map((event) => (
+      <li class="event">
+        {'issue' in event ? (
+          <span class:list={['tile tiny', event.issue.state === 'bad' && 'bad']}><AreaIcon area={event.issue.area} /></span>
+        ) : 'icon' in event ? (
+          <span class="tile tiny"><event.icon class="icon" aria-hidden="true" /></span>
+        ) : (
+          <span class="tile tiny">{'problemId' in event.change.change ? <Done class="icon" aria-hidden="true" /> : <Toggle class="icon" aria-hidden="true" />}</span>
+        )}
+        <p class="text wrap-anywhere">
+          {'issue' in event ? (
+            <a href={Astro.locals.inView(issueHref(event.issue.id))} data-opens="sheet" class="tap">{event.issue.title}</a>
+          ) : 'icon' in event ? (
+            event.says
+          ) : (
+            <Fragment>
+              <b>{personName(event.change.by)}</b> {changeText(event.change)}
+              {!store && event.change.store && <span class="quiet small block"><StoreName store={event.change.store} /></span>}
+              {event.change.reason && <span class="quiet small block">“{event.change.reason}”</span>}
+            </Fragment>
+          )}
+        </p>
+        <p class="quiet small"><Time at={event.at} /></p>
+      </li>
+    ))
+  }
+</ul>

@@ -1,0 +1,14 @@
+---
+import { type Issue, isError, reported } from '../lib/issues.ts';
+import Press from './Press.astro';
+
+/** Takes back that the store was told, or that the report was passed on. */
+interface Props {
+  issue: Issue;
+  back: string;
+}
+const { issue, back } = Astro.props;
+const bug = isError(issue) && issue.words.state === 'bug';
+---
+
+<Press does="again" problems={issue.state === 'passed' ? reported(issue) : issue.problems} back={back}>{bug ? 'Put back in Bugs' : 'Put back in To do'}</Press>

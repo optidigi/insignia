@@ -10,11 +10,14 @@ import {
   type Source,
   type StoredException,
 } from '../src/data/dashboard.ts';
-import { AUDIENCES, FEATURES } from '../src/data/types.ts';
-import { problemAction, problemAdvice } from '../src/lib/issues.ts';
-import { storeMessage } from '../src/lib/messages.ts';
-import { needsUsNow } from '../src/lib/problems.ts';
+import { AUDIENCES, FEATURES, type Problem, type ProblemKind, type StoreFilter } from '../src/data/types.ts';
+import { ownPath } from '../src/lib/back.ts';
+import { errorIssues, problemAction, problemIssue, problemIssues } from '../src/lib/issues.ts';
+import { storeMessage, toldTo } from '../src/lib/messages.ts';
+import { isPressing, needsUsNow } from '../src/lib/problems.ts';
+import { readTodo } from '../src/lib/todo.ts';
 import type { View } from '../src/lib/view.ts';
+import { changeText, reportReturns } from '../src/lib/words.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
 const now = new Date('2026-12-28T12:00:00Z');
@@ -100,21 +103,19 @@ test('every fact is in one view: merchants in Live, test stores in Test', async 
   const source = createSampleSource('busy', () => now);
   const facts = async (view: View) => {
     const dashboard = createDashboard(source, view);
-    const query = { search: '', page: 1, sort: 'name', reverse: false } as const;
     const all = await Promise.all(
-      (['installed', 'uninstalled'] as const).map(
-        async (filter) => (await dashboard.stores({ ...query, filter })).total,
+      (['all', 'uninstalled'] as const).map(
+        async (filter) => (await dashboard.stores({ search: '', sort: 'name', filter })).stores.length,
       ),
     );
-    const { counts, changes } = await dashboard.overview();
+    const { counts } = await dashboard.overview();
     const { requests, problems: held, statisticsOff } = await dashboard.data();
     const { stuck, shoppers, installed } = await dashboard.analytics(30);
-    assert.deepEqual([counts.installed, counts.left, installed], [...all, all[0]]);
+    assert.deepEqual([counts.installed + counts.left, counts.left, installed], [...all, counts.installed]);
     const named = [
       ...(await dashboard.problems()),
       ...held,
       ...requests,
-      ...changes,
       ...(await dashboard.handled()),
       ...stuck,
       ...(shoppers.state === 'read' ? shoppers.busiest : []),
@@ -122,40 +123,35 @@ test('every fact is in one view: merchants in Live, test stores in Test', async 
     ];
     for (const { store } of named) assert.ok(!store || store.id.startsWith(view === 'test' ? 't' : 's'), store?.id);
     return {
-      stores: all[0]! + all[1]!,
+      stores: all[0] ?? 0,
       problems: (await dashboard.problems()).length,
       requests: requests.length,
       erased: requests.filter(({ store }) => !store).length,
-      settings: changes.filter(({ store }) => !store).length,
     };
   };
   const [live, own] = [await facts('live'), await facts('test')];
   assert.equal(live.stores + own.stores, (await source.stores()).length);
   assert.equal(live.problems + own.problems, (await source.problems()).length);
-  assert.equal(live.requests + own.requests, (await source.requests()).requests.length);
+  assert.equal(live.requests + own.requests, (await source.requests()).length);
   assert.ok(own.stores && own.problems && own.requests);
   assert.deepEqual([live.erased, own.erased], [2, 1]);
-  assert.deepEqual([live.settings, own.settings], [1, 0]);
 });
 
 test('many changes in one view don’t push out those of the other', async () => {
   const source = createSampleSource('busy', () => now);
-  const read = async (view: View) => {
-    const dashboard = createDashboard(source, view);
-    return [(await dashboard.overview()).changes, await dashboard.handled()];
-  };
-  const before = await read('live');
-  assert.ok(before[0]?.length && before[1]?.length);
+  const read = () => createDashboard(source, 'live').handled();
+  const before = await read();
+  assert.ok(before.length);
   const change = { action: 'statistics', storeId: 't1', to: 'off', erase: false } as const;
   for (let index = 0; index < 250; index++) await source.write(change, {} as Seen, 'a@example.com', 'Again');
-  assert.deepEqual(await read('live'), before);
-  assert.equal((await read('test'))[0]?.[0]?.store?.id, 't1');
+  assert.deepEqual(await read(), before);
 });
 
 test('Features and System say the same in both views', async () => {
   const [live, own] = [sample(), sample(undefined, 'test')];
   assert.deepEqual(await live.features(), await own.features());
   assert.deepEqual(await live.system(), await own.system());
+  assert.deepEqual(await live.everyChange(), await own.everyChange());
   const { merchants, marked, features } = await live.features();
   assert.equal(merchants, (await live.overview()).counts.installed);
   // The other company's store isn't ours to try a feature on.
@@ -202,30 +198,118 @@ test('a problem that the store was told about needs us no more, until that is ta
   const { id, store } = problem;
   const read = async () => {
     const { problems, waiting } = (await dashboard().store(store.id)) ?? {};
-    const query = { search: store.domain, filter: 'attention', page: 1, sort: 'name', reverse: false } as const;
-    const { counts, total } = await dashboard().stores(query);
+    const query = { search: store.domain, filter: 'attention', sort: 'name' } as const;
+    const listed = (await dashboard().stores(query)).stores.length;
     const now = (await dashboard().problems()).find((one) => one.id === id);
-    return [problems, waiting, counts.attention, total, now && needsUsNow(now), now?.asked?.by];
+    return [problems, waiting, listed, now && needsUsNow(now), now?.asked?.by];
   };
   const press = async (to: 'sent' | 'again', by: string, version?: string) => {
     const change = { action: 'asked', problemId: id, to } as const;
     const seen = version ?? (await dashboard().changeContext(change))?.version ?? '';
     return { seen, answer: await dashboard().apply(change, seen, by, null) };
   };
-  const before = [1, 0, 1, 1, true, undefined];
+  const before = [1, 0, 1, true, undefined];
   assert.deepEqual(await read(), before);
   const { seen } = await press('sent', 'a@example.com');
-  assert.deepEqual(await read(), [0, 1, 0, 0, false, 'a@example.com']);
+  assert.deepEqual(await read(), [0, 1, 0, false, 'a@example.com']);
   assert.equal((await press('sent', 'b@example.com', seen)).answer, 'changed-meanwhile');
   await press('again', 'b@example.com');
   assert.deepEqual(await read(), before);
+});
+
+test('a report that was passed on holds a week, unless the error is still seen after it', async () => {
+  let [time, lastSeenAt] = [now, now.toISOString()];
+  const base = createSampleSource('busy', () => time);
+  const source: Source = {
+    ...base,
+    crashes: async (view) => {
+      const found = await base.crashes(view);
+      if (found.state !== 'read') return found;
+      return { ...found, groups: found.groups.map((group) => ({ ...group, lastSeenAt })) };
+    },
+  };
+  const dashboard = () => createDashboard(source, 'live');
+  const change = { action: 'asked', problemId: 'e1', to: 'sent' } as const;
+  const press = async (to: 'sent' | 'again', version?: string) => {
+    const seen = version ?? (await dashboard().changeContext({ ...change, to }))?.version ?? '';
+    return { seen, answer: await dashboard().apply({ ...change, to }, seen, 'a@example.com', null) };
+  };
+  const state = async () => {
+    const found = errorIssues(await dashboard().crashes(), time).find(({ id }) => id === 'e1');
+    return found?.state;
+  };
+  assert.equal(await state(), 'bug');
+  const { seen, answer } = await press('sent');
+  assert.equal(await state(), 'passed');
+  assert.equal((await press('sent', seen)).answer, 'changed-meanwhile');
+  assert.ok(answer !== 'changed-meanwhile' && answer.saved);
+  const [logged] = await dashboard().saved([answer.saved]);
+  assert.equal(logged && changeText(logged), 'passed on the report about “Crash in the Designer”');
+  assert.equal((await dashboard().handled())[0]?.id, answer.saved);
+  const week = 7 * 24 * 60 * 60_000;
+  lastSeenAt = new Date(+now + week).toISOString();
+  time = new Date(+now + 2 * week);
+  assert.equal(await state(), 'passed');
+  lastSeenAt = new Date(+now + week + 1).toISOString();
+  assert.equal(await state(), 'bug');
+  await press('sent');
+  assert.equal(await state(), 'passed');
+  await press('again');
+  assert.equal(await state(), 'bug');
+  for (const problemId of ['nothing', 'x2'])
+    assert.equal(await dashboard().changeContext({ ...change, problemId }), null, problemId);
+  // An outage solves itself.
+  assert.equal(await dashboard().changeContext({ ...change, problemId: 'e3' }), null);
+});
+
+test('an error that is passed on in Test is not passed on, listed or counted in Live', async () => {
+  const source = createSampleSource('busy', () => now);
+  const [live, own] = [createDashboard(source, 'live'), createDashboard(source, 'test')];
+  // It is at merchants too.
+  const change = { action: 'asked', problemId: 'e1', to: 'sent' } as const;
+  await own.apply(change, (await own.changeContext(change))?.version ?? '', 'a@example.com', null);
+  const read = async (view: View) => {
+    const dashboard = createDashboard(source, view);
+    const found = errorIssues(await dashboard.crashes(), now).find(({ id }) => id === 'e1');
+    const listed = (await dashboard.handled()).filter(
+      (entry) => 'problemId' in entry.change && entry.change.problemId === 'e1',
+    );
+    return [found?.state, listed.length];
+  };
+  assert.deepEqual(await read('test'), ['passed', 1]);
+  assert.deepEqual(await read('live'), ['bug', 0]);
+  assert.ok(await live.changeContext(change));
+});
+
+test('a report about a deadline says when it needs us again, and near it not everything is fine', () => {
+  const days = (count: number) => ({ dueAt: new Date(+now + count * 24 * 60 * 60_000).toISOString() });
+  assert.deepEqual(
+    [days(7), days(6.9), days(-1), { dueAt: null }].map((problem) => isPressing(problem, now)),
+    [false, true, true, false],
+  );
+  assert.match(reportReturns(days(8), now), /7 days before Shopify’s 30 days/);
+  assert.match(reportReturns(days(-1), now), /7 days later, unless/);
+  assert.match(reportReturns({ dueAt: null }, now), /once it’s solved/);
+  assert.match(reportReturns(null, now), /still seen more than 7 days later/);
+});
+
+test('a failed privacy message has its deadline on Home, also once it was passed on, and is counted once', async () => {
+  const [found] = (await sample().problems()).filter(({ kind }) => kind === 'message-failed');
+  assert.ok(found?.dueAt);
+  const todo = (asked: Problem['asked']) =>
+    readTodo({ problems: [{ ...found, asked }], crashes: { state: 'read', groups: [] }, system: null }, now);
+  const open = todo(null);
+  assert.deepEqual([open.count, open.urgent.length, open.passedSoon.length, open.errors.all.length], [1, 1, 0, 1]);
+  const passed = todo({ at: now.toISOString(), by: 'a@example.com' });
+  assert.deepEqual([passed.count, passed.passedSoon.length, passed.errors.passed.length], [0, 1, 1]);
 });
 
 test('there is a message for the store only where it can do something', async () => {
   const problems = [...(await sample().problems()), ...(await sample(undefined, 'test').problems())];
   for (const { id, kind, subject } of problems) {
     const context = await sample().changeContext({ action: 'asked', problemId: id, to: 'sent' });
-    assert.equal(context !== null, storeMessage(kind, [subject]) !== null, kind);
+    assert.equal(context !== null, toldTo(kind) !== null, kind);
+    assert.equal(storeMessage(kind, [subject]) !== null, toldTo(kind) === 'store', kind);
   }
   assert.equal(storeMessage('order-unread', ['Shopify ID 1']), null);
   assert.equal(storeMessage('shopify-unreachable', [null]), null);
@@ -263,9 +347,9 @@ test('an error names only installed stores of its own view', async () => {
   assert.deepEqual(Object.keys(live[0] ?? {}), ['id', 'domain']);
 });
 
-test('the list of merchants starts with who needs us, and sorts by a number both ways', async () => {
-  const list = async (sort: 'status' | 'orders', reverse = false) =>
-    (await sample().stores({ search: '', filter: 'installed', page: 1, sort, reverse })).stores;
+test('the list of merchants starts with who needs us, and sorts by a number', async () => {
+  const list = async (sort: 'status' | 'orders') =>
+    (await sample().stores({ search: '', filter: 'all', sort })).stores.filter(({ uninstalledAt }) => !uninstalledAt);
   const waiting = (await list('status')).map(({ problems }) => problems > 0);
   assert.ok(waiting[0]);
   assert.deepEqual(
@@ -277,7 +361,84 @@ test('the list of merchants starts with who needs us, and sorts by a number both
     most,
     most.toSorted((a, b) => b - a),
   );
-  assert.ok((await list('orders', true))[0]!.ordersLast30Days <= (most.at(-1) ?? 0));
+});
+
+test('a number on Home opens exactly the stores that it counts', async () => {
+  for (const view of ['live', 'test'] as const) {
+    const dashboard = sample(undefined, view);
+    const { counts, paying, newStores } = await dashboard.overview();
+    const listed = async (filter: StoreFilter) =>
+      (await dashboard.stores({ search: '', filter, sort: 'name' })).stores.length;
+    assert.deepEqual(await Promise.all((['new', 'no-product', 'paying', 'uninstalled'] as const).map(listed)), [
+      newStores.length,
+      counts.installed - counts.live,
+      paying.pro + paying.standard,
+      counts.left,
+    ]);
+  }
+});
+
+test('every problem that needs us is one job on Home, and none once the store was told', async () => {
+  const problems = [...(await sample().problems()), ...(await sample(undefined, 'test').problems())];
+  const jobs = {
+    'connection-lost': 'write',
+    'order-unmatched': 'write',
+    'order-changed': 'write',
+    'publish-stopped': 'write',
+    'publish-conflict': 'write',
+    'email-uncertain': 'write',
+    'store-blocked': 'write',
+    'order-unread': 'retry',
+    'file-cleanup': 'retry',
+    'message-failed': 'report',
+    'erasure-held': 'report',
+  } as Partial<Record<ProblemKind, string>>;
+  const kinds = new Set(problems.filter(needsUsNow).map(({ kind }) => kind));
+  assert.ok(kinds.size > 5);
+  for (const problem of problems) {
+    const { job } = problemIssue({ first: problem, all: [problem] });
+    assert.equal(job, needsUsNow(problem) ? jobs[problem.kind] : null, problem.kind);
+  }
+  const count = (some: Problem[]) => {
+    const { jobs, other, urgent, count } = readTodo({ problems: some, crashes: { state: 'off' }, system: null }, now);
+    assert.equal(Object.values(jobs).flat().length + other.length + urgent.length, count);
+    return count;
+  };
+  assert.equal(count(problems), problemIssues(problems.filter(needsUsNow)).length);
+  const told = problems.map((problem) => ({ ...problem, asked: { at: now.toISOString(), by: 'a@example.com' } }));
+  assert.equal(count(told), 0);
+});
+
+test('Home never says that all is fine while a part of the monitor is unknown', async () => {
+  const unread = async (monitor: { backupAt: string; overdue: number | null } | null, view: View = 'live') => {
+    const dashboard = sample(
+      (source) => ({ background: async () => ({ ...(await source.background()), monitor }) }),
+      view,
+    );
+    return readTodo({ problems: [], crashes: { state: 'off' }, system: await dashboard.system() }, now).unread;
+  };
+  const backupAt = now.toISOString();
+  assert.deepEqual(await unread({ backupAt, overdue: 0 }), []);
+  assert.deepEqual(await unread({ backupAt, overdue: null }), ['Deleting old data']);
+  assert.deepEqual(await unread(null), ['Backup', 'Deleting old data']);
+});
+
+test('one request reads the background once', async () => {
+  let times = 0;
+  const dashboard = sample((source) => ({
+    background: () => {
+      times++;
+      return source.background();
+    },
+  }));
+  await Promise.all([dashboard.system(), dashboard.system(), dashboard.data()]);
+  assert.equal(times, 1);
+});
+
+test('a way back is always a path of ours', () => {
+  for (const path of ['/', '/merchants/s1?tab=products', '/test/errors?show=bug']) assert.equal(ownPath(path), path);
+  for (const path of [null, '', '//', '//evil.example', '/.//evil.example', '/\\evil.example', 'https://evil.example/'])
+    assert.equal(ownPath(path), null, String(path));
 });
 
 test('a change that someone else made first is not written over', async () => {
@@ -287,7 +448,7 @@ test('a change that someone else made first is not written over', async () => {
   const { version } = (await dashboard().changeContext(change)) ?? { version: '' };
   const first = await dashboard().apply(change, version, 'a@example.com', 'First');
   assert.ok(first !== 'changed-meanwhile' && first.saved);
-  assert.equal((await dashboard().change(first.saved))?.by, 'a@example.com');
+  assert.equal((await dashboard().saved([first.saved]))[0]?.by, 'a@example.com');
   assert.equal(await dashboard().apply({ ...change, to: 9 }, version, 'b@example.com', 'Second'), 'changed-meanwhile');
   assert.equal((await dashboard().store('s1'))?.productLimit.limit, 3);
 });
@@ -330,7 +491,8 @@ test('a problem of an erased store asks for a report, because nothing can be tri
   }));
   for (const problem of await dashboard.problems()) {
     assert.equal(problemAction(problem), null);
-    assert.doesNotMatch(Object.values(problemAdvice(problem)).join(), /try/i);
+    const { job, next, todo } = problemIssue({ first: problem, all: [problem] });
+    if (job) assert.doesNotMatch([job, next, todo].join(), /try|write/i);
     assert.equal(await dashboard.changeContext({ action: 'retry', problemId: problem.id }), null);
   }
   assert.ok((await sample().problems()).some((problem) => problemAction(problem) === 'retry'));

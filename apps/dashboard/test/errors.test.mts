@@ -33,6 +33,7 @@ const shown = (report: ErrorReport, hoursAgo = 1) => {
       days: [],
       url: 'https://eu.posthog.com',
       storeRefs: [],
+      asked: null,
     },
     now,
   );

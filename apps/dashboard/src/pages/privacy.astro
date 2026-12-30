@@ -1,46 +1,51 @@
 ---
 import Chevron from '@lucide/astro/icons/chevron-right';
-import Card from '../components/Card.astro';
+import Act from '../components/Act.astro';
 import Empty from '../components/Empty.astro';
-import IssueRows from '../components/IssueRows.astro';
-import Share from '../components/Share.astro';
+import Heading from '../components/Heading.astro';
+import Page from '../components/Page.astro';
+import PassedOn from '../components/PassedOn.astro';
+import PutBack from '../components/PutBack.astro';
+import Row from '../components/Row.astro';
 import Status from '../components/Status.astro';
 import StoreName from '../components/StoreName.astro';
 import Tabs from '../components/Tabs.astro';
+import Time from '../components/Time.astro';
 import type { DeletionRequest } from '../data/types.ts';
 import Layout from '../layouts/Layout.astro';
 import { count, formatDay, since } from '../lib/format.ts';
-import { problemIssues } from '../lib/issues.ts';
-import { button } from '../lib/ui.ts';
+import { issueHref, problemIssues } from '../lib/issues.ts';
+import { daysLeft } from '../lib/problems.ts';
 
-const DAY = 24 * 60 * 60_000;
-/** Shopify gives 30 days. */
-const TERM = 30;
 const { data, inView } = Astro.locals;
 const { requests, posthog, problems, statisticsOff } = await data.data();
 const now = data.now();
 const issues = problemIssues(problems);
 const kinds: Record<DeletionRequest['kind'], string> = {
-  store: 'Delete a store',
-  shopper: 'Delete a customer',
-  copy: 'Copy of a customer’s data',
+  store: 'Delete a store’s data',
+  shopper: 'Delete a shopper’s data',
+  copy: 'Send a shopper’s data to the store',
 };
 const states = {
-  waiting: { mark: 'wait', name: 'Starts soon' },
-  running: { mark: 'wait', name: 'Deleting now' },
-  held: { mark: 'bad', name: 'Needs you' },
-  done: { mark: 'good', name: 'Done' },
+  waiting: ['wait', 'Starts soon'],
+  running: ['wait', 'Deleting now'],
+  held: ['bad', 'Needs you'],
+  passed: ['wait', 'Passed on'],
+  done: ['good', 'Done'],
 } as const;
-const open = requests.filter(({ state }) => state !== 'done');
-const lists = { all: requests, open, done: requests.filter(({ state }) => state === 'done') };
-const filter = (['open', 'done'] as const).find((name) => name === Astro.url.searchParams.get('show')) ?? 'all';
-const shown = [...lists[filter]].sort((a, b) => Number(a.state === 'done') - Number(b.state === 'done'));
-const used = ({ askedAt }: DeletionRequest) => Math.min(TERM, Math.floor((now.getTime() - Date.parse(askedAt)) / DAY));
-const tabs = [
-  { href: '/privacy', name: 'All', count: lists.all.length, current: filter === 'all' },
-  { href: '/privacy?show=open', name: 'Open', count: lists.open.length, current: filter === 'open' },
-  { href: '/privacy?show=done', name: 'Done', count: lists.done.length, current: filter === 'done' },
-];
+const left = (askedAt: string) => {
+  const days = daysLeft(askedAt, now);
+  return days ? `${count(days, 'day')} left` : 'the 30 days are over';
+};
+const lists = {
+  all: [...requests].sort((a, b) => Number(a.state === 'done') - Number(b.state === 'done')),
+  open: requests.filter(({ state }) => state !== 'done'),
+  done: requests.filter(({ state }) => state === 'done'),
+};
+const names = { all: 'All', open: 'Open', done: 'Done' };
+const FILTERS = ['all', 'open', 'done'] as const;
+const filter = FILTERS.find((name) => name === Astro.url.searchParams.get('show')) ?? 'all';
+const shown = lists[filter];
 const byMail = [
   {
     who: 'A shopper wants their data deleted',
@@ -53,85 +58,59 @@ const byMail = [
 ];
 ---
 
-<Layout title="Privacy">
-  <p class="mb-4 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-    <Status kind={issues.length ? 'bad' : 'good'} class="size-5" />
-    <span class="text-base font-semibold">{issues.length ? `${count(issues.length, 'deletion')} need${issues.length === 1 ? 's' : ''} you` : 'All deletions are on time'}</span>
-  </p>
-  <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-6">
-    <div class="grid min-w-0 gap-4">
-      {issues.length > 0 && <Card title="Needs you" flush><IssueRows issues={issues} /></Card>}
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 class="font-semibold">Requests from Shopify</h2>
-        <Tabs label="Show" items={tabs} />
-      </div>
-      <Card flush>
-        {
-          shown.length ? (
-            <table class="data-table">
-              <thead><tr><th>Request</th><th>Store</th><th>Progress</th></tr></thead>
-              <tbody>
-                {shown.map((request) => {
-                  const { mark, name } = states[request.state];
-                  return (
-                    <tr class="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:gap-x-3 max-lg:px-4 max-lg:py-2.5">
-                      <td class="whitespace-nowrap max-lg:h-auto max-lg:p-0!">
-                        <span class="font-medium">{kinds[request.kind]}</span>
-                        <span class="block text-[0.8125rem] text-muted-foreground max-lg:hidden">{formatDay(request.askedAt)}{request.orders !== null && ` · ${count(request.orders, 'order')}`}</span>
-                      </td>
-                      <td class="w-2/5 max-w-0 max-lg:order-3 max-lg:h-auto max-lg:w-auto max-lg:max-w-none max-lg:min-w-0 max-lg:p-0! max-lg:text-[0.8125rem]">
-                        <span class="flex">{request.store ? <StoreName store={request.store} /> : <span class="text-muted-foreground">Address deleted too</span>}</span>
-                      </td>
-                      <td class="w-44 max-lg:row-span-2 max-lg:h-auto max-lg:w-auto max-lg:p-0!">
-                        <Status kind={mark}>{request.kind === 'copy' && request.state === 'done' ? 'Ready in Insignia' : name}</Status>
-                        {request.state === 'done' ? (
-                          request.finishedAt && request.kind !== 'copy' && <span class="block pl-5 text-[0.8125rem] text-muted-foreground max-lg:hidden">{formatDay(request.finishedAt)}</span>
-                        ) : (
-                          <span class="mt-1 flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground"><Share parts={[used(request)]} whole={TERM} class="w-16!" />{TERM - used(request)} days left</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          ) : (
-            <Empty title={filter === 'open' ? 'No open requests' : 'No requests in the last 90 days'} kind={filter === 'open' ? 'good' : 'none'} />
-          )
-        }
-      </Card>
-      <p class="text-[0.8125rem] text-muted-foreground">
-        Shopify sends these by itself and we handle them by ourselves. Shown for 90 days.
-        {posthog.waiting && posthog.oldestAt ? ` PostHog is still deleting the statistics of ${count(posthog.waiting, 'store')}, for ${since(posthog.oldestAt, now)} now; 10 to 12 is normal.` : ''}
-      </p>
-    </div>
-
-    <div class="grid gap-4">
-      <Card title="Asked by email" flush>
-        <ul class="divide-y">
-          <li class="grid justify-items-start gap-2.5 p-4">
-            <p class="font-medium">A store or its staff doesn’t want to be measured</p>
-            <a class={button()} data-opens="dialog" href={inView('/choose?action=statistics')}>Turn off statistics</a>
+<Layout title="Privacy requests" parent="/privacy">
+  <Page title="Privacy requests" note="Shopify asks these for a store or a shopper. Insignia does them by itself." back={{ href: '/', name: 'Home' }}>
+    <Tabs slot="bar" label="Show" items={FILTERS.map((name) => ({ href: name === 'all' ? '/privacy' : `/privacy?show=${name}`, name: names[name], count: lists[name].length, current: name === filter }))} />
+    {filter !== 'done' && issues.length > 0 && (
+      <ul class="card">
+        {issues.map((issue) => (
+          <Row title={issue.title} href={issueHref(issue.id)} opens="sheet">
+            <Fragment slot="about">{issue.store && <Fragment><StoreName store={issue.store} /> · </Fragment>}{left(issue.firstAt)}{issue.told && <Fragment> · <PassedOn told={issue.told} /></Fragment>}</Fragment>
+            {issue.told ? <PutBack issue={issue} back={inView('/privacy')} /> : <Act issue={issue} back={inView('/privacy')} />}
+          </Row>
+        ))}
+      </ul>
+    )}
+    <ul class="card">
+      {shown.map((request) => {
+        const [mark, name] = states[request.asked ? 'passed' : request.state];
+        return (
+          <li class="row">
+            <div class="text">
+              <p class="font-medium">{kinds[request.kind]}</p>
+              <p class="quiet small">
+                {request.store ? <StoreName store={request.store} /> : 'Address deleted too'} · asked <Time at={request.askedAt} />{request.orders !== null && ` · ${count(request.orders, 'order')}`}
+                {request.state === 'done' ? request.finishedAt && request.kind !== 'copy' && ` · done on ${formatDay(request.finishedAt)}` : ` · ${left(request.askedAt)}`}
+              </p>
+            </div>
+            <Status kind={mark}>{request.kind === 'copy' && request.state === 'done' ? 'Ready in Insignia' : name}</Status>
           </li>
-          {byMail.map(({ who, what }) => (
-            <li>
-              <details class="group">
-                <summary class="flex min-h-12 items-center gap-2 px-4 py-2 font-medium hover:bg-muted/60 [&::-webkit-details-marker]:hidden">{who}<Chevron class="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" /></summary>
-                <p class="px-4 pb-4 text-muted-foreground">{what}</p>
-              </details>
-            </li>
-          ))}
-        </ul>
-      </Card>
-      <Card title="Statistics are off" note={statisticsOff.length ? String(statisticsOff.length) : undefined} flush>
-        {
-          statisticsOff.length ? (
-            <ul class="divide-y">{statisticsOff.map((store) => <li class="relative flex min-h-11 items-center gap-3 px-4 hover:bg-muted/60"><StoreName store={store} class="row-link flex-1" /><Chevron class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /></li>)}</ul>
-          ) : (
-            <p class="p-4 text-muted-foreground">For no store.</p>
-          )
-        }
-      </Card>
+        );
+      })}
+      {shown.length === 0 && <li><Empty title={filter === 'open' ? 'No open requests' : 'No requests in the last 90 days'} good={filter === 'open'} /></li>}
+    </ul>
+    <p class="note">
+      Shown for 90 days.
+      {posthog.waiting && posthog.oldestAt ? ` PostHog is still deleting the statistics of ${count(posthog.waiting, 'store')}, for ${since(posthog.oldestAt, now)} now; 10 to 12 is normal.` : ''}
+    </p>
+
+    <Heading title="Asked by email" />
+    <div class="card">
+      <div class="row">
+        <p class="text font-medium">A store or its staff doesn’t want to be measured</p>
+        <a class="button" data-opens="dialog" href={inView('/choose?action=statistics')}>Turn off statistics</a>
+      </div>
+      {byMail.map(({ who, what }) => (
+        <details class="job border-t">
+          <summary class="row"><span class="text font-medium">{who}</span><Chevron class="icon turn" aria-hidden="true" /></summary>
+          <p class="quiet px-4 pb-4">{what}</p>
+        </details>
+      ))}
     </div>
-  </div>
+    <Heading title="Statistics are off" note={statisticsOff.length ? String(statisticsOff.length) : undefined} />
+    <ul class="card">
+      {statisticsOff.map((store) => <Row><StoreName slot="title" store={store} cover /><Fragment slot="about">Only the store can turn it on</Fragment><Chevron class="icon quiet" aria-hidden="true" /></Row>)}
+      {statisticsOff.length === 0 && <li class="row quiet">For no store.</li>}
+    </ul>
+  </Page>
 </Layout>

@@ -1,0 +1,169 @@
+---
+import Out from '@lucide/astro/icons/arrow-up-right';
+import Done from '@lucide/astro/icons/check';
+import Checks from '@lucide/astro/icons/list-checks';
+import type { StoreDetail, StoreProduct, StoreQuery } from '../data/types.ts';
+import { cameFrom } from '../lib/back.ts';
+import { changeUrl } from '../lib/change.ts';
+import { ago, count, DAY, formatDay, shortDomain } from '../lib/format.ts';
+import { problemIssues } from '../lib/issues.ts';
+import { listHref, storeHref } from '../lib/list.ts';
+import { viewPath, viewWords } from '../lib/view.ts';
+import {
+  exceptionEnd,
+  featureNames,
+  featureReason,
+  isGift,
+  limitText,
+  planText,
+  productStates,
+  setupNames,
+  testStoreText,
+} from '../lib/words.ts';
+import Bars from './Bars.astro';
+import Empty from './Empty.astro';
+import Heading from './Heading.astro';
+import Page from './Page.astro';
+import StoreProblem from './StoreProblem.astro';
+import Story from './Story.astro';
+import Tabs from './Tabs.astro';
+import Time from './Time.astro';
+
+/** One store: what to do there, how it is going, and its facts. */
+interface Props {
+  store: StoreDetail;
+  query: StoreQuery;
+}
+const { store, query } = Astro.props;
+const { data, view, inView } = Astro.locals;
+const now = data.now();
+const name = shortDomain(store.domain);
+const plan = planText(store.plan);
+const left = store.uninstalledAt !== null;
+const TABS = ['overview', 'products', 'activity'] as const;
+const names = { overview: 'Overview', products: 'Products', activity: 'Activity' };
+const tab = TABS.find((one) => one === Astro.url.searchParams.get('tab')) ?? 'overview';
+const came = cameFrom(Astro.url, Astro.request, view);
+// From another store, the list is beside it.
+const from = came?.href.startsWith('/merchants') ? null : came;
+const link = (to: (typeof TABS)[number]) =>
+  listHref(storeHref(store.id), query, {
+    ...(from && { from: viewPath(view, from.href) }),
+    ...(to !== 'overview' && { tab: to }),
+  });
+const back = inView(link(tab));
+
+const rank = { bad: 0, bug: 1, asked: 2, passed: 2, wait: 3 };
+const issues = problemIssues(store.openProblems).sort((a, b) => rank[a.state] - rank[b.state]);
+const done = store.setup.filter((step) => step.done).length;
+const next = store.setup.find((step) => !step.done)?.step;
+const days = Math.floor((now.getTime() - Date.parse(store.installedAt)) / DAY);
+const { exception: limitException, limit } = store.productLimit;
+const limited = limitException && !limitException.ended;
+const dots: Record<StoreProduct['state'], string> = {
+  live: 'good',
+  draft: '',
+  publishing: 'wait',
+  stopped: 'bad',
+  off: '',
+  deleted: '',
+};
+const note = left
+  ? `Left on ${formatDay(store.uninstalledAt ?? '')}. Its data is deleted when Shopify asks, usually within days.`
+  : `${store.plan ? (store.plan.plan === 'none' || isGift(store.plan) ? plan.name : `${plan.name} plan`) : 'Plan not known'} · ${store.orders.last30Days ? `${count(store.orders.last30Days, 'order')} in 30 days` : store.orders.total ? 'no orders in 30 days' : 'no orders yet'}`;
+---
+
+<Page title={name} note={note} back={from ?? { href: listHref('/merchants', query), name: viewWords[view].list }} backOnPhone={!from}>
+  <a slot="act" class="button max-wide:w-(--control) max-wide:p-0" href={`https://${store.domain}`} rel="noreferrer" aria-label="Open the shop"><span class="computer">Open the shop</span><Out class="out" aria-hidden="true" /></a>
+  <Tabs slot="bar" label="Parts of this store" items={TABS.map((one) => ({ href: link(one), name: names[one], count: one === 'products' ? store.products.total : undefined, current: one === tab }))} />
+  {
+    tab === 'products' ? (
+      store.products.total === 0 ? (
+        <div class="card"><Empty title="No products yet">They show up here once the store starts with one.</Empty></div>
+      ) : (
+        <Fragment>
+          <ul class="card">
+            {store.products.newest.map((product) => (
+              <li class="row"><span class={`dot ${dots[product.state]}`} aria-hidden="true"></span><p class="text font-medium">{product.title}</p><p class="quiet small text-right">{productStates[product.state]}<span class="block"><Time at={product.changedAt} /></span></p></li>
+            ))}
+          </ul>
+          {store.products.total > store.products.newest.length && <p class="note">The last {store.products.newest.length} of {store.products.total} that changed.</p>}
+        </Fragment>
+      )
+    ) : tab === 'activity' ? (
+      <Story changes={store.changes} store={store} />
+    ) : (
+      <Fragment>
+        {issues.map((issue, at) => <StoreProblem issue={issue} back={back} primary={at === 0} />)}
+        {store.orders.total > 0 && (
+          <section class="card plot">
+            <div class="flex items-baseline gap-4"><h2 class="text"><b>{store.orders.last30Days.toLocaleString('en-GB')}</b> {store.orders.last30Days === 1 ? 'order' : 'orders'} with a design</h2><p class="quiet small">last 30 days, {store.orders.total.toLocaleString('en-GB')} in total</p></div>
+            <Bars days={store.orders.days} unit="order" />
+          </section>
+        )}
+        {!left && done < store.setup.length && (
+          <section class="card problem">
+            <span class:list={['tile', !store.liveProducts && 'wait']}><Checks class="icon" aria-hidden="true" /></span>
+            <div class="text">
+              <h2 class="strong">Setup: {done} of {store.setup.length} steps</h2>
+              <p class="quiet">Installed {ago(store.installedAt, now)}. {store.orders.total ? 'It sells already.' : days > 7 ? 'A short email may help.' : 'Nothing for you to do yet.'}</p>
+              <ol class="checks">
+                {store.setup.map(({ step, done: finished }) => <li class:list={[finished ? 'done' : step === next && 'next']}><i>{finished && <Done aria-hidden="true" />}</i>{setupNames[step]}<span class="sr-only">{finished ? ', done' : ', not yet'}</span></li>)}
+              </ol>
+              <p class="note">Theme and order card count when the store ticks them. We can’t see those.</p>
+            </div>
+          </section>
+        )}
+        <div class="beside">
+          <div>
+            <Heading title="What happened" />
+            <Story changes={store.changes} store={store} atMost={7} />
+          </div>
+          <aside aria-label="Facts about this store" class="facts">
+            <Heading title="Facts" />
+            <div><span class="quiet">Plan</span><span>{plan.name}</span></div>
+            {store.plan && <div><span class="quiet">Plan last seen</span><span>{formatDay(store.plan.at)}</span></div>}
+            <div><span class="quiet">Live products</span><span>{store.liveProducts}{typeof limit === 'number' && ` of ${limit}`}</span></div>
+            <div><span class="quiet">Installed</span><span>{formatDay(store.installedAt)}</span></div>
+            {store.uninstalledAt && <div><span class="quiet">Left</span><span>{formatDay(store.uninstalledAt)}</span></div>}
+            {!left && (
+              <Fragment>
+                <div class="two"><div><p>Statistics</p><p>{store.statistics ? 'On' : 'Off. Only the store can turn it on'}</p></div>{store.statistics && <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'statistics', storeId: store.id, to: 'off', erase: false }))}>Turn off<span class="sr-only"> statistics</span></a>}</div>
+                <div class="two"><div><p>Test store</p><p>{testStoreText(store)}</p></div><a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'test-store', storeId: store.id, to: store.markedTest ? 'off' : 'on' }))}>{store.markedTest ? 'Unmark' : 'Mark'}<span class="sr-only"> as a test store</span></a></div>
+                <Heading title="Features" />
+                {store.features.map((item) => {
+                  const { name: feature } = featureNames[item.feature];
+                  const own = item.exception && !item.exception.ended;
+                  return (
+                    <div class="two">
+                      <div>
+                        <p>{feature}</p>
+                        <p>{item.on === null ? 'Not known' : item.on ? 'On' : 'Off'} · {featureReason(item, store.plan)}</p>
+                        {item.exception?.ended && item.exception.until && <p class="quiet small">Was {item.exception.on ? 'on' : 'off'} for this store until {formatDay(item.exception.until)}</p>}
+                      </div>
+                      <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'feature', storeId: store.id, feature: item.feature, to: own ? 'default' : item.on ? 'off' : 'on', until: null }))}>{own ? 'End' : 'Change'}<span class="sr-only"> {own && 'the exception for '}{feature}</span></a>
+                    </div>
+                  );
+                })}
+                <div class="two">
+                  <div>
+                    <p>Number of products</p>
+                    <p>{limitText(limit)} · {limited ? `only for this store${exceptionEnd(limitException)}` : limit === undefined ? 'depends on the plan, which we don’t know' : 'as in its plan'}</p>
+                    {limitException?.ended && limitException.until && <p class="quiet small">Was {limitText(limitException.limit).toLowerCase()} for this store until {formatDay(limitException.until)}</p>}
+                  </div>
+                  <span class="grid justify-items-end">
+                    <a class="more" data-opens="dialog" href={inView(`/change?action=products&store=${encodeURIComponent(store.id)}`)}>Change<span class="sr-only"> the number of products</span></a>
+                    {limited && <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'products', storeId: store.id, to: 'default', until: null }))}>End<span class="sr-only"> the exception for the number of products</span></a>}
+                  </span>
+                </div>
+              </Fragment>
+            )}
+            <Heading title="Open in" />
+            <a href="https://partners.shopify.com" rel="noreferrer">Shopify Partners<Out class="icon quiet" aria-hidden="true" /></a>
+            <a href="https://eu.posthog.com" rel="noreferrer">PostHog<Out class="icon quiet" aria-hidden="true" /></a>
+          </aside>
+        </div>
+      </Fragment>
+    )
+  }
+</Page>

@@ -1,6 +1,7 @@
-import { COPY_REPORT, COPY_REPORT_SHORT } from '@insignia/observability/error-words';
+import { COPY_REPORT } from '@insignia/observability/error-words';
 import type { SystemOverview } from '../data/types.ts';
 import { count, duration } from './format.ts';
+import { report } from './report.ts';
 
 const MINUTE = 60_000;
 /** It runs once a day. */
@@ -10,9 +11,7 @@ export type Check = {
   state: 'good' | 'wait' | 'bad' | 'none';
   says: string;
   todo?: string;
-  /** The same, short enough for a list. */
-  next?: string;
-  /** Also in the list of problems, so Overview doesn't count it twice. */
+  /** Also in the list of problems, so Home doesn't count it twice. */
   listed?: true;
 };
 
@@ -29,7 +28,6 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
       state: 'bad',
       says: `Stopped ${duration(age(workerSeenAt))} ago`,
       todo: `New orders wait until it runs again. ${COPY_REPORT}`,
-      next: COPY_REPORT_SHORT,
     });
   else checks.push({ name: work, state: 'good', says: `Last seen ${duration(age(workerSeenAt))} ago` });
 
@@ -54,7 +52,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
     says: waiting.count
       ? `${waiting.count} waiting, the oldest for ${duration(age(waiting.oldestAt))}`
       : 'All processed',
-    ...(late && { todo: `Orders appear late in Insignia. ${COPY_REPORT}`, next: COPY_REPORT_SHORT }),
+    ...(late && { todo: `Orders appear late in Insignia. ${COPY_REPORT}` }),
   });
   if (monitor) {
     const { backupAt, overdue } = monitor;
@@ -63,7 +61,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
       name: 'Backup',
       state: old ? 'bad' : 'good',
       says: backupAt ? `The last good one is from ${duration(age(backupAt))} ago` : 'No good one found',
-      ...(old && { todo: COPY_REPORT, next: COPY_REPORT_SHORT }),
+      ...(old && { todo: COPY_REPORT }),
     });
     if (overdue === null)
       checks.push({ name: 'Deleting old data', state: 'none', says: 'Not counted in the last hour' });
@@ -72,7 +70,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
         name: 'Deleting old data',
         state: overdue ? 'bad' : 'good',
         says: overdue ? `${count(overdue, 'piece')} past the date` : 'On time',
-        ...(overdue && { todo: COPY_REPORT, next: COPY_REPORT_SHORT }),
+        ...(overdue && { todo: COPY_REPORT }),
       });
   }
   checks.push(
@@ -87,6 +85,16 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
   );
   return checks;
 }
+/** What nobody knows now, because the monitor on the server didn't tell. */
+export const unreadChecks = ({ monitor }: SystemOverview) =>
+  monitor ? (monitor.overdue === null ? ['Deleting old data'] : []) : ['Backup', 'Deleting old data'];
 /** What only System shows. */
 export const systemProblems = (system: SystemOverview, now: Date) =>
   systemChecks(system, now).filter(({ state, listed }) => state === 'bad' && !listed);
+export const checkReport = ({ name, says }: Check, system: SystemOverview, now: Date) =>
+  report(name, {
+    'What the dashboard says': says,
+    Seen: now.toISOString(),
+    'Database version': system.schema.version,
+    'Version of the dashboard': system.commit,
+  });

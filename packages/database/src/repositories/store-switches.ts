@@ -25,9 +25,9 @@ export async function readStoreSwitches(db: DatabaseExecutor, shopId: string): P
 
 /** Who changes it, from the verified login, and why. */
 export type Operator = { operator: string; reason: string };
-/** Nothing was written but for `changed`. `gone`: no such store, or its data is erased. `changed-meanwhile`: it is no
+/** `id`: its line in `operator_changes`. Otherwise nothing was written. `gone`: no such store, or its data is erased. `changed-meanwhile`: it is no
  * longer what the operator saw (`from`), because another change was first. */
-export type OperatorChange = 'changed' | 'unchanged' | 'gone' | 'changed-meanwhile';
+export type OperatorChange = { id: string } | 'unchanged' | 'gone' | 'changed-meanwhile';
 export type SwitchList = {
   audiences: StoreSwitches['audiences'];
   exceptions: ({ shopId: string; shopDomain: string; name: keyof StoreSwitches['exceptions'] } & StoreException)[];
@@ -37,11 +37,15 @@ export async function recordChange(
   tx: DatabaseExecutor,
   { operator, reason }: { operator: string; reason: string | null },
   entry: { shopId?: string; action: string; subject?: string; from?: unknown; to?: unknown },
-) {
+): Promise<{ id: string }> {
   const json = (value: unknown) => sql`${(value ?? null) === null ? null : JSON.stringify(value)}::jsonb`;
-  await sql`INSERT INTO operator_changes (operator, reason, shop_id, action, subject, old_value, new_value)
+  const { rows } = await sql<{
+    id: string;
+  }>`INSERT INTO operator_changes (operator, reason, shop_id, action, subject, old_value, new_value)
     VALUES (${operator}, ${reason?.trim() || null}, ${entry.shopId ?? null}, ${entry.action},
-      ${entry.subject ?? null}, ${json(entry.from)}, ${json(entry.to)})`.execute(tx);
+      ${entry.subject ?? null}, ${json(entry.from)}, ${json(entry.to)}) RETURNING change_id::text AS id`.execute(tx);
+  if (!rows[0]) throw new Error('Change not recorded');
+  return rows[0];
 }
 /** Changes of one store wait for each other, so `write` reads what the one before it left. The app's own work doesn't
  * wait for them. */
@@ -84,8 +88,7 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
         if (from === to) return 'unchanged';
         await sql`INSERT INTO feature_settings (feature, audience) VALUES (${feature}, ${to})
           ON CONFLICT (feature) DO UPDATE SET audience=EXCLUDED.audience`.execute(tx);
-        await recordChange(tx, by, { action: 'feature_setting', subject: feature, from, to });
-        return 'changed';
+        return recordChange(tx, by, { action: 'feature_setting', subject: feature, from, to });
       });
     },
     /** null ends it now, so that the feature's setting and the plan decide again. */
@@ -117,8 +120,7 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
               RETURNING ${value('old')} AS from, NULL AS to, false AS same`;
         const row = (await written.execute(tx)).rows[0];
         if (!row || row.same) return 'unchanged';
-        await recordChange(tx, by, { shopId, action: 'store_exception', subject: name, from: row.from, to: row.to });
-        return 'changed';
+        return recordChange(tx, by, { shopId, action: 'store_exception', subject: name, from: row.from, to: row.to });
       });
     },
     async setTestStore(
@@ -133,8 +135,7 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
           ? sql`INSERT INTO test_stores (shop_id) VALUES (${shopId})`
           : sql`DELETE FROM test_stores WHERE shop_id=${shopId}`
         ).execute(tx);
-        await recordChange(tx, by, { shopId, action: 'test_store', from, to });
-        return 'changed';
+        return recordChange(tx, by, { shopId, action: 'test_store', from, to });
       });
     },
   };

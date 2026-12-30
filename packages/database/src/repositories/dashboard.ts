@@ -1,6 +1,7 @@
 import { STORE_STOPS } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
-import type { Database, DatabaseExecutor } from '../client/database.js';
+import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
+import { holdLiveShop } from './live-shop.js';
 import { cancelledAt, RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
 import { changeLiveStore, type OperatorChange, recordChange } from './store-switches.js';
 import { isDevelopmentStore, isMarkedTest, isTestStore } from './test-store.js';
@@ -73,23 +74,38 @@ export type DashboardProblem = {
   code: string;
   needsUs: boolean;
   retriesUntil: string | null;
-  /** Who told the store about it. Null when nobody did since it began, or when that was taken back. */
+  /** Who told the store, or passed on the report. Null when nobody did since it began, when that was taken back, or when
+   * it needs us again. */
   asked: { at: string; by: string } | null;
+  /** The end of Shopify's 30 days, for a privacy request that is stuck. */
+  dueAt: string | null;
   test: boolean;
 };
-type SeenProblem = Pick<DashboardProblem, 'id' | 'kind' | 'store' | 'since' | 'asked'>;
-/** Problems that a message to the store helps with. The dashboard has the words for exactly these. */
-const ASKED_KINDS = [
-  'connection-lost',
-  'store-blocked',
-  'order-unmatched',
-  'order-changed',
-  'publish-stopped',
-  'publish-conflict',
-  'email-uncertain',
-] as const satisfies readonly DashboardProblem['kind'][];
-export type AskedProblemKind = (typeof ASKED_KINDS)[number];
-const canBeAsked = (kind: DashboardProblem['kind']) => ASKED_KINDS.some((one) => one === kind);
+type SeenProblem = Pick<DashboardProblem, 'id' | 'kind' | 'store' | 'since' | 'asked' | 'test'>;
+/** Whom we tell about a problem: the store, or whoever fixes Insignia, who gets a report. For other kinds, nobody. The
+ * dashboard has the words for exactly these. */
+const TOLD = {
+  'connection-lost': 'store',
+  'store-blocked': 'store',
+  'order-unmatched': 'store',
+  'order-changed': 'store',
+  'publish-stopped': 'store',
+  'publish-conflict': 'store',
+  'email-uncertain': 'store',
+  'message-failed': 'report',
+  'erasure-held': 'report',
+} as const satisfies { [kind in DashboardProblem['kind']]?: 'store' | 'report' };
+type ToldKind<Whom> = {
+  [kind in keyof typeof TOLD]: (typeof TOLD)[kind] extends Whom ? kind : never;
+}[keyof typeof TOLD];
+export type AskedProblemKind = ToldKind<'store'>;
+export type ReportedProblemKind = ToldKind<'report'>;
+const toldTo = (kind: DashboardProblem['kind']) => (kind in TOLD ? TOLD[kind as keyof typeof TOLD] : null);
+const PRIVACY_TOPICS = ['customers/data_request', 'customers/redact', 'shop/redact'];
+/** Errors that only PostHog has. Their lines in the log are about no store. */
+const POSTHOG_ERROR = 'posthog-error';
+/** `told`: the last time that its report was passed on, also when that no longer holds. */
+type SeenError = { id: string; since: string; title: string; told: { at: string } | null; test: boolean };
 export type DashboardRequest = {
   id: string;
   kind: 'store' | 'shopper' | 'copy';
@@ -206,34 +222,55 @@ async function findProblems(db: DatabaseExecutor): Promise<DashboardProblem[]> {
     )
     SELECT f.id, f.kind, ${store} AS store, f.subject, ${iso('f.since')} AS since, f.code, f.needs_us AS "needsUs",
       CASE WHEN NOT f.needs_us THEN ${iso('f.until')} END AS "retriesUntil", ${isTestStore} AS test,
-      CASE WHEN a.new_value=jsonb_build_object('to', 'sent', 'kind', f.kind, 'since', ${iso('f.since')})
+      ${iso('d.due')} AS "dueAt",
+      CASE WHEN a.new_value-'test'=jsonb_build_object('to', 'sent', 'kind', f.kind, 'since', ${iso('f.since')})
+          -- A report about a deadline holds until 7 days before it, and one from then on for 7 days.
+          AND (d.due IS NULL OR now()<greatest(d.due-interval '7 days',
+            CASE WHEN a.changed_at>=d.due-interval '7 days' THEN a.changed_at+interval '7 days' END))
         THEN jsonb_build_object('at', ${iso('a.changed_at')}, 'by', a.operator) END AS asked
     FROM found f LEFT JOIN shops s ON s.shop_id=f.shop_id
+    CROSS JOIN LATERAL (SELECT CASE WHEN f.kind='erasure-held'
+      OR (f.kind='message-failed' AND split_part(f.code, ' ', 1)=ANY(${PRIVACY_TOPICS}::text[]))
+      THEN f.since+interval '30 days' END AS due) d
     LEFT JOIN LATERAL (SELECT c.new_value, c.changed_at, c.operator FROM operator_changes c
-      WHERE c.shop_id=f.shop_id AND c.action='store_asked' AND c.subject=f.id
+      WHERE (c.shop_id=f.shop_id OR c.shop_id IS NULL) AND c.action='store_asked' AND c.subject=f.id
       ORDER BY c.change_id DESC LIMIT 1) a ON true
     WHERE NOT EXISTS (SELECT 1 FROM operator_changes c
       WHERE c.shop_id=f.shop_id AND c.action='order_problem_handled' AND c.subject=f.id)`.execute(db);
   return rows;
 }
 
+const lockReport = (tx: DatabaseExecutor, id: string) =>
+  sql`SELECT pg_advisory_xact_lock(hashtextextended(${`report:${id}`}, 0))`.execute(tx);
+
 /** What the owners' dashboard shows and does, as its own role (scripts/database/dashboard-role.sql). */
 export function createDashboardRepository(db: Kysely<Database>) {
   const rows = async <Row>(query: ReturnType<typeof sql<Row>>) => (await query.execute(db)).rows;
   /** Only while the problem is as the operator saw it. An erased store has nothing left to change. */
   const changeProblem = async (
-    { id, kind, since, asked, store }: SeenProblem,
+    problem: SeenProblem,
     write: (tx: DatabaseExecutor, shopId: string) => Promise<OperatorChange>,
-  ): Promise<OperatorChange> =>
-    store
-      ? changeLiveStore(db, store.id, async (tx) =>
-          (await findProblems(tx)).some(
-            (now) => now.id === id && now.kind === kind && now.since === since && now.asked?.at === asked?.at,
-          )
-            ? write(tx, store.id)
-            : 'changed-meanwhile',
-        )
-      : 'gone';
+  ): Promise<OperatorChange> => {
+    const { store } = problem;
+    if (!store) return 'gone';
+    return changeLiveStore(db, store.id, async (tx) =>
+      (await isStill(tx, problem)) ? write(tx, store.id) : 'changed-meanwhile',
+    );
+  };
+  const isStill = async (tx: DatabaseExecutor, { id, kind, since, asked }: SeenProblem) =>
+    (await findProblems(tx)).some(
+      (now) => now.id === id && now.kind === kind && now.since === since && now.asked?.at === asked?.at,
+    );
+  const latestReports = async (db: DatabaseExecutor, { test }: { test: boolean }) =>
+    (
+      await sql<{ id: string; at: string; by: string }>`
+        SELECT id, at, by FROM (
+          SELECT DISTINCT ON (subject) subject AS id, ${iso('changed_at')} AS at, operator AS by, new_value->>'to' AS to
+          FROM operator_changes WHERE action='store_asked' AND new_value->>'kind'=${POSTHOG_ERROR}
+            AND new_value->'test'=to_jsonb(${test}::boolean)
+          ORDER BY subject, change_id DESC
+        ) latest WHERE latest.to='sent'`.execute(db)
+    ).rows;
   return {
     /** Every store whose data isn't erased. Cancelled orders don't count, and test orders only for a test store. Both do tick `test`. */
     stores: () =>
@@ -318,9 +355,10 @@ export function createDashboardRepository(db: Kysely<Database>) {
         ) work
         WHERE r.staged_at>now()-interval '90 days'
         UNION ALL SELECT m.id, CASE d.topic WHEN 'customers/data_request' THEN 'copy' WHEN 'customers/redact' THEN 'shopper'
-            ELSE 'store' END, ${store}, ${iso('m.received_at')}, 'waiting', NULL, NULL, ${isTestStore}
+            ELSE 'store' END, ${store}, ${iso('m.received_at')},
+          CASE WHEN m.state='failed' AND m.next_attempt_at IS NULL THEN 'held' ELSE 'waiting' END, NULL, NULL, ${isTestStore}
         FROM inbox_messages m JOIN shopify_webhook_deliveries d ON d.inbox_id=m.id LEFT JOIN shops s ON s.shop_id=m.shop_id
-        WHERE d.topic IN ('customers/data_request', 'customers/redact', 'shop/redact') AND m.state<>'processed'
+        WHERE d.topic=ANY(${PRIVACY_TOPICS}::text[]) AND m.state<>'processed'
           AND m.received_at>now()-interval '90 days'
           AND NOT EXISTS (SELECT 1 FROM customer_privacy_receipts r WHERE r.inbox_id=m.id)
         ORDER BY 4 DESC`),
@@ -349,18 +387,15 @@ export function createDashboardRepository(db: Kysely<Database>) {
       if (!found) throw new Error('Dashboard facts unavailable');
       return found;
     },
-    /** Newest first. */
-    /** `test`: only about test stores, or only the others with what is about no store. */
+    /** Newest first. `test`: only about test stores, or only the others with what is about no store. */
     changes: ({
       shopId,
-      id,
-      by,
+      ids,
       test,
       atMost,
     }: {
       shopId?: string;
-      id?: string;
-      by?: string;
+      ids?: readonly string[];
       test?: boolean;
       atMost: number;
     }) =>
@@ -372,9 +407,9 @@ export function createDashboardRepository(db: Kysely<Database>) {
           AND l.purchase_id=CASE WHEN c.subject ~ '^(order|email):' AND c.action IN ('order_problem_handled', 'store_asked')
             THEN split_part(c.subject, ':', 2)::uuid END
         WHERE (${shopId ?? null}::text IS NULL OR c.shop_id=${shopId ?? null})
-          AND (${id ?? null}::bigint IS NULL OR c.change_id=${id ?? null}::bigint)
-          AND (${by ?? null}::text IS NULL OR c.operator=${by ?? null})
-          AND (${test ?? null}::boolean IS NULL OR ${isTestStore}=${test ?? null}::boolean)
+          AND (${ids ?? null}::bigint[] IS NULL OR c.change_id=ANY(${ids ?? null}::bigint[]))
+          AND (${test ?? null}::boolean IS NULL OR CASE WHEN c.shop_id IS NULL
+            THEN coalesce((c.new_value->>'test')::boolean, false) ELSE ${isTestStore} END=${test ?? null}::boolean)
         ORDER BY c.change_id DESC LIMIT ${atMost}`),
 
     async turnStatisticsOff(
@@ -389,8 +424,7 @@ export function createDashboardRepository(db: Kysely<Database>) {
         const { rows: done } = await sql<{ changed: boolean }>`
           SELECT turn_statistics_off(${shopId}, ${erase}) AS changed`.execute(tx);
         if (!done[0]?.changed) return 'unchanged';
-        await recordChange(tx, by, { shopId, action: 'statistics_off', to: { erase } });
-        return 'changed';
+        return recordChange(tx, by, { shopId, action: 'statistics_off', to: { erase } });
       });
     },
     /** Starts the tries again of an order that couldn't be read, or of files that couldn't be deleted. */
@@ -411,28 +445,57 @@ export function createDashboardRepository(db: Kysely<Database>) {
                     AND (cleanup_review_at IS NOT NULL OR quarantine_cleanup_review_at IS NOT NULL)`.execute(tx)
               : {};
         if (!numAffectedRows) return 'unchanged';
-        await recordChange(tx, by, { shopId, action: 'failed_work_retry', subject: problem.id });
-        return 'changed';
+        return recordChange(tx, by, { shopId, action: 'failed_work_retry', subject: problem.id });
       });
     },
     async markHandled(by: { operator: string; reason: string | null }, problem: SeenProblem): Promise<OperatorChange> {
       if (!['order-unmatched', 'order-changed', 'email-uncertain'].includes(problem.kind)) return 'unchanged';
       return changeProblem(problem, async (tx, shopId) => {
-        await recordChange(tx, by, { shopId, action: 'order_problem_handled', subject: problem.id });
-        return 'changed';
+        return recordChange(tx, by, { shopId, action: 'order_problem_handled', subject: problem.id });
       });
     },
-    /** `sent`: someone wrote to the store. It counts for this occurrence only, until `again` takes it back. */
+    /** `sent`: someone wrote to the store, or passed on the report. It counts for this occurrence only, until `again`
+     * takes it back. */
     async markAsked(
       by: { operator: string; reason: string | null },
       problem: SeenProblem,
       to: 'sent' | 'again',
     ): Promise<OperatorChange> {
-      const { id, kind, since, asked } = problem;
-      if (!canBeAsked(kind) || (to === 'sent') === (asked !== null)) return 'unchanged';
-      return changeProblem(problem, async (tx, shopId) => {
-        await recordChange(tx, by, { shopId, action: 'store_asked', subject: id, to: { to, kind, since } });
-        return 'changed';
+      const { id, kind, since, asked, store, test } = problem;
+      const whom = toldTo(kind);
+      if (!whom || (to === 'sent') === (asked !== null)) return 'unchanged';
+      const write = async (tx: DatabaseExecutor, shopId: string | null) => {
+        const entry = { action: 'store_asked', subject: id };
+        return shopId === null
+          ? recordChange(tx, by, { ...entry, to: { to, kind, since, test } })
+          : recordChange(tx, by, { ...entry, shopId, to: { to, kind, since } });
+      };
+      if (whom === 'store') return changeProblem(problem, write);
+      // Our own work can be stuck without a store, or after its erasure. Then the log says only in which view it was.
+      return withTransaction(db, async (tx) => {
+        await lockReport(tx, id);
+        const live = store !== null && (await holdLiveShop(tx, store.id));
+        return (await isStill(tx, problem)) ? write(tx, live ? store.id : null) : 'changed-meanwhile';
+      });
+    },
+    /** The errors of PostHog whose report was passed on in this view, by PostHog's ID. */
+    passedOn: (view: { test: boolean }) => latestReports(db, view),
+    /** The caller checked that PostHog has this error. */
+    async passOnError(
+      by: { operator: string; reason: string | null },
+      { id, since, title, told, test }: SeenError,
+      to: 'sent' | 'again',
+    ): Promise<OperatorChange> {
+      return withTransaction(db, async (tx) => {
+        await lockReport(tx, id);
+        const latest = (await latestReports(tx, { test })).find((one) => one.id === id);
+        if (latest?.at !== told?.at) return 'changed-meanwhile';
+        if (to === 'again' && !latest) return 'unchanged';
+        return recordChange(tx, by, {
+          action: 'store_asked',
+          subject: id,
+          to: { to, kind: POSTHOG_ERROR, since, title, test },
+        });
       });
     },
   };

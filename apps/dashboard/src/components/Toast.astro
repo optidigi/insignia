@@ -1,0 +1,49 @@
+---
+import Done from '@lucide/astro/icons/check';
+import Clock from '@lucide/astro/icons/clock';
+import Close from '@lucide/astro/icons/x';
+import { count, shortDomain } from '../lib/format.ts';
+import { changeText } from '../lib/words.ts';
+import Press from './Press.astro';
+
+/** What was just saved. Only what can really be taken back has Undo. */
+interface Props {
+  /** This page without this message. */
+  here: string;
+}
+const { here } = Astro.props;
+const { data } = Astro.locals;
+const input = Astro.url.searchParams;
+const missed = Number(input.get('missed')) || 0;
+const ids = input.get('saved')?.split(',') ?? [];
+const saved = ids.length ? await data.saved(ids) : [];
+const [first] = saved;
+const place = first?.store ? ` · ${shortDomain(first.store.domain)}` : '';
+const sent = saved.flatMap(({ change }) =>
+  change.action === 'asked' && change.to === 'sent' ? { id: change.problemId } : [],
+);
+const about = first?.subject ? ` · ${first.subject}` : '';
+const says = !first
+  ? ''
+  : first.change.action === 'asked'
+    ? first.report
+      ? `${sent.length ? 'Passed on' : 'Put back'}${place || about}`
+      : `${sent.length ? 'Waiting for the store' : 'Needs you again'}${place}`
+    : first.change.action === 'retry'
+      ? `Trying again${place}`
+      : `Saved. You ${changeText(first)}`;
+const but = missed
+  ? `${first ? count(missed, 'other') : 'Not saved:'} ${first ? (missed === 1 ? 'was' : 'were') : 'it was'} changed in the meantime. This is how it is now.`
+  : '';
+---
+
+{
+  (says || but) && (
+    <div data-toast role="status" class="toast">
+      {but ? <Clock class="icon" aria-hidden="true" /> : <Done class="icon" aria-hidden="true" />}
+      <p class="text">{[says, but].filter(Boolean).join('. ')}</p>
+      {sent.length > 0 && <Press does="again" problems={sent} back={here} look="">Undo</Press>}
+      <a href={here} data-toast-close role="button" aria-label="Hide this message"><Close class="icon" aria-hidden="true" /></a>
+    </div>
+  )
+}

@@ -1,4 +1,4 @@
-import type { AskedProblemKind } from '@insignia/database';
+import type { AskedProblemKind, ReportedProblemKind } from '@insignia/database';
 import type { ProblemKind } from '../data/types.ts';
 import { count } from './format.ts';
 
@@ -23,7 +23,7 @@ function products(subjects: Subjects) {
   return names.length === subjects.length ? list.format(names) : count(subjects.length, 'product');
 }
 
-/** Which kinds there are is decided in the database package, which refuses "I've sent it" for every other one. */
+/** Which kinds there are, here and in `reports`, is decided in the database package, which refuses every other one. */
 const messages: Record<AskedProblemKind, (subjects: Subjects, one: boolean) => string> = {
   'connection-lost': () =>
     'Hi! Insignia lost its connection with your store. Could you open Insignia once in your Shopify admin? That repairs it.',
@@ -44,4 +44,12 @@ const messages: Record<AskedProblemKind, (subjects: Subjects, one: boolean) => s
 /** A ready message to the store about its problems of one kind. Null when none would be true or useful. */
 export function storeMessage(kind: ProblemKind, subjects: readonly (string | null)[]): string | null {
   return Object.hasOwn(messages, kind) ? messages[kind as AskedProblemKind](subjects, subjects.length === 1) : null;
+}
+
+/** Work of ours that is stuck. No store can do something about it. */
+const reports: Record<ReportedProblemKind, true> = { 'message-failed': true, 'erasure-held': true };
+/** Whom we tell about it: the store, or whoever fixes Insignia. Null when that wouldn't help. */
+export function toldTo(kind: ProblemKind): 'store' | 'report' | null {
+  if (Object.hasOwn(messages, kind)) return 'store';
+  return Object.hasOwn(reports, kind) ? 'report' : null;
 }

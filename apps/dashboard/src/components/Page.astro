@@ -1,0 +1,28 @@
+---
+import Left from '@lucide/astro/icons/arrow-left';
+import type { Back } from '../lib/back.ts';
+
+/** Every page, and each side of Merchants: a head, a bar if it has filters or parts, and the body. */
+interface Props {
+  title: string;
+  note?: string | undefined;
+  back?: Back | null | undefined;
+  /** The list is beside it on a computer, so only a phone needs the way back. */
+  backOnPhone?: boolean;
+  class?: string;
+}
+const { title, note, back, backOnPhone = false, class: extra } = Astro.props;
+---
+
+<div class:list={['page', extra]}>
+  <header class="head">
+    {back && <a href={Astro.locals.inView(back.href)} aria-label={`Back to ${back.name}`} title={`Back to ${back.name}`} class:list={['button square', backOnPhone && 'phone']}><Left aria-hidden="true" /></a>}
+    <div class="text">
+      {extra === 'list' ? <h2 class="title">{title}</h2> : <h1 class="title">{title}</h1>}
+      {note && <p>{note}</p>}
+    </div>
+    <slot name="act" />
+  </header>
+  {Astro.slots.has('bar') && <div class="bar"><slot name="bar" /></div>}
+  {Astro.slots.has('scroll') ? <slot name="scroll" /> : <div class="body"><slot /></div>}
+</div>

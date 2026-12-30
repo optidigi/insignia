@@ -1,15 +1,29 @@
 /**
- * The pages work without this. It opens links to a detail or a change over the page, suggests stores while typing,
- * shows the number behind a bar, and tells that something is loading.
+ * The pages work without this. It opens links to a detail or a change over the page, copies, searches while typing, keeps
+ * the place in a list, shows the number behind a bar, and tells that something is loading.
  */
 const SLOW = 150;
+const all = <Found extends Element>(selector: string, inside: ParentNode = document) => [
+  ...inside.querySelectorAll<Found>(selector),
+];
+const one = <Found extends Element>(selector: string, inside: ParentNode = document) =>
+  inside.querySelector<Found>(selector);
+const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
+const busy = (on: boolean) => document.documentElement.toggleAttribute('data-busy', on);
+const fields = (form: HTMLFormElement, submitter?: HTMLElement | null) =>
+  new URLSearchParams(new FormData(form, submitter) as unknown as URLSearchParams);
+function say(text: string) {
+  const place = one('#said');
+  if (place) place.textContent = text;
+}
 
+/* A detail or a change over the page. Each has its own step in the history, so that Back closes it. */
+const depth = () => (history.state as { over?: number } | null)?.over ?? 0;
+const opened: HTMLDialogElement[] = [];
 function readPanel(html: string): HTMLElement | null {
-  const found = new DOMParser().parseFromString(html, 'text/html').querySelector<HTMLElement>('[data-panel]');
+  const found = one<HTMLElement>('[data-panel]', parse(html));
   return found && document.importNode(found, true);
 }
-const busy = (on: boolean) => document.documentElement.toggleAttribute('data-busy', on);
-
 async function openPanel(href: string, look: string, instead?: HTMLDialogElement | null) {
   const waiting = setTimeout(() => busy(true), SLOW);
   try {
@@ -18,13 +32,20 @@ async function openPanel(href: string, look: string, instead?: HTMLDialogElement
     if (!content) return location.assign(href);
     if (instead) {
       instead.replaceChildren(content);
-      return content.querySelector<HTMLElement>('[role="alert"], h1')?.focus();
+      return one<HTMLElement>('[role="alert"], [aria-invalid], #reason, h2', content)?.focus();
     }
     const dialog = document.createElement('dialog');
     dialog.className = look === 'sheet' ? 'sheet' : 'dialog';
     dialog.append(content);
-    dialog.setAttribute('aria-labelledby', content.querySelector('h1')?.id ?? '');
-    dialog.addEventListener('close', () => dialog.remove());
+    dialog.setAttribute('aria-labelledby', 'panel-title');
+    opened.push(dialog);
+    const mine = opened.length;
+    history.pushState({ over: mine }, '');
+    dialog.addEventListener('close', () => {
+      opened.splice(opened.indexOf(dialog), 1);
+      dialog.remove();
+      if (depth() >= mine) history.back();
+    });
     // A press that starts inside and ends outside, such as selecting text, doesn't close it.
     let pressedOutside = false;
     dialog.addEventListener('pointerdown', ({ target }) => {
@@ -42,12 +63,56 @@ async function openPanel(href: string, look: string, instead?: HTMLDialogElement
     busy(false);
   }
 }
+addEventListener('popstate', () => {
+  for (const dialog of opened.slice(depth()).reverse()) dialog.close();
+});
+
+/** Where the browser refuses to copy: the text itself, in the row or above the button. */
+function showText(place: HTMLElement, text: string) {
+  const label = document.createElement('label');
+  label.className = 'message by-hand';
+  const why = document.createElement('span');
+  why.className = 'label';
+  why.textContent = 'Copying didn’t work. Copy it here';
+  const field = document.createElement('textarea');
+  Object.assign(field, { value: text, readOnly: true, rows: 3 });
+  label.append(why, field);
+  const row = place.closest('.row');
+  const before = row && one('.by-hand', row);
+  if (before) before.replaceWith(label);
+  else if (row) one('.text', row)?.append(label);
+  else (place.closest('.end') ?? place).before(label);
+  return field;
+}
+/* Copying changes no data. Only after it, someone can say that the message was sent. */
+async function copy(button: HTMLElement) {
+  const place = button.closest<HTMLElement>('[data-copying]');
+  const message = place && one<HTMLTextAreaElement>('textarea', place);
+  try {
+    await navigator.clipboard.writeText(message?.value ?? button.dataset.copy ?? '');
+  } catch {
+    if (place) {
+      (message ?? showText(place, button.dataset.copy ?? '')).select();
+      place.dataset.copied = 'by-hand';
+    }
+    return say('Copying didn’t work. Select the text and copy it.');
+  }
+  say('Copied');
+  if (!place) {
+    button.textContent = 'Copied';
+    return;
+  }
+  place.dataset.copied = '';
+  if (!button.checkVisibility()) one<HTMLElement>('form.copied button', place)?.focus();
+}
+document.addEventListener('input', ({ target }) => {
+  if (target instanceof HTMLTextAreaElement) delete target.closest<HTMLElement>('[data-copying]')?.dataset.copied;
+});
 
 document.addEventListener('click', (event) => {
   if (!(event.target instanceof Element) || event.defaultPrevented) return;
   const plain = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-  const close = event.target.closest('[data-close]');
-  const dialog = close?.closest('dialog');
+  const dialog = event.target.closest('[data-close]')?.closest('dialog');
   if (dialog) {
     event.preventDefault();
     return dialog.close();
@@ -57,13 +122,11 @@ document.addEventListener('click', (event) => {
     event.preventDefault();
     openPanel(link.href, link.dataset.opens ?? '');
   }
-  const copy = event.target.closest<HTMLElement>('[data-copy]');
-  if (copy)
-    navigator.clipboard?.writeText(copy.dataset.copy ?? '').then(() => {
-      copy.textContent = 'Copied';
-    });
+  const button = event.target.closest<HTMLElement>('[data-copy]');
+  if (button) copy(button);
 });
 
+const PLACE = 'place';
 document.addEventListener('submit', async (event) => {
   const form = event.target as HTMLFormElement;
   const { submitter } = event;
@@ -72,59 +135,101 @@ document.addEventListener('submit', async (event) => {
   if (form.method !== 'post') {
     if (form.dataset.opens && submitter instanceof HTMLButtonElement) {
       event.preventDefault();
+      // Not `form.action`: that is its hidden field with that name.
       openPanel(
-        // Not `form.action`: that is its hidden field with that name.
-        `${form.getAttribute('action')}?${new URLSearchParams(new FormData(form, submitter) as unknown as URLSearchParams)}`,
+        `${form.getAttribute('action')}?${fields(form, submitter)}`,
         form.dataset.opens,
         form.closest('dialog'),
       );
     }
     return;
   }
+  if (form.dataset.appearance !== undefined && submitter instanceof HTMLButtonElement) {
+    event.preventDefault();
+    return choose(form, submitter);
+  }
   form.dataset.sent = 'yes';
   submitter?.setAttribute('aria-busy', 'true');
+  // It comes back to this page, where it was.
+  if (form.dataset.stays !== undefined) return sessionStorage.setItem(PLACE, String(scrollY));
   const dialog = form.closest('dialog');
   if (!dialog) return;
   event.preventDefault();
   try {
-    const body = new URLSearchParams(new FormData(form, submitter) as unknown as URLSearchParams);
-    const response = await fetch(form.action, { method: 'POST', body });
+    const response = await fetch(form.getAttribute('action') ?? '', { method: 'POST', body: fields(form, submitter) });
     if (response.redirected) {
       // Back to where the dialog was opened, with the message that it is saved.
       const here = new URL(location.href);
       const saved = new URL(response.url).searchParams.get('saved');
       if (saved) here.searchParams.set('saved', saved);
-      return location.assign(here);
+      sessionStorage.setItem(PLACE, String(scrollY));
+      return location.replace(here);
     }
     const content = readPanel(await response.text());
     if (!content) throw new Error('No form in the answer');
     dialog.replaceChildren(content);
-    content.querySelector<HTMLElement>('[aria-invalid], [role="alert"]')?.focus();
+    one<HTMLElement>('[aria-invalid], [role="alert"]', content)?.focus();
   } catch {
     delete form.dataset.sent;
     submitter?.removeAttribute('aria-busy');
-    form.querySelector('[data-failed]')?.removeAttribute('hidden');
+    one('[data-failed]', form)?.removeAttribute('hidden');
   }
 });
 
-// The address keeps nothing about a message that was shown once.
+/** At once, and remembered by the server for the next page. */
+function choose(form: HTMLFormElement, button: HTMLButtonElement) {
+  const { value } = button;
+  if (value === 'device') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = value;
+  one('meta[name="color-scheme"]')?.setAttribute('content', value === 'device' ? 'light dark' : value);
+  for (const each of all<HTMLButtonElement>('button', form)) each.setAttribute('aria-pressed', String(each === button));
+  fetch(form.action, { method: 'POST', body: fields(form, button) }).catch(() => form.submit());
+}
+
+/* The address keeps nothing about a message that was shown once. */
 const here = new URL(location.href);
-if (here.searchParams.has('saved')) {
+if (here.searchParams.has('saved') || here.searchParams.has('missed')) {
   here.searchParams.delete('saved');
-  history.replaceState(null, '', here);
+  here.searchParams.delete('missed');
+  history.replaceState(history.state, '', here);
+  scrollTo({ top: Number(sessionStorage.getItem(PLACE)), behavior: 'instant' });
 }
-document.querySelector('[data-toast-close]')?.addEventListener('click', (event) => {
-  (event.currentTarget as Element).closest('[data-toast]')?.remove();
-});
+sessionStorage.removeItem(PLACE);
+const toast = one<HTMLElement>('[data-toast]');
+if (toast) {
+  one('[data-toast-close]', toast)?.addEventListener('click', (event) => {
+    event.preventDefault();
+    toast.remove();
+  });
+  const leave = () => {
+    if (toast.matches(':hover, :focus-within')) setTimeout(leave, 2000);
+    else toast.remove();
+  };
+  setTimeout(leave, 8000);
+}
 
-// On a phone the chosen filter can be outside a row that scrolls.
-for (const chosen of document.querySelectorAll('main nav a[aria-current]')) {
-  const row = chosen.closest('nav');
-  if (row && row.scrollWidth > row.clientWidth) {
-    const { left, width } = chosen.getBoundingClientRect();
-    row.scrollLeft = left + width / 2 - row.clientWidth / 2;
+/* A row of filters can be wider than a phone: the chosen one is in view, and an edge fades where there is more. */
+function placeTabs() {
+  for (const row of all<HTMLElement>('.tabs')) {
+    const chosen = one<HTMLElement>('[aria-current]', row);
+    if (chosen) row.scrollLeft = chosen.offsetLeft + chosen.offsetWidth / 2 - row.clientWidth / 2;
+    fade(row);
   }
 }
+function fade(row: HTMLElement) {
+  row.toggleAttribute('data-before', row.scrollLeft > 1);
+  row.toggleAttribute('data-after', row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
+}
+document.addEventListener(
+  'scroll',
+  ({ target }) => {
+    if (target instanceof HTMLElement && target.matches('.tabs')) fade(target);
+  },
+  { capture: true, passive: true },
+);
+placeTabs();
+document.fonts.ready.then(placeTabs);
+addEventListener('resize', placeTabs);
 
 let leaving: ReturnType<typeof setTimeout>;
 addEventListener('beforeunload', () => {
@@ -135,21 +240,22 @@ addEventListener('pageshow', () => {
   busy(false);
 });
 
-/** The number behind a bar. */
+/* The number behind a bar, above everything, also a sheet. */
 const tip = document.createElement('div');
-tip.className =
-  'pointer-events-none fixed z-50 hidden rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground tabular-nums';
+tip.className = 'tip';
+tip.popover = 'manual';
 tip.setAttribute('aria-hidden', 'true');
 document.body.append(tip);
 document.addEventListener('pointerover', ({ target }) => {
   const mark = target instanceof Element ? target.closest<SVGElement>('[data-tip]') : null;
-  tip.classList.toggle('hidden', !mark);
+  if (tip.matches(':popover-open')) tip.hidePopover();
   if (!mark) return;
   const strong = document.createElement('strong');
   strong.textContent = mark.dataset.tip ?? '';
   const note = document.createElement('div');
   note.textContent = mark.dataset.tipNote ?? '';
   tip.replaceChildren(strong, note);
+  tip.showPopover();
   const { left, width, top } = mark.getBoundingClientRect();
   const { offsetWidth, offsetHeight } = tip;
   const middle = left + width / 2 - offsetWidth / 2;
@@ -157,70 +263,126 @@ document.addEventListener('pointerover', ({ target }) => {
   tip.style.top = `${Math.max(8, top - offsetHeight - 6)}px`;
 });
 
-/** Finds a store from anywhere: Ctrl K, type, Enter. */
-const search = document.querySelector<HTMLInputElement>('#find-store');
-const list = document.querySelector<HTMLElement>('#found-stores');
-const panel = document.querySelector<HTMLElement>('#find');
-if (search && list && panel) {
-  let chosen = -1;
-  let asked = 0;
-  const options = () => [...list.querySelectorAll<HTMLAnchorElement>('[role="option"]')];
-  const choose = (at: number) => {
-    chosen = at;
-    options().forEach((option, index) => {
-      option.setAttribute('aria-selected', String(index === at));
-    });
-    const id = options()[at]?.id;
-    if (id) search.setAttribute('aria-activedescendant', id);
-    else search.removeAttribute('aria-activedescendant');
-  };
-  const show = (on: boolean) => {
-    list.hidden = !on;
-    search.setAttribute('aria-expanded', String(on));
-    if (!on) choose(-1);
-  };
-  search.addEventListener('input', async () => {
-    const mine = ++asked;
-    const words = search.value.trim();
-    if (!words) return show(false);
-    await new Promise((done) => setTimeout(done, 120));
-    if (mine !== asked) return;
-    const response = await fetch(`${search.form?.action}/find?search=${encodeURIComponent(words)}`).catch(() => null);
-    if (mine !== asked || !response?.ok) return;
-    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-    list.replaceChildren(...[...page.body.children].map((one) => document.importNode(one, true)));
-    choose(-1);
-    show(true);
-  });
-  search.addEventListener('keydown', (event) => {
-    const last = options().length - 1;
-    if (event.key === 'Escape' && !list.hidden) {
-      event.preventDefault();
-      show(false);
-    } else if (event.key === 'ArrowDown' && last >= 0 && !list.hidden) {
-      event.preventDefault();
-      choose(chosen === last ? 0 : chosen + 1);
-    } else if (event.key === 'ArrowUp' && last >= 0 && !list.hidden) {
-      event.preventDefault();
-      choose(chosen <= 0 ? last : chosen - 1);
-    } else if (event.key === 'Enter' && !list.hidden && options()[chosen]) {
-      event.preventDefault();
-      options()[chosen]?.click();
+/* The profile closes as a popup does. The menu and the search are popovers, so the browser does that. */
+const who = one<HTMLDetailsElement>('.who');
+document.addEventListener('pointerdown', ({ target }) => {
+  if (who?.open && !(target instanceof Node && who.contains(target))) who.open = false;
+});
+who?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !who.open) return;
+  event.preventDefault();
+  who.open = false;
+  one<HTMLElement>('summary', who)?.focus();
+});
+
+/** The store beside the list gets the new addresses. When it is still the same one, what someone typed there stays. */
+function keepStore(page: Document) {
+  const beside = '.split > .page:not(.list)';
+  const [old, fresh] = [one(beside), one(beside, page)];
+  if (!old || !fresh) return;
+  const addresses = (inside: Element) => all<HTMLElement>('a[href], input[name="back"]', inside);
+  const [mine, theirs] = [addresses(old), addresses(fresh)];
+  if (one('.title', old)?.textContent !== one('.title', fresh)?.textContent || mine.length !== theirs.length) {
+    old.replaceWith(document.importNode(fresh, true));
+    return placeTabs();
+  }
+  for (const [at, element] of mine.entries())
+    for (const name of ['href', 'value']) {
+      const value = theirs[at]?.getAttribute(name);
+      if (value) element.setAttribute(name, value);
     }
-  });
-  panel.addEventListener('focusout', ({ relatedTarget }) => {
-    if (!(relatedTarget instanceof Node && panel.contains(relatedTarget))) show(false);
-  });
-  panel.addEventListener('toggle', (event) => {
-    if ((event as ToggleEvent).newState === 'open') search.focus();
+}
+/* The list of stores: it searches while typing, sorts at once, and stays where it was when a store opens. */
+const stores = one<HTMLElement>('[data-stores]');
+const listed = one<HTMLFormElement>('[data-list]');
+if (stores && listed) {
+  const key = () => `list ${location.pathname.startsWith('/test') ? 'test' : 'live'} ${fields(listed)}`;
+  const saved = sessionStorage.getItem(key());
+  if (saved) stores.scrollTop = Number(saved);
+  const chosen = one<HTMLElement>('[aria-current]', stores);
+  if (
+    chosen &&
+    (chosen.offsetTop < stores.scrollTop ||
+      chosen.offsetTop + chosen.offsetHeight > stores.scrollTop + stores.clientHeight)
+  )
+    stores.scrollTop = chosen.offsetTop - stores.clientHeight / 2;
+  stores.addEventListener('scroll', () => sessionStorage.setItem(key(), String(stores.scrollTop)), { passive: true });
+  let asked = 0;
+  const show = async () => {
+    const mine = ++asked;
+    const address = new URL(location.href);
+    for (const [name, value] of fields(listed)) {
+      if (value && value !== 'status') address.searchParams.set(name, value);
+      else address.searchParams.delete(name);
+    }
+    const response = await fetch(address).catch(() => null);
+    if (mine !== asked || !response?.ok) return;
+    const page = parse(await response.text());
+    if (mine !== asked) return;
+    for (const part of ['[data-stores]', '.list .head', '.segment']) {
+      const [old, fresh] = [one(part), one(part, page)];
+      if (old && fresh) old.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
+    }
+    keepStore(page);
+    stores.scrollTop = 0;
+    history.replaceState(history.state, '', address);
+  };
+  let typing: ReturnType<typeof setTimeout>;
+  listed.addEventListener('input', ({ target }) => {
+    clearTimeout(typing);
+    typing = setTimeout(show, target instanceof HTMLSelectElement ? 0 : 120);
   });
 }
-document.addEventListener('keydown', (event) => {
-  if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey)) return;
-  const field = document.querySelector<HTMLInputElement>('[data-find]');
-  if (!field) return;
-  event.preventDefault();
-  if (!field.checkVisibility()) field.closest<HTMLElement>('[popover]')?.showPopover();
-  field.focus();
-  field.select();
-});
+
+/* Finds a store, a problem or a page from anywhere: Ctrl K, type, Enter. */
+const panel = one<HTMLElement>('#find');
+const search = panel && one<HTMLInputElement>('input[type="search"]', panel);
+const list = one<HTMLElement>('#found');
+if (search && list && panel) {
+  let chosen = 0;
+  let asked = 0;
+  const options = () => all<HTMLAnchorElement>('[role="option"]', list);
+  const pick = (at: number) => {
+    const found = options();
+    chosen = found.length ? (at + found.length) % found.length : 0;
+    for (const [index, option] of found.entries()) option.setAttribute('aria-selected', String(index === chosen));
+    const now = found[chosen];
+    if (now) search.setAttribute('aria-activedescendant', now.id);
+    else search.removeAttribute('aria-activedescendant');
+    now?.scrollIntoView({ block: 'nearest' });
+  };
+  const find = async (wait: number) => {
+    const mine = ++asked;
+    await new Promise((done) => setTimeout(done, wait));
+    if (mine !== asked) return;
+    const response = await fetch(`${search.form?.action}/find?search=${encodeURIComponent(search.value.trim())}`).catch(
+      () => null,
+    );
+    if (!response?.ok) return;
+    const page = parse(await response.text());
+    if (mine !== asked) return;
+    list.replaceChildren(...[...page.body.children].map((node) => document.importNode(node, true)));
+    pick(0);
+  };
+  search.addEventListener('input', () => find(120));
+  search.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown') pick(chosen + 1);
+    else if (event.key === 'ArrowUp') pick(chosen - 1);
+    // The first Escape would only empty the field.
+    else if (event.key === 'Escape') panel.hidePopover();
+    else if (event.key === 'Enter' && options()[chosen]) options()[chosen]?.click();
+    else return;
+    event.preventDefault();
+  });
+  panel.addEventListener('beforetoggle', (event) => {
+    if ((event as ToggleEvent).newState !== 'open') return;
+    search.value = '';
+    find(0);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || opened.length) return;
+    event.preventDefault();
+    if (panel.matches(':popover-open')) panel.hidePopover();
+    else panel.showPopover();
+  });
+}

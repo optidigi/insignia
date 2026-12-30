@@ -1,4 +1,4 @@
-import { COPY_REPORT, COPY_REPORT_SHORT, STORE_STOP_WORDS } from '@insignia/observability/error-words';
+import { COPY_REPORT, COPY_REPORT_SHORT, explainError, STORE_STOP_WORDS } from '@insignia/observability/error-words';
 import type {
   Audience,
   Change,
@@ -16,6 +16,8 @@ import type {
   StoreProduct,
 } from '../data/types.ts';
 import { count, formatDay, formatMoment, shortDomain } from './format.ts';
+import { toldTo } from './messages.ts';
+import { isPressing } from './problems.ts';
 
 export const featureNames: Record<FeatureId, { name: string; explains: string }> = {
   'm5.logo-later': {
@@ -83,7 +85,7 @@ type ProblemWords = {
   title: (subject: string | null, n: number) => string;
   area: Area;
   /** The next step, short enough for a list. */
-  next: string;
+  next: (subject: string | null, n: number) => string;
   /** The title leaves the subject out, because it can be long. */
   subjectBeside?: true;
   what: string;
@@ -95,12 +97,12 @@ const orders = (subject: string | null, n: number, one: string, many: string) =>
   n > 1 ? `${n} ${many}` : `Order ${subject ?? 'without a known number'} ${one}`;
 const stop = (status: keyof typeof STORE_STOP_WORDS): ProblemWords => {
   const { title, what, todo, next = 'Nothing to do' } = STORE_STOP_WORDS[status];
-  return { title: () => title, area: 'Shopify', next, what, todo, action: null };
+  return { title: () => title, area: 'Shopify', next: () => next, what, todo, action: null };
 };
 export const problemWords: Record<ProblemKind, ProblemWords> = {
   'order-unmatched': {
     area: 'Order',
-    next: 'Ask the store to check it',
+    next: (_, n) => `Ask them to check ${n > 1 ? `${n} orders` : 'the order'} before they make anything`,
     title: (subject, n) => orders(subject, n, 'has no design', 'orders have no design'),
     what: 'Insignia couldn’t match the order to what the shopper designed.',
     todo: 'Ask the store to look in Shopify before they make anything.',
@@ -108,7 +110,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'order-changed': {
     area: 'Order',
-    next: 'Ask the store to check it',
+    next: (subject, n) => `Ask them to check what to make for ${n > 1 ? `${n} orders` : (subject ?? 'an order')}`,
     title: (subject, n) => orders(subject, n, 'was changed in Shopify', 'orders were changed in Shopify'),
     what: 'The store changed the order, and it no longer fits the design.',
     todo: 'Ask the store to check what they should make.',
@@ -116,7 +118,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'order-unread': {
     area: 'Order',
-    next: 'Try again',
+    next: () => 'Try again',
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `${n} orders couldn’t be read` : 'An order couldn’t be read'),
     what: 'We tried for 7 days. The store doesn’t see this order in Insignia.',
@@ -125,16 +127,16 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'publish-stopped': {
     area: 'Publishing',
-    next: 'Ask the store to continue',
+    next: (_, n) => `Ask them to finish publishing ${n > 1 ? `${n} products` : 'a product'}`,
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `Publishing stopped for ${n} products` : 'Publishing stopped'),
     what: 'The change isn’t live yet.',
-    todo: 'Ask the store to open the product in Insignia and press “Continue publication”.',
+    todo: 'Ask the store to open the product in Insignia; the page there says how to finish it.',
     action: null,
   },
   'publish-conflict': {
     area: 'Publishing',
-    next: 'Ask the store to open the product',
+    next: (_, n) => `Ask them to open ${n > 1 ? `${n} products` : 'a product'}`,
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `Publishing failed for ${n} products` : 'Publishing failed'),
     what: 'Something else changed Insignia’s fields on this product.',
@@ -143,7 +145,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'connection-lost': {
     area: 'Connection',
-    next: 'Ask the store to open Insignia',
+    next: () => 'Ask them to open Insignia once',
     title: () => 'Connection with the store lost',
     what: 'Insignia can’t read orders or change products there.',
     todo: 'Ask the store to open Insignia once. That repairs it.',
@@ -151,7 +153,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'shopify-unreachable': {
     area: 'Shopify',
-    next: 'Look at shopifystatus.com',
+    next: () => 'Look at shopifystatus.com',
     title: () => 'Shopify can’t be reached',
     what: 'New orders appear later in Insignia. None get lost.',
     todo: `Look at shopifystatus.com. If all is well there: ${COPY_REPORT}`,
@@ -163,7 +165,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   'store-closed': stop(404),
   'email-uncertain': {
     area: 'Email',
-    next: 'Ask the store to send the link',
+    next: (subject, n) => `Ask them to send the upload link of ${n > 1 ? `${n} orders` : (subject ?? 'an order')}`,
     title: (subject, n) =>
       n > 1
         ? `${n} artwork emails may not have arrived`
@@ -174,7 +176,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'message-failed': {
     area: 'Message',
-    next: COPY_REPORT_SHORT,
+    next: () => COPY_REPORT_SHORT,
     title: (_, n) =>
       n > 1 ? `${n} messages from Shopify weren’t processed` : 'A message from Shopify wasn’t processed',
     what: 'It isn’t about an order; those we find ourselves.',
@@ -183,7 +185,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'file-cleanup': {
     area: 'Files',
-    next: 'Try again',
+    next: () => 'Try again',
     title: (subject) => `${subject ?? 'Files'} couldn’t be deleted`,
     what: 'Old artwork is still stored. The store and shoppers don’t notice.',
     todo: 'Try again.',
@@ -191,17 +193,15 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'erasure-held': {
     area: 'Deletion',
-    next: COPY_REPORT_SHORT,
+    next: () => COPY_REPORT_SHORT,
     title: () => 'Store data not deleted yet',
-    what: 'Shopify asked for it, but we can’t prove yet that it may go. Shopify gives us 30 days.',
+    what: 'Shopify asked us to delete it within 30 days. Insignia stopped to be safe, because its own check didn’t pass.',
     todo: COPY_REPORT,
     action: null,
   },
 };
-export const actionNames = { handled: 'Mark as handled', retry: 'Try again' } as const;
-
 /** What someone did, after their name. */
-export function changeText({ change, subject }: Pick<LoggedChange, 'change' | 'subject'>): string {
+export function changeText({ change, subject, report }: Pick<LoggedChange, 'change' | 'subject' | 'report'>): string {
   switch (change.action) {
     case 'feature': {
       const name = `“${featureNames[change.feature].name}”`;
@@ -224,6 +224,10 @@ export function changeText({ change, subject }: Pick<LoggedChange, 'change' | 's
     case 'handled':
       return `marked${subject ? ` ${subject}` : ' an order'} as handled`;
     case 'asked': {
+      if (report) {
+        const about = `the report${subject ? ` about ${subject}` : ''}`;
+        return change.to === 'sent' ? `passed on ${about}` : `took back that ${about} was passed on`;
+      }
       const message = `the message to the store${subject ? ` about ${subject}` : ''}`;
       return change.to === 'sent' ? `marked ${message} as sent` : `took back that ${message} was sent`;
     }
@@ -259,8 +263,38 @@ export const testStoreText = ({ markedTest, developmentStore }: Pick<StoreDetail
     .filter(Boolean)
     .join('. ') || 'No';
 
+/** When a report that is passed on at that moment needs us again. No problem: it is an error from PostHog. */
+export function reportReturns(problem: Pick<Problem, 'dueAt'> | null, at: Date): string {
+  if (!problem) return 'It comes back if it’s still seen more than 7 days later.';
+  if (!problem.dueAt) return 'It goes away once it’s solved.';
+  return isPressing(problem, at)
+    ? 'It comes back 7 days later, unless it’s solved.'
+    : 'It comes back 7 days before Shopify’s 30 days are over.';
+}
+
+function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext, now: Date): Explained {
+  const words = error && explainError(error.title, error.detail);
+  const about = words ? words.title : problem ? problemTitle(problem) : '';
+  const bug = words?.state === 'bug';
+  if (to === 'again')
+    return {
+      title: 'Not passed on',
+      now: about,
+      after: bug ? 'Bug in Insignia' : 'Needs you',
+      happens: [bug ? 'It counts again as an open bug.' : 'It counts again as something that needs you.'],
+      button: bug ? 'Put back in Bugs' : 'Put back in To do',
+    };
+  return {
+    title: 'I’ve passed on the report',
+    now: about,
+    after: 'Passed on',
+    happens: ['Insignia sends nothing itself.', reportReturns(problem, now)],
+    button: 'Passed on',
+  };
+}
+
 /** What the confirmation says. `context` comes from the same read as the version that is saved over. */
-export function explainChange(change: Change, context: ChangeContext): Explained {
+export function explainChange(change: Change, context: ChangeContext, now: Date): Explained {
   const store = context.store ? shortDomain(context.store.domain) : '';
   const storeKind = (markedTest = context.store?.markedTest) =>
     markedTest
@@ -402,15 +436,17 @@ export function explainChange(change: Change, context: ChangeContext): Explained
         button: 'Mark as handled',
       };
     case 'asked':
+      if (context.error || (context.problem && toldTo(context.problem.kind) === 'report'))
+        return explainReport(change.to, context, now);
       return {
-        title: change.to === 'sent' ? 'I’ve sent the message' : 'Show it again',
+        title: change.to === 'sent' ? 'I’ve sent the message' : 'Put it back in To do',
         now: context.problem ? problemTitle(context.problem) : '',
         after: change.to === 'sent' ? 'Waiting for the store' : 'Needs you',
         happens:
           change.to === 'sent'
             ? ['Insignia sends nothing itself.', 'It goes away once it’s solved, and comes back if it happens again.']
             : ['It counts again as something that needs you.'],
-        button: change.to === 'sent' ? 'I’ve sent it' : 'Show again',
+        button: change.to === 'sent' ? 'I’ve sent it' : 'Put back in To do',
       };
   }
 }
@@ -425,12 +461,19 @@ export const problemWait = (problem: Problem) =>
       : 'We try again every 5 minutes. Nothing to do.';
 
 /** One word for how a store is doing. */
-export function storeState({ uninstalledAt, problems, waiting, liveProducts }: Omit<FoundStore, 'id' | 'domain'>): {
+export function storeState({
+  uninstalledAt,
+  problems,
+  waiting,
+  liveProducts,
+  lastOrderAt,
+}: Omit<FoundStore, 'id' | 'domain'>): {
   kind: 'good' | 'bad' | 'wait' | 'none';
   name: string;
 } {
   if (problems) return { kind: 'bad', name: problems > 1 ? `${problems} problems` : 'Needs you' };
   if (waiting) return { kind: 'wait', name: 'Waiting for the store' };
   if (uninstalledAt) return { kind: 'none', name: 'Left' };
-  return liveProducts ? { kind: 'good', name: 'Working' } : { kind: 'wait', name: 'Not live' };
+  if (!liveProducts) return { kind: 'wait', name: 'Not live' };
+  return lastOrderAt ? { kind: 'good', name: 'Working' } : { kind: 'wait', name: 'No order yet' };
 }

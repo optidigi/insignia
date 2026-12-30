@@ -1,16 +1,20 @@
 ---
-import Card from '../components/Card.astro';
+import CopyReport from '../components/CopyReport.astro';
+import Heading from '../components/Heading.astro';
+import Page from '../components/Page.astro';
 import Status from '../components/Status.astro';
+import Story from '../components/Story.astro';
+import { CHANGES } from '../data/types.ts';
 import Layout from '../layouts/Layout.astro';
 import { count } from '../lib/format.ts';
-import { asksReport, report } from '../lib/report.ts';
-import { systemChecks } from '../lib/system.ts';
-import { button } from '../lib/ui.ts';
+import { asksReport } from '../lib/report.ts';
+import { checkReport, systemChecks } from '../lib/system.ts';
 
 const { data } = Astro.locals;
-const system = await data.system();
+const now = data.now();
+const [system, changes] = await Promise.all([data.system(), data.everyChange()]);
 const order = { bad: 0, wait: 1, none: 2, good: 2 };
-const checks = systemChecks(system, data.now()).sort((a, b) => order[a.state] - order[b.state]);
+const checks = systemChecks(system, now).sort((a, b) => order[a.state] - order[b.state]);
 const bad = checks.filter(({ state }) => state === 'bad').length;
 const slow = checks.some(({ state }) => state === 'wait');
 const words = { good: 'Fine', wait: 'Solves itself', bad: 'Needs you', none: 'Nothing to check' };
@@ -20,36 +24,24 @@ const elsewhere = [
     : [{ name: 'Backups', where: 'The server mails when the last good one is older than a day.' }]),
   { name: 'Alerts that were sent', where: 'In the mailbox insignia@optidigi.nl.' },
   { name: 'The shop pages themselves', where: 'Fine here means that our side works. Open a test store to be sure.' },
+  { name: 'Version of this dashboard', where: system.commit ?? 'Not known' },
 ];
 ---
 
 <Layout title="System">
-  <div class="max-w-3xl">
-    <p class="mb-4 flex items-center gap-2.5">
-      <Status kind={bad ? 'bad' : slow ? 'wait' : 'good'} class="size-5" />
-      <span class="text-base font-semibold">{bad ? `${count(bad, 'part')} need${bad === 1 ? 's' : ''} you` : slow ? 'Running, one part solves itself' : 'Everything runs'}</span>
-    </p>
-    <Card flush>
-      <ul class="divide-y">
-        {
-          checks.map(({ name, state, says, todo }) => (
-            <li class="flex items-start gap-4 px-4 py-3">
-              <div class="min-w-0 flex-1">
-                <p class="font-medium">{name}</p>
-                <p class="text-muted-foreground">{says}</p>
-                {todo && <p class:list={['mt-1', state === 'bad' && 'font-medium']}>{todo}</p>}
-                {asksReport(todo) && <button type="button" class={`${button()} mt-2`} data-copy={report(name, { 'What the dashboard says': says, Seen: data.now().toISOString(), 'Database version': system.schema.version, 'Version of the dashboard': system.commit })}>Copy report</button>}
-              </div>
-              <Status kind={state}>{words[state]}</Status>
-            </li>
-          ))
-        }
-      </ul>
-    </Card>
-    <h2 class="mt-8 mb-3 font-semibold">Not visible here</h2>
-    <dl class="grid gap-2 text-muted-foreground">
-      {elsewhere.map(({ name, where }) => <div class="grid gap-x-4 sm:grid-cols-[13rem_1fr]"><dt class="text-foreground">{name}</dt><dd>{where}</dd></div>)}
-      <div class="grid gap-x-4 sm:grid-cols-[13rem_1fr]"><dt class="text-foreground">Version of this dashboard</dt><dd class="font-mono text-xs leading-5">{system.commit ?? 'not known'}</dd></div>
-    </dl>
-  </div>
+  <Page title="System" note={`${bad ? `${count(bad, 'part')} need${bad === 1 ? 's' : ''} you` : slow ? 'Running, one part solves itself' : 'Everything runs'}. The same for live and test.`}>
+    <ul class="card">
+      {checks.map((check) => (
+        <li class="row">
+          <div class="text"><p class="font-medium">{check.name}</p><p class="quiet small">{check.says}{check.todo && `. ${check.todo}`}</p></div>
+          <Status kind={check.state}>{words[check.state]}</Status>
+          {asksReport(check.todo) && <CopyReport text={checkReport(check, system, now)} />}
+        </li>
+      ))}
+    </ul>
+    <Heading title="Not visible here" />
+    <ul class="card">{elsewhere.map(({ name, where }) => <li class="row"><div class="text"><p class="font-medium">{name}</p><p class="quiet small">{where}</p></div></li>)}</ul>
+    <Heading title="Changes by us" note={changes.length === CHANGES ? `the last ${CHANGES}` : changes.length ? String(changes.length) : undefined} />
+    {changes.length ? <Story changes={changes} /> : <p class="card row quiet">Nobody changed anything yet.</p>}
+  </Page>
 </Layout>

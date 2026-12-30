@@ -1,0 +1,32 @@
+---
+import Done from '@lucide/astro/icons/check';
+import Copy from '@lucide/astro/icons/copy';
+import Press from './Press.astro';
+import Status from './Status.astro';
+
+/** Copying changes nothing. Only what a report was `about` can then be noted as passed on. */
+interface Props {
+  text: string;
+  about?: { problems: readonly { id: string }[]; back: string };
+  /** Room for a third button. */
+  below?: boolean;
+  primary?: boolean;
+}
+const { text, about, below = false, primary = false } = Astro.props;
+const look = `button${primary ? ' primary' : ''}`;
+const noted = about && about.problems.length > 0;
+---
+
+<div class="act" data-copying>
+  {!below && <span class="copied done with-scripts"><Status kind="good">Copied</Status></span>}
+  {noted ? (
+    <Fragment>
+      <button type="button" data-copy={text} class={`${look} uncopied with-scripts`}><Copy aria-hidden="true" />Copy report</button>
+      <Press does="sent" problems={about.problems} back={about.back} class="copied" look={look}><Done aria-hidden="true" />Passed on</Press>
+      {below && <button type="button" data-copy={text} class="button copied with-scripts"><Copy aria-hidden="true" />Copy again</button>}
+    </Fragment>
+  ) : (
+    <button type="button" data-copy={text} class={`${look} with-scripts`}><Copy aria-hidden="true" /><span class="uncopied">Copy report</span><span class="copied">Copy again</span></button>
+  )}
+</div>
+<textarea readonly rows="6" aria-label="The report" class="field without-scripts h-auto!">{text}</textarea>

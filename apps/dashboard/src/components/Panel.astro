@@ -1,23 +1,20 @@
 ---
 import Close from '@lucide/astro/icons/x';
-import { button } from '../lib/ui.ts';
 
-/** A detail or a change. The browser code shows it over the list; without that it is a page of its own. */
+/** A detail or a change. The browser code shows it over the page it was opened from; on a page of its own the head has
+ * the title. */
 interface Props {
   title: string;
-  /** Where closing leads on a page of its own. */
+  /** Where closing leads without scripts. */
   back: string;
 }
 const { title, back } = Astro.props;
 ---
 
-<article data-panel class="mx-auto flex max-w-xl flex-col rounded-lg border [dialog_&]:mx-0 [dialog_&]:min-h-full [dialog_&]:max-w-none [dialog_&]:rounded-none [dialog_&]:border-0">
-  <header class="flex items-start gap-3 px-5 pt-5">
-    <div class="min-w-0 flex-1">
-      <h1 id="panel-title" tabindex="-1" autofocus class="text-lg leading-snug font-semibold tracking-tight text-balance outline-none">{title}</h1>
-      <slot name="under" />
-    </div>
-    <a href={Astro.locals.inView(back)} data-close role="button" aria-label="Close" class:list={[button('ghost', 'icon'), '-mt-1.5 -mr-2']}><Close /></a>
+<article data-panel class="card panel">
+  <header class="top">
+    <div class="text"><h2 id="panel-title" tabindex="-1" autofocus>{title}</h2><slot name="under" /></div>
+    <a href={Astro.locals.inView(back)} data-close role="button" aria-label="Close" class="button square"><Close aria-hidden="true" /></a>
   </header>
   <slot />
 </article>

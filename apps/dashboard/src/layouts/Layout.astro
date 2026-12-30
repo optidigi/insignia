@@ -2,218 +2,169 @@
 import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
 import Activity from '@lucide/astro/icons/activity';
 import Chart from '@lucide/astro/icons/chart-column';
-import Chevron from '@lucide/astro/icons/chevron-right';
+import Both from '@lucide/astro/icons/chevrons-up-down';
+import Warning from '@lucide/astro/icons/circle-exclamation-point';
 import Home from '@lucide/astro/icons/house';
+import Out from '@lucide/astro/icons/log-out';
 import Menu from '@lucide/astro/icons/menu';
+import Device from '@lucide/astro/icons/monitor';
+import Moon from '@lucide/astro/icons/moon';
 import Search from '@lucide/astro/icons/search';
-import Shield from '@lucide/astro/icons/shield-check';
 import Store from '@lucide/astro/icons/store';
+import Sun from '@lucide/astro/icons/sun';
 import Tube from '@lucide/astro/icons/test-tube';
 import Toggle from '@lucide/astro/icons/toggle-right';
-import Alert from '@lucide/astro/icons/triangle-exclamation-point';
-import Close from '@lucide/astro/icons/x';
 import logo from '../../../site/public/logo.png?url';
-import Status from '../components/Status.astro';
+import Toast from '../components/Toast.astro';
 import { personName } from '../lib/format.ts';
-import { errorIssues, problemIssues } from '../lib/issues.ts';
-import { needsUsNow, problemPlace } from '../lib/problems.ts';
 import { systemProblems } from '../lib/system.ts';
-import { button } from '../lib/ui.ts';
+import { readTheme, THEMES } from '../lib/theme.ts';
+import { readTodo } from '../lib/todo.ts';
 import { viewNames, viewPath, viewWords } from '../lib/view.ts';
-import { changeText } from '../lib/words.ts';
 import '../styles/dashboard.css';
 
 interface Props {
   title: string;
-  /** The list that this page belongs to. The page then shows its own heading. */
-  parent?: { name: string; href: string };
+  /** The page that this one belongs to, when it isn't in the menu itself. */
+  parent?: '/' | '/merchants' | '/features' | '/errors' | '/privacy';
   /** Without anything from the database, for when that doesn't answer. */
   bare?: boolean;
-  /** False where the page has its own field for it. */
-  search?: boolean;
 }
-const { title, parent, bare = false, search = true } = Astro.props;
+const { title, parent, bare = false } = Astro.props;
 const { data, view, inView, operator, environment, samples } = Astro.locals;
 const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
-const problems = bare ? [] : (await data.problems()).filter(needsUsNow);
-const open = (place: string) => problemIssues(problems.filter((problem) => problemPlace(problem) === place));
-// As the tab "Needs you" counts them, but a page never waits for PostHog.
-const errors = bare ? [] : [...open('/errors'), ...errorIssues(data.knownCrashes(), data.now())];
-const broken = bare ? 0 : systemProblems(await data.system(), data.now()).length;
+const theme = readTheme(Astro.cookies);
+const read = async () => {
+  // A page never waits for PostHog to count.
+  const [problems, crashes, system] = await Promise.all([data.problems(), data.knownCrashes(), data.system()]);
+  const here = readTodo({ problems, crashes, system: view === 'live' ? system : null }, data.now());
+  return { home: here.count, system: systemProblems(system, data.now()).length };
+};
+const open = bare ? { home: 0, system: 0 } : await read();
 type Screen = { href: string; name: string; icon: typeof Home; open?: number };
 const separate: Screen[] = [
-  { href: '/', name: 'Overview', icon: Home },
+  { href: '/', name: 'Home', icon: Home, open: open.home },
   { href: '/merchants', name: viewWords[view].list, icon: Store },
   { href: '/analytics', name: 'Analytics', icon: Chart },
-  { href: '/errors', name: 'Errors', icon: Alert, open: errors.filter(({ state }) => state === 'bad').length },
-  { href: '/privacy', name: 'Privacy', icon: Shield, open: open('/privacy').length },
+  { href: '/errors', name: 'Errors', icon: Warning },
 ];
 const both: Screen[] = [
   { href: '/features', name: 'Features', icon: Toggle },
-  { href: '/system', name: 'System', icon: Activity, open: broken },
+  { href: '/system', name: 'System', icon: Activity, open: open.system },
 ];
-const shared = both.some(({ href }) => (parent?.href ?? path).startsWith(href));
+const home = parent ?? path;
+/** Privacy requests open from Home. */
+const chosen = home === '/privacy' ? '/' : home;
+const shared = both.some(({ href }) => home.startsWith(href));
 const testing = view === 'test' && !shared;
 // The same page in the other view. What is about one store or problem isn't there, so that leads to its list.
 const kept = new URLSearchParams(Astro.url.searchParams);
-for (const name of ['search', 'go', 'page', 'saved', 'sample']) kept.delete(name);
+for (const name of ['search', 'go', 'saved', 'missed', 'sample', 'from', 'job']) kept.delete(name);
 const twin =
-  shared || separate.some(({ href }) => href === path)
+  shared || ['/', '/merchants', '/analytics', '/errors', '/privacy'].includes(path)
     ? `${path}${kept.size ? `?${kept}` : ''}`
-    : (parent?.href ?? '/');
-const savedId = Astro.url.searchParams.get('saved');
-const saved = savedId && !bare ? await data.change(savedId) : null;
+    : (parent ?? '/');
+const clean = new URLSearchParams(Astro.url.searchParams);
+for (const name of ['saved', 'missed', 'sample']) clean.delete(name);
+const here = inView(`${path}${clean.size ? `?${clean}` : ''}`);
 const strip = __SAMPLE__ ? 'Made-up data' : environment === 'production' ? '' : 'Not production';
+const themeIcons = { light: Sun, dark: Moon, device: Device };
 ---
 
 <!doctype html>
-<html lang="en" class="group/page" data-strip={strip ? '' : undefined} data-testing={testing ? '' : undefined}>
+<html lang="en" data-theme={theme === 'device' ? undefined : theme} data-strip={strip ? '' : undefined} data-testing={testing ? '' : undefined}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
     <meta name="robots" content="noindex, nofollow" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content={theme === 'device' ? 'light dark' : theme} />
     <link rel="icon" href={logo} type="image/png" />
     <link rel="preload" href={inter} as="font" type="font/woff2" crossorigin />
     <title>{strip && `${strip} · `}{testing && 'Test · '}{title} · Insignia dashboard</title>
   </head>
-  <body class="flex min-h-dvh flex-col">
-    <a href="#main" class:list={[button('primary'), 'fixed top-2 left-2 z-50 not-focus:sr-only']}>Skip to the content</a>
-    <div class="fixed inset-x-0 top-(--strip) z-50 hidden h-0.5 overflow-hidden bg-muted group-data-[busy]/page:block" aria-hidden="true">
-      <div class="h-full w-1/3 animate-[loading_1s_ease-in-out_infinite] bg-foreground"></div>
-    </div>
-
+  <body>
+    <a href="#main" class="button primary fixed top-2 left-2 z-50 not-focus:sr-only">Skip to the content</a>
+    <div class="loading" aria-hidden="true"></div>
     <div class="sticky top-0 z-30">
-    {
-      strip && (
-        <aside aria-label="Whose data this is" class="flex h-(--not-production) items-center justify-center bg-foreground px-4 text-[0.8125rem] font-medium whitespace-nowrap text-background">
-          <p>{strip}</p>
-        </aside>
-      )
-    }
-    {
-      testing && (
-        <aside aria-label="Test stores" class="flex h-(--test-bar) flex-wrap content-center items-center gap-x-2.5 gap-y-1 border-b border-input bg-muted px-4 text-[0.8125rem] leading-4">
-          <Tube class="size-4 shrink-0" aria-hidden="true" />
-          <strong class="font-semibold">Test stores</strong>
-          <span class="max-sm:order-last max-sm:w-full max-sm:text-xs">Nothing on this page is about a real merchant.</span>
-          <a href={viewPath('live', twin)} class="link relative ml-auto after:absolute after:-inset-3">Back to live</a>
-        </aside>
-      )
-    }
+      {strip && <aside aria-label="Whose data this is" class="strip"><p>{strip}</p></aside>}
+      {
+        testing && (
+          <aside aria-label="Test stores" class="test-bar">
+            <Tube class="icon" aria-hidden="true" />
+            <p class="text"><strong class="strong">Test stores</strong> Nothing on this page is about a real merchant.</p>
+            <a href={viewPath('live', twin)} class="link relative whitespace-nowrap after:absolute after:-inset-3">Back to live</a>
+          </aside>
+        )
+      }
     </div>
-    <div class="flex-1 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
-    <div id="menu" popover class="top-(--strip) m-0 h-[calc(100dvh-var(--strip))] max-h-none w-72 flex-col border-r bg-sidebar text-foreground open:flex lg:sticky lg:flex lg:w-auto">
-      <nav aria-label="Screens">
-        <div class="flex h-14 shrink-0 items-center gap-2.5 px-4">
-          <img src={logo} alt="" width="28" height="28" />
-          <p class="leading-tight font-semibold">Insignia{environment === 'production' && <span class="block text-xs font-normal text-muted-foreground">Production</span>}</p>
-          <button type="button" popovertarget="menu" popovertargetaction="hide" aria-label="Close the menu" class:list={[button('ghost', 'icon'), 'ml-auto lg:hidden']}><Close /></button>
-        </div>
-        <ul aria-label="Live or test" class="mx-2.5 my-1 grid grid-cols-2 rounded-lg bg-muted p-0.5">
-          {
-            (['live', 'test'] as const).map((one) => (
-              <li>
-                <a
-                  href={viewPath(one, twin)}
-                  aria-current={one === view ? 'true' : undefined}
-                  class:list={['flex h-8 items-center justify-center rounded-md font-medium transition-colors max-lg:h-11', one !== view ? 'text-muted-foreground hover:text-foreground' : one === 'test' ? 'bg-primary text-primary-foreground' : 'bg-background shadow-xs dark:bg-chart-faint']}
-                >{viewNames[one]}</a>
-              </li>
-            ))
-          }
+    <div class="frame">
+      <div class="side">
+        <a href={inView('/')} class="brand"><img src={logo} alt="" width="28" height="28" /><span>Insignia{environment === 'production' && <span class="quiet small block font-normal">Production</span>}</span></a>
+        <ul aria-label="Live or test" class="segment">
+          {(['live', 'test'] as const).map((one) => <li><a href={viewPath(one, twin)} aria-current={one === view ? 'true' : undefined}>{viewNames[one]}</a></li>)}
         </ul>
-        {
-          [separate, both].map((screens) => (
-            <Fragment>
-              {screens === both && <h2 id="both" class="mx-5 mt-1 border-t pt-3 pb-1 text-xs text-muted-foreground">For live and test</h2>}
-              <ul aria-labelledby={screens === both ? 'both' : undefined} class="grid gap-0.5 px-2.5 py-1">
-                {screens.map(({ href, name, icon: Mark, open: waiting = 0 }) => {
-                  const here = href === '/' ? path === '/' : path.startsWith(href);
-                  return (
+        {!bare && <button type="button" popovertarget="find" aria-label="Search" class="find"><Search class="icon" aria-hidden="true" /><span>Search</span><kbd>Ctrl K</kbd></button>}
+        <button type="button" popovertarget="menu" aria-label="Menu" class="button square phone"><Menu aria-hidden="true" /></button>
+        <div id="menu" popover>
+          <nav aria-label="Screens" class="contents">
+            {
+              [separate, both].map((screens) => (
+                <ul class:list={['grid gap-1 max-wide:gap-2', screens === both && 'foot mt-auto']}>
+                  {screens.map(({ href, name, icon: Mark, open: waiting = 0 }) => (
                     <li>
-                      <a href={inView(href)} aria-current={here ? 'page' : undefined} class:list={['flex h-9 items-center gap-2.5 rounded-md px-2.5 max-lg:h-11', here ? 'bg-foreground/8 font-medium' : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground']}>
-                        <Mark class="size-4 shrink-0" aria-hidden="true" />
-                        {name}
-                        {waiting > 0 && (
-                          <span class="ml-auto flex items-center gap-1.5 text-xs font-medium text-foreground tabular-nums">
-                            <span class="size-1.5 rounded-full bg-bad" aria-hidden="true"></span>{waiting}<span class="sr-only"> need you</span>
-                          </span>
-                        )}
+                      <a href={inView(href)} aria-current={path === href ? 'page' : chosen === href ? 'true' : undefined} class="nav">
+                        <Mark class="icon" aria-hidden="true" />{name}
+                        {waiting > 0 && <b>{waiting}<span class="sr-only"> need you</span></b>}
                       </a>
                     </li>
-                  );
-                })}
-              </ul>
-            </Fragment>
-          ))
-        }
-      </nav>
-      <aside aria-label="You" class="mt-auto grid gap-3 px-5 py-4 text-[0.8125rem] text-muted-foreground">
-        {
-          __SAMPLE__ && samples && (
-            <div class="rounded-md border border-dashed p-2.5">
-              <p class="mb-1 text-xs font-medium">Look at</p>
-              <ul>
-                {samples.map(({ name, href, current }) => (
-                  <li><a href={inView(href)} aria-current={current ? 'true' : undefined} class:list={['flex items-center py-0.5 hover:text-foreground max-lg:min-h-11', current && 'font-medium text-foreground']}>{name}</a></li>
-                ))}
-              </ul>
+                  ))}
+                </ul>
+              ))
+            }
+          </nav>
+          <details class="who">
+            <summary><span aria-hidden="true">{personName(operator).charAt(0)}</span><span class="text">{personName(operator)}</span><Both class="icon quiet" aria-hidden="true" /></summary>
+            <div class="profile">
+              <div><p class="strong">{personName(operator)}</p><p class="quiet small wrap-anywhere">{operator}</p></div>
+              <form method="post" action={inView('/appearance')} data-appearance>
+                <p id="appearance" class="label">Appearance</p>
+                <input type="hidden" name="back" value={here} />
+                <div role="group" aria-labelledby="appearance" class="choice">
+                  {(Object.keys(THEMES) as (keyof typeof THEMES)[]).map((one) => {
+                    const Mark = themeIcons[one];
+                    return <button name="theme" value={one} aria-pressed={String(one === theme) as 'true' | 'false'}><Mark class="icon" aria-hidden="true" />{THEMES[one]}</button>;
+                  })}
+                </div>
+              </form>
+              {
+                __SAMPLE__ && samples && (
+                  <div>
+                    <p class="label">Look at</p>
+                    <ul>{samples.map(({ name, href, current }) => <li><a href={inView(href)} aria-current={current ? 'true' : undefined} class="flex items-center gap-2 py-1 hover:underline aria-[current]:font-medium max-wide:py-3">{name}</a></li>)}</ul>
+                  </div>
+                )
+              }
+              <a href="/cdn-cgi/access/logout" class="flex gap-2 hover:underline"><Out class="icon quiet mt-0.5" aria-hidden="true" /><span class="font-medium">Sign out<span class="quiet small block font-normal">Next visit asks for a new email code</span></span></a>
             </div>
-          )
-        }
-        <p class="flex items-center gap-2.5">
-          <span class="grid size-6 place-items-center rounded-full bg-foreground/10 text-xs font-medium text-foreground" aria-hidden="true">{personName(operator).charAt(0)}</span>
-          {personName(operator)}
-        </p>
-      </aside>
-    </div>
-
-    <div class="flex min-w-0 flex-col">
-      <header class="sticky top-(--strip) z-20 flex h-14 items-center gap-2 border-b bg-background px-4 lg:gap-4 lg:px-6">
-        <button type="button" popovertarget="menu" aria-label="Open the menu" class:list={[button('ghost', 'icon'), '-ml-2.5 lg:hidden']}><Menu /></button>
-        {
-          parent ? (
-            <nav aria-label="Path" class="flex min-w-0 items-center gap-1.5">
-              <a href={inView(parent.href)} class="flex items-center text-muted-foreground hover:text-foreground max-lg:h-11">{parent.name}</a>
-              <Chevron class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span class="truncate font-medium" aria-current="page">{title}</span>
-            </nav>
-          ) : (
-            <h1 class="truncate text-base font-semibold">{title}</h1>
-          )
-        }
-        {
-          !bare && search && (
-            <Fragment>
-              <button type="button" popovertarget="find" aria-label="Find a store" class:list={[button('ghost', 'icon'), '-mr-2.5 ml-auto lg:hidden']}><Search /></button>
-              <div id="find" popover class="top-(--strip) m-0 w-full bg-background p-3 text-foreground max-lg:border-b max-lg:shadow-lg lg:relative lg:top-0 lg:ml-auto lg:block lg:w-72 lg:overflow-visible lg:p-0">
-                <form action={inView('/merchants')} role="search" class="relative">
-                  <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                  <input id="find-store" data-find name="search" type="search" maxlength="100" placeholder="Find a store" aria-label="Find a store" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="found-stores" class="field pl-9 lg:pr-14" />
-                  <input type="hidden" name="go" value="1" />
-                  <kbd class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border px-1.5 py-0.5 font-sans text-[0.6875rem] text-muted-foreground max-lg:hidden">Ctrl K</kbd>
-                </form>
-                <div id="found-stores" role="listbox" aria-label="Stores" hidden class="mt-1 rounded-lg bg-popover p-1 lg:absolute lg:right-0 lg:w-96 lg:border lg:shadow-lg"></div>
-              </div>
-            </Fragment>
-          )
-        }
-      </header>
-      <main id="main" class="mx-auto w-full max-w-[78rem] flex-1 p-4 pb-12 lg:p-6">
-        <slot />
-      </main>
-    </div>
+          </details>
+        </div>
+      </div>
+      <main id="main" tabindex="-1" class="min-w-0 outline-none"><slot /></main>
     </div>
     {
-      saved && (
-        <div data-toast role="status" class="fixed right-4 bottom-4 left-4 z-40 flex items-center gap-2.5 rounded-lg border bg-popover py-2.5 pr-1.5 pl-3.5 shadow-lg sm:left-auto sm:max-w-md">
-          <Status kind="good" />
-          <p class="min-w-0"><span class="font-medium">Saved.</span> You {changeText(saved)}.</p>
-          <a href={inView(path)} data-toast-close role="button" aria-label="Hide this message" class={button('ghost', 'icon')}><Close /></a>
+      !bare && (
+        <div id="find" popover role="dialog" aria-label="Search" class="pop">
+          <form action={inView('/merchants')} role="search">
+            <Search class="icon" aria-hidden="true" />
+            <input name="search" type="search" maxlength="100" autofocus placeholder="Store, problem or page" aria-label="Search" autocomplete="off" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="found" />
+            <input type="hidden" name="go" value="1" />
+          </form>
+          <div id="found" role="listbox" aria-label="Found"></div>
         </div>
       )
     }
+    {!bare && <Toast here={here} />}
+    <p id="said" role="status" class="sr-only"></p>
     <script>
       import '../scripts/ui.ts';
     </script>
