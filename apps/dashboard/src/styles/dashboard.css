@@ -66,6 +66,7 @@
   --ink-hover: light-dark(oklch(0.3 0 0), oklch(0.86 0 0));
   --muted: light-dark(oklch(0.965 0 0), oklch(0.25 0 0));
   --chosen: light-dark(oklch(0.93 0 0), oklch(0.3 0 0));
+  --pressed: light-dark(oklch(0.88 0 0), oklch(0.37 0 0));
   --hover: light-dark(oklch(0.98 0 0), oklch(0.21 0 0));
   --quiet: light-dark(oklch(0.51 0 0), oklch(0.72 0 0));
   --border: light-dark(oklch(0.92 0 0), oklch(1 0 0 / 11%));
@@ -235,7 +236,7 @@
     height: var(--control);
     flex: none;
     border: 1px solid var(--input);
-    background: var(--chosen);
+    background: var(--card);
     font-weight: 500;
     + #menu {
       margin-top: 16px;
@@ -247,10 +248,33 @@
       display: grid;
       place-items: center;
       height: 100%;
+      border-block: 2px solid transparent;
       color: var(--quiet);
       &[aria-current] {
-        background: var(--card);
+        border-bottom-color: var(--ink);
+        background: var(--chosen);
         color: var(--foreground);
+      }
+      @media (hover: hover) {
+        &:not([aria-current]):hover {
+          background: var(--muted);
+          color: var(--foreground);
+        }
+      }
+      &:not([aria-current]):active {
+        background: var(--pressed);
+        color: var(--foreground);
+      }
+      &:focus-visible {
+        position: relative;
+        z-index: 1;
+        outline-offset: 2px;
+      }
+      @media (forced-colors: active) {
+        border-block-color: Canvas;
+        &[aria-current] {
+          border-bottom-color: Highlight;
+        }
       }
     }
   }
