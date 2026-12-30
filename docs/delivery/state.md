@@ -146,7 +146,7 @@ Each row is an open obligation. Private access uses existing verified SSH and cu
 
 | Item | Next action | Closes with |
 | --- | --- | --- |
-| Before the first real merchant | **Owner:** secret rotation and the inspector restart decision. The Stitchs and Superfunny pilot waits for these. | Owner confirmation. |
+| Before the first real merchant | **Owner:** secret rotation (the database passwords of `insignia_signer` and `insignia_dashboard` were replaced on 30 December, [infra #163](https://github.com/optidigi/infra/pull/163)) and the inspector restart decision. The Stitchs and Superfunny pilot waits for these. | Owner confirmation. |
 | Reboot recovery | **Owner go, operator:** a second reboot drill. The first (16 Nov) found the database IP clash that was fixed by moving it to `10.0.7.250`. | All containers, the inspector and the database return after reboot. |
 | VAT uninstall/privacy | **Owner/native operator:** reconcile the original VAT dispatch (`998524223812`, generation 1) through actual provider state and genuine callback evidence. It stays **UNRESOLVED_NO_RETRY**: no retry, reinstall or fabricated callback. | Actual settlement plus qualified erasure and reinstall fencing. [Record](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/delivery/evidence/technical-merchant-completion/NATIVE.json), [lifecycle runbook](../../deployment/lifecycle/README.md). |
 | Merchant UI and Designer visual acceptance | **Agent:** support review of the deployed UI on wide and narrow screens. **Owner:** accept the native admin and Designer UI. | Explicit owner acceptance of real screens. |

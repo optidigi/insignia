@@ -2,12 +2,11 @@
 
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases.
 
-Done at Shopify on 30 December, in the draft or its settings: the listing text and reviewer instructions v11. No country or currency limits are set, and the emergency contact is there. The protected customer data request stands as it was: order data for the app's own work, which covers the order note on a production sheet, and email addresses for the upload links. That form has no field for backups or PostHog. The old approval for `read_all_orders` shows "Access granted" without a way to give it back; the app doesn't ask for that scope.
+Done at Shopify on 30 December, in the draft or its settings: the listing text, the pictures and video, and reviewer instructions v12. No country or currency limits are set, and the emergency contact is there. The protected customer data request stands as it was: order data for the app's own work, which covers the order note on a production sheet, and email addresses for the upload links. That form has no field for backups or PostHog. The old approval for `read_all_orders` shows "Access granted" without a way to give it back; the app doesn't ask for that scope.
 
 **Left to do:**
-1. **Pictures and video.** Upload the approved set: one feature picture, six for desktop and three for phones. None shows a price (4.2.2). The video is `https://insigniacustomizer.com/demo.mp4`.
-2. **Checks on the version that goes in.** The [table below](#what-the-last-reviewer-found) and parts A and B of the instructions, then Shopify's own automatic check and AI self review on the submission page. The automatic check expires, so run it just before submitting. Also the [login of a limited employee](state.md#open-checks).
-3. **Owner: resubmit.** Review the evidence and submit in the Partner Dashboard ([release record](#release-record)). The protected customer data request goes in with the submission.
+1. **The [login of a limited employee](state.md#open-checks).**
+2. **Owner: resubmit.** Shopify's automatic check passed on 30 December and expires after 30 days; after a new Shopify version, run it again first. Review the evidence and submit in the Partner Dashboard ([release record](#release-record)). The protected customer data request goes in with the submission.
 
 **Separate from the review (owner): terms update.** The terms promise 30 days' notice, by email or in the app, before any change. The fuller text on deletion and return is ready but not published: the item "Deletion and return" in `terms.html` and `voorwaarden.html` in [`b7ab8cdc`](https://github.com/optidigi/insignia/commit/b7ab8cdcea09212654e1cea97774d36a06ef50ad). Announce it first, then publish it.
 
@@ -21,15 +20,15 @@ Shopify reported this on 9 December. Every fault is fixed and live in production
 | 2.1.1 Artwork | **Browse files** closed the uploader without a usable file chooser | The chooser opens, cancelling keeps the uploader open, and a chosen file lands on the design |
 | 4.5.4, 4.5.5 Reviewer access | | Follow the instructions from an independent session, in the Shopify admin and in the store. Nothing outside Shopify may ask for a login |
 
-**Last full checks:** on 23 December, part A of the instructions and a paid EUR test order on production, and part B with the test app in a new pound store. On 29 December, on production release 31: the table above, part A up to checkout, and part B with a paid test order in a new euro store (`insignia-review-1229`), except a reviewer's own login. Release 32 of the same day changed only the cart lines in Horizon 4.1 to 4.2 and one library; on it, part A up to checkout with the design saved in release 31, and a paid EUR test order with a new upload.
+**Last full checks:** on 23 December, part A of the instructions and a paid EUR test order on production, and part B with the test app in a new pound store. On 29 December, on production release 31: the table above, part A up to checkout, and part B with a paid test order in a new euro store (`insignia-review-1229`), except a reviewer's own login. Release 32 of the same day changed only the cart lines in Horizon 4.1 to 4.2 and one library; on it, part A up to checkout with the design saved in release 31, and a paid EUR test order with a new upload. On 30 December, on release 37: the table above, part A up to checkout, part B in `insignia-review-1229` without a fresh install or first publish, with paid test order #1002 (USD 828.41 including USD 11.00 shipping), Shopify's AI self review without a clear failure, and its automatic check: passed.
 
 **Not checked:** the native Safari file chooser on macOS and iOS (the same steps passed in Playwright's WebKit; the owner chose to skip Safari unless a Mac or iPhone becomes available), and opening the Shopify admin with a reviewer's own login.
 
 ## Reviewer instructions
 
-Shopify's draft has **v11**. A copy is outside Git because it is private: `~/insignia-qa/shopify-review/block-v11.txt` on the operator host. The store password is only in Shopify. Part A uses the product on `insignia-rewrite-dev`, which sells in the United States only and has no country selector: USD 10.00 plus USD 5.00 for a print, two pieces for USD 30.00. Part B uses the reviewer's own store and covers countries, orders and plans.
+Shopify's draft has **v12**. A copy is outside Git because it is private: `~/insignia-qa/shopify-review/block-v12.txt` on the operator host. The store password is only in Shopify. Part A uses the product on `insignia-rewrite-dev`, which sells in the United States only and has no country selector: USD 10.00 plus USD 5.00 for a print, two pieces for USD 30.00. Part B uses the reviewer's own store and covers countries, orders and plans.
 
-It describes what production runs since 29 December, with artwork up to 20 MB. The walk-through of 29 December followed v10; v11 corrects the button's name in part A, the method and placement step, the test payment gateway, the country selector and the cart after a currency change.
+It describes what production runs since 30 December, with artwork up to 20 MB. The walk-through of 30 December followed v11; v12 adds the order of the parts, the language of the button names and that a print is a chosen product option, not a fee.
 
 ## During the next review
 
