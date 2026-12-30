@@ -105,6 +105,8 @@ async function bindUninstallAuthority(tx: Transaction<Database>, inboxId: string
   if (input.topic !== 'app/uninstalled' || !/^[a-f0-9]{64}$/.test(input.uninstallCapabilityDigest))
     throw new Error('Invalid uninstall destination');
   const signed = signedUninstallShop(input.rawBody, input.shopDomain);
+  // Before the inbox foreign key shares the shop row: raising that share later deadlocks with a concurrent delivery.
+  await tx.selectFrom('shops').select('shop_id').where('shop_domain', '=', input.shopDomain).forUpdate().execute();
   const destination = (
     await sql<{ shop_id: string; installation_generation: string }>`
     SELECT d.shop_id,d.installation_generation FROM uninstall_destinations d JOIN shops s ON s.shop_id=d.shop_id
@@ -226,13 +228,16 @@ export async function resolveLocked(
   if (locked.routing.queue_handoff_state === 'exhausted')
     return { shopId: locked.inbox.shop_id, generation: locked.inbox.installation_generation, resolution: 'exhausted' };
   // Lock the shop alone first: a join taken before waiting on a reinstall can hold an old installation snapshot.
-  const shopQuery = tx.selectFrom('shops').select('shop_id');
-  const shop = await (locked.inbox.shop_id !== null
-    ? shopQuery.where('shop_id', '=', locked.inbox.shop_id)
-    : shopQuery.where('shop_domain', '=', locked.routing.shop_domain)
-  )
-    .forNoKeyUpdate()
-    .executeTakeFirst();
+  const shops = tx.selectFrom('shops').select('shop_id');
+  const shopQuery =
+    locked.inbox.shop_id !== null
+      ? shops.where('shop_id', '=', locked.inbox.shop_id)
+      : shops.where('shop_domain', '=', locked.routing.shop_domain);
+  // An uninstall needs the full lock later in this transaction, and raising a weaker one can deadlock.
+  const shop = await (locked.routing.topic === 'app/uninstalled'
+    ? shopQuery.forUpdate()
+    : shopQuery.forNoKeyUpdate()
+  ).executeTakeFirst();
   if (!(await payloadUsable(tx, locked.inbox.id)))
     return { shopId: locked.inbox.shop_id, generation: locked.inbox.installation_generation, resolution: 'expired' };
   if (!shop)
