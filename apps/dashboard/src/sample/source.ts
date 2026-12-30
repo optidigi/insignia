@@ -5,11 +5,10 @@ import {
   loggedErrorReport,
 } from '@insignia/observability/error-report';
 import type { Installation } from '../data/analytics.ts';
-import { PRODUCTS, type Source, type StoredException, type StoreFacts } from '../data/dashboard.ts';
+import { type FoundCrashes, PRODUCTS, type Source, type StoredException, type StoreFacts } from '../data/dashboard.ts';
 import type {
   Audience,
   Change,
-  Crashes,
   DeletionRequest,
   FeatureId,
   KnownPlan,
@@ -184,6 +183,7 @@ function build(sample: SampleName, now: number) {
       code: kind.toUpperCase().replaceAll('-', '_'),
       needsUs: true,
       retriesUntil: null,
+      asked: null,
       ...more,
     });
   };
@@ -294,6 +294,7 @@ function build(sample: SampleName, now: number) {
     problem('publish-conflict', store('ember-workshop').id, 2 * DAY, {
       subject: 'Work apron',
       code: 'publication-field-conflict',
+      asked: { at: iso(now - DAY), by: 'armin@example.com' },
     });
     problem('connection-lost', store('halfpipe-supply').id, 3 * DAY, { code: 'reauth-required' });
     problem('store-frozen', store('tulip-lane').id, 2 * DAY, { code: 'STORE_FROZEN', needsUs: false });
@@ -348,6 +349,14 @@ function build(sample: SampleName, now: number) {
       maple.id,
       { action: 'feature', storeId: maple.id, feature: 'm5.production-tools', to: 'on', until: iso(now - 3 * DAY) },
       'Two weeks to try it',
+    );
+    logged(
+      DAY,
+      armin,
+      store('ember-workshop').id,
+      { action: 'asked', problemId: 'p8', to: 'sent' },
+      null,
+      'publishing',
     );
     logged(26 * HOUR, armin, long.id, { action: 'handled', problemId: 'p0' }, null, '#10391');
 
@@ -470,7 +479,7 @@ const TEST_REPORTS: Report[] = [
     6 * HOUR,
   ],
 ];
-const read = (reports: readonly Report[], own: string): Crashes => ({
+const read = (reports: readonly Report[], own: string, storeIds: 's' | 't'): FoundCrashes => ({
   state: 'read',
   groups: reports.map(([sent, latest, stores, age], at) => {
     const [first] = exceptionProperties(sent).$exception_list;
@@ -484,10 +493,11 @@ const read = (reports: readonly Report[], own: string): Crashes => ({
       firstSeenAt: iso(Date.now() - latest.length * DAY + 2 * HOUR),
       lastSeenAt: iso(Date.now() - age),
       url: 'https://eu.posthog.com/error-tracking',
+      analyticsIds: Array.from({ length: stores }, (_, index) => `${storeIds}${index + 1}`),
     };
   }),
 });
-const FOUND: Record<View, Crashes> = { live: read(REPORTS, 'e'), test: read(TEST_REPORTS, 'x') };
+const FOUND: Record<View, FoundCrashes> = { live: read(REPORTS, 'e', 's'), test: read(TEST_REPORTS, 'x', 't') };
 
 export function createSampleSource(sample: SampleName, clock: () => Date = () => new Date()): Source {
   if (sample === 'offline')
@@ -499,7 +509,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
   const started = clock().getTime();
   const time = () => clock().getTime();
   const state = build(sample, started);
-  const crashes = (view: View): Crashes => {
+  const crashes = (view: View): FoundCrashes => {
     if (sample === 'stopped') return { state: 'failed' };
     const some = sample === 'busy' || sample === 'crashes' || (sample === 'launch' && view === 'test');
     return some ? FOUND[view] : { state: 'read', groups: [] };
@@ -535,7 +545,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     statistics: store.statistics,
     analyticsId: store.id,
   });
-  const change = (change: Change) => {
+  const change = (change: Change, by: string) => {
     const store = 'storeId' in change ? state.stores.find(({ id }) => id === change.storeId) : undefined;
     const replace = (name: StoredException['name'], exception: Omit<StoredException, 'storeId'> | null) => {
       if (store)
@@ -573,6 +583,10 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       case 'retry':
       case 'handled':
         state.problems = state.problems.filter(({ id }) => id !== change.problemId);
+        return;
+      case 'asked':
+        for (const problem of state.problems)
+          if (problem.id === change.problemId) problem.asked = change.to === 'sent' ? { at: iso(time()), by } : null;
     }
   };
   return {
@@ -645,7 +659,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
               ? { count: 4, oldestAt: iso(time() - 3 * MINUTE) }
               : { count: 0, oldestAt: null },
         monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
-        schema: { version: '20261231000500', pending: 0 },
+        schema: { version: '20261231000600', pending: 0 },
         commit: '818b47cca',
       };
     },
@@ -659,7 +673,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     },
     async write(made, _seen, by, reason) {
       const about = 'problemId' in made ? state.problems.find(({ id }) => id === made.problemId) : undefined;
-      change(made);
+      change(made, by);
       const id = `c${state.log.length + 1}`;
       const storeId = 'storeId' in made ? made.storeId : (about?.storeId ?? null);
       state.log.push({ id, at: iso(time()), by, storeId, change: made, subject: about?.subject ?? null, reason });

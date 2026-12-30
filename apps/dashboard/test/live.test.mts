@@ -115,6 +115,14 @@ test('only an owner with a token for this dashboard gets in, and only its own pa
 test('crash groups are asked once a minute, and a failure is told instead of an empty list', async (t) => {
   t.mock.method(console, 'error', () => {});
   let at = 0;
+  let stores = () =>
+    Response.json({
+      results: [
+        ['e1', 'a2'],
+        ['e3', 'a2'],
+        ['e1', 'a1'],
+      ],
+    });
   let answer = () =>
     Response.json({
       results: [
@@ -131,6 +139,7 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
     });
   const asked: [string, RequestInit][] = [];
   const posthog = createPostHog({ key: 'phx_test', project: '7' }, (async (url: string, init: RequestInit) => {
+    if (url.endsWith('/query/')) return stores();
     asked.push([url, init]);
     return answer();
   }) as typeof fetch);
@@ -147,9 +156,15 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
       ['Without a name', 0, 0, '2026-12-28T10:00:00.000Z', []],
     ],
   );
+  assert.deepEqual(crashes.state === 'read' && crashes.groups.map(({ analyticsIds }) => analyticsIds), [
+    ['a2', 'a1'],
+    [],
+  ]);
   await read('live');
   assert.equal(asked.length, 1);
-  await read('test');
+  stores = () => new Response('', { status: 403 });
+  const own = await read('test');
+  assert.deepEqual(own.state === 'read' && own.groups.map(({ analyticsIds }) => analyticsIds), [[], []]);
   await read('test');
   assert.deepEqual(
     asked.map(([, { body }]) => JSON.parse(String(body)).filterGroup),

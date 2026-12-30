@@ -1,4 +1,4 @@
-import type { Crashes } from '../data/types.ts';
+import type { FoundCrashes } from '../data/dashboard.ts';
 import type { View } from '../lib/view.ts';
 import { HOST, logUnavailable, type PostHog } from './posthog.ts';
 
@@ -12,10 +12,32 @@ type Issue = {
   aggregations?: { occurrences: number; users: number; volume_buckets?: { value: number }[] } | null;
 };
 
+/** `issue_id` follows errors that were merged in PostHog. */
+const STORES = `
+  SELECT toString(issue_id) AS issue, properties.store AS store
+  FROM events
+  WHERE event = '$exception' AND timestamp >= now() - INTERVAL 30 DAY AND properties.store IS NOT NULL
+  GROUP BY issue, store
+  ORDER BY max(timestamp) DESC
+  LIMIT 10000`;
+async function readStores({ ask }: NonNullable<PostHog>): Promise<Map<string, string[]>> {
+  const stores = new Map<string, string[]>();
+  try {
+    const query = { kind: 'HogQLQuery', query: STORES };
+    const { results } = (await ask('query/', { query })) as { results: [issue: string, store: string][] };
+    for (const [issue, store] of results) stores.set(issue, [...(stores.get(issue) ?? []), store]);
+  } catch (error) {
+    logUnavailable('dashboard_crash_stores_unavailable', error);
+  }
+  return stores;
+}
+
 function createViewReader(posthog: PostHog, view: View, now: () => number) {
-  let known: Crashes = { state: 'off' };
-  let last: { at: number; crashes: Promise<Crashes> } | undefined;
-  async function read({ project, ask }: NonNullable<PostHog>): Promise<Crashes> {
+  let known: FoundCrashes = { state: 'off' };
+  let last: { at: number; crashes: Promise<FoundCrashes> } | undefined;
+  async function read(posthog: NonNullable<PostHog>): Promise<FoundCrashes> {
+    const { project, ask } = posthog;
+    const stores = readStores(posthog);
     try {
       const { results } = (await ask('error_tracking/query/issues/', {
         status: 'active',
@@ -30,6 +52,7 @@ function createViewReader(posthog: PostHog, view: View, now: () => number) {
         volumeResolution: 30,
         limit: 100,
       })) as { results: Issue[] };
+      const analyticsIds = await stores;
       known = {
         state: 'read',
         groups: results.map(({ id, name, description, first_seen, last_seen, aggregations }) => ({
@@ -43,6 +66,7 @@ function createViewReader(posthog: PostHog, view: View, now: () => number) {
           lastSeenAt: new Date(last_seen).toISOString(),
           days: (aggregations?.volume_buckets ?? []).map(({ value }) => value),
           url: `${HOST}/project/${project}/error-tracking/${encodeURIComponent(id)}`,
+          analyticsIds: analyticsIds.get(id) ?? [],
         })),
       };
       return known;
@@ -51,7 +75,7 @@ function createViewReader(posthog: PostHog, view: View, now: () => number) {
       return { state: 'failed' };
     }
   }
-  const crashes = async (): Promise<Crashes> => {
+  const crashes = async (): Promise<FoundCrashes> => {
     if (!posthog) return { state: 'off' };
     if (!last || now() - last.at > MINUTE) last = { at: now(), crashes: read(posthog) };
     return last.crashes;
@@ -59,7 +83,7 @@ function createViewReader(posthog: PostHog, view: View, now: () => number) {
   return {
     crashes,
     /** The last good answer, at once. A new one is asked for meanwhile. */
-    knownCrashes(): Crashes {
+    knownCrashes(): FoundCrashes {
       void crashes();
       return known;
     },

@@ -1,11 +1,19 @@
 import type { DashboardChange, DashboardFacts, OperatorChange, Switchboard } from '@insignia/database';
 import type { DesignerUse } from '../data/analytics.ts';
-import { PRODUCTS, type Seen, type Source } from '../data/dashboard.ts';
-import type { Change, Crashes, LoggedChange } from '../data/types.ts';
+import { type FoundCrashes, PRODUCTS, type Seen, type Source } from '../data/dashboard.ts';
+import type { Change, LoggedChange } from '../data/types.ts';
 import type { View } from '../lib/view.ts';
 import { readMonitor } from './monitor.ts';
 
 type Exception = { allowed: boolean; places: number | null; endsAt: string | null } | null;
+
+/** Of a problem that has no name of its own, by the start of its ID. */
+const SUBJECTS: Record<string, string> = {
+  files: 'deleting files',
+  connection: 'the connection',
+  shopify: 'Shopify’s block',
+  publish: 'publishing',
+};
 
 function readLogged({ id, at, by, store, reason, ...entry }: DashboardChange): LoggedChange {
   const storeId = store?.id ?? '';
@@ -35,10 +43,12 @@ function readLogged({ id, at, by, store, reason, ...entry }: DashboardChange): L
         return { action: 'retry', problemId: about };
       case 'order_problem_handled':
         return { action: 'handled', problemId: about };
+      case 'store_asked':
+        return { action: 'asked', problemId: about, to: (entry.to as { to: 'sent' | 'again' }).to };
     }
   })();
   const order = /^skip:.*\/(\d+)$/.exec(about)?.[1];
-  const subject = entry.order ?? (order ? `Shopify ID ${order}` : about.startsWith('files:') ? 'deleting files' : null);
+  const subject = entry.order ?? (order ? `Shopify ID ${order}` : (SUBJECTS[about.split(':')[0] ?? ''] ?? null));
   return { id, at, by, store, change, subject, reason };
 }
 
@@ -48,8 +58,8 @@ const COUNTED_SINCE = '2026-12-29';
 export function createLiveSource(from: {
   facts: DashboardFacts;
   board: Switchboard;
-  crashes: (view: View) => Promise<Crashes>;
-  knownCrashes: (view: View) => Crashes;
+  crashes: (view: View) => Promise<FoundCrashes>;
+  knownCrashes: (view: View) => FoundCrashes;
   designerUse: (period: { from: string; until: string }) => Promise<DesignerUse>;
   monitor: string | null;
   release: { commit: string; migrations: readonly string[] };
@@ -57,11 +67,12 @@ export function createLiveSource(from: {
   const { facts, board } = from;
   const now = () => new Date();
   async function perform(change: Change, seen: Seen, operator: string, reason: string | null): Promise<OperatorChange> {
-    if (change.action === 'retry' || change.action === 'handled') {
+    if ('problemId' in change) {
       if (!seen.problem) return 'gone';
-      return change.action === 'retry'
-        ? facts.retry({ operator, reason }, seen.problem)
-        : facts.markHandled({ operator, reason }, seen.problem);
+      const by = { operator, reason };
+      if (change.action === 'retry') return facts.retry(by, seen.problem);
+      if (change.action === 'handled') return facts.markHandled(by, seen.problem);
+      return facts.markAsked(by, seen.problem, change.to);
     }
     if (reason === null) throw new Error('This change needs a reason');
     const by = { operator, reason };

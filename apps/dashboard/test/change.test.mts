@@ -18,6 +18,7 @@ test('a change survives its own address, and anything else is refused', () => {
     { action: 'statistics', storeId: 's1', to: 'off', erase: false },
     { action: 'audience', feature: 'm5.copy-setup', to: 'everyone' },
     { action: 'retry', problemId: 'p1' },
+    { action: 'asked', problemId: 'connection:s 1', to: 'again' },
   ];
   for (const change of changes) assert.deepEqual(read(changeUrl(change).split('?')[1] ?? ''), change);
   for (const query of [
@@ -29,6 +30,8 @@ test('a change survives its own address, and anything else is refused', () => {
     'action=products&store=s1&to=5e2',
     'action=audience&feature=m5.copy-setup&to=nobody',
     'action=handled',
+    'action=asked&problem=p1',
+    'action=asked&problem=p1&to=on',
   ])
     assert.equal(read(query), null, query);
 });

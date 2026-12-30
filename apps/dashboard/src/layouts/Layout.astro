@@ -16,7 +16,7 @@ import logo from '../../../site/public/logo.png?url';
 import Status from '../components/Status.astro';
 import { personName } from '../lib/format.ts';
 import { errorIssues, problemIssues } from '../lib/issues.ts';
-import { problemPlace } from '../lib/problems.ts';
+import { needsUsNow, problemPlace } from '../lib/problems.ts';
 import { systemProblems } from '../lib/system.ts';
 import { button } from '../lib/ui.ts';
 import { viewNames, viewPath, viewWords } from '../lib/view.ts';
@@ -35,7 +35,7 @@ interface Props {
 const { title, parent, bare = false, search = true } = Astro.props;
 const { data, view, inView, operator, environment, samples } = Astro.locals;
 const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
-const problems = bare ? [] : (await data.problems()).filter(({ needsUs }) => needsUs);
+const problems = bare ? [] : (await data.problems()).filter(needsUsNow);
 const open = (place: string) => problemIssues(problems.filter((problem) => problemPlace(problem) === place));
 // As the tab "Needs you" counts them, but a page never waits for PostHog.
 const errors = bare ? [] : [...open('/errors'), ...errorIssues(data.knownCrashes(), data.now())];

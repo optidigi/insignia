@@ -42,10 +42,12 @@ export type StoreSummary = ViewedStoreRef & {
   lastOrderAt: string | null;
   /** Kinds of problems that need us: three orders without a design count once, as on the screens. */
   problems: number;
+  /** Kinds of problems that the store was told about, and not solved yet. */
+  waiting: number;
 };
 
 /** What a suggestion under the search field shows. */
-export type FoundStore = StoreRef & Pick<StoreSummary, 'uninstalledAt' | 'liveProducts' | 'problems'>;
+export type FoundStore = StoreRef & Pick<StoreSummary, 'uninstalledAt' | 'liveProducts' | 'problems' | 'waiting'>;
 
 export type SetupStep = 'product' | 'theme' | 'test' | 'order-card';
 export type StoreProduct = {
@@ -118,6 +120,8 @@ export type Problem = {
   needsUs: boolean;
   /** When we stop trying again by itself. */
   retriesUntil: string | null;
+  /** Who told the store about this occurrence. Null when nobody did, or when it was taken back. */
+  asked: { at: string; by: string } | null;
 };
 
 export type FeatureUse = {
@@ -182,6 +186,8 @@ export type CrashGroup = {
   /** How often in each of the last 30 days, oldest first. */
   days: number[];
   url: string;
+  /** Installed stores of this view where it happened, the latest first, at most ten. Empty when that can't be read. */
+  storeRefs: StoreRef[];
 };
 /** `off`: no key for it. `failed`: no answer. */
 export type Crashes = { state: 'off' | 'failed' } | { state: 'read'; groups: CrashGroup[] };
@@ -212,7 +218,9 @@ export type Change =
   | { action: 'statistics'; storeId: string; to: 'off'; erase: boolean }
   | { action: 'audience'; feature: FeatureId; to: Audience }
   | { action: 'retry'; problemId: string }
-  | { action: 'handled'; problemId: string };
+  | { action: 'handled'; problemId: string }
+  /** `sent`: we wrote to the store about it. `again`: that is taken back. */
+  | { action: 'asked'; problemId: string; to: 'sent' | 'again' };
 
 export type LoggedChange = {
   id: string;
@@ -220,9 +228,9 @@ export type LoggedChange = {
   by: string;
   store: StoreRef | null;
   change: Change;
-  /** What `retry` and `handled` were about. */
+  /** What `retry`, `handled` and `asked` were about. */
   subject: string | null;
-  /** Only a retry and a problem marked as handled may lack it. */
+  /** Null only where `needsReason` asks for none. */
   reason: string | null;
 };
 export type ChangeContext = {
@@ -242,8 +250,9 @@ export interface DashboardData {
   overview(): Promise<Overview>;
   stores(query: StoreQuery): Promise<StorePage>;
   store(id: string): Promise<StoreDetail | null>;
-  /** The first six stores with this in their address, and how many the other view has. */
-  find(search: string): Promise<{ stores: FoundStore[]; elsewhere: number }>;
+  /** The first six stores with this in their address, and how many the other view has. Also the first four open problems
+   * with it in their title, subject or store. */
+  find(search: string): Promise<{ stores: FoundStore[]; elsewhere: number; problems: Problem[] }>;
   /** The store with this address, or else the installed stores with this in it. `elsewhere`: how many the other view has,
    * unless `everywhere` finds those too. */
   named(name: string, everywhere: boolean): Promise<{ stores: StoreRef[]; elsewhere: number }>;
@@ -256,7 +265,7 @@ export interface DashboardData {
   handled(): Promise<LoggedChange[]>;
   data(): Promise<DataOverview>;
   crashes(): Promise<Crashes>;
-  /** What was read last, without waiting for PostHog. */
+  /** What was read last, without waiting for PostHog and without the stores. */
   knownCrashes(): Crashes;
   analytics(period: Period): Promise<Analytics>;
   system(): Promise<SystemOverview>;

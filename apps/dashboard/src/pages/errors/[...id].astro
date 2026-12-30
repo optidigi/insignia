@@ -66,7 +66,7 @@ const text =
 <Layout title={issue.title} parent={{ name: place, href: back }}>
   <Panel title={issue.title} back={back}>
     <p slot="under" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground">
-      <Status kind={issue.state} badge class="text-foreground">{issueStates[issue.state]}</Status>
+      <Status kind={issue.state === 'asked' ? 'wait' : issue.state} badge class="text-foreground">{issueStates[issue.state]}</Status>
       {issue.store && <StoreName store={issue.store} class="min-w-0 max-w-full" />}
     </p>
 

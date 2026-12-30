@@ -1,5 +1,8 @@
-import { DAY } from '../lib/format.ts';
+import { DAY, shortDomain } from '../lib/format.ts';
+import { storeMessage } from '../lib/messages.ts';
+import { needsUsNow } from '../lib/problems.ts';
 import { otherView, type View } from '../lib/view.ts';
+import { problemTitle } from '../lib/words.ts';
 import {
   countShoppers,
   countStarted,
@@ -13,6 +16,7 @@ import {
   type Audience,
   type Change,
   type Crashes,
+  type CrashGroup,
   type DashboardData,
   type DataOverview,
   FEATURES,
@@ -79,6 +83,10 @@ export type Seen = {
   statistics: boolean;
   problem: Problem | null;
 };
+/** `analyticsIds`: how PostHog knows the stores where it happened, the latest first. */
+export type FoundCrashes =
+  | Exclude<Crashes, { state: 'read' }>
+  | { state: 'read'; groups: (Omit<CrashGroup, 'storeRefs'> & { analyticsIds: readonly string[] })[] };
 /** The plain facts and the writing. Which of them the screens show, and what they mean, is decided here. */
 export interface Source {
   now(): Date;
@@ -89,8 +97,8 @@ export interface Source {
   requests(): Promise<Pick<DataOverview, 'requests' | 'posthog'>>;
   background(): Promise<Omit<SystemOverview, 'shopify'> & { installed: number }>;
   /** An error that names no store belongs to Live. */
-  crashes(view: View): Promise<Crashes>;
-  knownCrashes(view: View): Crashes;
+  crashes(view: View): Promise<FoundCrashes>;
+  knownCrashes(view: View): FoundCrashes;
   /** Every one there ever was, also of erased stores. */
   installations(): Promise<readonly Installation[]>;
   /** The first UTC day that PostHog has numbers of. */
@@ -145,7 +153,7 @@ const withView = ({ id, domain, test }: Store) => ({ id, domain, test });
 /** What a column shows, smallest first; names decide between equals. */
 const PLAN_ORDER = ['pro', 'standard', 'free', 'none'];
 const sorts: Record<StoreSort, (store: StoreSummary) => number | string> = {
-  status: (store) => (store.problems ? 0 : store.uninstalledAt ? 3 : store.liveProducts ? 2 : 1),
+  status: (store) => (store.problems ? 0 : store.waiting ? 1 : store.uninstalledAt ? 4 : store.liveProducts ? 3 : 2),
   name: ({ domain }) => domain,
   plan: ({ plan }) => (plan ? PLAN_ORDER.indexOf(plan.plan) : PLAN_ORDER.length),
   products: ({ liveProducts }) => -liveProducts,
@@ -158,6 +166,22 @@ function compareStores(sort: StoreSort, reverse: boolean) {
   return (a: StoreSummary, b: StoreSummary) => {
     const [one, other] = [key(a), key(b)];
     return (one < other ? -1 : one > other ? 1 : 0) * (reverse ? -1 : 1) || a.domain.localeCompare(b.domain);
+  };
+}
+
+function withStores(crashes: FoundCrashes, stores: readonly StoreFacts[]): Crashes {
+  if (crashes.state !== 'read') return crashes;
+  const known = new Map(
+    stores
+      .filter(({ uninstalledAt }) => uninstalledAt === null)
+      .map((store) => [store.analyticsId, reference(store)] as const),
+  );
+  return {
+    state: 'read',
+    groups: crashes.groups.map(({ analyticsIds, ...group }) => ({
+      ...group,
+      storeRefs: analyticsIds.flatMap((id) => known.get(id) ?? []).slice(0, 10),
+    })),
   };
 }
 
@@ -191,13 +215,16 @@ export function createDashboard(source: Source, view: View): DashboardData {
   const changes = once(() => source.changes({ view, atMost: 200 }));
 
   const problemKinds = once(async () => {
-    const kinds = new Map<string, Set<string>>();
-    for (const { store, kind, needsUs } of await everyProblem())
-      if (store && needsUs) kinds.set(store.id, (kinds.get(store.id) ?? new Set()).add(kind));
-    return kinds;
+    const [open, waiting] = [new Map<string, Set<string>>(), new Map<string, Set<string>>()];
+    for (const problem of await everyProblem()) {
+      const kinds = needsUsNow(problem) ? open : problem.asked ? waiting : null;
+      const id = problem.store?.id;
+      if (id && kinds) kinds.set(id, (kinds.get(id) ?? new Set()).add(problem.kind));
+    }
+    return { open, waiting };
   });
   const summaries = async (found: readonly Store[]) => {
-    const kinds = await problemKinds();
+    const { open, waiting } = await problemKinds();
     return found.map(
       (store): StoreSummary => ({
         ...withView(store),
@@ -207,7 +234,8 @@ export function createDashboard(source: Source, view: View): DashboardData {
         liveProducts: store.liveProducts,
         ordersLast30Days: store.orders.last30Days,
         lastOrderAt: store.orders.lastAt,
-        problems: kinds.get(store.id)?.size ?? 0,
+        problems: open.get(store.id)?.size ?? 0,
+        waiting: waiting.get(store.id)?.size ?? 0,
       }),
     );
   };
@@ -217,6 +245,18 @@ export function createDashboard(source: Source, view: View): DashboardData {
     const every = (await everyStore()).filter(({ domain }) => domain.includes(term));
     const found = every.filter(here);
     return { found: await summaries(found), elsewhere: term ? every.length - found.length : 0 };
+  };
+  const findProblems = async (words: string) => {
+    const term = shortDomain(words.trim().toLowerCase());
+    if (!term) return [];
+    return (await problems())
+      .filter((problem) =>
+        [problemTitle(problem), problem.subject, problem.store && shortDomain(problem.store.domain)].some((text) =>
+          text?.toLowerCase().includes(term),
+        ),
+      )
+      .sort((a, b) => Number(needsUsNow(b)) - Number(needsUsNow(a)))
+      .slice(0, 4);
   };
   const setup = (store: Store): StoreDetail['setup'] => [
     { step: 'product', done: store.liveProducts > 0 },
@@ -300,6 +340,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
     if (problem === undefined || store === undefined) return null;
     // An erased store has nothing left to change.
     if (problem && !problem.store) return null;
+    if (problem && change.action === 'asked' && !storeMessage(problem.kind, [problem.subject])) return null;
     const audience = change.action === 'audience';
     const { audiences, exceptions } = await switches();
     const name = change.action === 'products' ? PRODUCTS : change.action === 'feature' ? change.feature : null;
@@ -324,7 +365,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
               store.markedTest,
               store.statistics,
             ]
-          : [seen.audience, problem?.since],
+          : [seen.audience, problem && [problem.kind, problem.since, problem.asked?.at]],
       ),
     };
   }
@@ -380,10 +421,10 @@ export function createDashboard(source: Source, view: View): DashboardData {
       return store && here(store) ? store : null;
     },
     async find(words) {
-      const { found, elsewhere } = await search(words);
+      const [{ found, elsewhere }, about] = await Promise.all([search(words), findProblems(words)]);
       const left = ({ uninstalledAt }: StoreSummary) => Number(uninstalledAt !== null);
       const sorted = found.sort((a, b) => left(a) - left(b) || a.domain.localeCompare(b.domain));
-      return { stores: sorted.slice(0, 6), elsewhere };
+      return { stores: sorted.slice(0, 6), elsewhere, problems: about };
     },
     async named(name, everywhere) {
       const every = await everyStore();
@@ -430,8 +471,11 @@ export function createDashboard(source: Source, view: View): DashboardData {
           .map(reference),
       };
     },
-    crashes: () => source.crashes(view),
-    knownCrashes: () => source.knownCrashes(view),
+    async crashes() {
+      const crashes = await source.crashes(view);
+      return withStores(crashes, crashes.state === 'read' && crashes.groups.length ? await stores() : []);
+    },
+    knownCrashes: () => withStores(source.knownCrashes(view), []),
     async analytics(period) {
       const days = usePeriod(now(), period, source.countedSince);
       const [ours, installations, use] = await Promise.all([
