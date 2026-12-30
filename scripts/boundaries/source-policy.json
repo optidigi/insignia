@@ -2,6 +2,7 @@
   "note": "Compiler projects covering every maintained TypeScript/Astro source, including tests and tools. No untyped-source or unchecked-source exemptions.",
   "projects": [
     "apps/dashboard/tsconfig.json",
+    "apps/site/tsconfig.json",
     "apps/storefront/tsconfig.json",
     "apps/storefront/tsconfig.test.json",
     "apps/storefront/tsconfig.test-browser.json",

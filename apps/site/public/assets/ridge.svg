@@ -1,0 +1,12 @@
+<svg viewBox="0 0 240 182" xmlns="http://www.w3.org/2000/svg" fill="#132f4d">
+<title>Ridgeline Outdoor Club</title>
+<defs><clipPath id="sky"><circle cx="124" cy="68" r="63"/></clipPath></defs>
+<g clip-path="url(#sky)" fill="#ff682d">
+<path d="M56 0h138v30H56zm0 33h138v10H56zm0 14h138v9H56zm0 14h138v7H56zm0 13h138v7H56z"/>
+</g>
+<path d="m6 118 63-65 9 10 29-34 34 39 15-14 56 56 19 8H6" fill="white"/>
+<path d="m4 118 65-61 8 11 30-34 35 40 14-15 58 51 21 8h-64l-12-19-6 7-26-35 5 17-11-8-14-36-17 31 16-10-19 31 16-11-25 33zm18-6 38-20-4 9 18-21-9 4 5-18zm119-29 10-5 4-10 27 31-23-15 5 9-9-3-7 5z" fill-rule="evenodd"/>
+<path d="M94 118l18-25 2 11 8-7 13 14-4-10 16 17zM17 63l12 4 10-8-10 13zm16-20 9 3 6-5-6 9z"/>
+<text font-family="Arial,sans-serif" font-weight="1000" x="120" y="156" font-size="39" text-anchor="middle" stroke="#132f4d" stroke-width="1.8" textLength="230" lengthAdjust="spacingAndGlyphs">RIDGELINE</text>
+<text x="122" y="178" font-size="13" font-weight="bold" font-family="Arial,sans-serif" text-anchor="middle" letter-spacing="5">OUTDOOR CLUB</text>
+</svg>
