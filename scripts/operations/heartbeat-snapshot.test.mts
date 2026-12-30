@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { collectDatabaseSnapshot, readBackupMarker } from './heartbeat-snapshot.mts';
+import { collectDatabaseSnapshot, createOverdueGrace, readBackupMarker } from './heartbeat-snapshot.mts';
 
 const now = Date.parse('2026-10-18T12:00:00Z');
 test('exports only coarse counts under a read-only transaction and validates returned bounds', async () => {
@@ -51,6 +51,18 @@ test('erased stores that PostHog keeps too long count as overdue once their tabl
     };
     assert.equal((await collectDatabaseSnapshot(db, now, 900)).deletion.overdueCount, exists ? 6 : 4);
   }
+});
+test('overdue records count only after 15 minutes without a zero', () => {
+  const lasting = createOverdueGrace(900_000);
+  const at = (seconds: number, overdueCount: number) =>
+    lasting({ observedAt: now + seconds * 1000, overdueCount }).overdueCount;
+  assert.equal(at(0, 2), 0);
+  assert.equal(at(899, 2), 0);
+  assert.equal(at(900, 3), 3);
+  assert.equal(at(960, 0), 0);
+  assert.equal(at(1020, 1), 0);
+  assert.equal(at(1919, 1), 0);
+  assert.equal(at(1920, 1), 1);
 });
 test('outbox rows count as overdue but never as stalled, because nothing sends them', async () => {
   let aggregate = '';
