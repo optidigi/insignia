@@ -28,7 +28,7 @@ function pausedCore(pattern: RegExp) {
 }
 
 async function waitUntilBlockedBy(pool: Pool, holder: number) {
-  for (let attempt = 0; attempt < 500; attempt++) {
+  for (let attempt = 0; attempt < 200; attempt++) {
     const { rows } = await pool.query(
       'SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS blocked',
       [holder],
@@ -39,14 +39,16 @@ async function waitUntilBlockedBy(pool: Pool, holder: number) {
   throw new Error('The second transaction never waited for the first');
 }
 
-type Step = 'generic' | 'private' | 'process';
+type Step = 'generic' | 'private' | 'process' | 'command';
 
 test.each<{ first: Step; pauseBefore: RegExp; second: Step }>([
   { first: 'generic', pauseBefore: /snapshot_generic_uninstall_scope\(\$1/, second: 'private' },
   { first: 'private', pauseBefore: /^select "shop_id" from "shops" where "shop_id" =/, second: 'generic' },
+  { first: 'private', pauseBefore: /^select "shop_id" from "shops" where "shop_id" =/, second: 'private' },
+  { first: 'generic', pauseBefore: /snapshot_generic_uninstall_scope\(\$1/, second: 'command' },
   { first: 'process', pauseBefore: /^select "current_generation" from "shops"/, second: 'private' },
 ])(
-  'uninstall deliveries of one shop wait for each other without a deadlock: $first, then $second',
+  'transactions around the uninstall of one shop wait for each other without a deadlock: $first, then $second',
   async ({ first, pauseBefore, second }) => {
     const pool = new Pool({ connectionString: process.env.DATABASE_URL });
     const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
@@ -82,8 +84,15 @@ test.each<{ first: Step; pauseBefore: RegExp; second: Step }>([
       await core.uninstallLifecycle.reserve(scope);
       await core.uninstallLifecycle.dispatch(scope);
       const earlier = await receive(core, true);
-      const run = (step: Step, target: typeof core) =>
-        step === 'process' ? target.webhooks.processUninstall(earlier.id) : receive(target, step === 'private');
+      const run = (step: Step, target: typeof core): Promise<unknown> => {
+        if (step === 'process') return target.webhooks.processUninstall(earlier.id);
+        if (step !== 'command') return receive(target, step === 'private');
+        // A merchant command: a foreign key shares the shop row, then the command locks it.
+        return pool.query(
+          `BEGIN; SELECT 1 FROM shops WHERE shop_id='${shopId}' FOR KEY SHARE;
+           SELECT 1 FROM shops WHERE shop_id='${shopId}' FOR NO KEY UPDATE; COMMIT`,
+        );
+      };
 
       started.push(run(first, paused.core));
       const holder = await paused.reached;
@@ -92,7 +101,9 @@ test.each<{ first: Step; pauseBefore: RegExp; second: Step }>([
       paused.release();
 
       const received = { kind: 'received', shopId };
-      expect(await Promise.all(started)).toMatchObject([first === 'process' ? 'deactivated' : received, received]);
+      const [firstResult, secondResult] = await Promise.all(started);
+      expect(firstResult).toEqual(first === 'process' ? 'deactivated' : expect.objectContaining(received));
+      if (second !== 'command') expect(secondResult).toMatchObject(received);
     } finally {
       paused.release();
       await Promise.allSettled(started);
