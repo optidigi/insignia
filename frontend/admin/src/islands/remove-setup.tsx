@@ -14,7 +14,11 @@ import {
 const NAMED = 5;
 
 /** Their texts tell the merchant to publish again, which is not what they were doing. */
-const ABOUT_PUBLISHING = new Set<unknown>(['STORE_PREPARING', 'STORE_SETUP_INTERRUPTED']);
+const ABOUT_PUBLISHING = new Set<unknown>([
+  'STORE_PREPARING',
+  'STORE_SETUP_INTERRUPTED',
+  'STORE_SETUP_PERMISSION_REQUIRED',
+]);
 
 export function RemovalResult({ total, notRemoved }: { total: number; notRemoved: readonly SetupNotRemoved[] }) {
   const { t, formatLocale } = useAdminLocale();

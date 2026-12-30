@@ -33,7 +33,7 @@ Merged changes that were not seen working yet. Remove a line once it is done.
 
 **Needs the owner:**
 - **Owners' dashboard:** each owner logs in once and sees "Production" and no merchants, and our own stores under Test.
-- **Staff logins, before the resubmission:** with full rights, with orders and product view, and with orders only ([#1311](https://github.com/optidigi/insignia/pull/1311)); the card on Shopify's order page without owner rights ([#1424](https://github.com/optidigi/insignia/pull/1424)).
+- **Staff logins, before the resubmission:** with full rights, with orders and product view and edit (App permissions answers, and a publish works on a store that is set up), and with orders only ([#1311](https://github.com/optidigi/insignia/pull/1311)); the card on Shopify's order page without owner rights ([#1424](https://github.com/optidigi/insignia/pull/1424)).
 - **The order note** that a production sheet shows (#1380), before the resubmission: check that the privacy answers saved at Shopify cover it. The privacy page names it.
 
 **Next Shopify review.** Watch purchase discovery [as described](shopify-review-resubmission.md#during-the-next-review). Shopify has yet to confirm how it classifies the Cart Transform price under its fee guidance ([1.1.9](shopify-review-resubmission.md#other-review-items)).

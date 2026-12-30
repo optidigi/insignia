@@ -30,7 +30,6 @@
     "managePlan": "Tarif in Shopify verwalten",
     "viewPlans": "Tarife in Shopify ansehen",
     "subscriptionStatus": "Abonnementstatus",
-    "ownerAccess": "Bitten Sie die Shop-Inhaberin oder den Shop-Inhaber, Ihren App-Zugriff in Shopify zu prüfen.",
     "reopenAccess": "Öffnen Sie Insignia erneut über den Shopify-Adminbereich, um Ihren Zugriff zu prüfen.",
     "verificationFailed": "Der Abrechnungsstatus konnte nicht bestätigt werden.",
     "developmentTerms": "Entwicklungs-Testbedingungen",
@@ -606,6 +605,7 @@
     "readOnly": "Insignia nutzt diese Statistiken, um die App zu verbessern, ohne Namen, Bestellinhalte oder Angaben, an denen Ihre Kundschaft zu erkennen ist. Nur Mitarbeiter, die Insignia bearbeiten dürfen, können dies ändern."
   },
   "storeSwitch": {
+    "heading": "Shop-Einstellungen",
     "unavailable": "Diese Einstellung konnte nicht geladen werden. Laden Sie die Seite neu und versuchen Sie es erneut.",
     "saving": "Wird gespeichert …",
     "retry": "Erneut versuchen",

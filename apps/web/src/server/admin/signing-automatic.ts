@@ -13,7 +13,8 @@ import {
 /** Signing keys do not expire routinely. */
 export const NON_EXPIRING_LAST_DAY = 0x7fffffff;
 
-export type AutomaticSigningState = 'READY' | 'PROVISIONED' | 'STOPPED' | 'OWNER_ACTION_REQUIRED' | 'SESSION_REQUIRED';
+export type AutomaticSigningState =
+  'READY' | 'PROVISIONED' | 'STOPPED' | 'STAFF_REFUSED' | 'OWNER_ACTION_REQUIRED' | 'SESSION_REQUIRED';
 
 /**
  * The durable truth is the key row and published config: a stopped run leaves at most a pending
@@ -123,7 +124,9 @@ export function createAutomaticSigningProvision(
         },
       },
     });
-    return result.classification === 'SIGNING_KEY_CONFIG_PROVISIONED' ? 'PROVISIONED' : stopped('STOPPED', step);
+    return result.classification === 'SIGNING_KEY_CONFIG_PROVISIONED'
+      ? 'PROVISIONED'
+      : stopped(step === 'STAFF_REFUSED' ? step : 'STOPPED', step);
   }
   return {
     ensure(actor: AdminActor, idToken: string | null, ianaTimezone: string): Promise<AutomaticSigningState> {

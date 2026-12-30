@@ -1,5 +1,5 @@
 import type { FunctionBlockingStage, Observability } from '@insignia/observability';
-import { createPublicationAdminHttpTransport, expectedReleaseFunctions, type FunctionBuild } from '@insignia/shopify';
+import { expectedReleaseFunctions, type FunctionBuild } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
 import type { AutomaticFunctionResult } from './function-automatic.js';
 import type { PublicationAuthority } from './publication-authority.ts';
@@ -12,12 +12,14 @@ import {
   storeFunctionsStatus,
   trackStorePreparation,
 } from './store-functions.ts';
+import { type AdminCredentials, storeTransport } from './store-transport.ts';
 
 const FUNCTION_BLOCKING_LOG: Partial<Record<AutomaticFunctionResult['state'], FunctionBlockingStage>> = {
   CREATED: 'CREATED_NON_BLOCKING',
   WAITING: 'WAITING',
   PROMOTED: 'PROMOTED',
   STOPPED: 'STOPPED',
+  STAFF_REFUSED: 'STAFF_REFUSED',
   OWNER_ACTION_REQUIRED: 'OWNER_ACTION_REQUIRED',
 };
 
@@ -32,12 +34,14 @@ const storeKey = (actor: AdminActor) => `${actor.tenantShopId}:${actor.installat
 export function createStoreFunctionSetup({
   app,
   sessions,
+  shop,
   functions,
   authority,
   logger,
 }: {
   app: { id: string; clientId: string } | null;
   sessions: Pick<StaffSessions, 'active' | 'grant' | 'call' | 'authenticateFresh' | 'correlationId'>;
+  shop: AdminCredentials | null;
   functions: FunctionBuild;
   authority: Pick<PublicationAuthority, 'verify'>;
   logger: Observability['logger'];
@@ -89,10 +93,7 @@ export function createStoreFunctionSetup({
           expected: expectedReleaseFunctions(app.clientId, functions),
           active: sessions.active,
           grant: sessions.grant,
-          transportFor: (credentials) => {
-            const { execute } = createPublicationAdminHttpTransport({ credentials });
-            return { execute: (request, beforeSend) => sessions.call(actor, () => execute(request, beforeSend)) };
-          },
+          transportFor: (staff) => storeTransport({ staff, shop, call: (run) => sessions.call(actor, run) }),
           onCreating,
           authenticateFresh: () => sessions.authenticateFresh(actor),
         }),
@@ -104,7 +105,7 @@ export function createStoreFunctionSetup({
       const stage = FUNCTION_BLOCKING_LOG[result.state];
       if (stage) {
         try {
-          logger[result.state === 'PROMOTED' || result.state === 'CREATED' ? 'info' : 'warn'](
+          logger[['PROMOTED', 'CREATED', 'STAFF_REFUSED'].includes(result.state) ? 'info' : 'warn'](
             'store_functions_blocking',
             { functionBlockingStage: stage, correlationId: sessions.correlationId(actor) },
           );

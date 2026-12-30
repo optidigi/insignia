@@ -88,6 +88,10 @@ async function jsonResponse<T>(response: Response): Promise<T> {
 export function isShopifyBusy(error: unknown): boolean {
   return !!error && typeof error === 'object' && 'code' in error && error.code === 'BUSY';
 }
+/** The account lacks the right for this read. A 401 is a lost session instead. */
+export function isForbidden(error: unknown): boolean {
+  return !!error && typeof error === 'object' && 'status' in error && error.status === 403;
+}
 /** No HTTP answer after the request was sent: its effect is unknown. */
 export function isUnansweredRequest(error: unknown): boolean {
   return (

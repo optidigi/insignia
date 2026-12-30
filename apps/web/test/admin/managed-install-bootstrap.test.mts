@@ -180,8 +180,6 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
             validations: { nodes: [], pageInfo: { hasNextPage: false } },
           },
         });
-      if (query.includes('InsigniaReadPublicConfig'))
-        return Response.json({ data: { shop: { id: model.shopId, field: null } } });
       if (query.includes('M5001Product(') && model.rejectProductRead) {
         model.catalogReads++;
         model.rejectProductRead();
@@ -281,11 +279,17 @@ test(
       assert.equal(model.exchanges, 2);
       assert.equal(model.installationReads, 2);
       assert.equal(model.catalogReads, 1);
-      const readiness = await required(services.inspectReadiness)(required(again));
-      assert.equal(readiness.store.transform, 'missing');
-      assert.equal(readiness.store.validation, 'missing');
+      const looks = () => model.graphqlCalls.filter((operation) => operation === 'InsigniaOwnedFunctions').length;
+      const viewer = await required(services.inspectReadiness)(required(again));
+      assert.deepEqual([viewer.canRead, viewer.canEdit, viewer.store], [true, false, null]);
+      assert.equal(looks(), 0, "staff who can't edit need no look at the store");
+      model.userScopes = 'read_products,write_products';
+      const editor = required(await services.authenticate(request(), { fresh: true }));
+      const readiness = await required(services.inspectReadiness)(editor);
+      assert.equal(readiness.store?.transform, 'missing');
+      assert.equal(readiness.store?.validation, 'missing');
+      assert.equal(looks(), 1);
       assert.equal(readiness.signingKeyPresent, false);
-      assert.equal(readiness.publicConfigPresent, false);
       assert.equal(readiness.commercialConfigured, false);
       assert.equal(readiness.ianaTimezone, 'America/New_York');
       assert.equal(readiness.installationGeneration, '1');

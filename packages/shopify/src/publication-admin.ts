@@ -25,6 +25,8 @@ export type PublicationFailureKind =
   | 'reauth_required'
   | 'unauthorized'
   | 'forbidden'
+  /** The app may, this staff member may not. Nothing was written. */
+  | 'staff_refused'
   | 'throttled'
   | 'not_dispatched'
   | 'network_or_timeout'
@@ -47,6 +49,9 @@ export class PublicationAdminError extends Error {
     this.name = 'PublicationAdminError';
   }
 }
+
+export const isStaffRefusal = (error: unknown): boolean =>
+  error instanceof PublicationAdminError && error.kind === 'staff_refused';
 
 export const FUNCTION_OWNERSHIP_QUERY = `query InsigniaOwnedFunctions {
   shop { id }
@@ -216,7 +221,12 @@ function assertTarget(input: PublicationTarget): { ownerId: string; definition: 
   };
 }
 
-function unwrap(response: { status: number; body: unknown }): Record<string, unknown> {
+const errorCodes = (body: unknown): unknown[] => {
+  const errors = jsonObject(body)?.errors;
+  return Array.isArray(errors) ? errors.map((error: unknown) => jsonObject(jsonObject(error)?.extensions)?.code) : [];
+};
+
+export function unwrapAdminAnswer(response: { status: number; body: unknown }): Record<string, unknown> {
   if (!response || !Number.isInteger(response.status)) return fail('provider_shape');
   if (response.status === 401) return fail('unauthorized');
   if (response.status === 403) throw new PublicationAdminError('forbidden', response.status);
@@ -227,7 +237,7 @@ function unwrap(response: { status: number; body: unknown }): Record<string, unk
   if (!body) return fail('provider_shape');
   if (body.errors !== undefined) {
     if (!Array.isArray(body.errors) || body.errors.length === 0) return fail('provider_shape');
-    const codes = body.errors.map((error: unknown) => jsonObject(jsonObject(error)?.extensions)?.code);
+    const codes = errorCodes(body);
     if (codes.includes('THROTTLED') || codes.includes('MAX_COST_EXCEEDED')) return fail('throttled');
     if (codes.includes('ACCESS_DENIED')) return fail('forbidden');
     return fail('graphql_error');
@@ -286,7 +296,7 @@ export function createPublicationAdminAdapter(config: { transport: PublicationAd
       query: definition.read,
       variables: target.field === 'public_config' ? {} : { productId: target.productId },
     });
-    const data = unwrap(response);
+    const data = unwrapAdminAnswer(response);
     const resource = jsonObject(target.field === 'public_config' ? data.shop : data.node);
     if (!resource) return fail('provider_shape');
     if (target.field !== 'public_config' && resource.__typename !== 'Product') return fail('owner_mismatch');
@@ -332,7 +342,7 @@ export function createPublicationAdminAdapter(config: { transport: PublicationAd
       };
       let acknowledged: PublicationObserved | null = null;
       try {
-        const data = unwrap(await execute(transport, request, beforeSend));
+        const data = unwrapAdminAnswer(await execute(transport, request, beforeSend));
         const result = jsonObject(data.metafieldsSet) ?? fail('provider_shape');
         const errors = result.userErrors;
         const fields = result.metafields;
@@ -403,13 +413,8 @@ export function createLeftoverProductFieldsAdapter(config: { transport: Publicat
         variables: { after },
       });
       // Shopify's own fault can arrive as a 200. It says nothing about the cursor, so it must not read as a refusal.
-      const errors = jsonObject(response.body)?.errors;
-      if (
-        Array.isArray(errors) &&
-        errors.some((error) => jsonObject(jsonObject(error)?.extensions)?.code === 'INTERNAL_SERVER_ERROR')
-      )
-        return fail('provider_unavailable');
-      const data = unwrap(response);
+      if (errorCodes(response.body).includes('INTERNAL_SERVER_ERROR')) return fail('provider_unavailable');
+      const data = unwrapAdminAnswer(response);
       const cost = jsonObject(jsonObject(jsonObject(response.body)?.extensions)?.cost);
       const budget = jsonObject(cost?.throttleStatus);
       const busy = Number(budget?.currentlyAvailable) < Number(budget?.maximumAvailable) / 2;
@@ -447,7 +452,7 @@ export function createLeftoverProductFieldsAdapter(config: { transport: Publicat
     },
     /** `beforeSend` is the last check before sending; once it answered true, any failure is ambiguous. */
     async remove(tenant: Tenant, productIds: readonly string[], beforeSend: () => boolean): Promise<void> {
-      const data = unwrap(
+      const data = unwrapAdminAnswer(
         await execute(
           config.transport,
           {
@@ -554,6 +559,8 @@ function validWireVariables(request: PublicationAdminRequest): boolean {
 /** The credential source must fence active installations. */
 export function createPublicationAdminHttpTransport(config: {
   credentials: AdminCredentialSource;
+  /** The token is a staff member's own, so a refusal can be about their rights. */
+  staff?: boolean;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   now?: () => Date;
@@ -700,6 +707,7 @@ export function createPublicationAdminHttpTransport(config: {
           } catch {
             return fail('provider_shape');
           }
+          if (config.staff && errorCodes(parsed).includes('ACCESS_DENIED')) return fail('staff_refused');
           return { status: 200, body: parsed };
         };
         return await Promise.race([fetchAndRead(), deadline]);

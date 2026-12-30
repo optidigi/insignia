@@ -14,6 +14,7 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } fro
 import { TranslationsContentSkeleton } from '../components/AdminPageSkeleton';
 import AdminSaveBar from '../components/AdminSaveBar';
 import AutoSizeTextArea, { focusTextArea } from '../components/AutoSizeTextArea';
+import ProductAccessNotice from '../components/ProductAccessNotice.js';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { customerWordingLabels } from '../shared/customer-wording-labels';
@@ -375,6 +376,12 @@ function MerchantTranslations({
       )}
       {state.phase === 'loading' ? (
         <TranslationsContentSkeleton editor={editorOpen} />
+      ) : state.error === 'forbidden' ? (
+        <div class="translations-content">
+          <s-section>
+            <ProductAccessNotice />
+          </s-section>
+        </div>
       ) : !ready ? (
         <div class="translations-content">
           <s-section>

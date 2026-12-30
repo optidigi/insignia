@@ -1,4 +1,4 @@
-import { isShopifyBusy } from '../shared/admin-request.ts';
+import { isForbidden, isShopifyBusy } from '../shared/admin-request.ts';
 import {
   type CustomerTranslationsLoadError,
   type CustomerTranslationsState,
@@ -114,6 +114,9 @@ export function createBrowserCustomerTranslationsStorage(): CustomerTranslations
   }
 }
 
+const readFailure = (error: unknown): CustomerTranslationsLoadError =>
+  isShopifyBusy(error) ? 'busy' : isForbidden(error) ? 'forbidden' : 'storage-read-failed';
+
 export function createCustomerTranslationsWorkflow(
   options: CustomerTranslationsWorkflowOptions,
 ): CustomerTranslationsWorkflow {
@@ -177,7 +180,7 @@ export function createCustomerTranslationsWorkflow(
           throw new Error('Customer wording shop authority changed');
         shop = resolved;
       } catch (error) {
-        dispatch({ type: 'load-failed', request, reason: isShopifyBusy(error) ? 'busy' : 'storage-read-failed' });
+        dispatch({ type: 'load-failed', request, reason: readFailure(error) });
         return false;
       }
     }
@@ -207,9 +210,7 @@ export function createCustomerTranslationsWorkflow(
       const reason: CustomerTranslationsLoadError =
         error instanceof CustomerTranslationsMalformedStorageError || error instanceof InvalidJsonError
           ? 'invalid-record'
-          : isShopifyBusy(error)
-            ? 'busy'
-            : 'storage-read-failed';
+          : readFailure(error);
       dispatch({ type: 'load-failed', request, reason });
       return false;
     }

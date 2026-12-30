@@ -85,6 +85,14 @@ describe('read-only owned Function reconciliation', () => {
     Object.assign(required(body.data.shopifyFunctions.nodes[0]), { inputQuery: {} });
     expect(await read(body)).toMatchObject({ transform: 'unknown', functionIds: { transform: null } });
   });
+  test('says why Shopify did not answer, and never what it wrote', async () => {
+    for (const [code, kind] of [
+      ['ACCESS_DENIED', 'forbidden'],
+      ['THROTTLED', 'throttled'],
+      ['INTERNAL_SERVER_ERROR', 'graphql_error'],
+    ])
+      await expect(read({ errors: [{ message: 'private', extensions: { code } }] })).rejects.toMatchObject({ kind });
+  });
   test('proves both configured owned targets and observed input queries', async () => {
     expect(await read(fixture())).toMatchObject({ transform: 'present', validation: 'present' });
   });

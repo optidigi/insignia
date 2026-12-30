@@ -259,7 +259,7 @@ function outcome(
       return adminJson(409, result);
     case 'invalid':
       services.recordConfigRejection?.({ action, code: result.code });
-      return adminJson(422, result);
+      return adminJson(result.code === 'STORE_SETUP_PERMISSION_REQUIRED' ? 403 : 422, result);
   }
 }
 

@@ -6,6 +6,7 @@ import AdminResourceName from '../components/AdminResourceName.js';
 import HomeActivity from '../components/HomeActivity.js';
 import HomeGettingStarted from '../components/HomeGettingStarted.js';
 import HomeSkeleton from '../components/HomePanelSkeleton.js';
+import ProductAccessNotice from '../components/ProductAccessNotice.js';
 import PlanProductsMessage from '../plan/plan-products-message.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
@@ -502,10 +503,7 @@ export default function MerchantHome({
     if (panel.state === 'restricted') {
       return (
         <s-section heading={t('home:sections.products')}>
-          <s-stack gap="base">
-            <s-paragraph>{t('home:permissions.products')}</s-paragraph>
-            <s-link href="/admin/settings/permissions">{t('home:permissions.review')}</s-link>
-          </s-stack>
+          <ProductAccessNotice />
         </s-section>
       );
     }

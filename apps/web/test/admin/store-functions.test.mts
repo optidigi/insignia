@@ -267,6 +267,7 @@ test('after a failed check, early checks wait a minute before the next one; a pu
       authenticateFresh: async () => null,
       correlationId: () => undefined,
     } as unknown as Parameters<typeof createStoreFunctionSetup>[0]['sessions'],
+    shop: null,
     functions: PRODUCTION.functions,
     authority: { verify: async () => false },
     logger: { info() {}, warn() {} } as unknown as Parameters<typeof createStoreFunctionSetup>[0]['logger'],

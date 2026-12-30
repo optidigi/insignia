@@ -7,6 +7,7 @@ export interface AdminMessageTable {
   'admin-shell:adminPageSkeleton.loadingProductConfiguration': object;
   'admin-shell:adminPageSkeleton.loadingProducts': object;
   'admin-shell:adminPageSkeleton.method': object;
+  'admin-shell:errors.productAccess': object;
   'admin-shell:errors.shopifyBusy': object;
   'admin-shell:failure.body': object;
   'admin-shell:failure.heading': object;
@@ -478,6 +479,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.configRejection.storePreparing': object;
   'editor:placementWorkflowPreview.configRejection.storePreparingAt': { count: number; time: string };
   'editor:placementWorkflowPreview.configRejection.storeSetupInterrupted': object;
+  'editor:placementWorkflowPreview.configRejection.storeSetupPermissionRequired': object;
   'editor:placementWorkflowPreview.confirmAlignment': object;
   'editor:placementWorkflowPreview.copiedViewImageGuidance': { viewName: string };
   'editor:placementWorkflowPreview.copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage': object;
@@ -1190,7 +1192,6 @@ export interface AdminMessageTable {
   'home:orders.testBadge': object;
   'home:orders.viewAll': object;
   'home:permissions.orders': object;
-  'home:permissions.products': object;
   'home:permissions.review': object;
   'home:products.add': object;
   'home:products.addBody': object;
@@ -1779,7 +1780,6 @@ export interface AdminMessageTable {
   'settings:merchantBilling.newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain': object;
   'settings:merchantBilling.noActiveSubscription': object;
   'settings:merchantBilling.notVerified': object;
-  'settings:merchantBilling.ownerAccess': object;
   'settings:merchantBilling.per30Days': object;
   'settings:merchantBilling.perYear': object;
   'settings:merchantBilling.priceUnverified': object;
@@ -1882,6 +1882,7 @@ export interface AdminMessageTable {
   'settings:storefrontSetup.unpublishedThemesGuidance': object;
   'settings:storefrontSetup.unsupportedAnnouncement': object;
   'settings:storefrontSetup.youCanStillUseTheThemeEditorOrTryCheckingAgain': object;
+  'settings:storeSwitch.heading': object;
   'settings:storeSwitch.notice.busy': object;
   'settings:storeSwitch.notice.changed-elsewhere': object;
   'settings:storeSwitch.notice.save-failed': object;

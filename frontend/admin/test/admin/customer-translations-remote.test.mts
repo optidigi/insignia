@@ -51,6 +51,23 @@ test('failed shop discovery uses existing load failure/retry and never reads ano
   workflow.dispose();
 });
 
+test('a refused read says the account has no access, for the shop and for the stored wording', async () => {
+  const refuse = () => {
+    throw Object.assign(new Error('Read permission required'), { status: 403 });
+  };
+  for (const refused of ['shop', 'wording']) {
+    const workflow = createCustomerTranslationsWorkflow({
+      shop: null,
+      resolveShop: async () => (refused === 'shop' ? refuse() : 'verified.myshopify.com'),
+      validateOverlay: validateCustomerWordingOverlay,
+      storage: { read: refuse, write: () => {}, remove: () => {} },
+    });
+    assert.equal(await workflow.load(), false);
+    assert.equal(workflow.getSnapshot().error, 'forbidden', refused);
+    workflow.dispose();
+  }
+});
+
 const busy = () =>
   Object.assign(new Error('Shopify is busy. Try again in a few seconds.'), { status: 409, code: 'BUSY' });
 const english = {

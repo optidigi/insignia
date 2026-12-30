@@ -14,7 +14,7 @@ export type RemoteReadEvent<T> =
   | { type: 'read-succeeded'; request: number; value: T }
   | { type: 'read-failed'; request: number; status: number | undefined; message: string }
   | { type: 'observation-replaced'; request: number; value: T }
-  | { type: 'access-revoked'; request: number; status: number; message: string }
+  | { type: 'access-revoked'; request: number; status: number | undefined; message: string }
   | { type: 'context-reset'; request: number };
 
 export function initialRemoteReadState<T>(): RemoteReadState<T> {

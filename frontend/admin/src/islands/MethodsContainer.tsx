@@ -1,10 +1,11 @@
 import { MethodCatalogViewSchema, type MethodConfiguration } from '@insignia/contracts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { z } from 'zod';
+import ProductAccessNotice from '../components/ProductAccessNotice.js';
 import { type MethodProduct, methodProductSchema } from '../methods/method-configuration.mts';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
-import { authenticatedJson, isShopifyBusy } from '../shared/admin-request.js';
+import { authenticatedJson, isForbidden, isShopifyBusy } from '../shared/admin-request.js';
 import { sessionStore } from '../shared/browser-storage';
 import { createMethodCatalogTransport, methodConfigurationForPicker } from './method-catalog-transport';
 import SelectedMethods from './SelectedMethods';
@@ -33,7 +34,7 @@ const accessLost = (error: unknown) =>
 
 function MethodsContainer() {
   const { t } = useAdminLocale();
-  const [state, setState] = useState<Ready | { kind: 'loading' } | { kind: 'failed'; busy?: true }>({
+  const [state, setState] = useState<Ready | { kind: 'loading' } | { kind: 'failed'; reason?: 'busy' | 'forbidden' }>({
     kind: 'loading',
   });
   const requestVersion = useRef(0);
@@ -153,7 +154,11 @@ function MethodsContainer() {
         hasUnfinished: () => transport.hasUnfinished(),
       });
     } catch (error) {
-      if (current()) setState(isShopifyBusy(error) ? { kind: 'failed', busy: true } : { kind: 'failed' });
+      if (current())
+        setState({
+          kind: 'failed',
+          reason: isShopifyBusy(error) ? 'busy' : isForbidden(error) ? 'forbidden' : undefined,
+        });
     }
   }
   if (state.kind === 'ready')
@@ -177,12 +182,16 @@ function MethodsContainer() {
   return (
     <s-page heading={t('methods:workflow.title')}>
       <s-section>
-        <s-stack gap="base">
-          <s-banner tone="critical">
-            {t(state.busy ? 'admin-shell:errors.shopifyBusy' : 'methods:workflow.empty.loadFailure')}
-          </s-banner>
-          <s-button onClick={() => void load()}>{t('common:actions.retry')}</s-button>
-        </s-stack>
+        {state.reason === 'forbidden' ? (
+          <ProductAccessNotice />
+        ) : (
+          <s-stack gap="base">
+            <s-banner tone="critical">
+              {t(state.reason === 'busy' ? 'admin-shell:errors.shopifyBusy' : 'methods:workflow.empty.loadFailure')}
+            </s-banner>
+            <s-button onClick={() => void load()}>{t('common:actions.retry')}</s-button>
+          </s-stack>
+        )}
       </s-section>
     </s-page>
   );

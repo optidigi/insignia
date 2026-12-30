@@ -1,7 +1,7 @@
 import { createFunctionOwnershipReconciler, type ExpectedFunctionOwnership } from './function-ownership.js';
 import { createFunctionProvisioningPort } from './function-provision.js';
 import { jsonObject } from './json-object.js';
-import type { PublicationAdminTransport, PublicationTenant } from './publication-admin.js';
+import { isStaffRefusal, type PublicationAdminTransport, type PublicationTenant } from './publication-admin.js';
 
 type Operation = 'READ_PRESTATE' | 'CREATE_TRANSFORM' | 'READ_TRANSFORM' | 'CREATE_VALIDATION' | 'READ_FINAL';
 export type FunctionSetupReadback = { transformId: string | null; validationId: string | null };
@@ -43,6 +43,7 @@ export async function provisionOwnedFunctions(input: {
   };
   let classification: 'FUNCTIONS_VERIFIED' | 'FUNCTION_SETUP_STOPPED' = 'FUNCTION_SETUP_STOPPED';
   let receiptDurable = false;
+  let staffRefused = false;
   /** The new-store wait starts at the newest non-blocking `createdAt`. */
   let newestCreatedAt: string | null = null;
   let deadline = 0;
@@ -179,7 +180,8 @@ export async function provisionOwnedFunctions(input: {
     }
     deadline = Math.min(deadline, (await input.verifyClosingAuthority()).getTime());
     live();
-  } catch {
+  } catch (error) {
+    staffRefused = isStaffRefusal(error);
     classification = 'FUNCTION_SETUP_STOPPED';
   }
   try {
@@ -191,6 +193,7 @@ export async function provisionOwnedFunctions(input: {
   return Object.freeze({
     classification,
     ...flags,
+    staffRefused,
     newestCreatedAt: classification === 'FUNCTIONS_VERIFIED' ? newestCreatedAt : null,
     receiptDurable,
     retryAuthorized: false as const,

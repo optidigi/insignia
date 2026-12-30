@@ -21,9 +21,13 @@ const languages = ['en', 'nl', 'de', 'fr', 'es', 'it'] as const;
 const rejected = (extra: object) =>
   Object.assign(new Error('Review the configuration validation errors.'), { status: 422, ...extra });
 
-test('only a 422 is a rejection; lost, throttled, unavailable and conflicting writes are not', () => {
+test('only a 422 or the refused store setup is a rejection; lost, throttled, unavailable and conflicting writes are not', () => {
   for (const status of [400, 401, 403, 409, 429, 500, 503])
     assert.equal(configRejectionFrom(Object.assign(new Error('x'), { status, code: 'SETUP_SIZE_INVALID' })), null);
+  assert.equal(
+    configRejectionFrom(rejected({ status: 403, code: 'STORE_SETUP_PERMISSION_REQUIRED' }))?.code,
+    'STORE_SETUP_PERMISSION_REQUIRED',
+  );
   for (const lost of [new Error('Admin request timed out'), new TypeError('Failed to fetch'), null, undefined, 'x'])
     assert.equal(configRejectionFrom(lost), null);
 });
@@ -227,6 +231,15 @@ test('an interrupted store setup asks the merchant to publish again, not to cont
     assert.doesNotMatch(text, /support|Support|assistenza|soporte|ondersteuning/, language);
   }
   assert.equal(configRejectionNeedsReload(interrupted), false);
+});
+
+test('a store setup this account may not do names the store owner, not support or a retry', () => {
+  const refused = { code: 'STORE_SETUP_PERMISSION_REQUIRED', reason: 'The server reason', path: null } as const;
+  assert.equal(
+    configRejectionText(refused, createAdminTranslator('en').t),
+    'Your Shopify account doesn’t have the permissions to set up this store for Insignia, so nothing was published. Ask the store owner to publish this product.',
+  );
+  assert.equal(configRejectionNeedsReload(refused), false);
 });
 
 test('a full plan says how to make room, and is not the general plan refusal, in every language', () => {

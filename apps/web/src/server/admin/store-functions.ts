@@ -1,6 +1,5 @@
 import { CREDENTIAL_MARGIN_MS } from '@insignia/application';
 import {
-  createPublicationAdminHttpTransport,
   type ExpectedFunctionOwnership,
   FUNCTION_BLOCKING_WAIT_MS,
   type PublicationAdminTransport,
@@ -8,11 +7,11 @@ import {
 } from '@insignia/shopify';
 import type { AdminActor } from './contracts.ts';
 import { type AutomaticFunctionResult, ensureStoreFunctions } from './function-automatic.ts';
+import { type AdminCredentials, storeTransport } from './store-transport.ts';
 
 export type StoreFunctions =
-  { status: 'ready' | 'unavailable' | 'interrupted' } | { status: 'preparing'; readyAt: string };
+  { status: 'ready' | 'unavailable' | 'interrupted' | 'staff-refused' } | { status: 'preparing'; readyAt: string };
 
-type Credentials = Parameters<typeof createPublicationAdminHttpTransport>[0]['credentials'];
 type Grant = Readonly<{ shop: string; accessToken: string; expiresAtMs: number }>;
 
 function sameStaffAuthority(original: AdminActor, confirmed: AdminActor | null, now: number) {
@@ -43,12 +42,12 @@ export async function runStoreFunctions(input: {
   grant(actor: AdminActor): Grant;
   authenticateFresh(): Promise<AdminActor | null>;
   onCreating?(): void;
-  transportFor?(credentials: Credentials): PublicationAdminTransport;
+  transportFor?(credentials: AdminCredentials): PublicationAdminTransport;
   now?: () => number;
 }): Promise<AutomaticFunctionResult> {
   const now = input.now ?? Date.now;
   let authority = input.actor;
-  const credentials: Credentials = {
+  const credentials: AdminCredentials = {
     async acquire(request) {
       if (
         request.shopId !== input.tenant.shopId ||
@@ -73,9 +72,7 @@ export async function runStoreFunctions(input: {
   return ensureStoreFunctions({
     tenant: input.tenant,
     expected: input.expected,
-    transport: (input.transportFor ?? ((source) => createPublicationAdminHttpTransport({ credentials: source })))(
-      credentials,
-    ),
+    transport: (input.transportFor ?? ((staff) => storeTransport({ staff, shop: null })))(credentials),
     clock: () => new Date(now()),
     async verifyAuthority() {
       await input.active(authority);
@@ -97,7 +94,7 @@ export async function runStoreFunctions(input: {
   });
 }
 
-/** An unreadable state is left to verification, which reads with the store's own token. */
+/** An unreadable state is left to verification, which reads it again. */
 export function storeFunctionsStatus(result: AutomaticFunctionResult): StoreFunctions {
   switch (result.state) {
     case 'CREATED':
@@ -110,13 +107,15 @@ export function storeFunctionsStatus(result: AutomaticFunctionResult): StoreFunc
       return { status: 'ready' };
     case 'STOPPED':
       return { status: 'interrupted' };
+    case 'STAFF_REFUSED':
+      return { status: 'staff-refused' };
     case 'OWNER_ACTION_REQUIRED':
       return { status: 'unavailable' };
   }
 }
 
 export const draftCheckSettled = (result: AutomaticFunctionResult): boolean =>
-  result.state !== 'STOPPED' && result.state !== 'UNREAD';
+  !['STOPPED', 'STAFF_REFUSED', 'UNREAD'].includes(result.state);
 
 /**
  * `createdAt` comes after creation starts and each write has a 30 s authority window, so this errs
@@ -158,6 +157,7 @@ export function createStorePreparation(now: () => number = Date.now) {
           return;
         case 'UNREAD':
         case 'STOPPED':
+        case 'STAFF_REFUSED':
           if (until.get(key)?.provisional) until.delete(key);
           return;
       }

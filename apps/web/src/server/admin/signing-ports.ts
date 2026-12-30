@@ -4,7 +4,6 @@ import {
   type createAdminOnlineIdentity,
   createFunctionOwnershipReconciler,
   createPublicationAdminAdapter,
-  createPublicationAdminHttpTransport,
   expectedReleaseFunctions,
   type OnlineStaffGrant,
   type resolveRuntimeReleaseProfile,
@@ -12,6 +11,7 @@ import {
 import type { SignerClient } from '../signer-client.ts';
 import type { SigningProvisionPorts } from './signing-provision.js';
 import type { StaffSessions } from './staff-session.ts';
+import { type AdminCredentials, storeTransport } from './store-transport.ts';
 
 export function createSigningPorts({
   core,
@@ -19,6 +19,7 @@ export function createSigningPorts({
   releaseProfile,
   shopify,
   sessions,
+  shop,
   signer,
 }: {
   core: DurableCore;
@@ -26,6 +27,7 @@ export function createSigningPorts({
   releaseProfile: ReturnType<typeof resolveRuntimeReleaseProfile>;
   shopify: ReturnType<typeof createAdminOnlineIdentity>;
   sessions: Pick<StaffSessions, 'exchangeOnline'>;
+  shop: AdminCredentials | null;
   signer: Pick<SignerClient, 'provision'>;
 }): Omit<SigningProvisionPorts, 'journal'> {
   return {
@@ -41,8 +43,9 @@ export function createSigningPorts({
     signer,
     now: () => new Date(),
     bindProvider(online: OnlineStaffGrant, isCurrent, tenant) {
-      const transport = createPublicationAdminHttpTransport({
-        credentials: {
+      const transport = storeTransport({
+        shop,
+        staff: {
           async acquire(input) {
             if (input.shopId !== tenant.shopId || input.installationGeneration !== tenant.installationGeneration)
               return { kind: 'inactive' as const };

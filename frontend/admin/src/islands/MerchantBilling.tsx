@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef } from 'preact/hooks';
 import { BillingContentSkeleton } from '../components/AdminPageSkeleton';
+import ProductAccessNotice from '../components/ProductAccessNotice.js';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request.js';
@@ -110,14 +111,13 @@ function MerchantBilling() {
         {busy && (
           <BillingContentSkeleton label={translateUi('settings:merchantBilling.checkingCurrentShopifySubscription')} />
         )}
-        {failed && (
+        {forbidden && <ProductAccessNotice />}
+        {failed && !forbidden && (
           <s-stack gap="base">
             <s-banner tone="critical" heading={translateUi('settings:merchantBilling.billingStatusUnavailable')}>
               <s-paragraph>
                 {denied
-                  ? forbidden
-                    ? translateUi('settings:merchantBilling.ownerAccess')
-                    : translateUi('settings:merchantBilling.reopenAccess')
+                  ? translateUi('settings:merchantBilling.reopenAccess')
                   : translateUi('settings:merchantBilling.verificationFailed')}
               </s-paragraph>
             </s-banner>

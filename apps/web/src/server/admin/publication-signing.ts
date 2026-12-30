@@ -1,9 +1,14 @@
-import { PUBLICATION_STEP_MARGIN_MS } from '../merchant-config.ts';
+import { PUBLICATION_STEP_MARGIN_MS, STORE_SETUP_REFUSED } from '../merchant-config.ts';
 import type { AdminActor } from './contracts.js';
 import type { AutomaticSigningState } from './signing-automatic.ts';
 import type { SigningOwnerAction, SigningOwnerStatus } from './signing-owner-action.ts';
 
-export type SigningPreparation = { ready: boolean; reason: string | null; resend?: true };
+export type SigningPreparation = {
+  ready: boolean;
+  reason: string | null;
+  resend?: true;
+  code?: 'STORE_SETUP_PERMISSION_REQUIRED';
+};
 
 const READY: SigningPreparation = { ready: true, reason: null };
 const UNAVAILABLE: SigningPreparation = {
@@ -41,6 +46,7 @@ export async function prepareSigningForPublication(
   if (signing.kind === 'automatic') {
     const state = await signing.automatic.ensure(actor, usable ? signing.token : null, signing.timezone);
     if (state === 'SESSION_REQUIRED') return NEW_SESSION;
+    if (state === 'STAFF_REFUSED') return { ready: false, ...STORE_SETUP_REFUSED };
     return state === 'READY' || state === 'PROVISIONED' ? READY : UNAVAILABLE;
   }
   if (!usable) {

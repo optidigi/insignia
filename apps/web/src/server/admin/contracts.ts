@@ -129,9 +129,9 @@ export interface AdminServices {
     canEdit: boolean;
     ianaTimezone: string;
     merchantDay: number;
-    store: StoreRelease;
+    /** Not read for staff who can't edit. */
+    store: StoreRelease | null;
     signingKeyPresent: boolean;
-    publicConfigPresent: boolean;
     commercialConfigured: boolean;
   }>;
   catalog: {

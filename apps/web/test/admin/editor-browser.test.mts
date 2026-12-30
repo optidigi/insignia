@@ -135,7 +135,9 @@ test('built picker refreshes once on 401; second 401, 403 and 503 stop without a
           ? 'No products found'
           : finalStatus === 503
             ? 'Products are unavailable. Try again.'
-            : 'Your access could not be verified. Try again to reconnect with Shopify Admin.',
+            : finalStatus === 403
+              ? 'You need the Products permission in Shopify to see this. Ask the store owner to give your account that permission.'
+              : 'Your access could not be verified. Try again to reconnect with Shopify Admin.',
         { exact: true },
       )
       .waitFor();
