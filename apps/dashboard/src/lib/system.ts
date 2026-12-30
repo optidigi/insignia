@@ -85,6 +85,9 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
   );
   return checks;
 }
+/** What nobody knows now, because the monitor on the server didn't tell. */
+export const unreadChecks = ({ monitor }: SystemOverview) =>
+  monitor ? (monitor.overdue === null ? ['Deleting old data'] : []) : ['Backup', 'Deleting old data'];
 /** What only System shows. */
 export const systemProblems = (system: SystemOverview, now: Date) =>
   systemChecks(system, now).filter(({ state, listed }) => state === 'bad' && !listed);

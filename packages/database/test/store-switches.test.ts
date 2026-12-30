@@ -31,7 +31,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
       .raw(
         `CREATE ROLE ${role} NOLOGIN;
         GRANT SELECT, INSERT, UPDATE, DELETE ON feature_settings, store_exceptions, test_stores TO ${role};
-        GRANT INSERT ON operator_changes TO ${role};
+        GRANT INSERT, SELECT(change_id) ON operator_changes TO ${role};
         GRANT SELECT(shop_id, shop_domain, current_generation), UPDATE(updated_at) ON shops TO ${role};
         GRANT SELECT(shop_id, installation_generation) ON shop_privacy_fences TO ${role}`,
       )
@@ -63,17 +63,18 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     const present = async () => (await board.read(shop.shopId)).exceptions[name] ?? null;
     const set = async (allowed: boolean, endsAt: string | null) =>
       board.setException(by, shop.shopId, { name, from: await present(), to: { allowed, endsAt } });
-    expect(await set(true, '2027-01-31T00:00:00.000Z')).toBe('changed');
+    expect(await set(true, '2027-01-31T00:00:00.000Z')).toEqual({ id: expect.any(String) });
     expect(await set(true, '2027-01-31T00:00:00.000Z')).toBe('unchanged');
     const [first] = Object.values((await board.read(shop.shopId)).exceptions);
     expect(first).toMatchObject({ allowed: true, places: null });
     expect(Date.parse(first?.endsAt ?? '')).toBe(Date.parse('2027-01-31T00:00:00.000Z'));
-    expect(await set(false, null)).toBe('changed');
+    expect(await set(false, null)).toEqual({ id: expect.any(String) });
     const off = { allowed: false, places: null, endsAt: null };
     expect(await board.read(shop.shopId)).toEqual({ ...NONE, exceptions: { 'm5.logo-later': off } });
     expect(await board.read(other.shopId)).toEqual(NONE);
-    for (const result of ['changed', 'unchanged'])
-      expect(await board.setException(by, shop.shopId, { name, from: await present(), to: null })).toBe(result);
+    const end = async () => board.setException(by, shop.shopId, { name, from: await present(), to: null });
+    expect(await end()).toEqual({ id: expect.any(String) });
+    expect(await end()).toBe('unchanged');
     expect(await board.read(shop.shopId)).toEqual(NONE);
     const line = { ...by, action: 'store_exception', subject: 'm5.logo-later' };
     expect(await changes(shop)).toEqual([
@@ -89,7 +90,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     let from: StoreException | null = null;
     for (const places of [25, null]) {
       const to: StoreException = { allowed: true, places, endsAt: null };
-      expect(await board.setException(by, shop.shopId, { name, from, to })).toBe('changed');
+      expect(await board.setException(by, shop.shopId, { name, from, to })).toEqual({ id: expect.any(String) });
       expect((await board.read(shop.shopId)).exceptions).toEqual({ [name]: to });
       from = to;
     }
@@ -102,8 +103,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     const analytics = createStoreAnalyticsRepository(db);
     expect(await analytics.identity(shop.shopId)).toMatchObject({ testStore: false });
     expect(await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'plan' })).toBe('unchanged');
-    expect(await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'test_stores' })).toBe('changed');
-    expect(await board.setTestStore(by, shop.shopId, MARK)).toBe('changed');
+    expect(await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'test_stores' })).toEqual({
+      id: expect.any(String),
+    });
+    expect(await board.setTestStore(by, shop.shopId, MARK)).toEqual({ id: expect.any(String) });
     expect(await board.setTestStore(by, shop.shopId, { from: true, to: true })).toBe('unchanged');
     expect(await board.read(shop.shopId)).toEqual({
       testStore: true,
@@ -111,7 +114,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
       exceptions: {},
     });
     expect(await analytics.identity(shop.shopId)).toMatchObject({ testStore: true });
-    expect(await board.setTestStore(by, shop.shopId, { from: true, to: false })).toBe('changed');
+    expect(await board.setTestStore(by, shop.shopId, { from: true, to: false })).toEqual({ id: expect.any(String) });
     expect(await analytics.identity(shop.shopId)).toMatchObject({ testStore: false });
     expect((await changes(null)).at(-1)).toEqual({
       ...by,
@@ -201,7 +204,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     for (const [kind, change] of Object.entries(kinds)) {
       const before = (await changes(shop)).length + (await changes(null)).length;
       const results = await Promise.all([1, 2, 3, 4, 5].map(change));
-      expect(results.sort(), kind).toEqual(['changed', ...Array(4).fill('changed-meanwhile')]);
+      expect(results.filter((result) => typeof result === 'object').length, kind).toBe(1);
+      expect(results.filter((result) => result === 'changed-meanwhile').length, kind).toBe(4);
       expect((await changes(shop)).length + (await changes(null)).length, kind).toBe(before + 1);
     }
   });

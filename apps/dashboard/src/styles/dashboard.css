@@ -417,6 +417,17 @@
     padding: 0 var(--gutter);
     overflow-x: auto;
     scrollbar-width: none;
+    --before: 0px;
+    --after: 0px;
+    &[data-before] {
+      --before: 48px;
+    }
+    &[data-after] {
+      --after: 48px;
+    }
+    &:is([data-before], [data-after]) {
+      mask-image: linear-gradient(to right, transparent, #000 var(--before) calc(100% - var(--after)), transparent);
+    }
     a {
       display: flex;
       align-items: center;
@@ -694,7 +705,8 @@
     }
   }
   [data-copying]:not([data-copied]) .copied,
-  [data-copied] .uncopied {
+  [data-copied] .uncopied,
+  [data-copied="by-hand"] .done {
     display: none;
   }
   .without-scripts {
@@ -849,7 +861,6 @@
     textarea {
       display: block;
       width: 100%;
-      min-height: 44px;
       padding-top: 4px;
       resize: none;
       outline: none;

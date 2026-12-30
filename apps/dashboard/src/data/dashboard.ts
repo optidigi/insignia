@@ -100,8 +100,8 @@ export interface Source {
   switches(): Promise<Switches>;
   products(storeId: string): Promise<StoreDetail['products']>;
   problems(): Promise<readonly Problem[]>;
-  requests(): Promise<Pick<DataOverview, 'posthog'> & { requests: Omit<DeletionRequest, 'asked'>[] }>;
-  background(): Promise<Omit<SystemOverview, 'shopify'> & { installed: number }>;
+  requests(): Promise<DataOverview['requests']>;
+  background(): Promise<Omit<SystemOverview, 'shopify'> & Pick<DataOverview, 'posthog'> & { installed: number }>;
   /** An error that names no store belongs to Live. */
   crashes(view: View): Promise<FoundCrashes>;
   knownCrashes(view: View): FoundCrashes;
@@ -114,7 +114,7 @@ export interface Source {
   /** From one UTC day until another. */
   designerUse(period: { from: string; until: string }): Promise<DesignerUse>;
   /** Newest first. `view`: what isn't about a store, such as a feature's setting, is in Live. */
-  changes(about: { store?: string; id?: string; view?: View; atMost: number }): Promise<LoggedChange[]>;
+  changes(about: { store?: string; ids?: readonly string[]; view?: View; atMost: number }): Promise<LoggedChange[]>;
   /** Changes it and logs it in one transaction, which also checks that it is still as `seen`. */
   write(
     change: Change,
@@ -215,6 +215,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
     });
     return () => (found ??= read());
   };
+  const background = once(source.background);
   const switches = once(source.switches);
   const everyStore = once(async (): Promise<Store[]> => {
     const [found, { exceptions }] = await Promise.all([source.stores(), switches()]);
@@ -488,7 +489,12 @@ export function createDashboard(source: Source, view: View): DashboardData {
     },
     everyChange: () => source.changes({ atMost: CHANGES }),
     async data() {
-      const [{ requests, posthog }, found, all] = await Promise.all([source.requests(), problems(), stores()]);
+      const [requests, { posthog }, found, all] = await Promise.all([
+        source.requests(),
+        background(),
+        problems(),
+        stores(),
+      ]);
       return {
         requests: requests.filter(here).map((request) => ({
           ...request,
@@ -530,10 +536,10 @@ export function createDashboard(source: Source, view: View): DashboardData {
       };
     },
     async system() {
-      const [{ installed: stores, ...background }, found] = await Promise.all([source.background(), everyProblem()]);
+      const [{ installed: stores, posthog: _, ...rest }, found] = await Promise.all([background(), everyProblem()]);
       const unreachable = found.filter(({ kind }) => kind === 'shopify-unreachable');
       return {
-        ...background,
+        ...rest,
         shopify: { stores, unreachable: unreachable.length, since: unreachable[0]?.since ?? null },
       };
     },
@@ -549,8 +555,6 @@ export function createDashboard(source: Source, view: View): DashboardData {
       }
       return { saved: written === 'unchanged' ? null : written.id };
     },
-    async change(id) {
-      return (await source.changes({ id, atMost: 1 }))[0] ?? null;
-    },
+    saved: (ids) => source.changes({ ids, atMost: ids.length }),
   };
 }

@@ -387,18 +387,15 @@ export function createDashboardRepository(db: Kysely<Database>) {
       if (!found) throw new Error('Dashboard facts unavailable');
       return found;
     },
-    /** Newest first. */
-    /** `test`: only about test stores, or only the others with what is about no store. */
+    /** Newest first. `test`: only about test stores, or only the others with what is about no store. */
     changes: ({
       shopId,
-      id,
-      by,
+      ids,
       test,
       atMost,
     }: {
       shopId?: string;
-      id?: string;
-      by?: string;
+      ids?: readonly string[];
       test?: boolean;
       atMost: number;
     }) =>
@@ -410,10 +407,8 @@ export function createDashboardRepository(db: Kysely<Database>) {
           AND l.purchase_id=CASE WHEN c.subject ~ '^(order|email):' AND c.action IN ('order_problem_handled', 'store_asked')
             THEN split_part(c.subject, ':', 2)::uuid END
         WHERE (${shopId ?? null}::text IS NULL OR c.shop_id=${shopId ?? null})
-          AND (${id ?? null}::bigint IS NULL OR c.change_id=${id ?? null}::bigint)
-          AND (${by ?? null}::text IS NULL OR c.operator=${by ?? null})
-          AND (${test ?? null}::boolean IS NULL OR CASE WHEN c.shop_id IS NULL
-            THEN coalesce((c.new_value->>'test')::boolean, false) ELSE ${isTestStore} END=${test ?? null}::boolean)
+          AND (${ids ?? null}::bigint[] IS NULL OR c.change_id=ANY(${ids ?? null}::bigint[]))
+          AND (${test ?? null}::boolean IS NULL OR ${isTestStore}=${test ?? null}::boolean)
         ORDER BY c.change_id DESC LIMIT ${atMost}`),
 
     async turnStatisticsOff(
@@ -428,8 +423,7 @@ export function createDashboardRepository(db: Kysely<Database>) {
         const { rows: done } = await sql<{ changed: boolean }>`
           SELECT turn_statistics_off(${shopId}, ${erase}) AS changed`.execute(tx);
         if (!done[0]?.changed) return 'unchanged';
-        await recordChange(tx, by, { shopId, action: 'statistics_off', to: { erase } });
-        return 'changed';
+        return recordChange(tx, by, { shopId, action: 'statistics_off', to: { erase } });
       });
     },
     /** Starts the tries again of an order that couldn't be read, or of files that couldn't be deleted. */
@@ -450,15 +444,13 @@ export function createDashboardRepository(db: Kysely<Database>) {
                     AND (cleanup_review_at IS NOT NULL OR quarantine_cleanup_review_at IS NOT NULL)`.execute(tx)
               : {};
         if (!numAffectedRows) return 'unchanged';
-        await recordChange(tx, by, { shopId, action: 'failed_work_retry', subject: problem.id });
-        return 'changed';
+        return recordChange(tx, by, { shopId, action: 'failed_work_retry', subject: problem.id });
       });
     },
     async markHandled(by: { operator: string; reason: string | null }, problem: SeenProblem): Promise<OperatorChange> {
       if (!['order-unmatched', 'order-changed', 'email-uncertain'].includes(problem.kind)) return 'unchanged';
       return changeProblem(problem, async (tx, shopId) => {
-        await recordChange(tx, by, { shopId, action: 'order_problem_handled', subject: problem.id });
-        return 'changed';
+        return recordChange(tx, by, { shopId, action: 'order_problem_handled', subject: problem.id });
       });
     },
     /** `sent`: someone wrote to the store, or passed on the report. It counts for this occurrence only, until `again`
@@ -472,11 +464,8 @@ export function createDashboardRepository(db: Kysely<Database>) {
       const whom = toldTo(kind);
       if (!whom || (to === 'sent') === (asked !== null)) return 'unchanged';
       const write = async (tx: DatabaseExecutor, shopId: string | null) => {
-        const entry = { action: 'store_asked', subject: id };
-        await (shopId === null
-          ? recordChange(tx, by, { ...entry, to: { to, kind, since, test } })
-          : recordChange(tx, by, { ...entry, shopId, to: { to, kind, since } }));
-        return 'changed' as const;
+        const about = shopId === null ? {} : { shopId };
+        return recordChange(tx, by, { ...about, action: 'store_asked', subject: id, to: { to, kind, since } });
       };
       if (whom === 'store') return changeProblem(problem, write);
       // Our own work can be stuck without a store, or after its erasure. Then the log says only in which view it was.
@@ -499,12 +488,11 @@ export function createDashboardRepository(db: Kysely<Database>) {
         const latest = (await latestReports(tx, { test })).find((one) => one.id === id);
         if (latest?.at !== told?.at) return 'changed-meanwhile';
         if (to === 'again' && !latest) return 'unchanged';
-        await recordChange(tx, by, {
+        return recordChange(tx, by, {
           action: 'store_asked',
           subject: id,
           to: { to, kind: POSTHOG_ERROR, since, title, test },
         });
-        return 'changed';
       });
     },
   };

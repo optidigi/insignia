@@ -13,12 +13,13 @@ import Figure from '../components/Figure.astro';
 import Heading from '../components/Heading.astro';
 import NoMerchants from '../components/NoMerchants.astro';
 import Page from '../components/Page.astro';
+import PassedOn from '../components/PassedOn.astro';
 import Row from '../components/Row.astro';
 import StoreName from '../components/StoreName.astro';
 import Time from '../components/Time.astro';
 import Layout from '../layouts/Layout.astro';
 import { count, formatClock, greeting, personName } from '../lib/format.ts';
-import { type Issue, issueHref } from '../lib/issues.ts';
+import { type Issue, issueHref, listedAt } from '../lib/issues.ts';
 import { daysLeft } from '../lib/problems.ts';
 import { checkReport } from '../lib/system.ts';
 import { readTodo } from '../lib/todo.ts';
@@ -36,9 +37,10 @@ const [{ problems, newStores, counts, paying }, system, crashes, { requests }] =
 ]);
 // What is about both views is said once.
 const todo = readTodo({ problems, crashes, system: view === 'live' ? system : null }, now);
-const { broken, urgent, jobs, other, errors } = todo;
+const { broken, urgent, passedSoon, jobs, other, errors } = todo;
 const bugs = errors.bug.length;
-const unread = crashes.state !== 'read';
+const unreadErrors = crashes.state !== 'read';
+const unread = unreadErrors || todo.unread.length > 0;
 const openRequests = requests.filter(({ state }) => state !== 'done').length;
 const stores = (issues: readonly Issue[]) => new Set(issues.map(({ store, id }) => store?.id ?? id)).size;
 
@@ -87,6 +89,8 @@ const says = [
 const meanwhile = [
   errors.asked.length &&
     `${count(stores(errors.asked), 'store')} ${stores(errors.asked) === 1 ? 'has' : 'have'} a message from you.`,
+  errors.passed.length &&
+    `${count(errors.passed.length, 'report')} ${errors.passed.length === 1 ? 'was' : 'were'} passed on.`,
   errors.wait.length &&
     `${count(errors.wait.length, 'thing')} ${errors.wait.length === 1 ? 'is' : 'are'} being solved by ${errors.wait.length === 1 ? 'itself' : 'themselves'}.`,
   openRequests && `${count(openRequests, 'privacy request')} ${openRequests === 1 ? 'is' : 'are'} open.`,
@@ -97,7 +101,7 @@ const notLive = counts.installed - counts.live;
 <Layout title="Home">
   <Page title={`${greeting(now)}, ${personName(operator)}`} note={says.filter(Boolean).join(' ')}>
     <Heading title="To do">
-      <a href={inView('/errors')} class="more">All errors{!unread && <Fragment>{' '}<b>{errors.needs.length + errors.wait.length + errors.bug.length}</b></Fragment>}</a>
+      <a href={inView('/errors')} class="more">All errors{!unreadErrors && <Fragment>{' '}<b>{errors.all.length}</b></Fragment>}</a>
       <a href={inView('/privacy')} class="more">Privacy requests <b>{openRequests}</b></a>
     </Heading>
     {
@@ -112,7 +116,7 @@ const notLive = counts.installed - counts.live;
       ))
     }
     {
-      unread && (
+      unreadErrors && (
         <div class="card">
           <Row as="div" title={crashes.state === 'off' ? 'Errors in Insignia can’t be shown' : 'Errors in Insignia can’t be read now'}>
             <span slot="tile" class="tile wait"><Clock class="icon" aria-hidden="true" /></span>
@@ -122,12 +126,22 @@ const notLive = counts.installed - counts.live;
       )
     }
     {
-      urgent.map((issue) => (
+      todo.unread.length > 0 && (
+        <div class="card">
+          <Row as="div" title={`Not known now: ${todo.unread.join(' and ').toLowerCase()}`} href="/system">
+            <span slot="tile" class="tile wait"><Clock class="icon" aria-hidden="true" /></span>
+            <Fragment slot="about">The monitor on the server doesn’t say, so there may be more to do.</Fragment>
+          </Row>
+        </div>
+      )
+    }
+    {
+      [...urgent, ...passedSoon].map((issue) => (
         <div class="card">
           <Row as="div" title={`${count(daysLeft(issue.firstAt, now), 'day')} left to delete a store’s data`} href={issueHref(issue.id)} opens="sheet">
             <span slot="tile" class="tile wait"><Clock class="icon" aria-hidden="true" /></span>
-            <Fragment slot="about">Shopify gives us 30 days. It can’t go yet, because we can’t prove that it may.</Fragment>
-            <Act issue={issue} back={inView('/')} />
+            <Fragment slot="about">{issue.told ? <PassedOn told={issue.told} /> : 'Shopify gives us 30 days. Insignia stopped to be safe.'}</Fragment>
+            {!issue.told && <Act issue={issue} back={inView('/')} />}
           </Row>
         </div>
       ))
@@ -137,7 +151,7 @@ const notLive = counts.installed - counts.live;
         <div class="card">
           <Row as="div" title={issue.title} href={issueHref(issue.id)} opens="sheet">
             <span slot="tile" class="tile bad"><AreaIcon area={issue.area} /></span>
-            <Fragment slot="about">{issue.store ? <StoreName store={issue.store} /> : count(issue.stores, 'store')} · {issue.next} · <Time at={issue.firstAt} /></Fragment>
+            <Fragment slot="about">{issue.store ? <StoreName store={issue.store} /> : count(issue.stores, 'store')} · {issue.next} · <Time at={listedAt(issue)} /></Fragment>
             <Act issue={issue} back={inView('/')} />
           </Row>
         </div>
@@ -157,7 +171,7 @@ const notLive = counts.installed - counts.live;
               <Row title={issue.store ? undefined : issue.title} href={issue.store ? undefined : issueHref(issue.id)} opens="sheet">
                 {issue.store && <StoreName slot="title" store={issue.store} cover />}
                 <Fragment slot="about">
-                  {issue.job === 'write' ? issue.next : issue.store ? issue.title : issue.what.split('. ')[0]?.replace(/\.$/, '')}{' '}<span class="whitespace-nowrap">· <Time at={issue.firstAt} /></span>
+                  {issue.job === 'write' ? issue.next : issue.store ? issue.title : issue.what.split('. ')[0]?.replace(/\.$/, '')}{' '}<span class="whitespace-nowrap">· <Time at={listedAt(issue)} /></span>
                   {issue.message && <p class="without-scripts mt-2 text-foreground">{issue.message}</p>}
                 </Fragment>
                 <Act issue={issue} back={back(card.job)} />

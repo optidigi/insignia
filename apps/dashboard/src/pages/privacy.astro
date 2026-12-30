@@ -4,6 +4,8 @@ import Act from '../components/Act.astro';
 import Empty from '../components/Empty.astro';
 import Heading from '../components/Heading.astro';
 import Page from '../components/Page.astro';
+import PassedOn from '../components/PassedOn.astro';
+import PutBack from '../components/PutBack.astro';
 import Row from '../components/Row.astro';
 import Status from '../components/Status.astro';
 import StoreName from '../components/StoreName.astro';
@@ -54,12 +56,12 @@ const byMail = [
 <Layout title="Privacy requests" parent="/privacy">
   <Page title="Privacy requests" note="Shopify asks these for a store or a shopper. Insignia does them by itself." back={{ href: '/', name: 'Home' }}>
     <Tabs slot="bar" label="Show" items={FILTERS.map((name) => ({ href: name === 'all' ? '/privacy' : `/privacy?show=${name}`, name: names[name], count: lists[name].length, current: name === filter }))} />
-    {issues.length > 0 && (
+    {filter !== 'done' && issues.length > 0 && (
       <ul class="card">
         {issues.map((issue) => (
           <Row title={issue.title} href={issueHref(issue.id)} opens="sheet">
-            <Fragment slot="about">{issue.store && <Fragment><StoreName store={issue.store} /> · </Fragment>}{count(daysLeft(issue.firstAt, now), 'day')} left</Fragment>
-            <Act issue={issue} back={inView('/privacy')} />
+            <Fragment slot="about">{issue.store && <Fragment><StoreName store={issue.store} /> · </Fragment>}{count(daysLeft(issue.firstAt, now), 'day')} left{issue.told && <Fragment> · <PassedOn told={issue.told} /></Fragment>}</Fragment>
+            {issue.told ? <PutBack issue={issue} back={inView('/privacy')} /> : <Act issue={issue} back={inView('/privacy')} />}
           </Row>
         ))}
       </ul>

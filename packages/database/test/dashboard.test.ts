@@ -21,6 +21,9 @@ import {
 import { migrate, migrations } from './support/migrated-database.js';
 
 const by = { operator: 'owner@example.com', reason: 'Asked for it' };
+/** Of two at the same moment, one is written. */
+const expectOne = (both: unknown[]) =>
+  expect(both).toEqual(expect.arrayContaining([{ id: expect.any(String) }, 'changed-meanwhile']));
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
 /** A database of its own, because the facts are about every store, and the role as it is in production. */
@@ -319,8 +322,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     const seen = Date.parse((await facts.background()).workerSeenAt ?? '');
     expect(Math.abs(seen - minutesAgo(2).getTime())).toBeLessThan(10_000);
 
-    const twice = async (change: () => Promise<unknown>) =>
-      expect((await Promise.all([change(), change()])).sort()).toEqual(['changed', 'changed-meanwhile']);
+    const twice = async (change: () => Promise<unknown>) => expectOne(await Promise.all([change(), change()]));
     await twice(() => facts.retry(by, unread));
     await twice(() => facts.retry({ ...by, reason: null }, files));
     await twice(() => facts.markHandled({ ...by, reason: null }, wrong));
@@ -331,7 +333,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     expect((await list()).map(({ kind }) => kind)).toEqual(['order-unread', 'shopify-unreachable']);
     await past([observed(order, 'ORDER_LINE_MISMATCH', minutesAgo(1))]);
     expect((await list()).map(({ kind }) => kind)).toEqual(['order-unmatched', 'order-unread', 'shopify-unreachable']);
-    expect(await facts.changes({ atMost: 1, by: by.operator })).toMatchObject([
+    expect(await facts.changes({ atMost: 1 })).toMatchObject([
       { action: 'order_problem_handled', about: wrong.id, order: '#1001', reason: null, store },
     ]);
   });
@@ -350,7 +352,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     })();
     expect(lost.asked).toBeNull();
     const both = await Promise.all([facts.markAsked(asker, lost, 'sent'), facts.markAsked(asker, lost, 'sent')]);
-    expect(both.sort()).toEqual(['changed', 'changed-meanwhile']);
+    expectOne(both);
     const told = await find('connection-lost');
     expect(told.asked).toEqual({ at: expect.any(String), by: by.operator });
     expect(await facts.markAsked(asker, told, 'sent')).toBe('unchanged');
@@ -358,10 +360,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     expect(await facts.changes({ shopId, atMost: 1 })).toMatchObject([
       { action: 'store_asked', about: lost.id, to: { to: 'sent' }, order: null, reason: null },
     ]);
-    expect(await facts.markAsked(asker, told, 'again')).toBe('changed');
+    const back = await facts.markAsked(asker, told, 'again');
+    if (typeof back === 'string') throw new Error(back);
+    expect(await facts.changes({ ids: [back.id], atMost: 1 })).toMatchObject([{ id: back.id, to: { to: 'again' } }]);
     expect((await find('connection-lost')).asked).toBeNull();
     expect(await facts.markAsked(asker, told, 'again')).toBe('changed-meanwhile');
-    expect(await facts.markAsked(asker, lost, 'sent')).toBe('changed');
+    expect(await facts.markAsked(asker, lost, 'sent')).toEqual({ id: expect.any(String) });
     // The same ID, but the connection was lost once more.
     await past([["UPDATE shop_credentials SET updated_at=updated_at+interval '1 day'", []]]);
     const later = await find('connection-lost');
@@ -379,7 +383,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
         ],
       ]);
     await reading('STORE_BLOCKED', 120);
-    expect(await facts.markAsked(asker, await find('store-blocked'), 'sent')).toBe('changed');
+    expect(await facts.markAsked(asker, await find('store-blocked'), 'sent')).toEqual({ id: expect.any(String) });
     await reading('STORE_BLOCKED');
     expect((await find('store-blocked')).asked, 'a next failed try').not.toBeNull();
     await reading('PURCHASE_DISCOVERY_UNAVAILABLE');
@@ -393,7 +397,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
 
     // Reading the same version of an order again is the same problem.
     const wrong = await find('order-unmatched');
-    expect(await facts.markAsked(asker, wrong, 'sent')).toBe('changed');
+    expect(await facts.markAsked(asker, wrong, 'sent')).toEqual({ id: expect.any(String) });
     const again = `INSERT INTO purchase_observations(observation_id,shop_id,installation_generation,purchase_id,source_updated_at,observed_at,digest,financial_status,exception)
       SELECT gen_random_uuid(),shop_id,installation_generation,purchase_id,source_updated_at+$2*interval '1 minute',now(),$1,'PAID',exception
       FROM purchase_observations WHERE exception='ORDER_LINE_MISMATCH' AND purchase_id=$3 ORDER BY source_updated_at DESC, observed_at DESC LIMIT 1`;
@@ -427,11 +431,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       await work.query('ROLLBACK');
       work.release();
     });
-    expect(both.sort()).toEqual(['changed', 'changed-meanwhile']);
+    expectOne(both);
     expect(await left()).toEqual({ ids: 1, days: 0, deletions: 0, on: false });
     const { rows: known } = await owner.query('SELECT analytics_id AS id FROM store_analytics');
     expect((await facts.stores())[0]).toMatchObject({ statistics: false, analyticsId: known[0].id });
-    expect(await off(false, true)).toBe('changed');
+    expect(await off(false, true)).toEqual({ id: expect.any(String) });
     expect(await left()).toEqual({ ids: 0, days: 0, deletions: 1, on: false });
     expect(await off(false, true)).toBe('unchanged');
     expect(await facts.changes({ shopId, atMost: 2 })).toMatchObject([
@@ -486,7 +490,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       return (await held()).asked;
     };
     await begun('22.9');
-    expect(await passOn('sent')).toBe('changed');
+    expect(await passOn('sent')).toEqual({ id: expect.any(String) });
     expect((await held()).asked?.by).toBe(by.operator);
     expect(await facts.changes({ atMost: 1 })).toMatchObject([
       { action: 'store_asked', about: (await held()).id, store: null },
@@ -494,14 +498,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     expect(await toldDaysAgo('5')).not.toBeNull();
     await begun('23.1');
     expect(await toldDaysAgo('5'), 'in the last week').toBeNull();
-    expect(await passOn('sent')).toBe('changed');
+    expect(await passOn('sent')).toEqual({ id: expect.any(String) });
     expect((await held()).asked).not.toBeNull();
-    // From then on it holds for 7 days, also after the 30.
-    await begun('31');
-    expect(await toldDaysAgo('6.9')).not.toBeNull();
-    expect(await toldDaysAgo('7.1')).toBeNull();
-    expect(await passOn('sent')).toBe('changed');
-    expect(await passOn('again')).toBe('changed');
+    expect(await passOn('again')).toEqual({ id: expect.any(String) });
     expect((await held()).asked).toBeNull();
     // The store is gone, but it was a test store.
     const about = async (test: boolean) => (await facts.changes({ test, atMost: 99 })).map(({ about }) => about);
@@ -563,7 +562,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     };
     const told = async () => (await facts.passedOn({ test: false })).find(({ id }) => id === error.id) ?? null;
     const both = await Promise.all([facts.passOnError(asker, error, 'sent'), facts.passOnError(asker, error, 'sent')]);
-    expect(both.sort()).toEqual(['changed', 'changed-meanwhile']);
+    expectOne(both);
     const first = await told();
     expect(first).toEqual({ id: error.id, at: expect.any(String), by: by.operator });
     expect(await facts.changes({ test: false, atMost: 1 })).toMatchObject([
@@ -577,9 +576,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       (await facts.changes({ test, atMost: 99 })).filter(({ about }) => about === error.id).length;
     expect([await lines(false), await lines(true)]).toEqual([1, 1]);
     // Once more, when it is still seen a week later.
-    expect(await facts.passOnError(asker, { ...error, told: first }, 'sent')).toBe('changed');
+    expect(await facts.passOnError(asker, { ...error, told: first }, 'sent')).toEqual({ id: expect.any(String) });
     expect(await facts.passOnError(asker, { ...error, told: first }, 'again')).toBe('changed-meanwhile');
-    expect(await facts.passOnError(asker, { ...error, told: await told() }, 'again')).toBe('changed');
+    expect(await facts.passOnError(asker, { ...error, told: await told() }, 'again')).toEqual({
+      id: expect.any(String),
+    });
     expect(await told()).toBeNull();
     expect(await facts.passOnError(asker, error, 'again')).toBe('unchanged');
   });

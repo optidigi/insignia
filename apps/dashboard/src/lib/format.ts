@@ -33,8 +33,10 @@ export const since = (time: string, now: Date) => duration(now.getTime() - Date.
 export function ago(time: string, now: Date): string {
   const milliseconds = now.getTime() - Date.parse(time);
   if (milliseconds < 60_000) return 'just now';
-  const days = Math.round(milliseconds / 86_400_000);
-  if (milliseconds >= 86_400_000) return days === 1 ? 'yesterday' : `${days} days ago`;
+  if (milliseconds >= DAY) {
+    const yesterday = formatDay(time) === formatDay(new Date(now.getTime() - DAY));
+    return yesterday ? 'yesterday' : `${count(Math.floor(milliseconds / DAY), 'day')} ago`;
+  }
   return `${duration(milliseconds).replace(/ minutes?$/, ' min')} ago`;
 }
 /** A person signs in with an address; the screens show the part before the @. */

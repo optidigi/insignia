@@ -67,6 +67,23 @@ addEventListener('popstate', () => {
   for (const dialog of opened.slice(depth()).reverse()) dialog.close();
 });
 
+/** Where the browser refuses to copy: the text itself, in the row or above the button. */
+function showText(place: HTMLElement, text: string) {
+  const label = document.createElement('label');
+  label.className = 'message by-hand';
+  const why = document.createElement('span');
+  why.className = 'label';
+  why.textContent = 'Copying didn’t work. Copy it here';
+  const field = document.createElement('textarea');
+  Object.assign(field, { value: text, readOnly: true, rows: 3 });
+  label.append(why, field);
+  const row = place.closest('.row');
+  const before = row && one('.by-hand', row);
+  if (before) before.replaceWith(label);
+  else if (row) one('.text', row)?.append(label);
+  else (place.closest('.end') ?? place).before(label);
+  return field;
+}
 /* Copying changes no data. Only after it, someone can say that the message was sent. */
 async function copy(button: HTMLElement) {
   const place = button.closest<HTMLElement>('[data-copying]');
@@ -74,7 +91,10 @@ async function copy(button: HTMLElement) {
   try {
     await navigator.clipboard.writeText(message?.value ?? button.dataset.copy ?? '');
   } catch {
-    message?.select();
+    if (place) {
+      (message ?? showText(place, button.dataset.copy ?? '')).select();
+      place.dataset.copied = 'by-hand';
+    }
     return say('Copying didn’t work. Select the text and copy it.');
   }
   say('Copied');
@@ -188,11 +208,28 @@ if (toast) {
   setTimeout(leave, 8000);
 }
 
-/* The chosen filter can be outside a row that scrolls. */
-for (const chosen of all<HTMLElement>('.tabs [aria-current]')) {
-  const row = chosen.parentElement;
-  if (row) row.scrollLeft = chosen.offsetLeft + chosen.offsetWidth / 2 - row.clientWidth / 2;
+/* A row of filters can be wider than a phone: the chosen one is in view, and an edge fades where there is more. */
+function placeTabs() {
+  for (const row of all<HTMLElement>('.tabs')) {
+    const chosen = one<HTMLElement>('[aria-current]', row);
+    if (chosen) row.scrollLeft = chosen.offsetLeft + chosen.offsetWidth / 2 - row.clientWidth / 2;
+    fade(row);
+  }
 }
+function fade(row: HTMLElement) {
+  row.toggleAttribute('data-before', row.scrollLeft > 1);
+  row.toggleAttribute('data-after', row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
+}
+document.addEventListener(
+  'scroll',
+  ({ target }) => {
+    if (target instanceof HTMLElement && target.matches('.tabs')) fade(target);
+  },
+  { capture: true, passive: true },
+);
+placeTabs();
+document.fonts.ready.then(placeTabs);
+addEventListener('resize', placeTabs);
 
 let leaving: ReturnType<typeof setTimeout>;
 addEventListener('beforeunload', () => {
@@ -238,6 +275,23 @@ who?.addEventListener('keydown', (event) => {
   one<HTMLElement>('summary', who)?.focus();
 });
 
+/** The store beside the list gets the new addresses. When it is still the same one, what someone typed there stays. */
+function keepStore(page: Document) {
+  const beside = '.split > .page:not(.list)';
+  const [old, fresh] = [one(beside), one(beside, page)];
+  if (!old || !fresh) return;
+  const addresses = (inside: Element) => all<HTMLElement>('a[href], input[name="back"]', inside);
+  const [mine, theirs] = [addresses(old), addresses(fresh)];
+  if (one('.title', old)?.textContent !== one('.title', fresh)?.textContent || mine.length !== theirs.length) {
+    old.replaceWith(document.importNode(fresh, true));
+    return placeTabs();
+  }
+  for (const [at, element] of mine.entries())
+    for (const name of ['href', 'value']) {
+      const value = theirs[at]?.getAttribute(name);
+      if (value) element.setAttribute(name, value);
+    }
+}
 /* The list of stores: it searches while typing, sorts at once, and stays where it was when a store opens. */
 const stores = one<HTMLElement>('[data-stores]');
 const listed = one<HTMLFormElement>('[data-list]');
@@ -265,10 +319,11 @@ if (stores && listed) {
     if (mine !== asked || !response?.ok) return;
     const page = parse(await response.text());
     if (mine !== asked) return;
-    for (const part of ['[data-stores]', '.list .head']) {
+    for (const part of ['[data-stores]', '.list .head', '.segment']) {
       const [old, fresh] = [one(part), one(part, page)];
       if (old && fresh) old.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
     }
+    keepStore(page);
     stores.scrollTop = 0;
     history.replaceState(history.state, '', address);
   };

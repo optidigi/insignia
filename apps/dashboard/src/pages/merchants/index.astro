@@ -1,4 +1,5 @@
 ---
+import Empty from '../../components/Empty.astro';
 import NoMerchants from '../../components/NoMerchants.astro';
 import Page from '../../components/Page.astro';
 import StoreList from '../../components/StoreList.astro';
@@ -27,7 +28,7 @@ const title = viewWords[view].list;
     ) : (
       <div class="split" data-shows="list">
         <StoreList query={query} list={list} chosen={store?.id} />
-        {store ? <StorePane store={store} query={query} /> : <Page title="No store chosen"><div class="card"><NoMerchants left={none} /></div></Page>}
+        {store ? <StorePane store={store} query={query} /> : <Page title="No store chosen"><div class="card">{none ? <NoMerchants left /> : <Empty title="Choose a store">Take off the search or the filter to see them all.</Empty>}</div></Page>}
       </div>
     )
   }

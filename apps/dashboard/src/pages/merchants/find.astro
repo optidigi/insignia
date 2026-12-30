@@ -2,7 +2,7 @@
 import Chevron from '@lucide/astro/icons/chevron-right';
 import File from '@lucide/astro/icons/file';
 import AreaIcon from '../../components/AreaIcon.astro';
-import { shortDomain } from '../../lib/format.ts';
+import { count, shortDomain } from '../../lib/format.ts';
 import { issueHref, problemIssues } from '../../lib/issues.ts';
 import { storeHref } from '../../lib/list.ts';
 import { otherView, viewNames, viewPath, viewWords } from '../../lib/view.ts';
@@ -44,7 +44,7 @@ const other = otherView(view);
   issues.length > 0 && (
     <Fragment>
       <p class="label">Problems</p>
-      {issues.map((issue) => <a id={`found-${issue.id}`} role="option" aria-selected="false" tabindex="-1" href={inView(issueHref(issue.id))}><AreaIcon area={issue.area} /><span class="text truncate">{issue.title}</span><span class="quiet small max-w-2/5 truncate">{issue.detail ?? (issue.store && shortDomain(issue.store.domain))}</span></a>)}
+      {issues.map((issue) => <a id={`found-${issue.id}`} role="option" aria-selected="false" tabindex="-1" href={inView(issueHref(issue.id))}><AreaIcon area={issue.area} /><span class="text truncate">{issue.title}{issue.detail && <span class="quiet"> · {issue.detail}</span>}</span><span class="quiet small max-w-2/5 truncate">{issue.store ? shortDomain(issue.store.domain) : count(issue.stores, 'store')}</span></a>)}
     </Fragment>
   )
 }

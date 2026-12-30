@@ -42,7 +42,7 @@ const rows = [
     <ul class="card">
       {rows.map((row) => (
         <Row title={row.name} href={row.href}>
-          <Fragment slot="about">{row.explains}<span class="phone">{[row.who, ...row.has].join(' · ')}</span></Fragment>
+          <Fragment slot="about">{row.explains}<div class="phone">{[row.who, ...row.has].join(' · ')}</div></Fragment>
           <div class="computer text-right"><p>{row.who}</p><p class="quiet small">{row.has.join(' · ')}</p></div>
           <Chevron class="icon quiet" aria-hidden="true" />
         </Row>

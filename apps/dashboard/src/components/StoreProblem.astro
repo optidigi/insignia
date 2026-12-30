@@ -4,10 +4,12 @@ import Done from '@lucide/astro/icons/check';
 import Clock from '@lucide/astro/icons/clock';
 import { changeUrl } from '../lib/change.ts';
 import { ago } from '../lib/format.ts';
-import { type Issue, issueHref, problemAction } from '../lib/issues.ts';
+import { type Issue, issueHref, issueStates, problemAction } from '../lib/issues.ts';
+import { reportReturns } from '../lib/words.ts';
 import Act from './Act.astro';
 import AreaIcon from './AreaIcon.astro';
-import Press from './Press.astro';
+import PassedOn from './PassedOn.astro';
+import PutBack from './PutBack.astro';
 
 /** A problem at its store, with the message or the button that helps. */
 interface Props {
@@ -20,7 +22,8 @@ const { inView, data } = Astro.locals;
 const now = data.now();
 const { state, problems, message } = issue;
 const [first] = problems;
-const asked = state === 'asked' ? first?.asked : null;
+const { told } = issue;
+const passed = state === 'passed';
 // Several of them are marked one by one, on their detail.
 const handled =
   first && problemAction(first) === 'handled'
@@ -52,17 +55,17 @@ const handled =
   ) : (
     <section class="card">
       <div class="row">
-        <span class="tile">{asked ? <Done class="icon" aria-hidden="true" /> : <Clock class="icon" aria-hidden="true" />}</span>
+        <span class="tile">{told ? <Done class="icon" aria-hidden="true" /> : <Clock class="icon" aria-hidden="true" />}</span>
         <div class="text">
-          <h2 class="font-medium">{asked ? 'Waiting for the store' : issue.title}</h2>
+          <h2 class="font-medium">{told ? issueStates[state] : issue.title}</h2>
           <p class="quiet small">
-            {asked ? <Fragment><a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">{issue.title}</a>. Message marked as sent {ago(asked.at, now)}. This goes away once it’s solved.</Fragment> : <Fragment>{issue.todo}{' '}<a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">Details</a></Fragment>}
+            {told ? <Fragment><a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">{issue.title}</a>. {passed ? <PassedOn told={told} /> : `Message marked as sent ${ago(told.at, now)}`}. {passed ? reportReturns(first?.kind ?? null) : 'This goes away once it’s solved.'}</Fragment> : <Fragment>{issue.todo}{' '}<a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">Details</a></Fragment>}
           </p>
         </div>
-        {asked && (
+        {told && (
           <div class="act gap-2!">
             {handled && <a class="button" data-opens={handled.opens} href={inView(handled.href)}>Mark as handled</a>}
-            <Press does="again" problems={problems} back={back}>Show again</Press>
+            <PutBack issue={issue} back={back} />
           </div>
         )}
       </div>

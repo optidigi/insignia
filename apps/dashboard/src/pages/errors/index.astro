@@ -3,7 +3,8 @@ import Out from '@lucide/astro/icons/arrow-up-right';
 import Act from '../../components/Act.astro';
 import Empty from '../../components/Empty.astro';
 import Page from '../../components/Page.astro';
-import Press from '../../components/Press.astro';
+import PassedOn from '../../components/PassedOn.astro';
+import PutBack from '../../components/PutBack.astro';
 import Row from '../../components/Row.astro';
 import Status from '../../components/Status.astro';
 import StoreName from '../../components/StoreName.astro';
@@ -11,11 +12,12 @@ import Tabs from '../../components/Tabs.astro';
 import Time from '../../components/Time.astro';
 import Layout from '../../layouts/Layout.astro';
 import { count, personName } from '../../lib/format.ts';
-import { type ErrorIssue, type Issue, issueHref } from '../../lib/issues.ts';
+import { type ErrorIssue, type Issue, issueHref, issueStates, listedAt } from '../../lib/issues.ts';
 import { readTodo } from '../../lib/todo.ts';
 import { changeText } from '../../lib/words.ts';
 
 const FILTERS = {
+  all: { name: 'All', nothing: 'No open problems' },
   needs: { name: 'Needs you', nothing: 'Nothing needs you' },
   waiting: { name: 'Solves itself', nothing: 'Nothing is being tried again' },
   bug: { name: 'Bugs', nothing: 'No open bugs' },
@@ -26,15 +28,24 @@ const { data, inView } = Astro.locals;
 const now = data.now();
 const [problems, crashes, handled] = await Promise.all([data.problems(), data.crashes(), data.handled()]);
 const { errors } = readTodo({ problems, crashes, system: null }, now);
+// What still waits is a row of its own.
+const open = new Set([
+  ...problems.map(({ id }) => id),
+  ...(crashes.state === 'read' ? crashes.groups.map(({ id }) => id) : []),
+]);
+const done = handled.filter(
+  ({ change }) => change.action !== 'asked' || (change.to === 'sent' && !open.has(change.problemId)),
+);
 const names = Object.keys(FILTERS) as Filter[];
-const filter = names.find((name) => name === Astro.url.searchParams.get('show')) ?? 'needs';
+const filter = names.find((name) => name === Astro.url.searchParams.get('show')) ?? 'all';
 const lists: Record<Filter, Issue[]> = {
+  all: errors.all,
   needs: errors.needs,
   waiting: errors.wait,
   bug: errors.bug,
-  handled: errors.asked,
+  handled: [...errors.asked, ...errors.passed],
 };
-const link = (name: Filter) => (name === 'needs' ? '/errors' : `/errors?show=${name}`);
+const link = (name: Filter) => (name === 'all' ? '/errors' : `/errors?show=${name}`);
 const issues = lists[filter];
 const unread = crashes.state !== 'read' && filter !== 'handled';
 const times = (issue: Issue) => ('error' in issue ? (issue as ErrorIssue).error.times : null);
@@ -42,7 +53,7 @@ const times = (issue: Issue) => ('error' in issue ? (issue as ErrorIssue).error.
 
 <Layout title="All errors" parent="/errors">
   <Page title="All errors" note="Everything that went wrong, also what solves itself" back={{ href: '/', name: 'Home' }}>
-    <Tabs slot="bar" label="Show" items={names.map((name) => ({ href: link(name), name: FILTERS[name].name, count: lists[name].length + (name === 'handled' ? handled.length : 0), current: name === filter }))} />
+    <Tabs slot="bar" label="Show" items={names.map((name) => ({ href: link(name), name: FILTERS[name].name, count: lists[name].length + (name === 'handled' ? done.length : 0), current: name === filter }))} />
     {
       unread && (
         <div class="card row"><Status kind="wait">{crashes.state === 'off' ? 'Not every error can be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so errors may be missing here. Try again in a few minutes.'}</Status></div>
@@ -55,10 +66,10 @@ const times = (issue: Issue) => ('error' in issue ? (issue as ErrorIssue).error.
             {issue.store ? <StoreName store={issue.store} /> : issue.stores > 0 ? count(issue.stores, 'store') : 'Insignia itself'}
             {issue.detail && ` · ${issue.detail}`}
             {times(issue) !== null && ` · at least ${count(times(issue) ?? 0, 'time')}`}
-            {issue.state === 'wait' && ` · ${issue.next}`} · <Time at={times(issue) === null ? issue.firstAt : issue.lastAt} />
+            {issue.state === 'wait' && ` · ${issue.next}`}{filter === 'all' && issue.state === 'bug' && ` · ${issueStates.bug}`} · {issue.state === 'passed' && issue.told ? <PassedOn told={issue.told} /> : <Time at={listedAt(issue)} />}
           </Fragment>
-          {issue.state === 'asked' ? (
-            <div class="act"><Status kind="good">Waiting for the store</Status><Press does="again" problems={issue.problems} back={inView(link(filter))}>Show again</Press></div>
+          {issue.told ? (
+            <div class="act"><Status kind="good">{issueStates[issue.state]}</Status><PutBack issue={issue} back={inView(link(filter))} /></div>
           ) : 'error' in issue && issue.state === 'bug' ? (
             <a class="button" href={(issue as ErrorIssue).error.url} rel="noreferrer">Open<span class="sr-only"> in PostHog</span><Out class="out" aria-hidden="true" /></a>
           ) : (
@@ -66,17 +77,17 @@ const times = (issue: Issue) => ('error' in issue ? (issue as ErrorIssue).error.
           )}
         </Row>
       ))}
-      {filter === 'handled' && handled.map((entry) => (
+      {filter === 'handled' && done.map((entry) => (
         <li class="row">
           <div class="text">
             <p class="font-medium first-letter:uppercase">{changeText(entry)}</p>
             <p class="quiet small">{entry.store && <Fragment><StoreName store={entry.store} /> · </Fragment>}{personName(entry.by)} · <Time at={entry.at} />{entry.reason && ` · “${entry.reason}”`}</p>
           </div>
-          <Status kind="good">{entry.change.action === 'retry' ? 'Tried again' : 'Handled'}</Status>
+          <Status kind="good">{entry.change.action === 'retry' ? 'Tried again' : entry.change.action === 'asked' ? (entry.report ? 'Passed on' : 'Message sent') : 'Handled'}</Status>
         </li>
       ))}
-      {issues.length === 0 && (filter !== 'handled' || handled.length === 0) && (
-        <li><Empty title={unread ? 'No other open problems' : FILTERS[filter].nothing} good={!unread && filter !== 'handled'}>{filter === 'handled' && 'What you wrote about, tried again or marked as handled shows up here.'}</Empty></li>
+      {issues.length === 0 && (filter !== 'handled' || done.length === 0) && (
+        <li><Empty title={unread ? 'No other open problems' : FILTERS[filter].nothing} good={!unread && filter !== 'handled'}>{filter === 'handled' && 'What you wrote about, passed on, tried again or marked as handled shows up here.'}</Empty></li>
       )}
     </ul>
     {filter === 'bug' && <p class="note"><a class="inline-flex items-center gap-1 tap" href="https://eu.posthog.com/error-tracking" rel="noreferrer">All errors in PostHog<Out class="icon" aria-hidden="true" /></a></p>}

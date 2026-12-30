@@ -10,6 +10,7 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const [action = '', to = '', back = ''] = ['action', 'to', 'back'].map((name) => texts(name)[0]);
   const target = new URL(ownPath(back) ?? inView('/'), request.url);
   const versions = texts('version');
+  const saved: string[] = [];
   let missed = 0;
   // One press is about every problem of one kind at a store.
   for (const [at, problem] of texts('problem').entries()) {
@@ -17,8 +18,9 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     if (change?.action !== 'retry' && change?.action !== 'asked') continue;
     const answer = await data.apply(change, versions[at] ?? '', operator, null);
     if (answer === 'changed-meanwhile') missed += 1;
-    else if (answer.saved) target.searchParams.append('saved', answer.saved);
+    else if (answer.saved) saved.push(answer.saved);
   }
+  if (saved.length) target.searchParams.set('saved', saved.join(','));
   if (missed) target.searchParams.set('missed', String(missed));
   return redirect(target.pathname + target.search, 303);
 };

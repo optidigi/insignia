@@ -15,23 +15,20 @@ const { here } = Astro.props;
 const { data } = Astro.locals;
 const input = Astro.url.searchParams;
 const missed = Number(input.get('missed')) || 0;
-const saved = (
-  await Promise.all(
-    input
-      .getAll('saved')
-      .slice(0, 50)
-      .map((id) => data.change(id)),
-  )
-).flatMap((one) => one ?? []);
+const ids = input.get('saved')?.split(',') ?? [];
+const saved = ids.length ? await data.saved(ids) : [];
 const [first] = saved;
 const place = first?.store ? ` · ${shortDomain(first.store.domain)}` : '';
 const sent = saved.flatMap(({ change }) =>
   change.action === 'asked' && change.to === 'sent' ? { id: change.problemId } : [],
 );
+const about = first?.subject ? ` · ${first.subject}` : '';
 const says = !first
   ? ''
   : first.change.action === 'asked'
-    ? `${sent.length ? 'Waiting for the store' : 'Needs you again'}${place}`
+    ? first.report
+      ? `${sent.length ? 'Passed on' : 'Put back'}${place || about}`
+      : `${sent.length ? 'Waiting for the store' : 'Needs you again'}${place}`
     : first.change.action === 'retry'
       ? `Trying again${place}`
       : `Saved. You ${changeText(first)}`;

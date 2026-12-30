@@ -93,6 +93,9 @@ test('the menu counts what needs us as Home does', async () => {
   const [, said] = / (\d+) things need you\./.exec(text) ?? [];
   assert.ok(said);
   assert.equal(menu, said);
+  const [, linked] = /All errors (\d+)/.exec(text) ?? [];
+  const errors = (await ask('busy', '/errors')).html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  assert.equal(/ All (\d+) Needs you/.exec(errors)?.[1], linked);
 });
 
 /** Every page that a view's links lead to, with what is opened over a page and what they redirect to. */
@@ -208,28 +211,39 @@ test('a problem of the system is on Home of Live only, and in both menus', async
   assert.equal(menu(own), menu(live));
 });
 
-test('one press marks every message of a group as sent, and tells when someone was first', async () => {
-  const at = '/merchants/s1';
-  const group = async () => {
-    const forms = (await ask('busy', at)).html.match(/<form method="post" action="\/press"[\s\S]*?<\/form>/g) ?? [];
-    const form = forms.find((one) => (one.match(/name="problem"/g) ?? []).length > 1) ?? '';
-    return [...form.matchAll(/name="([^"]*)" value="([^"]*)"/g)].map(([, name = '', value = '']): [string, string] => [
+type Form = [string, string][];
+/** The buttons of a page that do something at once. */
+async function forms(path: string): Promise<Form[]> {
+  const found = mainOf((await ask('busy', path)).html).match(/<form method="post" action="\/press"[\s\S]*?<\/form>/g);
+  return (found ?? []).map((form) =>
+    [...form.matchAll(/name="([^"]*)" value="([^"]*)"/g)].map(([, name = '', value = '']) => [
       name,
       value.replaceAll('&#34;', '"').replaceAll('&quot;', '"'),
-    ]);
+    ]),
+  );
+}
+const problemsOf = (form: Form) => form.filter(([name]) => name === 'problem').length;
+async function press(form: Form) {
+  const response = await fetch(`${app.base}/press`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { cookie: 'sample=busy', origin: app.base },
+    body: new URLSearchParams(form),
+  });
+  const to = new URL(response.headers.get('location') ?? '', app.base);
+  return {
+    path: to.pathname,
+    saved: to.searchParams.get('saved')?.split(',') ?? [],
+    missed: to.searchParams.get('missed'),
+    to,
   };
-  const press = async (form: [string, string][]) => {
-    const response = await fetch(`${app.base}/press`, {
-      method: 'POST',
-      redirect: 'manual',
-      headers: { cookie: 'sample=busy', origin: app.base },
-      body: new URLSearchParams(form),
-    });
-    const to = new URL(response.headers.get('location') ?? '', app.base);
-    return { path: to.pathname, saved: to.searchParams.getAll('saved'), missed: to.searchParams.get('missed'), to };
-  };
+}
+
+test('one press marks every message of a group as sent, and tells when someone was first', async () => {
+  const at = '/merchants/s1';
+  const group = async () => (await forms(at)).find((form) => problemsOf(form) > 1) ?? [];
   const form = await group();
-  const several = form.filter(([name]) => name === 'problem').length;
+  const several = problemsOf(form);
   assert.ok(several > 1);
   const first = await press(form);
   assert.deepEqual([first.path, first.saved.length, first.missed], [at, several, null]);
@@ -244,6 +258,57 @@ test('one press marks every message of a group as sent, and tells when someone w
     ['back', 'https://example.com/'],
   ]);
   assert.deepEqual([other.to.origin, other.path, other.saved.length], [app.base, '/', 0]);
+});
+
+test('what is sent from a detail returns to the page it was opened from', async () => {
+  const detail = async (referer: string) => {
+    const { html } = await ask('busy', '/merchants/s1');
+    const link = / href="(\/errors\/[^"]*)"/.exec(html)?.[1] ?? '';
+    const page = await fetch(app.base + link, { headers: { cookie: 'sample=busy', referer: app.base + referer } });
+    return / name="back" value="([^"]*)"/.exec(mainOf(await page.text()))?.[1]?.replace(/&(?:amp|#38);/g, '&');
+  };
+  assert.equal(await detail('/merchants/s1?sort=name&saved=c1'), '/merchants/s1?sort=name');
+  assert.equal(await detail('/errors?show=needs'), '/errors?show=needs');
+  assert.equal((await ask('busy', '/merchants/s2?from=//')).status, 200);
+});
+
+test('a report that was passed on leaves the count and stands under Handled, also for a bug', async () => {
+  const text = async (path: string) =>
+    mainOf((await ask('busy', path)).html)
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ');
+  const count = async (path: string, words: RegExp) => Number(words.exec(await text(path))?.[1] ?? 0);
+  const numbers = async () => [
+    await count('/', /(\d+) things need you/),
+    await count('/', /(\d+) open bugs?/),
+    await count('/errors', / Handled (\d+)/),
+  ];
+  const passOn = async (id: string) => {
+    const form = (await forms(`/errors/${id}`)).find((one) => one.some(([, value]) => value === 'sent'));
+    assert.ok(form, id);
+    const { saved, to } = await press(form);
+    assert.equal(saved.length, 1);
+    return (await ask('busy', to.pathname + to.search)).html;
+  };
+  const [needs = 0, bugs = 0, handled = 0] = await numbers();
+  const erasure = / href="\/errors\/([^"?]*)/.exec(mainOf((await ask('busy', '/privacy')).html))?.[1] ?? '';
+  const said = await passOn(erasure);
+  assert.match(said, /Passed on ·/);
+  assert.match(said, /Undo/);
+  assert.deepEqual(await numbers(), [needs - 1, bugs, handled + 1]);
+  assert.match(await text('/'), /days left to delete a store’s data Passed on by Shamil, just now Write/);
+
+  const [bug = ''] = [...(await ask('busy', '/errors?show=bug')).html.matchAll(/ href="\/errors\/([^"?]*)/g)].map(
+    ([, id = '']) => id,
+  );
+  await passOn(bug);
+  assert.deepEqual(await numbers(), [needs - 1, bugs - 1, handled + 2]);
+  assert.match(await text(`/errors/${bug}`), /Passed on by [\s\S]* Put back in Bugs/);
+  const again = (await forms('/errors?show=handled')).filter((form) =>
+    form.some(([, value]) => value === erasure || value === bug),
+  );
+  for (const form of again) await press(form);
+  assert.deepEqual(await numbers(), [needs, bugs, handled]);
 });
 
 test('the chosen appearance is in the first answer, and Device forgets it', async () => {

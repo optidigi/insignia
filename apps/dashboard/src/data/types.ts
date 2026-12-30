@@ -47,7 +47,8 @@ export type StoreSummary = ViewedStoreRef & {
 };
 
 /** What a suggestion under the search field shows. */
-export type FoundStore = StoreRef & Pick<StoreSummary, 'uninstalledAt' | 'liveProducts' | 'problems' | 'waiting'>;
+export type FoundStore = StoreRef &
+  Pick<StoreSummary, 'uninstalledAt' | 'liveProducts' | 'lastOrderAt' | 'problems' | 'waiting'>;
 
 export type SetupStep = 'product' | 'theme' | 'test' | 'order-card';
 export type StoreProduct = {
@@ -252,9 +253,9 @@ export type ChangeContext = {
   version: string;
 };
 
-/** All of it is about one view: merchants, or test stores. Only Features and System are about both. */
 /** How many of our changes System lists. */
 export const CHANGES = 200;
+/** All of it is about one view: merchants, or test stores. Only Features and System are about both. */
 export interface DashboardData {
   now(): Date;
   overview(): Promise<Overview>;
@@ -290,5 +291,6 @@ export interface DashboardData {
     by: string,
     reason: string | null,
   ): Promise<{ saved: string | null } | 'changed-meanwhile'>;
-  change(id: string): Promise<LoggedChange | null>;
+  /** What these IDs from `apply` are about. */
+  saved(ids: readonly string[]): Promise<LoggedChange[]>;
 }

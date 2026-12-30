@@ -11,8 +11,9 @@ import {
   type StoredException,
 } from '../src/data/dashboard.ts';
 import { AUDIENCES, FEATURES, type Problem, type ProblemKind, type StoreFilter } from '../src/data/types.ts';
-import { problemAction, problemIssue, problemIssues } from '../src/lib/issues.ts';
-import { storeMessage } from '../src/lib/messages.ts';
+import { ownPath } from '../src/lib/back.ts';
+import { errorIssues, problemAction, problemIssue, problemIssues } from '../src/lib/issues.ts';
+import { storeMessage, toldTo } from '../src/lib/messages.ts';
 import { needsUsNow } from '../src/lib/problems.ts';
 import { readTodo } from '../src/lib/todo.ts';
 import type { View } from '../src/lib/view.ts';
@@ -131,7 +132,7 @@ test('every fact is in one view: merchants in Live, test stores in Test', async 
   const [live, own] = [await facts('live'), await facts('test')];
   assert.equal(live.stores + own.stores, (await source.stores()).length);
   assert.equal(live.problems + own.problems, (await source.problems()).length);
-  assert.equal(live.requests + own.requests, (await source.requests()).requests.length);
+  assert.equal(live.requests + own.requests, (await source.requests()).length);
   assert.ok(own.stores && own.problems && own.requests);
   assert.deepEqual([live.erased, own.erased], [2, 1]);
 });
@@ -242,7 +243,7 @@ test('a report that was passed on holds a week, unless the error is still seen a
   assert.equal(await state(), 'passed');
   assert.equal((await press('sent', seen)).answer, 'changed-meanwhile');
   assert.ok(answer !== 'changed-meanwhile' && answer.saved);
-  const logged = await dashboard().change(answer.saved);
+  const [logged] = await dashboard().saved([answer.saved]);
   assert.equal(logged && changeText(logged), 'passed on the report about “Crash in the Designer”');
   assert.equal((await dashboard().handled())[0]?.id, answer.saved);
   const week = 7 * 24 * 60 * 60_000;
@@ -397,6 +398,38 @@ test('every problem that needs us is one job on Home, and none once the store wa
   assert.equal(count(told), 0);
 });
 
+test('Home never says that all is fine while a part of the monitor is unknown', async () => {
+  const unread = async (monitor: { backupAt: string; overdue: number | null } | null, view: View = 'live') => {
+    const dashboard = sample(
+      (source) => ({ background: async () => ({ ...(await source.background()), monitor }) }),
+      view,
+    );
+    return readTodo({ problems: [], crashes: { state: 'off' }, system: await dashboard.system() }, now).unread;
+  };
+  const backupAt = now.toISOString();
+  assert.deepEqual(await unread({ backupAt, overdue: 0 }), []);
+  assert.deepEqual(await unread({ backupAt, overdue: null }), ['Deleting old data']);
+  assert.deepEqual(await unread(null), ['Backup', 'Deleting old data']);
+});
+
+test('one request reads the background once', async () => {
+  let times = 0;
+  const dashboard = sample((source) => ({
+    background: () => {
+      times++;
+      return source.background();
+    },
+  }));
+  await Promise.all([dashboard.system(), dashboard.system(), dashboard.data()]);
+  assert.equal(times, 1);
+});
+
+test('a way back is always a path of ours', () => {
+  for (const path of ['/', '/merchants/s1?tab=products', '/test/errors?show=bug']) assert.equal(ownPath(path), path);
+  for (const path of [null, '', '//', '//evil.example', '/.//evil.example', '/\\evil.example', 'https://evil.example/'])
+    assert.equal(ownPath(path), null, String(path));
+});
+
 test('a change that someone else made first is not written over', async () => {
   const dashboard = () => createDashboard(source, 'live');
   const source = createSampleSource('quiet', () => now);
@@ -404,7 +437,7 @@ test('a change that someone else made first is not written over', async () => {
   const { version } = (await dashboard().changeContext(change)) ?? { version: '' };
   const first = await dashboard().apply(change, version, 'a@example.com', 'First');
   assert.ok(first !== 'changed-meanwhile' && first.saved);
-  assert.equal((await dashboard().change(first.saved))?.by, 'a@example.com');
+  assert.equal((await dashboard().saved([first.saved]))[0]?.by, 'a@example.com');
   assert.equal(await dashboard().apply({ ...change, to: 9 }, version, 'b@example.com', 'Second'), 'changed-meanwhile');
   assert.equal((await dashboard().store('s1'))?.productLimit.limit, 3);
 });

@@ -131,7 +131,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `Publishing stopped for ${n} products` : 'Publishing stopped'),
     what: 'The change isn’t live yet.',
-    todo: 'Ask the store to open the product in Insignia and press “Continue publication”.',
+    todo: 'Ask the store to open the product in Insignia; the page there says how to finish it.',
     action: null,
   },
   'publish-conflict': {
@@ -195,7 +195,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
     area: 'Deletion',
     next: () => COPY_REPORT_SHORT,
     title: () => 'Store data not deleted yet',
-    what: 'Shopify asked for it, but we can’t prove yet that it may go. Shopify gives us 30 days.',
+    what: 'Shopify asked us to delete it within 30 days. Insignia stopped to be safe, because its own check didn’t pass.',
     todo: COPY_REPORT,
     action: null,
   },
@@ -263,30 +263,31 @@ export const testStoreText = ({ markedTest, developmentStore }: Pick<StoreDetail
     .filter(Boolean)
     .join('. ') || 'No';
 
-/** When a report that is passed on at that moment needs us again. No problem: it is an error from PostHog. */
-export function reportReturns(problem: Pick<Problem, 'dueAt'> | null, at: Date): string {
-  if (!problem) return 'It comes back if it’s still seen more than 7 days later.';
-  if (!problem.dueAt) return 'It goes away once it’s solved.';
-  return isPressing(problem, at)
-    ? 'It comes back 7 days later, unless it’s solved.'
-    : 'It comes back 7 days before Shopify’s 30 days are over.';
+/** When a report that was passed on needs us again. `kind` is null for an error from PostHog. */
+export function reportReturns(kind: ProblemKind | null): string {
+  if (kind === null) return 'It comes back if it’s still seen 7 days after that.';
+  return kind === 'erasure-held'
+    ? 'It comes back 7 days before Shopify’s 30 days are over.'
+    : 'It goes away once it’s solved.';
 }
 
-function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext, now: Date): Explained {
-  const about = error ? explainError(error.title, error.detail).title : problem ? problemTitle(problem) : '';
+function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext): Explained {
+  const words = error && explainError(error.title, error.detail);
+  const now = words ? words.title : problem ? problemTitle(problem) : '';
+  const bug = words?.state === 'bug';
   if (to === 'again')
     return {
-      title: 'Show it again',
-      now: about,
-      after: 'Needs you',
-      happens: ['It counts again as something that needs you.'],
-      button: 'Show again',
+      title: 'Not passed on',
+      now,
+      after: bug ? 'Bug in Insignia' : 'Needs you',
+      happens: [bug ? 'It counts again as an open bug.' : 'It counts again as something that needs you.'],
+      button: bug ? 'Put back in Bugs' : 'Put back in To do',
     };
   return {
     title: 'I’ve passed on the report',
     now: about,
     after: 'Passed on',
-    happens: ['Insignia sends nothing itself.', reportReturns(problem, now)],
+    happens: ['Insignia sends nothing itself.', reportReturns(problem?.kind ?? null)],
     button: 'Passed on',
   };
 }
@@ -437,14 +438,14 @@ export function explainChange(change: Change, context: ChangeContext, now: Date)
       if (context.error || (context.problem && toldTo(context.problem.kind) === 'report'))
         return explainReport(change.to, context, now);
       return {
-        title: change.to === 'sent' ? 'I’ve sent the message' : 'Show it again',
+        title: change.to === 'sent' ? 'I’ve sent the message' : 'Put it back in To do',
         now: context.problem ? problemTitle(context.problem) : '',
         after: change.to === 'sent' ? 'Waiting for the store' : 'Needs you',
         happens:
           change.to === 'sent'
             ? ['Insignia sends nothing itself.', 'It goes away once it’s solved, and comes back if it happens again.']
             : ['It counts again as something that needs you.'],
-        button: change.to === 'sent' ? 'I’ve sent it' : 'Show again',
+        button: change.to === 'sent' ? 'I’ve sent it' : 'Put back in To do',
       };
   }
 }
@@ -459,12 +460,19 @@ export const problemWait = (problem: Problem) =>
       : 'We try again every 5 minutes. Nothing to do.';
 
 /** One word for how a store is doing. */
-export function storeState({ uninstalledAt, problems, waiting, liveProducts }: Omit<FoundStore, 'id' | 'domain'>): {
+export function storeState({
+  uninstalledAt,
+  problems,
+  waiting,
+  liveProducts,
+  lastOrderAt,
+}: Omit<FoundStore, 'id' | 'domain'>): {
   kind: 'good' | 'bad' | 'wait' | 'none';
   name: string;
 } {
   if (problems) return { kind: 'bad', name: problems > 1 ? `${problems} problems` : 'Needs you' };
   if (waiting) return { kind: 'wait', name: 'Waiting for the store' };
   if (uninstalledAt) return { kind: 'none', name: 'Left' };
-  return liveProducts ? { kind: 'good', name: 'Working' } : { kind: 'wait', name: 'Not live' };
+  if (!liveProducts) return { kind: 'wait', name: 'Not live' };
+  return lastOrderAt ? { kind: 'good', name: 'Working' } : { kind: 'wait', name: 'No order yet' };
 }

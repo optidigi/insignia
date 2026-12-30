@@ -5,7 +5,8 @@ import Bars from '../../components/Bars.astro';
 import CopyReport from '../../components/CopyReport.astro';
 import Page from '../../components/Page.astro';
 import Panel from '../../components/Panel.astro';
-import Press from '../../components/Press.astro';
+import PassedOn from '../../components/PassedOn.astro';
+import PutBack from '../../components/PutBack.astro';
 import Status from '../../components/Status.astro';
 import StoreName from '../../components/StoreName.astro';
 import Time from '../../components/Time.astro';
@@ -21,11 +22,12 @@ import {
   issueStates,
   problemAction,
   problemIssue,
+  reported,
 } from '../../lib/issues.ts';
 import { storeHref } from '../../lib/list.ts';
 import { groupProblems, problemPlace } from '../../lib/problems.ts';
 import { viewPath } from '../../lib/view.ts';
-import { problemTitle } from '../../lib/words.ts';
+import { problemTitle, reportReturns } from '../../lib/words.ts';
 
 const { data, view, inView } = Astro.locals;
 const id = Astro.params.id ?? '';
@@ -50,15 +52,19 @@ const placed = inView(back.href);
 const where = known?.error.storeRefs ?? [];
 ---
 
-<Layout title={issue.title} parent={back.href.startsWith('/privacy') ? '/privacy' : '/errors'}>
+<Layout title={issue.title} parent={back.href.startsWith('/merchants') ? '/merchants' : back.href.startsWith('/privacy') ? '/privacy' : '/errors'}>
   <Page title={issue.title} note={issueStates[state]} back={back}>
     <Panel title={issue.title} back={back.href}>
-      <p slot="under"><Status kind={state === 'asked' ? 'wait' : state}>{issueStates[state]}</Status></p>
+      <p slot="under"><Status kind={state === 'asked' || state === 'passed' ? 'wait' : state}>{issueStates[state]}</Status></p>
       <div class="stack" data-copying={issue.job === 'write' ? '' : undefined}>
         {store && <p><StoreName store={store} />{issue.detail && <span class="quiet wrap-anywhere"> · {issue.detail}</span>}</p>}
         <div>
           <p class="label">What to do</p>
-          <p class="font-medium text-pretty">{issue.todo}</p>
+          {state === 'passed' && issue.told ? (
+            <Fragment><p class="font-medium"><PassedOn told={issue.told} /></p><p class="quiet small">{reportReturns(group?.first.kind ?? null)}</p></Fragment>
+          ) : (
+            <p class="font-medium text-pretty">{issue.todo}</p>
+          )}
           {known && <p class="quiet small">{state === 'wait' ? 'It goes off this list a day after the last time.' : 'Mark it as solved in PostHog. Then it goes off this list.'}</p>}
           {state === 'asked' && <p class="quiet small">You wrote to the store about it. It goes away once it’s solved.</p>}
         </div>
@@ -70,10 +76,10 @@ const where = known?.error.storeRefs ?? [];
         {issue.job === 'write' && issue.message && (
           <label class="message mt-0!"><span class="label">Message to the store<span class="font-normal"> · you can change it</span></span><textarea rows="3" spellcheck="false">{issue.message}</textarea></label>
         )}
-        {(issue.job === 'write' || issue.job === 'retry' || state === 'asked' || (canHandle && problems.length === 1)) && (
+        {(issue.job === 'write' || issue.job === 'retry' || issue.told || (canHandle && problems.length === 1)) && (
           <div class="actions mt-0!">
             {(issue.job === 'write' || issue.job === 'retry') && <Act issue={issue} back={placed} below primary />}
-            {state === 'asked' && <Press does="again" problems={problems} back={placed}>Show again</Press>}
+            {issue.told && <PutBack issue={issue} back={placed} />}
             {canHandle && problems.length === 1 && group && <a class="button" data-opens="dialog" href={inView(changeUrl({ action: 'handled', problemId: group.first.id }))}>Mark as handled</a>}
           </div>
         )}
@@ -103,7 +109,7 @@ const where = known?.error.storeRefs ?? [];
         </dl>
       </div>
       <div class="end">
-        {report && <CopyReport text={report} primary={state === 'bug' || issue.job === 'report'} />}
+        {report && <CopyReport text={report} about={issue.told ? undefined : { problems: reported(issue), back: placed }} below primary={state === 'bug' || issue.job === 'report'} />}
         {known && <a class="button" href={known.error.url} rel="noreferrer">Details in PostHog<Out class="out" aria-hidden="true" /></a>}
         {store && <a class="button" href={inView(storeHref(store.id))}>Open the store</a>}
         {store && issue.message && <a class="button" href="https://partners.shopify.com" rel="noreferrer">Find contact<Out class="out" aria-hidden="true" /></a>}

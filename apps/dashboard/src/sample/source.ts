@@ -644,12 +644,9 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       return state.problems.map(({ storeId, ...problem }) => ({ ...problem, ...about(storeId) }));
     },
     async requests() {
-      return {
-        requests: state.requests
-          .map(({ storeId, ...request }) => ({ ...request, ...about(storeId, request.test) }))
-          .sort((a, b) => b.askedAt.localeCompare(a.askedAt)),
-        posthog: sample === 'busy' ? { waiting: 1, oldestAt: iso(started - 8 * DAY) } : { waiting: 0, oldestAt: null },
-      };
+      return state.requests
+        .map(({ storeId, ...request }) => ({ ...request, ...about(storeId, request.test) }))
+        .sort((a, b) => b.askedAt.localeCompare(a.askedAt));
     },
     crashes: async (view) => crashes(view),
     knownCrashes: crashes,
@@ -694,16 +691,17 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
             : sample === 'busy'
               ? { count: 4, oldestAt: iso(time() - 3 * MINUTE) }
               : { count: 0, oldestAt: null },
+        posthog: sample === 'busy' ? { waiting: 1, oldestAt: iso(started - 8 * DAY) } : { waiting: 0, oldestAt: null },
         monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
         schema: { version: '20261231000600', pending: 0 },
         commit: '818b47cca',
       };
     },
-    async changes({ store, id, view, atMost }) {
+    async changes({ store, ids, view, atMost }) {
       return state.log
-        .filter((entry) => (store === undefined || entry.storeId === store) && (id === undefined || entry.id === id))
-        .filter(({ storeId, test }) => view === undefined || about(storeId, test).test === (view === 'test'))
-        .map(({ storeId, test: _, ...entry }) => ({ ...entry, store: reference(storeId) }))
+        .filter((entry) => (store === undefined || entry.storeId === store) && (!ids || ids.includes(entry.id)))
+        .filter(({ storeId }) => view === undefined || about(storeId).test === (view === 'test'))
+        .map(({ storeId, ...entry }) => ({ ...entry, store: reference(storeId) }))
         .sort((a, b) => b.at.localeCompare(a.at))
         .slice(0, atMost);
     },

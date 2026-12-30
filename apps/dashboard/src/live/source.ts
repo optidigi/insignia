@@ -133,19 +133,14 @@ export function createLiveSource(from: {
       return { total, newest: newest.map((product) => ({ ...product, title: product.title ?? 'Without a title' })) };
     },
     problems: facts.problems,
-    async requests() {
-      const [requests, { posthog }] = await Promise.all([facts.requests(), facts.background()]);
-      return { requests, posthog };
-    },
+    requests: facts.requests,
     async background() {
-      const [{ installed, workerSeenAt, waiting, schema }, monitor] = await Promise.all([
+      const [{ schema, ...background }, monitor] = await Promise.all([
         facts.background(),
         readMonitor(from.monitor, now()),
       ]);
       return {
-        installed,
-        workerSeenAt,
-        waiting,
+        ...background,
         monitor,
         schema: {
           version: schema.at(-1) ?? 'none',
@@ -156,13 +151,12 @@ export function createLiveSource(from: {
     },
     crashes: from.crashes,
     knownCrashes: from.knownCrashes,
-    passedOn: (view) => facts.passedOn({ test: view === 'test' }),
-    async changes({ store, id, view, atMost }) {
-      // An ID comes from the address bar.
-      if (id !== undefined && !/^\d{1,18}$/.test(id)) return [];
+    passedOn: facts.passedOn,
+    async changes({ store, ids, view, atMost }) {
       const found = await facts.changes({
         ...(store === undefined ? {} : { shopId: store }),
-        ...(id === undefined ? {} : { id }),
+        // They come from the address bar.
+        ...(ids && { ids: ids.filter((id) => /^\d{1,18}$/.test(id)) }),
         ...(view === undefined ? {} : { test: view === 'test' }),
         atMost,
       });
@@ -170,9 +164,7 @@ export function createLiveSource(from: {
     },
     async write(change, seen, by, reason) {
       const done = await perform(change, seen, by, reason);
-      if (done === 'gone') return 'changed-meanwhile';
-      if (done !== 'changed') return done;
-      return { id: (await facts.changes({ by, atMost: 1 }))[0]?.id ?? '' };
+      return done === 'gone' ? 'changed-meanwhile' : done;
     },
   };
 }

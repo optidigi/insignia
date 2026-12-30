@@ -1,0 +1,12 @@
+---
+import type { Problem } from '../data/types.ts';
+import { personName } from '../lib/format.ts';
+import Time from './Time.astro';
+
+interface Props {
+  told: NonNullable<Problem['asked']>;
+}
+const { told } = Astro.props;
+---
+
+Passed on by {personName(told.by)}, <Time at={told.at} />

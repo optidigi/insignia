@@ -1,7 +1,7 @@
 import { COPY_REPORT, COPY_REPORT_SHORT, type ErrorWords, explainError } from '@insignia/observability/error-words';
-import type { Crashes, CrashGroup, Problem, ProblemKind, StoreRef } from '../data/types.ts';
+import type { Crashes, CrashGroup, Problem, StoreRef } from '../data/types.ts';
 import { count, DAY } from './format.ts';
-import { storeMessage } from './messages.ts';
+import { storeMessage, toldTo } from './messages.ts';
 import { groupProblems, needsUsNow, type ProblemGroup } from './problems.ts';
 import { asksReport, report } from './report.ts';
 import { type Area, isStoreStop, problemWait, problemWords } from './words.ts';
@@ -11,8 +11,10 @@ export type Job = 'write' | 'retry' | 'report' | 'other';
 /** Problems of one kind at one store, or an error that PostHog has. */
 export type Issue = {
   id: string;
-  /** `asked`: the store was told, and has to do something. */
-  state: 'bad' | 'asked' | 'wait' | 'bug';
+  /** `asked`: the store was told, and has to do something. `passed`: the report was passed on. */
+  state: 'bad' | 'asked' | 'passed' | 'wait' | 'bug';
+  /** Who did that, and when. */
+  told: Problem['asked'];
   /** Null when it doesn't need us now. */
   job: Job | null;
   title: string;
@@ -54,27 +56,25 @@ export function problemAction({ kind, needsUs, store }: Problem) {
   return needsUs && store ? problemWords[kind].action : null;
 }
 
-/** Work of ours that is stuck. Nobody but us can do something about it. */
-const STUCK: ReadonlySet<ProblemKind> = new Set(['message-failed', 'erasure-held']);
 function jobOf(problem: Problem, message: string | null): Job | null {
   if (!needsUsNow(problem)) return null;
   if (problemWords[problem.kind].action === 'retry') return problem.store ? 'retry' : 'report';
-  if (STUCK.has(problem.kind)) return 'report';
+  if (toldTo(problem.kind) === 'report') return 'report';
   return message && problem.store ? 'write' : 'other';
 }
 
 export function problemIssue({ first, all }: ProblemGroup): Issue {
   const words = problemWords[first.kind];
-  const report = toldTo(first.kind) === 'report';
-  const told = report ? 'passed' : 'asked';
   const everywhere = first.kind === 'shopify-unreachable' && all.length > 1;
   const subjects = all.map(({ subject }) => subject);
   const message = storeMessage(first.kind, subjects);
   const job = jobOf(first, message);
   const passOn = words.action === 'retry' && !first.store;
+  const told = toldTo(first.kind) === 'report' ? 'passed' : 'asked';
   return {
     id: first.id,
-    state: first.asked ? 'asked' : first.needsUs ? 'bad' : 'wait',
+    state: first.asked ? told : first.needsUs ? 'bad' : 'wait',
+    told: first.asked,
     job,
     title: words.title(first.subject, all.length),
     detail: words.subjectBeside && all.length === 1 ? first.subject : null,
@@ -87,7 +87,7 @@ export function problemIssue({ first, all }: ProblemGroup): Issue {
     lastAt: all.at(-1)?.since ?? first.since,
     what: words.what,
     next: first.asked
-      ? issueStates.asked
+      ? issueStates[told]
       : !first.needsUs && !isStoreStop(first)
         ? 'Tries again by itself'
         : passOn
@@ -102,10 +102,12 @@ export const problemIssues = (problems: readonly Problem[]) => groupProblems(pro
 export function errorIssue(error: CrashGroup, now: Date): ErrorIssue | null {
   const words = explainError(error.title, error.detail);
   if (words.inDatabase || (words.state === 'wait' && now.getTime() - Date.parse(error.lastSeenAt) > DAY)) return null;
+  const told = words.state === 'wait' ? null : error.asked;
   return {
     id: error.id,
-    state: words.state,
-    job: words.state === 'bad' ? 'report' : null,
+    state: told ? 'passed' : words.state,
+    told,
+    job: words.state === 'bad' && !told ? 'report' : null,
     title: words.title,
     detail: words.during,
     area: words.title.startsWith('Shopify') ? 'Shopify' : 'Insignia',
@@ -116,7 +118,7 @@ export function errorIssue(error: CrashGroup, now: Date): ErrorIssue | null {
     firstAt: error.firstSeenAt,
     lastAt: error.lastSeenAt,
     what: `${words.what}${words.during ? ` ${words.during}.` : ''}`,
-    next: words.next,
+    next: told ? issueStates.passed : words.next,
     todo: words.todo,
     words,
     error,
@@ -126,6 +128,8 @@ export const errorIssues = (crashes: Crashes, now: Date) =>
   crashes.state === 'read' ? crashes.groups.flatMap((error) => errorIssue(error, now) ?? []) : [];
 
 const isError = (issue: Issue): issue is ErrorIssue => 'error' in issue;
+/** The time in a list: how long a problem has been there, or when an error was seen last. */
+export const listedAt = (issue: Issue) => (isError(issue) ? issue.lastAt : issue.firstAt);
 export const issueCodes = (issue: Issue) => [
   ...new Set(
     isError(issue)
@@ -135,6 +139,10 @@ export const issueCodes = (issue: Issue) => [
 ];
 export const howOften = ({ times, stores }: CrashGroup) =>
   `At least ${count(times, 'time')} in 30 days, at up to ${count(Math.max(1, stores), 'store')}`;
+
+/** What "Passed on" is about. Empty where that can't be noted, as for work of an erased store that has to be tried again. */
+export const reported = (issue: Issue): readonly { id: string }[] =>
+  isError(issue) ? [issue] : issue.problems.filter(({ kind }) => toldTo(kind) === 'report');
 
 /** What to give to whoever fixes Insignia. Null when nobody has to. */
 export function issueReport(issue: Issue): string | null {

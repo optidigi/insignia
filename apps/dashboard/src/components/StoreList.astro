@@ -40,6 +40,7 @@ function line(store: StoreSummary): string {
   if (store.waiting) return own.find(({ state }) => state === 'asked')?.title ?? 'Waiting for the store';
   if (store.uninstalledAt) return `Left ${formatDay(store.uninstalledAt)}`;
   if (!store.liveProducts) return `No product live, ${age(store.installedAt)}`;
+  if (!store.lastOrderAt) return `No order yet, ${age(store.installedAt)}`;
   return store.ordersLast30Days ? `Sold ${store.ordersLast30Days} in 30 days` : 'Sold nothing in 30 days';
 }
 const GROUPS = ['Needs you', 'Waiting for the store', 'Getting started', 'Doing fine', 'Left'] as const;
@@ -50,7 +51,7 @@ const groupOf = (store: StoreSummary): (typeof GROUPS)[number] =>
       ? 'Waiting for the store'
       : store.uninstalledAt
         ? 'Left'
-        : store.liveProducts
+        : store.liveProducts && store.lastOrderAt
           ? 'Doing fine'
           : 'Getting started';
 const groups =
@@ -91,12 +92,15 @@ const note = search
         groups.filter((group) => group.stores.length).map((group) => (
           <Fragment>
             {group.name && <h3 class="group label">{group.name} · {group.stores.length}</h3>}
-            {group.stores.map((store) => (
+            {group.stores.map((store) => {
+              const { kind, name } = storeState(store);
+              return (
               <a href={inView(listHref(storeHref(store.id), query))} aria-current={store.id === chosen ? 'true' : undefined} class="row">
-                <span class={`dot ${storeState(store).kind}`} aria-hidden="true"></span>
-                <span class="text"><span class="truncate font-medium" title={shortDomain(store.domain)}>{shortDomain(store.domain)}</span><span class="quiet small truncate">{line(store)}</span></span>
+                <span class={`dot ${kind}`} title={name}></span>
+                <span class="text"><span class="truncate font-medium" title={shortDomain(store.domain)}>{shortDomain(store.domain)}</span><span class="quiet small truncate">{line(store)}</span><span class="sr-only">{name}</span></span>
               </a>
-            ))}
+              );
+            })}
           </Fragment>
         ))
       )

@@ -43,7 +43,9 @@ const left = store.uninstalledAt !== null;
 const TABS = ['overview', 'products', 'activity'] as const;
 const names = { overview: 'Overview', products: 'Products', activity: 'Activity' };
 const tab = TABS.find((one) => one === Astro.url.searchParams.get('tab')) ?? 'overview';
-const from = cameFrom(Astro.url, Astro.request, view);
+const came = cameFrom(Astro.url, Astro.request, view);
+// From another store, the list is beside it.
+const from = came?.href.startsWith('/merchants') ? null : came;
 const link = (to: (typeof TABS)[number]) =>
   listHref(storeHref(store.id), query, {
     ...(from && { from: viewPath(view, from.href) }),
@@ -51,7 +53,7 @@ const link = (to: (typeof TABS)[number]) =>
   });
 const back = inView(link(tab));
 
-const rank = { bad: 0, bug: 1, asked: 2, wait: 3 };
+const rank = { bad: 0, bug: 1, asked: 2, passed: 2, wait: 3 };
 const issues = problemIssues(store.openProblems).sort((a, b) => rank[a.state] - rank[b.state]);
 const done = store.setup.filter((step) => step.done).length;
 const next = store.setup.find((step) => !step.done)?.step;
