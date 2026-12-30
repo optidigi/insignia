@@ -34,7 +34,7 @@
     "drawArtwork": "Draw an artwork area",
     "cancelMeasurement": "Cancel measurement",
     "chooseEnd": "Choose the end of the known length.",
-    "enterKnownLength": "Enter the known length in centimetres.",
+    "enterKnownLength": "Enter the known length in centimeters.",
     "chooseKnownPoints": "Choose two points along a length you know, such as the chest width.",
     "movementInstructions": "Draw a boundary around the artwork area. Customers can move artwork within it.",
     "artworkInstructions": "Draw the maximum artwork area. The previous area stays as a reference.",

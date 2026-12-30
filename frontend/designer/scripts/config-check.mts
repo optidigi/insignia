@@ -44,6 +44,7 @@ const {
   availablePrintSizes,
   clampArtworkCenter,
   isPrintAllowed,
+  positionMarker,
   printAtCenter,
   printAtSize,
   printSizeLabel,
@@ -918,4 +919,13 @@ test('explicit per-size bounds retain independent width and height envelopes wit
   const legacy = { x: 50, y: 50, width: 20, maximumHeight: 10, dimensions: [5, 10] };
   assert.equal(printWidthPercent(legacy, 1), 40);
   assert.equal(printWidthPercentForArtwork(legacy, 1, 1, 1), 20);
+});
+
+test('the position marker keeps the shape of its area on any photo', () => {
+  const area = { x: 50, y: 30, width: 40, maximumHeight: 40 };
+  assert.deepEqual(positionMarker(area, 1), { x: 50, y: 30, width: 40, height: 40 });
+  // A 4:5 photo is letterboxed at the sides, and 40% of its width is less than 40% of its height.
+  assert.deepEqual(positionMarker(area, 0.8), { x: 50, y: 30, width: 32, height: 40 });
+  const small = positionMarker({ x: 63, y: 28, width: 10, maximumHeight: 5 }, 1);
+  assert.deepEqual([small.width, small.height], [30, 15]);
 });

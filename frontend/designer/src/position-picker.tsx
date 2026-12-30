@@ -7,20 +7,22 @@ import { GarmentIllustration } from './garment-preview';
 import { IconCheck } from './legacy-icons';
 import type { Position } from './model';
 import { createProductModel } from './model';
+import { positionMarker } from './position-geometry';
 
 interface PositionPickerProps {
   config: ProductConfig;
   color: string;
   usedIds: string[];
   initialView: string | null;
+  imageAspectFor: (position: Position) => number | null;
   onChoose: (id: string) => void;
 }
 
-export function PositionPicker({ config, color, usedIds, initialView, onChoose }: PositionPickerProps) {
+export function PositionPicker({ config, color, usedIds, initialView, imageAspectFor, onChoose }: PositionPickerProps) {
   const { t, formatLocale, moneyLocale } = useLocale();
   const [query, setQuery] = useState('');
   const [view, setView] = useState(initialView ?? '');
-  const { imageFor, money, printPriceRange } = createProductModel(config, moneyLocale);
+  const { imageFor, money, positionFor, printPriceRange } = createProductModel(config, moneyLocale);
   const searchable = config.positions.length > 8;
   const resultsId = useId();
   const resultsRef = useRef<HTMLElement>(null);
@@ -76,11 +78,13 @@ export function PositionPicker({ config, color, usedIds, initialView, onChoose }
             <div className="position-options">
               {group.positions.map((p) => {
                 const used = usedIds.includes(p.id);
+                const shown = positionFor(p.id, color);
                 return (
                   <button type="button" key={p.id} disabled={used} onClick={() => onChoose(p.id)}>
                     <span className="position-diagram" aria-hidden="true">
                       <PositionThumbnail
-                        position={p}
+                        position={shown}
+                        imageAspect={imageAspectFor(shown) ?? 1}
                         garment={config.preview === 'illustration' ? config.garment : undefined}
                         image={config.preview === 'photo' ? imageFor(color, p.view) : undefined}
                         illustration={group.view.illustration}
@@ -132,15 +136,18 @@ export function PositionPicker({ config, color, usedIds, initialView, onChoose }
 
 function PositionThumbnail({
   position,
+  imageAspect,
   garment,
   image,
   illustration,
 }: {
   position: Position;
+  imageAspect: number;
   garment: ProductConfig['garment'];
   image: string | undefined;
   illustration: ProductConfig['views'][number]['illustration'];
 }) {
+  const marker = positionMarker(position, image ? imageAspect : 1);
   return (
     <span className="placement-mini">
       {image ? (
@@ -150,9 +157,10 @@ function PositionThumbnail({
       )}
       <span
         style={{
-          left: `${position.x}%`,
-          top: `${position.y}%`,
-          width: `${position.width}%`,
+          left: `${marker.x}%`,
+          top: `${marker.y}%`,
+          width: `${marker.width}%`,
+          height: `${marker.height}%`,
         }}
       />
     </span>
