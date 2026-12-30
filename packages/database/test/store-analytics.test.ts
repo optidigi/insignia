@@ -129,6 +129,44 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
     expect(await analytics.identity(shop.shopId)).toBeNull();
   });
 
+  it('says which features the store has now: by plan, setting and exception, and nothing without a known plan', async () => {
+    const [shop, marked, development] = [await createShop(), await createShop(), await createShop()];
+    const featuresOf = async ({ shopId }: Shop) => (await analytics.identity(shopId))?.features?.sort();
+    const onPlan = ({ shopId }: Shop, plan: string) =>
+      sql`INSERT INTO store_plans (shop_id, plan, seen_at) VALUES (${shopId}, ${plan}, now())
+        ON CONFLICT (shop_id) DO UPDATE SET plan=EXCLUDED.plan`.execute(db);
+    const except = (allowed: boolean, ends: string | null) =>
+      sql`INSERT INTO store_exceptions (shop_id, name, allowed, ends_at)
+        VALUES (${shop.shopId}, 'm5.logo-later', ${allowed}, now() + ${ends}::interval)
+        ON CONFLICT (shop_id, name) DO UPDATE SET allowed=EXCLUDED.allowed, ends_at=EXCLUDED.ends_at`.execute(db);
+    const all = ['m5.copy-setup', 'm5.logo-later', 'm5.production-tools'];
+
+    await except(true, null);
+    expect(await analytics.identity(shop.shopId)).toMatchObject({ plan: null, features: null });
+    await onPlan(shop, 'none');
+    expect(await analytics.identity(shop.shopId)).toMatchObject({ plan: 'none', features: [] });
+    await onPlan(shop, 'standard');
+    expect(await featuresOf(shop)).toEqual(['m5.logo-later']);
+    await except(true, '-1 second');
+    expect(await featuresOf(shop)).toEqual([]);
+    await onPlan(shop, 'pro');
+    expect(await featuresOf(shop)).toEqual(all);
+    await except(false, '1 hour');
+    expect(await featuresOf(shop)).toEqual(['m5.copy-setup', 'm5.production-tools']);
+
+    await sql`INSERT INTO test_stores VALUES (${marked.shopId})`.execute(db);
+    await createTenantRepository(db).keepDevelopmentStore(development.shopId, '1', true);
+    for (const store of [marked, development]) await onPlan(store, 'free');
+    await sql`INSERT INTO feature_settings VALUES ('m5.copy-setup', 'test_stores')`.execute(db);
+    try {
+      expect(await featuresOf(marked)).toEqual(['m5.copy-setup']);
+      // Only our own mark gives early access.
+      expect(await analytics.identity(development.shopId)).toMatchObject({ testStore: true, features: [] });
+    } finally {
+      await sql`DELETE FROM feature_settings`.execute(db);
+    }
+  });
+
   const setUsage = (shop: Shop, usageStatistics: boolean, expectedVersion: string) =>
     createMerchantPreferencesRepository(db).save(shop.shopId, shop.shopDomain, {
       action: 'usageStatistics',
@@ -298,8 +336,22 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
       await expect(worker.tenants.keepDevelopmentStore(shop.shopId, '1', false)).rejects.toMatchObject({
         code: '42501',
       });
+      await sql`INSERT INTO store_plans (shop_id, plan, seen_at) VALUES (${shop.shopId}, 'pro', now())`.execute(db);
+      const features = ['m5.logo-later', 'm5.copy-setup', 'm5.production-tools'];
+      expect(await worker.storeAnalytics.identity(shop.shopId)).toMatchObject({ features });
+      await owner.query(`REVOKE SELECT ON feature_settings, store_exceptions FROM ${role}`);
+      const migration = await readFile(
+        new URL('../migrations/20261231000700_worker_store_switches.sql', import.meta.url),
+        'utf8',
+      );
+      await owner.query(migration.replaceAll('insignia_queue_consume', role).split('-- migrate:down')[0]!);
+      expect(await worker.storeAnalytics.identity(shop.shopId)).toMatchObject({ features });
       for (const refused of [
         'DELETE FROM store_analytics',
+        "UPDATE feature_settings SET audience='everyone'",
+        "INSERT INTO store_exceptions (shop_id, name, allowed) VALUES ('any', 'm5.logo-later', true)",
+        'DELETE FROM store_exceptions',
+        'SELECT 1 FROM operator_changes',
         "UPDATE store_plans SET plan='pro'",
         'INSERT INTO analytics_deletions VALUES (gen_random_uuid())',
         'SELECT overlays FROM merchant_preferences',

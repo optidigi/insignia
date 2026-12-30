@@ -69,6 +69,7 @@ export function createLiveSource(from: {
   crashes: (view: View) => Promise<FoundCrashes>;
   knownCrashes: (view: View) => FoundCrashes;
   designerUse: (period: { from: string; until: string }) => Promise<DesignerUse>;
+  eventsUrl: (analyticsId: string) => string | null;
   monitor: string | null;
   release: { commit: string; migrations: readonly string[] };
 }): Source {
@@ -115,6 +116,7 @@ export function createLiveSource(from: {
     installations: facts.installations,
     countedSince: COUNTED_SINCE,
     designerUse: from.designerUse,
+    eventsUrl: from.eventsUrl,
     async switches() {
       const { audiences, exceptions } = await board.list();
       return {

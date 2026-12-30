@@ -346,3 +346,19 @@ test('a page of Test that fails says so', async () => {
   assert.match(html, /This page can’t be shown now/);
   assert.match(html, /href="\/test\/errors"[^>]*>Try again/);
 });
+
+test("a store's page links to its events in PostHog, in both views, but not without statistics", async () => {
+  const link = async (path: string) =>
+    /<a href="(https:\/\/eu\.posthog\.com[^"]*)"[^>]*>/.exec(mainOf((await ask('busy', path)).html))?.[1];
+  assert.match((await link('/merchants/s1')) ?? '', /activity\/explore#q=.*s1/);
+  assert.match((await link('/test/merchants/t1')) ?? '', /activity\/explore#q=.*t1/);
+  const off = version((await ask('busy', '/change?action=statistics&store=s1&to=off')).html);
+  assert.equal(
+    (await ask('busy', '/change?action=statistics&store=s1&to=off', { version: off, reason: 'Asked' })).status,
+    303,
+  );
+  const { status, html } = await ask('busy', '/merchants/s1');
+  assert.equal(status, 200);
+  assert.match(html, /Shopify Partners/);
+  assert.equal(await link('/merchants/s1'), undefined);
+});

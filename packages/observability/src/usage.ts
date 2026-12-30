@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import {
   type DesignerReport,
+  type SwitchableFeature,
   type UsageEvent,
   type UsageEventName,
   UsageEventSchema,
@@ -40,7 +41,14 @@ export interface UsageTracking {
   /** Sends what is left, for at most this long. */
   stop(timeoutMs: number): Promise<void>;
 }
-type UsageIdentity = { analyticsId: string; secret: Buffer; plan: UsagePlan | null; testStore: boolean };
+type UsageIdentity = {
+  analyticsId: string;
+  secret: Buffer;
+  plan: UsagePlan | null;
+  testStore: boolean;
+  /** Null when that isn't known. */
+  features: readonly string[] | null;
+};
 export interface UsageStore {
   /** Null once the store's data is erased, or while the store has usage statistics off. */
   identity(shopId: string): Promise<UsageIdentity | null>;
@@ -50,6 +58,11 @@ export interface UsageStore {
   countDesigner(shopDomain: string, code: DesignerReport): Promise<void>;
 }
 
+const FEATURE_PROPERTIES: Record<SwitchableFeature, string> = {
+  'm5.logo-later': 'feature_artwork_after_checkout',
+  'm5.copy-setup': 'feature_copy_setup',
+  'm5.production-tools': 'feature_production_tools',
+};
 const EU_HOST = 'https://eu.i.posthog.com';
 const MAX_WAITING = 200;
 const MAX_REMEMBERED = 1000;
@@ -129,11 +142,15 @@ export function createUsageTracking(input: {
     }));
 
   let store: UsageStore | undefined;
-  const about = ({ analyticsId, plan, testStore }: UsageIdentity) => ({
+  const about = ({ analyticsId, plan, testStore, features }: UsageIdentity) => ({
     properties: {
       store: analyticsId,
       is_test_store: testStore,
       ...(plan ? { plan } : {}),
+      ...(features &&
+        Object.fromEntries(
+          Object.entries(FEATURE_PROPERTIES).map(([feature, property]) => [property, features.includes(feature)]),
+        )),
       // The worker finds the persons of an erased store by it.
       $set: { store: analyticsId },
     },

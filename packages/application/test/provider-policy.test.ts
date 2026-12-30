@@ -1,9 +1,11 @@
-import type { StoreSwitches } from '@insignia/contracts';
+import { readFileSync } from 'node:fs';
+import { type StoreSwitches, SWITCHABLE_FEATURES } from '@insignia/contracts';
 import { expect, test } from 'vitest';
 import {
   bindProviderSubscription,
   type EntitlementPolicyConfig,
   grantedAccess,
+  PLAN_FEATURES,
   projectEntitlement,
 } from '../src/entitlement/provider-policy.js';
 
@@ -474,4 +476,21 @@ test('what a coming plan will give follows the same switches at the day it start
   };
   expect(grantedAccess(free, switches, at).includedProducts).toBe(5);
   expect(grantedAccess(free, switches, new Date('2026-10-01T00:00:00.000Z')).includedProducts).toBe(1);
+});
+
+test('the stored name of a plan gives the features of the deployed mapping', () => {
+  const mapping = JSON.parse(
+    readFileSync(
+      new URL('../../../deployment/m8-journey/monthly-plan-entitlement-policy-candidate.json', import.meta.url),
+      'utf8',
+    ),
+  ) as EntitlementPolicyConfig;
+  const switchable = (features: readonly string[]) =>
+    grantedAccess({ features }, byPlan, at).features.filter((feature) =>
+      SWITCHABLE_FEATURES.some((one) => one === feature),
+    );
+  for (const plan of ['free', 'standard', 'pro'] as const)
+    expect(switchable(PLAN_FEATURES[plan]), plan).toEqual(
+      switchable(mapping.plans.find(({ policyId }) => policyId === `monthly-${plan}`)!.features),
+    );
 });
