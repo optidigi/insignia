@@ -459,7 +459,64 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     const { rows } = await owner.query("SELECT uninstall_privacy_status()->>'unrecoveredBlockedReceiptCount' AS held");
     expect(rows).toEqual([{ held: '1' }]);
     expect(await facts.requests()).toMatchObject([{ kind: 'store', state: 'held' }]);
-    expect((await facts.problems()).filter(({ kind }) => kind === 'erasure-held')).toMatchObject([{ test: true }]);
+    const held = async () => {
+      const found = (await facts.problems()).find(({ kind }) => kind === 'erasure-held');
+      if (!found) throw new Error('Expected a held erasure');
+      return found;
+    };
+    expect(await held()).toMatchObject({ test: true, asked: null });
+    // It is passed on without the store, which is erased. An earlier report holds until 7 of the 30 days are left.
+    const begun = (days: string) =>
+      past([
+        [
+          'UPDATE customer_privacy_receipts SET staged_at=now()-$2::interval WHERE shop_id=$1',
+          [gone.shopId, `${days} days`],
+        ],
+      ]);
+    const passOn = async (to: 'sent' | 'again') => facts.markAsked({ ...by, reason: null }, await held(), to);
+    const toldDaysAgo = async (days: string) => {
+      const { id, since } = await held();
+      await past([
+        [
+          `UPDATE operator_changes SET changed_at=now()-$2::interval,
+             new_value=jsonb_set(new_value, '{since}', to_jsonb($3::text)) WHERE subject=$1`,
+          [id, `${days} days`, since],
+        ],
+      ]);
+      return (await held()).asked;
+    };
+    await begun('22.9');
+    expect(await passOn('sent')).toBe('changed');
+    expect((await held()).asked?.by).toBe(by.operator);
+    expect(await facts.changes({ atMost: 1 })).toMatchObject([
+      { action: 'store_asked', about: (await held()).id, store: null },
+    ]);
+    expect(await toldDaysAgo('5')).not.toBeNull();
+    await begun('23.1');
+    expect(await toldDaysAgo('5'), 'in the last week').toBeNull();
+    expect(await passOn('sent')).toBe('changed');
+    expect((await held()).asked).not.toBeNull();
+    expect(await passOn('again')).toBe('changed');
+    expect((await held()).asked).toBeNull();
+  });
+
+  it('remembers who passed on the report of an error that has no store', async () => {
+    const asker = { operator: by.operator, reason: null };
+    const error = { id: randomUUID(), since: '2026-12-01T00:00:00.000Z', title: 'Crash in the Designer', told: null };
+    const told = async () => (await facts.passedOn()).find(({ id }) => id === error.id) ?? null;
+    const both = await Promise.all([facts.passOnError(asker, error, 'sent'), facts.passOnError(asker, error, 'sent')]);
+    expect(both.sort()).toEqual(['changed', 'changed-meanwhile']);
+    const first = await told();
+    expect(first).toEqual({ id: error.id, at: expect.any(String), by: by.operator });
+    expect(await facts.changes({ test: false, atMost: 1 })).toMatchObject([
+      { action: 'store_asked', about: error.id, to: { to: 'sent', title: error.title }, store: null, reason: null },
+    ]);
+    // Once more, when it is still seen a week later.
+    expect(await facts.passOnError(asker, { ...error, told: first }, 'sent')).toBe('changed');
+    expect(await facts.passOnError(asker, { ...error, told: first }, 'again')).toBe('changed-meanwhile');
+    expect(await facts.passOnError(asker, { ...error, told: await told() }, 'again')).toBe('changed');
+    expect(await told()).toBeNull();
+    expect(await facts.passOnError(asker, error, 'again')).toBe('unchanged');
   });
 
   it('tells who says that a store is a test store', async () => {

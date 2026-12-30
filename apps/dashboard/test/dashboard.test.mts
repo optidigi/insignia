@@ -11,10 +11,11 @@ import {
   type StoredException,
 } from '../src/data/dashboard.ts';
 import { AUDIENCES, FEATURES } from '../src/data/types.ts';
-import { problemAction, problemAdvice } from '../src/lib/issues.ts';
+import { errorIssues, problemAction, problemAdvice } from '../src/lib/issues.ts';
 import { storeMessage, toldTo } from '../src/lib/messages.ts';
 import { needsUsNow } from '../src/lib/problems.ts';
 import type { View } from '../src/lib/view.ts';
+import { changeText } from '../src/lib/words.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
 const now = new Date('2026-12-28T12:00:00Z');
@@ -219,6 +220,51 @@ test('a problem that the store was told about needs us no more, until that is ta
   assert.equal((await press('sent', 'b@example.com', seen)).answer, 'changed-meanwhile');
   await press('again', 'b@example.com');
   assert.deepEqual(await read(), before);
+});
+
+test('a report that was passed on holds a week, unless the error is still seen after it', async () => {
+  let [time, lastSeenAt] = [now, now.toISOString()];
+  const base = createSampleSource('busy', () => time);
+  const source: Source = {
+    ...base,
+    crashes: async (view) => {
+      const found = await base.crashes(view);
+      if (found.state !== 'read') return found;
+      return { ...found, groups: found.groups.map((group) => ({ ...group, lastSeenAt })) };
+    },
+  };
+  const dashboard = () => createDashboard(source, 'live');
+  const change = { action: 'asked', problemId: 'e1', to: 'sent' } as const;
+  const press = async (to: 'sent' | 'again', version?: string) => {
+    const seen = version ?? (await dashboard().changeContext({ ...change, to }))?.version ?? '';
+    return { seen, answer: await dashboard().apply({ ...change, to }, seen, 'a@example.com', null) };
+  };
+  const state = async () => {
+    const found = errorIssues(await dashboard().crashes(), time).find(({ id }) => id === 'e1');
+    return found?.state;
+  };
+  assert.equal(await state(), 'bug');
+  const { seen, answer } = await press('sent');
+  assert.equal(await state(), 'passed');
+  assert.equal((await press('sent', seen)).answer, 'changed-meanwhile');
+  assert.ok(answer !== 'changed-meanwhile' && answer.saved);
+  const logged = await dashboard().change(answer.saved);
+  assert.equal(logged && changeText(logged), 'passed on the report about “Crash in the Designer”');
+  assert.equal((await dashboard().handled())[0]?.id, answer.saved);
+  const week = 7 * 24 * 60 * 60_000;
+  lastSeenAt = new Date(+now + week).toISOString();
+  time = new Date(+now + 2 * week);
+  assert.equal(await state(), 'passed');
+  lastSeenAt = new Date(+now + week + 1).toISOString();
+  assert.equal(await state(), 'bug');
+  await press('sent');
+  assert.equal(await state(), 'passed');
+  await press('again');
+  assert.equal(await state(), 'bug');
+  for (const problemId of ['nothing', 'x2'])
+    assert.equal(await dashboard().changeContext({ ...change, problemId }), null, problemId);
+  // An outage solves itself.
+  assert.equal(await dashboard().changeContext({ ...change, problemId: 'e3' }), null);
 });
 
 test('there is a message for the store only where it can do something', async () => {
