@@ -8,12 +8,17 @@ import type {
 import { type Kysely, sql } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
+import { isDevelopmentStore } from './test-store.js';
 
-/** The columns of `StoreSwitches`. `testStore` is our own mark only: another agency's development store gets no unreleased
- * feature. */
+/** A share is a number, any other audience its name. */
+const audience = sql`coalesce(to_jsonb(share), to_jsonb(audience))`;
+const audiences = sql`(SELECT coalesce(jsonb_object_agg(feature, ${audience}), '{}') FROM feature_settings) AS audiences`;
+/** The columns of `StoreSwitches`. */
 export const storeSwitchColumns = (shopId: string) => sql`
+      ${shopId}::text AS "shopId",
+      coalesce((SELECT ${isDevelopmentStore} FROM shops s WHERE s.shop_id=${shopId}), false) AS "developmentStore",
       EXISTS (SELECT 1 FROM test_stores WHERE shop_id=${shopId}) AS "testStore",
-      (SELECT coalesce(jsonb_object_agg(feature, audience), '{}') FROM feature_settings) AS audiences,
+      ${audiences},
       (SELECT coalesce(jsonb_object_agg(name,
           jsonb_build_object('allowed', allowed, 'places', places, 'endsAt', ends_at)), '{}')
         FROM store_exceptions WHERE shop_id=${shopId}) AS exceptions`;
@@ -71,7 +76,7 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
     /** Everything that isn't by plan, for all stores. Exceptions that ended are in it too. */
     async list(): Promise<SwitchList> {
       const { rows } = await sql<SwitchList>`SELECT
-          (SELECT coalesce(jsonb_object_agg(feature, audience), '{}') FROM feature_settings) AS audiences,
+          ${audiences},
           (SELECT coalesce(jsonb_agg(jsonb_build_object('shopId', shop_id, 'shopDomain', shop_domain, 'name', name,
               'allowed', allowed, 'places', places, 'endsAt', ends_at) ORDER BY name, shop_domain), '[]')
             FROM store_exceptions JOIN shops USING (shop_id)) AS exceptions`.execute(db);
@@ -85,11 +90,12 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
       return withTransaction(db, async (tx) => {
         await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`feature-setting:${feature}`}, 0))`.execute(tx);
         const { rows } = await sql<{ audience: FeatureAudience }>`
-          SELECT audience FROM feature_settings WHERE feature=${feature}`.execute(tx);
+          SELECT ${audience} AS audience FROM feature_settings WHERE feature=${feature}`.execute(tx);
         if ((rows[0]?.audience ?? 'plan') !== from) return 'changed-meanwhile';
         if (from === to) return 'unchanged';
-        await sql`INSERT INTO feature_settings (feature, audience) VALUES (${feature}, ${to})
-          ON CONFLICT (feature) DO UPDATE SET audience=EXCLUDED.audience`.execute(tx);
+        const [name, share] = typeof to === 'number' ? ['share', to] : [to, null];
+        await sql`INSERT INTO feature_settings (feature, audience, share) VALUES (${feature}, ${name}, ${share})
+          ON CONFLICT (feature) DO UPDATE SET audience=EXCLUDED.audience, share=EXCLUDED.share`.execute(tx);
         return recordChange(tx, by, { action: 'feature_setting', subject: feature, from, to });
       });
     },

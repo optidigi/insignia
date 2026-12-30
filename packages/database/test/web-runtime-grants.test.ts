@@ -316,8 +316,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(119);
-      expect(names.slice(-60)).toEqual([
+      expect(names).toHaveLength(120);
+      expect(names.slice(-61)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -378,6 +378,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261231000500_store_plan_costs.sql',
         '20261231000600_store_asked.sql',
         '20261231000700_worker_store_switches.sql',
+        '20261231000800_feature_share.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -489,7 +490,13 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         testStore: true,
         features: expect.any(Array),
       });
-      expect(await core.storeSwitches.read(shopId)).toEqual({ testStore: false, audiences: {}, exceptions: {} });
+      expect(await core.storeSwitches.read(shopId)).toEqual({
+        shopId,
+        testStore: false,
+        developmentStore: true,
+        audiences: {},
+        exceptions: {},
+      });
       for (const refused of [
         'DELETE FROM store_analytics',
         'UPDATE store_analytics SET analytics_id=gen_random_uuid()',

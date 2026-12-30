@@ -3,10 +3,14 @@ import { type StoreSwitches, SWITCHABLE_FEATURES } from '@insignia/contracts';
 import { expect, test } from 'vitest';
 import {
   bindProviderSubscription,
+  decideFeature,
   type EntitlementPolicyConfig,
+  type FeatureReason,
   grantedAccess,
   PLAN_FEATURES,
+  plansWith,
   projectEntitlement,
+  sharePlace,
 } from '../src/entitlement/provider-policy.js';
 
 const observedAt = '2026-09-29T12:00:00.000Z';
@@ -49,7 +53,13 @@ const snapshot = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 const at = new Date('2026-09-29T12:00:30Z');
-const byPlan: StoreSwitches = { testStore: false, audiences: {}, exceptions: {} };
+const byPlan: StoreSwitches = {
+  shopId: 'store-36',
+  testStore: false,
+  developmentStore: false,
+  audiences: {},
+  exceptions: {},
+};
 const context = (now: Date, switches = byPlan) => ({
   switches,
   appId: 'gid://shopify/App/123',
@@ -419,6 +429,86 @@ test.each([
   }
 });
 
+test('every store has a fixed place per feature, which decides whether a share reaches it', () => {
+  // Another calculation takes the feature from stores that have it now.
+  const features = ['m5.logo-later', 'm5.copy-setup', 'm5.production-tools'] as const;
+  expect(features.map((feature) => sharePlace(feature, 'store-36'))).toEqual([10, 89, 45]);
+  const stores = Array.from({ length: 1000 }, (_, at) => `store-${at}`);
+  const reached = (share: number) =>
+    stores.filter((shopId) => has('m5.logo-later', 'free', { shopId, audiences: { 'm5.logo-later': share } }));
+  const [ten, quarter] = [reached(10), reached(25)];
+  expect(ten.filter((shopId) => !quarter.includes(shopId))).toEqual([]);
+  for (const [found, about] of [
+    [ten, 100],
+    [quarter, 250],
+  ] as const)
+    expect(Math.abs(found.length - about)).toBeLessThan(40);
+});
+
+const [on, off, open] = [true, false, null];
+const ended = exception(true, at.toISOString());
+// The place of this store for this feature is 10.
+test.each<[string, Parameters<typeof decideFeature>[0], Partial<StoreSwitches>, boolean | null, FeatureReason]>([
+  ['above its place', { features: [] }, { audiences: { 'm5.logo-later': 11 } }, on, 'share'],
+  ['at its place', { features: [] }, { audiences: { 'm5.logo-later': 10 } }, off, 'none'],
+  ['a share of another feature', { features: [] }, { audiences: { 'm5.copy-setup': 99 } }, off, 'none'],
+  ['in the plan', { features: ['m5.logo-later'] }, { audiences: { 'm5.logo-later': 11 } }, on, 'plan'],
+  [
+    'given',
+    { features: [] },
+    { audiences: { 'm5.logo-later': 11 }, exceptions: { 'm5.logo-later': exception(true) } },
+    on,
+    'given',
+  ],
+  [
+    'taken',
+    { features: ['m5.logo-later'] },
+    { audiences: { 'm5.logo-later': 11 }, exceptions: { 'm5.logo-later': exception(false) } },
+    off,
+    'taken',
+  ],
+  [
+    'given until now',
+    { features: [] },
+    { audiences: { 'm5.logo-later': 11 }, exceptions: { 'm5.logo-later': ended } },
+    on,
+    'share',
+  ],
+  [
+    'our test store, above',
+    { features: [] },
+    { testStore: true, developmentStore: true, audiences: { 'm5.logo-later': 1 } },
+    on,
+    'test_stores',
+  ],
+  [
+    'a development store, below',
+    { features: [] },
+    { developmentStore: true, audiences: { 'm5.logo-later': 99 } },
+    off,
+    'none',
+  ],
+  [
+    'a development store of everyone',
+    { features: [] },
+    { developmentStore: true, audiences: { 'm5.logo-later': 'everyone' } },
+    on,
+    'everyone',
+  ],
+  [
+    'no plan',
+    'none',
+    { testStore: true, audiences: { 'm5.logo-later': 'everyone' }, exceptions: { 'm5.logo-later': exception(true) } },
+    off,
+    'none',
+  ],
+  ['unknown plan, everyone', null, { audiences: { 'm5.logo-later': 'everyone' } }, open, 'plan-unknown'],
+  ['unknown plan, given', null, { exceptions: { 'm5.logo-later': exception(true) } }, open, 'plan-unknown'],
+  ['unknown plan, taken', null, { exceptions: { 'm5.logo-later': exception(false) } }, off, 'taken'],
+])('%s', (_, plan, switches, allowed, reason) => {
+  expect(decideFeature(plan, { ...byPlan, ...switches }, 'm5.logo-later', at)).toEqual({ allowed, reason });
+});
+
 test('an exception for one feature leaves the others and the plan itself alone', () => {
   const given = access('free', { exceptions: { 'm5.logo-later': exception(true) } });
   expect(given).toMatchObject({ recognizedPolicyId: 'free', includedProducts: 1 });
@@ -493,4 +583,5 @@ test('the stored name of a plan gives the features of the deployed mapping', () 
     expect(switchable(PLAN_FEATURES[plan]), plan).toEqual(
       switchable(mapping.plans.find(({ policyId }) => policyId === `monthly-${plan}`)!.features),
     );
+  for (const feature of SWITCHABLE_FEATURES) expect(plansWith(feature)).toEqual(['pro']);
 });

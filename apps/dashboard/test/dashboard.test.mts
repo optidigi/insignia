@@ -5,19 +5,20 @@ import { grantedAccess } from '@insignia/application';
 import {
   createDashboard,
   PRODUCTS,
-  resolveFeature,
   type Seen,
   type Source,
   type StoredException,
+  type StoreFacts,
+  type Switches,
 } from '../src/data/dashboard.ts';
-import { AUDIENCES, FEATURES, type Problem, type ProblemKind, type StoreFilter } from '../src/data/types.ts';
+import type { Change, KnownPlan, Problem, ProblemKind, StoreFilter } from '../src/data/types.ts';
 import { ownPath } from '../src/lib/back.ts';
 import { errorIssues, problemAction, problemIssue, problemIssues } from '../src/lib/issues.ts';
 import { storeMessage, toldTo } from '../src/lib/messages.ts';
 import { isPressing, needsUsNow } from '../src/lib/problems.ts';
 import { readTodo } from '../src/lib/todo.ts';
 import type { View } from '../src/lib/view.ts';
-import { changeText, reportReturns } from '../src/lib/words.ts';
+import { changeText, featureReason, reportReturns } from '../src/lib/words.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
 const now = new Date('2026-12-28T12:00:00Z');
@@ -26,48 +27,16 @@ const sample = (change: (source: Source) => Partial<Source> = () => ({}), view: 
   return createDashboard({ ...source, ...change(source) }, view);
 };
 
-test('the screens say what the application decides, for every plan, setting and exception', async () => {
+test('the screens say how many products the application gives, for every plan and exception', async () => {
   const policy = JSON.parse(
     readFileSync(
       new URL('../../../deployment/m8-journey/monthly-plan-entitlement-policy-candidate.json', import.meta.url),
       'utf8',
     ),
   ) as { plans: (Parameters<typeof grantedAccess>[0] & { policyId: string })[] };
-  const exceptions = [
-    null,
-    ...[true, false].flatMap((allowed) =>
-      [null, '2026-12-28T12:00:00.000Z', '2026-12-28T12:00:00.001Z'].map((endsAt) => ({ allowed, endsAt })),
-    ),
-  ];
   for (const plan of ['free', 'standard', 'pro'] as const) {
     const grant = policy.plans.find(({ policyId }) => policyId === `monthly-${plan}`);
     assert.ok(grant);
-    for (const feature of FEATURES)
-      for (const audience of AUDIENCES)
-        for (const test of [true, false])
-          for (const one of exceptions) {
-            const decided = grantedAccess(
-              grant,
-              {
-                testStore: test,
-                audiences: { [feature]: audience },
-                exceptions: one ? { [feature]: { ...one, places: null } } : {},
-              },
-              now,
-            );
-            const stored: StoredException[] = one ? [{ ...one, storeId: 's', name: feature, places: null }] : [];
-            const shown = resolveFeature(
-              { plan: { plan, at: now.toISOString(), paid: plan !== 'free' }, markedTest: test },
-              { audiences: { [feature]: audience }, exceptions: stored },
-              feature,
-              now,
-            );
-            assert.equal(
-              shown.on,
-              decided.features.includes(feature),
-              JSON.stringify([plan, feature, audience, test, one]),
-            );
-          }
     const products = async (exception: Pick<StoredException, 'places' | 'endsAt'> | null) => {
       const dashboard = sample((source) => ({
         stores: async () =>
@@ -92,11 +61,76 @@ test('the screens say what the application decides, for every plan, setting and 
         await products(one),
         grantedAccess(
           grant,
-          { testStore: false, audiences: {}, exceptions: one ? { [PRODUCTS]: { ...one, allowed: true } } : {} },
+          {
+            shopId: 's1',
+            testStore: false,
+            developmentStore: false,
+            audiences: {},
+            exceptions: one ? { [PRODUCTS]: { ...one, allowed: true } } : {},
+          },
           now,
         ).includedProducts,
       );
   }
+});
+
+test('a store says what it may use and why, and an unknown plan is never shown as on', async () => {
+  const facts = (over: Partial<StoreFacts>, switches: Partial<Switches> = {}) =>
+    sample((source) => ({
+      stores: async () => (await source.stores()).map((store) => (store.id === 's1' ? { ...store, ...over } : store)),
+      switches: async () => ({ audiences: { 'm5.copy-setup': 'everyone' }, exceptions: [], ...switches }),
+    }));
+  const said = async (dashboard: ReturnType<typeof facts>) => {
+    const store = await dashboard.store('s1');
+    const found = store?.features.find(({ feature }) => feature === 'm5.copy-setup');
+    return found && [found.on, featureReason(found, store?.plan ?? null)];
+  };
+  const on = (plan: 'none' | 'free' | 'pro') => ({ plan: { plan, at: now.toISOString(), paid: plan === 'pro' } });
+  const own = (allowed: boolean) => ({
+    exceptions: [{ storeId: 's1', name: 'm5.copy-setup', allowed, places: null, endsAt: null } as const],
+  });
+  assert.deepEqual(await said(facts(on('pro'))), [true, 'part of Pro']);
+  assert.deepEqual(await said(facts(on('free'))), [true, 'on for everyone']);
+  assert.deepEqual(await said(facts(on('free'), { audiences: {} })), [false, 'not in Free']);
+  assert.deepEqual(await said(facts(on('free'), own(false))), [false, 'blocked for this store']);
+  assert.deepEqual(await said(facts(on('none'), own(true))), [false, 'the store has no active plan']);
+  assert.deepEqual(await said(facts({ plan: null })), [null, 'depends on the plan, which we don’t know']);
+  assert.deepEqual(await said(facts({ plan: null }, own(true))), [
+    null,
+    'extra for this store, but it depends on the plan, which we don’t know',
+  ]);
+  assert.deepEqual(await said(facts({ plan: null }, own(false))), [false, 'blocked for this store']);
+  const uses = async (plan: KnownPlan | null) => {
+    const dashboard = sample((source) => ({
+      stores: async () => (await source.stores()).map((store) => ({ ...store, plan })),
+      switches: async () => ({ audiences: { 'm5.copy-setup': 'everyone' }, exceptions: [] }),
+    }));
+    const { features, merchants } = await dashboard.features();
+    const { everyone, unknown } = features.find(({ feature }) => feature === 'm5.copy-setup')?.has ?? {};
+    return [everyone === merchants, unknown === merchants];
+  };
+  assert.deepEqual(await uses(on('free').plan), [true, false]);
+  assert.deepEqual(await uses(null), [false, true]);
+});
+
+test('the log tells a share, and what this dashboard doesn’t know in readable words', () => {
+  const said = (feature: string, to: unknown) =>
+    changeText({ change: { action: 'audience', feature, to } as Change, subject: null, report: false });
+  assert.equal(said('m5.copy-setup', 'test_stores'), 'set “Copy a setup” to: plan and test stores');
+  assert.equal(said('m5.copy-setup', 10), 'set “Copy a setup” to: plan and 10% of other stores');
+  assert.equal(
+    said('m5.copy-setup', 'nobody'),
+    'set “Copy a setup” to: something this dashboard doesn’t know ("nobody")',
+  );
+  assert.match(said('m5.gone', null), /^set “m5\.gone” to: something this dashboard doesn’t know/);
+  assert.equal(
+    changeText({
+      change: { action: 'feature', storeId: 's1', feature: 'toString', to: 'on', until: null } as unknown as Change,
+      subject: null,
+      report: false,
+    }),
+    'turned on “toString”',
+  );
 });
 
 test('every fact is in one view: merchants in Live, test stores in Test', async () => {
@@ -157,7 +191,7 @@ test('Features and System say the same in both views', async () => {
   // The other company's store isn't ours to try a feature on.
   assert.equal(marked.length, (await own.overview()).counts.installed - 1);
   for (const { has, marked: ours } of features) {
-    assert.ok(has.plan + has.everyone + has.exception + has.unknown <= merchants);
+    assert.ok(has.plan + has.share + has.everyone + has.given + has.unknown <= merchants);
     assert.ok(ours <= marked.length);
   }
 });

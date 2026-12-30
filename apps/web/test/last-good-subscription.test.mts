@@ -444,6 +444,7 @@ test('the Designer and the price follow a switch at once, also while the plan co
 test('a switch gives a store without a paid plan nothing, and unreadable switches are not an answer', async () => {
   const { state, store, both } = shopperChecks();
   store.switches = {
+    ...byPlan,
     testStore: true,
     audiences: { 'm5.logo-later': 'everyone' },
     exceptions: { 'included-products': { allowed: true, places: null, endsAt: null } },
