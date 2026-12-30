@@ -34,11 +34,11 @@ const messages: Record<AskedProblemKind, (subjects: Subjects, one: boolean) => s
   'order-changed': (subjects, one) =>
     `Hi! ${orders(subjects)} ${one ? 'was changed in Shopify and no longer fits its design' : 'were changed in Shopify and no longer fit their designs'}.${marked(subjects)} Could you check what you should make?`,
   'email-uncertain': (subjects, one) =>
-    `Hi! The artwork ${one ? 'email' : 'emails'} for ${orders(subjects).replace(/^O/, 'o')} may not have arrived. Could you open ${one ? 'the order' : 'each order'} in Insignia, press “Copy customer upload link” and send the link to your customer?`,
+    `Hi! The artwork ${one ? 'email' : 'emails'} for ${orders(subjects).replace(/^O/, 'o')} may not have arrived. If the artwork is still missing, could you open ${one ? 'the order' : 'each order'} in Insignia, press “Copy customer upload link” and send the link to your customer?`,
   'publish-stopped': (subjects, one) =>
     `Hi! Publishing ${products(subjects)} didn’t finish, so customers may not be able to buy ${one ? 'it' : 'them'}. Could you open ${one ? 'the product' : 'each product'} in Insignia? The page there says how to finish it.`,
   'publish-conflict': (subjects, one) =>
-    `Hi! Publishing ${products(subjects)} didn’t work, because something else changed ${one ? 'the product' : 'the products'}. Could you publish ${one ? 'it' : 'them'} again in Insignia?`,
+    `Hi! Your change to ${products(subjects)} in Insignia didn’t go through, because something else changed ${one ? 'the product' : 'the products'}. Could you open ${one ? 'it' : 'each product'} in Insignia? The page there says what to do.`,
 };
 
 /** A ready message to the store about its problems of one kind. Null when none would be true or useful. */

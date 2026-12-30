@@ -235,7 +235,7 @@ test('there is a message for the store only where it can do something', async ()
   assert.match(orders(null) ?? '', /^Hi! One of your orders has .*“Needs review”/);
   assert.match(orders(null, null) ?? '', /^Hi! 2 of your orders have /);
   assert.match(storeMessage('email-uncertain', [null]) ?? '', /email for one of your orders may/);
-  assert.match(storeMessage('publish-conflict', ['Cap', 'Mug']) ?? '', /“Cap” and “Mug” .* them again/);
+  assert.match(storeMessage('publish-conflict', ['Cap', 'Mug']) ?? '', /“Cap” and “Mug” .* open each product/);
 });
 
 test('an error names only installed stores of its own view', async () => {

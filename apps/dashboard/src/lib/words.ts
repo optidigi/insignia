@@ -134,11 +134,11 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'publish-conflict': {
     area: 'Publishing',
-    next: 'Ask the store to publish again',
+    next: 'Ask the store to open the product',
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `Publishing failed for ${n} products` : 'Publishing failed'),
     what: 'Something else changed Insignia’s fields on this product.',
-    todo: `Ask the store to publish it again. If that is refused: ${COPY_REPORT}`,
+    todo: `Ask the store to open the product in Insignia; the page there says what to do. If that doesn’t help: ${COPY_REPORT}`,
     action: null,
   },
   'connection-lost': {
