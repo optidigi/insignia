@@ -4,12 +4,12 @@ This file owns current status, deployed identities, known limits and open owner/
 
 ## Active assignment
 
-Updated 29 December 2026.
+Updated 30 December 2026.
 
 **Two production releases before the resubmission** (owner, 25 and 28 December). There is no staging environment (owner, 29 December): [how changes are checked now](operating-model.md#work-in-verifiable-increments).
 
 1. **The hardening round, with company prices: live** since 01:19 UTC on 29 December.
-2. **Usage statistics, error reports, features per store and the owners' dashboard: live** since 10:51 UTC on 29 December ([deployed identities](#deployed-identities)). Checked in our own stores: two paid EUR test orders with equal amounts in the Designer, cart, checkout and confirmation, signing in a USD and a EUR store, two publishes, the merchant screens, and the first events in PostHog, all marked as a test store. The dashboard's Analytics page and the errors in plain words, there and in the mails, followed at 18:06 UTC the same day. Separate Live and Test views, and test stores as Shopify knows them, followed at 20:26 UTC: Shopify confirmed one of our stores as a development store when it opened the app.
+2. **Usage statistics, error reports, features per store and the owners' dashboard: live** since 10:51 UTC on 29 December ([deployed identities](#deployed-identities)). Checked in our own stores: two paid EUR test orders with equal amounts in the Designer, cart, checkout and confirmation, signing in a USD and a EUR store, two publishes, the merchant screens, and the first events in PostHog, all marked as a test store. The dashboard's Analytics page and the errors in plain words, there and in the mails, followed at 18:06 UTC the same day. Separate Live and Test views, and test stores as Shopify knows them, followed at 20:26 UTC: Shopify confirmed one of our stores as a development store when it opened the app. The new marketing site followed at 01:20 UTC on 30 December, and the dashboard's new shape at 02:07 UTC.
 3. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md). There is no deadline; the last resubmission was on 30 November.
 
 **Optidigi-AK owns** issue [#1428](https://github.com/optidigi/insignia/issues/1428). Both of its parts are merged; closing it is theirs.
@@ -73,21 +73,21 @@ All other deferred work is in the [backlog](../backlog/README.md).
 
 `Optidigi/infra` (`apps/insignia/`) owns the live Compose file, image pins and settings. A manual production change records its identities here.
 
-**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Released on 29 December 2026. All images follow `:stable` at `909845fc02b6637d60bed9d2b753d2c2d9162117`, tree `428b9046e30e5d8b19e171c0ea11fb1df27cd1d7`. [Production tracker](https://github.com/optidigi/infra/commit/662ef358) · [Release workflow](https://github.com/optidigi/insignia/actions/runs/52605548301). The server can go back to `1d145f8b` ([what then changes](../../deployment/m5-runtime/README.md#rollback-limits)). Automatic weekday releases are [on](../../deployment/m5-runtime/README.md#release-channels). Data is on the encrypted volume at `/srv/data/insignia/prod`.
+**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Released on 30 December 2026. All images follow `:stable` at `f2ab5c41dfa9d25396153f8c14d0c4e5efeddc10`, tree `49dfcc26dc73e33586f536c32482dbe6c2c3dbf6`. [Production tracker](https://github.com/optidigi/infra/commit/d26180b1) · [Release workflow](https://github.com/optidigi/insignia/actions/runs/52659309829). The server can go back to `1136bc41` ([what then changes](../../deployment/m5-runtime/README.md#rollback-limits)). Automatic weekday releases are [on](../../deployment/m5-runtime/README.md#release-channels). Data is on the encrypted volume at `/srv/data/insignia/prod`.
 
 | Component | Identity | Source |
 | --- | --- | --- |
 | Shopify Active version | `1316321427457`, profile `prod-release32-9895060d-20261229`, theme source `9895060d`, order card source `ad59f28f`, `maxLineFlags` 3. Sole Active since 14:10 UTC on 29 December; web has run its profile since 14:11 UTC. `moduleHash` `f982c5a740f7a866bb0893a45ec9f7ebbf34ff159596d969ce969eaebaf0a753`. | [Binding](../../deployment/m5-runtime/prod-release32-9895060d-20261229-release-binding.json), [infra #155](https://github.com/optidigi/infra/pull/155) |
 | Shopify rollback | Production release 31 `1316048896001`, profile `prod-release31-1e5940e4-20261229`, `maxLineFlags` 3. Only its theme files differ. Older versions are historical. Versions `1248762724353` and `1308184510465` must never be released. | [Production rollback procedure](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) |
 | Functions | Cart transform module `019b968e…`, cart validation module `253bfdf2…`. Both keep their registrations. | `f1e6813cfb70feebec850fe53e93e1a5c87144c8` |
-| Web | `ghcr.io/optidigi/insignia-web@sha256:aa8adfa1b538a4962c8f7691453c48ff96a9f42f3f3225249a51ff652a3ab7fa` | `909845fc` |
-| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:755e8e5087cd8ee18bf6e230ba5d809442c85260da1166bcf834a4651b267683` for both. Automatic shop erasure is enabled. See [production custody](#production-custody) for configuration ownership. | `909845fc` |
-| Monitor | `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:1c0ef4128db93de2c5943909e6c8c73fdc6b8e70e266b0e6b8f9646abfdf03df`. It also reports trouble with Shopify. State is in `/srv/data/insignia/prod/monitor`. The Cloudflare Worker `insignia-alerts` that mails runs version `95558911`; the one before is `ad55d4be`. | `909845fc` |
-| Host inspector | `insignia-prod-inspector.service` from `ghcr.io/optidigi/insignia-inspector-host@sha256:f2b8452da33af533558650f6807550434f6cb4578c9c2551e42d6c0c7a7c8b2f`, active since 20:25 UTC on 29 December. | `909845fc` |
+| Web | `ghcr.io/optidigi/insignia-web@sha256:cdaaa70376227f0c605e6cb7f3718302f407c51f92f788dcc09092c1070543cc` | `f2ab5c41` |
+| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:9337e2adf5647cf5450aec13f3f05dc3c0c141ecbfdc938dd4d7f89ca0911ffa` for both. Automatic shop erasure is enabled. See [production custody](#production-custody) for configuration ownership. | `f2ab5c41` |
+| Monitor | `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:fd529040648e2ef0bc73fd96067083c2f393138f49a31e88dd250db4eeb25b1b`. It also reports trouble with Shopify. State is in `/srv/data/insignia/prod/monitor`. The Cloudflare Worker `insignia-alerts` that mails runs version `95558911`; the one before is `ad55d4be`. | `f2ab5c41` |
+| Host inspector | `insignia-prod-inspector.service` from `ghcr.io/optidigi/insignia-inspector-host@sha256:32a3af0e26066e2718b2751208980f2055dcb8ba1e635c88ec9902f64adfbba5`, active since 02:07 UTC on 30 December. | `f2ab5c41` |
 | Owners' dashboard | `insignia-prod-dashboard-1` from the web image, `dashboard.insigniacustomizer.com` behind Cloudflare Access. | [infra #146](https://github.com/optidigi/infra/pull/146) |
 | PostHog | EU, project 389261 (Insignia), on since 10:51 UTC on 29 December. | [infra #149](https://github.com/optidigi/infra/pull/149) |
-| Database | PostgreSQL 18.7, database and owner `insignia`, container `insignia-prod-db-1`. Application schema 117 through `20261231000500`, queue schema 49 (pg-boss 12.42.1). | [Rollback limits](../../deployment/m5-runtime/README.md#rollback-limits) |
-| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker. Image `ghcr.io/optidigi/insignia-site@sha256:570300e8ce7db1603139b131d8880ef90da83475219b998b2c4f11ca48e88e82`. | `909845fc` |
+| Database | PostgreSQL 18.7, database and owner `insignia`, container `insignia-prod-db-1`. Application schema 118 through `20261231000600`, queue schema 49 (pg-boss 12.42.1). | [Rollback limits](../../deployment/m5-runtime/README.md#rollback-limits) |
+| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker. Image `ghcr.io/optidigi/insignia-site@sha256:0131b526a487e544476746489c5d74f08e10d6b06ac5f0fcc849ba44de24f1c7`. | `f2ab5c41` |
 
 Only the owner's development and review stores are installed in production, among them the [test stores](#active-assignment).
 

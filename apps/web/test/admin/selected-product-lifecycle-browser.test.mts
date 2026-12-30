@@ -1253,8 +1253,12 @@ test('#656: a status read asked for while another is in flight runs when that on
   armed = true;
   await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await heldRead;
+  const published = f.page.waitForResponse(
+    (response) => response.request().method() === 'POST' && !response.request().postData()?.includes('"prepare"'),
+  );
   const modal = await openPublication(f.page);
   await modal.waitFor({ state: 'hidden' });
+  await published;
   await f.page.waitForFunction(
     () =>
       !sessionStorage.getItem(
