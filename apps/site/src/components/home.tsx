@@ -279,8 +279,8 @@ export function Home({ language }: { language: Lang }) {
   useEffect(() => {
     if (panel) dialog.current?.showModal();
   }, [panel]);
-  function change(next: Print) {
-    setMoved(true);
+  function change(next: Print, moved = true) {
+    setMoved(moved);
     setPrint(next);
   }
   function choose(a: Art) {

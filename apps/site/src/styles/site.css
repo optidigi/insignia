@@ -1768,7 +1768,7 @@ td svg {
       scale: 1.04;
     }
   }
-  #site :is(button:not(.print, .chooser h3 button), .access):active {
+  #site :is(button:not(.print, .chooser h3 button), .access, #sheet):active {
     scale: 0.97;
     transition-duration: var(--press);
   }

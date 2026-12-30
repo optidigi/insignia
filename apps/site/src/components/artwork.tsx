@@ -19,7 +19,7 @@ type Mockup = { art: Art; print: Print; color: number };
 type DemoData = Mockup & { colorName: string; dimension: string; warn: ReturnType<typeof lowResolution> };
 export type Panel = 'designer' | 'sheet';
 export type SectionProps = { t: Translate; data: DemoData; open: (panel: Panel, event?: MouseEvent) => void };
-export type EditorProps = { t: Translate; moved: boolean; change: (next: Print) => void };
+export type EditorProps = { t: Translate; moved: boolean; change: (next: Print, moved?: boolean) => void };
 type ModalProps = { data: DemoData; t: Translate; close: () => void };
 const shirt = '/assets/tee.webp';
 const sun = '/assets/sun.webp';
@@ -53,7 +53,15 @@ function mockup(art: Art, print: Print) {
   return { left: x + '%', top: y + '%', width: width + '%', height: width / ratio(art) + '%' };
 }
 export function Shirt({ art, print, color, interactive }: Mockup & { interactive?: EditorProps }) {
-  const drag = useRef<{ id: number; center: Point; x: number; y: number; width: number } | null>(null);
+  const drag = useRef<{
+    id: number;
+    print: Print;
+    moved: boolean;
+    center: Point;
+    x: number;
+    y: number;
+    width: number;
+  } | null>(null);
   const center = resolvePrintCenter(position, print);
   function move({ x, y }: Point) {
     const point = clampArtworkCenter({ x, y }, photos, print.size, ratio(art));
@@ -67,12 +75,13 @@ export function Shirt({ art, print, color, interactive }: Mockup & { interactive
       y: start.center.y + (100 * (e.clientY - start.y)) / start.width,
     });
   }
+  function cancel() {
+    if (drag.current) interactive?.change(drag.current.print, drag.current.moved);
+    drag.current = null;
+  }
   function keys(e: KeyboardEvent) {
     const step = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
-    if (e.key === 'Escape' && drag.current) {
-      move(drag.current.center);
-      drag.current = null;
-    }
+    if (e.key === 'Escape') cancel();
     if (!step) return;
     e.preventDefault();
     const amount = e.shiftKey ? 4.5 : 1.5;
@@ -115,6 +124,8 @@ export function Shirt({ art, print, color, interactive }: Mockup & { interactive
               e.currentTarget.setPointerCapture(e.pointerId);
               drag.current = {
                 id: e.pointerId,
+                print,
+                moved: interactive.moved,
                 x: e.clientX,
                 y: e.clientY,
                 center,
@@ -126,10 +137,7 @@ export function Shirt({ art, print, color, interactive }: Mockup & { interactive
               sample(e);
               drag.current = null;
             }}
-            onPointerCancel={() => {
-              if (drag.current) move(drag.current.center);
-              drag.current = null;
-            }}
+            onPointerCancel={cancel}
             onClick={(e) => {
               if (!e.detail) move(position);
             }}
