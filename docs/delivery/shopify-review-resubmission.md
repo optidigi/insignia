@@ -3,7 +3,7 @@
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases.
 
 **Left to do (owner):**
-1. **Protected customer data answers.** The saved answer about backups still describes a separate server in the Netherlands: replace it with the words of the [privacy page](../../apps/site/public/privacy.html). Add PostHog and the usage statistics to the answers about third parties, purpose and retention.
+1. **Protected customer data answers.** The saved answer about backups still describes a separate server in the Netherlands: replace it with the words of the [privacy page](../../apps/site/src/pages/privacy.astro). Add PostHog and the usage statistics to the answers about third parties, purpose and retention.
 2. **Reviewer instructions.** Paste v11 into Shopify ([where it is](#reviewer-instructions)), not the older text that is saved there.
 3. **Listing text.**
    - Customized products sell in every active Market and every currency Shopify offers.

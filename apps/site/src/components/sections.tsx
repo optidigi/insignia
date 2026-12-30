@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { initial, type SectionProps, Shirt, samples } from './artwork';
-import { Access, I, type Translate } from './layout';
+import { Access, I, type Translate } from './navigation';
 
 function Features({ data, t, open }: SectionProps) {
   const [step, select] = useState(0);

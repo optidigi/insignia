@@ -6,9 +6,12 @@ import {
   clampArtworkCenter,
   printWidthPercentForArtwork,
   resolvePrintCenter,
-} from '../../../frontend/designer/src/position-geometry';
-import type { Translate } from './layout';
-import { I } from './layout';
+} from '../../../../frontend/designer/src/position-geometry';
+// Vite builds these apart from the page, as two files with hashed names.
+import designerStyle from '../styles/designer-frame.css?url';
+import designerScript from './designer?worker&url';
+import type { Translate } from './navigation';
+import { I } from './navigation';
 
 export type Art = Omit<Artwork, 'id'>;
 type Point = { x: number; y: number };
@@ -231,7 +234,11 @@ export function Viewer({
       <iframe
         title="Insignia Designer"
         srcDoc={
-          '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/designer.css?v=__BUILD__"><div id="root"></div><script src="/designer.js?v=__BUILD__"></script>'
+          '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="' +
+          designerStyle +
+          '"><div id="root"></div><script type="module" src="' +
+          designerScript +
+          '"></script>'
         }
         onLoad={(e) => {
           try {

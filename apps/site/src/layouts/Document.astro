@@ -1,0 +1,22 @@
+---
+import { Footer, Header } from '../components/navigation';
+import Layout, { type Props } from './Layout.astro';
+
+const { lang, addresses } = Astro.props;
+const translated = addresses[lang === 'en' ? 'nl' : 'en'];
+---
+<Layout {...Astro.props}>
+  <div id="top"><Header {lang} {translated} client:load /></div>
+  <slot />
+  <Footer {lang} {translated} />
+</Layout>
+<script>
+  function markSection() {
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('.toc a')) {
+      if (link.hash === location.hash) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  markSection();
+  window.addEventListener('hashchange', markSection);
+</script>
