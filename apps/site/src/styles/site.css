@@ -864,7 +864,8 @@ dd {
 }
 .lineup {
   display: flex;
-  width: 110%;
+  justify-content: center;
+  width: 100%;
   text-align: center;
 }
 .lineup > div {
