@@ -29,7 +29,7 @@ import type {
 import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
 import { storeEventsUrl } from '../live/posthog.ts';
-import { sampleUse } from './analytics.ts';
+import { sampleFeatureUse, sampleUse } from './analytics.ts';
 
 /** Made-up stores, so that the screens can be judged before they read the database. Changes last until a restart. */
 export const SAMPLES = {
@@ -279,6 +279,10 @@ function build(sample: SampleName, now: number) {
     const ended = store('gouden-draad');
     ended.plan = seen('none', now - 5 * HOUR);
     audiences['m5.copy-setup'] = 'test_stores';
+    audiences['m5.production-tools'] = 10;
+    const [given, taken] = [store('slow-sunday'), store('oak-street-aprons')];
+    given.exceptions.push(only('m5.production-tools', true, now + 40 * DAY));
+    taken.exceptions.push(only('m5.production-tools', false, null));
 
     for (const [name, days] of [
       ['urban-allotment', 1],
@@ -366,6 +370,25 @@ function build(sample: SampleName, now: number) {
       polder.id,
       { action: 'products', storeId: polder.id, to: 5, until: iso(now + 160 * DAY) },
       'Agreed for their club season',
+    );
+    for (const [days, by, to, reason] of [
+      [14, armin, 10, 'Next step after our own stores'],
+      [22, shamil, 'test_stores', 'First at our own stores'],
+    ] as const)
+      logged(days * DAY, by, null, { action: 'audience', feature: 'm5.production-tools', to }, reason);
+    logged(
+      6 * DAY,
+      armin,
+      given.id,
+      { action: 'feature', storeId: given.id, feature: 'm5.production-tools', to: 'on', until: iso(now + 40 * DAY) },
+      'Asked for it by email',
+    );
+    logged(
+      9 * DAY,
+      shamil,
+      taken.id,
+      { action: 'feature', storeId: taken.id, feature: 'm5.production-tools', to: 'off', until: null },
+      'Wants to wait until after its sale',
     );
     logged(
       9 * DAY,
@@ -623,17 +646,16 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         if (change.to === 'sent') state.passedOn.push({ id: change.problemId, at: iso(time()), by, test });
     }
   };
+  const switches = () => ({
+    audiences: { ...state.audiences },
+    exceptions: state.stores.flatMap(({ id, exceptions }) => exceptions.map((one) => ({ ...one, storeId: id }))),
+  });
   return {
     now: clock,
     async stores() {
       return state.stores.map(facts);
     },
-    async switches() {
-      return {
-        audiences: { ...state.audiences },
-        exceptions: state.stores.flatMap(({ id, exceptions }) => exceptions.map((one) => ({ ...one, storeId: id }))),
-      };
-    },
+    switches: async () => switches(),
     async products(storeId) {
       const all = state.stores.find(({ id }) => id === storeId)?.products ?? [];
       return {
@@ -670,6 +692,9 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     },
     eventsUrl: (analyticsId) => storeEventsUrl('0', analyticsId),
     countedSince: iso(started - 60 * DAY).slice(0, 10),
+    async featureUse({ until }) {
+      return sample === 'stopped' ? { state: 'failed' } : sampleFeatureUse(state.stores.map(facts), switches(), until);
+    },
     async designerUse(period) {
       if (sample === 'stopped') return { state: 'failed' };
       return sampleUse(
@@ -695,13 +720,14 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
               : { count: 0, oldestAt: null },
         posthog: sample === 'busy' ? { waiting: 1, oldestAt: iso(started - 8 * DAY) } : { waiting: 0, oldestAt: null },
         monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
-        schema: { version: '20261231000700', pending: 0 },
+        schema: { version: '20261231000800', pending: 0 },
         commit: '818b47cca',
       };
     },
-    async changes({ store, ids, view, atMost }) {
+    async changes({ store, feature, ids, view, atMost }) {
       return state.log
         .filter((entry) => (store === undefined || entry.storeId === store) && (!ids || ids.includes(entry.id)))
+        .filter(({ change }) => !feature || ('feature' in change && change.feature === feature))
         .filter(({ storeId, test }) => view === undefined || about(storeId, test).test === (view === 'test'))
         .map(({ storeId, test: _, ...entry }) => ({ ...entry, store: reference(storeId) }))
         .sort((a, b) => b.at.localeCompare(a.at))

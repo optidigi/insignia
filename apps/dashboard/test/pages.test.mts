@@ -39,6 +39,56 @@ test('a form that is sent twice ends on the list, or says that someone changed i
   assert.equal((await ask('busy', '/change?action=handled&problem=p1')).status, 404);
 });
 
+test('who gets a feature is saved from both views, and only as it was shown', async () => {
+  const who = '/features/who';
+  const tools = { feature: 'm5.production-tools', to: 'share' };
+  const field = (html: string, name: string) => new RegExp(`name="${name}" value="([^"]*)"`).exec(html)?.[1] ?? '';
+  const look = async (path: string, share: string) => {
+    const { html } = await ask('busy', `${path}?${new URLSearchParams({ ...tools, share })}`);
+    return { ...tools, share, shown: field(html, 'shown'), version: field(html, 'version'), reason: 'Next step' };
+  };
+  const { html } = await ask('busy', `${who}?${new URLSearchParams({ ...tools, share: '25' })}`);
+  assert.match(html, /Pro plan and 25% of other stores/);
+  assert.match(html, /New stores can fall into it too/);
+  const [first, late] = [await look(who, '25'), await look(who, '50')];
+  for (const wrong of [
+    { ...first, share: '26' },
+    { ...first, share: '0' },
+    { ...first, reason: '' },
+  ])
+    assert.equal((await ask('busy', who, wrong)).status, 422);
+  assert.match((await ask('busy', who, first)).to ?? '', /^\/features\/m5\.production-tools\?saved=/);
+  const refused = await ask('busy', who, late);
+  assert.equal(refused.status, 409);
+  assert.match(refused.html, /this changed in the meantime/);
+  assert.match(refused.html, /Now<\/dt><dd>Pro plan and 25% of other stores</);
+  const test = `/test${who}`;
+  assert.match(
+    (await ask('busy', test, await look(test, '10'))).to ?? '',
+    /^\/test\/features\/m5\.production-tools\?saved=/,
+  );
+  assert.equal((await ask('busy', `${who}?feature=m5.example`)).status, 404);
+  assert.equal((await ask('busy', '/change?action=audience&feature=m5.copy-setup&to=plan')).status, 404);
+});
+
+test('Features says which stores its numbers leave out', async () => {
+  for (const path of ['/features', '/features/m5.copy-setup'])
+    assert.match(
+      mainOf((await ask('busy', path)).html),
+      /We don’t know the plan of 7 stores\. 1 store has statistics off, so its use isn’t counted\./,
+      path,
+    );
+  assert.match(mainOf((await ask('launch', '/features/m5.copy-setup')).html), /<b>–<\/b> stores used it/);
+});
+
+test('Features shows no zero for use that can’t be read', async () => {
+  for (const path of ['/features', '/features/m5.copy-setup']) {
+    const { html } = await ask('stopped', path);
+    assert.match(html, /PostHog doesn’t answer now/, path);
+    assert.doesNotMatch(mainOf(html), /0 used it|<b>0<\/b> stores used it/, path);
+  }
+});
+
 test('made-up data never looks like production', async () => {
   const { html } = await ask('busy', '/');
   assert.match(html, /<aside aria-label="Whose data this is"[^>]*>\s*<p>Made-up data<\/p>/);

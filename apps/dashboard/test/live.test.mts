@@ -3,11 +3,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { BrowserUsageEventSchema, UsageEventSchema } from '@insignia/contracts';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { environmentOf } from '../src/lib/environment.ts';
 import { createCrashReader } from '../src/live/crashes.ts';
 import { createDesignerReader } from '../src/live/designer.ts';
 import { createDoor } from '../src/live/door.ts';
+import { createFeatureUseReader } from '../src/live/feature-use.ts';
 import { readMonitor } from '../src/live/monitor.ts';
 import { createPostHog, storeEventsUrl } from '../src/live/posthog.ts';
 import { readSettings } from '../src/live/settings.ts';
@@ -242,6 +244,64 @@ test('the use of the Designer is kept for some minutes per period, and a failure
     at += 301_000;
   }
   assert.deepEqual(await createDesignerReader(createPostHog(null))(week), { state: 'off' });
+});
+
+test('the use of features is asked per whole UTC day, and what can’t be read is no zero', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let answer = () =>
+    Response.json({
+      results: [
+        ['m5.copy-setup', 'a1', 3, '2026-12-28'],
+        ['m5.copy-setup', 'a2', 1, '2026-12-02'],
+        ['m5.logo-later', 'a1', 1, '2026-12-05'],
+      ],
+    });
+  let asked = '';
+  const posthog = createPostHog({ key: 'phx_test', project: '7' }, (async (_: string, init: RequestInit) => {
+    asked = JSON.parse(String(init.body)).query.query;
+    return answer();
+  }) as typeof fetch);
+  const month = { from: '2026-11-29', until: '2026-12-29' };
+  assert.deepEqual(await createFeatureUseReader(posthog)(month), {
+    state: 'read',
+    features: {
+      'm5.copy-setup': [
+        { analyticsId: 'a1', days: 3, lastDay: '2026-12-28' },
+        { analyticsId: 'a2', days: 1, lastDay: '2026-12-02' },
+      ],
+      'm5.logo-later': [{ analyticsId: 'a1', days: 1, lastDay: '2026-12-05' }],
+    },
+  });
+  // Exactly what counts as use, and a day in UTC: a mistake here gives wrong numbers without any error.
+  const later = `event = 'order_recorded' AND toString(properties.artwork_to_follow) = 'true' AND toString(properties.test_order) = 'false'`;
+  const copied = `event = 'setup_copied' AND toInt(properties.copied) > 0`;
+  const many = `event IN ('production_sheet_downloaded', 'artwork_zip_downloaded') AND toInt(properties.orders) > 1`;
+  assert.equal(
+    asked.replace(/\s+/g, ' ').trim(),
+    [
+      `SELECT multiIf(${later}, 'm5.logo-later', ${copied}, 'm5.copy-setup', ${many}, 'm5.production-tools', '') AS feature,`,
+      'toString(properties.store) AS store,',
+      `count(DISTINCT toDate(toTimeZone(timestamp, 'UTC'))) AS days,`,
+      `toString(max(toDate(toTimeZone(timestamp, 'UTC')))) AS last_day`,
+      `FROM events WHERE timestamp >= toDateTime('2026-11-29 00:00:00', 'UTC')`,
+      `AND timestamp < toDateTime('2026-12-29 00:00:00', 'UTC')`,
+      `AND toString(properties.is_test_store) = 'false'`,
+      `AND ((${later}) OR (${copied}) OR (${many}))`,
+      'GROUP BY feature, store LIMIT 50000',
+    ].join(' '),
+  );
+  // The events as they are sent, so that a new name or property there fails here.
+  for (const [name, properties] of [
+    ['setup_copied', { copied: 1, skipped: 0, failed: 0 }],
+    ['production_sheet_downloaded', { orders: 2, omitted: 0 }],
+    ['artwork_zip_downloaded', { orders: 2, files: 2, omitted: 0 }],
+  ] as const)
+    assert.ok(BrowserUsageEventSchema.safeParse({ name, properties }).success, name);
+  const order = { result: 'MATCHED', test_order: false, artwork_to_follow: true };
+  assert.ok(UsageEventSchema.safeParse({ name: 'order_recorded', properties: order }).success);
+  answer = () => new Response('', { status: 403 });
+  assert.deepEqual(await createFeatureUseReader(posthog)(month), { state: 'failed' });
+  assert.deepEqual(await createFeatureUseReader(null)(month), { state: 'off' });
 });
 
 test('the monitor files are optional, and an old count is no count', async () => {

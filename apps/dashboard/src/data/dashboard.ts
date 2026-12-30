@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { decideFeature, exceptionEnded, PLAN_FEATURES } from '@insignia/application';
 import { DAY, shortDomain } from '../lib/format.ts';
 import { errorIssue } from '../lib/issues.ts';
@@ -24,8 +25,11 @@ import {
   type DataOverview,
   type DeletionRequest,
   FEATURES,
+  type FeatureDetail,
   type FeatureId,
+  type FeaturePreview,
   type FeatureUse,
+  type FoundUse,
   type KnownPlan,
   type LoggedChange,
   type Plan,
@@ -116,8 +120,16 @@ export interface Source {
   eventsUrl(analyticsId: string): string | null;
   /** From one UTC day until another. */
   designerUse(period: { from: string; until: string }): Promise<DesignerUse>;
+  /** What stores used, from one UTC day until another. */
+  featureUse(period: { from: string; until: string }): Promise<FoundUse>;
   /** Newest first. `view`: what isn't about a store, such as a feature's setting, is in Live. */
-  changes(about: { store?: string; ids?: readonly string[]; view?: View; atMost: number }): Promise<LoggedChange[]>;
+  changes(about: {
+    store?: string;
+    feature?: FeatureId;
+    ids?: readonly string[];
+    view?: View;
+    atMost: number;
+  }): Promise<LoggedChange[]>;
   /** Changes it and logs it in one transaction, which also checks that it is still as `seen`. */
   write(
     change: Change,
@@ -127,6 +139,8 @@ export interface Source {
   ): Promise<{ id: string } | 'unchanged' | 'changed-meanwhile'>;
 }
 
+/** An order counts again when a later change of it is read, so its days don't say how often a store used it. */
+const COUNTED_AGAIN: readonly FeatureId[] = ['m5.logo-later'];
 const planLimit = (plan: Plan | undefined): number | null | undefined =>
   plan === 'free' ? 1 : plan === undefined || plan === 'none' ? undefined : null;
 
@@ -154,6 +168,8 @@ function resolveFeature(
 }
 const isPaying = (plan: KnownPlan | null) => plan?.paid === true && ['standard', 'pro'].includes(plan.plan);
 const reference = ({ id, domain }: StoreRef): StoreRef => ({ id, domain });
+const digest = (facts: unknown) => createHash('sha256').update(JSON.stringify(facts)).digest('hex');
+const byName = (a: StoreRef, b: StoreRef) => a.domain.localeCompare(b.domain);
 const withView = ({ id, domain, test }: Store) => ({ id, domain, test });
 
 /** What a column shows, smallest first; names decide between equals. */
@@ -303,36 +319,108 @@ export function createDashboard(source: Source, view: View): DashboardData {
       changes: await source.changes({ store: id, atMost: 50 }),
     };
   }
+  const merchants = async () => (await everyInstalled()).filter(({ test }) => !test);
+  const period = () => usePeriod(now(), 30, source.countedSince);
+  const featureUse = once(() => source.featureUse(period()));
+  /** What merchants used, by the store's ID. Null when it can't be read. */
+  async function countedAt(feature: FeatureId) {
+    const found = await featureUse();
+    if (found.state !== 'read') return null;
+    const known = new Map(
+      (await everyStore()).filter(({ test }) => !test).map(({ analyticsId, id }) => [analyticsId, id]),
+    );
+    return new Map(
+      (found.features[feature] ?? []).flatMap((one) => {
+        const id = known.get(one.analyticsId);
+        return id ? [[id, one] as const] : [];
+      }),
+    );
+  }
   async function use(feature: FeatureId): Promise<FeatureUse> {
     const { audiences } = await switches();
-    const has = { plan: 0, share: 0, everyone: 0, given: 0, unknown: 0 };
-    let marked = 0;
+    const by = { plan: 0, share: 0, test_stores: 0, everyone: 0, given: 0, taken: 0, 'plan-unknown': 0, none: 0 };
+    let has = 0;
+    let testStores = 0;
     const exceptions: FeatureUse['exceptions'] = [];
     for (const store of await everyInstalled()) {
       const { on, why, exception } = resolveFeature(store, audiences, feature, now());
-      if (store.test) marked += on && store.markedTest ? 1 : 0;
-      else if (why === 'plan-unknown') has.unknown++;
-      else if (why === 'plan' || why === 'share' || why === 'everyone' || why === 'given') has[why]++;
       if (exception) exceptions.push({ store: withView(store), exception });
+      if (store.test) {
+        if (on) testStores++;
+        continue;
+      }
+      by[why]++;
+      if (on) has++;
     }
-    return { feature, audience: audiences[feature] ?? 'plan', has, marked, exceptions };
+    const [counted, { state }] = await Promise.all([countedAt(feature), featureUse()]);
+    const uses = [...(counted?.values() ?? [])];
+    const known =
+      uses.length > 0 || (await merchants()).some(({ statistics, analyticsId }) => statistics && analyticsId);
+    const onMoreDays = COUNTED_AGAIN.includes(feature) ? null : uses.filter(({ days }) => days > 1).length;
+    return {
+      feature,
+      audience: audiences[feature] ?? 'plan',
+      has,
+      by,
+      used:
+        state === 'read'
+          ? { state, ...(known ? { stores: uses.length, onMoreDays } : { stores: null, onMoreDays: null }) }
+          : { state },
+      testStores,
+      exceptions,
+    };
   }
-  async function effect(feature: FeatureId, to: Audience) {
+  const countedStores = async () => ({
+    merchants: (await merchants()).length,
+    plansUnknown: (await merchants()).filter(({ plan }) => !plan).length,
+    statisticsOff: (await merchants()).filter(({ statistics }) => !statistics).length,
+    usedSince: period().cut ? source.countedSince : null,
+  });
+  async function featureDetail(feature: FeatureId): Promise<FeatureDetail> {
     const { audiences } = await switches();
-    const total = { gain: 0, lose: 0, unknown: 0, testStores: 0 };
-    for (const store of await everyInstalled()) {
+    const counted = await countedAt(feature);
+    const stores = (await everyStore())
+      .filter(({ test }) => !test)
+      .sort(byName)
+      .map((store) => {
+        const { on, why } = resolveFeature(store, audiences, feature, now());
+        const { plan, statistics, uninstalledAt } = store;
+        const lastUsed = counted?.get(store.id)?.lastDay ?? null;
+        const shown = { ...withView(store), plan, statistics, uninstalledAt, why, lastUsed };
+        const left = uninstalledAt !== null;
+        return { has: on && !left, hasNot: left || on === false, shown };
+      });
+    return {
+      ...(await use(feature)),
+      ...(await countedStores()),
+      now: stores.filter(({ has }) => has).map(({ shown }) => shown),
+      before: stores.filter(({ hasNot, shown }) => hasNot && shown.lastUsed).map(({ shown }) => shown),
+      changes: await source.changes({ feature, atMost: 50 }),
+    };
+  }
+  async function preview(feature: FeatureId, to: Audience): Promise<FeaturePreview> {
+    const { audiences } = await switches();
+    const found: FeaturePreview = {
+      now: audiences[feature] ?? 'plan',
+      gain: [],
+      lose: [],
+      mayGain: [],
+      mayLose: [],
+      unknown: 0,
+      chosen: 0,
+      mayBeChosen: 0,
+    };
+    for (const store of (await everyInstalled()).sort(byName)) {
       // Without a known plan: what it would be on one without the feature.
       const plan = grantOf(store.plan) ?? { features: [] };
-      const before = resolveFeature(store, audiences, feature, now(), plan).on;
-      const after = resolveFeature(store, { ...audiences, [feature]: to }, feature, now(), plan).on;
-      if (before === after) continue;
-      if (!store.plan) total.unknown++;
-      else {
-        total[after ? 'gain' : 'lose']++;
-        if (store.test) total.testStores++;
-      }
+      const before = resolveFeature(store, audiences, feature, now(), plan);
+      const after = resolveFeature(store, { ...audiences, [feature]: to }, feature, now(), plan);
+      if (after.why === 'share') found[store.plan ? 'chosen' : 'mayBeChosen']++;
+      if (before.on === after.on) found.unknown += store.plan ? 0 : 1;
+      else if (store.plan) found[after.on ? 'gain' : 'lose'].push(withView(store));
+      else found[after.on ? 'mayGain' : 'mayLose'].push(withView(store));
     }
-    return total;
+    return found;
   }
   const filters = {
     all: () => true,
@@ -368,11 +456,11 @@ export function createDashboard(source: Source, view: View): DashboardData {
     // An erased store has nothing left to change, but a report can still be passed on.
     const whom = problem && change.action === 'asked' ? toldTo(problem.kind) : 'store';
     if (!whom || (whom === 'store' && problem && !problem.store)) return null;
-    const audience = change.action === 'audience';
-    const { audiences, exceptions } = await switches();
+    const effect = change.action === 'audience' ? await preview(change.feature, change.to) : null;
+    const { exceptions } = await switches();
     const name = change.action === 'products' ? PRODUCTS : change.action === 'feature' ? change.feature : null;
     const seen: Seen = {
-      audience: (audience && audiences[change.feature]) || 'plan',
+      audience: effect?.now ?? 'plan',
       exception: exceptions.find((one) => one.storeId === store?.id && one.name === name) ?? null,
       markedTest: store?.markedTest ?? false,
       statistics: store?.statistics ?? false,
@@ -384,9 +472,8 @@ export function createDashboard(source: Source, view: View): DashboardData {
       store,
       problem,
       error: error?.group ?? null,
-      feature: audience ? await use(change.feature) : null,
-      effect: audience ? await effect(change.feature, change.to) : null,
-      version: JSON.stringify(
+      preview: effect,
+      version: digest(
         store
           ? [
               store.features.map(({ exception }) => exception),
@@ -395,7 +482,10 @@ export function createDashboard(source: Source, view: View): DashboardData {
               store.statistics,
             ]
           : [
-              seen.audience,
+              effect && [
+                effect.now,
+                ...[effect.gain, effect.lose, effect.mayGain, effect.mayLose].map((some) => some.map(({ id }) => id)),
+              ],
               problem && [problem.kind, problem.since, problem.asked?.at],
               error && [error.seen.id, error.seen.told?.at, error.group.asked !== null],
             ],
@@ -473,17 +563,20 @@ export function createDashboard(source: Source, view: View): DashboardData {
       return crashes?.state === 'read' && crashes.groups.some(({ id }) => id === problem) ? other : null;
     },
     async features() {
-      const all = await everyInstalled();
       return {
-        merchants: all.filter(({ test }) => !test).length,
+        ...(await countedStores()),
         features: await Promise.all(FEATURES.map(use)),
-        productLimits: all.flatMap((store) => {
-          const exception = limitException(store);
-          return exception ? [{ store: withView(store), exception }] : [];
-        }),
-        marked: all.filter(({ markedTest }) => markedTest).map(withView),
+        marked: (await everyInstalled()).filter(({ markedTest }) => markedTest).map(withView),
       };
     },
+    async productLimits() {
+      return (await everyInstalled()).flatMap((store) => {
+        const exception = limitException(store);
+        return exception ? [{ store: withView(store), exception }] : [];
+      });
+    },
+    feature: featureDetail,
+    audience: async (feature) => (await switches()).audiences[feature] ?? 'plan',
     problems,
     async handled() {
       return (await changes()).filter(({ change }) => 'problemId' in change).slice(0, 50);

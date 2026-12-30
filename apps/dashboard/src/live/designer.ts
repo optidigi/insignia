@@ -1,8 +1,7 @@
 import type { DesignerFailure, DesignerUse } from '../data/analytics.ts';
 import { failureNames } from '../lib/analytics-words.ts';
-import { logUnavailable, type PostHog } from './posthog.ts';
+import { keepAnswers, logUnavailable, type PostHog } from './posthog.ts';
 
-const KEPT = 5 * 60_000;
 const FAILURES = Object.keys(failureNames) as DesignerFailure[];
 const SUMS = ['reached_quantities', 'reached_review', ...FAILURES];
 
@@ -22,9 +21,8 @@ const question = (from: string, until: string) => `
   LIMIT 50000`;
 type Row = [store: string, days: [string, number | null, number | null][], ...sums: (number | null)[]];
 
-/** The use of the Designer per store, from one day until another. Each answer is kept for some minutes, also a failure. */
+/** The use of the Designer per store, from one day until another. */
 export function createDesignerReader(posthog: PostHog, now = Date.now) {
-  const kept = new Map<string, { at: number; use: Promise<DesignerUse> }>();
   async function read(from: string, until: string): Promise<DesignerUse> {
     if (!posthog) return { state: 'off' };
     try {
@@ -45,11 +43,5 @@ export function createDesignerReader(posthog: PostHog, now = Date.now) {
       return { state: 'failed' };
     }
   }
-  return ({ from, until }: { from: string; until: string }): Promise<DesignerUse> => {
-    for (const [key, { at }] of kept) if (now() - at > KEPT) kept.delete(key);
-    const key = `${from} ${until}`;
-    const found = kept.get(key) ?? { at: now(), use: read(from, until) };
-    kept.set(key, found);
-    return found.use;
-  };
+  return keepAnswers(read, now);
 }

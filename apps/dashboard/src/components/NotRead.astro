@@ -1,0 +1,10 @@
+---
+import Status from './Status.astro';
+
+/** Instead of numbers that PostHog didn't give. */
+interface Props {
+  state: 'off' | 'failed';
+}
+---
+
+<Status kind="wait">{Astro.props.state === 'off' ? 'These numbers can’t be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so these numbers are missing. Try again in a few minutes.'}</Status>

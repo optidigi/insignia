@@ -1,6 +1,6 @@
 /**
  * The pages work without this. It opens links to a detail or a change over the page, copies, searches while typing, keeps
- * the place in a list, shows the number behind a bar, and tells that something is loading.
+ * the place in a list, shows what a choice changes, and the number behind a bar, and tells that something is loading.
  */
 const SLOW = 150;
 const all = <Found extends Element>(selector: string, inside: ParentNode = document) => [
@@ -174,6 +174,37 @@ document.addEventListener('submit', async (event) => {
     submitter?.removeAttribute('aria-busy');
     one('[data-failed]', form)?.removeAttribute('hidden');
   }
+});
+
+/* Who gets a feature: the names follow the choice. The server decides them, as it does when saving. */
+let previewed = 0;
+async function showPreview(form: HTMLFormElement) {
+  const mine = ++previewed;
+  for (const row of all('.choose', form))
+    row.classList.toggle('chosen', one('input[type="radio"]:checked', row) !== null);
+  const choice = fields(form);
+  choice.delete('reason');
+  const response = await fetch(`${form.getAttribute('action')}?${choice}`).catch(() => null);
+  if (mine !== previewed || !response?.ok) return;
+  const [old, fresh] = [one('[data-shown]', form), one('[data-shown]', parse(await response.text()))];
+  if (mine === previewed && old && fresh) old.replaceChildren(...document.importNode(fresh, true).childNodes);
+}
+document.addEventListener('input', ({ target }) => {
+  if (!(target instanceof HTMLInputElement) || !['to', 'share'].includes(target.name)) return;
+  const form = target.closest<HTMLFormElement>('form[data-preview]');
+  if (!form) return;
+  const share = one<HTMLInputElement>('input[value="share"]', form);
+  if (target.name === 'share' && share) share.checked = true;
+  showPreview(form);
+});
+document.addEventListener('click', (event) => {
+  const quick =
+    event.target instanceof Element ? event.target.closest<HTMLElement>('[data-preview] [data-share]') : null;
+  const field = quick?.closest('.share')?.querySelector<HTMLInputElement>('input[name="share"]');
+  if (!quick || !field) return;
+  event.preventDefault();
+  field.value = quick.dataset.share ?? '';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
 });
 
 /** At once, and remembered by the server for the next page. */

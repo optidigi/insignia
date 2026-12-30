@@ -8,8 +8,6 @@ import type { Analytics, Period } from './analytics.ts';
 export const FEATURES = SWITCHABLE_FEATURES;
 export type FeatureId = SwitchableFeature;
 export type Audience = FeatureAudience;
-/** What can be chosen now. The other one, a share of stores, is only shown. */
-export const AUDIENCES = ['plan', 'test_stores', 'everyone'] as const satisfies readonly Audience[];
 export type Plan = 'none' | 'free' | 'standard' | 'pro';
 
 /**
@@ -129,20 +127,54 @@ export type Problem = {
   dueAt: string | null;
 };
 
+/** One store's use of a feature: on how many UTC days, and the last of them. */
+export type CountedUse = { analyticsId: string; days: number; lastDay: string };
+/** `off`: no key for it. `failed`: no answer. */
+export type FoundUse =
+  { state: 'off' | 'failed' } | { state: 'read'; features: { [feature in FeatureId]?: readonly CountedUse[] } };
 export type FeatureUse = {
   feature: FeatureId;
   audience: Audience;
-  /** Merchants that have it, by the reason they have it. `unknown`: it depends on a plan we don't know. */
-  has: { plan: number; share: number; everyone: number; given: number; unknown: number };
-  /** How many of the stores we marked have it. */
-  marked: number;
+  /** Merchants that have it. */
+  has: number;
+  /** Installed merchants, by the reason they have it or not. */
+  by: Record<FeatureReason, number>;
+  /** Merchants that used it, also ones that don't have it now. Null: that can't be known. */
+  used: { state: 'off' | 'failed' } | { state: 'read'; stores: number | null; onMoreDays: number | null };
+  testStores: number;
   exceptions: { store: ViewedStoreRef; exception: FeatureException }[];
 };
-export type FeatureOverview = {
-  /** How many have Insignia installed. */
-  merchants: number;
+/** `lastUsed` null: no use was counted. */
+export type FeatureStore = ViewedStoreRef &
+  Pick<StoreDetail, 'plan' | 'statistics' | 'uninstalledAt'> & {
+    why: FeatureReason;
+    lastUsed: string | null;
+  };
+/** `usedSince`: the first UTC day that use is counted, when that is less than 30 days ago. */
+type Counted = { merchants: number; plansUnknown: number; statisticsOff: number; usedSince: string | null };
+export type FeatureDetail = FeatureUse &
+  Counted & {
+    /** Merchants that have it now, and merchants that used it but surely don't have it now. */
+    now: FeatureStore[];
+    before: FeatureStore[];
+    changes: LoggedChange[];
+  };
+/** What another choice of who gets a feature does to the installed stores of both views. */
+export type FeaturePreview = {
+  now: Audience;
+  gain: ViewedStoreRef[];
+  lose: ViewedStoreRef[];
+  /** We don't know their plan. It changes for them unless their plan has the feature. */
+  mayGain: ViewedStoreRef[];
+  mayLose: ViewedStoreRef[];
+  /** Other stores whose plan we don't know. */
+  unknown: number;
+  /** How many the new share chooses now, and how many more if their plan, which we don't know, doesn't have it. */
+  chosen: number;
+  mayBeChosen: number;
+};
+export type FeatureOverview = Counted & {
   features: FeatureUse[];
-  productLimits: { store: ViewedStoreRef; exception: LimitException }[];
   /** The test stores that we marked. */
   marked: ViewedStoreRef[];
 };
@@ -233,6 +265,9 @@ export type Change =
    * be an error from PostHog, by its ID there. */
   | { action: 'asked'; problemId: string; to: 'sent' | 'again' };
 
+/** Who gets a feature has a dialog of its own. */
+export type OtherChange = Exclude<Change, { action: 'audience' }>;
+
 export type LoggedChange = {
   id: string;
   at: string;
@@ -251,10 +286,8 @@ export type ChangeContext = {
   problem: Problem | null;
   /** An error that PostHog has. */
   error: CrashGroup | null;
-  feature: FeatureUse | null;
-  /** Stores that gain or lose the feature with this audience; `unknown` depend on a plan we don't know. `testStores`:
-   * how many of the ones that gain or lose it are test stores. */
-  effect: { gain: number; lose: number; unknown: number; testStores: number } | null;
+  /** Only for who gets a feature. */
+  preview: FeaturePreview | null;
   /** What it is now. Saving names it, so that a change made meanwhile isn't overwritten. */
   version: string;
 };
@@ -276,6 +309,9 @@ export interface DashboardData {
   /** The other view, when this store or problem is there. */
   elsewhere(about: { store?: string | undefined; problem?: string | undefined }): Promise<View | null>;
   features(): Promise<FeatureOverview>;
+  feature(id: FeatureId): Promise<FeatureDetail>;
+  audience(feature: FeatureId): Promise<Audience>;
+  productLimits(): Promise<{ store: ViewedStoreRef; exception: LimitException }[]>;
   /** Everything open, oldest first; also what Privacy shows. */
   problems(): Promise<Problem[]>;
   /** What we did about problems and errors, newest first. */
