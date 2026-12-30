@@ -1,20 +1,14 @@
 .tee {
   position: relative;
-  isolation: isolate;
   width: 100%;
   user-select: none;
   aspect-ratio: 1;
 }
-.blank,
-.dye {
+.blank {
   position: absolute;
   inset: 0;
   width: 100%;
   pointer-events: none;
-}
-.dye {
-  mask-size: contain;
-  mix-blend-mode: multiply;
 }
 .print {
   position: absolute;
@@ -211,15 +205,21 @@ header nav {
   color: white;
   padding: clamp(35px, 3.3vw, 53px) 0 18px;
 }
-#demo:before {
-  content: "";
+.dots,
+.orbits {
   position: absolute;
-  inset: 0;
-  background-image: radial-gradient(#fff5 0.8px, transparent 1px);
-  background-size: 21px 21px;
-  mask-image: linear-gradient(transparent 8%, #0007 65%, transparent);
   pointer-events: none;
   z-index: -1;
+}
+#site .dots {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.dots line {
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-dasharray: 0 21;
 }
 .intro {
   position: relative;
@@ -267,56 +267,13 @@ h1 em:after {
   position: relative;
   margin-top: 22px;
 }
-.orbits,
-.orbits i {
-  position: absolute;
+#site .orbits {
   left: 50%;
   top: 49%;
   transform: translate(-50%, -50%);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  pointer-events: none;
-  z-index: -1;
-}
-.orbits {
   width: 65%;
-  mask-image: linear-gradient(transparent, #000 22%, #000 85%, transparent);
-}
-.orbits i {
-  width: 94%;
-  border: 1px solid #fff3;
-}
-.orbits i:first-child {
-  width: 80%;
-  background: #ffffff08;
-}
-.orbits i:nth-child(2) {
-  border-style: dashed;
-}
-.orbits i:last-child {
-  width: 111%;
-}
-.orbits i:before,
-.orbits i:after {
-  content: "";
-  position: absolute;
-  left: 14.6%;
-  top: 14.6%;
-  width: 8px;
-  height: 8px;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: #f9fcff;
-}
-.orbits i:after {
-  left: 85.4%;
-  top: 85.4%;
-}
-.orbits i:nth-child(2) {
-  transform: translate(-50%, -50%) rotate(70deg);
-}
-.orbits i:first-child {
-  transform: translate(-50%, -50%) rotate(151deg);
+  height: auto;
+  aspect-ratio: 1;
 }
 .choose {
   justify-self: center;
@@ -386,8 +343,12 @@ h1 em:after {
   cursor: crosshair;
   outline: none;
 }
-.model .blank {
-  filter: drop-shadow(0 22px 18px #0218444d);
+.model .tee:before {
+  content: "";
+  position: absolute;
+  inset: calc(22px - 12.5%) -12.5% calc(-22px - 12.5%);
+  background: url(/assets/tee-shadow.webp) center / 100%;
+  pointer-events: none;
 }
 #site .model .print {
   cursor: grab;
@@ -576,8 +537,7 @@ h1 em:after {
 .arriving img {
   opacity: 0;
 }
-.mini .blank,
-.mini .dye {
+.mini .blank {
   clip-path: inset(0 round 9px);
 }
 .mini span,
@@ -1353,7 +1313,7 @@ td svg {
     height: 35px;
     padding: 0 9px;
   }
-  .orbits {
+  #site .orbits {
     width: 112%;
     top: 40%;
   }
@@ -1736,15 +1696,6 @@ td svg {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* A moving or held ring under the mask is redrawn on every frame of a scroll: not on phones, and never held. */
-  .orbits i:last-child {
-    transform: translate(-50%, -50%) rotate(14deg);
-  }
-  @media (min-width: 861px) {
-    .orbits i:last-child {
-      animation: drift 4s ease-out;
-    }
-  }
   .model > .tee {
     animation: arrive 0.65s cubic-bezier(0.15, 0.83, 0.2, 1) backwards;
   }
@@ -1755,7 +1706,6 @@ td svg {
   .cursor {
     animation: point 0.75s 1s ease-in-out 2 alternate;
   }
-  .dye,
   .bounds,
   #site button,
   #site a {
@@ -1808,11 +1758,6 @@ td svg {
   @keyframes point {
     to {
       translate: 7px 7px;
-    }
-  }
-  @keyframes drift {
-    from {
-      transform: translate(-50%, -50%);
     }
   }
 }

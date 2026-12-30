@@ -1,7 +1,7 @@
 import type { Artwork, Print } from '@insignia/designer';
 import type { lowResolution } from '@insignia/visualizer/fit';
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import {
   clampArtworkCenter,
   printWidthPercentForArtwork,
@@ -21,7 +21,6 @@ export type Panel = 'designer' | 'sheet';
 export type SectionProps = { t: Translate; data: DemoData; open: (panel: Panel, event?: MouseEvent) => void };
 export type EditorProps = { t: Translate; moved: boolean; change: (next: Print, moved?: boolean) => void };
 type ModalProps = { data: DemoData; t: Translate; close: () => void };
-const shirt = '/assets/tee.webp';
 const sun = '/assets/sun.webp';
 const ridge = '/assets/ridge.svg';
 const flower = '/assets/flower.svg';
@@ -31,6 +30,8 @@ export const samples: Art[] = [
   { url: flower, name: 'Good Days.svg', width: 240, height: 222 },
 ];
 export const colors = ['#ffffff', '#bcdaf7', '#fee5b0', '#9fcab9'];
+/** Drawn beforehand: a mask and blend mode over one photo cost a phone too much on every redraw. */
+export const shirts = ['white', 'sky', 'butter', 'mint'].map((name) => '/assets/tee-' + name + '.webp');
 export const initial: Print = { id: 'front', artworkId: 'custom', size: 2, method: 'print' };
 export const position = {
   id: 'front',
@@ -108,8 +109,7 @@ export function Shirt({ art, print, color, interactive, next }: Mockup & { inter
         move({ x: (100 * (e.clientX - box.left)) / box.width, y: (100 * (e.clientY - box.top)) / box.height });
       }}
     >
-      <img class="blank" src={shirt} alt="" draggable={false} />
-      <div class="dye" style={{ backgroundColor: colors[color], maskImage: 'url(' + shirt + ')' }} />
+      <img class="blank" src={shirts[color]} alt="" draggable={false} />
       {interactive ? (
         <>
           <div class="bounds" />
@@ -179,22 +179,6 @@ export function Shirt({ art, print, color, interactive, next }: Mockup & { inter
     </div>
   );
 }
-async function coloredPhoto(color: number) {
-  if (!color) return shirt;
-  const image = new Image();
-  image.src = shirt;
-  await image.decode();
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 960;
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(image, 0, 0);
-  ctx.globalCompositeOperation = 'multiply';
-  ctx.fillStyle = colors[color];
-  ctx.fillRect(0, 0, 960, 960);
-  ctx.globalCompositeOperation = 'destination-in';
-  ctx.drawImage(image, 0, 0);
-  return canvas.toDataURL('image/webp', 0.9);
-}
 export function Viewer({
   data,
   lang,
@@ -203,14 +187,8 @@ export function Viewer({
   t,
   keyboard,
 }: ModalProps & { lang: string; theme: string; keyboard: boolean }) {
-  const [src, setSrc] = useState<string | null>(null);
   const [state, setState] = useState<'opening' | 'open' | 'failed'>('opening');
   const { art, print, color, colorName } = data;
-  useEffect(() => {
-    coloredPhoto(color)
-      .then(setSrc)
-      .catch(() => setState('failed'));
-  }, []);
   const notice = state !== 'open' && (
     <div class="opening">
       <p role={state === 'failed' ? 'alert' : 'status'}>
@@ -223,7 +201,7 @@ export function Viewer({
       </button>
     </div>
   );
-  if (!src || state === 'failed') return notice;
+  if (state === 'failed') return notice;
   const name = t('Classic T-shirt', 'Klassiek T-shirt');
   const config = {
     id: 'shirt',
@@ -244,7 +222,9 @@ export function Viewer({
     maxQuantity: 1,
     artworkLater: false,
     sizes: [{ id: 'm', label: 'M' }],
-    colors: [{ id: 'shirt', name: colorName, hex: colors[color], availableSizeIds: ['m'], images: { front: src } }],
+    colors: [
+      { id: 'shirt', name: colorName, hex: colors[color], availableSizeIds: ['m'], images: { front: shirts[color] } },
+    ],
     views: [{ id: 'front', label: t('Front', 'Voorkant') }],
     positions: [{ ...position, name: t('Centre front', 'Middenvoor') }],
     methods: [{ id: 'print', label: t('Screen print', 'Zeefdruk') }],

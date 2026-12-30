@@ -542,7 +542,7 @@ jobs:
           get() { code=$(curl -s -o "$served/$2" -w '%{http_code}' "http://127.0.0.1:8080$1"); echo "$1 $code"; [ "$code" = 200 ]; }
           mkdir "$served"
           for p in / /nl /privacy /terms /nl/privacy /nl/voorwaarden /support /nl/support; do get "$p" "page${p//\//-}.html"; done
-          for p in /style.css /logo.png /demo.mp4 /assets/logo.webp /assets/dm.woff2 /assets/tee.webp; do get "$p" other; done
+          for p in /style.css /logo.png /demo.mp4 /assets/logo.webp /assets/dm.woff2 /assets/tee-white.webp; do get "$p" other; done
           # The scripts and styles have hashed names: get what the pages name, then what those files name.
           for _ in 1 2 3; do
             for file in $(grep -rhoE '(/_astro/|"\./)[A-Za-z0-9._-]+\.(js|css)' "$served" | sed 's|.*/||' | sort -u); do
