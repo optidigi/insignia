@@ -151,7 +151,7 @@ export function createLiveSource(from: {
     },
     crashes: from.crashes,
     knownCrashes: from.knownCrashes,
-    passedOn: facts.passedOn,
+    passedOn: (view) => facts.passedOn({ test: view === 'test' }),
     async changes({ store, ids, view, atMost }) {
       const found = await facts.changes({
         ...(store === undefined ? {} : { shopId: store }),

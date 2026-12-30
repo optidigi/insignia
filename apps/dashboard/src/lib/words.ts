@@ -263,22 +263,23 @@ export const testStoreText = ({ markedTest, developmentStore }: Pick<StoreDetail
     .filter(Boolean)
     .join('. ') || 'No';
 
-/** When a report that was passed on needs us again. `kind` is null for an error from PostHog. */
-export function reportReturns(kind: ProblemKind | null): string {
-  if (kind === null) return 'It comes back if it’s still seen 7 days after that.';
-  return kind === 'erasure-held'
-    ? 'It comes back 7 days before Shopify’s 30 days are over.'
-    : 'It goes away once it’s solved.';
+/** When a report that is passed on at that moment needs us again. No problem: it is an error from PostHog. */
+export function reportReturns(problem: Pick<Problem, 'dueAt'> | null, at: Date): string {
+  if (!problem) return 'It comes back if it’s still seen more than 7 days later.';
+  if (!problem.dueAt) return 'It goes away once it’s solved.';
+  return isPressing(problem, at)
+    ? 'It comes back 7 days later, unless it’s solved.'
+    : 'It comes back 7 days before Shopify’s 30 days are over.';
 }
 
-function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext): Explained {
+function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext, now: Date): Explained {
   const words = error && explainError(error.title, error.detail);
-  const now = words ? words.title : problem ? problemTitle(problem) : '';
+  const about = words ? words.title : problem ? problemTitle(problem) : '';
   const bug = words?.state === 'bug';
   if (to === 'again')
     return {
       title: 'Not passed on',
-      now,
+      now: about,
       after: bug ? 'Bug in Insignia' : 'Needs you',
       happens: [bug ? 'It counts again as an open bug.' : 'It counts again as something that needs you.'],
       button: bug ? 'Put back in Bugs' : 'Put back in To do',
@@ -287,7 +288,7 @@ function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext):
     title: 'I’ve passed on the report',
     now: about,
     after: 'Passed on',
-    happens: ['Insignia sends nothing itself.', reportReturns(problem?.kind ?? null)],
+    happens: ['Insignia sends nothing itself.', reportReturns(problem, now)],
     button: 'Passed on',
   };
 }

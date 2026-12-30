@@ -408,7 +408,8 @@ export function createDashboardRepository(db: Kysely<Database>) {
             THEN split_part(c.subject, ':', 2)::uuid END
         WHERE (${shopId ?? null}::text IS NULL OR c.shop_id=${shopId ?? null})
           AND (${ids ?? null}::bigint[] IS NULL OR c.change_id=ANY(${ids ?? null}::bigint[]))
-          AND (${test ?? null}::boolean IS NULL OR ${isTestStore}=${test ?? null}::boolean)
+          AND (${test ?? null}::boolean IS NULL OR CASE WHEN c.shop_id IS NULL
+            THEN coalesce((c.new_value->>'test')::boolean, false) ELSE ${isTestStore} END=${test ?? null}::boolean)
         ORDER BY c.change_id DESC LIMIT ${atMost}`),
 
     async turnStatisticsOff(
@@ -464,8 +465,10 @@ export function createDashboardRepository(db: Kysely<Database>) {
       const whom = toldTo(kind);
       if (!whom || (to === 'sent') === (asked !== null)) return 'unchanged';
       const write = async (tx: DatabaseExecutor, shopId: string | null) => {
-        const about = shopId === null ? {} : { shopId };
-        return recordChange(tx, by, { ...about, action: 'store_asked', subject: id, to: { to, kind, since } });
+        const entry = { action: 'store_asked', subject: id };
+        return shopId === null
+          ? recordChange(tx, by, { ...entry, to: { to, kind, since, test } })
+          : recordChange(tx, by, { ...entry, shopId, to: { to, kind, since } });
       };
       if (whom === 'store') return changeProblem(problem, write);
       // Our own work can be stuck without a store, or after its erasure. Then the log says only in which view it was.

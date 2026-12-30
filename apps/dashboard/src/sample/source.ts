@@ -700,8 +700,8 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     async changes({ store, ids, view, atMost }) {
       return state.log
         .filter((entry) => (store === undefined || entry.storeId === store) && (!ids || ids.includes(entry.id)))
-        .filter(({ storeId }) => view === undefined || about(storeId).test === (view === 'test'))
-        .map(({ storeId, ...entry }) => ({ ...entry, store: reference(storeId) }))
+        .filter(({ storeId, test }) => view === undefined || about(storeId, test).test === (view === 'test'))
+        .map(({ storeId, test: _, ...entry }) => ({ ...entry, store: reference(storeId) }))
         .sort((a, b) => b.at.localeCompare(a.at))
         .slice(0, atMost);
     },

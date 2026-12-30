@@ -100,7 +100,7 @@ export interface Source {
   switches(): Promise<Switches>;
   products(storeId: string): Promise<StoreDetail['products']>;
   problems(): Promise<readonly Problem[]>;
-  requests(): Promise<DataOverview['requests']>;
+  requests(): Promise<Omit<DeletionRequest, 'asked'>[]>;
   background(): Promise<Omit<SystemOverview, 'shopify'> & Pick<DataOverview, 'posthog'> & { installed: number }>;
   /** An error that names no store belongs to Live. */
   crashes(view: View): Promise<FoundCrashes>;

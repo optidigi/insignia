@@ -18,6 +18,7 @@ import {
   errorIssues,
   howOften,
   issueCodes,
+  issueId,
   issueReport,
   issueStates,
   problemAction,
@@ -30,7 +31,7 @@ import { viewPath } from '../../lib/view.ts';
 import { problemTitle, reportReturns } from '../../lib/words.ts';
 
 const { data, view, inView } = Astro.locals;
-const id = Astro.params.id ?? '';
+const id = issueId(Astro.params.id);
 const group = groupProblems(await data.problems()).find(({ all }) => all.some((problem) => problem.id === id));
 const known = group ? undefined : errorIssues(await data.crashes(), data.now()).find((one) => one.id === id);
 const issue = group ? problemIssue(group) : known;
@@ -61,7 +62,7 @@ const where = known?.error.storeRefs ?? [];
         <div>
           <p class="label">What to do</p>
           {state === 'passed' && issue.told ? (
-            <Fragment><p class="font-medium"><PassedOn told={issue.told} /></p><p class="quiet small">{reportReturns(group?.first.kind ?? null)}</p></Fragment>
+            <Fragment><p class="font-medium"><PassedOn told={issue.told} /></p><p class="quiet small">{reportReturns(group?.first ?? null, new Date(issue.told.at))}</p></Fragment>
           ) : (
             <p class="font-medium text-pretty">{issue.todo}</p>
           )}

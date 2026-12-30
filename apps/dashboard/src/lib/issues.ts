@@ -127,7 +127,7 @@ export function errorIssue(error: CrashGroup, now: Date): ErrorIssue | null {
 export const errorIssues = (crashes: Crashes, now: Date) =>
   crashes.state === 'read' ? crashes.groups.flatMap((error) => errorIssue(error, now) ?? []) : [];
 
-const isError = (issue: Issue): issue is ErrorIssue => 'error' in issue;
+export const isError = (issue: Issue): issue is ErrorIssue => 'error' in issue;
 /** The time in a list: how long a problem has been there, or when an error was seen last. */
 export const listedAt = (issue: Issue) => (isError(issue) ? issue.lastAt : issue.firstAt);
 export const issueCodes = (issue: Issue) => [

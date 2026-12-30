@@ -20,7 +20,7 @@ import Time from '../components/Time.astro';
 import Layout from '../layouts/Layout.astro';
 import { count, formatClock, greeting, personName } from '../lib/format.ts';
 import { type Issue, issueHref, listedAt } from '../lib/issues.ts';
-import { daysLeft } from '../lib/problems.ts';
+import { daysLeft, isPressing, workDue } from '../lib/problems.ts';
 import { checkReport } from '../lib/system.ts';
 import { readTodo } from '../lib/todo.ts';
 import { viewWords } from '../lib/view.ts';
@@ -69,6 +69,11 @@ const cards = [
 ].filter(({ issues }) => issues.length);
 const asked = Astro.url.searchParams.get('job');
 const opened = cards.find(({ job }) => job === asked) ?? cards[0];
+const dueTitle = ({ firstAt, problems: [first] }: Issue) => {
+  const [left, work] = [daysLeft(firstAt, now), first ? workDue(first) : ''];
+  return left ? `${count(left, 'day')} left to ${work}` : `Shopify’s 30 days to ${work} are over`;
+};
+const pressing = problems.some((problem) => isPressing(problem, now));
 const back = (job: string) => inView(`/?job=${job}`);
 
 const says = [
@@ -79,11 +84,13 @@ const says = [
       : 'Nothing needs you right now.',
   bugs
     ? `${count(bugs, 'open bug')} in Insignia.`
-    : unread || broken.length
-      ? ''
-      : todo.count
-        ? 'The rest runs fine.'
-        : 'Everything is fine.',
+    : pressing
+      ? 'Shopify’s deadline for a privacy request is close or over.'
+      : unread || broken.length
+        ? ''
+        : todo.count
+          ? 'The rest runs fine.'
+          : 'Everything is fine.',
   `Checked at ${formatClock(now)}.`,
 ];
 const meanwhile = [
@@ -138,9 +145,9 @@ const notLive = counts.installed - counts.live;
     {
       [...urgent, ...passedSoon].map((issue) => (
         <div class="card">
-          <Row as="div" title={`${count(daysLeft(issue.firstAt, now), 'day')} left to delete a store’s data`} href={issueHref(issue.id)} opens="sheet">
+          <Row as="div" title={dueTitle(issue)} href={issueHref(issue.id)} opens="sheet">
             <span slot="tile" class="tile wait"><Clock class="icon" aria-hidden="true" /></span>
-            <Fragment slot="about">{issue.told ? <PassedOn told={issue.told} /> : 'Shopify gives us 30 days. Insignia stopped to be safe.'}</Fragment>
+            <Fragment slot="about">{issue.told ? <PassedOn told={issue.told} /> : `Shopify gives us 30 days. ${issue.area === 'Deletion' ? 'Insignia stopped to be safe.' : 'Insignia couldn’t handle the request.'}`}</Fragment>
             {!issue.told && <Act issue={issue} back={inView('/')} />}
           </Row>
         </div>
@@ -182,7 +189,7 @@ const notLive = counts.installed - counts.live;
       ))
     }
     {
-      todo.count === 0 && !unread && counts.installed > 0 && (
+      todo.count === 0 && !unread && !pressing && counts.installed > 0 && (
         <div class="card empty">
           <span class="tile good"><Done class="icon" aria-hidden="true" /></span>
           <p class="strong">You’re up to date</p>

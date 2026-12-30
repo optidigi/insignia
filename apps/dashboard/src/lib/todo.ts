@@ -3,7 +3,7 @@ import { errorIssues, type Issue, type Job, problemIssues } from './issues.ts';
 import { daysLeft, problemPlace } from './problems.ts';
 import { systemProblems, unreadChecks } from './system.ts';
 
-/** An erasure with fewer days left than this stands above everything else. */
+/** A deadline with fewer days left than this stands above everything else. */
 const SOON = 20;
 
 /** Everything that is open, by what we do about it. `system` is null where another view already shows it. */
@@ -15,10 +15,12 @@ export function readTodo(
   const erasures = problemIssues(found.problems.filter((problem) => problemPlace(problem) === '/privacy'));
   const errors = [...problemIssues(listed), ...errorIssues(found.crashes, now)];
   const broken = found.system ? systemProblems(found.system, now) : [];
-  const soon = erasures.filter(({ firstAt }) => daysLeft(firstAt, now) < SOON);
+  const soon = [...erasures, ...errors].filter(
+    ({ problems: [first], firstAt }) => first?.dueAt && daysLeft(firstAt, now) < SOON,
+  );
   const urgent = soon.filter(({ job }) => job);
   const needs = errors.filter(({ job }) => job);
-  const rest = [...needs, ...erasures.filter((issue) => issue.job && !urgent.includes(issue))];
+  const rest = [...needs, ...erasures].filter((issue) => issue.job && !urgent.includes(issue));
   const of = (job: Job) => rest.filter((issue) => issue.job === job);
   const inState = (state: Issue['state']) => errors.filter((issue) => issue.state === state);
   const [wait, bug] = [inState('wait'), inState('bug')];

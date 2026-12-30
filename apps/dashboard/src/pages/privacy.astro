@@ -30,8 +30,13 @@ const states = {
   waiting: ['wait', 'Starts soon'],
   running: ['wait', 'Deleting now'],
   held: ['bad', 'Needs you'],
+  passed: ['wait', 'Passed on'],
   done: ['good', 'Done'],
 } as const;
+const left = (askedAt: string) => {
+  const days = daysLeft(askedAt, now);
+  return days ? `${count(days, 'day')} left` : 'the 30 days are over';
+};
 const lists = {
   all: [...requests].sort((a, b) => Number(a.state === 'done') - Number(b.state === 'done')),
   open: requests.filter(({ state }) => state !== 'done'),
@@ -60,7 +65,7 @@ const byMail = [
       <ul class="card">
         {issues.map((issue) => (
           <Row title={issue.title} href={issueHref(issue.id)} opens="sheet">
-            <Fragment slot="about">{issue.store && <Fragment><StoreName store={issue.store} /> · </Fragment>}{count(daysLeft(issue.firstAt, now), 'day')} left{issue.told && <Fragment> · <PassedOn told={issue.told} /></Fragment>}</Fragment>
+            <Fragment slot="about">{issue.store && <Fragment><StoreName store={issue.store} /> · </Fragment>}{left(issue.firstAt)}{issue.told && <Fragment> · <PassedOn told={issue.told} /></Fragment>}</Fragment>
             {issue.told ? <PutBack issue={issue} back={inView('/privacy')} /> : <Act issue={issue} back={inView('/privacy')} />}
           </Row>
         ))}
@@ -68,14 +73,14 @@ const byMail = [
     )}
     <ul class="card">
       {shown.map((request) => {
-        const [mark, name] = states[request.state];
+        const [mark, name] = states[request.asked ? 'passed' : request.state];
         return (
           <li class="row">
             <div class="text">
               <p class="font-medium">{kinds[request.kind]}</p>
               <p class="quiet small">
                 {request.store ? <StoreName store={request.store} /> : 'Address deleted too'} · asked <Time at={request.askedAt} />{request.orders !== null && ` · ${count(request.orders, 'order')}`}
-                {request.state === 'done' ? request.finishedAt && request.kind !== 'copy' && ` · done on ${formatDay(request.finishedAt)}` : ` · ${count(daysLeft(request.askedAt, now), 'day')} left`}
+                {request.state === 'done' ? request.finishedAt && request.kind !== 'copy' && ` · done on ${formatDay(request.finishedAt)}` : ` · ${left(request.askedAt)}`}
               </p>
             </div>
             <Status kind={mark}>{request.kind === 'copy' && request.state === 'done' ? 'Ready in Insignia' : name}</Status>

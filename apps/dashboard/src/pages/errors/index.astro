@@ -12,7 +12,7 @@ import Tabs from '../../components/Tabs.astro';
 import Time from '../../components/Time.astro';
 import Layout from '../../layouts/Layout.astro';
 import { count, personName } from '../../lib/format.ts';
-import { type ErrorIssue, type Issue, issueHref, issueStates, listedAt } from '../../lib/issues.ts';
+import { type Issue, isError, issueHref, issueStates, listedAt } from '../../lib/issues.ts';
 import { readTodo } from '../../lib/todo.ts';
 import { changeText } from '../../lib/words.ts';
 
@@ -48,7 +48,7 @@ const lists: Record<Filter, Issue[]> = {
 const link = (name: Filter) => (name === 'all' ? '/errors' : `/errors?show=${name}`);
 const issues = lists[filter];
 const unread = crashes.state !== 'read' && filter !== 'handled';
-const times = (issue: Issue) => ('error' in issue ? (issue as ErrorIssue).error.times : null);
+const times = (issue: Issue) => (isError(issue) ? issue.error.times : null);
 ---
 
 <Layout title="All errors" parent="/errors">
@@ -70,8 +70,8 @@ const times = (issue: Issue) => ('error' in issue ? (issue as ErrorIssue).error.
           </Fragment>
           {issue.told ? (
             <div class="act"><Status kind="good">{issueStates[issue.state]}</Status><PutBack issue={issue} back={inView(link(filter))} /></div>
-          ) : 'error' in issue && issue.state === 'bug' ? (
-            <a class="button" href={(issue as ErrorIssue).error.url} rel="noreferrer">Open<span class="sr-only"> in PostHog</span><Out class="out" aria-hidden="true" /></a>
+          ) : isError(issue) && issue.state === 'bug' ? (
+            <a class="button" href={issue.error.url} rel="noreferrer">Open<span class="sr-only"> in PostHog</span><Out class="out" aria-hidden="true" /></a>
           ) : (
             <Act issue={issue} back={inView(link(filter))} />
           )}

@@ -14,7 +14,7 @@ import { AUDIENCES, FEATURES, type Problem, type ProblemKind, type StoreFilter }
 import { ownPath } from '../src/lib/back.ts';
 import { errorIssues, problemAction, problemIssue, problemIssues } from '../src/lib/issues.ts';
 import { storeMessage, toldTo } from '../src/lib/messages.ts';
-import { needsUsNow } from '../src/lib/problems.ts';
+import { isPressing, needsUsNow } from '../src/lib/problems.ts';
 import { readTodo } from '../src/lib/todo.ts';
 import type { View } from '../src/lib/view.ts';
 import { changeText, reportReturns } from '../src/lib/words.ts';
@@ -291,6 +291,17 @@ test('a report about a deadline says when it needs us again, and near it not eve
   assert.match(reportReturns(days(-1), now), /7 days later, unless/);
   assert.match(reportReturns({ dueAt: null }, now), /once it’s solved/);
   assert.match(reportReturns(null, now), /still seen more than 7 days later/);
+});
+
+test('a failed privacy message has its deadline on Home, also once it was passed on, and is counted once', async () => {
+  const [found] = (await sample().problems()).filter(({ kind }) => kind === 'message-failed');
+  assert.ok(found?.dueAt);
+  const todo = (asked: Problem['asked']) =>
+    readTodo({ problems: [{ ...found, asked }], crashes: { state: 'read', groups: [] }, system: null }, now);
+  const open = todo(null);
+  assert.deepEqual([open.count, open.urgent.length, open.passedSoon.length, open.errors.all.length], [1, 1, 0, 1]);
+  const passed = todo({ at: now.toISOString(), by: 'a@example.com' });
+  assert.deepEqual([passed.count, passed.passedSoon.length, passed.errors.passed.length], [0, 1, 1]);
 });
 
 test('there is a message for the store only where it can do something', async () => {

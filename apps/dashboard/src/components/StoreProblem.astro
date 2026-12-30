@@ -38,7 +38,7 @@ const handled =
   issue.job ? (
     <section class="card problem">
       <span class="tile bad"><AreaIcon area={issue.area} /></span>
-      <div class="text" data-copying>
+      <div class="text" data-copying={issue.job === 'write' ? '' : undefined}>
         <h2><a href={inView(issueHref(issue.id))} data-opens="sheet" class="strong tap">{issue.title}</a>{' '}{issue.detail && <span class="quiet wrap-anywhere">{issue.detail}</span>}</h2>
         <p class="quiet">{issue.what} First seen {ago(issue.firstAt, now)}.</p>
         {issue.job === 'write' && message ? (
@@ -59,7 +59,7 @@ const handled =
         <div class="text">
           <h2 class="font-medium">{told ? issueStates[state] : issue.title}</h2>
           <p class="quiet small">
-            {told ? <Fragment><a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">{issue.title}</a>. {passed ? <PassedOn told={told} /> : `Message marked as sent ${ago(told.at, now)}`}. {passed ? reportReturns(first?.kind ?? null) : 'This goes away once it’s solved.'}</Fragment> : <Fragment>{issue.todo}{' '}<a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">Details</a></Fragment>}
+            {told ? <Fragment><a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">{issue.title}</a>. {passed ? <PassedOn told={told} /> : `Message marked as sent ${ago(told.at, now)}`}. {passed ? reportReturns(first ?? null, new Date(told.at)) : 'This goes away once it’s solved.'}</Fragment> : <Fragment>{issue.todo}{' '}<a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">Details</a></Fragment>}
           </p>
         </div>
         {told && (

@@ -28,5 +28,16 @@ const TERM = 30;
 export const daysLeft = (askedAt: string, now: Date) =>
   Math.max(0, TERM - Math.floor((now.getTime() - Date.parse(askedAt)) / DAY));
 
+const WORK: Record<string, string> = {
+  'customers/redact': 'delete a shopper’s data',
+  'customers/data_request': 'send a shopper’s data to the store',
+};
+/** What Shopify waits for, of a problem with a deadline. */
+export const workDue = ({ code }: Pick<Problem, 'code'>) => WORK[code.split(' ')[0] ?? ''] ?? 'delete a store’s data';
+
+/** Less than 7 days before the deadline, or after it. Then not everything is fine, also when it was passed on. */
+export const isPressing = ({ dueAt }: Pick<Problem, 'dueAt'>, now: Date) =>
+  dueAt !== null && Date.parse(dueAt) - now.getTime() < 7 * DAY;
+
 /** The screen that shows it. */
 export const problemPlace = ({ kind }: Problem) => (kind === 'erasure-held' ? '/privacy' : '/errors');

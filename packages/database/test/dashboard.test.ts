@@ -500,6 +500,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     expect(await toldDaysAgo('5'), 'in the last week').toBeNull();
     expect(await passOn('sent')).toEqual({ id: expect.any(String) });
     expect((await held()).asked).not.toBeNull();
+    // From then on it holds for 7 days, also after the 30.
+    await begun('31');
+    expect(await toldDaysAgo('6.9')).not.toBeNull();
+    expect(await toldDaysAgo('7.1')).toBeNull();
+    expect(await passOn('sent')).toEqual({ id: expect.any(String) });
     expect(await passOn('again')).toEqual({ id: expect.any(String) });
     expect((await held()).asked).toBeNull();
     // The store is gone, but it was a test store.
@@ -539,14 +544,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       const { since, dueAt } = await find(id);
       expect(Date.parse(dueAt ?? '') - Date.parse(since), topic).toBe(30 * 24 * 60 * 60_000);
       expect((await facts.requests()).find((request) => request.id === id)).toMatchObject({ state: 'held' });
-      expect(await passOn(id)).toBe('changed');
+      expect(await passOn(id)).toEqual({ id: expect.any(String) });
       expect((await find(id)).asked).not.toBeNull();
       await early(id);
       expect((await find(id)).asked, topic).toBeNull();
     }
     const other = await receive('app/uninstalled', 24);
     expect((await find(other)).dueAt).toBeNull();
-    expect(await passOn(other)).toBe('changed');
+    expect(await passOn(other)).toEqual({ id: expect.any(String) });
     await early(other);
     expect((await find(other)).asked).not.toBeNull();
   });
@@ -570,7 +575,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     ]);
     // The same error in Test is passed on there.
     expect(await facts.passedOn({ test: true })).toEqual([]);
-    expect(await facts.passOnError(asker, { ...error, test: true }, 'sent')).toBe('changed');
+    expect(await facts.passOnError(asker, { ...error, test: true }, 'sent')).toEqual({ id: expect.any(String) });
     expect(await told()).toEqual(first);
     const lines = async (test: boolean) =>
       (await facts.changes({ test, atMost: 99 })).filter(({ about }) => about === error.id).length;

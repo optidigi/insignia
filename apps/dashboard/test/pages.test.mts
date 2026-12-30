@@ -291,7 +291,9 @@ test('a report that was passed on leaves the count and stands under Handled, als
     return (await ask('busy', to.pathname + to.search)).html;
   };
   const [needs = 0, bugs = 0, handled = 0] = await numbers();
-  const erasure = / href="\/errors\/([^"?]*)/.exec(mainOf((await ask('busy', '/privacy')).html))?.[1] ?? '';
+  const erasure = decodeURIComponent(
+    / href="\/errors\/([^"?]*)/.exec(mainOf((await ask('busy', '/privacy')).html))?.[1] ?? '',
+  );
   const said = await passOn(erasure);
   assert.match(said, /Passed on ·/);
   assert.match(said, /Undo/);
