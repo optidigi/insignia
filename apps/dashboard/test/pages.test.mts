@@ -96,6 +96,10 @@ test('the menu counts what needs us as Home does', async () => {
   const [, linked] = /All errors (\d+)/.exec(text) ?? [];
   const errors = (await ask('busy', '/errors')).html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
   assert.equal(/ All (\d+) Needs you/.exec(errors)?.[1], linked);
+  const [, needs] = / Needs you (\d+)/.exec(errors) ?? [];
+  assert.ok(Number(needs));
+  for (const page of [text, errors]) assert.equal(/ Errors (\d+) need you/.exec(page)?.[1], needs);
+  assert.doesNotMatch((await ask('quiet', '/')).html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '), / Errors \d/);
 });
 
 /** Every page that a view's links lead to, with what is opened over a page and what they redirect to. */
