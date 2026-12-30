@@ -6,6 +6,7 @@ import Page from '../../components/Page.astro';
 import PassedOn from '../../components/PassedOn.astro';
 import PutBack from '../../components/PutBack.astro';
 import Row from '../../components/Row.astro';
+import SeenAt from '../../components/SeenAt.astro';
 import Status from '../../components/Status.astro';
 import StoreName from '../../components/StoreName.astro';
 import Tabs from '../../components/Tabs.astro';
@@ -63,7 +64,7 @@ const times = (issue: Issue) => (isError(issue) ? issue.error.times : null);
       {issues.map((issue) => (
         <Row title={issue.title} href={issueHref(issue.id)} opens="sheet">
           <Fragment slot="about">
-            {issue.store ? <StoreName store={issue.store} /> : issue.stores > 0 ? count(issue.stores, 'store') : 'Insignia itself'}
+            {issue.store ? <StoreName store={issue.store} /> : isError(issue) && issue.stores > 0 ? <SeenAt issue={issue} /> : issue.stores > 0 ? count(issue.stores, 'store') : 'Insignia itself'}
             {issue.detail && ` · ${issue.detail}`}
             {times(issue) !== null && ` · at least ${count(times(issue) ?? 0, 'time')}`}
             {issue.state === 'wait' && ` · ${issue.next}`}{filter === 'all' && issue.state === 'bug' && ` · ${issueStates.bug}`} · {issue.state === 'passed' && issue.told ? <PassedOn told={issue.told} /> : <Time at={listedAt(issue)} />}

@@ -1,0 +1,15 @@
+---
+import { count } from '../lib/format.ts';
+import type { ErrorIssue } from '../lib/issues.ts';
+import StoreName from './StoreName.astro';
+
+interface Props {
+  issue: ErrorIssue;
+}
+const NAMES = 3;
+const { error, stores } = Astro.props.issue;
+const names = error.storeRefs.slice(0, NAMES);
+const more = Math.max(stores, error.storeRefs.length) - names.length;
+---
+
+{count(Math.max(stores, names.length), 'store')}{names.map((store, at) => <Fragment>{at ? ', ' : ': '}<StoreName store={store} /></Fragment>)}{names.length > 0 && more > 0 && ` and ${more} more`}
