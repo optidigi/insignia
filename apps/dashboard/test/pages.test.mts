@@ -136,7 +136,7 @@ test('Home says that everything is fine only when bugs are read and there are no
   assert.deepEqual(await says('stopped'), [false, 'Errors in Insignia can’t be read']);
 });
 
-test('the menu counts what needs us as Home does', async () => {
+test('the menu counts what needs us as Home does, and at Errors all that are open', async () => {
   const { html } = await ask('busy', '/');
   const text = html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
   const [, menu] = /Home (\d+) need you/.exec(text) ?? [];
@@ -145,10 +145,10 @@ test('the menu counts what needs us as Home does', async () => {
   assert.equal(menu, said);
   const [, linked] = /All errors (\d+)/.exec(text) ?? [];
   const errors = (await ask('busy', '/errors')).html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-  assert.equal(/ All (\d+) Needs you/.exec(errors)?.[1], linked);
-  const [, needs] = / Needs you (\d+)/.exec(errors) ?? [];
-  assert.ok(Number(needs));
-  for (const page of [text, errors]) assert.equal(/ Errors (\d+) need you/.exec(page)?.[1], needs);
+  const [, all] = / All (\d+) Needs you/.exec(errors) ?? [];
+  assert.ok(Number(all));
+  assert.equal(linked, all);
+  for (const page of [text, errors]) assert.equal(/ Errors (\d+) open/.exec(page)?.[1], all);
   assert.doesNotMatch((await ask('quiet', '/')).html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '), / Errors \d/);
 });
 

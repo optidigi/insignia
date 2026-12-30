@@ -28,13 +28,16 @@ function open() {
     (error) => log('dashboard_database_connection_lost', { code: (error as { code?: unknown })?.code ?? null }),
   );
   const posthog = createPostHog(settings.posthog);
+  const crashReader = createCrashReader(posthog);
+  // Asks now, so that the menu has its number on the first page too.
+  for (const view of ['live', 'test'] as const) crashReader.knownCrashes(view);
   return {
     environment: environmentOf(settings.origin),
     door: createDoor(settings),
     source: createLiveSource({
       facts: createDashboardFacts(pool),
       board: createSwitchboard(pool),
-      ...createCrashReader(posthog),
+      ...crashReader,
       designerUse: createDesignerReader(posthog),
       featureUse: createFeatureUseReader(posthog),
       eventsUrl: (analyticsId) => posthog && storeEventsUrl(posthog.project, analyticsId),
