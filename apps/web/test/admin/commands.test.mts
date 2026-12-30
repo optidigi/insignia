@@ -249,6 +249,14 @@ test('only an account without product rights gets the code for it; another 403 s
   assert.deepEqual(await read({}, '/api/admin/products?shop=other.myshopify.com'), { error: 'Shop mismatch' });
 });
 
+test('the product list tells whether this person may change products', async () => {
+  for (const canEdit of [true, false]) {
+    const h = deps({ authenticate: async () => ({ ...identity, canEdit }) });
+    const response = await handleAdminRequest(request('/api/admin/products'), h.services, { kind: 'list' });
+    assert.equal((await response.json()).canEdit, canEdit);
+  }
+});
+
 test('mutation refuses cross-origin and staff denial before invoking command', async () => {
   const h = deps({ authenticate: async () => ({ ...identity, canEdit: false }) });
   const body = { draftVersion: '1', draft: { version: 'm5-merchant-draft-v1' } };

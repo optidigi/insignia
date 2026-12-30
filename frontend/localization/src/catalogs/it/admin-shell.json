@@ -125,7 +125,8 @@
   "hostBack": "Torna a {{destination}}",
   "errors": {
     "shopifyBusy": "Shopify è occupato in questo momento, quindi non è stato modificato nulla. Attendi qualche secondo e riprova.",
-    "productAccess": "Per vedere questa sezione ti serve l'autorizzazione Prodotti in Shopify. Chiedi al proprietario del negozio di assegnarla al tuo account."
+    "productAccess": "Per vedere questa sezione ti serve l'autorizzazione Prodotti in Shopify. Chiedi al proprietario del negozio di assegnarla al tuo account.",
+    "orderAccess": "Per vedere questa sezione ti serve l'autorizzazione Ordini in Shopify. Chiedi al proprietario del negozio di assegnarla al tuo account."
   },
   "help": {
     "heading": "Assistenza",

@@ -44,6 +44,7 @@
     "body": "Let customers add their own artwork to your products."
   },
   "products": {
+    "viewOnly": "You can view this but not change it. To make changes, ask the store owner for permission to edit products in Shopify.",
     "addHeading": "Add a product",
     "customizeHeading": "Make a product customizable",
     "addBody": "Add a product in Shopify, then choose where customers can add artwork.",

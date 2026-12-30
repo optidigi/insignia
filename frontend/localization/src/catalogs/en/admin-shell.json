@@ -125,7 +125,8 @@
   "hostBack": "Back to {{destination}}",
   "errors": {
     "shopifyBusy": "Shopify is busy right now, so nothing was changed. Wait a few seconds and try again.",
-    "productAccess": "You need the Products permission in Shopify to see this. Ask the store owner to give your account that permission."
+    "productAccess": "You need the Products permission in Shopify to see this. Ask the store owner to give your account that permission.",
+    "orderAccess": "You need the Orders permission in Shopify to see this. Ask the store owner to give your account that permission."
   },
   "help": {
     "heading": "Help",

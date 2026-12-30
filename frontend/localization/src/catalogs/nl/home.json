@@ -44,6 +44,7 @@
     "body": "Laat klanten zelf een ontwerp aan je producten toevoegen."
   },
   "products": {
+    "viewOnly": "Je kunt dit bekijken, maar niet wijzigen. Wil je iets wijzigen, vraag de winkeleigenaar dan om de machtiging om producten in Shopify te bewerken.",
     "addHeading": "Een product toevoegen",
     "customizeHeading": "Een product personaliseerbaar maken",
     "addBody": "Voeg een product toe in Shopify en kies daarna waar klanten een ontwerp kunnen toevoegen.",

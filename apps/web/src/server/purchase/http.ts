@@ -10,6 +10,7 @@ import {
 } from '@insignia/contracts';
 import type { AdminFailureDiagnostic } from '@insignia/observability';
 import { AdminOnlineIdentityError } from '@insignia/shopify';
+import { ORDERS_PERMISSION_REQUIRED } from '../../shared/config-rejection.ts';
 import { AdminRecoveryAuthorityError } from '../admin/auth.ts';
 import type { AdminActor } from '../admin/contracts.js';
 import {
@@ -89,6 +90,7 @@ export async function handlePurchaseRequest(
     }
     authenticated = true;
     if (!validActor(actor, Date.now())) throw new HttpError(401, 'UNAUTHORIZED');
+    if (!actor.canReadOrders) throw new HttpError(403, ORDERS_PERMISSION_REQUIRED);
     if (!canReadPurchaseRecords(actor)) throw new HttpError(403, 'PERMISSION_REQUIRED');
     const url = new URL(request.url);
     if (url.searchParams.has('shop') && url.searchParams.get('shop') !== actor.shop)

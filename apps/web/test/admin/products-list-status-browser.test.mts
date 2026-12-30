@@ -295,3 +295,39 @@ test('an address with one of Shopify’s own cursors opens the first page', { ti
   assert.deepEqual(cursors, [null]);
   assert.equal(new URL(f.page.url()).searchParams.has('cursor'), false);
 });
+
+for (const canEdit of [false, undefined])
+  test(`the Products list for staff ${canEdit === false ? 'who may only view products' : 'whose rights are not told'}`, {
+    timeout: 30000,
+  }, async (t) => {
+    const f = await fixture(t, { billing: { setupCopy: true, logoLater: true } });
+    await f.page.addInitScript(() => {
+      Object.assign(window.shopify, { resourcePicker: async () => undefined });
+    });
+    await f.page.route('**/api/admin/products?*', (route) =>
+      route.fulfill({
+        json: {
+          products: [{ ...product, configurationSummary: { ...published, draftVersion: '1' } }],
+          nextCursor: null,
+          canEdit,
+        },
+      }),
+    );
+    await f.page.goto(`${f.base}/admin/products?locale=en`);
+    await f.page.getByRole('checkbox', { name: `Select ${product.title}` }).click();
+    const actions = f.page.locator('.resource-selection-desktop');
+    await actions.getByText('Preview in store', { exact: true }).waitFor();
+    await f.page.waitForLoadState('networkidle');
+    assert.deepEqual(
+      await actions.locator('button').allInnerTexts(),
+      canEdit === false
+        ? ['Download summary', 'Preview in store']
+        : ['Copy setup to products', 'Download summary', 'Preview in store', 'Remove setup'],
+    );
+    assert.equal(
+      await f.page
+        .locator('s-button[slot="primary-action"]', { hasText: 'Configure product' })
+        .evaluate((button: HTMLButtonElement) => button.disabled),
+      canEdit === false,
+    );
+  });

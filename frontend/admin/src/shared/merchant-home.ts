@@ -25,6 +25,8 @@ export type HomeProductsPanel =
       catalog: 'no-products' | 'unconfigured' | 'configured' | 'unknown';
       drafts: HomeProduct[];
       canConfigure: boolean;
+      /** The account may see products but not change them. */
+      viewOnly?: boolean;
       hasPublishedProduct?: boolean;
       createProductHref?: string;
     };
@@ -62,6 +64,8 @@ export interface HomeOrderTask {
 
 export type HomeOrdersPanel =
   | HomeReadState
+  /** Refused for another reason than a missing right. */
+  | { state: 'refused' }
   | {
       state: 'ready';
       items: HomeOrder[];

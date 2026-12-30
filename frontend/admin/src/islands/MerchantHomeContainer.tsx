@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import ChooseProductsDialog from '../plan/choose-products-dialog';
 import { withAdminLocale } from '../shared/admin-i18n';
-import { authenticatedJson, isShopifyBusy, lacksProductAccess } from '../shared/admin-request';
+import { authenticatedJson, isShopifyBusy, lacksOrderAccess, lacksProductAccess } from '../shared/admin-request';
 import { planEnding } from '../shared/billing-status';
 import type { BillingView } from '../shared/billing-view';
 import { createShopifyProduct } from '../shared/create-product.ts';
@@ -151,7 +151,8 @@ function MerchantHomeContainer() {
       const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
       if (status === 401) setSessionLost(true);
       if (panel === 'orders') setStatistics(undefined);
-      if (panel === 'products' ? lacksProductAccess(error) : status === 403) update({ state: 'restricted' });
+      if (panel === 'products' ? lacksProductAccess(error) : lacksOrderAccess(error)) update({ state: 'restricted' });
+      else if (panel === 'orders' && status === 403) setOrders({ state: 'refused' });
       else update(isShopifyBusy(error) ? { state: 'failed', reason: 'busy' } : { state: 'failed' });
     }
   }
@@ -169,7 +170,7 @@ function MerchantHomeContainer() {
         setGuidanceEditable(value.canEdit === true);
         setGuidanceFailure(null);
       } catch (error) {
-        if (!mounted.current) return;
+        if (!mounted.current || lacksProductAccess(error)) return;
         const failure = guidanceFailureFrom(error);
         const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
         // Right after an install the store's access takes a few seconds to set up, so retry quietly. A permission
@@ -322,7 +323,9 @@ function MerchantHomeContainer() {
         dispatchGuidance({ type: 'preferences-loaded', ...saved.guidance });
         setGuidanceFailure(null);
       } catch (error) {
-        if (mounted.current) setGuidanceFailure(guidanceFailureFrom(error));
+        if (!mounted.current) return;
+        if (lacksProductAccess(error)) setProducts({ state: 'restricted' });
+        else setGuidanceFailure(guidanceFailureFrom(error));
       }
     });
   }
@@ -355,7 +358,7 @@ function MerchantHomeContainer() {
                 ),
               }
             : {}),
-          ...(setup
+          ...(setup && products.state !== 'restricted'
             ? { setup: { ...setup, initiallyCollapsed: orders.state === 'ready' && orders.items.length > 0 } }
             : {}),
           ...(planNotice ? { notice: planNotice } : {}),

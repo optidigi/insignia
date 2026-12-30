@@ -26,7 +26,7 @@ import OrdersTableSkeleton from '../components/OrdersTableSkeleton';
 import PaymentStatusBadge from '../components/PaymentStatusBadge';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
-import { authenticatedJson } from '../shared/admin-request';
+import { authenticatedJson, lacksOrderAccess } from '../shared/admin-request';
 import { type ArtworkFilter, artworkStatus, orderMethods, parseArtworkFilter } from '../shared/artwork-status';
 import { isOrderCursorStack, orderCursorTrail, orderDetailHref } from '../shared/orders-return-path';
 import { formatShopDateTime, PurchaseListViewSchema } from '../shared/purchase-presentation.ts';
@@ -124,7 +124,10 @@ function OrdersOverview({
   supportsServerQueries?: boolean;
   monthlyBilling?: boolean;
 }) {
-  const { productionTools, productionToolsUpgrade } = useMonthlyBilling(monthlyBilling);
+  const { productionTools, productionToolsUpgrade } = useMonthlyBilling(
+    monthlyBilling,
+    '/api/admin/billing?for=orders',
+  );
   const productionToolsNoteId = productionToolsUpgrade ? PRODUCTION_TOOLS_NOTE_ID : undefined;
   const serverQueries =
     supportsServerQueries ||
@@ -140,6 +143,7 @@ function OrdersOverview({
   const { selectedIds, artworkFilter, search, serverQuery } = flow;
   const page = flow.read.value;
   const hasLoaded = flow.read.hasLoaded;
+  const [forbidden, setForbidden] = useState(false);
   const status = flow.read.phase === 'failed' || flow.read.phase === 'missing' ? 'error' : flow.read.phase;
   const [now, setNow] = useState(() => new Date());
   const searchValue = useRef('');
@@ -196,6 +200,7 @@ function OrdersOverview({
     } catch (error) {
       if (generation.current !== request) return;
       const denied = error instanceof Error && 'status' in error && [401, 403].includes(Number(error.status));
+      setForbidden(lacksOrderAccess(error));
       dispatch({ type: 'read-failed', request, denied });
     } finally {
       if (generation.current === request) pending.current = false;
@@ -229,6 +234,7 @@ function OrdersOverview({
       generation.current++;
       pending.current = false;
       clearSelection();
+      setForbidden(lacksOrderAccess(error));
       dispatch({ type: 'access-revoked', request: generation.current });
     }
   }
@@ -429,7 +435,12 @@ function OrdersOverview({
   );
   return (
     <s-page heading={t('orders:pageTitle')} inlineSize="large">
-      {status === 'denied' && (
+      {status === 'denied' && forbidden && (
+        <s-section>
+          <s-paragraph>{t('admin-shell:errors.orderAccess')}</s-paragraph>
+        </s-section>
+      )}
+      {status === 'denied' && !forbidden && (
         <s-banner heading={t('orders:errors.accessHeading')} tone="critical">
           {t('orders:errors.accessDescription')}
         </s-banner>

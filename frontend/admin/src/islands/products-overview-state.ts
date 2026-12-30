@@ -1,7 +1,7 @@
 import type { CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
 import type { CatalogProduct } from '../shared/admin-view.js';
 
-export type ProductPage = { products: CatalogProduct[]; nextCursor: string | null };
+export type ProductPage = { products: CatalogProduct[]; nextCursor: string | null; canEdit?: boolean };
 export type ConfigurationFilter = 'all' | 'draft' | 'published';
 type ProductNotice = CustomerPreviewFailure | 'summary-download-failed';
 /** `forbidden`: the account lacks the Products permission. `session`: signing in again may help. */

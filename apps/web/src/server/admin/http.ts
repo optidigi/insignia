@@ -462,7 +462,10 @@ async function handleAuthenticatedAdminRequest(
   const actor = authenticated;
   if (url.searchParams.has('shop') && url.searchParams.get('shop') !== actor.shop)
     return adminJson(403, { error: 'Shop mismatch' });
-  if (!actor.canRead) return adminJson(403, { error: 'Read permission required', code: READ_PERMISSION_REQUIRED });
+  const ordersPlan =
+    route.kind === 'billing' && url.searchParams.get('for') === 'orders' && !actor.canRead && actor.canReadOrders;
+  if (!actor.canRead && !ordersPlan)
+    return adminJson(403, { error: 'Read permission required', code: READ_PERMISSION_REQUIRED });
 
   try {
     if (route.kind === 'methods' || route.kind === 'method') {
@@ -539,9 +542,12 @@ async function handleAuthenticatedAdminRequest(
     }
     if (route.kind === 'billing') {
       if (request.method !== 'GET') return adminJson(405, { error: 'Method not allowed' });
-      return services.billing
-        ? adminJson(200, await services.billing(actor))
-        : adminJson(503, { error: 'Billing status unavailable' });
+      if (!services.billing) return adminJson(503, { error: 'Billing status unavailable' });
+      const billing = await services.billing(actor);
+      return adminJson(
+        200,
+        ordersPlan ? { productionTools: billing.productionTools, code: READ_PERMISSION_REQUIRED } : billing,
+      );
     }
     if (route.kind === 'setup-status') {
       if (request.method !== 'GET' && request.method !== 'POST') return adminJson(405, { error: 'Method not allowed' });
@@ -639,14 +645,15 @@ async function handleAuthenticatedAdminRequest(
           return adminJson(422, { error: 'Invalid search' });
         return adminJson(
           200,
-          await readWithCurrentGrant(request, services, actor, (current) =>
-            services.catalog.list(current, {
+          await readWithCurrentGrant(request, services, actor, async (current) => ({
+            ...(await services.catalog.list(current, {
               query,
               cursor,
               limit,
               ...(configuration ? { configuration } : {}),
-            }),
-          ),
+            })),
+            canEdit: current.canEdit,
+          })),
         );
       }
       if (!PRODUCT_ID.test(route.productId)) return adminJson(404, { error: 'Product not found' });

@@ -7,6 +7,7 @@ export interface AdminMessageTable {
   'admin-shell:adminPageSkeleton.loadingProductConfiguration': object;
   'admin-shell:adminPageSkeleton.loadingProducts': object;
   'admin-shell:adminPageSkeleton.method': object;
+  'admin-shell:errors.orderAccess': object;
   'admin-shell:errors.productAccess': object;
   'admin-shell:errors.shopifyBusy': object;
   'admin-shell:failure.body': object;
@@ -1205,6 +1206,7 @@ export interface AdminMessageTable {
   'home:products.draftUnpublished': object;
   'home:products.openShopify': object;
   'home:products.view': object;
+  'home:products.viewOnly': object;
   'home:sections.customizedOrders': object;
   'home:sections.drafts': object;
   'home:sections.home': object;

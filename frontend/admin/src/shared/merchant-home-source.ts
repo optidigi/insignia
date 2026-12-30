@@ -25,6 +25,7 @@ const productsSchema = z.object({
     )
     .max(100),
   nextCursor: z.string().nullable(),
+  canEdit: z.boolean().optional(),
 });
 type ReadyProducts = Extract<HomeProductsPanel, { state: 'ready' }>;
 /** Whether a page of products holds any, or a later page may. */
@@ -59,6 +60,7 @@ export function homeProductsFromResponse(
       ...(p.imageUrl?.startsWith('https://') ? { thumbnail: p.imageUrl } : {}),
     })),
     canConfigure: true,
+    ...(page.canEdit === false && { viewOnly: true }),
     ...(hasPublishedProduct === undefined ? {} : { hasPublishedProduct }),
   };
 }

@@ -44,6 +44,7 @@
     "body": "Ermöglichen Sie Ihrer Kundschaft, eigene Motive zu Ihren Produkten hinzuzufügen."
   },
   "products": {
+    "viewOnly": "Sie können dies ansehen, aber nicht ändern. Wenn Sie etwas ändern möchten, bitten Sie die Shop-Inhaberin oder den Shop-Inhaber um die Berechtigung, Produkte in Shopify zu bearbeiten.",
     "addHeading": "Produkt hinzufügen",
     "customizeHeading": "Produkt personalisierbar machen",
     "addBody": "Fügen Sie ein Produkt in Shopify hinzu und wählen Sie dann aus, wo die Kundschaft Motive hinzufügen kann.",

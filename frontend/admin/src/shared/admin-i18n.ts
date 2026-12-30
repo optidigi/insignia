@@ -8,6 +8,7 @@ import { parseLanguagePreference, type SupportedLanguage } from '@insignia/ui-lo
 import { createPreactLocaleBindings } from '@insignia/ui-localization/preact';
 import { type ComponentType, h } from 'preact';
 import { useRef } from 'preact/hooks';
+import { syncAdminMenu } from './admin-menu.ts';
 import { withEmbeddedContext } from './embedded-context.ts';
 
 const controllerSlot: unique symbol = Symbol.for('insignia.admin.locale.controller.v1');
@@ -215,7 +216,10 @@ export function installAdminLocalization(document: Document): void {
       if (node) node.textContent = snapshot.t(`admin-shell:navigation.${name}`);
     }
     // App Bridge reads navigation outside the iframe, so CSS hiding can't gate registration.
-    if (navigationTemplate) navigationTemplate.replaceWith(navigationTemplate.content);
+    if (navigationTemplate) {
+      syncAdminMenu(navigationTemplate.content);
+      navigationTemplate.replaceWith(navigationTemplate.content);
+    }
     document
       .querySelector('[data-admin-failure-heading]')
       ?.setAttribute('heading', snapshot.t('admin-shell:failure.heading'));

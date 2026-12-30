@@ -469,11 +469,13 @@ export default function MerchantHome({
     </s-stack>
   );
 
+  const viewOnly = model.state === 'ready' && model.products.state === 'ready' && model.products.viewOnly === true;
   /** Opens Shopify's product picker here; the Products page is the way without one. */
   const configureProductAction = (align: 'start' | 'center' = 'center') => (
     <s-stack gap="base" alignItems={align}>
+      {viewOnly && <s-paragraph>{t('home:products.viewOnly')}</s-paragraph>}
       {picker === 'unavailable' ? (
-        <s-button key="link" variant="primary" href="/admin/products">
+        <s-button key="link" variant="primary" href="/admin/products" disabled={viewOnly}>
           {t('home:products.configure')}
         </s-button>
       ) : (
@@ -481,7 +483,7 @@ export default function MerchantHome({
           key="picker"
           variant="primary"
           loading={picker === 'picking'}
-          disabled={picker === 'picking'}
+          disabled={viewOnly || picker === 'picking'}
           onClick={() => void configureProduct()}
         >
           {t('home:products.configure')}
@@ -584,6 +586,13 @@ export default function MerchantHome({
     if (panel.state === 'failed')
       return <s-section heading={t('home:sections.recentOrders')}>{failure('orders', panel.reason)}</s-section>;
     if (panel.state === 'restricted') {
+      return (
+        <s-section heading={t('home:sections.orders')}>
+          <s-paragraph>{t('admin-shell:errors.orderAccess')}</s-paragraph>
+        </s-section>
+      );
+    }
+    if (panel.state === 'refused') {
       return (
         <s-section heading={t('home:sections.orders')}>
           <div class="merchant-home__recovery">

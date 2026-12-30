@@ -125,7 +125,8 @@
   "hostBack": "Retour : {{destination}}",
   "errors": {
     "shopifyBusy": "Shopify est actuellement surchargé, rien n’a donc été modifié. Patientez quelques secondes et réessayez.",
-    "productAccess": "Pour y accéder, vous avez besoin de l’autorisation « Produits » dans Shopify. Demandez au propriétaire de la boutique de l’accorder à votre compte."
+    "productAccess": "Pour y accéder, vous avez besoin de l’autorisation « Produits » dans Shopify. Demandez au propriétaire de la boutique de l’accorder à votre compte.",
+    "orderAccess": "Pour y accéder, vous avez besoin de l’autorisation « Commandes » dans Shopify. Demandez au propriétaire de la boutique de l’accorder à votre compte."
   },
   "help": {
     "heading": "Aide",
