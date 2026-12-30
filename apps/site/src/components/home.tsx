@@ -1,7 +1,7 @@
 import type { Print } from '@insignia/designer';
 import { centimetres, fitSize, lowResolution } from '@insignia/visualizer/fit';
 import type { RefObject } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { printAtSize, resolvePrintCenter } from '../../../../frontend/designer/src/position-geometry';
 import {
   type Art,
@@ -31,6 +31,8 @@ type StudioProps = SectionProps &
     input: RefObject<HTMLInputElement | null>;
     load: (file?: File) => void;
   };
+/** Matches --out in the stylesheet. */
+const easing = 'cubic-bezier(.2,.8,.2,1)';
 function Studio({
   t,
   data,
@@ -45,45 +47,38 @@ function Studio({
   input,
   load,
 }: StudioProps) {
-  const { art, print, dimension, color, warn } = data;
+  const { art, print, color } = data;
+  const [landed, land] = useState(art);
+  // The order keeps the previous design until the new one has landed on the shirt.
+  const order = useRef(data);
+  if (landed === art) order.current = data;
   const first = useRef(true);
-  useEffect(() => {
+  // A layout effect, so that the new design is never painted in place before it moves.
+  useLayoutEffect(() => {
+    if (landed === art) return;
+    const placed = document.querySelector<HTMLElement>('.model .print img')!;
+    const origin = document.querySelector('.artworks [aria-pressed="true"]')?.getBoundingClientRect();
+    const end = placed.getBoundingClientRect();
+    if (!origin || !end.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return land(art);
+    const x = origin.left + origin.width / 2 - end.left - end.width / 2;
+    const y = origin.top + origin.height / 2 - end.top - end.height / 2;
+    const flight = placed.animate(
+      [{ transform: `translate(${x}px,${y}px) scale(.35) rotate(-12deg)` }, { transform: 'none' }],
+      { duration: 280, easing },
+    );
+    flight.onfinish = () => land(art);
+    return () => flight.cancel();
+  }, [art]);
+  useLayoutEffect(() => {
     if (first.current) {
       first.current = false;
       return;
     }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const thumbnail = document.querySelector<HTMLElement>('.mini .tee');
-    const placed = document.querySelector<HTMLElement>('.model .print img');
-    if (!placed || !thumbnail) return;
-    const end = thumbnail.getBoundingClientRect();
-    const start = placed.getBoundingClientRect();
-    const origin = Array.from(document.querySelectorAll('.artworks button'))
-      .find((el) => el.getAttribute('aria-pressed') === 'true')
-      ?.getBoundingClientRect();
-    const scale = start.width / placed.offsetWidth;
-    if (!scale) return;
-    const delta = (a: DOMRect, b: DOMRect) =>
-      'translate(' +
-      (a.left + a.width / 2 - b.left - b.width / 2) / scale +
-      'px,' +
-      (a.top + a.height / 2 - b.top - b.height / 2) / scale +
-      'px)';
-    if (origin)
-      placed.animate([{ transform: delta(origin, start) + ' scale(.35) rotate(-12deg)' }, { transform: 'none' }], {
-        duration: 380,
-        easing: 'cubic-bezier(.2,.8,.2,1)',
-      });
-    if (end.top < innerHeight && end.bottom > 0)
-      thumbnail.animate(
-        [
-          { transform: delta(start, end) + ' scale(1.7) rotate(-9deg)', opacity: 0 },
-          { opacity: 1, offset: 0.4 },
-          { transform: 'none' },
-        ],
-        { duration: 450, delay: origin ? 290 : 0, easing: 'cubic-bezier(.25,.55,.3,1)' },
-      );
-  }, [art]);
+    document
+      .querySelector('.mini .print img')
+      ?.animate([{ opacity: 0, transform: 'scale(.8)' }, {}], { duration: 200, easing });
+  }, [landed]);
   return (
     <section id="demo" aria-label={t('Interactive preview', 'Interactief voorbeeld')}>
       <div class="intro">
@@ -209,12 +204,12 @@ function Studio({
               {t('Order preview', 'Voorbeeldbestelling')}
             </div>
             <div class="mini" aria-live="polite">
-              <Shirt {...data} />
+              <Shirt {...order.current} />
               <div>
                 <strong>{t('Classic T-shirt', 'Klassiek T-shirt')}</strong>
-                <span>{data.colorName} · M</span>
+                <span>{order.current.colorName} · M</span>
                 <span>
-                  {t('Front', 'Voorkant')} · {dimension}
+                  {t('Front', 'Voorkant')} · {order.current.dimension}
                 </span>
               </div>
             </div>
@@ -226,7 +221,7 @@ function Studio({
               <I n="check" />
               {t('Production sheet', 'Productieblad')}
             </div>
-            {warn && <span class="warning">{t('Low resolution', 'Lage resolutie')}</span>}
+            {order.current.warn && <span class="warning">{t('Low resolution', 'Lage resolutie')}</span>}
             <button type="button" id="sheet" onClick={() => open('sheet')}>
               {t('View order files', 'Bekijk bestanden')}
               <I n="arrow" />
@@ -284,8 +279,8 @@ export function Home({ language }: { language: Lang }) {
   useEffect(() => {
     if (panel) dialog.current?.showModal();
   }, [panel]);
-  function change(next: Print) {
-    setMoved(true);
+  function change(next: Print, moved = true) {
+    setMoved(moved);
     setPrint(next);
   }
   function choose(a: Art) {
