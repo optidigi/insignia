@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 
-export type Page = 'home' | 'support' | 'privacy' | 'terms';
+export type Lang = 'en' | 'nl';
 export type Translate = (en: string, nl: string) => string;
-type Navigation = { lang: string; page: Page; switchLanguage?: (e: MouseEvent) => void };
+/** `translated` is the address of the same page in the other language. */
+type Navigation = { lang: Lang; translated: string; switchLanguage?: (e: MouseEvent) => void };
 const paths: Record<string, string> = {
   arrow: 'M4 12h16m-6-6 6 6-6 6',
   up: 'M5 19 19 5M6 5h13v13',
@@ -45,7 +46,7 @@ export function I({ n }: { n: string }) {
 function Brand({ home }: { home: string }) {
   return (
     <a class="brand" aria-label="Insignia" href={home}>
-      <img src="/logo.png" width="35" height="35" alt="" />
+      <img src="/assets/logo.webp" width="35" height="35" alt="" />
       Insignia
     </a>
   );
@@ -59,7 +60,7 @@ export function Access({ t, plan }: { t: Translate; plan?: string }) {
     </a>
   );
 }
-export function pathsFor(lang: string) {
+export function pathsFor(lang: Lang) {
   const nl = lang === 'nl';
   return {
     home: nl ? '/nl' : '/',
@@ -79,7 +80,7 @@ const linkLabels = [
   ['pricing', 'Pricing', 'Prijzen'],
   ['faq', 'FAQ', 'Vragen'],
 ];
-export function Header({ lang, page, switchLanguage }: Navigation) {
+export function Header({ lang, translated, switchLanguage }: Navigation) {
   const t: Translate = (en, nl) => (lang === 'en' ? en : nl);
   const other = t('nl', 'en');
   const routes = pathsFor(lang);
@@ -145,7 +146,7 @@ export function Header({ lang, page, switchLanguage }: Navigation) {
         <div class="actions">
           <a
             id="lang"
-            href={pathsFor(other)[page]}
+            href={translated}
             lang={other}
             hreflang={other}
             aria-label={t('NL – Nederlands', 'EN – English')}
@@ -178,7 +179,7 @@ export function Header({ lang, page, switchLanguage }: Navigation) {
     </header>
   );
 }
-export function Footer({ lang, switchLanguage, page = 'home' }: Omit<Navigation, 'page'> & { page?: Page }) {
+export function Footer({ lang, translated, switchLanguage }: Navigation) {
   const t: Translate = (en, nl) => (lang === 'en' ? en : nl);
   const routes = pathsFor(lang),
     other = t('nl', 'en');
@@ -194,7 +195,7 @@ export function Footer({ lang, switchLanguage, page = 'home' }: Omit<Navigation,
                 'Productpersonalisatie voor Shopify, gemaakt in Nederland door Optidigi.',
               )}
             </p>
-            <a href={pathsFor(other)[page]} lang={other} hreflang={other} onClick={switchLanguage}>
+            <a href={translated} lang={other} hreflang={other} onClick={switchLanguage}>
               <I n="globe" />
               {t('Nederlands', 'English')}
             </a>

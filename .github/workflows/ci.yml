@@ -538,9 +538,21 @@ jobs:
             docker logs site || true
             exit 1
           fi
-          for p in / /nl /privacy /terms /nl/privacy /nl/voorwaarden /support /nl/support /landing.js /navigation.js /designer.js /designer.css /site.css /style.css /logo.png /demo.mp4; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$p"); echo "$p $code"; [ "$code" = 200 ]
+          served="$RUNNER_TEMP/site-served"
+          get() { code=$(curl -s -o "$served/$2" -w '%{http_code}' "http://127.0.0.1:8080$1"); echo "$1 $code"; [ "$code" = 200 ]; }
+          mkdir "$served"
+          for p in / /nl /privacy /terms /nl/privacy /nl/voorwaarden /support /nl/support; do get "$p" "page${p//\//-}.html"; done
+          for p in /style.css /logo.png /demo.mp4; do get "$p" other; done
+          # The scripts and styles have hashed names: get what the pages name, then what those files name.
+          for _ in 1 2 3; do
+            for file in $(grep -rhoE '(/_astro/|"\./)[A-Za-z0-9._-]+\.(js|css)' "$served" | sed 's|.*/||' | sort -u); do
+              [ -e "$served/$file" ] || get "/_astro/$file" "$file"
+            done
           done
+          ls "$served" | grep -q '^site\..*\.css$'
+          ls "$served" | grep -q '^home\..*\.js$'
+          ls "$served" | grep -q '^designer-[^.]*\.js$'
+          ls "$served" | grep -q '^designer-frame\..*\.css$'
           [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/nl/)" = 307 ]
           [ "$(curl -s -r 0-0 -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/demo.mp4)" = 206 ]
           docker rm -f site >/dev/null

@@ -4,18 +4,22 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "node build.mts",
-    "dev": "node preview.mts",
+    "build": "astro check && astro build",
+    "dev": "astro dev",
+    "preview": "astro preview",
     "test": "node --test test/*.browser.mts"
   },
   "dependencies": {
+    "@astrojs/preact": "6.1.7",
     "@insignia/designer": "workspace:*",
     "@insignia/visualizer": "workspace:*",
+    "astro": "7.5.3",
     "preact": "11.3.0"
   },
   "devDependencies": {
-    "esbuild": "0.28.2",
+    "@astrojs/check": "0.9.12",
+    "@types/node": "26.6.12",
     "playwright": "1.66.1",
-    "preact-render-to-string": "6.8.4"
+    "typescript": "6.0.3"
   }
 }

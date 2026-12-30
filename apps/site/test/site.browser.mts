@@ -1,12 +1,12 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
 import { chromium, firefox } from 'playwright';
-import { preview } from '../preview.mts';
+import { startPreview, visit } from './preview.mts';
 
 for (const engine of [chromium, firefox]) {
   test(engine.name() + ' keeps the design local across the hero, Designer, language and order preview', async (t) => {
-    const server = preview();
-    t.after(() => server.close());
+    const { origin, stop } = await startPreview();
+    t.after(stop);
     const browser = await engine.launch();
     try {
       const page = await browser.newPage({
@@ -20,7 +20,6 @@ for (const engine of [chromium, firefox]) {
         errors.push(e.message);
         console.error(e.message);
       });
-      const origin = 'http://127.0.0.1:' + (server.address() as import('node:net').AddressInfo).port;
       const requests: string[] = [];
       page.on('request', (r) => {
         if (!/^https?:/.test(r.url())) return;
@@ -29,13 +28,15 @@ for (const engine of [chromium, firefox]) {
         if (
           url.origin !== origin ||
           r.method() !== 'GET' ||
-          (url.search && !/^\?v=[0-9a-f]{10}$/.test(url.search)) ||
-          !/^\/(?:assets\/[a-z.-]+[0-9]?|[a-z]+\.(?:js|css|png))?$/.test(url.pathname)
+          url.search ||
+          !/^\/(?:assets\/[a-z.-]+[0-9]?|_astro\/[\w.-]+\.(?:js|css)|[a-z]+\.png)?$/.test(url.pathname)
         )
           errors.push(r.url());
       });
-      await page.goto(origin);
-      assert.ok(!requests.includes('/designer.js'));
+      await visit(page, origin);
+      const designerFiles = () =>
+        requests.filter((path) => /^\/_astro\/designer(?:-[\w-]+\.js|-frame\.[\w-]+\.css)$/.test(path));
+      assert.deepEqual(designerFiles(), []);
 
       const logo = page.getByRole('button', { name: /Move artwork/ });
       await logo.focus();
@@ -54,6 +55,7 @@ for (const engine of [chromium, firefox]) {
       await page.getByRole('button', { name: 'Open Designer' }).first().click();
       const frame = page.frameLocator('iframe');
       await frame.getByRole('button', { name: /Move.*Sun Club/i }).waitFor();
+      assert.equal(designerFiles().length, 2);
       await page.keyboard.press('Escape');
       await page.locator('dialog').waitFor({ state: 'hidden' });
       await page.setViewportSize({ width: 320, height: 780 });

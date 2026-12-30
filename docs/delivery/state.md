@@ -167,6 +167,6 @@ Insignia has no backup tool of its own (owner, 27 December 2026). [Infra's share
 
 - **In it:** a dump of the database, its roles, and the artwork (bucket `insignia-production`, prefix `artwork`), read after the dump so that every file the dump names is there.
 - **Never in it:** the deploy snapshots, `/root/insignia-luks.key` and `/srv/secrets/insignia/prod/files/signing-wrap-keys.json`. Infra's repository holds the last one, encrypted.
-- **Deadline:** every copy is gone after at most 7 days, as the [privacy page](../../apps/site/public/privacy.html) promises. Deploy snapshots go after 6 days.
+- **Deadline:** every copy is gone after at most 7 days, as the [privacy page](../../apps/site/src/pages/privacy.astro) promises. Deploy snapshots go after 6 days.
 - **Watched:** the job reports each good backup in the [marker file](../../deployment/alerts/README.md#backup-marker). Without a new one for 26 hours the monitor mails.
 - **Tested on 29 December:** the first backup, downloaded from R2, loaded in 5 seconds. All 95 tables, 5,274 rows and 10 roles equalled production, and all 504 artwork files were there.

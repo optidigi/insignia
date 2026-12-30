@@ -2,7 +2,7 @@ import type { Print } from '@insignia/designer';
 import { centimetres, fitSize, lowResolution } from '@insignia/visualizer/fit';
 import type { RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { printAtSize, resolvePrintCenter } from '../../../frontend/designer/src/position-geometry';
+import { printAtSize, resolvePrintCenter } from '../../../../frontend/designer/src/position-geometry';
 import {
   type Art,
   colors,
@@ -18,7 +18,7 @@ import {
   samples,
   Viewer,
 } from './artwork';
-import { Footer, Header, I, pathsFor } from './layout';
+import { Footer, Header, I, type Lang, pathsFor } from './navigation';
 import { Sections } from './sections';
 
 type StudioProps = SectionProps &
@@ -237,14 +237,13 @@ function Studio({
     </section>
   );
 }
-export function Home({ language }: { language: string }) {
+export function Home({ language }: { language: Lang }) {
   const [lang, setLang] = useState(language);
+  const translated = pathsFor(lang === 'en' ? 'nl' : 'en').home;
   function switchLanguage(event: MouseEvent) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    const next = lang === 'en' ? 'nl' : 'en';
-    const path = pathsFor(next).home;
-    history.replaceState(null, '', path + location.hash);
+    history.replaceState(null, '', translated + location.hash);
     syncLanguage();
   }
   useEffect(() => {
@@ -356,12 +355,12 @@ export function Home({ language }: { language: string }) {
   }, []);
   return (
     <>
-      <Header lang={lang} page="home" switchLanguage={switchLanguage} />
+      <Header {...{ lang, translated, switchLanguage }} />
       <main id="main">
         <Studio {...{ t, data, reset, change, setColor, colorsText, choose, moved, open, error, input, load }} />
         <Sections {...{ t, data, open }} />
       </main>
-      <Footer lang={lang} switchLanguage={switchLanguage} />
+      <Footer {...{ lang, translated, switchLanguage }} />
       {drop && (
         <div class="drop">
           <I n="upload" />

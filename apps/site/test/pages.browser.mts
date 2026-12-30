@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { preview } from '../preview.mts';
+import { startPreview, visit } from './preview.mts';
 
 test('pages offer localized navigation, support and legal information without JavaScript', async (t) => {
-  const server = preview();
-  t.after(() => server.close());
+  const { origin, stop } = await startPreview();
+  t.after(stop);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ javaScriptEnabled: false });
-  const origin = 'http://127.0.0.1:' + (server.address() as import('node:net').AddressInfo).port;
   for (const [prefix, terms, dpa] of [
     ['', 'terms', 'dpa'],
     ['/nl', 'voorwaarden', 'verwerkersovereenkomst'],
@@ -32,13 +31,13 @@ test('pages offer localized navigation, support and legal information without Ja
   }
 });
 test('Back restores the language after a section link and a language switch', async (t) => {
-  const server = preview();
-  t.after(() => server.close());
+  const { origin, stop } = await startPreview();
+  t.after(stop);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(2500);
-  await page.goto('http://127.0.0.1:' + (server.address() as import('node:net').AddressInfo).port);
+  await visit(page, origin);
   await page.getByRole('navigation').getByText('Pricing').click();
   await page.locator('#lang').click();
   await page.waitForURL('**/nl#pricing');
@@ -49,13 +48,12 @@ test('Back restores the language after a section link and a language switch', as
 });
 
 test('every internal link and fragment resolves and theme choice follows page navigation', async (t) => {
-  const server = preview();
-  t.after(() => server.close());
+  const { origin, stop } = await startPreview();
+  t.after(stop);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ colorScheme: 'light', viewport: { width: 390, height: 844 } });
-  const origin = 'http://127.0.0.1:' + (server.address() as import('node:net').AddressInfo).port;
-  await page.goto(origin);
+  await visit(page, origin);
   await page.getByRole('button', { name: 'Dark mode' }).click();
   await page.getByRole('link', { name: 'Support centre' }).click();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
@@ -84,12 +82,12 @@ test('every internal link and fragment resolves and theme choice follows page na
 });
 
 test('privacy contents link to the right section on narrow screens', async (t) => {
-  const server = preview();
-  t.after(() => server.close());
+  const { origin, stop } = await startPreview();
+  t.after(stop);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 320, height: 780 } });
-  await page.goto('http://127.0.0.1:' + (server.address() as import('node:net').AddressInfo).port + '/nl/privacy');
+  await visit(page, origin + '/nl/privacy');
   await page.getByRole('link', { name: 'Hoe lang we gegevens bewaren' }).click();
   await page.locator('a[aria-current=location][href="#bewaren"]').waitFor({ timeout: 3000 });
   assert.equal(await page.locator(':target').getAttribute('id'), 'bewaren');

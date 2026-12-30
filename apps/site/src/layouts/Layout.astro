@@ -1,0 +1,37 @@
+---
+import type { Lang } from '../components/navigation';
+import stylesheet from '../styles/site.css?url';
+
+export interface Props {
+  lang: Lang;
+  title: string;
+  description: string;
+  /** Where this page is in each language. */
+  addresses: Record<Lang, string>;
+}
+const { lang, title, description, addresses } = Astro.props;
+const site = 'https://insigniacustomizer.com';
+---
+<!doctype html>
+<html lang={lang}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content={description}>
+<link rel="canonical" href={site + addresses[lang]}>
+<link rel="alternate" hreflang="en" href={site + addresses.en}>
+<link rel="alternate" hreflang="nl" href={site + addresses.nl}>
+<link rel="icon" href="/logo.png">
+<link rel="preload" href="/assets/dm.woff2" as="font" type="font/woff2" crossorigin>
+<script is:inline>
+let preference;
+try {preference=localStorage.getItem('site-theme')} catch {}
+document.documentElement.dataset.theme=preference || (matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')
+</script>
+{/* Astro would add an imported stylesheet after the noscript rules, which have to win. */}
+<link rel="stylesheet" href={stylesheet}>
+<noscript><style is:inline>#site :is(.theme,#menu,.choose,.tools,.launch,#sheet,.cursor,.textAction,.scene1 .access){display:none}#site .model .print{outline:none;cursor:default}#site .model .print:before{display:none}.chooser [hidden]{display:block}.studio{display:flex;justify-content:center;flex-wrap:wrap;gap:32px}.model{width:min(450px,90%)}.receipt{margin:0}header nav:not(.open){display:flex;position:static} @media(max-width:860px){header nav:not(.open){display:none}}</style></noscript>
+</head>
+<body><!--email_off--><div id="site"><slot /></div><!--/email_off--></body>
+</html>

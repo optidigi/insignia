@@ -1,6 +1,6 @@
-import { I, pathsFor } from './layout';
+import { I, type Lang, pathsFor } from './navigation';
 
-export function Support({ lang }: { lang: string }) {
+export function Support({ lang }: { lang: Lang }) {
   const t = (en: string, nl: string) => (lang === 'en' ? en : nl);
   const links = pathsFor(lang);
   const guides = [
