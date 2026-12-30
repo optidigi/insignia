@@ -181,23 +181,26 @@ export function Viewer({
   keyboard,
 }: ModalProps & { lang: string; theme: string; keyboard: boolean }) {
   const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [state, setState] = useState<'opening' | 'open' | 'failed'>('opening');
   const { art, print, color, colorName } = data;
   useEffect(() => {
     coloredPhoto(color)
       .then(setSrc)
-      .catch(() => setFailed(true));
+      .catch(() => setState('failed'));
   }, []);
-  if (failed)
-    return (
-      <p role="alert">
-        {t('Could not open the preview.', 'Het voorbeeld kan niet worden geopend.')}
-        <button type="button" onClick={close}>
-          {t('Close', 'Sluiten')}
-        </button>
+  const notice = state !== 'open' && (
+    <div class="opening">
+      <p role={state === 'failed' ? 'alert' : 'status'}>
+        {state === 'failed'
+          ? t('Could not open the preview.', 'Het voorbeeld kan niet worden geopend.')
+          : t('Opening Designer…', 'Designer openen…')}
       </p>
-    );
-  if (!src) return <p role="status">{t('Opening Designer…', 'Designer openen…')}</p>;
+      <button type="button" class="access" onClick={close}>
+        {t('Close', 'Sluiten')}
+      </button>
+    </div>
+  );
+  if (!src || state === 'failed') return notice;
   const name = t('Classic T-shirt', 'Klassiek T-shirt');
   const config = {
     id: 'shirt',
@@ -224,81 +227,87 @@ export function Viewer({
     methods: [{ id: 'print', label: t('Screen print', 'Zeefdruk') }],
   };
   return (
-    <iframe
-      title="Insignia Designer"
-      srcDoc={
-        '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/designer.css?v=__BUILD__"><div id="root"></div><script src="/designer.js?v=__BUILD__"></script>'
-      }
-      onLoad={(e) => {
-        try {
-          e.currentTarget.contentWindow!.startPreview({
-            config,
-            artwork: { ...art, id: 'custom' },
-            print,
-            lang,
-            theme,
-            close,
-            keyboard,
-          });
-        } catch (error) {
-          console.error(error);
-          setFailed(true);
+    <>
+      <iframe
+        title="Insignia Designer"
+        srcDoc={
+          '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/designer.css?v=__BUILD__"><div id="root"></div><script src="/designer.js?v=__BUILD__"></script>'
         }
-      }}
-    />
+        onLoad={(e) => {
+          try {
+            e.currentTarget.contentWindow!.startPreview({
+              config,
+              artwork: { ...art, id: 'custom' },
+              print,
+              lang,
+              theme,
+              close,
+              keyboard,
+            });
+            setState('open');
+          } catch (error) {
+            console.error(error);
+            setState('failed');
+          }
+        }}
+      />
+      {notice}
+    </>
   );
 }
 export function Sheet({ data, t, close }: ModalProps) {
   const { art, print, colorName, dimension, warn } = data;
   return (
-    <div class="handoff">
+    <>
       <button type="button" class="dismiss" onClick={close} aria-label={t('Close', 'Sluiten')}>
         <I n="close" />
       </button>
-      <div class="original">
-        <div class="file">
-          <img src={art.url} alt="" />
+      <div class="handoff">
+        <div class="original">
+          <div class="file">
+            <img src={art.url} alt="" />
+          </div>
+          <h3>{t('Original artwork', 'Origineel ontwerpbestand')}</h3>
+          <span>{art.name}</span>
+          <a class="access" download={art.name} href={art.url === sun ? '/assets/sun.png' : art.url}>
+            <I n="download" />
+            {t('Download original', 'Origineel downloaden')}
+          </a>
         </div>
-        <h3>{t('Original artwork', 'Origineel ontwerpbestand')}</h3>
-        <span>{art.name}</span>
-        <a class="access" download={art.name} href={art.url === sun ? '/assets/sun.png' : art.url}>
-          <I n="download" />
-          {t('Download original', 'Origineel downloaden')}
-        </a>
-      </div>
-      <div class="paper">
-        <div class="paperhead">
-          <I n="files" />
-          {t('Sample production sheet', 'Voorbeeld van een productieblad')}
-        </div>
-        <h2>{t('Classic T-shirt', 'Klassiek T-shirt')}</h2>
-        <p>
-          {colorName} · M · {t('1 item', '1 artikel')}
-        </p>
-        <Shirt {...data} />
-        <dl>
-          {[
-            [t('Position', 'Positie'), t('Centre front', 'Middenvoor')],
-            [t('Method', 'Methode'), t('Screen print', 'Zeefdruk')],
-            [t('Decoration size', 'Decoratieformaat'), position.dimensions[print.size] + ' cm'],
-            [t('Artwork size', 'Formaat ontwerp'), dimension],
-          ].map(([dt, dd]) => (
-            <div>
-              <dt>{dt}</dt>
-              <dd>{dd}</dd>
-            </div>
-          ))}
-        </dl>
-        {warn && (
-          <p class="warning">
-            {t(
-              'Low resolution. For a sharp print, use at least ',
-              'Lage resolutie. Gebruik voor een scherp resultaat minimaal ',
-            )}
-            {warn.width} × {warn.height} px.
+        <div class="paper">
+          <div class="paperhead">
+            <I n="files" />
+            {t('Sample production sheet', 'Voorbeeld van een productieblad')}
+          </div>
+          <h2>{t('Classic T-shirt', 'Klassiek T-shirt')}</h2>
+          <p>
+            {colorName} · M · {t('1 item', '1 artikel')}
           </p>
-        )}
+          <Shirt {...data} />
+          <dl>
+            {[
+              [t('Position', 'Positie'), t('Centre front', 'Middenvoor')],
+              [t('Method', 'Methode'), t('Screen print', 'Zeefdruk')],
+              [t('Decoration size', 'Decoratieformaat'), position.dimensions[print.size] + ' cm'],
+              [t('Artwork size', 'Formaat ontwerp'), dimension],
+            ].map(([dt, dd]) => (
+              <div>
+                <dt>{dt}</dt>
+                <dd>{dd}</dd>
+              </div>
+            ))}
+          </dl>
+          {warn && (
+            <p class="warning">
+              {t(
+                'Low resolution. For a sharp print, use at least ',
+                'Lage resolutie. Gebruik voor een scherp resultaat minimaal ',
+              )}
+              {warn.width} × {warn.height} px.
+            </p>
+          )}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
