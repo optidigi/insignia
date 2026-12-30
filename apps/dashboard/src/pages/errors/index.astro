@@ -51,8 +51,8 @@ const unread = crashes.state !== 'read' && filter !== 'handled';
 const times = (issue: Issue) => (isError(issue) ? issue.error.times : null);
 ---
 
-<Layout title="All errors" parent="/errors">
-  <Page title="All errors" note="Everything that went wrong, also what solves itself" back={{ href: '/', name: 'Home' }}>
+<Layout title="Errors" parent="/errors">
+  <Page title="Errors" note="Everything that went wrong, also what solves itself">
     <Tabs slot="bar" label="Show" items={names.map((name) => ({ href: link(name), name: FILTERS[name].name, count: lists[name].length + (name === 'handled' ? done.length : 0), current: name === filter }))} />
     {
       unread && (

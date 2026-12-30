@@ -44,7 +44,7 @@ const back =
   cameFrom(Astro.url, Astro.request, view) ??
   (group && problemPlace(group.first) === '/privacy'
     ? { href: '/privacy', name: 'Privacy requests' }
-    : { href: '/errors', name: 'All errors' });
+    : { href: '/errors', name: 'Errors' });
 const everywhere = group?.first.kind === 'shopify-unreachable' && problems.length > 1;
 const canHandle = group && problemAction(group.first) === 'handled';
 const report = issueReport(issue);

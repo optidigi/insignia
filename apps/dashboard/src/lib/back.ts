@@ -2,7 +2,7 @@ import { type View, viewOf, viewPath, viewWords } from './view.ts';
 
 const PAGES: [RegExp, string][] = [
   [/^\/$/, 'Home'],
-  [/^\/errors$/, 'All errors'],
+  [/^\/errors$/, 'Errors'],
   [/^\/privacy$/, 'Privacy requests'],
   [/^\/analytics$/, 'Analytics'],
   [/^\/features(?:\/|$)/, 'Features'],

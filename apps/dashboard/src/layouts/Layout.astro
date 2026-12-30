@@ -3,6 +3,7 @@ import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff
 import Activity from '@lucide/astro/icons/activity';
 import Chart from '@lucide/astro/icons/chart-column';
 import Both from '@lucide/astro/icons/chevrons-up-down';
+import Warning from '@lucide/astro/icons/circle-exclamation-point';
 import Home from '@lucide/astro/icons/house';
 import Out from '@lucide/astro/icons/log-out';
 import Menu from '@lucide/astro/icons/menu';
@@ -45,14 +46,15 @@ const separate: Screen[] = [
   { href: '/', name: 'Home', icon: Home, open: open.home },
   { href: '/merchants', name: viewWords[view].list, icon: Store },
   { href: '/analytics', name: 'Analytics', icon: Chart },
+  { href: '/errors', name: 'Errors', icon: Warning },
 ];
 const both: Screen[] = [
   { href: '/features', name: 'Features', icon: Toggle },
   { href: '/system', name: 'System', icon: Activity, open: open.system },
 ];
 const home = parent ?? path;
-/** All errors and Privacy requests open from Home. */
-const chosen = ['/errors', '/privacy'].includes(home) ? '/' : home;
+/** Privacy requests open from Home. */
+const chosen = home === '/privacy' ? '/' : home;
 const shared = both.some(({ href }) => home.startsWith(href));
 const testing = view === 'test' && !shared;
 // The same page in the other view. What is about one store or problem isn't there, so that leads to its list.

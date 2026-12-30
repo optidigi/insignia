@@ -34,7 +34,7 @@ export function readTodo(
     jobs: { write: of('write'), retry: of('retry'), report: of('report') },
     other: of('other'),
     count: broken.length + urgent.length + rest.length,
-    /** What All errors lists. Privacy requests have their own page, but what was passed on stands together. */
+    /** What Errors lists. Privacy requests have their own page, but what was passed on stands together. */
     errors: {
       all: [...needs, ...wait, ...bug],
       needs,
