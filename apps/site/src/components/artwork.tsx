@@ -57,6 +57,7 @@ export function Shirt({ art, print, color, interactive, next }: Mockup & { inter
     id: number;
     print: Print;
     moved: boolean;
+    dragging?: boolean;
     center: Point;
     x: number;
     y: number;
@@ -70,13 +71,17 @@ export function Shirt({ art, print, color, interactive, next }: Mockup & { inter
   function sample(e: PointerEvent) {
     const start = drag.current;
     if (start?.id !== e.pointerId) return;
+    // Until a finger clearly moves sideways it may be scrolling the page, and moving the logo redraws the whole hero.
+    const across = Math.abs(e.clientX - start.x);
+    if (e.pointerType === 'touch' && !start.dragging && across < Math.max(8, Math.abs(e.clientY - start.y))) return;
+    start.dragging = true;
     move({
       x: start.center.x + (100 * (e.clientX - start.x)) / start.width,
       y: start.center.y + (100 * (e.clientY - start.y)) / start.width,
     });
   }
   function cancel() {
-    if (drag.current) interactive?.change(drag.current.print, drag.current.moved);
+    if (drag.current?.dragging) interactive?.change(drag.current.print, drag.current.moved);
     drag.current = null;
   }
   function keys(e: KeyboardEvent) {

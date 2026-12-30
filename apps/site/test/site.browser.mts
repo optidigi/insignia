@@ -194,3 +194,39 @@ test('a chosen design slides to the shirt and on to the order, which keeps the o
   await arrive();
   assert.deepEqual(await visible(), ['/assets/ridge.svg']);
 });
+
+test('a swipe up or down on the logo leaves it in place, and a finger drags it sideways', async (t) => {
+  const { origin, stop } = await startPreview();
+  t.after(stop);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 410, height: 780 }, hasTouch: true, isMobile: true });
+  page.setDefaultTimeout(3500);
+  await visit(page, origin);
+  const logo = page.locator('.model .print');
+  const touch = await page.context().newCDPSession(page);
+  const swipe = async (across: number, down: number) => {
+    const box = await logo.boundingBox();
+    assert.ok(box);
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await logo.evaluate((element) => {
+      element.dataset.moves = '0';
+      new MutationObserver((changes) => {
+        element.dataset.moves = String(Number(element.dataset.moves) + changes.length);
+      }).observe(element, { attributeFilter: ['style'] });
+    });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 10; step++) {
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + (across * step) / 10, y: y + (down * step) / 10 }],
+      });
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    return Number(await logo.getAttribute('data-moves'));
+  };
+  assert.equal(await swipe(6, -200), 0);
+  assert.ok((await page.evaluate(() => scrollY)) > 100);
+  assert.ok((await swipe(40, 6)) > 0);
+});
