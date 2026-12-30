@@ -123,6 +123,8 @@ export type Problem = {
   /** Who told the store about this occurrence, or passed on the report (`toldTo`). Null when nobody did, when it was
    * taken back, or when it needs us again. */
   asked: { at: string; by: string } | null;
+  /** The end of Shopify's 30 days, for a privacy request that is stuck. */
+  dueAt: string | null;
 };
 
 export type FeatureUse = {
@@ -154,6 +156,8 @@ export type DeletionRequest = {
   finishedAt: string | null;
   /** Orders the request matched. */
   orders: number | null;
+  /** Who passed on the report of a held one. */
+  asked: Problem['asked'];
 };
 export type DataOverview = {
   requests: DeletionRequest[];

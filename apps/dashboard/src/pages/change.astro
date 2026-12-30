@@ -62,7 +62,7 @@ if (saving && end !== 'invalid' && !Object.values(problems).includes(true)) {
 }
 const failed = meanwhile || problems.number || problems.end || problems.reason;
 if (failed) Astro.response.status = meanwhile ? 409 : 422;
-const text = explainChange(change, context);
+const text = explainChange(change, context, data.now());
 const store = context.store ?? context.problem?.store ?? null;
 const back = returnPath(change);
 const tomorrow = new Date(data.now().getTime() + 24 * 60 * 60_000).toISOString().slice(0, 10);

@@ -174,7 +174,7 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
   at = 61_000;
   answer = () => new Response('', { status: 403 });
   assert.deepEqual(await read('live'), { state: 'failed' });
-  assert.equal(knownCrashes('live'), crashes, 'the last good answer');
+  assert.deepEqual(knownCrashes('live'), { state: 'failed' }, 'the menu says no more than Home');
   assert.deepEqual(await createCrashReader(null).crashes('live'), { state: 'off' });
 });
 

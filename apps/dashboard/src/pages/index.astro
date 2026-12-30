@@ -14,6 +14,7 @@ import Time from '../components/Time.astro';
 import Layout from '../layouts/Layout.astro';
 import { count, formatMoment } from '../lib/format.ts';
 import { errorIssues, problemIssues } from '../lib/issues.ts';
+import { isPressing } from '../lib/problems.ts';
 import { systemProblems } from '../lib/system.ts';
 import { button } from '../lib/ui.ts';
 import { viewWords } from '../lib/view.ts';
@@ -47,7 +48,7 @@ const bugs = crashes.state === 'read' ? reported.filter(({ state }) => state ===
 <Layout title="Overview">
   <div class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1">
     <Status kind={open ? 'bad' : 'good'} class="size-6" />
-    <p class="text-xl font-semibold tracking-tight">{open ? `${count(open, 'thing')} need${open === 1 ? 's' : ''} you` : bugs === 0 ? 'Everything is fine' : 'Nothing needs you'}</p>
+    <p class="text-xl font-semibold tracking-tight">{open ? `${count(open, 'thing')} need${open === 1 ? 's' : ''} you` : bugs === 0 && !problems.some((problem) => isPressing(problem, now)) ? 'Everything is fine' : 'Nothing needs you'}</p>
     <p class="text-muted-foreground max-sm:w-full sm:ml-auto">Checked {formatMoment(now)}</p>
     {bugs !== 0 && (
       <p class="w-full text-muted-foreground"><a href={inView('/errors?show=bug')} class="inline-flex items-center gap-1 hover:text-foreground max-lg:min-h-11">

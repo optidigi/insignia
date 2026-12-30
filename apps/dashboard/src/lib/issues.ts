@@ -30,6 +30,14 @@ export const issueStates = {
   bug: 'Bug in Insignia',
 } as const;
 export const issueHref = (id: string) => `/errors/${encodeURIComponent(id)}`;
+/** The ID in that address. Astro leaves its colons and slashes encoded. */
+export function issueId(param: string | undefined): string {
+  try {
+    return decodeURIComponent(param ?? '');
+  } catch {
+    return '';
+  }
+}
 
 /** What we can do about it here. Of an erased store nothing is left to change. */
 export function problemAction({ kind, needsUs, store }: Problem) {

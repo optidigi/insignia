@@ -13,9 +13,9 @@ import {
 import { AUDIENCES, FEATURES } from '../src/data/types.ts';
 import { errorIssues, problemAction, problemAdvice } from '../src/lib/issues.ts';
 import { storeMessage, toldTo } from '../src/lib/messages.ts';
-import { needsUsNow } from '../src/lib/problems.ts';
+import { isPressing, needsUsNow } from '../src/lib/problems.ts';
 import type { View } from '../src/lib/view.ts';
-import { changeText } from '../src/lib/words.ts';
+import { changeText, reportReturns } from '../src/lib/words.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
 const now = new Date('2026-12-28T12:00:00Z');
@@ -265,6 +265,37 @@ test('a report that was passed on holds a week, unless the error is still seen a
     assert.equal(await dashboard().changeContext({ ...change, problemId }), null, problemId);
   // An outage solves itself.
   assert.equal(await dashboard().changeContext({ ...change, problemId: 'e3' }), null);
+});
+
+test('an error that is passed on in Test is not passed on, listed or counted in Live', async () => {
+  const source = createSampleSource('busy', () => now);
+  const [live, own] = [createDashboard(source, 'live'), createDashboard(source, 'test')];
+  // It is at merchants too.
+  const change = { action: 'asked', problemId: 'e1', to: 'sent' } as const;
+  await own.apply(change, (await own.changeContext(change))?.version ?? '', 'a@example.com', null);
+  const read = async (view: View) => {
+    const dashboard = createDashboard(source, view);
+    const found = errorIssues(await dashboard.crashes(), now).find(({ id }) => id === 'e1');
+    const listed = (await dashboard.handled()).filter(
+      (entry) => 'problemId' in entry.change && entry.change.problemId === 'e1',
+    );
+    return [found?.state, listed.length];
+  };
+  assert.deepEqual(await read('test'), ['passed', 1]);
+  assert.deepEqual(await read('live'), ['bug', 0]);
+  assert.ok(await live.changeContext(change));
+});
+
+test('a report about a deadline says when it needs us again, and near it not everything is fine', () => {
+  const days = (count: number) => ({ dueAt: new Date(+now + count * 24 * 60 * 60_000).toISOString() });
+  assert.deepEqual(
+    [days(7), days(6.9), days(-1), { dueAt: null }].map((problem) => isPressing(problem, now)),
+    [false, true, true, false],
+  );
+  assert.match(reportReturns(days(8), now), /7 days before Shopify’s 30 days/);
+  assert.match(reportReturns(days(-1), now), /7 days later, unless/);
+  assert.match(reportReturns({ dueAt: null }, now), /once it’s solved/);
+  assert.match(reportReturns(null, now), /still seen more than 7 days later/);
 });
 
 test('there is a message for the store only where it can do something', async () => {

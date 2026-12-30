@@ -17,6 +17,7 @@ import type {
 } from '../data/types.ts';
 import { count, formatDay, formatMoment, shortDomain } from './format.ts';
 import { toldTo } from './messages.ts';
+import { isPressing } from './problems.ts';
 
 export const featureNames: Record<FeatureId, { name: string; explains: string }> = {
   'm5.logo-later': {
@@ -264,34 +265,36 @@ export const testStoreText = ({ markedTest, developmentStore }: Pick<StoreDetail
     .filter(Boolean)
     .join('. ') || 'No';
 
-function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext): Explained {
-  const now = error ? explainError(error.title, error.detail).title : problem ? problemTitle(problem) : '';
+/** When a report that is passed on at that moment needs us again. No problem: it is an error from PostHog. */
+export function reportReturns(problem: Pick<Problem, 'dueAt'> | null, at: Date): string {
+  if (!problem) return 'It comes back if it’s still seen more than 7 days later.';
+  if (!problem.dueAt) return 'It goes away once it’s solved.';
+  return isPressing(problem, at)
+    ? 'It comes back 7 days later, unless it’s solved.'
+    : 'It comes back 7 days before Shopify’s 30 days are over.';
+}
+
+function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext, now: Date): Explained {
+  const about = error ? explainError(error.title, error.detail).title : problem ? problemTitle(problem) : '';
   if (to === 'again')
     return {
       title: 'Show it again',
-      now,
+      now: about,
       after: 'Needs you',
       happens: ['It counts again as something that needs you.'],
       button: 'Show again',
     };
   return {
     title: 'I’ve passed on the report',
-    now,
+    now: about,
     after: 'Passed on',
-    happens: [
-      'Insignia sends nothing itself.',
-      error
-        ? 'It comes back if it’s still seen more than 7 days from now.'
-        : problem?.kind === 'erasure-held'
-          ? 'It comes back 7 days before Shopify’s 30 days are over.'
-          : 'It goes away once it’s solved.',
-    ],
+    happens: ['Insignia sends nothing itself.', reportReturns(problem, now)],
     button: 'Passed on',
   };
 }
 
 /** What the confirmation says. `context` comes from the same read as the version that is saved over. */
-export function explainChange(change: Change, context: ChangeContext): Explained {
+export function explainChange(change: Change, context: ChangeContext, now: Date): Explained {
   const store = context.store ? shortDomain(context.store.domain) : '';
   const storeKind = (markedTest = context.store?.markedTest) =>
     markedTest
@@ -434,7 +437,7 @@ export function explainChange(change: Change, context: ChangeContext): Explained
       };
     case 'asked':
       if (context.error || (context.problem && toldTo(context.problem.kind) === 'report'))
-        return explainReport(change.to, context);
+        return explainReport(change.to, context, now);
       return {
         title: change.to === 'sent' ? 'I’ve sent the message' : 'Show it again',
         now: context.problem ? problemTitle(context.problem) : '',

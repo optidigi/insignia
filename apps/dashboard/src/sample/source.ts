@@ -175,11 +175,11 @@ function build(sample: SampleName, now: number) {
   stores.push(...[...names, 'studio-north-dev'].map(testStore));
   const problems: StoredProblem[] = [];
   const audiences: { [feature in FeatureId]?: Audience } = {};
-  const passedOn: Reported[] = [];
-  const log: (Omit<LoggedChange, 'store'> & { storeId: string | null })[] = [];
+  const passedOn: (Reported & { test: boolean })[] = [];
+  const log: (Omit<LoggedChange, 'store'> & { storeId: string | null; test: boolean })[] = [];
   /** Installations that ended, of a store that came back or is erased. */
   const earlier: Installation[] = [];
-  const requests: (Omit<DeletionRequest, 'store'> & { storeId: string | null })[] = [];
+  const requests: (Omit<DeletionRequest, 'store' | 'asked'> & { storeId: string | null })[] = [];
   /** In this one there are only test stores. */
   const launch = sample === 'launch';
   const problem = (kind: ProblemKind, storeId: string | null, age: number, more: Partial<StoredProblem> = {}) => {
@@ -193,6 +193,7 @@ function build(sample: SampleName, now: number) {
       needsUs: true,
       retriesUntil: null,
       asked: null,
+      dueAt: null,
       ...more,
     });
   };
@@ -204,7 +205,18 @@ function build(sample: SampleName, now: number) {
     reason: string | null,
     subject: string | null = null,
     report = false,
-  ) => log.push({ id: `c${log.length + 1}`, at: iso(now - age), by, storeId, change, subject, report, reason });
+  ) =>
+    log.push({
+      id: `c${log.length + 1}`,
+      at: iso(now - age),
+      by,
+      storeId,
+      change,
+      subject,
+      report,
+      reason,
+      test: false,
+    });
   const request = (
     kind: DeletionRequest['kind'],
     storeId: string | null,
@@ -291,6 +303,7 @@ function build(sample: SampleName, now: number) {
       code: 'UNSUPPORTED_ORDER_EDIT',
     });
     problem('order-unread', store('kaap-noord').id, 8 * DAY, {
+      id: 'skip:s:gid://shopify/Order/6120934415',
       subject: 'Shopify ID 6120934415',
       code: 'incomplete_order',
     });
@@ -318,8 +331,15 @@ function build(sample: SampleName, now: number) {
       needsUs: false,
       retriesUntil: iso(now + 7 * DAY - 7 * HOUR),
     });
-    problem('erasure-held', 't5', DAY, { code: 'SHOP_ERASURE_BLOCKED' });
-    problem('erasure-held', store('wharf-nine').id, 11 * DAY, { code: 'SHOP_ERASURE_BLOCKED' });
+    const stuck = (kind: DeletionRequest['kind'], storeId: string, age: number, code = 'SHOP_ERASURE_BLOCKED') => {
+      request(kind, storeId, age, 'held');
+      const [as, start] =
+        kind === 'store' ? (['erasure-held', 'erasure'] as const) : (['message-failed', 'message'] as const);
+      problem(as, storeId, age, { id: `${start}:d${requests.length}`, code, dueAt: iso(now - age + 30 * DAY) });
+    };
+    stuck('store', 't5', DAY);
+    stuck('store', store('wharf-nine').id, 11 * DAY);
+    stuck('shopper', store('zomerkamp-shop').id, 12 * DAY, 'customers/redact PRIVACY_REQUEST_FAILED');
     for (const other of stores.filter(({ uninstalledAt }) => !uninstalledAt).slice(10, 33))
       problem('shopify-unreachable', other.id, 25 * MINUTE, { code: 'PURCHASE_DISCOVERY_UNAVAILABLE', needsUs: false });
 
@@ -368,16 +388,14 @@ function build(sample: SampleName, now: number) {
       null,
       'publishing',
     );
-    passedOn.push({ id: 'e2', at: iso(now - 20 * HOUR), by: shamil });
+    passedOn.push({ id: 'e2', at: iso(now - 20 * HOUR), by: shamil, test: false });
     logged(20 * HOUR, shamil, null, { action: 'asked', problemId: 'e2', to: 'sent' }, null, null, true);
     logged(26 * HOUR, armin, long.id, { action: 'handled', problemId: 'p0' }, null, '#10391');
 
-    request('store', store('wharf-nine').id, 11 * DAY, 'held');
     request('store', store('urban-allotment').id, 2 * HOUR, 'running');
     request('shopper', long.id, 3 * HOUR, 'waiting', 4);
     request('copy', store('tinsmith-tools').id, 2 * DAY, 'done', 1);
     request('store', null, 8 * DAY, 'done');
-    request('store', 't5', DAY, 'held');
     request('shopper', 't1', 5 * DAY, 'done', 1);
     request('store', null, 20 * DAY, 'done', null, true);
     store('insignia-demo').statistics = false;
@@ -557,7 +575,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     statistics: store.statistics,
     analyticsId: store.id,
   });
-  const change = (change: Change, by: string) => {
+  const change = (change: Change, by: string, test: boolean) => {
     const store = 'storeId' in change ? state.stores.find(({ id }) => id === change.storeId) : undefined;
     const replace = (name: StoredException['name'], exception: Omit<StoredException, 'storeId'> | null) => {
       if (store)
@@ -600,8 +618,8 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         for (const problem of state.problems)
           if (problem.id === change.problemId) problem.asked = change.to === 'sent' ? { at: iso(time()), by } : null;
         if (state.problems.some(({ id }) => id === change.problemId)) return;
-        state.passedOn = state.passedOn.filter(({ id }) => id !== change.problemId);
-        if (change.to === 'sent') state.passedOn.push({ id: change.problemId, at: iso(time()), by });
+        state.passedOn = state.passedOn.filter((one) => one.id !== change.problemId || one.test !== test);
+        if (change.to === 'sent') state.passedOn.push({ id: change.problemId, at: iso(time()), by, test });
     }
   };
   return {
@@ -635,8 +653,8 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     },
     crashes: async (view) => crashes(view),
     knownCrashes: crashes,
-    async passedOn() {
-      return state.passedOn;
+    async passedOn(view) {
+      return state.passedOn.filter(({ test }) => test === (view === 'test'));
     },
     async installations() {
       const cameBack = new Set(state.earlier.map(({ storeId }) => storeId));
@@ -684,19 +702,20 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     async changes({ store, id, view, atMost }) {
       return state.log
         .filter((entry) => (store === undefined || entry.storeId === store) && (id === undefined || entry.id === id))
-        .filter(({ storeId }) => view === undefined || about(storeId).test === (view === 'test'))
-        .map(({ storeId, ...entry }) => ({ ...entry, store: reference(storeId) }))
+        .filter(({ storeId, test }) => view === undefined || about(storeId, test).test === (view === 'test'))
+        .map(({ storeId, test: _, ...entry }) => ({ ...entry, store: reference(storeId) }))
         .sort((a, b) => b.at.localeCompare(a.at))
         .slice(0, atMost);
     },
     async write(made, seen, by, reason) {
       const about = 'problemId' in made ? state.problems.find(({ id }) => id === made.problemId) : undefined;
-      change(made, by);
+      const test = seen.error?.test ?? false;
+      change(made, by, test);
       const id = `c${state.log.length + 1}`;
       const subject = seen.error ? `“${seen.error.title}”` : (about?.subject ?? null);
       const report = made.action === 'asked' && (!about || toldTo(about.kind) === 'report');
       const storeId = 'storeId' in made ? made.storeId : (about?.storeId ?? null);
-      state.log.push({ id, at: iso(time()), by, storeId, change: made, subject, report, reason });
+      state.log.push({ id, at: iso(time()), by, storeId, change: made, subject, report, reason, test });
       return { id };
     },
   };

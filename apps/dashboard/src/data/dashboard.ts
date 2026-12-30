@@ -20,6 +20,7 @@ import {
   type CrashGroup,
   type DashboardData,
   type DataOverview,
+  type DeletionRequest,
   FEATURES,
   type FeatureId,
   type FeatureUse,
@@ -84,7 +85,7 @@ export type Seen = {
   statistics: boolean;
   problem: Problem | null;
   /** `told`: when its report was last passed on, also when that no longer holds. */
-  error: { id: string; since: string; title: string; told: Reported | null } | null;
+  error: { id: string; since: string; title: string; told: Reported | null; test: boolean } | null;
 };
 /** Who passed on the report of an error that PostHog has, by its ID there. */
 export type Reported = { id: string; at: string; by: string };
@@ -99,12 +100,13 @@ export interface Source {
   switches(): Promise<Switches>;
   products(storeId: string): Promise<StoreDetail['products']>;
   problems(): Promise<readonly Problem[]>;
-  requests(): Promise<Pick<DataOverview, 'requests' | 'posthog'>>;
+  requests(): Promise<Pick<DataOverview, 'posthog'> & { requests: Omit<DeletionRequest, 'asked'>[] }>;
   background(): Promise<Omit<SystemOverview, 'shopify'> & { installed: number }>;
   /** An error that names no store belongs to Live. */
   crashes(view: View): Promise<FoundCrashes>;
   knownCrashes(view: View): FoundCrashes;
-  passedOn(): Promise<readonly Reported[]>;
+  /** An error can be in both views, and is passed on in each. */
+  passedOn(view: View): Promise<readonly Reported[]>;
   /** Every one there ever was, also of erased stores. */
   installations(): Promise<readonly Installation[]>;
   /** The first UTC day that PostHog has numbers of. */
@@ -346,7 +348,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
     'no-product': ({ uninstalledAt, liveProducts }) => uninstalledAt === null && liveProducts === 0,
     uninstalled: ({ uninstalledAt }) => uninstalledAt !== null,
   } satisfies Record<StoreFilter, (store: StoreSummary) => boolean>;
-  const passedOn = once(source.passedOn);
+  const passedOn = once(() => source.passedOn(view));
   async function crashes(): Promise<Crashes> {
     const found = await source.crashes(view);
     if (found.state !== 'read' || !found.groups.length) return complete(found, [], []);
@@ -359,7 +361,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
     const issue = error && errorIssue(error, now());
     if (!error || !issue || issue.state === 'wait') return null;
     const told = (await passedOn()).find((one) => one.id === id) ?? null;
-    return { group: error, seen: { id, since: error.firstSeenAt, title: issue.title, told } };
+    return { group: error, seen: { id, since: error.firstSeenAt, title: issue.title, told, test: view === 'test' } };
   }
   async function changeContext(change: Change) {
     const own =
@@ -498,7 +500,10 @@ export function createDashboard(source: Source, view: View): DashboardData {
     async data() {
       const [{ requests, posthog }, found, all] = await Promise.all([source.requests(), problems(), stores()]);
       return {
-        requests: requests.filter(here),
+        requests: requests.filter(here).map((request) => ({
+          ...request,
+          asked: found.find(({ id }) => [`erasure:${request.id}`, `message:${request.id}`].includes(id))?.asked ?? null,
+        })),
         // Nothing says anymore whose they were.
         posthog: view === 'live' ? posthog : { waiting: 0, oldestAt: null },
         problems: found.filter(({ kind }) => kind === 'erasure-held'),

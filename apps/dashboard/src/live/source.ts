@@ -156,7 +156,7 @@ export function createLiveSource(from: {
     },
     crashes: from.crashes,
     knownCrashes: from.knownCrashes,
-    passedOn: facts.passedOn,
+    passedOn: (view) => facts.passedOn({ test: view === 'test' }),
     async changes({ store, id, view, atMost }) {
       // An ID comes from the address bar.
       if (id !== undefined && !/^\d{1,18}$/.test(id)) return [];

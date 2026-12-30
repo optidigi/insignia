@@ -8,7 +8,7 @@ import Time from '../../components/Time.astro';
 import Layout from '../../layouts/Layout.astro';
 import { changeUrl } from '../../lib/change.ts';
 import { count, formatMoment } from '../../lib/format.ts';
-import { errorIssue, issueStates, problemAction, problemAdvice, problemIssue } from '../../lib/issues.ts';
+import { errorIssue, issueId, issueStates, problemAction, problemAdvice, problemIssue } from '../../lib/issues.ts';
 import { groupProblems, problemPlace } from '../../lib/problems.ts';
 import { asksReport, report } from '../../lib/report.ts';
 import { button } from '../../lib/ui.ts';
@@ -16,7 +16,7 @@ import { viewPath } from '../../lib/view.ts';
 import { actionNames, problemTitle, problemWait, problemWords } from '../../lib/words.ts';
 
 const { data, inView } = Astro.locals;
-const id = Astro.params.id ?? '';
+const id = issueId(Astro.params.id);
 const problems = await data.problems();
 const own = problems.find((problem) => problem.id === id);
 const group = own && groupProblems(problems).find(({ all }) => all.includes(own));

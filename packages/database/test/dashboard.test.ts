@@ -496,14 +496,72 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     expect(await toldDaysAgo('5'), 'in the last week').toBeNull();
     expect(await passOn('sent')).toBe('changed');
     expect((await held()).asked).not.toBeNull();
+    // From then on it holds for 7 days, also after the 30.
+    await begun('31');
+    expect(await toldDaysAgo('6.9')).not.toBeNull();
+    expect(await toldDaysAgo('7.1')).toBeNull();
+    expect(await passOn('sent')).toBe('changed');
     expect(await passOn('again')).toBe('changed');
     expect((await held()).asked).toBeNull();
+    // The store is gone, but it was a test store.
+    const about = async (test: boolean) => (await facts.changes({ test, atMost: 99 })).map(({ about }) => about);
+    expect(await about(true)).toContain((await held()).id);
+    expect(await about(false)).not.toContain((await held()).id);
+  });
+
+  it('gives a failed privacy message the same deadline, and no other message', async () => {
+    const receive = async (topic: string, days: number) => {
+      const id = randomUUID();
+      await past([
+        [
+          `INSERT INTO inbox_messages(id,source,shop_id,installation_generation,payload,payload_sha256,received_at,state,
+             retention_class,purge_after,erasure_state)
+           VALUES($1,'shopify',$2,1,''::bytea,encode(sha256(''::bytea),'hex'),$3,'failed','shopify',now()+interval '1 day','retained')`,
+          [id, shop.shopId, minutesAgo(days * 24 * 60)],
+        ],
+        [
+          `INSERT INTO shopify_webhook_deliveries(inbox_id,shop_domain,delivery_id,topic,api_version,triggered_at)
+           VALUES($1,'message.myshopify.com',$2,$3,'2026-10',now())`,
+          [id, id, topic],
+        ],
+      ]);
+      return id;
+    };
+    const find = async (id: string) => {
+      const found = (await facts.problems()).find((problem) => problem.id === `message:${id}`);
+      if (!found) throw new Error('Expected a failed message');
+      return found;
+    };
+    const passOn = async (id: string) => facts.markAsked({ ...by, reason: null }, await find(id), 'sent');
+    const early = (id: string) =>
+      past([["UPDATE operator_changes SET changed_at=now()-interval '5 days' WHERE subject=$1", [`message:${id}`]]]);
+    for (const topic of ['shop/redact', 'customers/redact', 'customers/data_request']) {
+      const id = await receive(topic, 24);
+      const { since, dueAt } = await find(id);
+      expect(Date.parse(dueAt ?? '') - Date.parse(since), topic).toBe(30 * 24 * 60 * 60_000);
+      expect((await facts.requests()).find((request) => request.id === id)).toMatchObject({ state: 'held' });
+      expect(await passOn(id)).toBe('changed');
+      expect((await find(id)).asked).not.toBeNull();
+      await early(id);
+      expect((await find(id)).asked, topic).toBeNull();
+    }
+    const other = await receive('app/uninstalled', 24);
+    expect((await find(other)).dueAt).toBeNull();
+    expect(await passOn(other)).toBe('changed');
+    await early(other);
+    expect((await find(other)).asked).not.toBeNull();
   });
 
   it('remembers who passed on the report of an error that has no store', async () => {
     const asker = { operator: by.operator, reason: null };
-    const error = { id: randomUUID(), since: '2026-12-01T00:00:00.000Z', title: 'Crash in the Designer', told: null };
-    const told = async () => (await facts.passedOn()).find(({ id }) => id === error.id) ?? null;
+    const error = {
+      id: randomUUID(),
+      since: '2026-12-01T00:00:00.000Z',
+      title: 'Crash in the Designer',
+      told: null,
+      test: false,
+    };
+    const told = async () => (await facts.passedOn({ test: false })).find(({ id }) => id === error.id) ?? null;
     const both = await Promise.all([facts.passOnError(asker, error, 'sent'), facts.passOnError(asker, error, 'sent')]);
     expect(both.sort()).toEqual(['changed', 'changed-meanwhile']);
     const first = await told();
@@ -511,6 +569,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     expect(await facts.changes({ test: false, atMost: 1 })).toMatchObject([
       { action: 'store_asked', about: error.id, to: { to: 'sent', title: error.title }, store: null, reason: null },
     ]);
+    // The same error in Test is passed on there.
+    expect(await facts.passedOn({ test: true })).toEqual([]);
+    expect(await facts.passOnError(asker, { ...error, test: true }, 'sent')).toBe('changed');
+    expect(await told()).toEqual(first);
+    const lines = async (test: boolean) =>
+      (await facts.changes({ test, atMost: 99 })).filter(({ about }) => about === error.id).length;
+    expect([await lines(false), await lines(true)]).toEqual([1, 1]);
     // Once more, when it is still seen a week later.
     expect(await facts.passOnError(asker, { ...error, told: first }, 'sent')).toBe('changed');
     expect(await facts.passOnError(asker, { ...error, told: first }, 'again')).toBe('changed-meanwhile');
