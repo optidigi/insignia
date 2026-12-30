@@ -421,6 +421,7 @@ test.each([
 ] as const)('%s, setting %s, test store %s, exception %s: %s', (plan, audience, testStore, allowed, result) => {
   for (const feature of ['m5.logo-later', 'm5.copy-setup', 'm5.production-tools'] as const) {
     const switches: StoreSwitches = {
+      ...byPlan,
       testStore,
       audiences: audience ? { [feature]: audience } : {},
       exceptions: allowed === undefined ? {} : { [feature]: exception(allowed) },
