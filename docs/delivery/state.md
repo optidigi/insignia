@@ -11,7 +11,7 @@ Updated 30 December 2026.
 1. **The hardening round, with company prices: live** since 01:19 UTC on 29 December.
 2. **Usage statistics, error reports, features per store and the owners' dashboard: live** since 10:51 UTC on 29 December ([deployed identities](#deployed-identities)). Checked in our own stores: two paid EUR test orders with equal amounts in the Designer, cart, checkout and confirmation, signing in a USD and a EUR store, two publishes, the merchant screens, and the first events in PostHog, all marked as a test store. The dashboard's Analytics page and the errors in plain words, there and in the mails, followed at 18:06 UTC the same day. Separate Live and Test views, and test stores as Shopify knows them, followed at 20:26 UTC: Shopify confirmed one of our stores as a development store when it opened the app. The new marketing site followed at 01:20 UTC on 30 December, and the dashboard's new shape at 02:07 UTC.
 3. **Staff see only what their Shopify permissions let them use, and events carry the store's features: live** since 18:18 UTC on 30 December. Checked in our own stores: the merchant screens, and an upload, quantities, cart and checkout at the quoted total in a USD and a EUR store.
-4. **Owner: the resubmission.** Do the owner's steps of the [Shopify review checklist](shopify-review-resubmission.md). There is no deadline; the last resubmission was on 30 November.
+4. **Owner: the resubmission.** Finish the [Shopify review checklist](shopify-review-resubmission.md). There is no deadline; the last resubmission was on 30 November.
 
 **Optidigi-AK owns** issue [#1428](https://github.com/optidigi/insignia/issues/1428). Both of its parts are merged; closing it is theirs.
 
@@ -35,7 +35,6 @@ Merged changes that were not seen working yet. Remove a line once it is done.
 **Needs the owner:**
 - **Owners' dashboard:** each owner logs in once and sees "Production" and no merchants, and our own stores under Test.
 - **Staff login, before the resubmission:** once more as the limited test employee in `insignia-review-1229`: the menu without the links it may not use, **Check access**, and a publish on a store that is set up. Orders-only and view-only logins were checked on 30 December, before the release; the card on Shopify's order page without owner rights was not ([#1424](https://github.com/optidigi/insignia/pull/1424)).
-- **The order note** that a production sheet shows (#1380), before the resubmission: check that the privacy answers saved at Shopify cover it. The privacy page names it.
 
 **Next Shopify review.** Watch purchase discovery [as described](shopify-review-resubmission.md#during-the-next-review). Shopify has yet to confirm how it classifies the Cart Transform price under its fee guidance ([1.1.9](shopify-review-resubmission.md#other-review-items)).
 

@@ -2,13 +2,12 @@
 
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases.
 
-Saved in the draft at Shopify since 30 December: the listing text, the protected customer data answers and reviewer instructions v11.
+Done at Shopify on 30 December, in the draft or its settings: the listing text and reviewer instructions v11. No country or currency limits are set, and the emergency contact is there. The protected customer data request stands as it was: order data for the app's own work, which covers the order note on a production sheet, and email addresses for the upload links. That form has no field for backups or PostHog. The old approval for `read_all_orders` shows "Access granted" without a way to give it back; the app doesn't ask for that scope.
 
 **Left to do:**
 1. **Pictures and video.** Upload the approved set: one feature picture, six for desktop and three for phones. None shows a price (4.2.2). The video is `https://insigniacustomizer.com/demo.mp4`.
-2. **Privacy answers.** Check that they cover the order note a production sheet shows ([#1380](https://github.com/optidigi/insignia/issues/1380)), which the privacy page names.
-3. **Checks on the version that goes in.** The [table below](#what-the-last-reviewer-found) and parts A and B of the instructions, then Shopify's own automatic check and AI self review on the submission page. The automatic check expires, so run it just before submitting.
-4. **Owner: resubmit.** Review the evidence and submit in the Partner Dashboard ([release record](#release-record)). The protected customer data request goes in with the submission.
+2. **Checks on the version that goes in.** The [table below](#what-the-last-reviewer-found) and parts A and B of the instructions, then Shopify's own automatic check and AI self review on the submission page. The automatic check expires, so run it just before submitting. Also the [login of a limited employee](state.md#open-checks).
+3. **Owner: resubmit.** Review the evidence and submit in the Partner Dashboard ([release record](#release-record)). The protected customer data request goes in with the submission.
 
 **Separate from the review (owner): terms update.** The terms promise 30 days' notice, by email or in the app, before any change. The fuller text on deletion and return is ready but not published: the item "Deletion and return" in `terms.html` and `voorwaarden.html` in [`b7ab8cdc`](https://github.com/optidigi/insignia/commit/b7ab8cdcea09212654e1cea97774d36a06ef50ad). Announce it first, then publish it.
 
@@ -28,7 +27,7 @@ Shopify reported this on 9 December. Every fault is fixed and live in production
 
 ## Reviewer instructions
 
-The text to paste is **v11**, outside Git because it is private: `~/insignia-qa/shopify-review/block-v11.txt` on the operator host. The store password is only in Shopify. Part A uses the product on `insignia-rewrite-dev`, which sells in the United States only and has no country selector: USD 10.00 plus USD 5.00 for a print, two pieces for USD 30.00. Part B uses the reviewer's own store and covers countries, orders and plans.
+Shopify's draft has **v11**. A copy is outside Git because it is private: `~/insignia-qa/shopify-review/block-v11.txt` on the operator host. The store password is only in Shopify. Part A uses the product on `insignia-rewrite-dev`, which sells in the United States only and has no country selector: USD 10.00 plus USD 5.00 for a print, two pieces for USD 30.00. Part B uses the reviewer's own store and covers countries, orders and plans.
 
 It describes what production runs since 29 December, with artwork up to 20 MB. The walk-through of 29 December followed v10; v11 corrects the button's name in part A, the method and placement step, the test payment gateway, the country selector and the cart after a currency change.
 
