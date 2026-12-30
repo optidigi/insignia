@@ -2,11 +2,10 @@ import {
   ORDERS_PERMISSION_REQUIRED,
   READ_PERMISSION_REQUIRED,
 } from '../../../../apps/web/src/shared/config-rejection.ts';
-import { tokenPerson } from './bridge-token.ts';
 import { sessionStore } from './browser-storage.ts';
 
 const rights = [
-  { links: ['products', 'methods'], code: READ_PERMISSION_REQUIRED, reads: /^\/api\/admin\/(?!billing)/ },
+  { links: ['products', 'methods'], code: READ_PERMISSION_REQUIRED, reads: /^\/api\/admin\// },
   { links: ['orders'], code: ORDERS_PERMISSION_REQUIRED, reads: /^\/api\/purchases\// },
 ];
 const shop = () => (window as { shopify?: { config?: { shop?: string } } }).shopify?.config?.shop;
@@ -24,14 +23,13 @@ export function syncAdminMenu(root: ParentNode): void {
   if (shown.length !== menu.children.length) menu.replaceChildren(...shown);
 }
 
-/** Remembers which right the server refused, until it answers such a read or another person's request. */
-export function noteAccess(path: string, token: string, answer: { code?: unknown }, ok: boolean): void {
+/** Remembers which right the server refused, until it answers such a read. */
+export function noteAccess(path: string, answer: { code?: unknown }, ok: boolean): void {
   if (!shop()) return;
   const store = sessionStore();
-  const person = tokenPerson(token);
   for (const { code, reads } of rights) {
-    if (answer.code === code) store.setItem(noteKey(code), person);
-    else if ((ok && reads.test(path)) || store.getItem(noteKey(code)) !== person) store.removeItem(noteKey(code));
+    if (answer.code === code) store.setItem(noteKey(code), '1');
+    else if (ok && reads.test(path)) store.removeItem(noteKey(code));
   }
   syncAdminMenu(document);
 }

@@ -3157,6 +3157,8 @@ test('the orders list names Insignia Pro for disabled exports only when the know
   const hint = page.locator('s-paragraph').filter({ hasText: note });
   const link = page.locator('s-link[href="/admin/settings/billing"]');
   const noteId = 'orders-production-tools-note';
+  const menu = () =>
+    page.locator('s-app-nav > *').evaluateAll((links) => links.map((link) => link.getAttribute('data-admin-nav')));
   const billed = () => page.waitForResponse((response) => response.url().endsWith('/api/admin/billing?for=orders'));
   const exports = page.locator('.orders-export-action button.admin-action-chip');
 
@@ -3193,14 +3195,9 @@ test('the orders list names Insignia Pro for disabled exports only when the know
   await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
   for (const name of ['Production sheets', 'Download artwork'])
     await page.locator('.orders-export-action button.admin-action-chip:enabled', { hasText: name }).waitFor();
-  assert.deepEqual(
-    await page
-      .locator('s-app-nav > *')
-      .evaluateAll((links) => links.map((link) => link.getAttribute('data-admin-nav'))),
-    ['home', 'orders', 'settings'],
-  );
+  assert.deepEqual(await menu(), ['home', 'orders', 'settings']);
 
-  // Pro: no note.
+  // Pro: no note, and every menu link again.
   billing = { productionTools: true, logoLater: true };
   response = billed();
   await page.reload();
@@ -3208,6 +3205,7 @@ test('the orders list names Insignia Pro for disabled exports only when the know
   await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await hint.count(), 0);
+  assert.deepEqual(await menu(), ['home', 'products', 'orders', 'methods', 'settings']);
   await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
   await exports.first().waitFor();
   assert.equal(await exports.count(), 2);

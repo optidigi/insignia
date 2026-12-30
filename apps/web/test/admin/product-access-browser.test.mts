@@ -129,23 +129,18 @@ test('orders say which permission is missing only when the server says so', { ti
   }
 });
 
-test('the app menu leaves out what the server refused, for that person and shop only', {
+test('the app menu leaves out what the server refused, for that shop only', {
   timeout: 60000,
 }, async (t) => {
   const { page, base } = await refused(t, noProducts);
   const everything = ['home', 'products', 'orders', 'methods', 'settings'];
-  let person = 'packer';
   let shop = 'one.myshopify.com';
   let products = false;
-  await page.exposeFunction('hostIdentity', () => ({ person }));
   await page.addInitScript(() => {
     const shop = new URL(location.href).searchParams.get('shop') ?? '';
     window.shopify = {
       config: { shop },
-      idToken: async () => {
-        const { person } = await (window as unknown as { hostIdentity(): Promise<{ person: string }> }).hostIdentity();
-        return `h.${btoa(JSON.stringify({ sub: person }))}.s`;
-      },
+      idToken: async () => 'synthetic-product-access',
     };
     // What Shopify's own menu is given first, before any answer.
     new MutationObserver((_, observer) => {
@@ -185,13 +180,6 @@ test('the app menu leaves out what the server refused, for that person and shop 
   assert.equal(await firstMenu(), everything.join(), 'another shop');
 
   shop = 'one.myshopify.com';
-  person = 'owner';
-  await open('/admin/orders');
-  await menuIs(everything);
-
-  person = 'packer';
-  await open('/admin/settings');
-  await menuIs(['home', 'orders', 'settings']);
   products = true;
   await open('/admin/settings');
   await menuIs(everything);

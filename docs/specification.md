@@ -530,7 +530,7 @@ Astro owns routing, authorization and rendering: every page is a file, and there
 - **Without the Products permission** (403 `READ_PERMISSION_REQUIRED`) Home, Products, the product editor, Methods, Translations and Billing show one calm notice (`ProductAccessNotice`): which permission is missing and that the store owner can give it. Home has no storefront setup, and Settings has only the personal language and Help. There is no retry and no way to start a product setup.
 - **Without the Orders permission** (403 `ORDERS_PERMISSION_REQUIRED`) Home, Orders and the order page show the same kind of notice.
 - **With permission to view but not edit products** Configure product is grey on Home, with the reason above it, and on Products, where copying and removing a setup are gone.
-- **The app menu** leaves out Products and Methods, or Orders, once the server refused that right. The browser remembers this per shop and person for the session, and forgets it when such a read succeeds. Until the first refusal the links show.
+- **The app menu** leaves out Products and Methods, or Orders, once the server refused that right. The browser remembers this per shop for the session, and forgets it when such a read succeeds. Until the first refusal the links show.
 
 A lost session (401) and any other 403, such as an ended installation, still ask to reopen or retry.
 

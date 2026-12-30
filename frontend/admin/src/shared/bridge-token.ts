@@ -1,28 +1,19 @@
-function tokenPayload(token: string): object {
-  try {
-    const payload: unknown = JSON.parse(atob((token.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/')));
-    return payload && typeof payload === 'object' ? payload : {};
-  } catch {
-    return {}; // Unreadable tokens still require backend validation, never local acceptance.
-  }
-}
-
-/** Unverified: only to tell one person's notes from another's. */
-export function tokenPerson(token: string): string {
-  const payload = tokenPayload(token);
-  return 'sub' in payload ? String(payload.sub) : '';
-}
-
 /** Expiry is only a client-side scheduling hint. The backend still verifies every
  * signature, expiry, staff permission and installation binding. */
 export function needsRenewal(token: string, minimumValidityMs: number): boolean {
-  const payload = tokenPayload(token);
-  return (
-    'exp' in payload &&
-    typeof payload.exp === 'number' &&
-    Number.isFinite(payload.exp) &&
-    payload.exp * 1000 <= Date.now() + minimumValidityMs
-  );
+  try {
+    const body = token.split('.')[1];
+    if (!body) return false;
+    const payload: unknown = JSON.parse(atob(body.replace(/-/g, '+').replace(/_/g, '/')));
+    if (!payload || typeof payload !== 'object' || !('exp' in payload)) return false;
+    return (
+      typeof payload.exp === 'number' &&
+      Number.isFinite(payload.exp) &&
+      payload.exp * 1000 <= Date.now() + minimumValidityMs
+    );
+  } catch {
+    return false; // Unreadable tokens still require backend validation, never local acceptance.
+  }
 }
 
 /** A host can briefly return its expired cached token again, so wait for one that lasts the caller's minimum window.

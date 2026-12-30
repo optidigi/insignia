@@ -222,11 +222,10 @@ function authenticatedRequest<T>(
 ): Promise<T> {
   return browserDeadline(
     async (signal) => {
-      let token = '';
       const send = async (fresh = forceFresh) => {
         // A request answered 401 had no effect: a retry that fails before it is sent is not dispatched.
         dispatching(false);
-        token = await sessionToken(fresh, policy);
+        const token = await sessionToken(fresh, policy);
         lastToken = token;
         signal.throwIfAborted();
         dispatching(true);
@@ -246,10 +245,10 @@ function authenticatedRequest<T>(
       if (response.status === 401 && !singleAttempt(path, init)) response = await send(true);
       try {
         const value = await jsonResponse<T>(response);
-        noteAccess(path, token, value as object, true);
+        noteAccess(path, value as object, true);
         return value;
       } catch (error) {
-        noteAccess(path, token, error as object, false);
+        noteAccess(path, error as object, false);
         throw error;
       }
     },

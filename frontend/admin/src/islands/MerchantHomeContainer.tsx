@@ -329,10 +329,8 @@ function MerchantHomeContainer() {
       }
     });
   }
-  const restricted = !sessionLost && guidanceFailure === 'restricted';
-  const ordersOnly = restricted && (orders.state === 'failed' || (orders.state === 'ready' && orders.items.length > 0));
   const model: MerchantHomeModel =
-    sessionLost || (guidanceFailure && !ordersOnly)
+    sessionLost || guidanceFailure
       ? sessionLost || guidanceFailure !== 'restricted'
         ? {
             state: 'unavailable',
@@ -378,7 +376,7 @@ function MerchantHomeContainer() {
         onChooseProducts={() =>
           setChoosingFor((planNotice?.kind === 'plan-products' && limitingPlan(planNotice.view)?.places) || null)
         }
-        model={restricted && orders.state === 'loading' ? { state: 'loading' } : model}
+        model={model}
         onRetry={load}
         onCreateProduct={createProduct}
         onDismissGuidance={guidanceEditable ? () => dismissGuidance(true) : undefined}
