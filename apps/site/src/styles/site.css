@@ -22,7 +22,6 @@
   padding: 0;
   border: 0;
   background: none;
-  touch-action: none;
 }
 .print img {
   width: 100%;
@@ -48,6 +47,10 @@
   --ocean: #1455cf;
   --glow: #75b9ff;
   --blue: var(--brand);
+  --press: 0.12s;
+  --state: 0.2s;
+  --move: 0.28s;
+  --out: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -173,10 +176,12 @@ header nav {
 #site #menu {
   display: none;
 }
-#site nav a:hover,
-#site footer a:hover {
-  text-decoration: underline;
-  text-underline-offset: 5px;
+@media (hover: hover) {
+  #site nav a:hover,
+  #site footer a:hover {
+    text-decoration: underline;
+    text-underline-offset: 5px;
+  }
 }
 #site .access {
   background: var(--brand);
@@ -190,8 +195,10 @@ header nav {
 #site .access svg {
   width: 17px;
 }
-#site .access:hover {
-  background: #124fc5;
+@media (hover: hover) {
+  #site .access:hover {
+    background: #124fc5;
+  }
 }
 #demo {
   isolation: isolate;
@@ -350,8 +357,10 @@ h1 em:after {
   font-weight: 720;
   box-shadow: 0 5px 16px #04266c26;
 }
-#site .pick:hover {
-  background: #e8f1ff;
+@media (hover: hover) {
+  #site .pick:hover {
+    background: #e8f1ff;
+  }
 }
 .privacy {
   justify-content: center;
@@ -382,7 +391,8 @@ h1 em:after {
 }
 #site .model .print {
   cursor: grab;
-  touch-action: none;
+  /* A swipe up or down on the logo scrolls the page. */
+  touch-action: pan-y pinch-zoom;
   outline: 1.5px solid var(--brand);
   outline-offset: 5px;
 }
@@ -487,9 +497,11 @@ h1 em:after {
   background: var(--tint);
   color: var(--link);
 }
-#site .tools button:hover,
-.ticket button:hover {
-  background: var(--surface);
+@media (hover: hover) {
+  #site .tools button:hover,
+  .ticket button:hover {
+    background: var(--surface);
+  }
 }
 #site .launch {
   gap: 8px;
@@ -500,9 +512,11 @@ h1 em:after {
 #site .launch svg {
   width: 17px;
 }
-#site .launch:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
+@media (hover: hover) {
+  #site .launch:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
 }
 .receipt {
   position: relative;
@@ -592,8 +606,10 @@ h1 em:after {
   border-radius: 9px;
   margin-top: 10px;
 }
-#site #sheet:hover {
-  box-shadow: inset 0 0 0 1px var(--link);
+@media (hover: hover) {
+  #site #sheet:hover {
+    box-shadow: inset 0 0 0 1px var(--link);
+  }
 }
 #site #sheet svg {
   width: 16px;
@@ -1717,11 +1733,17 @@ td svg {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  /* A moving or held ring under the mask is redrawn on every frame of a scroll: not on phones, and never held. */
   .orbits i:last-child {
-    animation: drift 4s ease-out forwards;
+    transform: translate(-50%, -50%) rotate(14deg);
+  }
+  @media (min-width: 861px) {
+    .orbits i:last-child {
+      animation: drift 4s ease-out;
+    }
   }
   .model > .tee {
-    animation: arrive 0.65s cubic-bezier(0.15, 0.83, 0.2, 1) both;
+    animation: arrive 0.65s cubic-bezier(0.15, 0.83, 0.2, 1) backwards;
   }
   .choose,
   .receipt {
@@ -1734,21 +1756,27 @@ td svg {
   .bounds,
   #site button,
   #site a {
-    transition:
-      background-color 0.2s,
-      opacity 0.2s,
-      scale 0.2s,
-      box-shadow 0.2s;
+    transition: var(--state) var(--out);
+    transition-property: background-color, color, opacity, scale, box-shadow;
   }
-  #site :is(.pick, .artworks button, .access, #sheet):hover {
-    scale: 1.04;
+  .chooser h3 svg:last-child,
+  summary svg {
+    transition: transform var(--state) var(--out);
   }
-  #site :is(.pick, .artworks button, .access, #sheet):active {
+  @media (hover: hover) {
+    #site :is(.pick, .artworks button, .access, #sheet):hover {
+      scale: 1.04;
+    }
+  }
+  #site :is(button:not(.print, .chooser h3 button), .access):active {
     scale: 0.97;
+    transition-duration: var(--press);
   }
   .scene > *,
-  .current > div {
-    animation: rise 0.36s ease-out;
+  .current > div,
+  details[open] > :not(summary),
+  header nav.open {
+    animation: rise var(--move) var(--out);
   }
   dialog[open] .paper {
     animation: unfold 0.55s cubic-bezier(0.22, 0.85, 0.23, 1);
@@ -1780,8 +1808,8 @@ td svg {
     }
   }
   @keyframes drift {
-    to {
-      transform: translate(-50%, -50%) rotate(14deg);
+    from {
+      transform: translate(-50%, -50%);
     }
   }
 }
@@ -1853,8 +1881,10 @@ footer {
   overflow-wrap: anywhere;
   text-align: left;
 }
-#site .footgrid a:hover {
-  color: var(--link);
+@media (hover: hover) {
+  #site .footgrid a:hover {
+    color: var(--link);
+  }
 }
 .footgrid p {
   max-width: 260px;
