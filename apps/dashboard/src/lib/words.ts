@@ -85,7 +85,7 @@ type ProblemWords = {
   title: (subject: string | null, n: number) => string;
   area: Area;
   /** The next step, short enough for a list. */
-  next: string;
+  next: (subject: string | null, n: number) => string;
   /** The title leaves the subject out, because it can be long. */
   subjectBeside?: true;
   what: string;
@@ -97,12 +97,12 @@ const orders = (subject: string | null, n: number, one: string, many: string) =>
   n > 1 ? `${n} ${many}` : `Order ${subject ?? 'without a known number'} ${one}`;
 const stop = (status: keyof typeof STORE_STOP_WORDS): ProblemWords => {
   const { title, what, todo, next = 'Nothing to do' } = STORE_STOP_WORDS[status];
-  return { title: () => title, area: 'Shopify', next, what, todo, action: null };
+  return { title: () => title, area: 'Shopify', next: () => next, what, todo, action: null };
 };
 export const problemWords: Record<ProblemKind, ProblemWords> = {
   'order-unmatched': {
     area: 'Order',
-    next: 'Ask the store to check it',
+    next: (_, n) => `Ask them to check ${n > 1 ? `${n} orders` : 'the order'} before they make anything`,
     title: (subject, n) => orders(subject, n, 'has no design', 'orders have no design'),
     what: 'Insignia couldn’t match the order to what the shopper designed.',
     todo: 'Ask the store to look in Shopify before they make anything.',
@@ -110,7 +110,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'order-changed': {
     area: 'Order',
-    next: 'Ask the store to check it',
+    next: (subject, n) => `Ask them to check what to make for ${n > 1 ? `${n} orders` : (subject ?? 'an order')}`,
     title: (subject, n) => orders(subject, n, 'was changed in Shopify', 'orders were changed in Shopify'),
     what: 'The store changed the order, and it no longer fits the design.',
     todo: 'Ask the store to check what they should make.',
@@ -118,7 +118,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'order-unread': {
     area: 'Order',
-    next: 'Try again',
+    next: () => 'Try again',
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `${n} orders couldn’t be read` : 'An order couldn’t be read'),
     what: 'We tried for 7 days. The store doesn’t see this order in Insignia.',
@@ -127,7 +127,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'publish-stopped': {
     area: 'Publishing',
-    next: 'Ask the store to continue',
+    next: (_, n) => `Ask them to finish publishing ${n > 1 ? `${n} products` : 'a product'}`,
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `Publishing stopped for ${n} products` : 'Publishing stopped'),
     what: 'The change isn’t live yet.',
@@ -136,7 +136,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'publish-conflict': {
     area: 'Publishing',
-    next: 'Ask the store to open the product',
+    next: (_, n) => `Ask them to open ${n > 1 ? `${n} products` : 'a product'}`,
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `Publishing failed for ${n} products` : 'Publishing failed'),
     what: 'Something else changed Insignia’s fields on this product.',
@@ -145,7 +145,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'connection-lost': {
     area: 'Connection',
-    next: 'Ask the store to open Insignia',
+    next: () => 'Ask them to open Insignia once',
     title: () => 'Connection with the store lost',
     what: 'Insignia can’t read orders or change products there.',
     todo: 'Ask the store to open Insignia once. That repairs it.',
@@ -153,7 +153,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'shopify-unreachable': {
     area: 'Shopify',
-    next: 'Look at shopifystatus.com',
+    next: () => 'Look at shopifystatus.com',
     title: () => 'Shopify can’t be reached',
     what: 'New orders appear later in Insignia. None get lost.',
     todo: `Look at shopifystatus.com. If all is well there: ${COPY_REPORT}`,
@@ -165,7 +165,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   'store-closed': stop(404),
   'email-uncertain': {
     area: 'Email',
-    next: 'Ask the store to send the link',
+    next: (subject, n) => `Ask them to send the upload link of ${n > 1 ? `${n} orders` : (subject ?? 'an order')}`,
     title: (subject, n) =>
       n > 1
         ? `${n} artwork emails may not have arrived`
@@ -176,7 +176,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'message-failed': {
     area: 'Message',
-    next: COPY_REPORT_SHORT,
+    next: () => COPY_REPORT_SHORT,
     title: (_, n) =>
       n > 1 ? `${n} messages from Shopify weren’t processed` : 'A message from Shopify wasn’t processed',
     what: 'It isn’t about an order; those we find ourselves.',
@@ -185,7 +185,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'file-cleanup': {
     area: 'Files',
-    next: 'Try again',
+    next: () => 'Try again',
     title: (subject) => `${subject ?? 'Files'} couldn’t be deleted`,
     what: 'Old artwork is still stored. The store and shoppers don’t notice.',
     todo: 'Try again.',
@@ -193,15 +193,13 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'erasure-held': {
     area: 'Deletion',
-    next: COPY_REPORT_SHORT,
+    next: () => COPY_REPORT_SHORT,
     title: () => 'Store data not deleted yet',
     what: 'Shopify asked for it, but we can’t prove yet that it may go. Shopify gives us 30 days.',
     todo: COPY_REPORT,
     action: null,
   },
 };
-export const actionNames = { handled: 'Mark as handled', retry: 'Try again' } as const;
-
 /** What someone did, after their name. */
 export function changeText({ change, subject, report }: Pick<LoggedChange, 'change' | 'subject' | 'report'>): string {
   switch (change.action) {

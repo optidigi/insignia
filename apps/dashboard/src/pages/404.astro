@@ -1,14 +1,18 @@
 ---
 import Empty from '../components/Empty.astro';
+import Page from '../components/Page.astro';
 import Layout from '../layouts/Layout.astro';
-import { button } from '../lib/ui.ts';
 
 Astro.response.status = 404;
 ---
 
 <Layout title="Not found">
-  <Empty title="Nothing here">
-    The page doesn’t exist, or what it was about is already solved or deleted.
-    <p><a class={`${button()} mt-4`} href={Astro.locals.inView('/')}>To the overview</a></p>
-  </Empty>
+  <Page title="Not found">
+    <div class="card">
+      <Empty title="Nothing here">
+        The page doesn’t exist, or what it was about is already solved or deleted.
+        <p><a class="button" href={Astro.locals.inView('/')}>To Home</a></p>
+      </Empty>
+    </div>
+  </Page>
 </Layout>

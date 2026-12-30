@@ -1,22 +1,13 @@
 ---
-/** One number with what it means and something to compare it with. */
+/** One number with what it means and something to compare it with. Goes in `.figures`. */
 interface Props {
+  value: number;
   name: string;
-  value: string | number;
-  /** Beside the number. */
-  note?: string;
+  note: string;
   href?: string;
 }
-const { name, value, note, href } = Astro.props;
+const { value, name, note, href } = Astro.props;
+const Tag = href ? 'a' : 'div';
 ---
 
-<div class:list={['relative flex min-w-0 flex-col rounded-lg border bg-card p-4 max-sm:p-3', href && 'hover:bg-muted/40']}>
-  <h2 class="truncate text-[0.8125rem] text-muted-foreground">
-    {href ? <a href={Astro.locals.inView(href)} class="row-link after:rounded-lg">{name}</a> : name}
-  </h2>
-  <p class="mt-1 flex flex-wrap items-baseline gap-x-2">
-    <span class="text-2xl font-semibold tracking-tight tabular-nums">{value}</span>
-    {note && <span class="text-[0.8125rem] text-muted-foreground">{note}</span>}
-  </p>
-  <div class="relative mt-3 flex flex-1 flex-col justify-end"><slot /></div>
-</div>
+<Tag href={href && Astro.locals.inView(href)}><span class="font-medium"><b>{value.toLocaleString('en-GB')}</b> {name}</span><span class="quiet small">{note}</span></Tag>

@@ -1,9 +1,9 @@
 ---
 import Chevron from '@lucide/astro/icons/chevron-right';
+import Page from '../components/Page.astro';
 import Panel from '../components/Panel.astro';
 import { FEATURES } from '../data/types.ts';
 import Layout from '../layouts/Layout.astro';
-import { button } from '../lib/ui.ts';
 import { otherView, viewNames, viewPath } from '../lib/view.ts';
 import { featureNames } from '../lib/words.ts';
 
@@ -11,7 +11,10 @@ import { featureNames } from '../lib/words.ts';
 const { data, view, inView } = Astro.locals;
 const input = Astro.url.searchParams;
 const feature = FEATURES.find((one) => one === input.get('feature'));
-const questions: Record<string, { title: string; parent: string; back: string } | undefined> = {
+const questions: Record<
+  string,
+  { title: string; parent: string; back: '/features' | '/privacy' | `/features/${string}` } | undefined
+> = {
   feature: feature && {
     title: `Exception for “${featureNames[feature].name}”`,
     parent: 'Features',
@@ -19,7 +22,7 @@ const questions: Record<string, { title: string; parent: string; back: string } 
   },
   products: { title: 'Exception for the number of products', parent: 'Features', back: '/features/products' },
   'test-store': { title: 'Add a test store', parent: 'Features', back: '/features' },
-  statistics: { title: 'Turn off statistics', parent: 'Privacy', back: '/privacy' },
+  statistics: { title: 'Turn off statistics', parent: 'Privacy requests', back: '/privacy' },
 };
 const action = input.get('action') ?? '';
 const question = questions[action];
@@ -53,33 +56,32 @@ if (domain) {
 }
 ---
 
-<Layout title={question.title} parent={{ name: question.parent, href: question.back }}>
-  <Panel title={question.title} back={question.back}>
-    <form action={inView('/choose')} data-opens="dialog">
-      <input type="hidden" name="action" value={action} />
-      {feature && <input type="hidden" name="feature" value={feature} />}
-      {action === 'test-store' && <input type="hidden" name="to" value="on" />}
-      <div class="grid gap-5 px-5 py-5">
-        <div>
-          <label for="domain" class="text-[0.8125rem] font-medium">Store</label>
-          <input id="domain" name="domain" required maxlength="100" placeholder="name.myshopify.com" value={domain} autocomplete="off" autocapitalize="off" spellcheck="false" class="field mt-1.5" aria-invalid={missing ? 'true' : undefined} aria-describedby={missing ? 'missing' : undefined} />
-          {missing && <p id="missing" role="alert" tabindex="-1" class="mt-1.5 text-[0.8125rem] text-bad outline-none">{missing}</p>}
-          {elsewhere > 0 && <a href={viewPath(other, `/choose?${new URLSearchParams({ action, domain })}`)} class="mt-1.5 inline-flex min-h-6 items-center gap-1 text-[0.8125rem] font-medium hover:underline max-lg:min-h-11">{elsewhere} in {viewNames[other]}<Chevron class="size-4" aria-hidden="true" /></a>}
+<Layout title={question.title} parent={action === 'statistics' ? '/privacy' : '/features'}>
+  <Page title={question.title} back={{ href: question.back, name: question.parent }}>
+    <Panel title={question.title} back={question.back}>
+      <form action={inView('/choose')} data-opens="dialog">
+        <input type="hidden" name="action" value={action} />
+        {feature && <input type="hidden" name="feature" value={feature} />}
+        {action === 'test-store' && <input type="hidden" name="to" value="on" />}
+        <div class="stack">
+          <div class="ask">
+            <label for="domain">Store</label>
+            <input id="domain" name="domain" required maxlength="100" placeholder="name.myshopify.com" value={domain} autocomplete="off" autocapitalize="off" spellcheck="false" class="field" aria-invalid={missing ? 'true' : undefined} aria-describedby={missing ? 'missing' : undefined} />
+            {missing && <p id="missing" role="alert" tabindex="-1" class="wrong outline-none">{missing}</p>}
+            {elsewhere > 0 && <a href={viewPath(other, `/choose?${new URLSearchParams({ action, domain })}`)} class="small inline-flex items-center gap-1 font-medium tap">{elsewhere} in {viewNames[other]}<Chevron class="icon" aria-hidden="true" /></a>}
+          </div>
+          {feature && (
+            <fieldset class="ask">
+              <legend class="mb-2 font-medium">For this store</legend>
+              <div class="boxed">
+                <label><input type="radio" name="to" value="on" checked={input.get('to') !== 'off'} /> Turn it on</label>
+                <label><input type="radio" name="to" value="off" checked={input.get('to') === 'off'} /> Turn it off</label>
+              </div>
+            </fieldset>
+          )}
         </div>
-        {feature && (
-          <fieldset>
-            <legend class="text-[0.8125rem] font-medium">For this store</legend>
-            <div class="mt-2 divide-y rounded-lg border">
-              <label class="flex min-h-12 items-center gap-3 px-4"><input type="radio" name="to" value="on" class="size-4 accent-primary" checked={input.get('to') !== 'off'} /> Turn it on</label>
-              <label class="flex min-h-12 items-center gap-3 px-4"><input type="radio" name="to" value="off" class="size-4 accent-primary" checked={input.get('to') === 'off'} /> Turn it off</label>
-            </div>
-          </fieldset>
-        )}
-      </div>
-      <footer class="flex justify-end gap-2 rounded-b-xl border-t px-5 py-3.5">
-        <a class={button('outline', 'md')} data-close href={inView(question.back)}>Cancel</a>
-        <button class={button('primary', 'md')}>Continue</button>
-      </footer>
-    </form>
-  </Panel>
+        <div class="end justify-end"><a class="button" data-close href={inView(question.back)}>Cancel</a><button class="button primary">Continue</button></div>
+      </form>
+    </Panel>
+  </Page>
 </Layout>

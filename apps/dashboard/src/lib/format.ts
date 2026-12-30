@@ -11,6 +11,12 @@ const moment = new Intl.DateTimeFormat('en-GB', {
 
 export const count = (value: number, one: string, many = `${one}s`) =>
   `${value.toLocaleString('en-GB')} ${value === 1 ? one : many}`;
+const clock = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, hour: '2-digit', minute: '2-digit' });
+export const formatClock = (time: Date) => clock.format(time);
+export function greeting(time: Date) {
+  const hour = Number(formatClock(time).slice(0, 2));
+  return hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon';
+}
 export const formatDay = (time: string | Date) => day.format(new Date(time));
 export const formatMoment = (time: string | Date) => moment.format(new Date(time));
 

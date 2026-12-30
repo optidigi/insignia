@@ -1,0 +1,37 @@
+---
+
+/** One press that does something at once, for every problem of one kind at a store. It names the version of each. */
+interface Props {
+  does: 'retry' | 'sent' | 'again';
+  problems: readonly { id: string }[];
+  /** The page to come back to, as in the address bar. */
+  back: string;
+  class?: string;
+  look?: string;
+}
+const { does, problems, back, class: extra, look = 'button' } = Astro.props;
+const { data, inView } = Astro.locals;
+const versions = await Promise.all(
+  problems.map(async ({ id }) => ({
+    id,
+    version: (
+      await data.changeContext(
+        does === 'retry' ? { action: 'retry', problemId: id } : { action: 'asked', problemId: id, to: does },
+      )
+    )?.version,
+  })),
+);
+const about = versions.filter(({ version }) => version !== undefined);
+---
+
+{
+  about.length > 0 && (
+    <form method="post" action={inView('/press')} class={extra} data-stays>
+      <input type="hidden" name="action" value={does === 'retry' ? 'retry' : 'asked'} />
+      {does !== 'retry' && <input type="hidden" name="to" value={does} />}
+      <input type="hidden" name="back" value={back} />
+      {about.map(({ id, version }) => <Fragment><input type="hidden" name="problem" value={id} /><input type="hidden" name="version" value={version} /></Fragment>)}
+      <button class={look}><slot /></button>
+    </form>
+  )
+}

@@ -10,11 +10,10 @@ import Unplug from '@lucide/astro/icons/unplug';
 import Upload from '@lucide/astro/icons/upload';
 import type { Issue } from '../lib/issues.ts';
 
-/** What a problem is about by its shape, how urgent it is by its colour. */
+/** What a problem is about. */
 interface Props {
-  issue: Issue;
+  area: Issue['area'];
 }
-const { issue } = Astro.props;
 const icons: Record<Issue['area'], typeof Bag> = {
   Order: Bag,
   Publishing: Upload,
@@ -26,14 +25,7 @@ const icons: Record<Issue['area'], typeof Bag> = {
   Deletion: Trash,
   Insignia: Bug,
 };
-const Mark = icons[issue.area];
-const color = {
-  bad: 'text-bad',
-  asked: 'text-wait',
-  passed: 'text-muted-foreground',
-  wait: 'text-wait',
-  bug: 'text-muted-foreground',
-}[issue.state];
+const Mark = icons[Astro.props.area];
 ---
 
-<Mark class={`size-4 shrink-0 ${color}`} aria-hidden="true" />
+<Mark class="icon" aria-hidden="true" />

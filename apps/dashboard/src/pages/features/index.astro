@@ -1,86 +1,59 @@
 ---
 import Chevron from '@lucide/astro/icons/chevron-right';
-import Card from '../../components/Card.astro';
-import Share from '../../components/Share.astro';
+import Heading from '../../components/Heading.astro';
+import Page from '../../components/Page.astro';
+import Row from '../../components/Row.astro';
 import StoreName from '../../components/StoreName.astro';
 import Layout from '../../layouts/Layout.astro';
-import { button } from '../../lib/ui.ts';
+import { count } from '../../lib/format.ts';
 import { viewPath } from '../../lib/view.ts';
 import { audienceNames, featureNames } from '../../lib/words.ts';
 
 const { data, inView } = Astro.locals;
 const { merchants, features, productLimits, marked } = await data.features();
 const SHOWN = 5;
-const active = (all: readonly { exception: { ended: boolean } }[]) =>
-  all.filter(({ exception }) => !exception.ended).length;
+const exceptions = (all: readonly { exception: { ended: boolean } }[]) => {
+  const active = all.filter(({ exception }) => !exception.ended).length;
+  return active ? count(active, 'exception') : 'No exceptions';
+};
 const rows = [
-  ...features.map(({ feature, audience, has, marked: ours, exceptions }) => ({
+  ...features.map(({ feature, audience, has, marked: ours, exceptions: own }) => ({
     href: `/features/${feature}`,
     ...featureNames[feature],
     who: audienceNames[audience],
     has: [
-      { kind: 'merchant', stores: has.plan + has.everyone + has.exception, all: merchants },
-      { kind: 'marked store', stores: ours, all: marked.length },
+      merchants ? `${has.plan + has.everyone + has.exception} of ${count(merchants, 'merchant')}` : 'No merchants',
+      marked.length ? `${ours} of ${count(marked.length, 'marked store')}` : 'No marked stores',
+      exceptions(own),
     ],
-    exceptions: active(exceptions),
   })),
   {
     href: '/features/products',
     name: 'Number of products',
     explains: 'Free has one live product. Standard and Pro have no limit.',
     who: audienceNames.plan,
-    has: [null, null],
-    exceptions: active(productLimits),
+    has: [exceptions(productLimits)],
   },
 ];
 ---
 
 <Layout title="Features">
-  <Card flush>
-    <table class="data-table">
-      <thead><tr><th>Feature</th><th>Who gets it</th><th>Merchants</th><th>Marked by us</th><th class="text-right">Exceptions</th><th><span class="sr-only">Open</span></th></tr></thead>
-      <tbody>
-        {
-          rows.map((row) => (
-            <tr class="max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-3 max-lg:px-4 max-lg:py-3 max-lg:pr-11">
-              <td class="lg:w-1/3 lg:py-3.5 max-lg:h-auto max-lg:w-full max-lg:p-0!">
-                <a href={inView(row.href)} class="row-link font-medium">{row.name}</a>
-                <p class="text-[0.8125rem] text-pretty text-muted-foreground">{row.explains}</p>
-              </td>
-              <td class="max-lg:h-auto max-lg:p-0! max-lg:pt-1.5!"><span class="flex h-6 w-max items-center rounded-md border px-2 text-xs font-medium">{row.who}</span></td>
-              {row.has.map((has) => (
-                <td class:list={['max-lg:h-auto max-lg:p-0! max-lg:pt-1.5!', !has && 'max-lg:hidden']}>
-                  {!has ? (
-                    <span class="text-muted-foreground">All</span>
-                  ) : has.all === 0 ? (
-                    <span class="whitespace-nowrap text-muted-foreground">No {has.kind}s</span>
-                  ) : (
-                    <span class="flex items-center gap-3"><Share parts={[has.stores]} whole={has.all} class="w-14 max-xl:hidden" /><span class="whitespace-nowrap">{has.stores} <span class="text-muted-foreground">of {has.all}</span><span class="text-muted-foreground lg:hidden"> {has.kind}{has.all === 1 ? '' : 's'}</span></span></span>
-                  )}
-                </td>
-              ))}
-              <td class:list={['text-right max-lg:h-auto max-lg:p-0! max-lg:pt-1.5!', !row.exceptions && 'text-muted-foreground max-lg:hidden']}>{row.exceptions}<span class="text-muted-foreground lg:hidden"> {row.exceptions === 1 ? 'exception' : 'exceptions'}</span></td>
-              <td class="w-10 max-lg:absolute max-lg:top-1/2 max-lg:right-0 max-lg:h-auto max-lg:-translate-y-1/2"><Chevron class="size-4 text-muted-foreground" aria-hidden="true" /></td>
-            </tr>
-          ))
-        }
-      </tbody>
-    </table>
-  </Card>
-  <Card title="Marked by us" note={marked.length ? String(marked.length) : undefined} flush class="mt-4">
-    <a slot="action" class={button()} data-opens="dialog" href={inView('/choose?action=test-store')}>Add</a>
-    <p class="border-b px-4 py-2.5 text-[0.8125rem] text-muted-foreground">Test stores that get features early.</p>
-    {
-      marked.length ? (
-        <ul class="divide-y">
-          {marked.slice(0, SHOWN).map((store) => (
-            <li class="relative flex min-h-11 items-center gap-3 px-4 hover:bg-muted/60"><StoreName store={store} class="row-link flex-1" /><Chevron class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /></li>
-          ))}
-        </ul>
-      ) : (
-        <p class="p-4 text-muted-foreground">None yet. Mark one, to try a feature there first.</p>
-      )
-    }
-    {marked.length > SHOWN && <a slot="foot" href={viewPath('test', '/merchants')} class="flex min-h-11 items-center gap-3 rounded-b-lg border-t px-4 text-[0.8125rem] text-muted-foreground hover:bg-muted/60">All test stores<Chevron class="ml-auto size-4" aria-hidden="true" /></a>}
-  </Card>
+  <Page title="Features" note="Who gets what. The same for live and test.">
+    <ul class="card">
+      {rows.map((row) => (
+        <Row title={row.name} href={row.href}>
+          <Fragment slot="about">{row.explains}<span class="phone">{[row.who, ...row.has].join(' · ')}</span></Fragment>
+          <div class="computer text-right"><p>{row.who}</p><p class="quiet small">{row.has.join(' · ')}</p></div>
+          <Chevron class="icon quiet" aria-hidden="true" />
+        </Row>
+      ))}
+    </ul>
+    <Heading title="Marked by us" note="Test stores that get features early">
+      {marked.length > SHOWN && <a href={viewPath('test', '/merchants')} class="more">All test stores</a>}
+    </Heading>
+    <ul class="card">
+      {marked.slice(0, SHOWN).map((store) => <Row><StoreName slot="title" store={store} cover /><Fragment slot="about">Marked as a test store</Fragment><Chevron class="icon quiet" aria-hidden="true" /></Row>)}
+      <li class="row"><p class="text quiet">{marked.length ? `${count(marked.length, 'store')} marked.` : 'None yet. Mark one, to try a feature there first.'}</p><a class="button" data-opens="dialog" href={inView('/choose?action=test-store')}>Mark a store</a></li>
+    </ul>
+  </Page>
 </Layout>

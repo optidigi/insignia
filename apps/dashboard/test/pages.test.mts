@@ -73,26 +73,26 @@ test('before the first merchant Live is empty and names no test store, and Test 
 test('the old address of Privacy still works', async () => {
   const { status, to } = await ask('busy', '/data?show=open');
   assert.deepEqual([status, to], [301, '/privacy?show=open']);
-  assert.match((await ask('busy', '/privacy')).html, /<h1[^>]*>Privacy</);
+  assert.match((await ask('busy', '/privacy')).html, /<h1[^>]*>Privacy requests</);
 });
 
-test('Overview says that everything is fine only when bugs are read and there are none', async () => {
+test('Home says that everything is fine only when bugs are read and there are none', async () => {
   const says = async (sample: string) => {
     const { html } = await ask(sample, '/');
-    return [html.includes('Everything is fine'), /(\d+ open bug|Bugs in Insignia can’t be read)/.exec(html)?.[1]];
+    return [html.includes('Everything is fine'), /(\d+ open bug|Errors in Insignia can’t be read)/.exec(html)?.[1]];
   };
   assert.deepEqual(await says('quiet'), [true, undefined]);
   assert.deepEqual(await says('crashes'), [false, '2 open bug']);
-  assert.deepEqual(await says('stopped'), [false, 'Bugs in Insignia can’t be read']);
+  assert.deepEqual(await says('stopped'), [false, 'Errors in Insignia can’t be read']);
 });
 
-test('the menu counts what needs us as the tab on Errors does', async () => {
-  const { html } = await ask('busy', '/errors');
+test('the menu counts what needs us as Home does', async () => {
+  const { html } = await ask('busy', '/');
   const text = html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-  const [, menu] = /Errors (\d+) need you/.exec(text) ?? [];
-  const [, tab] = /All \d+ Needs you (\d+)/.exec(text) ?? [];
-  assert.ok(tab);
-  assert.equal(menu, tab);
+  const [, menu] = /Home (\d+) need you/.exec(text) ?? [];
+  const [, said] = / (\d+) things need you\./.exec(text) ?? [];
+  assert.ok(said);
+  assert.equal(menu, said);
 });
 
 /** Every page that a view's links lead to, with what is opened over a page and what they redirect to. */
@@ -104,7 +104,7 @@ async function walk(start: string) {
     const { status, to, html } = await ask('busy', path);
     assert.ok(status === 200 || (status === 302 && to), `${status} ${path}`);
     pages.set(path, html);
-    const menu = [...html.matchAll(/<nav aria-label="Screens">[\s\S]*?<\/nav>/g)].join('');
+    const menu = [...html.matchAll(/<nav aria-label="Screens"[^>]*>[\s\S]*?<\/nav>/g)].join('');
     const links = [...`${menu}${mainOf(html)}`.matchAll(/ href="(\/[^"]*)"/g)].map(([, link = '']) =>
       link.replaceAll(/&(?:amp|#38);/g, '&'),
     );
@@ -119,7 +119,8 @@ const isShared = (path: string) => /^(?:\/test)?\/(?:features|system|choose|chan
 
 test('no page shows a store of the other view, and its links stay in its own', async () => {
   const pages = await walk('/');
-  const separate = [...pages].filter(([path]) => !isShared(path));
+  // System lists the changes of both views. Such a store's address leads to its own view.
+  const separate = [...pages].filter(([path, html]) => !isShared(path) && html.includes('<main'));
   assert.ok(separate.filter(([path]) => inTest(path)).length > 15);
   assert.ok(separate.filter(([path]) => !inTest(path)).length > 60);
   for (const [path, html] of separate) {
@@ -146,7 +147,7 @@ test('the switch keeps the page, or leads to the list of what isn’t in the oth
   assert.deepEqual(await twin('/test/errors/x2'), ['/errors', '/test/errors']);
   assert.deepEqual(await twin('/features/products'), ['/features/products', '/test/features/products']);
   assert.deepEqual(await twin('/test/nothing'), ['/', '/test']);
-  assert.deepEqual(await twin('/merchants/?show=new'), ['/merchants?show=new', '/test/merchants?show=new']);
+  assert.deepEqual(await twin('/merchants/?filter=new'), ['/merchants?filter=new', '/test/merchants?filter=new']);
   assert.deepEqual(await twin('/test/errors/'), ['/errors', '/test/errors']);
 });
 
@@ -162,7 +163,7 @@ test('the address of a store or problem of the other view leads there', async ()
     assert.equal((await ask('busy', from)).to, to);
   const nobody = await ask('busy', '/test/merchants/nobody');
   assert.equal(nobody.status, 404);
-  assert.match(nobody.html, /href="\/test"[^>]*>To the overview/);
+  assert.match(nobody.html, /href="\/test"[^>]*>To Home/);
 });
 
 test('a change in Test is saved there, and a store that is marked moves to it', async () => {
@@ -195,16 +196,81 @@ test('turning statistics off finds only a store of the view, and says where the 
   assert.match((await choose('/choose?action=test-store&to=on&domain=studio-north')).to ?? '', /^\/change\?/);
 });
 
-test('a problem of the system is on the Overview of Live only, and in both menus', async () => {
+test('a problem of the system is on Home of Live only, and in both menus', async () => {
   const [live, own] = [(await ask('stopped', '/')).html, (await ask('stopped', '/test')).html];
   const listed = (html: string) => / href="(?:\/test)?\/system"/.test(mainOf(html));
   assert.deepEqual([listed(live), listed(own)], [true, false]);
   const menu = (html: string) =>
     /System\s*(\d+)/.exec(
-      (/<nav aria-label="Screens">[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '').replace(/<[^>]*>/g, ' '),
+      (/<nav aria-label="Screens"[^>]*>[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '').replace(/<[^>]*>/g, ' '),
     )?.[1];
   assert.ok(menu(live));
   assert.equal(menu(own), menu(live));
+});
+
+test('one press marks every message of a group as sent, and tells when someone was first', async () => {
+  const at = '/merchants/s1';
+  const group = async () => {
+    const forms = (await ask('busy', at)).html.match(/<form method="post" action="\/press"[\s\S]*?<\/form>/g) ?? [];
+    const form = forms.find((one) => (one.match(/name="problem"/g) ?? []).length > 1) ?? '';
+    return [...form.matchAll(/name="([^"]*)" value="([^"]*)"/g)].map(([, name = '', value = '']): [string, string] => [
+      name,
+      value.replaceAll('&#34;', '"').replaceAll('&quot;', '"'),
+    ]);
+  };
+  const press = async (form: [string, string][]) => {
+    const response = await fetch(`${app.base}/press`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { cookie: 'sample=busy', origin: app.base },
+      body: new URLSearchParams(form),
+    });
+    const to = new URL(response.headers.get('location') ?? '', app.base);
+    return { path: to.pathname, saved: to.searchParams.getAll('saved'), missed: to.searchParams.get('missed'), to };
+  };
+  const form = await group();
+  const several = form.filter(([name]) => name === 'problem').length;
+  assert.ok(several > 1);
+  const first = await press(form);
+  assert.deepEqual([first.path, first.saved.length, first.missed], [at, several, null]);
+  assert.match((await ask('busy', first.to.pathname + first.to.search)).html, /Undo/);
+  const second = await press(form);
+  assert.deepEqual([second.path, second.saved.length, second.missed], [at, 0, String(several)]);
+  // Only what needs no question, and only back to a page of ours.
+  const other = await press([
+    ['action', 'test-store'],
+    ['store', 's1'],
+    ['to', 'on'],
+    ['back', 'https://example.com/'],
+  ]);
+  assert.deepEqual([other.to.origin, other.path, other.saved.length], [app.base, '/', 0]);
+});
+
+test('the chosen appearance is in the first answer, and Device forgets it', async () => {
+  const choose = async (theme: string) => {
+    const response = await fetch(`${app.base}/appearance`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { origin: app.base },
+      body: new URLSearchParams({ theme, back: '/system' }),
+    });
+    assert.equal(response.headers.get('location'), '/system');
+    return response.headers.get('set-cookie') ?? '';
+  };
+  assert.match(await choose('dark'), /^theme=dark;.*Max-Age=31536000/);
+  assert.match(await choose('device'), /^theme=deleted;.*Expires=Thu, 01 Jan 1970/);
+  assert.equal(await choose('pink'), '');
+  const page = async (theme: string) => (await fetch(app.base, { headers: { cookie: `theme=${theme}` } })).text();
+  assert.match(await page('dark'), /<html[^>]* data-theme="dark"/);
+  assert.doesNotMatch(await page('pink'), /<html[^>]* data-theme/);
+});
+
+test('a store that is opened from a filtered list keeps the list as it was', async () => {
+  const { html } = await ask('busy', '/merchants?filter=no-product&sort=name');
+  const link = /href="(\/merchants\/s[^"]*)"/.exec(html)?.[1]?.replace(/&(?:amp|#38);/g, '&') ?? '';
+  assert.match(link, /\?filter=no-product&sort=name$/);
+  const stores = (page: string) => page.match(/href="\/merchants\/s\d+/g)?.length;
+  assert.equal(stores((await ask('busy', link)).html), stores(html));
 });
 
 test('a page of Test that fails says so', async () => {

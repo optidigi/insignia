@@ -1,0 +1,71 @@
+---
+import Out from '@lucide/astro/icons/arrow-up-right';
+import Done from '@lucide/astro/icons/check';
+import Clock from '@lucide/astro/icons/clock';
+import { changeUrl } from '../lib/change.ts';
+import { ago } from '../lib/format.ts';
+import { type Issue, issueHref, problemAction } from '../lib/issues.ts';
+import Act from './Act.astro';
+import AreaIcon from './AreaIcon.astro';
+import Press from './Press.astro';
+
+/** A problem at its store, with the message or the button that helps. */
+interface Props {
+  issue: Issue;
+  back: string;
+  primary: boolean;
+}
+const { issue, back, primary } = Astro.props;
+const { inView, data } = Astro.locals;
+const now = data.now();
+const { state, problems, message } = issue;
+const [first] = problems;
+const asked = state === 'asked' ? first?.asked : null;
+// Several of them are marked one by one, on their detail.
+const handled =
+  first && problemAction(first) === 'handled'
+    ? {
+        href: problems.length === 1 ? changeUrl({ action: 'handled', problemId: first.id }) : issueHref(issue.id),
+        opens: problems.length === 1 ? 'dialog' : 'sheet',
+      }
+    : null;
+---
+
+{
+  issue.job ? (
+    <section class="card problem">
+      <span class="tile bad"><AreaIcon area={issue.area} /></span>
+      <div class="text" data-copying>
+        <h2><a href={inView(issueHref(issue.id))} data-opens="sheet" class="strong tap">{issue.title}</a>{' '}{issue.detail && <span class="quiet wrap-anywhere">{issue.detail}</span>}</h2>
+        <p class="quiet">{issue.what} First seen {ago(issue.firstAt, now)}.</p>
+        {issue.job === 'write' && message ? (
+          <label class="message"><span class="label">Message to the store<span class="font-normal"> · you can change it</span></span><textarea rows="3" spellcheck="false">{message}</textarea></label>
+        ) : (
+          issue.job === 'other' && <p class="mt-2 font-medium">{issue.todo}</p>
+        )}
+        <div class="actions">
+          <Act issue={issue} back={back} below primary={primary} />
+          {issue.job === 'write' && <a class="button" href="https://partners.shopify.com" rel="noreferrer">Find contact<Out class="out" aria-hidden="true" /></a>}
+        </div>
+      </div>
+    </section>
+  ) : (
+    <section class="card">
+      <div class="row">
+        <span class="tile">{asked ? <Done class="icon" aria-hidden="true" /> : <Clock class="icon" aria-hidden="true" />}</span>
+        <div class="text">
+          <h2 class="font-medium">{asked ? 'Waiting for the store' : issue.title}</h2>
+          <p class="quiet small">
+            {asked ? <Fragment><a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">{issue.title}</a>. Message marked as sent {ago(asked.at, now)}. This goes away once it’s solved.</Fragment> : <Fragment>{issue.todo}{' '}<a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">Details</a></Fragment>}
+          </p>
+        </div>
+        {asked && (
+          <div class="act gap-2!">
+            {handled && <a class="button" data-opens={handled.opens} href={inView(handled.href)}>Mark as handled</a>}
+            <Press does="again" problems={problems} back={back}>Show again</Press>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}

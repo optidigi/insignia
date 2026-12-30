@@ -1,0 +1,105 @@
+---
+import Sort from '@lucide/astro/icons/arrow-up-down';
+import Chevron from '@lucide/astro/icons/chevron-right';
+import Search from '@lucide/astro/icons/search';
+import Close from '@lucide/astro/icons/x';
+import { STORE_SORTS, type StoreList, type StoreQuery, type StoreSummary } from '../data/types.ts';
+import { ago, count, duration, formatDay, shortDomain } from '../lib/format.ts';
+import { problemIssues } from '../lib/issues.ts';
+import { filterNames, listHref, sortNames, storeHref } from '../lib/list.ts';
+import { otherView, viewNames, viewPath, viewWords } from '../lib/view.ts';
+import { planText, storeState } from '../lib/words.ts';
+import Empty from './Empty.astro';
+import Page from './Page.astro';
+
+/** Merchants, beside the chosen one. Its search, filter and order are in the address, so they stay. */
+interface Props {
+  query: StoreQuery;
+  list: StoreList;
+  chosen?: string | undefined;
+}
+const { query, list, chosen } = Astro.props;
+const { data, view, inView } = Astro.locals;
+const now = data.now();
+const { search, filter, sort } = query;
+const { stores, elsewhere } = list;
+const other = otherView(view);
+const issues = problemIssues(await data.problems());
+const age = (time: string) => duration(now.getTime() - Date.parse(time));
+
+function line(store: StoreSummary): string {
+  if (sort === 'orders') return `${count(store.ordersLast30Days, 'order')} in 30 days`;
+  if (sort === 'plan') return store.plan ? planText(store.plan).name : 'Plan not known';
+  if (sort === 'products') return count(store.liveProducts, 'live product');
+  if (sort === 'last-order') return store.lastOrderAt ? `Last order ${ago(store.lastOrderAt, now)}` : 'No orders yet';
+  if (sort === 'installed')
+    return store.uninstalledAt ? `Left ${formatDay(store.uninstalledAt)}` : `Installed ${formatDay(store.installedAt)}`;
+  const own = issues.filter((issue) => issue.problems.some((problem) => problem.store?.id === store.id));
+  const [first, ...more] = own.filter(({ job }) => job);
+  if (first) return `${first.title}${more.length ? `, and ${more.length} more` : ''}`;
+  if (store.waiting) return own.find(({ state }) => state === 'asked')?.title ?? 'Waiting for the store';
+  if (store.uninstalledAt) return `Left ${formatDay(store.uninstalledAt)}`;
+  if (!store.liveProducts) return `No product live, ${age(store.installedAt)}`;
+  return store.ordersLast30Days ? `Sold ${store.ordersLast30Days} in 30 days` : 'Sold nothing in 30 days';
+}
+const GROUPS = ['Needs you', 'Waiting for the store', 'Getting started', 'Doing fine', 'Left'] as const;
+const groupOf = (store: StoreSummary): (typeof GROUPS)[number] =>
+  store.problems
+    ? 'Needs you'
+    : store.waiting
+      ? 'Waiting for the store'
+      : store.uninstalledAt
+        ? 'Left'
+        : store.liveProducts
+          ? 'Doing fine'
+          : 'Getting started';
+const groups =
+  sort === 'status'
+    ? GROUPS.map((name) => ({ name, stores: stores.filter((store) => groupOf(store) === name) }))
+    : [{ name: '', stores }];
+const installed = stores.filter(({ uninstalledAt }) => uninstalledAt === null).length;
+const note = search
+  ? `${count(stores.length, 'store')} found`
+  : filter === 'all'
+    ? `${count(installed, 'store')}, ${sort === 'status' ? 'those that need you first' : sortNames[sort].toLowerCase()}`
+    : count(stores.length, 'store');
+---
+
+<Page title={viewWords[view].list} note={note} class="list">
+  <form slot="bar" action={inView('/merchants')} class="contents" data-list>
+    <label class="search"><Search class="icon" aria-hidden="true" /><input data-live name="search" type="search" value={search} maxlength="100" placeholder="Find a store" aria-label="Find a store" autocomplete="off" /></label>
+    {filter !== 'all' && <input type="hidden" name="filter" value={filter} />}
+    <span class="button square sort" title={`Sort: ${sortNames[sort]}`}>
+      <Sort aria-hidden="true" />
+      <select name="sort" aria-label="Sort stores">{STORE_SORTS.map((one) => <option value={one} selected={one === sort}>{sortNames[one]}</option>)}</select>
+    </span>
+    <button class="button without-scripts">Show</button>
+  </form>
+  <div slot="scroll" class="scroll" data-stores>
+    {
+      filter !== 'all' && (
+        <a href={inView(listHref('/merchants', { ...query, filter: 'all' }))} aria-label={`Take off the filter ${filterNames[filter]}`} class="group flex! items-center gap-2 pb-4!"><span class="flex-1"><span class="font-medium">{filterNames[filter]}</span> <span class="quiet">· {stores.length}</span></span><Close class="icon" aria-hidden="true" /></a>
+      )
+    }
+    {
+      stores.length === 0 ? (
+        <Empty title={search ? 'No store found' : 'No stores in this list'}>
+          {search && `None ${elsewhere ? 'here ' : ''}has “${search}” in its address.`}
+          {elsewhere > 0 && <p><a class="button" href={viewPath(other, `/merchants?${new URLSearchParams({ search, go: '1' })}`)}>{elsewhere} in {viewNames[other]}<Chevron aria-hidden="true" /></a></p>}
+        </Empty>
+      ) : (
+        groups.filter((group) => group.stores.length).map((group) => (
+          <Fragment>
+            {group.name && <h3 class="group label">{group.name} · {group.stores.length}</h3>}
+            {group.stores.map((store) => (
+              <a href={inView(listHref(storeHref(store.id), query))} aria-current={store.id === chosen ? 'true' : undefined} class="row">
+                <span class={`dot ${storeState(store).kind}`} aria-hidden="true"></span>
+                <span class="text"><span class="truncate font-medium" title={shortDomain(store.domain)}>{shortDomain(store.domain)}</span><span class="quiet small truncate">{line(store)}</span></span>
+              </a>
+            ))}
+          </Fragment>
+        ))
+      )
+    }
+  </div>
+</Page>

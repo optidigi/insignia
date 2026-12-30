@@ -1,0 +1,17 @@
+---
+import Copy from '@lucide/astro/icons/copy';
+import Status from './Status.astro';
+
+/** Copying changes nothing: whoever fixes Insignia has to solve it first. */
+interface Props {
+  text: string;
+  primary?: boolean;
+}
+const { text, primary = false } = Astro.props;
+---
+
+<div class="act with-scripts" data-copying>
+  <span class="copied"><Status kind="good">Copied</Status></span>
+  <button type="button" data-copy={text} class:list={['button', { primary }]}><Copy aria-hidden="true" /><span class="uncopied">Copy report</span><span class="copied">Copy again</span></button>
+</div>
+<textarea readonly rows="6" aria-label="The report" class="field without-scripts h-auto!">{text}</textarea>

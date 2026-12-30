@@ -15,6 +15,7 @@ import {
 } from './analytics.ts';
 import {
   type Audience,
+  CHANGES,
   type Change,
   type Crashes,
   type CrashGroup,
@@ -28,7 +29,6 @@ import {
   type LoggedChange,
   type Plan,
   type Problem,
-  STORE_FILTERS,
   type StoreDetail,
   type StoreFeature,
   type StoreFilter,
@@ -124,7 +124,6 @@ export interface Source {
   ): Promise<{ id: string } | 'unchanged' | 'changed-meanwhile'>;
 }
 
-const PAGE_SIZE = 20;
 /** Free and Standard have none of the features that can be switched. */
 const paidFor = (plan: Plan) => plan === 'pro';
 const planLimit = (plan: Plan | undefined): number | null | undefined =>
@@ -155,6 +154,7 @@ export function resolveFeature(
   return answer(plan ? false : null, 'plan');
 }
 const hasEnded = ({ endsAt }: StoredException, now: Date) => endsAt !== null && Date.parse(endsAt) <= now.getTime();
+const isPaying = (plan: KnownPlan | null) => plan?.paid === true && ['standard', 'pro'].includes(plan.plan);
 const reference = ({ id, domain }: StoreRef): StoreRef => ({ id, domain });
 const withView = ({ id, domain, test }: Store) => ({ id, domain, test });
 
@@ -169,11 +169,11 @@ const sorts: Record<StoreSort, (store: StoreSummary) => number | string> = {
   'last-order': ({ lastOrderAt }) => (lastOrderAt ? -Date.parse(lastOrderAt) : 0),
   installed: ({ installedAt, uninstalledAt }) => -Date.parse(uninstalledAt ?? installedAt),
 };
-function compareStores(sort: StoreSort, reverse: boolean) {
+function compareStores(sort: StoreSort) {
   const key = sorts[sort];
   return (a: StoreSummary, b: StoreSummary) => {
     const [one, other] = [key(a), key(b)];
-    return (one < other ? -1 : one > other ? 1 : 0) * (reverse ? -1 : 1) || a.domain.localeCompare(b.domain);
+    return (one < other ? -1 : one > other ? 1 : 0) || a.domain.localeCompare(b.domain);
   };
 }
 
@@ -341,11 +341,12 @@ export function createDashboard(source: Source, view: View): DashboardData {
     return total;
   }
   const filters = {
-    installed: ({ uninstalledAt }) => uninstalledAt === null,
+    all: () => true,
     attention: (store) => store.problems > 0,
     new: ({ uninstalledAt, installedAt }: Pick<StoreSummary, 'uninstalledAt' | 'installedAt'>) =>
       uninstalledAt === null && Date.parse(installedAt) > now().getTime() - 7 * DAY,
     'no-product': ({ uninstalledAt, liveProducts }) => uninstalledAt === null && liveProducts === 0,
+    paying: ({ uninstalledAt, plan }) => uninstalledAt === null && isPaying(plan),
     uninstalled: ({ uninstalledAt }) => uninstalledAt !== null,
   } satisfies Record<StoreFilter, (store: StoreSummary) => boolean>;
   const passedOn = once(() => source.passedOn(view));
@@ -421,6 +422,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
           ...reference(store),
           installedAt: store.installedAt,
           stepsDone: setup(store).filter(({ done }) => done).length,
+          next: setup(store).find(({ done }) => !done)?.step ?? null,
         })),
         counts: {
           installed: installed.length,
@@ -432,27 +434,14 @@ export function createDashboard(source: Source, view: View): DashboardData {
         },
         orderDays: Array.from({ length: 30 }, (_, day) => sum(({ days }) => days[day] ?? 0)),
         paying: {
-          standard: installed.filter(({ plan }) => plan?.plan === 'standard' && plan.paid).length,
-          pro: installed.filter(({ plan }) => plan?.plan === 'pro' && plan.paid).length,
+          standard: installed.filter(({ plan }) => isPaying(plan) && plan?.plan === 'standard').length,
+          pro: installed.filter(({ plan }) => isPaying(plan) && plan?.plan === 'pro').length,
         },
-        changes: (await changes()).slice(0, 5),
       };
     },
-    async stores({ search: words, filter, page, sort, reverse }) {
-      const { found: matching, elsewhere } = await search(words);
-      const found = matching.filter(filters[filter]).sort(compareStores(sort, reverse));
-      const pages = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
-      const shown = Math.min(Math.max(1, page), pages);
-      return {
-        stores: found.slice((shown - 1) * PAGE_SIZE, shown * PAGE_SIZE),
-        total: found.length,
-        pages,
-        page: shown,
-        counts: Object.fromEntries(
-          STORE_FILTERS.map((name) => [name, matching.filter(filters[name]).length]),
-        ) as Record<StoreFilter, number>,
-        elsewhere,
-      };
+    async stores({ search: words, filter, sort }) {
+      const { found, elsewhere } = await search(words);
+      return { stores: found.filter(filters[filter]).sort(compareStores(sort)), elsewhere };
     },
     async store(id) {
       const store = await detail(id);
@@ -497,6 +486,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
     async handled() {
       return (await changes()).filter(({ change }) => 'problemId' in change).slice(0, 50);
     },
+    everyChange: () => source.changes({ atMost: CHANGES }),
     async data() {
       const [{ requests, posthog }, found, all] = await Promise.all([source.requests(), problems(), stores()]);
       return {

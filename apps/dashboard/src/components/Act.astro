@@ -1,0 +1,37 @@
+---
+import Done from '@lucide/astro/icons/check';
+import Copy from '@lucide/astro/icons/copy';
+import Again from '@lucide/astro/icons/rotate-cw';
+import { type Issue, issueReport } from '../lib/issues.ts';
+import CopyReport from './CopyReport.astro';
+import Press from './Press.astro';
+import Status from './Status.astro';
+
+/** What we do about a problem now. */
+interface Props {
+  issue: Issue;
+  back: string;
+  /** Under the message itself, which then has the words to copy and can be changed. */
+  below?: boolean;
+  primary?: boolean;
+}
+const { issue, back, below = false, primary = false } = Astro.props;
+const { job, message, problems } = issue;
+const report = job && job !== 'write' && job !== 'retry' ? issueReport(issue) : null;
+const look = `button${primary ? ' primary' : ''}`;
+---
+
+{
+  job === 'retry' ? (
+    <div class="act"><Press does="retry" problems={problems} back={back} look={look}><Again aria-hidden="true" />Try again</Press></div>
+  ) : job === 'write' && message ? (
+    <div class="act" data-copying={below ? undefined : ''}>
+      {!below && <span class="copied with-scripts"><Status kind="good">Copied</Status></span>}
+      <button type="button" data-copy={message} class={`${look} uncopied with-scripts`}><Copy aria-hidden="true" />Copy message</button>
+      <Press does="sent" problems={problems} back={back} class="copied" look={look}><Done aria-hidden="true" />I’ve sent it</Press>
+      {below && <button type="button" data-copy={message} class="button copied with-scripts"><Copy aria-hidden="true" />Copy again</button>}
+    </div>
+  ) : (
+    report && <CopyReport text={report} primary={primary} />
+  )
+}

@@ -1,0 +1,11 @@
+---
+/** The title above a card, with what belongs to it at the end of the line. */
+interface Props {
+  title: string;
+  note?: string | undefined;
+  id?: string;
+}
+const { title, note, id } = Astro.props;
+---
+
+<div class="heading"><h2 id={id}>{title}{note && <span class="quiet small ml-2 font-normal">{note}</span>}</h2><slot /></div>

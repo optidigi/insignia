@@ -1,9 +1,12 @@
 ---
-import Card from '../components/Card.astro';
+import Bars from '../components/Bars.astro';
 import Empty from '../components/Empty.astro';
 import Figure from '../components/Figure.astro';
+import Heading from '../components/Heading.astro';
 import NoMerchants from '../components/NoMerchants.astro';
+import Page from '../components/Page.astro';
 import Ranks from '../components/Ranks.astro';
+import Row from '../components/Row.astro';
 import Status from '../components/Status.astro';
 import StoreBars from '../components/StoreBars.astro';
 import StoreName from '../components/StoreName.astro';
@@ -21,6 +24,8 @@ const link = (days: Period) => `/analytics${days === 30 ? '' : `?days=${days}`}`
 const { data, view, inView } = Astro.locals;
 const { known, ever, installed, stores, started, stuck, shoppers, countedSince, statisticsOff } =
   await data.analytics(period);
+const { counts, orderDays } = await data.overview();
+const ordered = orderDays.reduce((sum, day) => sum + day, 0);
 const kind = view === 'test' ? 'test store' : 'store';
 const before = (value: number) => `${value} in the ${period} days before`;
 const list = '/merchants?sort=installed';
@@ -42,120 +47,104 @@ const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
 ---
 
 <Layout title="Analytics">
-  <div class="mb-5 flex flex-wrap items-center gap-3">
-    <Tabs label="Period" items={PERIODS.map((days) => ({ href: link(days), name: `${days} days`, current: days === period }))} />
-  </div>
-
-  {
-    nothing ? (
-      <Card flush><NoMerchants left={ever} /></Card>
+  <Page title="Analytics" note="Are we growing, where do new stores get stuck, and does the Designer sell?">
+    <Tabs slot="bar" label="Period" items={PERIODS.map((days) => ({ href: link(days), name: `${days} days`, current: days === period }))} />
+    {nothing ? (
+      <div class="card"><NoMerchants left={ever} /></div>
     ) : (
-      <div class="grid gap-7">
-        <section aria-labelledby="stores">
-          <h2 id="stores" class="mb-3 text-base font-semibold">Stores <span class="ml-1 text-sm font-normal text-muted-foreground">Are we growing?</span></h2>
-          <div class="grid gap-3 lg:grid-cols-2 lg:gap-4">
-            <div class="grid grid-cols-3 gap-3 max-sm:gap-2 lg:gap-4">
-              <Figure name="Installed" value={installed} note="now" href="/merchants" />
-              <Figure name="New" value={stores.added.now} note={before(stores.added.before)} href={list} />
-              <Figure name="Removed" value={stores.removed.now} note={before(stores.removed.before)} href="/merchants?show=uninstalled&sort=installed" />
-            </div>
-            <Card title={period === 7 ? 'Per day' : 'Per week'} note={period === 7 ? undefined : 'from Monday'}>
-              <StoreBars bars={stores.bars} />
-            </Card>
-          </div>
-          {notes.length > 0 && <p class="mt-3 text-[0.8125rem] text-muted-foreground">{notes.join(' ')}</p>}
-        </section>
+      <Fragment>
+        <Heading title="Stores" note="Are we growing?" />
+        <div class="card figures">
+          <Figure value={installed} name="installed" note="now" href="/merchants" />
+          <Figure value={added.now} name="new" note={before(added.before)} href={list} />
+          <Figure value={removed.now} name="removed" note={before(removed.before)} href="/merchants?filter=uninstalled&sort=installed" />
+        </div>
+        <section class="card plot"><h3 class="strong mb-4">{period === 7 ? 'Per day' : 'Per week, from Monday'}</h3><StoreBars bars={stores.bars} /></section>
+        {notes.length > 0 && <p class="note">{notes.join(' ')}</p>}
 
-        <section aria-labelledby="started">
-          <h2 id="started" class="mb-3 text-base font-semibold">Getting started <span class="ml-1 text-sm font-normal text-muted-foreground">Where do new stores get stuck?</span></h2>
-          <div class="grid gap-3 lg:grid-cols-2 lg:gap-4">
-            <Card title={count(allNew, `new ${kind}`)} note={`in ${period} days`}>
-              {started.installed > 0 && (
-                <Ranks
-                  label="How far the new stores got"
-                  items={[
-                    { name: 'Installed', value: started.installed },
-                    { name: 'Set up a product', value: started.setup },
-                    { name: 'Product is live', value: started.live },
-                    { name: 'First order', value: started.order },
-                  ]}
-                />
-              )}
-              {allNew === 0 && <p class="text-muted-foreground">No new stores in these {period} days.</p>}
-              {unfollowed.length > 0 && <p class="text-[0.8125rem] text-muted-foreground not-first:mt-3">{unfollowed.join(' ')}</p>}
-            </Card>
-            <Card title="Stuck longest" note="days since install" flush>
-              {stuck.length ? (
-                <ul class="divide-y">
-                  {stuck.map(({ store, lacks, days }) => (
-                    <li class="relative flex min-h-11 items-center gap-3 px-4 hover:bg-muted/60">
-                      <StoreName store={store} class="row-link min-w-0 flex-1" />
-                      <span class="shrink-0 text-[0.8125rem] text-muted-foreground tabular-nums">{lackNames[lacks]} · {days ? count(days, 'day') : 'today'}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p class="p-4 text-muted-foreground">{installed ? 'Every installed store has had an order.' : 'No store is installed now.'}</p>
-              )}
-            </Card>
-          </div>
-        </section>
+        <Heading title="Orders" note="Do they sell?" />
+        <div class="card figures">
+          <Figure value={counts.ordersLastDay} name={counts.ordersLastDay === 1 ? 'order' : 'orders'} note={`in the last 24 hours, ${counts.ordersDayBefore} the day before`} />
+          <Figure value={counts.selling} name="sold in the last 30 days" note={`of ${count(counts.installed, kind)}`} href="/merchants?sort=orders" />
+          <Figure value={counts.installed - counts.selling} name="didn’t sell" note="in the last 30 days" />
+        </div>
+        <section class="card plot"><div class="flex items-baseline gap-4"><h3 class="text"><b>{ordered.toLocaleString('en-GB')}</b> {ordered === 1 ? 'order' : 'orders'} with a design</h3><p class="quiet small">last 30 days</p></div><Bars days={orderDays} unit="order" /></section>
 
-        <section aria-labelledby="shoppers">
-          <h2 id="shoppers" class="mb-1 text-base font-semibold">Shoppers <span class="ml-1 text-sm font-normal text-muted-foreground">Does the Designer sell?</span></h2>
-          <p class="mb-3 text-[0.8125rem] text-muted-foreground">
-            {countedSince ? `Counted since ${fullDay(countedSince)}${shown ? ', up to yesterday' : ''}.` : `The ${period} days up to yesterday.`} Today’s numbers come tomorrow.
-            {statisticsOff > 0 && (
-              <Fragment>
-                {' '}<a href={inView('/privacy')} class="link">{count(statisticsOff, kind)}</a> {statisticsOff === 1 ? 'has' : 'have'} statistics off. {statisticsOff === 1 ? 'Its' : 'Their'} shoppers aren’t counted while it is off.
-              </Fragment>
+        <Heading title="Getting started" note="Where do new stores get stuck?" />
+        <div class="pair">
+          <section class="card p-4">
+            <h3 class="strong mb-4">{count(allNew, `new ${kind}`)} <span class="quiet small font-normal">in {period} days</span></h3>
+            {started.installed > 0 && (
+              <Ranks
+                label="How far the new stores got"
+                items={[
+                  { name: 'Installed', value: started.installed },
+                  { name: 'Set up a product', value: started.setup },
+                  { name: 'Product is live', value: started.live },
+                  { name: 'First order', value: started.order },
+                ]}
+              />
             )}
-          </p>
-          {shoppers.state !== 'read' ? (
-            <p class="flex items-center gap-2.5 rounded-lg border px-4 py-3"><Status kind="wait" /><span>{shoppers.state === 'off' ? 'These numbers can’t be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so these numbers are missing. Try again in a few minutes.'}</span></p>
-          ) : shown === 0 ? (
-            <Card flush><Empty title="No full day is counted yet" /></Card>
-          ) : !used && !shoppers.failures.length ? (
-            <Card flush><Empty title={shown === 1 ? 'Nobody opened the Designer yesterday' : `Nobody opened the Designer in these ${shown} days`} /></Card>
-          ) : (
-            <div class="grid gap-3 lg:grid-cols-2 lg:gap-4">
-              <Card title="Designer per day"><UseLines days={shoppers.days} /></Card>
-              <Card title="Where shoppers stop">
-                <Ranks
-                  label="How far shoppers got"
-                  items={[
-                    { name: 'Opened', value: shoppers.steps.opened },
-                    { name: 'Got to quantities', value: shoppers.steps.quantities },
-                    { name: 'Got to review', value: shoppers.steps.price },
-                    { name: 'Added to cart', value: shoppers.steps.added },
-                  ]}
-                />
-              </Card>
-              <Card title="What gets in their way">
-                {shoppers.failures.length ? (
-                  <Ranks label="Refused files and errors" items={shoppers.failures.map(({ failure, times }) => ({ name: failureNames[failure], value: times }))} />
-                ) : (
-                  <p class="text-muted-foreground">No refused files and no errors.</p>
-                )}
-              </Card>
-              <Card title="Busiest stores" flush>
-                {shoppers.busiest.length ? (
-                  <ul class="divide-y">
-                    {shoppers.busiest.map(({ store, opened, added }) => (
-                      <li class="relative flex min-h-11 items-center gap-3 px-4 hover:bg-muted/60">
-                        <StoreName store={store} class="row-link min-w-0 flex-1" />
-                        <span class="shrink-0 text-[0.8125rem] text-muted-foreground tabular-nums">{opened.toLocaleString('en-GB')} opened · {added.toLocaleString('en-GB')} in cart</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p class="p-4 text-muted-foreground">No store’s Designer was opened.</p>
-                )}
-              </Card>
-            </div>
+            {allNew === 0 && <p class="quiet">No new stores in these {period} days.</p>}
+            {unfollowed.length > 0 && <p class="quiet small not-first:mt-4">{unfollowed.join(' ')}</p>}
+          </section>
+          <section class="card mt-0!">
+            <h3 class="strong p-4">Stuck longest <span class="quiet small font-normal">days since install</span></h3>
+            <ul class="border-t">
+              {stuck.map(({ store, lacks, days }) => <Row><StoreName slot="title" store={store} cover /><Fragment slot="about">{lackNames[lacks]} · {days ? count(days, 'day') : 'today'}</Fragment></Row>)}
+              {stuck.length === 0 && <li class="row quiet">{installed ? 'Every installed store has had an order.' : 'No store is installed now.'}</li>}
+            </ul>
+          </section>
+        </div>
+
+        <Heading title="Shoppers" note="Does the Designer sell?" />
+        <p class="quiet small mb-4">
+          {countedSince ? `Counted since ${fullDay(countedSince)}${shown ? ', up to yesterday' : ''}.` : `The ${period} days up to yesterday.`} Today’s numbers come tomorrow.
+          {statisticsOff > 0 && (
+            <Fragment>
+              {' '}<a href={inView('/privacy')} class="link tap">{count(statisticsOff, kind)}</a> {statisticsOff === 1 ? 'has' : 'have'} statistics off. {statisticsOff === 1 ? 'Its' : 'Their'} shoppers aren’t counted while it is off.
+            </Fragment>
           )}
-        </section>
-      </div>
-    )
-  }
+        </p>
+        {shoppers.state !== 'read' ? (
+          <div class="card row"><Status kind="wait">{shoppers.state === 'off' ? 'These numbers can’t be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so these numbers are missing. Try again in a few minutes.'}</Status></div>
+        ) : shown === 0 ? (
+          <div class="card"><Empty title="No full day is counted yet" /></div>
+        ) : !used && !shoppers.failures.length ? (
+          <div class="card"><Empty title={shown === 1 ? 'Nobody opened the Designer yesterday' : `Nobody opened the Designer in these ${shown} days`} /></div>
+        ) : (
+          <div class="pair">
+            <section class="card p-4"><h3 class="strong mb-4">Designer per day</h3><UseLines days={shoppers.days} /></section>
+            <section class="card mt-0! p-4">
+              <h3 class="strong mb-4">Where shoppers stop</h3>
+              <Ranks
+                label="How far shoppers got"
+                items={[
+                  { name: 'Opened', value: shoppers.steps.opened },
+                  { name: 'Got to quantities', value: shoppers.steps.quantities },
+                  { name: 'Got to review', value: shoppers.steps.price },
+                  { name: 'Added to cart', value: shoppers.steps.added },
+                ]}
+              />
+            </section>
+            <section class="card mt-0! p-4">
+              <h3 class="strong mb-4">What gets in their way</h3>
+              {shoppers.failures.length ? (
+                <Ranks label="Refused files and errors" items={shoppers.failures.map(({ failure, times }) => ({ name: failureNames[failure], value: times }))} />
+              ) : (
+                <p class="quiet">No refused files and no errors.</p>
+              )}
+            </section>
+            <section class="card mt-0!">
+              <h3 class="strong p-4">Busiest stores</h3>
+              <ul class="border-t">
+                {shoppers.busiest.map(({ store, opened, added }) => <Row><StoreName slot="title" store={store} cover /><Fragment slot="about">{opened.toLocaleString('en-GB')} opened · {added.toLocaleString('en-GB')} in cart</Fragment></Row>)}
+                {shoppers.busiest.length === 0 && <li class="row quiet">No store’s Designer was opened.</li>}
+              </ul>
+            </section>
+          </div>
+        )}
+      </Fragment>
+    )}
+  </Page>
 </Layout>

@@ -1,34 +1,16 @@
 ---
 import Bug from '@lucide/astro/icons/bug';
-import Done from '@lucide/astro/icons/circle-check';
-import Empty from '@lucide/astro/icons/circle-dashed';
+import Done from '@lucide/astro/icons/check';
 import Alert from '@lucide/astro/icons/circle-exclamation-point';
 import Clock from '@lucide/astro/icons/clock';
+import None from '@lucide/astro/icons/minus';
 
-/** A small mark with its own shape and colour. With text beside it, as a badge or plain. */
+/** What something is now, with a mark of its own shape and colour. */
 interface Props {
   kind: 'good' | 'bad' | 'wait' | 'none' | 'bug';
-  badge?: boolean;
-  class?: string;
 }
-const { kind, badge = false, class: extra } = Astro.props;
-const Mark = { good: Done, bad: Alert, wait: Clock, none: Empty, bug: Bug }[kind];
-const color = {
-  good: 'text-good',
-  bad: 'text-bad',
-  wait: 'text-wait',
-  none: 'text-muted-foreground',
-  bug: 'text-muted-foreground',
-}[kind];
+const { kind } = Astro.props;
+const Mark = { good: Done, bad: Alert, wait: Clock, none: None, bug: Bug }[kind];
 ---
 
-{
-  Astro.slots.has('default') ? (
-    <span class:list={['inline-flex items-center gap-1.5 align-middle whitespace-nowrap', badge && 'h-6 rounded-md border px-2 text-xs font-medium', extra]}>
-      <Mark class={`size-3.5 shrink-0 ${color}`} aria-hidden="true" />
-      <slot />
-    </span>
-  ) : (
-    <Mark class={`size-4 shrink-0 ${color} ${extra ?? ''}`} aria-hidden="true" />
-  )
-}
+<span class="status"><Mark class:list={['icon', kind]} aria-hidden="true" /><span><slot /></span></span>

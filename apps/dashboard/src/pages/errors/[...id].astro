@@ -1,143 +1,113 @@
 ---
 import Out from '@lucide/astro/icons/arrow-up-right';
+import Act from '../../components/Act.astro';
 import Bars from '../../components/Bars.astro';
+import CopyReport from '../../components/CopyReport.astro';
+import Page from '../../components/Page.astro';
 import Panel from '../../components/Panel.astro';
+import Press from '../../components/Press.astro';
 import Status from '../../components/Status.astro';
 import StoreName from '../../components/StoreName.astro';
 import Time from '../../components/Time.astro';
 import Layout from '../../layouts/Layout.astro';
+import { cameFrom } from '../../lib/back.ts';
 import { changeUrl } from '../../lib/change.ts';
 import { count, formatMoment } from '../../lib/format.ts';
-import { errorIssue, issueId, issueStates, problemAction, problemAdvice, problemIssue } from '../../lib/issues.ts';
+import {
+  errorIssues,
+  howOften,
+  issueCodes,
+  issueReport,
+  issueStates,
+  problemAction,
+  problemIssue,
+} from '../../lib/issues.ts';
+import { storeHref } from '../../lib/list.ts';
 import { groupProblems, problemPlace } from '../../lib/problems.ts';
-import { asksReport, report } from '../../lib/report.ts';
-import { button } from '../../lib/ui.ts';
 import { viewPath } from '../../lib/view.ts';
-import { actionNames, problemTitle, problemWait, problemWords } from '../../lib/words.ts';
+import { problemTitle } from '../../lib/words.ts';
 
-const { data, inView } = Astro.locals;
-const id = issueId(Astro.params.id);
-const problems = await data.problems();
-const own = problems.find((problem) => problem.id === id);
-const group = own && groupProblems(problems).find(({ all }) => all.includes(own));
-const crashes = group ? null : await data.crashes();
-const crash = crashes?.state === 'read' ? crashes.groups.find((one) => one.id === id) : undefined;
-const known = crash && errorIssue(crash, data.now());
+const { data, view, inView } = Astro.locals;
+const id = Astro.params.id ?? '';
+const group = groupProblems(await data.problems()).find(({ all }) => all.some((problem) => problem.id === id));
+const known = group ? undefined : errorIssues(await data.crashes(), data.now()).find((one) => one.id === id);
 const issue = group ? problemIssue(group) : known;
 if (!issue) {
   const other = await data.elsewhere({ problem: id });
   return other ? Astro.redirect(viewPath(other, Astro.url.pathname + Astro.url.search)) : Astro.rewrite('/404');
 }
-const words = group && problemWords[group.first.kind];
-const action = group && problemAction(group.first);
-const everywhere = group?.first.kind === 'shopify-unreachable';
-const back = group && problemPlace(group.first) === '/privacy' ? '/privacy' : '/errors';
-const place = back === '/privacy' ? 'Privacy' : 'Errors';
-const todo = group
-  ? group.first.needsUs
-    ? problemAdvice(group.first).todo
-    : problemWait(group.first)
-  : (known?.words.todo ?? '');
-const during = known?.words.during;
-const what = words?.what ?? (known && `${known.words.what}${during ? ` ${during}.` : ''}`);
-const codes = group
-  ? [...new Set(group.all.map(({ code }) => code))]
-  : crash && known
-    ? [...new Set([crash.title, known.words.event, ...known.words.codes])]
-    : [];
-const often =
-  crash && `At least ${count(crash.times, 'time')} in 30 days, at up to ${count(Math.max(1, crash.stores), 'store')}`;
-const text =
-  (crash || asksReport(todo)) &&
-  report(issue.title, {
-    'What happened': what,
-    Codes: codes.join(' '),
-    'Part of Insignia': known?.words.surface,
-    'Place in the code': known?.words.place,
-    'Store ID': issue.store?.id,
-    Order: group?.first.kind === 'order-unread' ? group.all.map(({ subject }) => subject).join(', ') : null,
-    'How often': often ?? count(group?.all.length ?? 1, 'time'),
-    'First seen': issue.firstAt,
-    'Last seen': issue.lastAt,
-    PostHog: crash?.url,
-  });
+const { store, problems, state } = issue;
+const back =
+  cameFrom(Astro.url, Astro.request, view) ??
+  (group && problemPlace(group.first) === '/privacy'
+    ? { href: '/privacy', name: 'Privacy requests' }
+    : { href: '/errors', name: 'All errors' });
+const everywhere = group?.first.kind === 'shopify-unreachable' && problems.length > 1;
+const canHandle = group && problemAction(group.first) === 'handled';
+const report = issueReport(issue);
+const codes = issueCodes(issue);
+const placed = inView(back.href);
+const where = known?.error.storeRefs ?? [];
 ---
 
-<Layout title={issue.title} parent={{ name: place, href: back }}>
-  <Panel title={issue.title} back={back}>
-    <p slot="under" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground">
-      <Status kind={issue.state === 'asked' || issue.state === 'passed' ? 'wait' : issue.state} badge class="text-foreground">{issueStates[issue.state]}</Status>
-      {issue.store && <StoreName store={issue.store} class="min-w-0 max-w-full" />}
-    </p>
-
-    <div class="grid grid-cols-[minmax(0,1fr)] gap-5 px-5 py-5">
-      {group && issue.detail && <p class="wrap-anywhere">{issue.detail}</p>}
-      <div class="rounded-lg bg-muted p-4">
-        <p class="text-xs font-medium text-muted-foreground">What to do</p>
-        <p class="mt-1 font-medium text-pretty">
-          {todo}
-        </p>
-        {crash && <p class="mt-1 text-[0.8125rem] text-muted-foreground">{issue.state === 'wait' ? 'It goes off this list a day after the last time.' : 'Mark it as solved in PostHog. Then it goes off this list.'}</p>}
-      </div>
-      {what && (
+<Layout title={issue.title} parent={back.href.startsWith('/privacy') ? '/privacy' : '/errors'}>
+  <Page title={issue.title} note={issueStates[state]} back={back}>
+    <Panel title={issue.title} back={back.href}>
+      <p slot="under"><Status kind={state === 'asked' ? 'wait' : state}>{issueStates[state]}</Status></p>
+      <div class="stack" data-copying={issue.job === 'write' ? '' : undefined}>
+        {store && <p><StoreName store={store} />{issue.detail && <span class="quiet wrap-anywhere"> · {issue.detail}</span>}</p>}
         <div>
-          <p class="text-xs font-medium text-muted-foreground">What happened</p>
-          <p class="mt-1 text-pretty">{what}</p>
-          {often && <p class="mt-1 text-muted-foreground">{often}.</p>}
+          <p class="label">What to do</p>
+          <p class="font-medium text-pretty">{issue.todo}</p>
+          {known && <p class="quiet small">{state === 'wait' ? 'It goes off this list a day after the last time.' : 'Mark it as solved in PostHog. Then it goes off this list.'}</p>}
+          {state === 'asked' && <p class="quiet small">You wrote to the store about it. It goes away once it’s solved.</p>}
         </div>
-      )}
-      {crash && (
         <div>
-          <p class="text-xs font-medium text-muted-foreground">Last 30 days</p>
-          <Bars days={crash.days} unit="time" atLeast width={420} height={64} class="mt-2 h-16 w-full" />
+          <p class="label">What happened</p>
+          <p class="text-pretty">{issue.what}</p>
+          {known && <p class="quiet">{howOften(known.error)}.</p>}
         </div>
-      )}
-      {group && !everywhere && group.all.length > 1 && (
-        <ul class="divide-y rounded-lg border">
-          {group.all.map((problem) => (
-            <li class="flex items-center gap-3 px-3.5 py-2">
-              <div class="min-w-0 flex-1">
-                <p class="truncate">{problem.subject ?? (words?.area === 'Order' ? 'Order number not known' : problemTitle(problem))}</p>
-                <p class="text-[0.8125rem] text-muted-foreground"><Time at={problem.since} /></p>
-              </div>
-              {action && <a class={button()} data-opens="dialog" href={inView(changeUrl({ action, problemId: problem.id }))}>{actionNames[action]}<span class="sr-only"> {problem.subject}</span></a>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {group && everywhere && (
-        <details class="group rounded-lg border">
-          <summary class="flex min-h-11 items-center px-3.5 font-medium">{count(group.all.length, 'store')}</summary>
-          <ul class="divide-y border-t">
-            {group.all.map(({ store }) => store && <li class="flex px-3.5 py-2"><StoreName store={store} /></li>)}
-          </ul>
-        </details>
-      )}
-      <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 border-t pt-4 [&_dt]:text-muted-foreground">
-        <dt>First seen</dt><dd>{formatMoment(issue.firstAt)} <span class="text-muted-foreground">· <Time at={issue.firstAt} /></span></dd>
-        {issue.lastAt !== issue.firstAt && <Fragment><dt>Last seen</dt><dd>{formatMoment(issue.lastAt)} <span class="text-muted-foreground">· <Time at={issue.lastAt} /></span></dd></Fragment>}
-        {known?.words.place && <Fragment><dt>Place</dt><dd class="font-mono text-xs leading-5 wrap-anywhere">{known.words.place}</dd></Fragment>}
-        {codes.length > 0 && (
-          <Fragment>
-            <dt>Code</dt>
-            <dd class="grid justify-items-start gap-1">
-              {codes.map((code) => <button type="button" data-copy={code} title="Copy" class="max-w-full rounded bg-muted px-1.5 py-0.5 text-left font-mono text-xs wrap-anywhere hover:bg-foreground/10">{code}</button>)}
-            </dd>
-          </Fragment>
+        {issue.job === 'write' && issue.message && (
+          <label class="message mt-0!"><span class="label">Message to the store<span class="font-normal"> · you can change it</span></span><textarea rows="3" spellcheck="false">{issue.message}</textarea></label>
         )}
-      </dl>
-    </div>
-
-    {
-      (text || (action && group?.all.length === 1) || (issue.store && !action)) && (
-        <footer class="[dialog_&]:sticky [dialog_&]:bottom-0 mt-auto flex flex-wrap gap-2 rounded-b-lg border-t bg-popover px-5 py-3.5">
-          {action && group && <a class={button('primary', 'md')} data-opens="dialog" href={inView(changeUrl({ action, problemId: group.first.id }))}>{actionNames[action]}</a>}
-          {text && <button type="button" data-copy={text} class={button(action || issue.state === 'wait' ? 'outline' : 'primary', 'md')}>Copy report</button>}
-          {crash && <a class={button('outline', 'md')} href={crash.url} rel="noreferrer">Details in PostHog<Out /></a>}
-          {issue.store && <a class={button('outline', 'md')} href={inView(`/merchants/${encodeURIComponent(issue.store.id)}`)}>Open the store</a>}
-          {issue.store && words?.todo.startsWith('Ask') && <a class={button('ghost', 'md')} href="https://partners.shopify.com" rel="noreferrer">Contact address<Out /></a>}
-        </footer>
-      )
-    }
-  </Panel>
+        {(issue.job === 'write' || issue.job === 'retry' || state === 'asked' || (canHandle && problems.length === 1)) && (
+          <div class="actions mt-0!">
+            {(issue.job === 'write' || issue.job === 'retry') && <Act issue={issue} back={placed} below primary />}
+            {state === 'asked' && <Press does="again" problems={problems} back={placed}>Show again</Press>}
+            {canHandle && problems.length === 1 && group && <a class="button" data-opens="dialog" href={inView(changeUrl({ action: 'handled', problemId: group.first.id }))}>Mark as handled</a>}
+          </div>
+        )}
+        {known && <div><p class="label mb-2">Last 30 days</p><Bars days={known.error.days} unit="time" atLeast /></div>}
+        {where.length > 0 && (
+          <div><p class="label mb-2">{known && known.error.stores > where.length ? 'Seen at, among others' : 'Seen at'}</p><ul class="boxed">{where.map((one) => <li><StoreName store={one} /></li>)}</ul></div>
+        )}
+        {problems.length > 1 && !everywhere && (
+          <ul class="boxed">
+            {problems.map((problem) => (
+              <li>
+                <div class="text"><p class="truncate">{problem.subject ?? (issue.area === 'Order' ? 'Order number not known' : problemTitle(problem))}</p><p class="quiet small"><Time at={problem.since} /></p></div>
+                {canHandle && <a class="button" data-opens="dialog" href={inView(changeUrl({ action: 'handled', problemId: problem.id }))}>Mark as handled<span class="sr-only"> {problem.subject}</span></a>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {everywhere && (
+          <details class="border"><summary class="flex min-h-11 items-center px-4 font-medium">{count(problems.length, 'store')}</summary><ul class="boxed border-x-0 border-b-0">{problems.map((problem) => problem.store && <li><StoreName store={problem.store} /></li>)}</ul></details>
+        )}
+        <dl class="pairs border-t pt-4">
+          <dt>First seen</dt><dd>{formatMoment(issue.firstAt)} <span class="quiet">· <Time at={issue.firstAt} /></span></dd>
+          {issue.lastAt !== issue.firstAt && <Fragment><dt>Last seen</dt><dd>{formatMoment(issue.lastAt)} <span class="quiet">· <Time at={issue.lastAt} /></span></dd></Fragment>}
+          {known?.words.place && <Fragment><dt>Place</dt><dd class="font-mono small wrap-anywhere">{known.words.place}</dd></Fragment>}
+          <dt>Code</dt>
+          <dd class="grid justify-items-start gap-1">{codes.map((code) => <button type="button" data-copy={code} title="Copy" class="code">{code}</button>)}</dd>
+        </dl>
+      </div>
+      <div class="end">
+        {report && <CopyReport text={report} primary={state === 'bug' || issue.job === 'report'} />}
+        {known && <a class="button" href={known.error.url} rel="noreferrer">Details in PostHog<Out class="out" aria-hidden="true" /></a>}
+        {store && <a class="button" href={inView(storeHref(store.id))}>Open the store</a>}
+        {store && issue.message && <a class="button" href="https://partners.shopify.com" rel="noreferrer">Find contact<Out class="out" aria-hidden="true" /></a>}
+      </div>
+    </Panel>
+  </Page>
 </Layout>

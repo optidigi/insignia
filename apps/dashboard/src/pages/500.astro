@@ -1,25 +1,22 @@
 ---
-import Status from '../components/Status.astro';
+import CopyReport from '../components/CopyReport.astro';
+import Page from '../components/Page.astro';
 import Layout from '../layouts/Layout.astro';
 import { report } from '../lib/report.ts';
-import { button } from '../lib/ui.ts';
 
 const text = report('Insignia and its dashboard don’t work', {
   'Page of the dashboard': Astro.url.pathname,
   Seen: new Date().toISOString(),
 });
+const says = Astro.request.method === 'POST' ? 'Look first whether your change was saved. ' : '';
 ---
 
 <Layout title="Something went wrong" bare>
-  <div class="mx-auto mt-[8vh] max-w-md">
-    <Status kind="bad" class="size-6" />
-    <p class="mt-3 text-xl font-semibold tracking-tight">This page can’t be shown now</p>
-    {Astro.request.method === 'POST' && <p class="mt-1 font-medium">Look first whether your change was saved.</p>}
-    <p class="mt-1 text-muted-foreground">The app may have the same trouble. Open Insignia in a test store to see whether it works.</p>
-    <dl class="mt-5 divide-y rounded-lg border">
-      <div class="p-4"><dt class="font-medium">It works there</dt><dd class="text-muted-foreground">Only the dashboard has a problem. Try again in a few minutes.</dd></div>
-      <div class="p-4"><dt class="font-medium">It doesn’t</dt><dd class="text-muted-foreground">Copy the report and give it now to whoever fixes Insignia. You also get a mail about it.</dd><dd class="mt-2"><button type="button" data-copy={text} class={button()}>Copy report</button></dd></div>
-    </dl>
-    <a class={`${button('primary', 'md')} mt-5`} href={Astro.url.pathname + Astro.url.search}>Try again</a>
-  </div>
+  <Page title="This page can’t be shown now" note={`${says}The app may have the same trouble. Open Insignia in a test store to see whether it works.`}>
+    <a slot="act" class="button primary" href={Astro.url.pathname + Astro.url.search}>Try again</a>
+    <ul class="card">
+      <li class="row"><div class="text"><p class="font-medium">It works there</p><p class="quiet small">Only the dashboard has a problem. Try again in a few minutes.</p></div></li>
+      <li class="row"><div class="text"><p class="font-medium">It doesn’t</p><p class="quiet small">Copy the report and give it now to whoever fixes Insignia. You also get a mail about it.</p></div><CopyReport text={text} /></li>
+    </ul>
+  </Page>
 </Layout>

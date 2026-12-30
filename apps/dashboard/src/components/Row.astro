@@ -1,0 +1,22 @@
+---
+/** One line of a list: what it is, a line about it, and on the right what it is now or what can be done. */
+interface Props {
+  /** The row's own link. Or put another title in the slot `title`. */
+  title?: string;
+  href?: string | undefined;
+  opens?: 'sheet' | 'dialog';
+  as?: 'li' | 'div' | 'summary';
+}
+const { title, href, opens, as: Tag = 'li' } = Astro.props;
+---
+
+<Tag class="row">
+  <slot name="tile" />
+  <div class="text">
+    <p>
+      {href ? <a href={Astro.locals.inView(href)} data-opens={opens} class="cover">{title}</a> : title && <span class="font-medium">{title}</span>}<slot name="title" />
+    </p>
+    <div class="quiet small"><slot name="about" /></div>
+  </div>
+  <slot />
+</Tag>

@@ -71,17 +71,14 @@ export type StoreDetail = StoreSummary & {
   changes: LoggedChange[];
 };
 
-export const STORE_FILTERS = ['installed', 'attention', 'new', 'no-product', 'uninstalled'] as const;
+/** `all`: also the ones that left. */
+export const STORE_FILTERS = ['all', 'attention', 'new', 'no-product', 'paying', 'uninstalled'] as const;
 export type StoreFilter = (typeof STORE_FILTERS)[number];
 export const STORE_SORTS = ['status', 'name', 'plan', 'products', 'orders', 'last-order', 'installed'] as const;
 export type StoreSort = (typeof STORE_SORTS)[number];
-export type StoreQuery = { search: string; filter: StoreFilter; page: number; sort: StoreSort; reverse: boolean };
-export type StorePage = {
+export type StoreQuery = { search: string; filter: StoreFilter; sort: StoreSort };
+export type StoreList = {
   stores: StoreSummary[];
-  total: number;
-  pages: number;
-  page: number;
-  counts: Record<StoreFilter, number>;
   /** How many stores of the other view the search finds. */
   elsewhere: number;
 };
@@ -201,7 +198,7 @@ export type Crashes = { state: 'off' | 'failed' } | { state: 'read'; groups: Cra
 
 export type Overview = {
   problems: Problem[];
-  newStores: (StoreRef & { installedAt: string; stepsDone: number })[];
+  newStores: (StoreRef & { installedAt: string; stepsDone: number; next: SetupStep | null })[];
   /** `live`: with a live product. `left`: uninstalled, and not erased yet. */
   counts: {
     installed: number;
@@ -215,7 +212,6 @@ export type Overview = {
   orderDays: number[];
   /** Merchants whose plan costs money. */
   paying: { standard: number; pro: number };
-  changes: LoggedChange[];
 };
 
 export type Change =
@@ -257,10 +253,12 @@ export type ChangeContext = {
 };
 
 /** All of it is about one view: merchants, or test stores. Only Features and System are about both. */
+/** How many of our changes System lists. */
+export const CHANGES = 200;
 export interface DashboardData {
   now(): Date;
   overview(): Promise<Overview>;
-  stores(query: StoreQuery): Promise<StorePage>;
+  stores(query: StoreQuery): Promise<StoreList>;
   store(id: string): Promise<StoreDetail | null>;
   /** The first six stores with this in their address, and how many the other view has. Also the first four open problems
    * with it in their title, subject or store. */
@@ -275,6 +273,8 @@ export interface DashboardData {
   problems(): Promise<Problem[]>;
   /** What we did about problems and errors, newest first. */
   handled(): Promise<LoggedChange[]>;
+  /** What we changed at the stores of both views and on Features, newest first. */
+  everyChange(): Promise<LoggedChange[]>;
   data(): Promise<DataOverview>;
   crashes(): Promise<Crashes>;
   /** What was read last, without waiting for PostHog and without the stores. */
