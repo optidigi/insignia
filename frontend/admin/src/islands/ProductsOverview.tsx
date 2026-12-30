@@ -303,6 +303,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   }
   const noProducts =
     state.kind === 'ready' && page?.products.length === 0 && !page.nextCursor && !hasCursor && !queryActive;
+  const viewOnly = page?.canEdit === false;
   const canConfigure = picker !== 'unavailable' && billing.view?.newActionsAllowed !== false;
   const searchEmpty =
     state.kind === 'ready' &&
@@ -316,7 +317,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       slot="primary-action"
       variant="primary"
       loading={picker === 'picking'}
-      disabled={picker === 'picking'}
+      disabled={viewOnly || picker === 'picking'}
       onClick={() => void configureProduct()}
     >
       {t('home:products.configure')}
@@ -329,8 +330,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   const chooseProducts =
     limiting && billing.view?.includedProducts?.canChoose ? () => setChoosingFor(limiting.places) : undefined;
 
-  const canCopySetup = setupCopyAvailable && selected.length === 1;
-  const canPreview = canCopySetup && !selected[0]?.isGiftCard;
+  const oneSelected = setupCopyAvailable && selected.length === 1;
+  const canCopySetup = oneSelected && !viewOnly;
+  const canPreview = oneSelected && !selected[0]?.isGiftCard;
   function copySetupToProducts() {
     const product = selected[0];
     if (!billing.setupCopy || !canCopySetup || !product) return;
@@ -341,7 +343,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     document.addEventListener('insignia:product-setups-copied', refreshed);
     return () => document.removeEventListener('insignia:product-setups-copied', refreshed);
   }, [appliedSearch, cursors]);
-  const removable = selected.length > 0 && selected.every((product) => product.configurationSummary?.draftVersion);
+  const removable =
+    !viewOnly && selected.length > 0 && selected.every((product) => product.configurationSummary?.draftVersion);
   function askRemoval() {
     setRemoval(null);
     setRemoving(

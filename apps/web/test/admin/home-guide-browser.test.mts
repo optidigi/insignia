@@ -140,9 +140,11 @@ async function openMerchantPage(
     /** The staff member's regional format, and whether App Bridge has it at once or after `answerRegional`. */
     regional?: { locale: string; arrives: 'early' | 'late' };
     viewport?: { width: number; height: number };
-    /** Every admin read answers 403 "Read permission required", as for a fresh install without product access;
+    /** Every admin read answers 403;
      * `products` leaves orders readable, as for staff with order access only. */
     readDenied?: boolean | 'products';
+    /** As the products answer tells it. */
+    canEdit?: boolean;
     /** The first N preference reads answer 503, as while a fresh install's offline token is still being set up. */
     preferencesUnavailable?: number;
     /** The billing read's answer; `fail` is a 503. Defaults to an allowed plan. */
@@ -252,7 +254,7 @@ async function openMerchantPage(
       return route.fulfill({ status: 503, json: { error: 'Products unavailable' } });
     const listed = !scenario.noProducts && (!drafts || state === 'draft');
     return route.fulfill({
-      json: { products: listed ? [product(state)] : [], nextCursor: null },
+      json: { products: listed ? [product(state)] : [], nextCursor: null, canEdit: scenario.canEdit },
     });
   });
   // Publication comes from Insignia's database, not from paging the Shopify catalog.
@@ -293,7 +295,13 @@ async function openMerchantPage(
   // Registered last, so it answers before every route above.
   if (scenario.readDenied)
     await page.route(scenario.readDenied === 'products' ? /\/api\/admin\// : /\/api\/(admin|purchases)\//, (route) =>
-      route.fulfill({ status: 403, json: { error: 'Read permission required', code: 'READ_PERMISSION_REQUIRED' } }),
+      route.fulfill({
+        status: 403,
+        json:
+          scenario.readDenied === 'products'
+            ? { error: 'Read permission required', code: 'READ_PERMISSION_REQUIRED' }
+            : { error: 'Shop mismatch' },
+      }),
     );
   const url = `${server.base}${path}${scenario.locale ? `?locale=${scenario.locale}` : ''}`;
   await page.goto(scenario.embedded ? `${adminHost}?app=${encodeURIComponent(url)}` : url);
@@ -728,7 +736,7 @@ test('an unanswered setup status never ticks the product step', {
   assert.equal(await stepCheckbox(page, 'Mark product setup as complete').isChecked(), false);
 });
 
-test('without product access Home explains the missing permission instead of asking to reopen the app', {
+test('refused for another reason than a missing right, Home points to the app permissions', {
   timeout: 30000,
 }, async (t) => {
   const page = await openMerchantPage(t, '/admin/home', { embed: 'active', readDenied: true });
@@ -739,23 +747,44 @@ test('without product access Home explains the missing permission instead of ask
   assert.match((await action.getAttribute('href')) ?? '', /\/admin\/settings\/permissions$/);
 });
 
-test('staff with order access only find their orders on Home, beside the notice about product setup', {
-  timeout: 30000,
-}, async (t) => {
-  const page = await openMerchantPage(t, '/admin/home', {
-    embed: 'active',
-    readDenied: 'products',
-    orders: 'test-only',
+for (const orders of ['test-only', undefined] as const)
+  test(`staff with order access only see the notice about products on Home, ${orders ? 'beside their orders' : 'also before the first order'}`, {
+    timeout: 30000,
+  }, async (t) => {
+    const page = await openMerchantPage(t, '/admin/home', { embed: 'off', readDenied: 'products', orders });
+    await page
+      .getByText(
+        'You need the Products permission in Shopify to see this. Ask the store owner to give your account that permission.',
+        { exact: true },
+      )
+      .waitFor();
+    if (orders) await page.locator('[href="/admin/orders"]').filter({ hasText: 'View all orders' }).waitFor();
+    else await page.getByRole('heading', { name: 'No customized orders yet' }).waitFor();
+    assert.equal(await page.locator('[data-home-section="setup"]').count(), 0, 'no storefront setup');
+    assert.equal(await page.getByRole('heading', { name: 'Insignia needs access to your products' }).count(), 0);
   });
-  await page
-    .getByText(
-      'You need the Products permission in Shopify to see this. Ask the store owner to give your account that permission.',
-      { exact: true },
-    )
-    .waitFor();
-  assert.equal(await page.locator('[href="/admin/orders"]').filter({ hasText: 'View all orders' }).count(), 1);
-  assert.equal(await page.getByRole('heading', { name: 'Insignia needs access to your products' }).count(), 0);
-});
+
+for (const [name, canEdit] of [
+  ['who may only view', false],
+  ['whose rights are not told', undefined],
+] as const)
+  test(`the guide's Configure product button for staff ${name} products`, { timeout: 30000 }, async (t) => {
+    const page = await openMerchantPage(t, '/admin/home', { embed: 'off', canEdit });
+    const button = page.locator('.home-guide__action s-button').filter({ hasText: 'Configure product' });
+    await button.waitFor();
+    const enabled = canEdit !== false;
+    assert.equal(await button.evaluate((element: HTMLButtonElement) => element.disabled), !enabled);
+    assert.equal(
+      await page
+        .locator('.home-guide__action')
+        .getByText(
+          'You can view this but not change it. To make changes, ask the store owner for permission to edit products in Shopify.',
+          { exact: true },
+        )
+        .count(),
+      enabled ? 0 : 1,
+    );
+  });
 
 test('staff with order access only can try again when their orders do not load on Home', {
   timeout: 30000,

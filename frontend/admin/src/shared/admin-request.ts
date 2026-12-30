@@ -1,4 +1,8 @@
-import { READ_PERMISSION_REQUIRED } from '../../../../apps/web/src/shared/config-rejection.ts';
+import {
+  ORDERS_PERMISSION_REQUIRED,
+  READ_PERMISSION_REQUIRED,
+} from '../../../../apps/web/src/shared/config-rejection.ts';
+import { noteAccess } from './admin-menu.ts';
 import { adminRequestPolicy } from './admin-request-policy.ts';
 import { needsRenewal, readFreshBridgeToken } from './bridge-token.ts';
 
@@ -92,6 +96,10 @@ export function isShopifyBusy(error: unknown): boolean {
 /** The account has no product rights. Another 403 can pass: a changed session, store or installation. */
 export function lacksProductAccess(error: unknown): boolean {
   return !!error && typeof error === 'object' && 'code' in error && error.code === READ_PERMISSION_REQUIRED;
+}
+/** The same for order rights. */
+export function lacksOrderAccess(error: unknown): boolean {
+  return !!error && typeof error === 'object' && 'code' in error && error.code === ORDERS_PERMISSION_REQUIRED;
 }
 /** No HTTP answer after the request was sent: its effect is unknown. */
 export function isUnansweredRequest(error: unknown): boolean {
@@ -235,7 +243,14 @@ function authenticatedRequest<T>(
       };
       let response = await send();
       if (response.status === 401 && !singleAttempt(path, init)) response = await send(true);
-      return jsonResponse<T>(response);
+      try {
+        const value = await jsonResponse<T>(response);
+        noteAccess(path, value as object, true);
+        return value;
+      } catch (error) {
+        noteAccess(path, error as object, false);
+        throw error;
+      }
     },
     init.signal,
     policy.timeoutMs,

@@ -1331,7 +1331,9 @@ async function openExports(t: TestContext, count: number) {
     skipped += ms;
     await page.clock.setSystemTime(now());
   };
-  await page.route(`${base}/api/admin/billing`, (r) => r.fulfill({ json: { productionTools: true, logoLater: true } }));
+  await page.route(`${base}/api/admin/billing?for=orders`, (r) =>
+    r.fulfill({ json: { productionTools: true, logoLater: true } }),
+  );
   await page.route(`${base}/api/purchases/v1?**`, (r) =>
     r.fulfill({ json: { version: 'm8-purchase-list-v1', items: orders, nextCursor: null } }),
   );
@@ -3142,8 +3144,11 @@ test('the orders list names Insignia Pro for disabled exports only when the know
   const { page, base } = await fixture(t, {
     INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({ plans: [{ planHandle: 'insignia-pro' }] }),
   });
-  let billing: { productionTools: boolean; logoLater?: boolean } = { productionTools: false, logoLater: false };
-  await page.route(`${base}/api/admin/billing`, (route) => route.fulfill({ json: billing }));
+  let billing: { productionTools: boolean; logoLater?: boolean; code?: string } = {
+    productionTools: false,
+    logoLater: false,
+  };
+  await page.route(`${base}/api/admin/billing?for=orders`, (route) => route.fulfill({ json: billing }));
   await page.route(`${base}/api/purchases/v1?**`, (route) =>
     route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [view('READY')], nextCursor: null } }),
   );
@@ -3152,7 +3157,9 @@ test('the orders list names Insignia Pro for disabled exports only when the know
   const hint = page.locator('s-paragraph').filter({ hasText: note });
   const link = page.locator('s-link[href="/admin/settings/billing"]');
   const noteId = 'orders-production-tools-note';
-  const billed = () => page.waitForResponse((response) => response.url().endsWith('/api/admin/billing'));
+  const menu = () =>
+    page.locator('s-app-nav > *').evaluateAll((links) => links.map((link) => link.getAttribute('data-admin-nav')));
+  const billed = () => page.waitForResponse((response) => response.url().endsWith('/api/admin/billing?for=orders'));
   const exports = page.locator('.orders-export-action button.admin-action-chip');
 
   // Free or Standard: the exports stay disabled and the page says why.
@@ -3179,7 +3186,18 @@ test('the orders list names Insignia Pro for disabled exports only when the know
   assert.equal(await hint.count(), 0);
   assert.equal(await link.count(), 0);
 
-  // Pro: no note.
+  // Staff without product rights are told only this.
+  billing = { productionTools: true, code: 'READ_PERMISSION_REQUIRED' };
+  await page.addInitScript(() => {
+    Object.assign((window as { shopify?: object }).shopify ?? {}, { config: { shop: 'one.myshopify.com' } });
+  });
+  await page.reload();
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+  for (const name of ['Production sheets', 'Download artwork'])
+    await page.locator('.orders-export-action button.admin-action-chip:enabled', { hasText: name }).waitFor();
+  assert.deepEqual(await menu(), ['home', 'orders', 'settings']);
+
+  // Pro: no note, and every menu link again.
   billing = { productionTools: true, logoLater: true };
   response = billed();
   await page.reload();
@@ -3187,6 +3205,7 @@ test('the orders list names Insignia Pro for disabled exports only when the know
   await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await hint.count(), 0);
+  assert.deepEqual(await menu(), ['home', 'products', 'orders', 'methods', 'settings']);
   await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
   await exports.first().waitFor();
   assert.equal(await exports.count(), 2);

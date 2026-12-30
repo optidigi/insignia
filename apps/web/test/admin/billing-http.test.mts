@@ -66,6 +66,26 @@ test('billing is a private read-only authenticated projection scoped to the curr
   );
   assert.equal(reads, 1);
 });
+test('staff without product rights learn only whether the plan has production tools, and only for their orders', async () => {
+  const ask = async (rights: object, suffix: string) => {
+    const response = await handleAdminRequest(
+      request('GET', suffix),
+      adminServices({
+        authenticate: async () => ({ ...actor, canRead: false, ...rights }),
+        billing: async () => ({ ...view, productionTools: true, setupCopy: true, logoLater: true }),
+      }),
+      { kind: 'billing' },
+    );
+    return [response.status, await response.json()];
+  };
+  const refused = [403, { error: 'Read permission required', code: 'READ_PERMISSION_REQUIRED' }];
+  assert.deepEqual(await ask({ canReadOrders: true }, '?for=orders'), [
+    200,
+    { productionTools: true, code: 'READ_PERMISSION_REQUIRED' },
+  ]);
+  assert.deepEqual(await ask({ canReadOrders: true }, ''), refused);
+  assert.deepEqual(await ask({ canReadOrders: false }, '?for=orders'), refused);
+});
 test('provider failure is unavailable rather than an invented inactive subscription', async () => {
   const response = await handleAdminRequest(
     request(),

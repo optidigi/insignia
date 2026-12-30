@@ -125,7 +125,8 @@
   "hostBack": "Volver a {{destination}}",
   "errors": {
     "shopifyBusy": "Shopify está ocupado en este momento, así que no se cambió nada. Espera unos segundos y vuelve a intentarlo.",
-    "productAccess": "Para ver esto necesitas el permiso Productos en Shopify. Pide al propietario de la tienda que lo asigne a tu cuenta."
+    "productAccess": "Para ver esto necesitas el permiso Productos en Shopify. Pide al propietario de la tienda que lo asigne a tu cuenta.",
+    "orderAccess": "Para ver esto necesitas el permiso Pedidos en Shopify. Pide al propietario de la tienda que lo asigne a tu cuenta."
   },
   "help": {
     "heading": "Ayuda",

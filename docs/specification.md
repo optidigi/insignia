@@ -286,7 +286,7 @@ Shopify manages the installation, with the scopes from the app TOMLs. The embedd
 #### Who may do what
 
 - Staff actions use the staff member's own online token. An action that changes a store setting or publishes always gets a fresh one.
-- Any staff member whose grant has `read_orders` reads customized orders, their artwork and production sheets. With `write_products` too they add or replace artwork and create upload links.
+- Any staff member whose grant has `read_orders` reads customized orders, their artwork and production sheets. With `write_products` too they add or replace artwork and create upload links. Without product rights they learn from the plan only whether it has the tools for several orders at once (`GET /api/admin/billing?for=orders`, which also says that product rights are missing).
 - Only the account owner reads customer privacy requests, and chooses which products a limited plan includes.
 - **A publish never writes with the shop's offline token.** Every write to Shopify uses the staff member's own. The offline token only reads the store for the [store check](#store-check) and the setup of its Functions, after that staff member's own grant showed `write_products`: Shopify can refuse that read to staff without the "Manage settings" permission. While the offline token can't be used, the staff member's own token does that read. A 401 on it counts against the offline token ([below](#the-shops-offline-token)), never against the staff member's grant.
 - A publish needs a valid session and a fresh online exchange, and starts no new Shopify write or activation later than 60 seconds after the request was accepted. Longer work is sent again as a new request ([§7.1](#71-secure-ssr-boundary)).
@@ -526,7 +526,13 @@ Astro owns routing, authorization and rendering: every page is a file, and there
 
 ### 7.2 Screens and use cases
 
-**No access.** When the account lacks the Products permission in Shopify (403 `READ_PERMISSION_REQUIRED`), Home, Products, the product editor, Methods, Settings, Translations and Billing show the same calm notice (`ProductAccessNotice`): which permission is missing and that the store owner can give it. There is no retry and no way to start a product setup. A lost session (401) and any other 403, such as an ended installation, still ask to reopen or retry.
+**Limited staff.** What someone can't use at all is left out, and what they may see but not change is grey. The screens only follow the server's answers and are never the security boundary; while a right is unknown, everything shows as for full staff.
+- **Without the Products permission** (403 `READ_PERMISSION_REQUIRED`) Home, Products, the product editor, Methods, Translations and Billing show one calm notice (`ProductAccessNotice`): which permission is missing and that the store owner can give it. Home has no storefront setup, and Settings has only the personal language and Help. There is no retry and no way to start a product setup.
+- **Without the Orders permission** (403 `ORDERS_PERMISSION_REQUIRED`) Home, Orders and the order page show the same kind of notice.
+- **With permission to view but not edit products** Configure product is grey on Home, with the reason above it, and on Products, where copying and removing a setup are gone.
+- **The app menu** leaves out Products and Methods, or Orders, once the server refused that right. The browser remembers this per shop for the session, and forgets it when such a read succeeds. Until the first refusal the links show.
+
+A lost session (401) and any other 403, such as an ended installation, still ask to reopen or retry.
 
 **Product setup.** One setup per product: methods, placements, sizes, prices, photos, positions and whether artwork may come later. The price table has one final amount per choice; empty means not available and zero is a price. A setup can be copied to another product (Pro), as an independent draft without a link. Starting a draft changes nothing for shoppers; after the first publication the product requires customization.
 
@@ -554,7 +560,7 @@ The [frontend ownership map](../frontend/README.md) shows which component belong
 
 **Home** shows the setup guide and order statistics of 30 days. It has one red message when shoppers can't customize: a product is live, the installation's first one went live more than a day ago, and Shopify surely reports both the app embed and the manual block off in the published theme. An unclear answer never shows it, and without a plan only the plan message shows.
 
-The **App permissions** page is not listed in Settings; Home links to it when access is refused. **Translations** in Settings are saved at once, apart from publishing products. **Turning Insignia on** in the theme is the merchant's own step and publishes no theme. **`/admin/signing`** is for the operator and answers 404 where the deployment has no signing owner.
+The **App permissions** page is not listed in Settings; Home links to it when access is refused for another reason than a missing permission of the account. **Translations** in Settings are saved at once, apart from publishing products. **Turning Insignia on** in the theme is the merchant's own step and publishes no theme. **`/admin/signing`** is for the operator and answers 404 where the deployment has no signing owner.
 
 **Requests.** The browser never decides the tenant, the staff member or a private file name. The server derives production data and prices itself instead of trusting what the page sends. A 401 is tried once more with a fresh token. A failure without an answer is held back for up to 5 seconds while the page is leaving, because a navigation cancels its requests.
 

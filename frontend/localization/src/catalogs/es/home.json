@@ -44,6 +44,7 @@
     "body": "Deja que tus clientes añadan sus propios diseños a tus productos."
   },
   "products": {
+    "viewOnly": "Puedes ver esto, pero no cambiarlo. Para hacer cambios, pide al propietario de la tienda permiso para editar productos en Shopify.",
     "addHeading": "Añadir un producto",
     "customizeHeading": "Personalizar un producto",
     "addBody": "Añade un producto en Shopify y elige dónde pueden colocar los clientes sus diseños.",

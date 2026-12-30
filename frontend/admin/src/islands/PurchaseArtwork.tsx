@@ -23,7 +23,7 @@ import PurchaseProductionSheet from '../components/PurchaseProductionSheet';
 import PurchaseVariants from '../components/PurchaseVariants';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
-import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
+import { authenticatedJson, isShopifyBusy, lacksOrderAccess } from '../shared/admin-request';
 import { artworkDownloadPath, artworkPlace } from '../shared/artwork-file-name.ts';
 import { artworkStatus, missingDesigns } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
@@ -497,6 +497,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
   // Release the generic route shell once this island can paint its own detail skeleton.
   useAdminPageReady(true);
   const denied = read.phase === 'denied';
+  const [forbidden, setForbidden] = useState(false);
   const notFound = read.phase === 'missing';
   const current = useRef(0);
   const activeRead = useRef<AbortController | null>(null);
@@ -532,6 +533,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     if (status === 401 || status === 403) {
       stopReading();
       waiting.current = null;
+      setForbidden(lacksOrderAccess(error));
       dispatchRead({
         type: 'access-revoked',
         request: ++current.current,
@@ -600,6 +602,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
         error && typeof error === 'object' && 'status' in error && typeof error.status === 'number'
           ? error.status
           : undefined;
+      setForbidden(lacksOrderAccess(error));
       if (!silent || [401, 403, 404].includes(status ?? 0) || ++failedReads.current >= FAILED_READS)
         readFailed(generation, status);
     } finally {
@@ -764,7 +767,12 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
           )}
         </>
       )}
-      {message && (
+      {denied && forbidden && (
+        <s-section>
+          <s-paragraph>{t('admin-shell:errors.orderAccess')}</s-paragraph>
+        </s-section>
+      )}
+      {message && !(denied && forbidden) && (
         <s-banner
           tone={denied || !purchase ? 'critical' : 'info'}
           heading={

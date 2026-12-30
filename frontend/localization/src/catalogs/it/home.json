@@ -44,6 +44,7 @@
     "body": "Consenti ai clienti di aggiungere la propria grafica ai tuoi prodotti."
   },
   "products": {
+    "viewOnly": "Puoi visualizzare questa sezione, ma non modificarla. Per apportare modifiche, chiedi al proprietario del negozio l'autorizzazione a modificare i prodotti in Shopify.",
     "addHeading": "Aggiungi un prodotto",
     "customizeHeading": "Rendi personalizzabile un prodotto",
     "addBody": "Aggiungi un prodotto in Shopify, poi scegli dove i clienti possono aggiungere la grafica.",

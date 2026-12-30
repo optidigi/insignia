@@ -67,6 +67,27 @@ test('a page from before the release that still asks to lock or check an order g
   }
 });
 
+test('only an account without order rights gets the code for it, on every read and on the files of a sheet', async () => {
+  const ask = async (route: string, rights: object, query = '') => {
+    const response = await handlePurchaseRequest(
+      new Request(`https://insignia.example/api/purchases/v1/${route}${query}`, {
+        headers: { Authorization: 'Bearer synthetic' },
+      }),
+      purchaseHttpFixture({
+        appOrigin: 'https://insignia.example',
+        authenticate: async () => ({ ...actor, ...rights }),
+      }),
+      route,
+    );
+    assert.equal(response.status, 403);
+    return (await response.json()).code;
+  };
+  for (const route of ['', id, 'statistics', `${id}/artwork/${id}/download`])
+    assert.equal(await ask(route, { canReadOrders: false }), 'ORDERS_PERMISSION_REQUIRED', route);
+  assert.equal(await ask('', {}, '?shop=other.myshopify.com'), 'SHOP_MISMATCH');
+  assert.equal(await ask('privacy', { isAccountOwner: false }), 'PERMISSION_REQUIRED');
+});
+
 test('retained order labels tolerate provider failure while expired or missing merchant access denies history', async () => {
   const record = purchaseRecord({ ...view, bindings: [], observations: [], artworkEvents: [] });
   let calls = 0;

@@ -7,7 +7,6 @@ import {
 } from '@insignia/ui-localization/core';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminHelpSection from '../components/AdminHelpSection.js';
-import ProductAccessNotice from '../components/ProductAccessNotice.js';
 import StoreSwitch, { type StorePreferences } from '../components/StoreSwitch.js';
 import {
   ADMIN_LANGUAGE_PREFERENCE_KEY,
@@ -167,11 +166,6 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
           ))}
         </s-select>
       </s-section>
-      {real && forbidden && (
-        <s-section heading={translateUi('settings:storeSwitch.heading')}>
-          <ProductAccessNotice />
-        </s-section>
-      )}
       {real && !forbidden && (
         <>
           <StoreSwitch
@@ -192,33 +186,35 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
           />
         </>
       )}
-      <s-section accessibilityLabel={translateUi('settings:merchantSettings.settings')} padding="none">
-        <s-box padding="small-400">
-          {rows.map((row, index) => (
-            <s-box key={row.href}>
-              {index > 0 && (
-                <s-box paddingInline="small-100">
-                  <s-divider />
-                </s-box>
-              )}
-              <s-clickable
-                href={row.href}
-                accessibilityLabel={translateUi(row.title)}
-                padding="small-100"
-                borderRadius="base"
-              >
-                <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="base" alignItems="center">
-                  <s-box>
-                    <s-heading>{translateUi(row.title)}</s-heading>
-                    <s-paragraph color="subdued">{translateUi(row.description)}</s-paragraph>
+      {!forbidden && (
+        <s-section accessibilityLabel={translateUi('settings:merchantSettings.settings')} padding="none">
+          <s-box padding="small-400">
+            {rows.map((row, index) => (
+              <s-box key={row.href}>
+                {index > 0 && (
+                  <s-box paddingInline="small-100">
+                    <s-divider />
                   </s-box>
-                  <s-icon type="chevron-right" />
-                </s-grid>
-              </s-clickable>
-            </s-box>
-          ))}
-        </s-box>
-      </s-section>
+                )}
+                <s-clickable
+                  href={row.href}
+                  accessibilityLabel={translateUi(row.title)}
+                  padding="small-100"
+                  borderRadius="base"
+                >
+                  <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="base" alignItems="center">
+                    <s-box>
+                      <s-heading>{translateUi(row.title)}</s-heading>
+                      <s-paragraph color="subdued">{translateUi(row.description)}</s-paragraph>
+                    </s-box>
+                    <s-icon type="chevron-right" />
+                  </s-grid>
+                </s-clickable>
+              </s-box>
+            ))}
+          </s-box>
+        </s-section>
+      )}
       <AdminHelpSection />
     </s-page>
   );
