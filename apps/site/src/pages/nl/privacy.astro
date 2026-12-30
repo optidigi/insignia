@@ -52,14 +52,16 @@ import Document from '../../layouts/Document.astro';
 <ul>
 <li>Ontwerpbestanden die een klant uploadt, en de ontwerpkeuzes.</li>
 <li>Voor bestellingen met een met Insignia gepersonaliseerd artikel: Shopify-bestel- en regel-ID's, artikelen, aantallen, prijzen, en de betaal- en terugbetalingsstatus.</li>
+<li>Bij elke prijs die een klant accepteert: het land van de klant en, bij zakelijke klanten, Shopify's ID van de bedrijfslocatie.</li>
 <li>Het e-mailadres van de klant, alleen uit de Shopify-bestelling gelezen om een beveiligde link te sturen waarmee een ontbrekend ontwerp voor een betaalde bestelling kan worden geüpload (winkeliers kunnen deze e-mails uitzetten). We bewaren het niet in onze database; Cloudflare verstuurt de e-mail.</li>
 <li>De notitie bij de bestelling, alleen uit de Shopify-bestelling gelezen wanneer de winkelier een productieblad opent, en getoond op dat blad. We bewaren die niet in onze database.</li>
+<li>Vraagt een klant een winkel om inzage in of verwijdering van gegevens: het verzoek dat Shopify ons stuurt, waarin het e-mailadres en telefoonnummer van de klant kunnen staan. We bewaren het 7 dagen.</li>
 <li>Een technische sessie-ID die een ontwerp in uitvoering bewaart.</li>
 <li>Ter bescherming tegen misbruik: een met een sleutel versleutelde, eenrichtings-hash van het netwerkadres van de bezoeker, maximaal één uur bewaard. Het adres zelf slaan we nooit op, loggen of tonen we nooit.</li>
 <li>Hoe de ontwerptool wordt gebruikt, per winkel per dag geteld zonder ID: hoe vaak die wordt geopend, tot welke stap klanten komen, of ze iets in de winkelwagen leggen of afhaken, en hoe vaak bestanden worden geweigerd of fouten optreden, met de reden. Over dat gebruik gaan alleen deze totalen en de foutmeldingen hieronder naar PostHog, en niets waaraan een klant te herkennen is.</li>
 <li>Gaat er iets mis in de app of de ontwerptool, dan sturen we PostHog ook een foutmelding: wanneer het gebeurde, het soort fout, de plek in onze code, de appversie en, als die bekend zijn, de willekeurige winkel-ID, het abonnement, welke optionele functies aanstaan en of het een testwinkel is. Daarin staat geen foutbericht en niets waaraan een klant of medewerker te herkennen is.</li>
 </ul>
-<p>We verzamelen geen namen, telefoonnummers of postadressen van klanten. De ontwerptool bewaart een sessie-ID en de thema- en taalkeuze van de klant in de browser; dat is strikt noodzakelijk of onthoudt de keuzes van de klant. Deze website bewaart alleen je keuze voor de lichte of donkere weergave, als je die maakt. We gebruiken geen analytische, tracking- of advertentiecookies.</p>
+<p>Afgezien van die verzoeken verzamelen we geen namen, telefoonnummers of postadressen van klanten. De ontwerptool bewaart een sessie-ID en de thema- en taalkeuze van de klant in de browser; dat is strikt noodzakelijk of onthoudt de keuzes van de klant. Deze website bewaart alleen je keuze voor de lichte of donkere weergave, als je die maakt. We gebruiken geen analytische, tracking- of advertentiecookies.</p>
 <p>Insignia is niet op kinderen gericht, en we verwerken niet bewust gegevens van kinderen buiten wat de winkel van een winkelier verzamelt.</p>
 
 <h2 id="doelen">3. Waarom we gegevens verwerken, en op welke grondslag</h2>

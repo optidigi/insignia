@@ -52,14 +52,16 @@ import Document from '../layouts/Document.astro';
 <ul>
 <li>Artwork a shopper uploads, and their design choices.</li>
 <li>For orders that contain an Insignia-customized item: Shopify order and line IDs, items, quantities, prices, and payment and refund status.</li>
+<li>With each price a shopper accepts: the shopper's country and, for company customers, Shopify's ID of the company location.</li>
 <li>The shopper's email address, read from the Shopify order only to send a secure link to upload missing artwork for a paid order (merchants can turn these emails off). We don't keep it in our database; Cloudflare sends the email.</li>
 <li>The order note, read from the Shopify order only when the merchant opens a production sheet, and shown on that sheet. We don't keep it in our database.</li>
+<li>When a shopper asks a store to see or delete their data: the request Shopify sends us, which can contain the shopper's email address and phone number. We keep it for 7 days.</li>
 <li>A technical session ID that keeps a design in progress.</li>
 <li>For abuse protection: a keyed one-way hash of the visitor's network address, kept for up to one hour. We never store, log or show the address itself.</li>
 <li>How the designer is used, counted per store per day without any ID: how often it is opened, which step shoppers reach, whether they add to the cart or leave, and how often files are refused or errors occur, with the reason. Of shoppers' use of the designer, only these totals and the error reports below go to PostHog, and nothing that identifies a shopper.</li>
 <li>If something goes wrong in the app or the designer, we also send PostHog an error report: when it happened, the kind of error, the place in our code, the app version and, where known, the random store ID, the plan, which optional features are on and whether it is a test store. It contains no error message and nothing that identifies a shopper or staff member.</li>
 </ul>
-<p>We do not collect shopper names, phone numbers or postal addresses. The designer stores a session ID and the shopper's theme and language choices in the browser; this is strictly necessary or remembers their choices. This website stores only your choice for the light or dark look, if you make one. We use no analytics, tracking or advertising cookies.</p>
+<p>Apart from those requests, we do not collect shopper names, phone numbers or postal addresses. The designer stores a session ID and the shopper's theme and language choices in the browser; this is strictly necessary or remembers their choices. This website stores only your choice for the light or dark look, if you make one. We use no analytics, tracking or advertising cookies.</p>
 <p>Insignia is not aimed at children, and we do not knowingly process children's data beyond what a merchant's store collects.</p>
 
 <h2 id="purposes">3. Why we process it, and on what basis</h2>
