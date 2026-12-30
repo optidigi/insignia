@@ -16,6 +16,7 @@ import {
   Sheet,
   Shirt,
   samples,
+  shirts,
   Viewer,
 } from './artwork';
 import { Footer, Header, I, type Lang, pathsFor } from './navigation';
@@ -31,6 +32,44 @@ type StudioProps = SectionProps &
     input: RefObject<HTMLInputElement | null>;
     load: (file?: File) => void;
   };
+/** These two fade through their paint: a mask over them costs a phone too much on every redraw. */
+function Dots() {
+  return (
+    <svg class="dots" aria-hidden="true">
+      <linearGradient id="dotFade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="100%">
+        <stop offset=".08" stop-color="#fff" stop-opacity="0" />
+        <stop offset=".65" stop-color="#fff" stop-opacity=".157" />
+        <stop offset="1" stop-color="#fff" stop-opacity="0" />
+      </linearGradient>
+      <pattern id="dotColumn" width="21" height="100%" patternUnits="userSpaceOnUse">
+        <line x1="10.5" x2="10.5" y1="10.5" y2="100%" stroke="url(#dotFade)" />
+      </pattern>
+      <rect width="100%" height="100%" fill="url(#dotColumn)" />
+    </svg>
+  );
+}
+function Orbits() {
+  return (
+    <svg class="orbits" aria-hidden="true">
+      <linearGradient id="orbitFade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="100%">
+        <stop stop-color="#fff" stop-opacity="0" />
+        <stop offset=".22" stop-color="#fff" />
+        <stop offset=".85" stop-color="#fff" />
+        <stop offset="1" stop-color="#fff" stop-opacity="0" />
+      </linearGradient>
+      <g fill="#ffffff08" stroke="url(#orbitFade)" stroke-opacity=".2">
+        <circle cx="50%" cy="49%" r="39.9%" />
+        <circle cx="50%" cy="49%" r="46.9%" fill="none" stroke-dasharray="3 2" />
+      </g>
+      <g fill="url(#orbitFade)">
+        <circle cx="88.3%" cy="60%" r="4" />
+        <circle cx="11.7%" cy="38%" r="4" />
+        <circle cx="30.2%" cy="91.5%" r="4" />
+        <circle cx="69.8%" cy="6.5%" r="4" />
+      </g>
+    </svg>
+  );
+}
 /** The easing is --out in the stylesheet. */
 const motion = { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' } as const;
 /** The logo is all but in place on the shirt by now, so that the slide to the order can start. */
@@ -96,6 +135,7 @@ function Studio({
   }, [art, landed]);
   return (
     <section id="demo" aria-label={t('Interactive preview', 'Interactief voorbeeld')}>
+      <Dots />
       <div class="intro">
         <h1>
           {t('Your products.', 'Jouw producten.')} <em>{t('Their design.', 'Hun ontwerp.')}</em>
@@ -113,11 +153,7 @@ function Studio({
         </p>
       </div>
       <div class="studio wrap">
-        <div class="orbits" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </div>
+        <Orbits />
         <div class="choose">
           <h2>{t('Try a design', 'Kies een ontwerp')}</h2>
           <div class="artworks">
@@ -294,6 +330,10 @@ export function Home({ language }: { language: Lang }) {
   useEffect(() => {
     if (panel) dialog.current?.showModal();
   }, [panel]);
+  // Fetches the colours the page doesn't show yet, so that a first press changes the shirt at once.
+  useEffect(() => {
+    for (const src of shirts) new Image().src = src;
+  }, []);
   function change(next: Print, moved = true) {
     setMoved(moved);
     setPrint(next);
