@@ -2567,6 +2567,7 @@ function DesignerSession({
                 color={color}
                 usedIds={prints.map((p) => p.id)}
                 initialView={placementView}
+                imageAspectFor={imageAspectFor}
                 onChoose={addPosition}
               />
             )}

@@ -1479,9 +1479,15 @@ button svg {
     gap: 6px;
     border-bottom: 1px solid var(--line);
   }
+  /* The zoomed picture runs under the toolbar to the panel's edge. */
   .preview-toolbar {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
+    position: relative;
+    z-index: 1;
+  }
+  .garment-stage {
+    overflow: visible;
   }
 
   .mobile-color-trigger {
@@ -1812,12 +1818,11 @@ button svg {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: contain;
 }
 .placement-mini > span {
   position: absolute;
   transform: translate(-50%, -50%);
-  min-width: 6px;
-  height: 7px;
   background: var(--primary);
   border: 1px solid var(--media-matte);
   border-radius: 1px;

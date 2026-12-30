@@ -119,6 +119,25 @@ export function printWidthPercentForArtwork(
   return Math.min(width, (heightEnvelope * artworkAspectRatio) / imageAspectRatio);
 }
 
+/** A position's area in a square thumbnail that shows the whole photo, in percent of the thumbnail. */
+export function positionMarker(
+  position: Pick<PositionGeometry, 'x' | 'y' | 'width' | 'maximumHeight'>,
+  imageAspectRatio: number,
+): MovementArea {
+  const contentWidth = Math.min(1, imageAspectRatio);
+  const contentHeight = Math.min(1, 1 / imageAspectRatio);
+  const width = position.width * contentWidth;
+  const height = position.maximumHeight === undefined ? width : position.maximumHeight * contentHeight;
+  // A small area grows as a whole, so it stays visible and keeps its shape.
+  const scale = Math.min(Math.max(1, 15 / Math.min(width, height)), Math.max(1, 100 / Math.max(width, height)));
+  return {
+    x: 50 + (position.x - 50) * contentWidth,
+    y: 50 + (position.y - 50) * contentHeight,
+    width: width * scale,
+    height: height * scale,
+  };
+}
+
 export function printSizeLabel(
   position: Pick<PositionGeometry, 'dimensions' | 'sizeLabels'>,
   sizeIndex: number,
