@@ -2,18 +2,13 @@
 
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases.
 
-**Left to do (owner):**
-1. **Protected customer data answers.** The saved answer about backups still describes a separate server in the Netherlands: replace it with the words of the [privacy page](../../apps/site/src/pages/privacy.astro). Add PostHog and the usage statistics to the answers about third parties, purpose and retention.
-2. **Reviewer instructions.** Paste v11 into Shopify ([where it is](#reviewer-instructions)), not the older text that is saved there.
-3. **Listing text.**
-   - Customized products sell in every active Market and every currency Shopify offers.
-   - Company customers (Shopify B2B) buy at their own prices. Volume prices are not supported.
-   - Gift cards can't be customized.
-   - After an uninstall, the designs and files of orders stay until Shopify asks for erasure (about 48 hours) or at most 72 hours, and are back after a reinstall in that time. A setup's uploaded photos stay until that request, or 30 days. Uploads that were never ordered go at once; a design already in a cart is kept like the design of an order.
-4. **Screenshots.** Replace those that show the old **Preview** and **Test** buttons (now **Preview in store**) or the old Products page.
-5. **Install requirements and account.** Remove any limit to USD, EUR or a primary Market. Check the emergency contact. If an old approval for `read_all_orders` is still there, give it back.
-6. **Reviewer access.** Verify a reviewer-equivalent login and walk through Admin and storefront from an independent session.
-7. **Resubmit.** Review the evidence and submit in the Partner Dashboard ([release record](#release-record)). The protected customer data request is complete and saved as a draft; it goes in with the submission.
+Saved in the draft at Shopify since 30 December: the listing text, the protected customer data answers and reviewer instructions v11.
+
+**Left to do:**
+1. **Pictures and video.** Upload the approved set: one feature picture, six for desktop and three for phones. None shows a price (4.2.2). The video is `https://insigniacustomizer.com/demo.mp4`.
+2. **Privacy answers.** Check that they cover the order note a production sheet shows ([#1380](https://github.com/optidigi/insignia/issues/1380)), which the privacy page names.
+3. **Checks on the version that goes in.** The [table below](#what-the-last-reviewer-found) and parts A and B of the instructions, then Shopify's own automatic check and AI self review on the submission page. The automatic check expires, so run it just before submitting.
+4. **Owner: resubmit.** Review the evidence and submit in the Partner Dashboard ([release record](#release-record)). The protected customer data request goes in with the submission.
 
 **Separate from the review (owner): terms update.** The terms promise 30 days' notice, by email or in the app, before any change. The fuller text on deletion and return is ready but not published: the item "Deletion and return" in `terms.html` and `voorwaarden.html` in [`b7ab8cdc`](https://github.com/optidigi/insignia/commit/b7ab8cdcea09212654e1cea97774d36a06ef50ad). Announce it first, then publish it.
 
