@@ -10,7 +10,7 @@ import Layout from '../../layouts/Layout.astro';
 import { changeUrl } from '../../lib/change.ts';
 import { count, formatDay } from '../../lib/format.ts';
 import { viewPath } from '../../lib/view.ts';
-import { audienceNames, featureNames, limitText } from '../../lib/words.ts';
+import { audienceText, featureNames, limitText } from '../../lib/words.ts';
 
 const { data, inView } = Astro.locals;
 const feature = FEATURES.find((one) => one === Astro.params.id);
@@ -20,11 +20,12 @@ const use = features.find((one) => one.feature === feature);
 const about = feature
   ? featureNames[feature]
   : { name: 'Number of products', explains: 'How many products a store can have live.' };
-const has = use ? use.has.plan + use.has.everyone + use.has.exception : 0;
+const has = use ? use.has.plan + use.has.share + use.has.everyone + use.has.given : 0;
 const by = [
   { name: 'by plan', stores: use?.has.plan ?? 0 },
+  { name: 'by percentage', stores: use?.has.share ?? 0 },
   { name: 'because everyone gets it', stores: use?.has.everyone ?? 0 },
-  { name: 'by exception', stores: use?.has.exception ?? 0 },
+  { name: 'by exception', stores: use?.has.given ?? 0 },
 ].filter(({ stores }) => stores > 0);
 const unknown = use?.has.unknown ?? 0;
 const plans = [
@@ -32,6 +33,7 @@ const plans = [
   ['Standard', 'No limit'],
   ['Pro', 'No limit'],
 ];
+const audiences: readonly Audience[] = typeof use?.audience === 'number' ? [use.audience, ...AUDIENCES] : AUDIENCES;
 const explains: Record<Audience, string> = {
   plan: 'Stores on Pro.',
   test_stores: `Stores on Pro, and the ${count(marked.length, 'test store')} we marked.`,
@@ -65,11 +67,11 @@ exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
         </div>
         <Heading title="Who gets it" />
         <ul class="card">
-          {AUDIENCES.map((audience) =>
+          {audiences.map((audience) =>
             audience === use.audience ? (
-              <li class="row" aria-current="true"><span class="tile good"><Done class="icon" aria-hidden="true" /></span><div class="text"><p class="font-medium">{audienceNames[audience]}</p><p class="quiet small">{explains[audience]}</p></div><span class="quiet small">Now</span></li>
+              <li class="row" aria-current="true"><span class="tile good"><Done class="icon" aria-hidden="true" /></span><div class="text"><p class="font-medium">{audienceText(audience)}</p><p class="quiet small">{explains[audience] ?? explains.test_stores}</p></div><span class="quiet small">Now</span></li>
             ) : (
-              <Row title={audienceNames[audience]} href={changeUrl({ action: 'audience', feature, to: audience })} opens="dialog"><span slot="tile" class="tile"></span><Fragment slot="about">{explains[audience]}</Fragment><span class="small font-medium">Choose</span></Row>
+              <Row title={audienceText(audience)} href={changeUrl({ action: 'audience', feature, to: audience })} opens="dialog"><span slot="tile" class="tile"></span><Fragment slot="about">{explains[audience] ?? explains.test_stores}</Fragment><span class="small font-medium">Choose</span></Row>
             ),
           )}
         </ul>

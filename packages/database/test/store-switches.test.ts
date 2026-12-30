@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { StoreException } from '@insignia/contracts';
+import type { FeatureAudience, StoreException } from '@insignia/contracts';
 import { sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -17,7 +17,13 @@ import { openTestDatabase } from './support/postgres.js';
 
 const by = { operator: 'owner@example.com', reason: 'Asked for it' };
 const MARK = { from: false, to: true };
-const NONE = { testStore: false, audiences: {}, exceptions: {} };
+const none = ({ shopId }: { shopId: string }) => ({
+  shopId,
+  testStore: false,
+  developmentStore: false,
+  audiences: {},
+  exceptions: {},
+});
 
 describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 30_000 }, () => {
   let db: Awaited<ReturnType<typeof openTestDatabase>>;
@@ -33,6 +39,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
         GRANT SELECT, INSERT, UPDATE, DELETE ON feature_settings, store_exceptions, test_stores TO ${role};
         GRANT INSERT, SELECT(change_id) ON operator_changes TO ${role};
         GRANT SELECT(shop_id, shop_domain, current_generation), UPDATE(updated_at) ON shops TO ${role};
+        GRANT SELECT(shop_id, generation, development_store) ON installation_generations TO ${role};
         GRANT SELECT(shop_id, installation_generation) ON shop_privacy_fences TO ${role}`,
       )
       .execute(db);
@@ -58,7 +65,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
 
   it('keeps an exception per store and feature, and writes who changed what and why', async () => {
     const [shop, other] = [await createErasableShop(db), await createErasableShop(db)];
-    expect(await board.read(shop.shopId)).toEqual(NONE);
+    expect(await board.read(shop.shopId)).toEqual(none(shop));
     const name = 'm5.logo-later';
     const present = async () => (await board.read(shop.shopId)).exceptions[name] ?? null;
     const set = async (allowed: boolean, endsAt: string | null) =>
@@ -70,12 +77,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     expect(Date.parse(first?.endsAt ?? '')).toBe(Date.parse('2027-01-31T00:00:00.000Z'));
     expect(await set(false, null)).toEqual({ id: expect.any(String) });
     const off = { allowed: false, places: null, endsAt: null };
-    expect(await board.read(shop.shopId)).toEqual({ ...NONE, exceptions: { 'm5.logo-later': off } });
-    expect(await board.read(other.shopId)).toEqual(NONE);
+    expect(await board.read(shop.shopId)).toEqual({ ...none(shop), exceptions: { 'm5.logo-later': off } });
+    expect(await board.read(other.shopId)).toEqual(none(other));
     const end = async () => board.setException(by, shop.shopId, { name, from: await present(), to: null });
     expect(await end()).toEqual({ id: expect.any(String) });
     expect(await end()).toBe('unchanged');
-    expect(await board.read(shop.shopId)).toEqual(NONE);
+    expect(await board.read(shop.shopId)).toEqual(none(shop));
     const line = { ...by, action: 'store_exception', subject: 'm5.logo-later' };
     expect(await changes(shop)).toEqual([
       { ...line, old_value: null, new_value: first },
@@ -109,9 +116,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     expect(await board.setTestStore(by, shop.shopId, MARK)).toEqual({ id: expect.any(String) });
     expect(await board.setTestStore(by, shop.shopId, { from: true, to: true })).toBe('unchanged');
     expect(await board.read(shop.shopId)).toEqual({
+      ...none(shop),
       testStore: true,
       audiences: { 'm5.copy-setup': 'test_stores' },
-      exceptions: {},
     });
     expect(await analytics.identity(shop.shopId)).toMatchObject({ testStore: true });
     expect(await board.setTestStore(by, shop.shopId, { from: true, to: false })).toEqual({ id: expect.any(String) });
@@ -129,6 +136,36 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     ]);
   });
 
+  it('gives a feature to a share of stores, and keeps the number with it', async () => {
+    const shop = await createErasableShop(db);
+    const feature = 'm5.copy-setup';
+    const read = async () => (await board.read(shop.shopId)).audiences;
+    const stored = async () =>
+      (await sql<Record<string, unknown>>`SELECT audience, share FROM feature_settings`.execute(db)).rows;
+    const saved = { id: expect.any(String) };
+    expect(await board.setAudience(by, feature, { from: 'plan', to: 10 })).toEqual(saved);
+    expect([await read(), (await board.list()).audiences]).toEqual([{ [feature]: 10 }, { [feature]: 10 }]);
+    expect(await board.setAudience(by, feature, { from: 10, to: 10 })).toBe('unchanged');
+    expect(await board.setAudience(by, feature, { from: 10, to: 25 })).toEqual(saved);
+    expect(await stored()).toEqual([{ audience: 'share', share: 25 }]);
+    // Someone who still saw 10%.
+    expect(await board.setAudience(by, feature, { from: 10, to: 'everyone' })).toBe('changed-meanwhile');
+    expect(await board.setAudience(by, feature, { from: 25, to: 'everyone' })).toEqual(saved);
+    expect(await stored()).toEqual([{ audience: 'everyone', share: null }]);
+    expect((await changes(null)).slice(-3).map(({ old_value, new_value }) => [old_value, new_value])).toEqual([
+      ['plan', 10],
+      [10, 25],
+      [25, 'everyone'],
+    ]);
+    for (const share of [0, 100, 1.5, -1])
+      await expect(board.setAudience(by, feature, { from: 'everyone', to: share })).rejects.toThrow();
+    for (const values of ["'share', NULL", "'everyone', 10", "'nobody', NULL"])
+      await expect(
+        sql.raw(`INSERT INTO feature_settings VALUES ('m5.logo-later', ${values})`).execute(db),
+      ).rejects.toMatchObject({ code: '23514' });
+    expect(await read()).toEqual({ [feature]: 'everyone' });
+  });
+
   it('follows what Shopify says about a store, which gives no early access', async () => {
     const shop = await createErasableShop(db);
     const says = (developmentStore: boolean, generation = '1') =>
@@ -136,9 +173,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     const isTest = async () => (await createStoreAnalyticsRepository(db).identity(shop.shopId))?.testStore;
     await says(true);
     expect(await isTest()).toBe(true);
-    expect((await board.read(shop.shopId)).testStore).toBe(false);
+    expect(await board.read(shop.shopId)).toMatchObject({ testStore: false, developmentStore: true });
     await says(false);
     expect(await isTest()).toBe(false);
+    expect(await board.read(shop.shopId)).toMatchObject({ testStore: false, developmentStore: false });
     await says(true);
     await uninstallShop(db, shop);
     await says(false);
@@ -186,7 +224,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     await expect(board.setTestStore({ ...by, operator: '' }, shop.shopId, MARK)).rejects.toMatchObject({
       code: '23514',
     });
-    expect(await board.read(shop.shopId)).toEqual(NONE);
+    expect(await board.read(shop.shopId)).toEqual(none(shop));
     expect(await changes(shop)).toEqual([]);
     for (const refused of ['DELETE FROM operator_changes', "UPDATE operator_changes SET reason='x'"])
       await expect(pool.query(refused)).rejects.toMatchObject({ code: '42501' });
@@ -194,15 +232,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
 
   it('takes one of several changes at the same moment, and refuses the others', async () => {
     const shop = await createErasableShop(db);
+    let chosen: FeatureAudience = 'plan';
     const kinds: Record<string, (attempt: number) => Promise<OperatorChange>> = {
       number: (places) =>
         board.setException(by, shop.shopId, { name: 'included-products', from: null, to: { places, endsAt: null } }),
       'test store': () => board.setTestStore(by, shop.shopId, MARK),
-      audience: (attempt) =>
-        board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: attempt % 2 ? 'everyone' : 'test_stores' }),
+      audience: (attempt) => board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: attempt }),
+      share: (attempt) => board.setAudience(by, 'm5.copy-setup', { from: chosen, to: attempt + 50 }),
     };
     for (const [kind, change] of Object.entries(kinds)) {
       const before = (await changes(shop)).length + (await changes(null)).length;
+      chosen = (await board.read(shop.shopId)).audiences['m5.copy-setup'] ?? 'plan';
       const results = await Promise.all([1, 2, 3, 4, 5].map(change));
       expect(results.filter((result) => typeof result === 'object').length, kind).toBe(1);
       expect(results.filter((result) => result === 'changed-meanwhile').length, kind).toBe(4);
@@ -225,7 +265,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     }
     await reinstallShop(db, other);
     expect(await eraseShop(db, shop)).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
-    expect(await board.read(shop.shopId)).toEqual(NONE);
+    // Its mark is kept as what Shopify said.
+    expect(await board.read(shop.shopId)).toEqual({ ...none(shop), developmentStore: true });
     expect(await changes(shop)).toEqual([]);
     expect((await board.read(other.shopId)).testStore).toBe(true);
     expect(await changes(other)).toHaveLength(2);
@@ -252,6 +293,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
       await sql`ALTER TABLE shop_privacy_fences ENABLE TRIGGER USER`.execute(tx);
     });
     expect(await late).toBe('gone');
-    expect(await board.read(shop.shopId)).toEqual(NONE);
+    expect(await board.read(shop.shopId)).toEqual(none(shop));
   });
 });

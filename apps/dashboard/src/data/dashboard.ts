@@ -1,3 +1,4 @@
+import { decideFeature, exceptionEnded, PLAN_FEATURES } from '@insignia/application';
 import { DAY, shortDomain } from '../lib/format.ts';
 import { errorIssue } from '../lib/issues.ts';
 import { toldTo } from '../lib/messages.ts';
@@ -126,36 +127,31 @@ export interface Source {
   ): Promise<{ id: string } | 'unchanged' | 'changed-meanwhile'>;
 }
 
-/** Free and Standard have none of the features that can be switched. */
-const paidFor = (plan: Plan) => plan === 'pro';
 const planLimit = (plan: Plan | undefined): number | null | undefined =>
   plan === 'free' ? 1 : plan === undefined || plan === 'none' ? undefined : null;
 
-/** Says what `grantedAccess` in the application package decides, and why. A test compares the two. */
-export function resolveFeature(
-  store: { plan: KnownPlan | null; markedTest: boolean },
-  { audiences, exceptions }: Pick<Switches, 'audiences' | 'exceptions'>,
+const grantOf = (known: KnownPlan | null) =>
+  !known ? null : known.plan === 'none' ? known.plan : { features: PLAN_FEATURES[known.plan] };
+/** What the application decides, and why. */
+function resolveFeature(
+  store: Store,
+  audiences: Switches['audiences'],
   feature: FeatureId,
   now: Date,
+  plan = grantOf(store.plan),
 ): StoreFeature {
-  const stored = exceptions.find(({ name }) => name === feature);
-  const exception = stored && { on: stored.allowed, until: stored.endsAt, ended: hasEnded(stored, now) };
-  const plan = store.plan?.plan;
-  const answer = (on: boolean | null, why: StoreFeature['why']): StoreFeature => ({
+  const { id: shopId, markedTest: testStore, developmentStore } = store;
+  const exceptions = Object.fromEntries(store.exceptions.map((one) => [one.name, one]));
+  const { allowed, reason } = decideFeature(
+    plan,
+    { shopId, testStore, developmentStore, audiences, exceptions },
     feature,
-    on,
-    why,
-    exception: exception ?? null,
-  });
-  if (plan === 'none') return answer(false, 'no-plan');
-  if (exception && !exception.ended) return answer(exception.on, 'exception');
-  if (plan && paidFor(plan)) return answer(true, 'plan');
-  const audience = audiences[feature];
-  if (audience === 'everyone') return answer(true, 'everyone');
-  if (audience === 'test_stores' && store.markedTest) return answer(true, 'test_stores');
-  return answer(plan ? false : null, 'plan');
+    now,
+  );
+  const stored = store.exceptions.find(({ name }) => name === feature);
+  const exception = stored && { on: stored.allowed, until: stored.endsAt, ended: exceptionEnded(stored, now) };
+  return { feature, on: allowed, why: reason, exception: exception ?? null };
 }
-const hasEnded = ({ endsAt }: StoredException, now: Date) => endsAt !== null && Date.parse(endsAt) <= now.getTime();
 const isPaying = (plan: KnownPlan | null) => plan?.paid === true && ['standard', 'pro'].includes(plan.plan);
 const reference = ({ id, domain }: StoreRef): StoreRef => ({ id, domain });
 const withView = ({ id, domain, test }: Store) => ({ id, domain, test });
@@ -284,7 +280,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
   ];
   const limitException = (store: Store) => {
     const stored = store.exceptions.find(({ name }) => name === PRODUCTS);
-    return stored ? { limit: stored.places, until: stored.endsAt, ended: hasEnded(stored, now()) } : null;
+    return stored ? { limit: stored.places, until: stored.endsAt, ended: exceptionEnded(stored, now()) } : null;
   };
   async function detail(id: string): Promise<StoreDetail | null> {
     const store = (await everyStore()).find((one) => one.id === id);
@@ -297,9 +293,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
       markedTest: store.markedTest,
       developmentStore: store.developmentStore,
       setup: setup(store),
-      features: FEATURES.map((feature) =>
-        resolveFeature(store, { audiences, exceptions: store.exceptions }, feature, now()),
-      ),
+      features: FEATURES.map((feature) => resolveFeature(store, audiences, feature, now())),
       productLimit: { limit: limit && !limit.ended ? limit.limit : planLimit(store.plan?.plan), exception: limit },
       products: await source.products(id),
       orders: { last30Days: store.orders.last30Days, total: store.orders.total, days: store.orders.days },
@@ -311,14 +305,14 @@ export function createDashboard(source: Source, view: View): DashboardData {
   }
   async function use(feature: FeatureId): Promise<FeatureUse> {
     const { audiences } = await switches();
-    const has = { plan: 0, everyone: 0, exception: 0, unknown: 0 };
+    const has = { plan: 0, share: 0, everyone: 0, given: 0, unknown: 0 };
     let marked = 0;
     const exceptions: FeatureUse['exceptions'] = [];
     for (const store of await everyInstalled()) {
-      const { on, why, exception } = resolveFeature(store, { audiences, exceptions: store.exceptions }, feature, now());
+      const { on, why, exception } = resolveFeature(store, audiences, feature, now());
       if (store.test) marked += on && store.markedTest ? 1 : 0;
-      else if (on === null) has.unknown++;
-      else if (on && why !== 'no-plan' && why !== 'test_stores') has[why]++;
+      else if (why === 'plan-unknown') has.unknown++;
+      else if (why === 'plan' || why === 'share' || why === 'everyone' || why === 'given') has[why]++;
       if (exception) exceptions.push({ store: withView(store), exception });
     }
     return { feature, audience: audiences[feature] ?? 'plan', has, marked, exceptions };
@@ -327,16 +321,12 @@ export function createDashboard(source: Source, view: View): DashboardData {
     const { audiences } = await switches();
     const total = { gain: 0, lose: 0, unknown: 0, testStores: 0 };
     for (const store of await everyInstalled()) {
-      const { exceptions } = store;
-      const before = resolveFeature(store, { audiences, exceptions }, feature, now()).on;
-      const after = resolveFeature(
-        store,
-        { audiences: { ...audiences, [feature]: to }, exceptions },
-        feature,
-        now(),
-      ).on;
+      // Without a known plan: what it would be on one without the feature.
+      const plan = grantOf(store.plan) ?? { features: [] };
+      const before = resolveFeature(store, audiences, feature, now(), plan).on;
+      const after = resolveFeature(store, { ...audiences, [feature]: to }, feature, now(), plan).on;
       if (before === after) continue;
-      if (before === null || after === null) total.unknown++;
+      if (!store.plan) total.unknown++;
       else {
         total[after ? 'gain' : 'lose']++;
         if (store.test) total.testStores++;

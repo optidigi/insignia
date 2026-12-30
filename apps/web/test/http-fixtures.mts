@@ -14,7 +14,13 @@ import type { createBuyerServices } from '../src/server/buyer/service.ts';
 import type { PurchaseServices } from '../src/server/purchase/service.ts';
 
 /** A store without a switch: the plan decides. */
-export const byPlan: StoreSwitches = { testStore: false, audiences: {}, exceptions: {} };
+export const byPlan: StoreSwitches = {
+  shopId: 'shop',
+  testStore: false,
+  developmentStore: false,
+  audiences: {},
+  exceptions: {},
+};
 type Overrides = { [K in keyof DurableCore]?: Partial<DurableCore[K]> };
 export type MutableCore = { -readonly [K in keyof DurableCore]: DurableCore[K] };
 export function coreFixture(overrides: Overrides): MutableCore {

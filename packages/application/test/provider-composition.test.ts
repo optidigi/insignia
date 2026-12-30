@@ -64,7 +64,7 @@ describe('cross-package provider composition', () => {
         tenantShopId,
         installationGeneration,
         now,
-        switches: { testStore: false, audiences: {}, exceptions: {} },
+        switches: { shopId: 'shop', testStore: false, developmentStore: false, audiences: {}, exceptions: {} },
       },
     );
     expect(result).toMatchObject({

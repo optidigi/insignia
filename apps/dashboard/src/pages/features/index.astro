@@ -7,7 +7,7 @@ import StoreName from '../../components/StoreName.astro';
 import Layout from '../../layouts/Layout.astro';
 import { count } from '../../lib/format.ts';
 import { viewPath } from '../../lib/view.ts';
-import { audienceNames, featureNames } from '../../lib/words.ts';
+import { audienceText, featureNames } from '../../lib/words.ts';
 
 const { data, inView } = Astro.locals;
 const { merchants, features, productLimits, marked } = await data.features();
@@ -20,9 +20,11 @@ const rows = [
   ...features.map(({ feature, audience, has, marked: ours, exceptions: own }) => ({
     href: `/features/${feature}`,
     ...featureNames[feature],
-    who: audienceNames[audience],
+    who: audienceText(audience),
     has: [
-      merchants ? `${has.plan + has.everyone + has.exception} of ${count(merchants, 'merchant')}` : 'No merchants',
+      merchants
+        ? `${has.plan + has.share + has.everyone + has.given} of ${count(merchants, 'merchant')}`
+        : 'No merchants',
       marked.length ? `${ours} of ${count(marked.length, 'marked store')}` : 'No marked stores',
       exceptions(own),
     ],
@@ -31,7 +33,7 @@ const rows = [
     href: '/features/products',
     name: 'Number of products',
     explains: 'Free has one live product. Standard and Pro have no limit.',
-    who: audienceNames.plan,
+    who: audienceText('plan'),
     has: [exceptions(productLimits)],
   },
 ];

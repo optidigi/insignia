@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   INCLUDED_PRODUCTS,
   MAX_INCLUDED_PRODUCTS,
@@ -103,32 +104,64 @@ export const PLAN_FEATURES: Record<Exclude<UsagePlan, 'none'>, readonly string[]
   pro: ['m5.logo-later', 'm5.production-tools'],
 };
 
+// The policy has no name of its own for copying a setup.
+const includes = (features: readonly string[], feature: SwitchableFeature) =>
+  features.includes(feature === 'm5.copy-setup' ? 'm5.production-tools' : feature);
+/** Which plans have a feature, the smallest first. */
+export const plansWith = (feature: SwitchableFeature) =>
+  (['free', 'standard', 'pro'] as const).filter((plan) => includes(PLAN_FEATURES[plan], feature));
+
+/** An exception counts until its end. */
+export const exceptionEnded = ({ endsAt }: { endsAt: string | null }, at: Date) =>
+  endsAt !== null && Date.parse(endsAt) <= +at;
+/** A store's fixed place for one feature, from 0 to 99. A share has the places below it, so a larger share only adds
+ * stores. Another calculation would take the feature from stores that have it. */
+export const sharePlace = (feature: SwitchableFeature, shopId: string) =>
+  createHash('sha256').update(`${feature}:${shopId}`).digest().readUInt32BE() % 100;
+
+/** `given` and `taken`: by the store's own exception. `none`: nothing gives it. */
+export type FeatureReason = 'plan' | 'share' | 'test_stores' | 'everyone' | 'given' | 'taken' | 'plan-unknown' | 'none';
+/** `allowed` null: it depends on a plan that we don't know. */
+export type FeatureDecision = { allowed: boolean | null; reason: FeatureReason };
 /**
- * What a store on this plan may use at that moment: the store's exception first, then the feature's setting, then the
- * plan. Only a current, recognized subscription has a plan to ask this for.
+ * Whether a store may use a feature at that moment, and why (specification §6.6). `none`: it has no current, recognized
+ * subscription. Null: we don't know its plan.
  */
+export function decideFeature(
+  plan: Pick<PlanFeaturePolicy, 'features'> | 'none' | null,
+  { shopId, testStore, developmentStore, audiences, exceptions }: StoreSwitches,
+  feature: SwitchableFeature,
+  at: Date,
+): FeatureDecision {
+  if (plan === 'none') return { allowed: false, reason: 'none' };
+  const stored = exceptions[feature];
+  const exception = stored && !exceptionEnded(stored, at) ? stored : null;
+  if (exception && !exception.allowed) return { allowed: false, reason: 'taken' };
+  if (!plan) return { allowed: null, reason: 'plan-unknown' };
+  if (exception) return { allowed: true, reason: 'given' };
+  if (includes(plan.features, feature)) return { allowed: true, reason: 'plan' };
+  const audience = audiences[feature];
+  const share = typeof audience === 'number' ? audience : null;
+  if (audience === 'everyone') return { allowed: true, reason: 'everyone' };
+  if (testStore && (audience === 'test_stores' || share !== null)) return { allowed: true, reason: 'test_stores' };
+  if (share !== null && !developmentStore && sharePlace(feature, shopId) < share)
+    return { allowed: true, reason: 'share' };
+  return { allowed: false, reason: 'none' };
+}
+
+/** What a store on this plan may use at that moment. Only a current, recognized subscription has a plan to ask this for. */
 export function grantedAccess(
   plan: PlanGrant,
-  { testStore, audiences, exceptions }: StoreSwitches,
+  switches: StoreSwitches,
   at: Date,
 ): { features: string[]; includedProducts: number | null } {
-  const exception = (name: keyof StoreSwitches['exceptions']) => {
-    const found = exceptions[name];
-    return found && (found.endsAt === null || +at < Date.parse(found.endsAt)) ? found : null;
-  };
-  const inPlan = (feature: SwitchableFeature) =>
-    // The policy has no name of its own for copying a setup.
-    plan.features.includes(feature === 'm5.copy-setup' ? 'm5.production-tools' : feature);
-  const given = (feature: SwitchableFeature) =>
-    exception(feature)?.allowed ??
-    (audiences[feature] === 'everyone' || (audiences[feature] === 'test_stores' && testStore) || inPlan(feature));
-  const products = exception(INCLUDED_PRODUCTS);
+  const products = switches.exceptions[INCLUDED_PRODUCTS];
   return {
     features: [
       ...plan.features.filter((feature) => !(SWITCHABLE_FEATURES as readonly string[]).includes(feature)),
-      ...SWITCHABLE_FEATURES.filter(given),
+      ...SWITCHABLE_FEATURES.filter((feature) => decideFeature(plan, switches, feature, at).allowed),
     ],
-    includedProducts: products ? products.places : planIncludedProducts(plan),
+    includedProducts: products && !exceptionEnded(products, at) ? products.places : planIncludedProducts(plan),
   };
 }
 

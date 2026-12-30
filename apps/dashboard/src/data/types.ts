@@ -1,13 +1,15 @@
+import type { FeatureReason } from '@insignia/application';
+import { type FeatureAudience, SWITCHABLE_FEATURES, type SwitchableFeature } from '@insignia/contracts';
 import type { View } from '../lib/view.ts';
 import type { Analytics, Period } from './analytics.ts';
 
 /** Everything the screens show and change (`dashboard.ts`), from the database or from the sample. Times are ISO strings. */
 
-/** `SWITCHABLE_FEATURES` and `FEATURE_AUDIENCES` of @insignia/contracts; `live/source.ts` fails to compile otherwise. */
-export const FEATURES = ['m5.logo-later', 'm5.copy-setup', 'm5.production-tools'] as const;
-export type FeatureId = (typeof FEATURES)[number];
-export const AUDIENCES = ['plan', 'test_stores', 'everyone'] as const;
-export type Audience = (typeof AUDIENCES)[number];
+export const FEATURES = SWITCHABLE_FEATURES;
+export type FeatureId = SwitchableFeature;
+export type Audience = FeatureAudience;
+/** What can be chosen now. The other one, a share of stores, is only shown. */
+export const AUDIENCES = ['plan', 'test_stores', 'everyone'] as const satisfies readonly Audience[];
 export type Plan = 'none' | 'free' | 'standard' | 'pro';
 
 /**
@@ -26,7 +28,7 @@ export type StoreFeature = {
   feature: FeatureId;
   /** Null when it depends on a plan we don't know. */
   on: boolean | null;
-  why: 'exception' | 'test_stores' | 'everyone' | 'plan' | 'no-plan';
+  why: FeatureReason;
   exception: FeatureException | null;
 };
 /** `limit` null: no limit. Without an exception it is the plan's, `undefined` when we don't know that plan. */
@@ -131,7 +133,7 @@ export type FeatureUse = {
   feature: FeatureId;
   audience: Audience;
   /** Merchants that have it, by the reason they have it. `unknown`: it depends on a plan we don't know. */
-  has: { plan: number; everyone: number; exception: number; unknown: number };
+  has: { plan: number; share: number; everyone: number; given: number; unknown: number };
   /** How many of the stores we marked have it. */
   marked: number;
   exceptions: { store: ViewedStoreRef; exception: FeatureException }[];
