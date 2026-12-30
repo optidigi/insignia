@@ -1,6 +1,7 @@
 import { STORE_STOPS } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
-import type { Database, DatabaseExecutor } from '../client/database.js';
+import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
+import { holdLiveShop } from './live-shop.js';
 import { cancelledAt, RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
 import { changeLiveStore, type OperatorChange, recordChange } from './store-switches.js';
 import { isDevelopmentStore, isMarkedTest, isTestStore } from './test-store.js';
@@ -73,23 +74,35 @@ export type DashboardProblem = {
   code: string;
   needsUs: boolean;
   retriesUntil: string | null;
-  /** Who told the store about it. Null when nobody did since it began, or when that was taken back. */
+  /** Who told the store, or passed on the report. Null when nobody did since it began, when that was taken back, or when
+   * it needs us again. */
   asked: { at: string; by: string } | null;
   test: boolean;
 };
 type SeenProblem = Pick<DashboardProblem, 'id' | 'kind' | 'store' | 'since' | 'asked'>;
-/** Problems that a message to the store helps with. The dashboard has the words for exactly these. */
-const ASKED_KINDS = [
-  'connection-lost',
-  'store-blocked',
-  'order-unmatched',
-  'order-changed',
-  'publish-stopped',
-  'publish-conflict',
-  'email-uncertain',
-] as const satisfies readonly DashboardProblem['kind'][];
-export type AskedProblemKind = (typeof ASKED_KINDS)[number];
-const canBeAsked = (kind: DashboardProblem['kind']) => ASKED_KINDS.some((one) => one === kind);
+/** Whom we tell about a problem: the store, or whoever fixes Insignia, who gets a report. For other kinds, nobody. The
+ * dashboard has the words for exactly these. */
+const TOLD = {
+  'connection-lost': 'store',
+  'store-blocked': 'store',
+  'order-unmatched': 'store',
+  'order-changed': 'store',
+  'publish-stopped': 'store',
+  'publish-conflict': 'store',
+  'email-uncertain': 'store',
+  'message-failed': 'report',
+  'erasure-held': 'report',
+} as const satisfies { [kind in DashboardProblem['kind']]?: 'store' | 'report' };
+type ToldKind<Whom> = {
+  [kind in keyof typeof TOLD]: (typeof TOLD)[kind] extends Whom ? kind : never;
+}[keyof typeof TOLD];
+export type AskedProblemKind = ToldKind<'store'>;
+export type ReportedProblemKind = ToldKind<'report'>;
+const toldTo = (kind: DashboardProblem['kind']) => (kind in TOLD ? TOLD[kind as keyof typeof TOLD] : null);
+/** Errors that only PostHog has. Their lines in the log are about no store. */
+const POSTHOG_ERROR = 'posthog-error';
+/** `told`: the last time that its report was passed on, also when that no longer holds. */
+type SeenError = { id: string; since: string; title: string; told: { at: string } | null };
 export type DashboardRequest = {
   id: string;
   kind: 'store' | 'shopper' | 'copy';
@@ -207,33 +220,48 @@ async function findProblems(db: DatabaseExecutor): Promise<DashboardProblem[]> {
     SELECT f.id, f.kind, ${store} AS store, f.subject, ${iso('f.since')} AS since, f.code, f.needs_us AS "needsUs",
       CASE WHEN NOT f.needs_us THEN ${iso('f.until')} END AS "retriesUntil", ${isTestStore} AS test,
       CASE WHEN a.new_value=jsonb_build_object('to', 'sent', 'kind', f.kind, 'since', ${iso('f.since')})
+          -- In the last 7 of Shopify's 30 days an earlier report no longer holds.
+          AND (f.kind<>'erasure-held' OR a.changed_at>=f.since+interval '23 days' OR now()<f.since+interval '23 days')
         THEN jsonb_build_object('at', ${iso('a.changed_at')}, 'by', a.operator) END AS asked
     FROM found f LEFT JOIN shops s ON s.shop_id=f.shop_id
     LEFT JOIN LATERAL (SELECT c.new_value, c.changed_at, c.operator FROM operator_changes c
-      WHERE c.shop_id=f.shop_id AND c.action='store_asked' AND c.subject=f.id
+      WHERE (c.shop_id=f.shop_id OR c.shop_id IS NULL) AND c.action='store_asked' AND c.subject=f.id
       ORDER BY c.change_id DESC LIMIT 1) a ON true
     WHERE NOT EXISTS (SELECT 1 FROM operator_changes c
       WHERE c.shop_id=f.shop_id AND c.action='order_problem_handled' AND c.subject=f.id)`.execute(db);
   return rows;
 }
 
+const lockReport = (tx: DatabaseExecutor, id: string) =>
+  sql`SELECT pg_advisory_xact_lock(hashtextextended(${`report:${id}`}, 0))`.execute(tx);
+
 /** What the owners' dashboard shows and does, as its own role (scripts/database/dashboard-role.sql). */
 export function createDashboardRepository(db: Kysely<Database>) {
   const rows = async <Row>(query: ReturnType<typeof sql<Row>>) => (await query.execute(db)).rows;
   /** Only while the problem is as the operator saw it. An erased store has nothing left to change. */
   const changeProblem = async (
-    { id, kind, since, asked, store }: SeenProblem,
+    problem: SeenProblem,
     write: (tx: DatabaseExecutor, shopId: string) => Promise<OperatorChange>,
-  ): Promise<OperatorChange> =>
-    store
-      ? changeLiveStore(db, store.id, async (tx) =>
-          (await findProblems(tx)).some(
-            (now) => now.id === id && now.kind === kind && now.since === since && now.asked?.at === asked?.at,
-          )
-            ? write(tx, store.id)
-            : 'changed-meanwhile',
-        )
-      : 'gone';
+  ): Promise<OperatorChange> => {
+    const { store } = problem;
+    if (!store) return 'gone';
+    return changeLiveStore(db, store.id, async (tx) =>
+      (await isStill(tx, problem)) ? write(tx, store.id) : 'changed-meanwhile',
+    );
+  };
+  const isStill = async (tx: DatabaseExecutor, { id, kind, since, asked }: SeenProblem) =>
+    (await findProblems(tx)).some(
+      (now) => now.id === id && now.kind === kind && now.since === since && now.asked?.at === asked?.at,
+    );
+  const latestReports = async (db: DatabaseExecutor) =>
+    (
+      await sql<{ id: string; at: string; by: string }>`
+        SELECT id, at, by FROM (
+          SELECT DISTINCT ON (subject) subject AS id, ${iso('changed_at')} AS at, operator AS by, new_value->>'to' AS to
+          FROM operator_changes WHERE action='store_asked' AND new_value->>'kind'=${POSTHOG_ERROR}
+          ORDER BY subject, change_id DESC
+        ) latest WHERE latest.to='sent'`.execute(db)
+    ).rows;
   return {
     /** Every store whose data isn't erased. Cancelled orders don't count, and test orders only for a test store. Both do tick `test`. */
     stores: () =>
@@ -422,16 +450,47 @@ export function createDashboardRepository(db: Kysely<Database>) {
         return 'changed';
       });
     },
-    /** `sent`: someone wrote to the store. It counts for this occurrence only, until `again` takes it back. */
+    /** `sent`: someone wrote to the store, or passed on the report. It counts for this occurrence only, until `again`
+     * takes it back. */
     async markAsked(
       by: { operator: string; reason: string | null },
       problem: SeenProblem,
       to: 'sent' | 'again',
     ): Promise<OperatorChange> {
-      const { id, kind, since, asked } = problem;
-      if (!canBeAsked(kind) || (to === 'sent') === (asked !== null)) return 'unchanged';
-      return changeProblem(problem, async (tx, shopId) => {
-        await recordChange(tx, by, { shopId, action: 'store_asked', subject: id, to: { to, kind, since } });
+      const { id, kind, since, asked, store } = problem;
+      const whom = toldTo(kind);
+      if (!whom || (to === 'sent') === (asked !== null)) return 'unchanged';
+      const write = async (tx: DatabaseExecutor, shopId: string | null) => {
+        const about = shopId === null ? {} : { shopId };
+        await recordChange(tx, by, { ...about, action: 'store_asked', subject: id, to: { to, kind, since } });
+        return 'changed' as const;
+      };
+      if (whom === 'store') return changeProblem(problem, write);
+      // Our own work can be stuck without a store, or after its erasure. Then nothing in the log names the store.
+      return withTransaction(db, async (tx) => {
+        await lockReport(tx, id);
+        const live = store !== null && (await holdLiveShop(tx, store.id));
+        return (await isStill(tx, problem)) ? write(tx, live ? store.id : null) : 'changed-meanwhile';
+      });
+    },
+    /** The errors of PostHog whose report was passed on, by PostHog's ID. */
+    passedOn: () => latestReports(db),
+    /** The caller checked that PostHog has this error. */
+    async passOnError(
+      by: { operator: string; reason: string | null },
+      { id, since, title, told }: SeenError,
+      to: 'sent' | 'again',
+    ): Promise<OperatorChange> {
+      return withTransaction(db, async (tx) => {
+        await lockReport(tx, id);
+        const latest = (await latestReports(tx)).find((one) => one.id === id);
+        if (latest?.at !== told?.at) return 'changed-meanwhile';
+        if (to === 'again' && !latest) return 'unchanged';
+        await recordChange(tx, by, {
+          action: 'store_asked',
+          subject: id,
+          to: { to, kind: POSTHOG_ERROR, since, title },
+        });
         return 'changed';
       });
     },

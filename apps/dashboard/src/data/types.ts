@@ -120,7 +120,8 @@ export type Problem = {
   needsUs: boolean;
   /** When we stop trying again by itself. */
   retriesUntil: string | null;
-  /** Who told the store about this occurrence. Null when nobody did, or when it was taken back. */
+  /** Who told the store about this occurrence, or passed on the report (`toldTo`). Null when nobody did, when it was
+   * taken back, or when it needs us again. */
   asked: { at: string; by: string } | null;
 };
 
@@ -188,6 +189,8 @@ export type CrashGroup = {
   url: string;
   /** Installed stores of this view where it happened, the latest first, at most ten. Empty when that can't be read. */
   storeRefs: StoreRef[];
+  /** Who passed on the report. Null when nobody did, when it was taken back, or when it's still seen a week later. */
+  asked: Problem['asked'];
 };
 /** `off`: no key for it. `failed`: no answer. */
 export type Crashes = { state: 'off' | 'failed' } | { state: 'read'; groups: CrashGroup[] };
@@ -219,7 +222,8 @@ export type Change =
   | { action: 'audience'; feature: FeatureId; to: Audience }
   | { action: 'retry'; problemId: string }
   | { action: 'handled'; problemId: string }
-  /** `sent`: we wrote to the store about it. `again`: that is taken back. */
+  /** `sent`: we wrote to the store about it, or passed on the report. `again`: that is taken back. The problem can also
+   * be an error from PostHog, by its ID there. */
   | { action: 'asked'; problemId: string; to: 'sent' | 'again' };
 
 export type LoggedChange = {
@@ -230,12 +234,16 @@ export type LoggedChange = {
   change: Change;
   /** What `retry`, `handled` and `asked` were about. */
   subject: string | null;
+  /** `asked` was about a report, not about a message to the store. */
+  report: boolean;
   /** Null only where `needsReason` asks for none. */
   reason: string | null;
 };
 export type ChangeContext = {
   store: StoreDetail | null;
   problem: Problem | null;
+  /** An error that PostHog has. */
+  error: CrashGroup | null;
   feature: FeatureUse | null;
   /** Stores that gain or lose the feature with this audience; `unknown` depend on a plan we don't know. `testStores`:
    * how many of the ones that gain or lose it are test stores. */
@@ -261,12 +269,12 @@ export interface DashboardData {
   features(): Promise<FeatureOverview>;
   /** Everything open, oldest first; also what Privacy shows. */
   problems(): Promise<Problem[]>;
-  /** What was tried again or marked as handled, newest first. */
+  /** What we did about problems and errors, newest first. */
   handled(): Promise<LoggedChange[]>;
   data(): Promise<DataOverview>;
   crashes(): Promise<Crashes>;
   /** What was read last, without waiting for PostHog and without the stores. */
-  knownCrashes(): Crashes;
+  knownCrashes(): Promise<Crashes>;
   analytics(period: Period): Promise<Analytics>;
   system(): Promise<SystemOverview>;
   /** Null when the store, feature or problem isn't there anymore, or the problem's store is erased. */

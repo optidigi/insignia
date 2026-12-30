@@ -1,14 +1,15 @@
 import { COPY_REPORT, COPY_REPORT_SHORT, type ErrorWords, explainError } from '@insignia/observability/error-words';
-import type { Crashes, CrashGroup, Problem, ProblemKind, StoreRef } from '../data/types.ts';
+import type { Crashes, CrashGroup, Problem, StoreRef } from '../data/types.ts';
 import { DAY } from './format.ts';
+import { toldTo } from './messages.ts';
 import { groupProblems, type ProblemGroup } from './problems.ts';
 import { type Area, isStoreStop, problemWords } from './words.ts';
 
 /** A row on Errors: problems of one kind at one store, or an error that PostHog has. */
 export type Issue = {
   id: string;
-  /** `asked`: the store was told, and has to do something. */
-  state: 'bad' | 'asked' | 'wait' | 'bug';
+  /** `asked`: the store was told, and has to do something. `passed`: the report was passed on. */
+  state: 'bad' | 'asked' | 'passed' | 'wait' | 'bug';
   title: string;
   /** Under the title, beside the store. */
   detail: string | null;
@@ -24,6 +25,7 @@ export type Issue = {
 export const issueStates = {
   bad: 'Needs you',
   asked: 'Waiting for the store',
+  passed: 'Passed on',
   wait: 'Solves itself',
   bug: 'Bug in Insignia',
 } as const;
@@ -41,15 +43,14 @@ export function problemAdvice(problem: Problem): { next: string; todo: string } 
     : { next, todo };
 }
 
-/** Work of ours that is stuck. Nobody but us can do something about it. */
-const BUGS: ReadonlySet<ProblemKind> = new Set(['message-failed', 'erasure-held']);
-
 export function problemIssue({ first, all }: ProblemGroup): Issue {
   const words = problemWords[first.kind];
+  const report = toldTo(first.kind) === 'report';
+  const told = report ? 'passed' : 'asked';
   const everywhere = first.kind === 'shopify-unreachable' && all.length > 1;
   return {
     id: first.id,
-    state: first.asked ? 'asked' : !first.needsUs ? 'wait' : BUGS.has(first.kind) ? 'bug' : 'bad',
+    state: first.asked ? told : !first.needsUs ? 'wait' : report ? 'bug' : 'bad',
     title: words.title(first.subject, all.length),
     detail: words.subjectBeside && all.length === 1 ? first.subject : null,
     area: words.area,
@@ -60,7 +61,7 @@ export function problemIssue({ first, all }: ProblemGroup): Issue {
     firstAt: first.since,
     lastAt: all.at(-1)?.since ?? first.since,
     next: first.asked
-      ? issueStates.asked
+      ? issueStates[told]
       : first.needsUs || isStoreStop(first)
         ? problemAdvice(first).next
         : 'Tries again by itself',
@@ -74,7 +75,7 @@ export function errorIssue(error: CrashGroup, now: Date): (Issue & { words: Erro
   if (words.inDatabase || (words.state === 'wait' && now.getTime() - Date.parse(error.lastSeenAt) > DAY)) return null;
   return {
     id: error.id,
-    state: words.state,
+    state: error.asked && words.state !== 'wait' ? 'passed' : words.state,
     title: words.title,
     detail: words.during,
     area: words.title.startsWith('Shopify') ? 'Shopify' : 'Insignia',
@@ -84,7 +85,7 @@ export function errorIssue(error: CrashGroup, now: Date): (Issue & { words: Erro
     days: error.days,
     firstAt: error.firstSeenAt,
     lastAt: error.lastSeenAt,
-    next: words.next,
+    next: error.asked && words.state !== 'wait' ? issueStates.passed : words.next,
     words,
   };
 }

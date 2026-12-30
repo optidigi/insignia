@@ -1,4 +1,4 @@
-import { COPY_REPORT, COPY_REPORT_SHORT, STORE_STOP_WORDS } from '@insignia/observability/error-words';
+import { COPY_REPORT, COPY_REPORT_SHORT, explainError, STORE_STOP_WORDS } from '@insignia/observability/error-words';
 import type {
   Audience,
   Change,
@@ -16,6 +16,7 @@ import type {
   StoreProduct,
 } from '../data/types.ts';
 import { count, formatDay, formatMoment, shortDomain } from './format.ts';
+import { toldTo } from './messages.ts';
 
 export const featureNames: Record<FeatureId, { name: string; explains: string }> = {
   'm5.logo-later': {
@@ -201,7 +202,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
 export const actionNames = { handled: 'Mark as handled', retry: 'Try again' } as const;
 
 /** What someone did, after their name. */
-export function changeText({ change, subject }: Pick<LoggedChange, 'change' | 'subject'>): string {
+export function changeText({ change, subject, report }: Pick<LoggedChange, 'change' | 'subject' | 'report'>): string {
   switch (change.action) {
     case 'feature': {
       const name = `“${featureNames[change.feature].name}”`;
@@ -224,6 +225,10 @@ export function changeText({ change, subject }: Pick<LoggedChange, 'change' | 's
     case 'handled':
       return `marked${subject ? ` ${subject}` : ' an order'} as handled`;
     case 'asked': {
+      if (report) {
+        const about = `the report${subject ? ` about ${subject}` : ''}`;
+        return change.to === 'sent' ? `passed on ${about}` : `took back that ${about} was passed on`;
+      }
       const message = `the message to the store${subject ? ` about ${subject}` : ''}`;
       return change.to === 'sent' ? `marked ${message} as sent` : `took back that ${message} was sent`;
     }
@@ -258,6 +263,32 @@ export const testStoreText = ({ markedTest, developmentStore }: Pick<StoreDetail
   [developmentStore && 'Shopify says it’s a development store', markedTest && 'Marked by us']
     .filter(Boolean)
     .join('. ') || 'No';
+
+function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext): Explained {
+  const now = error ? explainError(error.title, error.detail).title : problem ? problemTitle(problem) : '';
+  if (to === 'again')
+    return {
+      title: 'Show it again',
+      now,
+      after: 'Needs you',
+      happens: ['It counts again as something that needs you.'],
+      button: 'Show again',
+    };
+  return {
+    title: 'I’ve passed on the report',
+    now,
+    after: 'Passed on',
+    happens: [
+      'Insignia sends nothing itself.',
+      error
+        ? 'It comes back if it’s still seen more than 7 days from now.'
+        : problem?.kind === 'erasure-held'
+          ? 'It comes back 7 days before Shopify’s 30 days are over.'
+          : 'It goes away once it’s solved.',
+    ],
+    button: 'Passed on',
+  };
+}
 
 /** What the confirmation says. `context` comes from the same read as the version that is saved over. */
 export function explainChange(change: Change, context: ChangeContext): Explained {
@@ -402,6 +433,8 @@ export function explainChange(change: Change, context: ChangeContext): Explained
         button: 'Mark as handled',
       };
     case 'asked':
+      if (context.error || (context.problem && toldTo(context.problem.kind) === 'report'))
+        return explainReport(change.to, context);
       return {
         title: change.to === 'sent' ? 'I’ve sent the message' : 'Show it again',
         now: context.problem ? problemTitle(context.problem) : '',

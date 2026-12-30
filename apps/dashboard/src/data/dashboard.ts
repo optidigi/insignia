@@ -1,5 +1,6 @@
 import { DAY, shortDomain } from '../lib/format.ts';
-import { storeMessage } from '../lib/messages.ts';
+import { errorIssue } from '../lib/issues.ts';
+import { toldTo } from '../lib/messages.ts';
 import { needsUsNow } from '../lib/problems.ts';
 import { otherView, type View } from '../lib/view.ts';
 import { problemTitle } from '../lib/words.ts';
@@ -82,11 +83,15 @@ export type Seen = {
   markedTest: boolean;
   statistics: boolean;
   problem: Problem | null;
+  /** `told`: when its report was last passed on, also when that no longer holds. */
+  error: { id: string; since: string; title: string; told: Reported | null } | null;
 };
+/** Who passed on the report of an error that PostHog has, by its ID there. */
+export type Reported = { id: string; at: string; by: string };
 /** `analyticsIds`: how PostHog knows the stores where it happened, the latest first. */
 export type FoundCrashes =
   | Exclude<Crashes, { state: 'read' }>
-  | { state: 'read'; groups: (Omit<CrashGroup, 'storeRefs'> & { analyticsIds: readonly string[] })[] };
+  | { state: 'read'; groups: (Omit<CrashGroup, 'storeRefs' | 'asked'> & { analyticsIds: readonly string[] })[] };
 /** The plain facts and the writing. Which of them the screens show, and what they mean, is decided here. */
 export interface Source {
   now(): Date;
@@ -99,6 +104,7 @@ export interface Source {
   /** An error that names no store belongs to Live. */
   crashes(view: View): Promise<FoundCrashes>;
   knownCrashes(view: View): FoundCrashes;
+  passedOn(): Promise<readonly Reported[]>;
   /** Every one there ever was, also of erased stores. */
   installations(): Promise<readonly Installation[]>;
   /** The first UTC day that PostHog has numbers of. */
@@ -169,8 +175,14 @@ function compareStores(sort: StoreSort, reverse: boolean) {
   };
 }
 
-function withStores(crashes: FoundCrashes, stores: readonly StoreFacts[]): Crashes {
+/** Still seen so long after it was passed on, an error needs us again. */
+const REPORT_HOLDS = 7 * DAY;
+function complete(crashes: FoundCrashes, stores: readonly StoreFacts[], passedOn: readonly Reported[]): Crashes {
   if (crashes.state !== 'read') return crashes;
+  const holding = ({ id, lastSeenAt }: Pick<CrashGroup, 'id' | 'lastSeenAt'>) => {
+    const told = passedOn.find((one) => one.id === id);
+    return told && Date.parse(lastSeenAt) <= Date.parse(told.at) + REPORT_HOLDS ? { at: told.at, by: told.by } : null;
+  };
   const known = new Map(
     stores
       .filter(({ uninstalledAt }) => uninstalledAt === null)
@@ -181,6 +193,7 @@ function withStores(crashes: FoundCrashes, stores: readonly StoreFacts[]): Crash
     groups: crashes.groups.map(({ analyticsIds, ...group }) => ({
       ...group,
       storeRefs: analyticsIds.flatMap((id) => known.get(id) ?? []).slice(0, 10),
+      asked: holding(group),
     })),
   };
 }
@@ -217,7 +230,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
   const problemKinds = once(async () => {
     const [open, waiting] = [new Map<string, Set<string>>(), new Map<string, Set<string>>()];
     for (const problem of await everyProblem()) {
-      const kinds = needsUsNow(problem) ? open : problem.asked ? waiting : null;
+      const kinds = needsUsNow(problem) ? open : problem.asked && toldTo(problem.kind) === 'store' ? waiting : null;
       const id = problem.store?.id;
       if (id && kinds) kinds.set(id, (kinds.get(id) ?? new Set()).add(problem.kind));
     }
@@ -333,14 +346,31 @@ export function createDashboard(source: Source, view: View): DashboardData {
     'no-product': ({ uninstalledAt, liveProducts }) => uninstalledAt === null && liveProducts === 0,
     uninstalled: ({ uninstalledAt }) => uninstalledAt !== null,
   } satisfies Record<StoreFilter, (store: StoreSummary) => boolean>;
+  const passedOn = once(source.passedOn);
+  async function crashes(): Promise<Crashes> {
+    const found = await source.crashes(view);
+    if (found.state !== 'read' || !found.groups.length) return complete(found, [], []);
+    return complete(found, ...(await Promise.all([stores(), passedOn()])));
+  }
+  /** One that needs us, or whose report was passed on. */
+  async function findError(id: string) {
+    const found = await crashes();
+    const error = found.state === 'read' ? found.groups.find((one) => one.id === id) : undefined;
+    const issue = error && errorIssue(error, now());
+    if (!error || !issue || issue.state === 'wait') return null;
+    const told = (await passedOn()).find((one) => one.id === id) ?? null;
+    return { group: error, seen: { id, since: error.firstSeenAt, title: issue.title, told } };
+  }
   async function changeContext(change: Change) {
-    const problem =
+    const own =
       'problemId' in change ? ((await everyProblem()).find(({ id }) => id === change.problemId) ?? undefined) : null;
+    const error = own === undefined && change.action === 'asked' ? await findError(change.problemId) : null;
+    const problem = error ? null : own;
     const store = 'storeId' in change ? ((await detail(change.storeId)) ?? undefined) : null;
     if (problem === undefined || store === undefined) return null;
-    // An erased store has nothing left to change.
-    if (problem && !problem.store) return null;
-    if (problem && change.action === 'asked' && !storeMessage(problem.kind, [problem.subject])) return null;
+    // An erased store has nothing left to change, but a report can still be passed on.
+    const whom = problem && change.action === 'asked' ? toldTo(problem.kind) : 'store';
+    if (!whom || (whom === 'store' && problem && !problem.store)) return null;
     const audience = change.action === 'audience';
     const { audiences, exceptions } = await switches();
     const name = change.action === 'products' ? PRODUCTS : change.action === 'feature' ? change.feature : null;
@@ -350,11 +380,13 @@ export function createDashboard(source: Source, view: View): DashboardData {
       markedTest: store?.markedTest ?? false,
       statistics: store?.statistics ?? false,
       problem,
+      error: error?.seen ?? null,
     };
     return {
       seen,
       store,
       problem,
+      error: error?.group ?? null,
       feature: audience ? await use(change.feature) : null,
       effect: audience ? await effect(change.feature, change.to) : null,
       version: JSON.stringify(
@@ -365,7 +397,11 @@ export function createDashboard(source: Source, view: View): DashboardData {
               store.markedTest,
               store.statistics,
             ]
-          : [seen.audience, problem && [problem.kind, problem.since, problem.asked?.at]],
+          : [
+              seen.audience,
+              problem && [problem.kind, problem.since, problem.asked?.at],
+              error && [error.seen.id, error.seen.told?.at, error.group.asked !== null],
+            ],
       ),
     };
   }
@@ -457,7 +493,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
     },
     problems,
     async handled() {
-      return (await changes()).filter(({ change }) => ['handled', 'retry'].includes(change.action)).slice(0, 50);
+      return (await changes()).filter(({ change }) => 'problemId' in change).slice(0, 50);
     },
     async data() {
       const [{ requests, posthog }, found, all] = await Promise.all([source.requests(), problems(), stores()]);
@@ -471,11 +507,8 @@ export function createDashboard(source: Source, view: View): DashboardData {
           .map(reference),
       };
     },
-    async crashes() {
-      const crashes = await source.crashes(view);
-      return withStores(crashes, crashes.state === 'read' && crashes.groups.length ? await stores() : []);
-    },
-    knownCrashes: () => withStores(source.knownCrashes(view), []),
+    crashes,
+    knownCrashes: async () => complete(source.knownCrashes(view), [], await passedOn()),
     async analytics(period) {
       const days = usePeriod(now(), period, source.countedSince);
       const [ours, installations, use] = await Promise.all([

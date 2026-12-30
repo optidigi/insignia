@@ -1,7 +1,8 @@
 import type { DashboardChange, DashboardFacts, OperatorChange, Switchboard } from '@insignia/database';
 import type { DesignerUse } from '../data/analytics.ts';
 import { type FoundCrashes, PRODUCTS, type Seen, type Source } from '../data/dashboard.ts';
-import type { Change, LoggedChange } from '../data/types.ts';
+import type { Change, LoggedChange, ProblemKind } from '../data/types.ts';
+import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
 import { readMonitor } from './monitor.ts';
 
@@ -13,6 +14,8 @@ const SUBJECTS: Record<string, string> = {
   connection: 'the connection',
   shopify: 'Shopify’s block',
   publish: 'publishing',
+  erasure: 'deleting a store’s data',
+  message: 'a message from Shopify',
 };
 
 function readLogged({ id, at, by, store, reason, ...entry }: DashboardChange): LoggedChange {
@@ -48,8 +51,13 @@ function readLogged({ id, at, by, store, reason, ...entry }: DashboardChange): L
     }
   })();
   const order = /^skip:.*\/(\d+)$/.exec(about)?.[1];
-  const subject = entry.order ?? (order ? `Shopify ID ${order}` : (SUBJECTS[about.split(':')[0] ?? ''] ?? null));
-  return { id, at, by, store, change, subject, reason };
+  const told =
+    entry.action === 'store_asked' ? (entry.to as { kind: ProblemKind | 'posthog-error'; title?: string }) : null;
+  const subject = told?.title
+    ? `“${told.title}”`
+    : (entry.order ?? (order ? `Shopify ID ${order}` : (SUBJECTS[about.split(':')[0] ?? ''] ?? null)));
+  const report = told !== null && (told.kind === 'posthog-error' || toldTo(told.kind) === 'report');
+  return { id, at, by, store, change, subject, report, reason };
 }
 
 /** The day that the Designer's daily totals went live. */
@@ -68,8 +76,9 @@ export function createLiveSource(from: {
   const now = () => new Date();
   async function perform(change: Change, seen: Seen, operator: string, reason: string | null): Promise<OperatorChange> {
     if ('problemId' in change) {
-      if (!seen.problem) return 'gone';
       const by = { operator, reason };
+      if (change.action === 'asked' && seen.error) return facts.passOnError(by, seen.error, change.to);
+      if (!seen.problem) return 'gone';
       if (change.action === 'retry') return facts.retry(by, seen.problem);
       if (change.action === 'handled') return facts.markHandled(by, seen.problem);
       return facts.markAsked(by, seen.problem, change.to);
@@ -147,6 +156,7 @@ export function createLiveSource(from: {
     },
     crashes: from.crashes,
     knownCrashes: from.knownCrashes,
+    passedOn: facts.passedOn,
     async changes({ store, id, view, atMost }) {
       // An ID comes from the address bar.
       if (id !== undefined && !/^\d{1,18}$/.test(id)) return [];

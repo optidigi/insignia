@@ -26,7 +26,7 @@ const [problems, crashes, handled] = await Promise.all([data.problems(), data.cr
 const input = Astro.url.searchParams;
 const listed = problems.filter((problem) => problemPlace(problem) === '/errors');
 const every: Issue[] = [...problemIssues(listed), ...errorIssues(crashes, data.now())];
-const urgency = { bad: 0, bug: 1, asked: 2, wait: 3 };
+const urgency = { bad: 0, bug: 1, asked: 2, passed: 2, wait: 3 };
 const lists: Record<Exclude<Filter, 'handled'>, Issue[]> = {
   all: every.sort((a, b) => urgency[a.state] - urgency[b.state]),
   needs: every.filter(({ state }) => state === 'bad'),
@@ -96,7 +96,7 @@ const nothing = {
                     {!issue.store && !issue.detail && <span>{count(issue.stores, 'store')}</span>}
                   </p>
                 </td>
-                <td class="max-lg:h-auto"><Status kind={issue.state === 'asked' ? 'wait' : issue.state}><span class="max-sm:sr-only">{issueStates[issue.state]}</span></Status></td>
+                <td class="max-lg:h-auto"><Status kind={issue.state === 'asked' || issue.state === 'passed' ? 'wait' : issue.state}><span class="max-sm:sr-only">{issueStates[issue.state]}</span></Status></td>
                 <td class="text-muted-foreground max-xl:hidden">{issue.area}</td>
                 <td class="text-right max-lg:hidden">{issue.stores || '–'}</td>
                 <td class="max-lg:hidden">

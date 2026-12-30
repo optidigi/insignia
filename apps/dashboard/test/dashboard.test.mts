@@ -12,7 +12,7 @@ import {
 } from '../src/data/dashboard.ts';
 import { AUDIENCES, FEATURES } from '../src/data/types.ts';
 import { problemAction, problemAdvice } from '../src/lib/issues.ts';
-import { storeMessage } from '../src/lib/messages.ts';
+import { storeMessage, toldTo } from '../src/lib/messages.ts';
 import { needsUsNow } from '../src/lib/problems.ts';
 import type { View } from '../src/lib/view.ts';
 import { createSampleSource } from '../src/sample/source.ts';
@@ -135,7 +135,7 @@ test('every fact is in one view: merchants in Live, test stores in Test', async 
   assert.equal(live.requests + own.requests, (await source.requests()).requests.length);
   assert.ok(own.stores && own.problems && own.requests);
   assert.deepEqual([live.erased, own.erased], [2, 1]);
-  assert.deepEqual([live.settings, own.settings], [1, 0]);
+  assert.deepEqual([live.settings, own.settings], [2, 0]);
 });
 
 test('many changes in one view don’t push out those of the other', async () => {
@@ -225,7 +225,8 @@ test('there is a message for the store only where it can do something', async ()
   const problems = [...(await sample().problems()), ...(await sample(undefined, 'test').problems())];
   for (const { id, kind, subject } of problems) {
     const context = await sample().changeContext({ action: 'asked', problemId: id, to: 'sent' });
-    assert.equal(context !== null, storeMessage(kind, [subject]) !== null, kind);
+    assert.equal(context !== null, toldTo(kind) !== null, kind);
+    assert.equal(storeMessage(kind, [subject]) !== null, toldTo(kind) === 'store', kind);
   }
   assert.equal(storeMessage('order-unread', ['Shopify ID 1']), null);
   assert.equal(storeMessage('shopify-unreachable', [null]), null);

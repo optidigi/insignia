@@ -27,7 +27,13 @@ const icons: Record<Issue['area'], typeof Bag> = {
   Insignia: Bug,
 };
 const Mark = icons[issue.area];
-const color = { bad: 'text-bad', asked: 'text-wait', wait: 'text-wait', bug: 'text-muted-foreground' }[issue.state];
+const color = {
+  bad: 'text-bad',
+  asked: 'text-wait',
+  passed: 'text-muted-foreground',
+  wait: 'text-wait',
+  bug: 'text-muted-foreground',
+}[issue.state];
 ---
 
 <Mark class={`size-4 shrink-0 ${color}`} aria-hidden="true" />

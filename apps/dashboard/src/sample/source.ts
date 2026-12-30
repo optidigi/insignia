@@ -5,7 +5,14 @@ import {
   loggedErrorReport,
 } from '@insignia/observability/error-report';
 import type { Installation } from '../data/analytics.ts';
-import { type FoundCrashes, PRODUCTS, type Source, type StoredException, type StoreFacts } from '../data/dashboard.ts';
+import {
+  type FoundCrashes,
+  PRODUCTS,
+  type Reported,
+  type Source,
+  type StoredException,
+  type StoreFacts,
+} from '../data/dashboard.ts';
 import type {
   Audience,
   Change,
@@ -19,6 +26,7 @@ import type {
   StoreProduct,
   StoreRef,
 } from '../data/types.ts';
+import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
 import { sampleUse } from './analytics.ts';
 
@@ -167,6 +175,7 @@ function build(sample: SampleName, now: number) {
   stores.push(...[...names, 'studio-north-dev'].map(testStore));
   const problems: StoredProblem[] = [];
   const audiences: { [feature in FeatureId]?: Audience } = {};
+  const passedOn: Reported[] = [];
   const log: (Omit<LoggedChange, 'store'> & { storeId: string | null })[] = [];
   /** Installations that ended, of a store that came back or is erased. */
   const earlier: Installation[] = [];
@@ -194,7 +203,8 @@ function build(sample: SampleName, now: number) {
     change: Change,
     reason: string | null,
     subject: string | null = null,
-  ) => log.push({ id: `c${log.length + 1}`, at: iso(now - age), by, storeId, change, subject, reason });
+    report = false,
+  ) => log.push({ id: `c${log.length + 1}`, at: iso(now - age), by, storeId, change, subject, report, reason });
   const request = (
     kind: DeletionRequest['kind'],
     storeId: string | null,
@@ -358,6 +368,8 @@ function build(sample: SampleName, now: number) {
       null,
       'publishing',
     );
+    passedOn.push({ id: 'e2', at: iso(now - 20 * HOUR), by: shamil });
+    logged(20 * HOUR, shamil, null, { action: 'asked', problemId: 'e2', to: 'sent' }, null, null, true);
     logged(26 * HOUR, armin, long.id, { action: 'handled', problemId: 'p0' }, null, '#10391');
 
     request('store', store('wharf-nine').id, 11 * DAY, 'held');
@@ -403,7 +415,7 @@ function build(sample: SampleName, now: number) {
     }
     problem('connection-lost', 't4', 26 * HOUR, { code: 'reauth-required' });
   }
-  return { stores, problems, audiences, log, requests, earlier };
+  return { stores, problems, passedOn, audiences, log, requests, earlier };
 }
 
 /** As web, worker and the Designer report them. */
@@ -587,6 +599,9 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       case 'asked':
         for (const problem of state.problems)
           if (problem.id === change.problemId) problem.asked = change.to === 'sent' ? { at: iso(time()), by } : null;
+        if (state.problems.some(({ id }) => id === change.problemId)) return;
+        state.passedOn = state.passedOn.filter(({ id }) => id !== change.problemId);
+        if (change.to === 'sent') state.passedOn.push({ id: change.problemId, at: iso(time()), by });
     }
   };
   return {
@@ -620,6 +635,9 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     },
     crashes: async (view) => crashes(view),
     knownCrashes: crashes,
+    async passedOn() {
+      return state.passedOn;
+    },
     async installations() {
       const cameBack = new Set(state.earlier.map(({ storeId }) => storeId));
       return [
@@ -671,12 +689,14 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         .sort((a, b) => b.at.localeCompare(a.at))
         .slice(0, atMost);
     },
-    async write(made, _seen, by, reason) {
+    async write(made, seen, by, reason) {
       const about = 'problemId' in made ? state.problems.find(({ id }) => id === made.problemId) : undefined;
       change(made, by);
       const id = `c${state.log.length + 1}`;
+      const subject = seen.error ? `“${seen.error.title}”` : (about?.subject ?? null);
+      const report = made.action === 'asked' && (!about || toldTo(about.kind) === 'report');
       const storeId = 'storeId' in made ? made.storeId : (about?.storeId ?? null);
-      state.log.push({ id, at: iso(time()), by, storeId, change: made, subject: about?.subject ?? null, reason });
+      state.log.push({ id, at: iso(time()), by, storeId, change: made, subject, report, reason });
       return { id };
     },
   };
