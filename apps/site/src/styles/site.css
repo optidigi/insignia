@@ -573,6 +573,9 @@ h1 em:after {
   background: #dfeafa;
   padding: 5px;
 }
+.arriving img {
+  opacity: 0;
+}
 .mini .blank,
 .mini .dye {
   clip-path: inset(0 round 9px);

@@ -135,3 +135,62 @@ for (const engine of [chromium, firefox]) {
     }
   });
 }
+
+test('a chosen design slides to the shirt and on to the order, which keeps the old one until then', async (t) => {
+  const { origin, stop } = await startPreview();
+  t.after(stop);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
+  page.setDefaultTimeout(3500);
+  await visit(page, origin);
+  const card = page.locator('.mini');
+  const visible = () =>
+    card
+      .locator('.print img')
+      .evaluateAll((logos) =>
+        logos.filter((logo) => getComputedStyle(logo).opacity !== '0').map((logo) => logo.getAttribute('src')),
+      );
+  const choose = async (name: string, at: number) => {
+    await page.getByRole('button', { name, exact: true }).click();
+    await page.locator('.arriving').waitFor({ state: 'attached' });
+    await page.evaluate((time) => {
+      for (const slide of document.getAnimations()) {
+        slide.pause();
+        slide.currentTime = time;
+      }
+    }, at);
+  };
+  const arrive = async () => {
+    await page.evaluate(() => {
+      for (const slide of document.getAnimations()) slide.finish();
+    });
+    await page.locator('.arriving').waitFor({ state: 'detached' });
+  };
+
+  await choose('Ridgeline', 290);
+  assert.deepEqual(await visible(), ['/assets/sun.webp']);
+  assert.match(await card.innerText(), /28 × 28 cm/);
+  await arrive();
+  assert.deepEqual(await visible(), ['/assets/ridge.svg']);
+  assert.match(await card.innerText(), /28 × 21\.2 cm/);
+
+  await choose('Good Days', 290);
+  await choose('Sun Club', 290);
+  assert.deepEqual(await visible(), ['/assets/ridge.svg']);
+  await arrive();
+  assert.deepEqual(await visible(), ['/assets/sun.webp']);
+
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.getByRole('button', { name: 'Ridgeline', exact: true }).click();
+  await page.locator('.arriving').waitFor({ state: 'attached' });
+  assert.equal(
+    await card
+      .locator('.print img')
+      .evaluateAll((logos) => logos.reduce((count, logo) => count + logo.getAnimations().length, 0)),
+    0,
+  );
+  await arrive();
+  assert.deepEqual(await visible(), ['/assets/ridge.svg']);
+});

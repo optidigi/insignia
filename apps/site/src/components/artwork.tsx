@@ -52,7 +52,7 @@ function mockup(art: Art, print: Print) {
   const width = printWidthPercentForArtwork(position, print.size, ratio(art), 1);
   return { left: x + '%', top: y + '%', width: width + '%', height: width / ratio(art) + '%' };
 }
-export function Shirt({ art, print, color, interactive }: Mockup & { interactive?: EditorProps }) {
+export function Shirt({ art, print, color, interactive, next }: Mockup & { interactive?: EditorProps; next?: Mockup }) {
   const drag = useRef<{
     id: number;
     print: Print;
@@ -160,9 +160,16 @@ export function Shirt({ art, print, color, interactive }: Mockup & { interactive
           </button>
         </>
       ) : (
-        <span class="print" style={mockup(art, print)}>
-          {image}
-        </span>
+        <>
+          <div class="print" key={art.url} style={mockup(art, print)}>
+            {image}
+          </div>
+          {next && (
+            <div class="print arriving" key={next.art.url} style={mockup(next.art, next.print)}>
+              <img src={next.art.url} alt="" draggable={false} />
+            </div>
+          )}
+        </>
       )}
     </div>
   );

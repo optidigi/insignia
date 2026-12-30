@@ -31,8 +31,24 @@ type StudioProps = SectionProps &
     input: RefObject<HTMLInputElement | null>;
     load: (file?: File) => void;
   };
-/** Matches --out in the stylesheet. */
-const easing = 'cubic-bezier(.2,.8,.2,1)';
+/** The easing is --out in the stylesheet. */
+const motion = { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' } as const;
+/** The logo is all but in place on the shirt by now, so that the slide to the order can start. */
+const handover = 300;
+/** Slides a logo from another spot to its own place. */
+function slide(logo: Element, from: DOMRect, turn = 0, delay = 0) {
+  const to = logo.getBoundingClientRect();
+  const x = from.left + from.width / 2 - to.left - to.width / 2;
+  const y = from.top + from.height / 2 - to.top - to.height / 2;
+  const transform = `translate(${x}px,${y}px) scale(${from.width / to.width}) rotate(${turn}deg)`;
+  return logo.animate(
+    [
+      { opacity: 1, transform },
+      { opacity: 1, transform: 'none' },
+    ],
+    { ...motion, delay },
+  );
+}
 function Studio({
   t,
   data,
@@ -52,33 +68,32 @@ function Studio({
   // The order keeps the previous design until the new one has landed on the shirt.
   const order = useRef(data);
   if (landed === art) order.current = data;
-  const first = useRef(true);
   // A layout effect, so that the new design is never painted in place before it moves.
   useLayoutEffect(() => {
     if (landed === art) return;
-    const placed = document.querySelector<HTMLElement>('.model .print img')!;
-    const origin = document.querySelector('.artworks [aria-pressed="true"]')?.getBoundingClientRect();
-    const end = placed.getBoundingClientRect();
-    if (!origin || !end.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return land(art);
-    const x = origin.left + origin.width / 2 - end.left - end.width / 2;
-    const y = origin.top + origin.height / 2 - end.top - end.height / 2;
-    const flight = placed.animate(
-      [{ transform: `translate(${x}px,${y}px) scale(.35) rotate(-12deg)` }, { transform: 'none' }],
-      { duration: 280, easing },
-    );
-    flight.onfinish = () => land(art);
-    return () => flight.cancel();
-  }, [art]);
-  useLayoutEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return land(art);
+    const logo = document.querySelector('.model .print img')!;
+    const [previous, arriving] = document.querySelectorAll('.mini .print img');
+    const tile = document.querySelector('.artworks [aria-pressed="true"]')?.getBoundingClientRect();
+    const placed = logo.getBoundingClientRect();
+    const target = arriving.getBoundingClientRect();
+    const slides: Animation[] = [];
+    if (tile) slides.push(slide(logo, tile, -12));
+    // On a phone the order can be below the screen: it then changes once the design is on the shirt.
+    if (target.top < innerHeight && target.bottom > 0) {
+      const delay = tile ? handover : 0;
+      slides.push(
+        previous.animate([{}, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { ...motion, delay }),
+        slide(arriving, placed, 0, delay),
+      );
     }
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    document
-      .querySelector('.mini .print img')
-      ?.animate([{ opacity: 0, transform: 'scale(.8)' }, {}], { duration: 200, easing });
-  }, [landed]);
+    const last = slides.at(-1);
+    if (!last) return land(art);
+    last.onfinish = () => land(art);
+    return () => {
+      for (const running of slides) running.cancel();
+    };
+  }, [art, landed]);
   return (
     <section id="demo" aria-label={t('Interactive preview', 'Interactief voorbeeld')}>
       <div class="intro">
@@ -204,7 +219,7 @@ function Studio({
               {t('Order preview', 'Voorbeeldbestelling')}
             </div>
             <div class="mini" aria-live="polite">
-              <Shirt {...order.current} />
+              <Shirt {...order.current} next={landed === art ? undefined : data} />
               <div>
                 <strong>{t('Classic T-shirt', 'Klassiek T-shirt')}</strong>
                 <span>{order.current.colorName} · M</span>
