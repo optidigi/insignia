@@ -37,6 +37,15 @@ for (const engine of [chromium, firefox]) {
       const designerFiles = () =>
         requests.filter((path) => /^\/_astro\/designer(?:-[\w-]+\.js|-frame\.[\w-]+\.css)$/.test(path));
       assert.deepEqual(designerFiles(), []);
+      const preloaded = await page
+        .locator('link[rel=modulepreload]')
+        .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+      const scripts = requests.filter((path) => path.endsWith('.js'));
+      assert.ok(scripts.length > 0);
+      assert.deepEqual(
+        scripts.filter((path) => !preloaded.includes(path)),
+        [],
+      );
 
       const logo = page.getByRole('button', { name: /Move artwork/ });
       await logo.focus();
