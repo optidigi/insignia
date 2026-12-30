@@ -60,6 +60,13 @@ interface ReleaseProfileEntry {
  * newest. To add one, follow deployment/m5-runtime/README.md, "Adding a release profile". */
 const entries = [
   {
+    name: 'prod-release37-c8f1665a-20261230',
+    activeVersionRef: '1318411436033',
+    functions: NO_MARKET_BUILD,
+    app: SHOPIFY_APPS.production,
+    maxLineFlags: 3,
+  },
+  {
     name: 'prod-release32-9895060d-20261229',
     activeVersionRef: '1316321427457',
     functions: NO_MARKET_BUILD,
@@ -69,13 +76,6 @@ const entries = [
   {
     name: 'prod-release31-1e5940e4-20261229',
     activeVersionRef: '1316048896001',
-    functions: NO_MARKET_BUILD,
-    app: SHOPIFY_APPS.production,
-    maxLineFlags: 3,
-  },
-  {
-    name: 'prod-staging30-ad59f28f-20261228',
-    activeVersionRef: '1314793881601',
     functions: NO_MARKET_BUILD,
     app: SHOPIFY_APPS.production,
     maxLineFlags: 3,
