@@ -38,15 +38,15 @@ const read = async () => {
   // A page never waits for PostHog to count.
   const [problems, crashes, system] = await Promise.all([data.problems(), data.knownCrashes(), data.system()]);
   const here = readTodo({ problems, crashes, system: view === 'live' ? system : null }, data.now());
-  return { home: here.count, system: systemProblems(system, data.now()).length };
+  return { home: here.count, errors: here.errors.needs.length, system: systemProblems(system, data.now()).length };
 };
-const open = bare ? { home: 0, system: 0 } : await read();
+const open = bare ? { home: 0, errors: 0, system: 0 } : await read();
 type Screen = { href: string; name: string; icon: typeof Home; open?: number };
 const separate: Screen[] = [
   { href: '/', name: 'Home', icon: Home, open: open.home },
   { href: '/merchants', name: viewWords[view].list, icon: Store },
   { href: '/analytics', name: 'Analytics', icon: Chart },
-  { href: '/errors', name: 'Errors', icon: Warning },
+  { href: '/errors', name: 'Errors', icon: Warning, open: open.errors },
 ];
 const both: Screen[] = [
   { href: '/features', name: 'Features', icon: Toggle },
