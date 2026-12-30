@@ -1,8 +1,4 @@
-import {
-  createAdminReadCredentialSource,
-  type EntitlementPolicyConfig,
-  validEntitlementPolicy,
-} from '@insignia/application';
+import { type EntitlementPolicyConfig, validEntitlementPolicy } from '@insignia/application';
 import {
   type CredentialKeyRing,
   createDurableCore,
@@ -13,18 +9,12 @@ import { databasePoolErrorReporter } from '@insignia/observability';
 import {
   createActiveSubscriptionClient,
   createPartnerGraphqlTransport,
-  createShopifyOfflineRefreshTransport,
   resolveRuntimeReleaseProfile,
 } from '@insignia/shopify';
 import { Pool, type PoolConfig } from 'pg';
 import { loadCredentialKeys } from '../../../../worker/src/config.ts';
-import {
-  credentialLifecycle,
-  credentialReauthReporter,
-  credentialRefusalHeldReporter,
-  credentialUnpersistedReporter,
-} from '../../../../worker/src/handlers.ts';
 import { webObservability } from '../observability.ts';
+import { createShopCredentials } from '../shop-credentials.ts';
 import { createSignerClient, type SignerClient } from '../signer-client.ts';
 import { keepStorePlan } from '../store-plan.ts';
 import { webUsage } from '../usage.ts';
@@ -150,12 +140,6 @@ export async function createBuyerBootstrap(
     const clock = seam.clock ?? (() => new Date());
     // Token refresh and Partner reads are provider IO too, refused inside a signing fence.
     const providerFetch = fenceGuardedFetch(seam.fetchImpl ?? fetch);
-    const refresh = createShopifyOfflineRefreshTransport({
-      clientId,
-      clientSecret,
-      fetchImpl: providerFetch,
-      now: clock,
-    });
     const partner = createActiveSubscriptionClient({
       transport: createPartnerGraphqlTransport({ organizationId, accessToken, fetchImpl: providerFetch }),
       now: clock,
@@ -178,14 +162,12 @@ export async function createBuyerBootstrap(
       core = createDurableCore(pool, { credentialKeys });
     }
     const buyerCore = core;
-    const credentials = createAdminReadCredentialSource({
-      tenants: core.tenants,
-      credentials: credentialLifecycle(core),
-      refresh,
+    const credentials = createShopCredentials({
+      core,
+      clientId,
+      clientSecret,
+      fetchImpl: providerFetch,
       now: clock,
-      onReauthRequired: credentialReauthReporter(webObservability),
-      onRefusalHeld: credentialRefusalHeldReporter(webObservability),
-      onRefreshUnpersisted: credentialUnpersistedReporter(webObservability),
     });
     return (seam.createServices ?? createProductionBuyerServices)({
       core,

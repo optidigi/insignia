@@ -1,4 +1,4 @@
-/** A 422 is a rejection, never a lost request. Messages may change; these codes do not. */
+/** Sent with a 422, or a 403 for `STORE_SETUP_PERMISSION_REQUIRED`: a rejection, never a lost request. Messages may change; these codes do not. */
 export const CONFIG_REJECTION_CODES = [
   'IDEMPOTENCY_KEY_REQUIRED',
   'INVALID_COMMAND',
@@ -30,6 +30,7 @@ export const CONFIG_REJECTION_CODES = [
   'PUBLICATION_UNAVAILABLE',
   'STORE_PREPARING',
   'STORE_SETUP_INTERRUPTED',
+  'STORE_SETUP_PERMISSION_REQUIRED',
   'PUBLICATION_ANCHOR_CONFLICT',
   'INSTALLATION_CHANGED',
 ] as const;

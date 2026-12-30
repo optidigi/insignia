@@ -4,7 +4,7 @@ import {
   type FunctionOwnership,
 } from './function-ownership.js';
 import { createFunctionProvisioningPort, type FunctionBlockingStep } from './function-provision.js';
-import type { PublicationAdminTransport, PublicationTenant } from './publication-admin.js';
+import { isStaffRefusal, type PublicationAdminTransport, type PublicationTenant } from './publication-admin.js';
 
 /** Shopify has no signal that a deployment runs, so wait from its `createdAt`. Fresh stores first ran them
  * after up to 18 minutes, failing carts until then. */
@@ -16,6 +16,8 @@ export type FunctionBlockingResult =
   | { outcome: 'PROMOTED' }
   /** The next pass starts again from the store. */
   | { outcome: 'STOPPED' }
+  /** The staff member lacks the right; a pass by someone who has it goes on from here. */
+  | { outcome: 'STAFF_REFUSED' }
   /** Anything this procedure doesn't create is left unchanged. */
   | { outcome: 'OWNER_ACTION_REQUIRED' };
 
@@ -110,7 +112,7 @@ export async function promoteOwnedFunctionBlocking(input: {
     return owned.transform === 'present' && owned.validation === 'present'
       ? { outcome: 'PROMOTED' }
       : { outcome: 'STOPPED' };
-  } catch {
-    return { outcome: 'STOPPED' };
+  } catch (error) {
+    return { outcome: isStaffRefusal(error) ? 'STAFF_REFUSED' : 'STOPPED' };
   }
 }

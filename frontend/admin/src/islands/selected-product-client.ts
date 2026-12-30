@@ -162,7 +162,8 @@ export function createSelectedProductClient(input: {
   storage: StoragePort;
   now?: () => number;
   newKey?: () => string;
-  onDenied?: () => void;
+  /** `error` is the refused request; without it the product or its authority changed. */
+  onDenied?: (error?: unknown) => void;
   onEditPermission?: (canEdit: boolean) => void;
   wait?: (ms: number) => Promise<void>;
 }) {
@@ -193,7 +194,7 @@ export function createSelectedProductClient(input: {
   function assertCurrent() {
     if (disposed) throw new Error('Product context is no longer available');
   }
-  function dispose(denied = false) {
+  function dispose(denied = false, error?: unknown) {
     if (disposed) return;
     if (denied && scope) {
       try {
@@ -205,7 +206,7 @@ export function createSelectedProductClient(input: {
     }
     disposed = true;
     current = null;
-    if (denied) input.onDenied?.();
+    if (denied) input.onDenied?.(error);
   }
   function editPermission(canEdit: boolean) {
     if (!scope || scope.canEdit === canEdit) return;
@@ -227,8 +228,14 @@ export function createSelectedProductClient(input: {
         throw new SelectedProductEditRefused(repeated, error);
       }
       if (idempotencyKey && !repeated && isShopifyBusy(error)) refusedBusy = error;
-      if (error && typeof error === 'object' && 'status' in error && (error.status === 401 || error.status === 403))
-        dispose(true);
+      if (
+        error &&
+        typeof error === 'object' &&
+        'status' in error &&
+        (error.status === 401 || error.status === 403) &&
+        !configRejectionFrom(error)
+      )
+        dispose(true, error);
       throw error;
     }
   }
@@ -771,7 +778,8 @@ export function createSelectedProductClient(input: {
         error &&
         typeof error === 'object' &&
         (('noEffect' in error && error.noEffect === true) ||
-          ('status' in error && [400, 409, 422].includes(Number(error.status))))
+          ('status' in error && [400, 409, 422].includes(Number(error.status))) ||
+          configRejectionFrom(error))
       ) {
         const original = pending();
         if (original) {
@@ -795,6 +803,7 @@ export function createSelectedProductClient(input: {
                   (rejection.code === 'PUBLICATION_UNAVAILABLE' ||
                     rejection.code === 'STORE_PREPARING' ||
                     rejection.code === 'STORE_SETUP_INTERRUPTED' ||
+                    rejection.code === 'STORE_SETUP_PERMISSION_REQUIRED' ||
                     rejection.code === 'FREE_PRODUCT_TAKEN' ||
                     rejection.code === 'PLAN_FEATURE_REQUIRED' ||
                     rejection.code === 'LOGO_LATER_PLAN_REQUIRED') &&

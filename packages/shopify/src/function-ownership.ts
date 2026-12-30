@@ -6,6 +6,7 @@ import {
   PublicationAdminError,
   type PublicationAdminTransport,
   type PublicationTenant,
+  unwrapAdminAnswer,
 } from './publication-admin.js';
 import { type FunctionBuild, REQUIRED_SCOPES } from './runtime-release-profile.js';
 
@@ -129,16 +130,8 @@ export function createFunctionOwnershipReconciler(config: {
         if (error instanceof PublicationAdminError) throw error;
         throw new PublicationAdminError('network_or_timeout');
       }
-      if (response.status === 401) throw new PublicationAdminError('unauthorized');
-      if (response.status === 403) throw new PublicationAdminError('forbidden');
-      if (response.status === 429) throw new PublicationAdminError('throttled');
-      if (response.status >= 500) throw new PublicationAdminError('provider_unavailable');
-      if (response.status !== 200) throw new PublicationAdminError('graphql_error');
-      const envelope = jsonObject(response.body);
-      if (!envelope) throw new PublicationAdminError('provider_shape');
-      if (envelope.errors !== undefined) throw new PublicationAdminError('graphql_error');
-      const data = jsonObject(envelope.data);
-      if (!data || jsonObject(data.shop)?.id !== tenant.shopifyShopId) return unknown;
+      const data = unwrapAdminAnswer(response);
+      if (jsonObject(data.shop)?.id !== tenant.shopifyShopId) return unknown;
       onInstallation?.(installationOf(data.currentAppInstallation, tenant.appId, expected.appKey));
       const functions = nodes(data.shopifyFunctions);
       const transforms = nodes(data.cartTransforms);

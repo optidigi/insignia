@@ -532,12 +532,18 @@ test('a publication validation rejection is durably fenced before local custody 
 });
 
 const planRefusals = ['FREE_PRODUCT_TAKEN', 'PLAN_FEATURE_REQUIRED', 'LOGO_LATER_PLAN_REQUIRED'];
-for (const code of ['PUBLICATION_UNAVAILABLE', 'STORE_PREPARING', 'STORE_SETUP_INTERRUPTED', ...planRefusals])
+for (const code of [
+  'PUBLICATION_UNAVAILABLE',
+  'STORE_PREPARING',
+  'STORE_SETUP_INTERRUPTED',
+  'STORE_SETUP_PERMISSION_REQUIRED',
+  ...planRefusals,
+])
   test(`a definite first publish refusal (${code}) stays actionable when reconciliation is unavailable`, async () => {
     const f = fixture();
     let saved = false;
     const refusal = Object.assign(new Error('The Shopify product needs support'), {
-      status: 422,
+      status: code === 'STORE_SETUP_PERMISSION_REQUIRED' ? 403 : 422,
       code,
       noEffect: true,
     });
@@ -545,6 +551,7 @@ for (const code of ['PUBLICATION_UNAVAILABLE', 'STORE_PREPARING', 'STORE_SETUP_I
       productId: product.id,
       storage: f.storage,
       newKey: () => key,
+      onDenied: () => assert.fail('The editor stays open'),
       request: async (path, init) => {
         if (path.endsWith('preferences')) return preferences;
         if (init?.method === 'PUT') {

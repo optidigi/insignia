@@ -8,6 +8,7 @@ import {
 import type { SigningProvisionPorts } from '../../apps/web/src/server/admin/signing-provision.ts';
 import { fixture } from '../../apps/web/test/admin/support/signing-owner-fixture.mts';
 import * as app from '../../packages/application/dist/index.js';
+import { PublicationAdminError } from '../../packages/shopify/dist/index.js';
 
 type SigningPorts = Omit<SigningProvisionPorts, 'journal'>;
 
@@ -251,6 +252,35 @@ test('a config that changes after it was read is never overwritten; the next pub
     );
     assert.equal(f.publicValue(), (await f.lifecycle.desiredPublicConfig(f.scope)).value);
     assert.deepEqual(stages, ['SIGNING_PUBLISH_CONFIG']);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a config write Shopify refuses to this staff member is named as such, and the owner's publish resumes the key", async () => {
+  let refuses = true;
+  const { f, automatic, stages } = await reported((f) => ({
+    bindProvider: (...bound) => {
+      const { admin, observeStore } = f.ports.bindProvider(...bound);
+      return {
+        observeStore,
+        admin: {
+          ...admin,
+          async set(...write) {
+            if (refuses) throw new PublicationAdminError('staff_refused');
+            return admin.set(...write);
+          },
+        },
+      };
+    },
+  }));
+  try {
+    assert.equal(await automatic.ensure(actor(), 'SYNTHETIC_ID_TOKEN', 'Asia/Tokyo'), 'STAFF_REFUSED');
+    assert.equal(f.publicValue(), null);
+    assert.deepEqual(stages, ['SIGNING_STAFF_REFUSED']);
+    refuses = false;
+    assert.equal(await automatic.ensure(actor(), 'SYNTHETIC_ID_TOKEN', 'Asia/Tokyo'), 'PROVISIONED');
+    assert.equal(f.provisioned.length, 1);
   } finally {
     await f.close();
   }

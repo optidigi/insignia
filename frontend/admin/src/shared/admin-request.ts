@@ -1,3 +1,4 @@
+import { READ_PERMISSION_REQUIRED } from '../../../../apps/web/src/shared/config-rejection.ts';
 import { adminRequestPolicy } from './admin-request-policy.ts';
 import { needsRenewal, readFreshBridgeToken } from './bridge-token.ts';
 
@@ -87,6 +88,10 @@ async function jsonResponse<T>(response: Response): Promise<T> {
 /** Shopify was throttling or degraded; nothing happened and the action can be retried. */
 export function isShopifyBusy(error: unknown): boolean {
   return !!error && typeof error === 'object' && 'code' in error && error.code === 'BUSY';
+}
+/** The account has no product rights. Another 403 can pass: a changed session, store or installation. */
+export function lacksProductAccess(error: unknown): boolean {
+  return !!error && typeof error === 'object' && 'code' in error && error.code === READ_PERMISSION_REQUIRED;
 }
 /** No HTTP answer after the request was sent: its effect is unknown. */
 export function isUnansweredRequest(error: unknown): boolean {

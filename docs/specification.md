@@ -288,7 +288,8 @@ Shopify manages the installation, with the scopes from the app TOMLs. The embedd
 - Staff actions use the staff member's own online token. An action that changes a store setting or publishes always gets a fresh one.
 - Any staff member whose grant has `read_orders` reads customized orders, their artwork and production sheets. With `write_products` too they add or replace artwork and create upload links.
 - Only the account owner reads customer privacy requests, and chooses which products a limited plan includes.
-- **A publish never runs on the shop's offline token.** It needs a valid session and a fresh online exchange, and starts no new Shopify write or activation later than 60 seconds after the request was accepted. Longer work is sent again as a new request ([§7.1](#71-secure-ssr-boundary)).
+- **A publish never writes with the shop's offline token.** Every write to Shopify uses the staff member's own. The offline token only reads the store for the [store check](#store-check) and the setup of its Functions, after that staff member's own grant showed `write_products`: Shopify can refuse that read to staff without the "Manage settings" permission. While the offline token can't be used, the staff member's own token does that read. A 401 on it counts against the offline token ([below](#the-shops-offline-token)), never against the staff member's grant.
+- A publish needs a valid session and a fresh online exchange, and starts no new Shopify write or activation later than 60 seconds after the request was accepted. Longer work is sent again as a new request ([§7.1](#71-secure-ssr-boundary)).
 
 **The worker changes products in one way only,** with the offline token and without extra scopes: it deletes Insignia's own fields that an ended installation or a duplicate left on a product ([§5.5](#55-keyconfiguration-rollout)). It never writes a value.
 
@@ -345,6 +346,10 @@ Every store has one Insignia Cart Transform and one independent validation, both
   2. There is no `cartTransformUpdate` (§6.10), so the transform is replaced: `cartTransformDelete`, then `cartTransformCreate(blockOnFailure: true)`. Its ID changes, the Function's ID doesn't.
 
   When this stops halfway, the publish is refused with `STORE_SETUP_INTERRUPTED` and no effect. Publishing again goes on from what the store shows.
+- **Staff who may not set up the store.** To create or replace these Functions, Shopify also asks for the "Manage settings" permission in the staff member's role. When it refuses, the early check stops quietly, and a publish is refused with 403 `STORE_SETUP_PERMISSION_REQUIRED` and a message to ask the store owner to publish. Only an answer in which the write's own result is null counts as that refusal; any other is unclear and stops as above. For the owner it always stops as above, because the owner has every right.
+  - Creating: the cart transform comes first, so a refusal leaves nothing behind.
+  - Turning on blocking: `validationUpdate` can succeed before `cartTransformDelete` is refused. That is safe: the transform stays and the validation is only stricter. The owner's next publish goes on from there.
+  - Once both block, staff with product rights publish normally.
 - **On every store, also an old one:** ours that doesn't block and is older than the wait gets blocking turned on, and our blocking validation without a transform gets one. A Function that already blocks is never changed. Every other partial, double or foreign state is the owner's.
 - **Residual risk.** The wait is based on measurements, not on proof. If Shopify still doesn't run the Functions when blocking is turned on, every cart on that store fails until it does.
 
@@ -515,11 +520,13 @@ Astro owns routing, authorization and rendering: every page is a file, and there
 
 **Saving and publishing in the editor.** Publish sends the save and then the publish, without a read between them. The save asks for the saved view (`X-Insignia-Save-Result: view`), and the editor checks in it the draft version, the stored setup and whether publishing is allowed. Only the answer `202 {kind:'accepted', state:'ACTIVE', revisionId}` settles the publish at once. After any other answer the editor reads the state first, so it never shows Published too early.
 
-**One look at the store per publish.** Before its first write a publish makes the [store check](#store-check) with the staff member's own grant. That look serves every step that starts while it stays valid for another 7 seconds (`PUBLICATION_STEP_RELEASE_LEAD_MS`), more than the largest step takes; the latency test enforces that. A later step looks again first. Without a good look nothing is written: the request prepares the store once more and tries again, and if that doesn't help the merchant gets the reason.
+**One look at the store per publish.** Before its first write a publish makes the [store check](#store-check), with the shop's offline token (§6.1). That look serves every step that starts while it stays valid for another 7 seconds (`PUBLICATION_STEP_RELEASE_LEAD_MS`), more than the largest step takes; the latency test enforces that. A later step looks again first. Without a good look nothing is written: the request prepares the store once more and tries again, and if that doesn't help the merchant gets the reason.
 
 **Timing log.** A publish logs count, total and longest time per kind of Shopify call, and nothing else about the calls.
 
 ### 7.2 Screens and use cases
+
+**No access.** When the account lacks the Products permission in Shopify (403 `READ_PERMISSION_REQUIRED`), Home, Products, the product editor, Methods, Settings, Translations and Billing show the same calm notice (`ProductAccessNotice`): which permission is missing and that the store owner can give it. There is no retry and no way to start a product setup. A lost session (401) and any other 403, such as an ended installation, still ask to reopen or retry.
 
 **Product setup.** One setup per product: methods, placements, sizes, prices, photos, positions and whether artwork may come later. The price table has one final amount per choice; empty means not available and zero is a price. A setup can be copied to another product (Pro), as an independent draft without a link. Starting a draft changes nothing for shoppers; after the first publication the product requires customization.
 

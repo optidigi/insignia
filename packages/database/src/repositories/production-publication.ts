@@ -686,7 +686,9 @@ export class PgProductionPublication {
           await this.remote.set({ ...target, value: desired.value, compareDigest: desired.prior });
         } catch (error) {
           // The write, or an earlier one whose answer was lost, may have landed: the next step reads before it writes.
-          if (error && typeof error === 'object' && 'kind' in error) return { kind: 'PENDING', phase: progress.phase };
+          // Only a refusal of this staff member's rights is certain, and trying again can't help them.
+          if (error && typeof error === 'object' && 'kind' in error && error.kind !== 'staff_refused')
+            return { kind: 'PENDING', phase: progress.phase };
           throw error;
         }
       }

@@ -30,7 +30,6 @@
     "managePlan": "Abonnement beheren in Shopify",
     "viewPlans": "Abonnementen bekijken in Shopify",
     "subscriptionStatus": "Abonnementsstatus",
-    "ownerAccess": "Vraag de winkeleigenaar om je app-toegang in Shopify te controleren.",
     "reopenAccess": "Open Insignia opnieuw via Shopify-beheercentrum om je toegang te controleren.",
     "verificationFailed": "De factureringsstatus kon niet worden gecontroleerd.",
     "developmentTerms": "Testvoorwaarden voor ontwikkeling",
@@ -606,6 +605,7 @@
     "readOnly": "Insignia gebruikt deze statistieken om de app te verbeteren, zonder namen, inhoud van bestellingen of iets waaraan je klanten te herkennen zijn. Alleen medewerkers die Insignia mogen bewerken, kunnen dit wijzigen."
   },
   "storeSwitch": {
+    "heading": "Winkelvoorkeuren",
     "unavailable": "Deze instelling kon niet worden geladen. Laad de pagina opnieuw om het nog eens te proberen.",
     "saving": "Opslaan…",
     "retry": "Opnieuw proberen",

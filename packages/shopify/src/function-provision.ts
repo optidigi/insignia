@@ -94,7 +94,7 @@ export function createFunctionProvisioningPort(config: {
       return acknowledge(payload);
     } catch (error) {
       if (!dispatched) throw error;
-      if (error instanceof PublicationAdminError && error.kind === 'user_error') throw error;
+      if (error instanceof PublicationAdminError && ['user_error', 'staff_refused'].includes(error.kind)) throw error;
       return fail('ambiguous_write');
     }
   }

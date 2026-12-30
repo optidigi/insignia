@@ -30,7 +30,6 @@
     "managePlan": "Gérer le forfait dans Shopify",
     "viewPlans": "Voir les forfaits dans Shopify",
     "subscriptionStatus": "État de l’abonnement",
-    "ownerAccess": "Demandez au propriétaire de la boutique de vérifier votre accès à l’application dans Shopify.",
     "reopenAccess": "Rouvrez Insignia depuis l’interface administrateur Shopify pour vérifier votre accès.",
     "verificationFailed": "Impossible de vérifier l’état de facturation.",
     "developmentTerms": "Conditions de test du forfait de développement",
@@ -607,6 +606,7 @@
     "readOnly": "Insignia utilise ces statistiques pour améliorer l’application, sans nom, contenu de commande ni élément permettant d’identifier vos clients. Seuls les membres du personnel autorisés à modifier Insignia peuvent changer cette option."
   },
   "storeSwitch": {
+    "heading": "Préférences de la boutique",
     "unavailable": "Ce paramètre n’a pas pu être chargé. Rechargez la page pour réessayer.",
     "saving": "Enregistrement…",
     "retry": "Réessayer",

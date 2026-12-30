@@ -867,6 +867,7 @@
       "storePreparingAt_many": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Podrás volver a publicar a partir de las {{time}}.",
       "storePreparingAt_other": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Podrás volver a publicar a partir de las {{time}}.",
       "storeSetupInterrupted": "La preparación de tu tienda para la personalización se ha interrumpido, así que no se ha publicado nada. Vuelve a publicar para continuar.",
+      "storeSetupPermissionRequired": "Tu cuenta de Shopify no tiene los permisos necesarios para preparar esta tienda para Insignia, así que no se ha publicado nada. Pide al propietario de la tienda que publique este producto.",
       "installationChanged": "Insignia se reinstaló después de iniciar esta publicación, así que no se ha publicado nada. Recarga la página y vuelve a publicar.",
       "shopCurrencyChanged": "La moneda de la tienda cambió después de crear este borrador. Recarga la página para revisar tus precios en la nueva moneda. Al recargar se descartan los cambios que no hayas guardado.",
       "methodLinksChanged": "Las técnicas vinculadas a este producto cambiaron después de crear este borrador. Recarga la página para revisarlas. Al recargar se descartan los cambios que no hayas guardado.",

@@ -1,6 +1,7 @@
 import { CommandDigestConflictError } from '@insignia/application';
 import { MerchantPreferencesCommandSchema } from '@insignia/contracts';
 import { AdminOnlineIdentityError } from '@insignia/shopify';
+import { READ_PERMISSION_REQUIRED } from '../../shared/config-rejection.ts';
 import type { AdminActor, AdminServices } from './contracts.js';
 import { adminBusy, adminJson, busyWithoutEffect, mutationOrigin, recordAdminFailure, validActor } from './http.ts';
 import { PreferencesAuthorizationError, PreferencesValidationError } from './preferences.ts';
@@ -43,7 +44,7 @@ export async function handlePreferencesRequest(
   try {
     actor = await services.authenticate(request);
     if (!validActor(actor, Date.now())) return adminJson(401, { error: 'Authentication required' });
-    if (!actor.canRead) return adminJson(403, { error: 'Read permission required' });
+    if (!actor.canRead) return adminJson(403, { error: 'Read permission required', code: READ_PERMISSION_REQUIRED });
     if (new URL(request.url).searchParams.size) return adminJson(400, { error: 'Unexpected query parameters' });
     if (request.method === 'GET') return adminJson(200, await services.preferences.read(actor));
     if (request.method !== 'POST') return adminJson(405, { error: 'Method not allowed' });

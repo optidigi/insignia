@@ -36,7 +36,6 @@
     "viewOrders": "Afficher les commandes"
   },
   "permissions": {
-    "products": "Votre compte ne permet pas d’accéder à la configuration des produits.",
     "orders": "L’accès aux commandes et aux visuels nécessite l’autorisation d’accéder aux commandes dans Shopify.",
     "review": "Vérifier les autorisations de l’application"
   },

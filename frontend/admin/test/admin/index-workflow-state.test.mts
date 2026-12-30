@@ -25,8 +25,8 @@ test('Products search and paging clear page selection and ignore an old result',
     cursors: [null, 'second'],
   });
   assert.deepEqual(reading.cursors, [null, 'second']);
-  const denied = productsReducer(reading, { type: 'read-failed', request: 3, denied: true });
-  assert.deepEqual(denied.catalog, { kind: 'error', denied: true });
+  const denied = productsReducer(reading, { type: 'read-failed', request: 3, reason: 'forbidden' });
+  assert.deepEqual(denied.catalog, { kind: 'error', reason: 'forbidden' });
   assert.deepEqual(productsReducer(denied, { type: 'selection-changed', ids: ['old-page-product'] }), denied);
 });
 

@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
+import { createFunctionProvisioningPort } from '../src/function-provision.js';
 import {
   createLeftoverProductFieldsAdapter,
   createPublicationAdminAdapter,
@@ -346,6 +347,55 @@ describe('2026-10 app-owned publication Admin adapter', () => {
     await expect(
       createPublicationAdminAdapter({ transport }).read({ ...tenant, field: 'registration', productId }),
     ).rejects.toMatchObject({ kind: 'network_or_timeout' });
+  });
+});
+
+describe('a refusal for a missing right', () => {
+  const denied = { errors: [{ message: 'private', extensions: { code: 'ACCESS_DENIED' } }] };
+  const transport = (staff: boolean, body: object) =>
+    createPublicationAdminHttpTransport({
+      staff,
+      credentials: {
+        acquire: async () => ({
+          kind: 'usable',
+          shopDomain: 'synthetic.myshopify.com',
+          accessToken: 'synthetic',
+          accessExpiresAt: new Date(Date.now() + 3_600_000),
+        }),
+      },
+      fetchImpl: async () => Response.json(body),
+    });
+  const outcome = async (staff: boolean, body: object) => {
+    const read = createPublicationAdminAdapter({ transport: transport(staff, body) }).read({
+      ...tenant,
+      field: 'public_config',
+    });
+    return read.catch((error: PublicationAdminError) => error.kind);
+  };
+  test("is the staff member's own with their token, and the app's with the shop's", async () => {
+    expect(await outcome(true, denied)).toBe('staff_refused');
+    expect(await outcome(false, denied)).toBe('forbidden');
+    const other = { errors: [{ message: 'private', extensions: { code: 'THROTTLED' } }] };
+    expect(await outcome(true, other)).toBe('throttled');
+  });
+  test('has no effect, so a refused Function write is not an ambiguous one', async () => {
+    const port = createFunctionProvisioningPort({
+      transport: transport(true, { data: { cartTransformCreate: null }, ...denied }),
+      appKey: 'synthetic-client',
+      functionIds: { transform: 'transform-id', validation: 'validation-id' },
+    });
+    await expect(port.create('transform', tenant, () => true)).rejects.toMatchObject({ kind: 'staff_refused' });
+  });
+  test('stays ambiguous for a write unless its own result is null', async () => {
+    const created = { cartTransform: { id: 'gid://shopify/CartTransform/1' }, userErrors: [] };
+    for (const body of [{ data: { cartTransformCreate: created }, ...denied }, denied]) {
+      const port = createFunctionProvisioningPort({
+        transport: transport(true, body),
+        appKey: 'synthetic-client',
+        functionIds: { transform: 'transform-id', validation: 'validation-id' },
+      });
+      await expect(port.create('transform', tenant, () => true)).rejects.toMatchObject({ kind: 'ambiguous_write' });
+    }
   });
 });
 

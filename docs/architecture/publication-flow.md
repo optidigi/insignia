@@ -53,6 +53,7 @@ The server gives every tab the key of the current request. When nothing was reco
 | At `ready-written` or `activation-pending` | Follows the new rules, but the new version isn't live. After a first publish it can't be bought yet: customizing opens when it is live, and plain is refused | Continue |
 | A write gets an error or no answer | As above | The next step reads what arrived. After three tries without progress the request ends and the merchant can continue |
 | The store's app, scopes or Functions don't match the release, or can't be read | Before the first write: as it was. Later: as above | The same request sets the Functions up again, as a new publish does, and goes on. If that doesn't help, it is refused with the reason and the merchant can continue |
+| Shopify refuses a write to the store's Functions, because this staff member lacks the right | As in the row above | Refused with `STORE_SETUP_PERMISSION_REQUIRED`. The store owner publishes |
 
 Two things end a publish instead. It then says so, and the merchant publishes again:
 

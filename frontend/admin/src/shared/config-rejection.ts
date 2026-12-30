@@ -15,7 +15,8 @@ export { EDIT_PERMISSION_REQUIRED, SETUP_CHANGED } from '../../../../apps/web/sr
 
 type Translate = AdminLocaleSnapshot['t'];
 
-/** A 422 is a refusal the server would repeat, never a lost write. `code` is null if unknown. */
+/** A 422, or the 403 for a right the store's setup needs, is a refusal the server would repeat, never a lost write.
+ * `code` is null if unknown. */
 export interface ConfigRejection {
   code: ConfigRejectionCode | null;
   reason: string;
@@ -35,8 +36,9 @@ const needsReload = new Set<ConfigRejectionCode>([
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 export function configRejectionFrom(error: unknown): ConfigRejection | null {
-  if (!error || typeof error !== 'object' || !('status' in error) || error.status !== 422) return null;
+  if (!error || typeof error !== 'object' || !('status' in error)) return null;
   const sent = 'code' in error ? text(error.code) : '';
+  if (error.status !== 422 && !(error.status === 403 && sent === 'STORE_SETUP_PERMISSION_REQUIRED')) return null;
   const issue = 'validationIssues' in error && Array.isArray(error.validationIssues) ? error.validationIssues[0] : null;
   const issueObject = issue && typeof issue === 'object' ? issue : {};
   return {
@@ -180,6 +182,8 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
     }
     case 'STORE_SETUP_INTERRUPTED':
       return t('editor:placementWorkflowPreview.configRejection.storeSetupInterrupted');
+    case 'STORE_SETUP_PERMISSION_REQUIRED':
+      return t('editor:placementWorkflowPreview.configRejection.storeSetupPermissionRequired');
     case 'PUBLICATION_ANCHOR_CONFLICT':
       return t('editor:placementWorkflowPreview.configRejection.publicationAnchorConflict');
     case 'INSTALLATION_CHANGED':

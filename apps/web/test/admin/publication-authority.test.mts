@@ -36,7 +36,7 @@ function authority(t: import('node:test').TestContext) {
     grant: () => ({ accessToken: 'synthetic', expiresAtMs: START + 3_600_000 }),
     call: (_actor: unknown, run: () => Promise<unknown>) => run(),
   } as unknown as Parameters<typeof createStoreObserver>[0]['sessions'];
-  const observe = createStoreObserver({ appId, appClientId, functions: PRODUCTION.functions, sessions });
+  const observe = createStoreObserver({ appId, appClientId, functions: PRODUCTION.functions, sessions, shop: null });
   return {
     actor,
     good,

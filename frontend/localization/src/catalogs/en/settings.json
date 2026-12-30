@@ -30,7 +30,6 @@
     "managePlan": "Manage plan in Shopify",
     "viewPlans": "View plans in Shopify",
     "subscriptionStatus": "Subscription status",
-    "ownerAccess": "Ask the store owner to check your app access in Shopify.",
     "reopenAccess": "Reopen Insignia from Shopify Admin to verify your access.",
     "verificationFailed": "Billing status could not be verified.",
     "developmentTerms": "Development test terms",
@@ -606,6 +605,7 @@
     "readOnly": "Insignia uses these statistics to improve the app, without names, order contents or anything that identifies your customers. Only staff who can edit Insignia can change this."
   },
   "storeSwitch": {
+    "heading": "Store preferences",
     "unavailable": "This setting couldn’t be loaded. Reload the page to try again.",
     "saving": "Saving…",
     "retry": "Try again",

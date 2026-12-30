@@ -183,6 +183,32 @@ test('a Shopify-rejected online grant during publish does not replay the command
   assert.deepEqual(refreshes, [false, true]);
 });
 
+test('a publish that needs a right this staff member lacks is a 403 with a code, not a failure of ours', async () => {
+  const failures: unknown[] = [];
+  const refusal = {
+    kind: 'invalid',
+    code: 'STORE_SETUP_PERMISSION_REQUIRED',
+    noEffect: true,
+    message: 'The store owner can publish this product.',
+  } as const;
+  const h = deps({
+    configs: { publish: async () => refusal },
+    recordAdminFailure: (failure) => void failures.push(failure),
+  });
+  const response = await handleAdminRequest(
+    request('/api/admin/products/10485042479387/config', 'POST', {
+      action: 'publish',
+      configId: 'config-1',
+      draftVersion: '1',
+    }),
+    h.services,
+    { kind: 'config', productId },
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), refusal);
+  assert.deepEqual(failures, []);
+});
+
 test('the publish review asks when this product can be published, without a product read or command', async () => {
   for (const [until, answer] of [
     ['2026-12-13T17:14:27.000Z', { storePreparingUntil: '2026-12-13T17:14:27.000Z' }],
@@ -207,6 +233,20 @@ test('the publish review asks when this product can be published, without a prod
     assert.deepEqual(asked, [productId]);
     assert.deepEqual(h.calls, []);
   }
+});
+
+test('only an account without product rights gets the code for it; another 403 stays without', async () => {
+  const read = async (actor: object, path: string) => {
+    const h = deps({ authenticate: async () => ({ ...identity, ...actor }) });
+    const response = await handleAdminRequest(request(path), h.services, { kind: 'list' });
+    assert.equal(response.status, 403);
+    return response.json();
+  };
+  assert.deepEqual(await read({ canRead: false, canEdit: false }, '/api/admin/products'), {
+    error: 'Read permission required',
+    code: 'READ_PERMISSION_REQUIRED',
+  });
+  assert.deepEqual(await read({}, '/api/admin/products?shop=other.myshopify.com'), { error: 'Shop mismatch' });
 });
 
 test('mutation refuses cross-origin and staff denial before invoking command', async () => {

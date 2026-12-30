@@ -7,6 +7,7 @@ export const FUNCTION_BLOCKING_STAGES = [
   'WAITING',
   'PROMOTED',
   'STOPPED',
+  'STAFF_REFUSED',
   'OWNER_ACTION_REQUIRED',
 ] as const;
 export type FunctionBlockingStage = (typeof FUNCTION_BLOCKING_STAGES)[number];

@@ -1,12 +1,8 @@
 import { assertStoreRelease, type StoreRelease } from '@insignia/application';
-import {
-  createFunctionOwnershipReconciler,
-  createPublicationAdminHttpTransport,
-  expectedReleaseFunctions,
-  type FunctionBuild,
-} from '@insignia/shopify';
+import { createFunctionOwnershipReconciler, expectedReleaseFunctions, type FunctionBuild } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
 import type { StaffSessions } from './staff-session.ts';
+import { type ShopCredentials, storeTransport } from './store-transport.ts';
 
 /**
  * A step starts only while the last store look stays valid this long. The largest advance is 13
@@ -24,9 +20,13 @@ export class StoreNotVerifiedError extends Error {
 export function staffTransport(
   { active, grant, call }: Pick<StaffSessions, 'active' | 'grant' | 'call'>,
   actor: AdminActor,
+  shop: ShopCredentials | null = null,
 ) {
-  const { execute } = createPublicationAdminHttpTransport({
-    credentials: {
+  return storeTransport({
+    shop,
+    owner: actor.isAccountOwner === true,
+    call: (run) => call(actor, run),
+    staff: {
       async acquire(input: { shopId: string; installationGeneration: string }) {
         if (input.shopId !== actor.tenantShopId || input.installationGeneration !== actor.installationGeneration)
           return { kind: 'inactive' as const };
@@ -45,9 +45,6 @@ export function staffTransport(
       },
     },
   });
-  return {
-    execute: ((request, beforeSend) => call(actor, () => execute(request, beforeSend))) satisfies typeof execute,
-  };
 }
 
 export function createStoreObserver(input: {
@@ -55,10 +52,13 @@ export function createStoreObserver(input: {
   appClientId: string;
   functions: FunctionBuild;
   sessions: Pick<StaffSessions, 'active' | 'grant' | 'call'>;
+  shop: ShopCredentials | null;
 }) {
   return async (actor: AdminActor): Promise<StoreRelease> => {
-    if (!input.appId) throw new Error('Publication configuration unavailable');
-    return createFunctionOwnershipReconciler({ transport: staffTransport(input.sessions, actor) }).readRelease(
+    if (!input.appId || !actor.canEdit) throw new Error('Publication configuration unavailable');
+    return createFunctionOwnershipReconciler({
+      transport: staffTransport(input.sessions, actor, input.shop),
+    }).readRelease(
       {
         shopId: actor.tenantShopId,
         installationGeneration: actor.installationGeneration,

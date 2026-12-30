@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from 'vitest';
 import { provisionOwnedFunctions } from '../src/function-setup.js';
-import type { PublicationAdminTransport } from '../src/publication-admin.js';
+import { PublicationAdminError, type PublicationAdminTransport } from '../src/publication-admin.js';
 import { jsonRecord, string } from './fixture-assertions.js';
 
 const tenant = {
@@ -20,6 +20,7 @@ const expected = {
 test.each([
   'settled',
   'ambiguous',
+  'refused',
   'drift',
   'identity',
   'existing',
@@ -111,6 +112,10 @@ test.each([
   const transport: PublicationAdminTransport = {
     async execute(request, beforeSend) {
       if (request.operation !== 'function_ownership' && !beforeSend?.()) throw new Error('not admitted');
+      if (request.operation !== 'function_ownership' && scenario === 'refused') {
+        attempts.push(request.operation);
+        throw new PublicationAdminError('staff_refused');
+      }
       const response = await fetch(`http://127.0.0.1:${address.port}`, {
         method: 'POST',
         body: JSON.stringify(request),
@@ -144,12 +149,13 @@ test.each([
         ? 'FUNCTIONS_VERIFIED'
         : 'FUNCTION_SETUP_STOPPED',
     );
+    expect(result.staffRefused).toBe(scenario === 'refused');
     expect(attempts).toEqual(
       scenario === 'settled'
         ? ['function_transform_create', 'function_validation_create']
         : scenario === 'partial'
           ? ['function_validation_create']
-          : ['ambiguous', 'drift', 'identity', 'partial_validation'].includes(scenario)
+          : ['ambiguous', 'refused', 'drift', 'identity', 'partial_validation'].includes(scenario)
             ? ['function_transform_create']
             : [],
     );

@@ -1,21 +1,17 @@
 import { localDay } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
-import { createPublicationAdminAdapter } from '@insignia/shopify';
 import type { AdminServices } from './contracts.js';
-import { type createStoreObserver, staffTransport } from './publication-authority.ts';
 import type { StaffSessions } from './staff-session.ts';
 
 export function createTechnicalReadiness({
   core,
   appId,
   sessions,
-  observe,
   commercialConfigured,
 }: {
   core: DurableCore;
   appId: string | undefined;
-  sessions: Pick<StaffSessions, 'active' | 'grant' | 'call' | 'timeZone'>;
-  observe: ReturnType<typeof createStoreObserver>;
+  sessions: Pick<StaffSessions, 'active' | 'grant' | 'timeZone'>;
   commercialConfigured: boolean;
 }): NonNullable<AdminServices['inspectReadiness']> {
   const { active, grant, timeZone } = sessions;
@@ -27,12 +23,6 @@ export function createTechnicalReadiness({
       shopId: actor.tenantShopId,
       installationGeneration: actor.installationGeneration,
     };
-    const tenant = { ...scope, appId, shopifyShopId: actor.shopId };
-    const store = await observe(actor);
-    const publicConfig = await createPublicationAdminAdapter({ transport: staffTransport(sessions, actor) }).read({
-      ...tenant,
-      field: 'public_config',
-    });
     const keysScope = await core.signingKeys.getActiveScope(scope.shopId, scope.installationGeneration);
     const keys = keysScope ? await core.signingKeys.list(keysScope) : [];
     const ianaTimezone = timeZone(actor);
@@ -52,7 +42,6 @@ export function createTechnicalReadiness({
       canEdit: actor.canEdit,
       ianaTimezone,
       merchantDay,
-      store,
       signingKeyPresent: keys.some(
         (key) =>
           ['pending', 'active'].includes(key.state) &&
@@ -60,7 +49,6 @@ export function createTechnicalReadiness({
           key.firstDay <= merchantDay &&
           key.lastDay >= merchantDay,
       ),
-      publicConfigPresent: publicConfig !== null,
       commercialConfigured,
     };
   };

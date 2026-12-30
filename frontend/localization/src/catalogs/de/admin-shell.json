@@ -124,7 +124,8 @@
   },
   "hostBack": "Zurück: {{destination}}",
   "errors": {
-    "shopifyBusy": "Shopify ist gerade ausgelastet, daher wurde nichts geändert. Warten Sie einige Sekunden und versuchen Sie es erneut."
+    "shopifyBusy": "Shopify ist gerade ausgelastet, daher wurde nichts geändert. Warten Sie einige Sekunden und versuchen Sie es erneut.",
+    "productAccess": "Dafür benötigen Sie in Shopify die Berechtigung „Produkte“. Bitten Sie die Shop-Inhaberin oder den Shop-Inhaber, sie Ihrem Konto zu erteilen."
   },
   "help": {
     "heading": "Hilfe",

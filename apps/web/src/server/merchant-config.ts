@@ -20,7 +20,7 @@ import {
 } from '@insignia/database';
 import { parseSignedMinor, validateLeanConfig, validatePublishedConfig } from '@insignia/domain';
 import type { TrackUsage } from '@insignia/observability';
-import type { CatalogProductIdentity } from '@insignia/shopify';
+import { type CatalogProductIdentity, isStaffRefusal } from '@insignia/shopify';
 import { GEOMETRY_VERSION, type GeometryV1, validateGeometryBridge } from '@insignia/visualizer/geometry';
 import type { ConfigRejectionCode, PublicationProblem, PublishEligibilityCode } from '../shared/config-rejection.ts';
 import { projectPublicationState } from './admin/activation-state.ts';
@@ -124,6 +124,11 @@ const PUBLICATION_ELIGIBILITY_REUSE_MS = 30_000;
  * steps and answers `resend`. The largest step is 7 Admin calls plus a ~6 s release collection.
  */
 export const PUBLICATION_STEP_MARGIN_MS = 15_000;
+/** Shopify refused a write that this staff member lacks the right for. The owner always has it. */
+export const STORE_SETUP_REFUSED = {
+  code: 'STORE_SETUP_PERMISSION_REQUIRED',
+  reason: "This Shopify account can't set up the store for Insignia. The store owner can publish this product.",
+} as const;
 export const PUBLICATION_REQUEST_DEADLINE_MS = 60_000;
 /** More than the step margin, so the next request has room for at least one step. */
 export const PUBLICATION_RESEND_VALIDITY_MS = 30_000;
@@ -426,7 +431,7 @@ export function createMerchantConfigService(input: {
     ready: boolean;
     reason: string | null;
     resend?: true;
-    code?: 'STORE_PREPARING' | 'STORE_SETUP_INTERRUPTED';
+    code?: 'STORE_PREPARING' | 'STORE_SETUP_INTERRUPTED' | 'STORE_SETUP_PERMISSION_REQUIRED';
     readyAt?: string;
   }>;
   capturePublicationPreviews?(
@@ -1612,6 +1617,8 @@ export function createMerchantConfigService(input: {
       const resend = resendWhenSessionEnds(actor);
       if (!resend && error instanceof StoreNotVerifiedError)
         return { kind: 'invalid', code: 'PUBLICATION_UNAVAILABLE', message: `${error.message}. Contact support.` };
+      if (!resend && isStaffRefusal(error))
+        return { kind: 'invalid', code: STORE_SETUP_REFUSED.code, message: STORE_SETUP_REFUSED.reason };
       if (!resend) throw error;
       const receipt = await core.commands.lookup(publishCommand(actor, productId, data)).catch(() => null);
       const committed =

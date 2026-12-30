@@ -4,8 +4,12 @@ import type { CatalogProduct } from '../shared/admin-view.js';
 export type ProductPage = { products: CatalogProduct[]; nextCursor: string | null };
 export type ConfigurationFilter = 'all' | 'draft' | 'published';
 type ProductNotice = CustomerPreviewFailure | 'summary-download-failed';
+/** `forbidden`: the account lacks the Products permission. `session`: signing in again may help. */
+type ProductsReadError = 'forbidden' | 'session' | 'unavailable';
 type CatalogState =
-  { kind: 'loading'; page?: ProductPage } | { kind: 'ready'; page: ProductPage } | { kind: 'error'; denied: boolean };
+  | { kind: 'loading'; page?: ProductPage }
+  | { kind: 'ready'; page: ProductPage }
+  | { kind: 'error'; reason: ProductsReadError };
 export type ProductsState = {
   catalog: CatalogState;
   request: number;
@@ -21,7 +25,7 @@ export type ProductsEvent =
   | { type: 'read-started'; query: string; cursors: (string | null)[]; request: number }
   | { type: 'read-succeeded'; page: ProductPage; request: number }
   | { type: 'rows-refreshed'; page: ProductPage; request: number }
-  | { type: 'read-failed'; denied: boolean; request: number }
+  | { type: 'read-failed'; reason: ProductsReadError; request: number }
   | { type: 'filter-changed'; value: ConfigurationFilter }
   | { type: 'selection-changed'; ids: string[] }
   | { type: 'selection-cleared' }
@@ -77,7 +81,7 @@ export function productsReducer(state: ProductsState, event: ProductsEvent): Pro
         : state;
     case 'read-failed':
       return event.request === state.request && state.catalog.kind === 'loading'
-        ? { ...state, catalog: { kind: 'error', denied: event.denied }, selectedIds: [], selectionNotice: null }
+        ? { ...state, catalog: { kind: 'error', reason: event.reason }, selectedIds: [], selectionNotice: null }
         : state;
     case 'filter-changed':
       return { ...state, configurationFilter: event.value, selectedIds: [], selectionNotice: null };

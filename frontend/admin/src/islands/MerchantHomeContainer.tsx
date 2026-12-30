@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import ChooseProductsDialog from '../plan/choose-products-dialog';
 import { withAdminLocale } from '../shared/admin-i18n';
-import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
+import { authenticatedJson, isShopifyBusy, lacksProductAccess } from '../shared/admin-request';
 import { planEnding } from '../shared/billing-status';
 import type { BillingView } from '../shared/billing-view';
 import { createShopifyProduct } from '../shared/create-product.ts';
@@ -151,7 +151,7 @@ function MerchantHomeContainer() {
       const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
       if (status === 401) setSessionLost(true);
       if (panel === 'orders') setStatistics(undefined);
-      if (status === 403) update({ state: 'restricted' });
+      if (panel === 'products' ? lacksProductAccess(error) : status === 403) update({ state: 'restricted' });
       else update(isShopifyBusy(error) ? { state: 'failed', reason: 'busy' } : { state: 'failed' });
     }
   }

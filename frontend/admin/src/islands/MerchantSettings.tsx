@@ -7,6 +7,7 @@ import {
 } from '@insignia/ui-localization/core';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminHelpSection from '../components/AdminHelpSection.js';
+import ProductAccessNotice from '../components/ProductAccessNotice.js';
 import StoreSwitch, { type StorePreferences } from '../components/StoreSwitch.js';
 import {
   ADMIN_LANGUAGE_PREFERENCE_KEY,
@@ -17,6 +18,7 @@ import {
   writeAdminLanguagePreference,
 } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
+import { lacksProductAccess } from '../shared/admin-request.js';
 import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client.js';
 
 const destinations = [
@@ -40,6 +42,7 @@ const automaticLanguageValue = 'automatic';
 
 function MerchantSettings({ real = false }: { real?: boolean }) {
   const [canReadPrivacy, setCanReadPrivacy] = useState(false);
+  const [forbidden, setForbidden] = useState(false);
   const [preferences, setPreferences] = useState<StorePreferences | null>(null);
   useEffect(() => {
     if (!real) return;
@@ -52,7 +55,9 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
       (view) => {
         if (mounted) setCanReadPrivacy(view.canReadPrivacy === true);
       },
-      () => {},
+      (error: unknown) => {
+        if (mounted && lacksProductAccess(error)) setForbidden(true);
+      },
     );
     return () => {
       mounted = false;
@@ -162,7 +167,12 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
           ))}
         </s-select>
       </s-section>
-      {real && (
+      {real && forbidden && (
+        <s-section heading={translateUi('settings:storeSwitch.heading')}>
+          <ProductAccessNotice />
+        </s-section>
+      )}
+      {real && !forbidden && (
         <>
           <StoreSwitch
             id="customer-artwork-email"
