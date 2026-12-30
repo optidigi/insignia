@@ -148,7 +148,7 @@ for (const [status, kind] of [
         credentialState: 'absent',
       },
     ]);
-    assert.deepEqual(levels, [status === 401 || status === 403 ? ERROR : WARN]);
+    assert.deepEqual(levels, [status === 403 ? ERROR : WARN]);
     assert.deepEqual(rejected, status === 401 ? [{ shopId, installationGeneration: '2', credentialVersion: '4' }] : []);
   });
 }
@@ -302,23 +302,29 @@ test('order discovery that Shopify keeps failing is an error once its window is 
   for (const [minutes, failure] of [
     [0, new ShopifyOrderReadError('provider_unavailable', 503)],
     [5, new WorkerCredentialError('refresh_server_failure')],
+    [7, new ShopifyOrderReadError('access_denied', 401)],
     [8, new ShopifyOrderReadError('provider_order_error', 500)],
     [9, new ShopifyOrderReadError('provider_unavailable')],
     [10, new ShopifyOrderReadError('provider_unavailable', 503)],
+    [11, new ShopifyOrderReadError('access_denied', 401)],
   ] as const) {
     clock.now = now + minutes * 60_000;
     await discoveryFailure(report, async () => {
       throw failure;
     });
   }
-  assert.deepEqual(levels, [WARN, WARN, WARN, WARN, ERROR]);
+  assert.deepEqual(levels, [WARN, WARN, WARN, WARN, WARN, ERROR, ERROR]);
 });
 
-test('a task that comes back to a store after its own interval still tells a lasting outage from a passing one', async () => {
+test('a task that comes back to a store after its own interval still tells a lasting outage or refused token from a passing one', async () => {
   for (const [task, cause, minutes] of [
     ['LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', new PublicationAdminError('provider_unavailable'), 5],
     ['PRODUCT_PRESENCE_UNAVAILABLE', new ShopifyAdminUnavailableError('Catalog read failed', 'http_5xx'), 65],
     ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError('HTTP_5XX'), 8 * 60],
+    // Shopify refuses the token a moment before we hear of an uninstall.
+    ['LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', new PublicationAdminError('unauthorized'), 5],
+    ['PRODUCT_PRESENCE_UNAVAILABLE', new CatalogReadError('http_error', 'Catalog read failed', 401), 65],
+    ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError('HTTP_401'), 8 * 60],
   ] as const) {
     const { levels, clock, report } = reporter(null);
     const fail = (target = claim) => report(task, new WorkerTargetFailure(target, cause));
@@ -416,12 +422,14 @@ test('a refresh that a frozen store refuses keeps its status up to the saved cod
   assert.deepEqual(failed, ['STORE_FROZEN']);
 });
 
-test('a refusal is an error at once in every task', async () => {
+test('a missing permission or another refusal is an error at once in every task', async () => {
   const { levels, report } = reporter(null);
   const refusals = [
-    ['LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', new PublicationAdminError('unauthorized')],
+    ['LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', new PublicationAdminError('forbidden', 403)],
+    ['LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE', new PublicationAdminError('forbidden')],
     ['PURCHASE_DISCOVERY_UNAVAILABLE', new ShopifyOrderReadError('provider_order_error')],
-    ['PRODUCT_PRESENCE_UNAVAILABLE', new CatalogReadError('http_error', 'Catalog read failed', 401)],
+    ['PRODUCT_PRESENCE_UNAVAILABLE', new CatalogReadError('http_error', 'Catalog read failed', 403)],
+    ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError('HTTP_403', 403)],
     ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError('HTTP_OTHER')],
     ['UNINSTALL_ENROLLMENT_UNAVAILABLE', new UninstallSubscriptionError()],
   ] as const;

@@ -186,7 +186,7 @@ JOIN m4_publication_progress p USING (shop_id, config_id, operation_id) ORDER BY
 
 Run the queries as the schema owner; none selects a token. Change a switch in infra's `apps/insignia/compose.yaml`; it needs a worker restart.
 
-**Product presence** (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables). Marks setups whose product was deleted in Shopify, and logs `product_presence` with a count. `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is a failed read of one shop: nothing is written, and it is tried again after an hour. No answer from Shopify is a warning the first time and an error the second.
+**Product presence** (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables). Marks setups whose product was deleted in Shopify, and logs `product_presence` with a count. `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is a failed read of one shop: nothing is written, and it is tried again after an hour. No answer from Shopify or a refused token (401) is a warning the first time and an error the second.
 
 **Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. To switch on:
 
@@ -225,7 +225,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 **Leftover product fields** (`INSIGNIA_LEFTOVER_PRODUCT_FIELDS`, on by default, `off` disables). Removes fields that an earlier installation or Shopify's Duplicate left, which keep a product from being bought ([publication flow](../../docs/architecture/publication-flow.md#after-a-reinstall)).
 - `leftover_product_fields` has the number of products cleaned.
-- `LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE` (`queue_job_rejected`, with `failureKind`): a page failed and is tried again after 5 minutes. No answer from Shopify is a warning for the first 10 minutes.
+- `LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE` (`queue_job_rejected`, with `failureKind`): a page failed and is tried again after 5 minutes. No answer from Shopify or a refused token (401) is a warning for the first 10 minutes.
 - `unrecorded_product_fields` (warn, once per product and worker start): products with finished Insignia fields but no recorded publish, left alone. Check for a restored database, or a duplicate whose fields Shopify dated later than expected.
 - Progress: `SELECT installation_generation,next_at,skipped,rereads,reread_at,watching,fenced_until FROM leftover_product_fields WHERE shop_id='<shopId>'`. `watching` is true once all products were read; `reread_at` is set while a product with an open publish is left out.
 
