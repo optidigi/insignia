@@ -436,10 +436,10 @@ test("another tab's token exchange waits for a publish's Function reads and writ
     assert.equal(whileInFlight, 0, `${operation}: no exchange while it is in flight`);
   };
   const staff = required(await f.services.authenticate(f.request()));
-  const { prepareDraft, capturePublicationPreviews } = f.ports();
+  const { prepareDraft, preparePublication, capturePublicationPreviews } = f.ports();
   await during('InsigniaCreateOwnedTransform', async () => required(prepareDraft)(staff));
   assert.ok(f.functions.state.validation, 'the Function setup went on after the exchange');
-  await during('InsigniaOwnedFunctions', () => required(f.services.inspectReadiness)(staff));
+  await during('InsigniaOwnedFunctions', async () => required(preparePublication)(staff));
   const image = { revisionId: 'image_1', width: 1, height: 1 };
   await during('M5001Product', () =>
     assert.rejects(

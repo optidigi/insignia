@@ -30,7 +30,6 @@
     "managePlan": "Gestisci il piano in Shopify",
     "viewPlans": "Visualizza i piani in Shopify",
     "subscriptionStatus": "Stato dell'abbonamento",
-    "ownerAccess": "Chiedi al proprietario del negozio di controllare il tuo accesso all'app in Shopify.",
     "reopenAccess": "Riapri Insignia da Shopify Admin per verificare il tuo accesso.",
     "verificationFailed": "Non è stato possibile verificare lo stato della fatturazione.",
     "developmentTerms": "Condizioni di prova per lo sviluppo",
@@ -607,6 +606,7 @@
     "readOnly": "Insignia usa queste statistiche per migliorare l’app, senza nomi, contenuti degli ordini né nulla che identifichi i tuoi clienti. Solo il personale che può modificare Insignia può cambiare questa opzione."
   },
   "storeSwitch": {
+    "heading": "Preferenze del negozio",
     "unavailable": "Non è stato possibile caricare questa impostazione. Ricarica la pagina per riprovare.",
     "saving": "Salvataggio…",
     "retry": "Riprova",

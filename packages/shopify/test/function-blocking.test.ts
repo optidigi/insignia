@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { FUNCTION_BLOCKING_WAIT_MS, promoteOwnedFunctionBlocking } from '../src/function-blocking.js';
-import type { PublicationAdminTransport } from '../src/publication-admin.js';
+import { PublicationAdminError, type PublicationAdminTransport } from '../src/publication-admin.js';
 
 const tenant = {
   shopId: 'synthetic',
@@ -153,6 +153,22 @@ test('a promotion stopped part-way resumes from what the store shows', async () 
   });
   expect(await run(blocked.transport)).toEqual({ outcome: 'PROMOTED' });
   expect(blocked.writes).toEqual(['function_transform_delete', 'function_transform_create_blocking']);
+});
+
+test('a write Shopify refuses to this staff member is named as such, and the next publisher goes on from there', async () => {
+  const s = store({ transform: deployment('transform', false, 40), validation: deployment('validation', false, 40) });
+  const employee: PublicationAdminTransport = {
+    async execute(request, beforeSend) {
+      if (request.operation === 'function_transform_delete') {
+        expect(beforeSend?.()).toBe(true);
+        throw new PublicationAdminError('staff_refused');
+      }
+      return s.transport.execute(request, beforeSend);
+    },
+  };
+  expect(await run(employee)).toEqual({ outcome: 'STAFF_REFUSED' });
+  expect(s.state.transform?.blockOnFailure).toBe(false);
+  expect(await run(s.transport)).toEqual({ outcome: 'PROMOTED' });
 });
 
 test('a write whose readback disagrees stops before the next write', async () => {

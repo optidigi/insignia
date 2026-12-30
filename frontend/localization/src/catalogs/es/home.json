@@ -36,7 +36,6 @@
     "viewOrders": "Ver pedidos"
   },
   "permissions": {
-    "products": "Tu cuenta no tiene acceso a la configuración de productos.",
     "orders": "Para consultar los pedidos y diseños, necesitas acceso a los pedidos en Shopify.",
     "review": "Revisar los permisos de la aplicación"
   },

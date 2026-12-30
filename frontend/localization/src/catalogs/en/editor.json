@@ -785,6 +785,7 @@
       "storePreparingAt_one": "Your store is still being set up for product customization, so nothing was published. You can publish again from {{time}}.",
       "storePreparingAt_other": "Your store is still being set up for product customization, so nothing was published. You can publish again from {{time}}.",
       "storeSetupInterrupted": "Setting up your store for product customization was interrupted, so nothing was published. Publish again to continue.",
+      "storeSetupPermissionRequired": "Your Shopify account doesn’t have the permissions to set up this store for Insignia, so nothing was published. Ask the store owner to publish this product.",
       "installationChanged": "Insignia was reinstalled after this publish started, so nothing was published. Reload this page, then publish again.",
       "shopCurrencyChanged": "The shop currency changed after this draft was made. Reload to review your prices in the new currency. Reloading discards the changes you have not saved.",
       "methodLinksChanged": "The methods linked to this product changed after this draft was made. Reload to review them. Reloading discards the changes you have not saved.",

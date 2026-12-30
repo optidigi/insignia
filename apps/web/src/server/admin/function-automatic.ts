@@ -13,7 +13,7 @@ export type AutomaticFunctionResult =
   | { state: 'PRESENT' | 'PROMOTED' }
   /** Fail open until ready (spec §6.2). */
   | { state: 'CREATED' | 'WAITING'; readyAt: string }
-  | { state: 'STOPPED' | 'OWNER_ACTION_REQUIRED' | 'UNREAD' }
+  | { state: 'STOPPED' | 'STAFF_REFUSED' | 'OWNER_ACTION_REQUIRED' | 'UNREAD' }
   | { state: 'DEFERRED'; readyAt?: string };
 
 function memoryJournal(): FunctionSetupJournal {
@@ -50,7 +50,7 @@ export async function ensureStoreFunctions(input: {
       clock: input.clock,
     }).readDeployments(input.tenant, input.expected);
   } catch {
-    // Unreadable with this staff member's token: nothing is known, so nothing is written here.
+    // Nothing is known, so nothing is written here.
     return { state: 'UNREAD' };
   }
   if (owned.transform === 'present' && owned.validation === 'present') return { state: 'PRESENT' };
@@ -114,6 +114,7 @@ export async function ensureStoreFunctions(input: {
     verifyAuthority: input.verifyAuthority,
     verifyClosingAuthority: input.verifyAuthority,
   });
+  if (result.staffRefused) return { state: 'STAFF_REFUSED' };
   // The wait runs from Shopify's own createdAt of the newest non-blocking deployment (spec §6.2).
   const createdAt = Date.parse(result.newestCreatedAt ?? '');
   return result.classification === 'FUNCTIONS_VERIFIED' && Number.isFinite(createdAt)

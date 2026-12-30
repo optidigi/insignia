@@ -293,7 +293,7 @@ async function openMerchantPage(
   // Registered last, so it answers before every route above.
   if (scenario.readDenied)
     await page.route(scenario.readDenied === 'products' ? /\/api\/admin\// : /\/api\/(admin|purchases)\//, (route) =>
-      route.fulfill({ status: 403, json: { error: 'Read permission required' } }),
+      route.fulfill({ status: 403, json: { error: 'Read permission required', code: 'READ_PERMISSION_REQUIRED' } }),
     );
   const url = `${server.base}${path}${scenario.locale ? `?locale=${scenario.locale}` : ''}`;
   await page.goto(scenario.embedded ? `${adminHost}?app=${encodeURIComponent(url)}` : url);
@@ -747,7 +747,12 @@ test('staff with order access only find their orders on Home, beside the notice 
     readDenied: 'products',
     orders: 'test-only',
   });
-  await page.getByText('Your account doesn’t have access to product setup.', { exact: true }).waitFor();
+  await page
+    .getByText(
+      'You need the Products permission in Shopify to see this. Ask the store owner to give your account that permission.',
+      { exact: true },
+    )
+    .waitFor();
   assert.equal(await page.locator('[href="/admin/orders"]').filter({ hasText: 'View all orders' }).count(), 1);
   assert.equal(await page.getByRole('heading', { name: 'Insignia needs access to your products' }).count(), 0);
 });

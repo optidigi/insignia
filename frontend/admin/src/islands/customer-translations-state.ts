@@ -9,7 +9,13 @@ export type CustomerWordingValidation =
   | { status: 'invalid'; issues: readonly CustomerWordingValidationIssue[] };
 
 export type CustomerTranslationsLoadError =
-  'invalid-shop' | 'storage-unavailable' | 'storage-read-failed' | 'invalid-record' | 'storage-clear-failed' | 'busy';
+  | 'invalid-shop'
+  | 'storage-unavailable'
+  | 'storage-read-failed'
+  | 'invalid-record'
+  | 'storage-clear-failed'
+  | 'busy'
+  | 'forbidden';
 type CustomerTranslationsSaveError = 'storage-write-failed' | 'busy';
 type CustomerTranslationsIssue = CustomerWordingValidationIssue & { locale: string };
 type CustomerTranslationsPhase = 'loading' | 'ready' | 'error';

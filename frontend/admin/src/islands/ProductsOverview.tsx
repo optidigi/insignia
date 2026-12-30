@@ -12,13 +12,14 @@ import AdminResourceTable, {
 } from '../components/AdminResourceTable';
 import AdminValueSummary from '../components/AdminValueSummary';
 import CustomerPreviewFix from '../components/CustomerPreviewFix';
+import ProductAccessNotice from '../components/ProductAccessNotice.js';
 import ProductsTableSkeleton from '../components/ProductsTableSkeleton';
 import type { CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
 import ChooseProductsDialog from '../plan/choose-products-dialog';
 import PlanProductsMessage from '../plan/plan-products-message';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
-import { authenticatedJson } from '../shared/admin-request';
+import { authenticatedJson, lacksProductAccess } from '../shared/admin-request';
 import type { CatalogProduct } from '../shared/admin-view';
 import { createShopifyProduct } from '../shared/create-product.ts';
 import { withEmbeddedContext } from '../shared/embedded-context.ts';
@@ -190,7 +191,12 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     } catch (error) {
       if (request !== sequence.current) return;
       const status = typeof error === 'object' && error !== null && 'status' in error ? error.status : null;
-      dispatch({ type: 'read-failed', denied: status === 401 || status === 403, request });
+      const reason = lacksProductAccess(error)
+        ? 'forbidden'
+        : status === 401 || status === 403
+          ? 'session'
+          : 'unavailable';
+      dispatch({ type: 'read-failed', reason, request });
     }
   }
   useEffect(() => {
@@ -482,6 +488,14 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       </div>
     </div>
   );
+  if (state.kind === 'error' && state.reason === 'forbidden')
+    return (
+      <s-page heading={t('products:pageTitle')} inlineSize="large">
+        <s-section>
+          <ProductAccessNotice />
+        </s-section>
+      </s-page>
+    );
   return (
     <s-page heading={t('products:pageTitle')} inlineSize="large">
       <s-button slot="secondary-actions" href="shopify://admin/products" target="_top">
@@ -602,7 +616,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             <s-banner tone="critical" heading={t('products:errors.loadHeading')}>
               <s-stack gap="base">
                 <s-paragraph>
-                  {state.denied ? t('products:errors.access') : t('products:errors.unavailable')}
+                  {state.reason === 'session' ? t('products:errors.access') : t('products:errors.unavailable')}
                 </s-paragraph>
                 <s-button onClick={() => void load(appliedSearch, cursors, true)}>{t('common:actions.retry')}</s-button>
               </s-stack>

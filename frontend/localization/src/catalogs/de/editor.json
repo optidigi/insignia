@@ -785,6 +785,7 @@
       "storePreparingAt_one": "Ihr Shop wird noch für Produktanpassungen eingerichtet, daher wurde nichts veröffentlicht. Sie können ab {{time}} erneut veröffentlichen.",
       "storePreparingAt_other": "Ihr Shop wird noch für Produktanpassungen eingerichtet, daher wurde nichts veröffentlicht. Sie können ab {{time}} erneut veröffentlichen.",
       "storeSetupInterrupted": "Die Einrichtung Ihres Shops für Produktanpassungen wurde unterbrochen, daher wurde nichts veröffentlicht. Veröffentlichen Sie erneut, um fortzufahren.",
+      "storeSetupPermissionRequired": "Ihr Shopify-Konto hat nicht die nötigen Berechtigungen, um diesen Shop für Insignia einzurichten, daher wurde nichts veröffentlicht. Bitten Sie die Shop-Inhaberin oder den Shop-Inhaber, dieses Produkt zu veröffentlichen.",
       "installationChanged": "Insignia wurde neu installiert, nachdem diese Veröffentlichung begonnen hatte, daher wurde nichts veröffentlicht. Laden Sie die Seite neu und veröffentlichen Sie dann erneut.",
       "shopCurrencyChanged": "Die Shopwährung hat sich geändert, nachdem dieser Entwurf erstellt wurde. Laden Sie die Seite neu, um Ihre Preise in der neuen Währung zu prüfen. Beim Neuladen gehen die nicht gespeicherten Änderungen verloren.",
       "methodLinksChanged": "Die mit diesem Produkt verknüpften Veredelungsverfahren haben sich geändert, nachdem dieser Entwurf erstellt wurde. Laden Sie die Seite neu, um sie zu prüfen. Beim Neuladen gehen die nicht gespeicherten Änderungen verloren.",

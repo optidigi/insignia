@@ -1,4 +1,4 @@
-import type { createMerchantConfigService } from '../merchant-config.js';
+import { type createMerchantConfigService, STORE_SETUP_REFUSED } from '../merchant-config.ts';
 import type { PublicationAuthority } from './publication-authority.ts';
 import { prepareSigningForPublication } from './publication-signing.ts';
 import { publicationStage } from './publication-timing.ts';
@@ -45,6 +45,10 @@ export function createPublicationPreparation({
         code: 'STORE_SETUP_INTERRUPTED' as const,
         reason: 'Setting up your store was interrupted and nothing was published. Publish again.',
       };
+    }
+    if (functions.status === 'staff-refused') {
+      onStopped('FUNCTIONS_STAFF_REFUSED');
+      return { ready: false, ...STORE_SETUP_REFUSED };
     }
     if (functions.status !== 'ready') {
       onStopped('FUNCTIONS_SETUP');

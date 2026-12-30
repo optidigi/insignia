@@ -9,12 +9,13 @@ import {
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { AdminNotFound } from '../components/AdminNotFound';
 import { productSaveBarId } from '../components/AdminSaveBar.tsx';
+import ProductAccessNotice from '../components/ProductAccessNotice.js';
 import { previewInStore } from '../placement/placement-customer-preview.mts';
 import { linkedPhotosOf, withLinkedPhotos } from '../placement/placement-linked-photos.mts';
 import ChooseProductsDialog from '../plan/choose-products-dialog';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
-import { authenticatedJson, isShopifyBusy, isUnansweredRequest } from '../shared/admin-request';
+import { authenticatedJson, isShopifyBusy, isUnansweredRequest, lacksProductAccess } from '../shared/admin-request';
 import type { ConfigView } from '../shared/admin-view';
 import { sessionStore } from '../shared/browser-storage';
 import {
@@ -308,7 +309,7 @@ function SelectedProductContainer({
         : previous,
     );
   }
-  function denied() {
+  function denied(status?: number) {
     requestVersion.current++;
     activity.current++;
     client.current?.dispose();
@@ -323,7 +324,7 @@ function SelectedProductContainer({
     setInitial(null);
     setSettled(undefined);
     setView(null);
-    observeProduct({ type: 'access-revoked', request: requestVersion.current, status: 403, message: '' });
+    observeProduct({ type: 'access-revoked', request: requestVersion.current, status, message: '' });
     setRemote('failed');
   }
   async function authorizedRequest(path: string, init?: RequestInit): Promise<unknown> {
@@ -430,8 +431,10 @@ function SelectedProductContainer({
       const ownedClient = createSelectedProductClient({
         productId,
         storage: sessionStore(),
-        onDenied: () => {
-          if (version === requestVersion.current) denied();
+        onDenied: (error) => {
+          // In an open editor the refusal is about this session or a write, not about seeing products.
+          if (version === requestVersion.current)
+            denied(client.current !== ownedClient && lacksProductAccess(error) ? 403 : undefined);
         },
         onEditPermission: (value) => {
           if (version !== requestVersion.current) return;
@@ -518,7 +521,12 @@ function SelectedProductContainer({
               ? 'appearance'
               : null,
         );
-        observeProduct({ type: 'read-failed', request: version, status: undefined, message: '' });
+        observeProduct({
+          type: 'read-failed',
+          request: version,
+          status: lacksProductAccess(error) ? 403 : undefined,
+          message: '',
+        });
       }
     } finally {
       ownedMedia?.dispose();
@@ -1103,6 +1111,14 @@ function SelectedProductContainer({
         }
       : null;
   if (productRead.phase === 'missing' && !initial) return <AdminNotFound t={t} />;
+  if (productRead.status === 403 && !initial)
+    return (
+      <s-page heading={t('products:pageTitle')}>
+        <s-section>
+          <ProductAccessNotice />
+        </s-section>
+      </s-page>
+    );
   const loadFailure = failed && !initial && (
     <s-page heading={t('editor:placementWorkflowPreview.productCouldNotBeLoaded')}>
       <s-banner tone="critical">

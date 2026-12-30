@@ -9,7 +9,12 @@ import type {
   OnlineStaffGrant,
   PublicationTenant,
 } from '@insignia/shopify';
-import { hasAdminAccessScope, type RuntimeReleaseProfileName, resolveRuntimeReleaseProfile } from '@insignia/shopify';
+import {
+  hasAdminAccessScope,
+  isStaffRefusal,
+  type RuntimeReleaseProfileName,
+  resolveRuntimeReleaseProfile,
+} from '@insignia/shopify';
 export type SigningProvisionPlan = { keyId: number; firstDay: number; lastDay: number };
 export type SigningRuntimeIdentity = { appClientId: string; appId: string; appOrigin: string };
 type Operation =
@@ -26,7 +31,7 @@ type Operation =
   | 'SCHEDULE_RETIREMENT'
   | 'ACTIVATE_KEY';
 type AmbiguousOperation = 'CREATE_PENDING' | 'PUBLISH_CONFIG' | 'ACTIVATE_KEY' | null;
-type SigningProvisionStep = 'PLAN' | Operation | 'PRIOR_CONFIG' | 'RELEASE_READINESS';
+type SigningProvisionStep = 'PLAN' | Operation | 'PRIOR_CONFIG' | 'RELEASE_READINESS' | 'STAFF_REFUSED';
 export type SigningProvisionResult = {
   classification: 'SIGNING_KEY_CONFIG_PROVISIONED' | 'SIGNING_KEY_CONFIG_STOPPED';
   keyId: number | null;
@@ -468,7 +473,7 @@ export async function provisionSigningKey(
           error &&
           typeof error === 'object' &&
           'kind' in error &&
-          ['cas_conflict', 'not_dispatched'].includes(String(error.kind))
+          ['cas_conflict', 'not_dispatched', 'staff_refused'].includes(String(error.kind))
         )
           uncertain = null;
         throw error;
@@ -501,8 +506,9 @@ export async function provisionSigningKey(
       acceptedDay: ports.app.localDay(ports.now(), provider.ianaTimezone).ordinal,
     });
     completed = true;
-  } catch {
+  } catch (error) {
     /* Only closed facts survive; private provider and database errors never do. */
+    if (isStaffRefusal(error)) enter('STAFF_REFUSED');
   }
   const result: SigningProvisionResult = {
     classification: completed ? 'SIGNING_KEY_CONFIG_PROVISIONED' : 'SIGNING_KEY_CONFIG_STOPPED',

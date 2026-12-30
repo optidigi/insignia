@@ -30,7 +30,6 @@
     "managePlan": "Gestionar el plan en Shopify",
     "viewPlans": "Ver los planes en Shopify",
     "subscriptionStatus": "Estado de la suscripción",
-    "ownerAccess": "Pide al propietario de la tienda que compruebe tu acceso a la aplicación en Shopify.",
     "reopenAccess": "Vuelve a abrir Insignia desde el panel de control de Shopify para verificar tu acceso.",
     "verificationFailed": "No se pudo verificar el estado de facturación.",
     "developmentTerms": "Condiciones de prueba para desarrollo",
@@ -607,6 +606,7 @@
     "readOnly": "Insignia usa estas estadísticas para mejorar la aplicación, sin nombres, contenido de pedidos ni nada que identifique a tus clientes. Solo el personal que puede editar Insignia puede cambiarlo."
   },
   "storeSwitch": {
+    "heading": "Preferencias de la tienda",
     "unavailable": "No se ha podido cargar este ajuste. Vuelve a cargar la página para intentarlo de nuevo.",
     "saving": "Guardando…",
     "retry": "Intentar de nuevo",

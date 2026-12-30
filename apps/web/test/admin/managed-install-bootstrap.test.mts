@@ -180,8 +180,6 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
             validations: { nodes: [], pageInfo: { hasNextPage: false } },
           },
         });
-      if (query.includes('InsigniaReadPublicConfig'))
-        return Response.json({ data: { shop: { id: model.shopId, field: null } } });
       if (query.includes('M5001Product(') && model.rejectProductRead) {
         model.catalogReads++;
         model.rejectProductRead();
@@ -222,8 +220,12 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
       undefined,
       {
         enabled: true,
-        // As the sender does, which reads who the store is at once.
-        track: ({ shopId }, name) => void tracked.push([name, core.storeAnalytics.identity(shopId)]),
+        // As the sender does, which reads who the store is at once and lets a failed read go.
+        track({ shopId }, name) {
+          const store = core.storeAnalytics.identity(shopId);
+          store.catch(() => {});
+          tracked.push([name, store]);
+        },
       },
     );
     assert.ok(services);
@@ -281,11 +283,15 @@ test(
       assert.equal(model.exchanges, 2);
       assert.equal(model.installationReads, 2);
       assert.equal(model.catalogReads, 1);
-      const readiness = await required(services.inspectReadiness)(required(again));
-      assert.equal(readiness.store.transform, 'missing');
-      assert.equal(readiness.store.validation, 'missing');
+      const looks = () => model.graphqlCalls.filter((operation) => operation === 'InsigniaOwnedFunctions').length;
+      const viewer = await required(services.inspectReadiness)(required(again));
+      assert.deepEqual([viewer.canRead, viewer.canEdit], [true, false]);
+      model.userScopes = 'read_products,write_products';
+      const editor = required(await services.authenticate(request(), { fresh: true }));
+      const readiness = await required(services.inspectReadiness)(editor);
+      assert.deepEqual([readiness.canRead, readiness.canEdit], [true, true]);
+      assert.equal(looks(), 0, 'staff rights need no look at the store');
       assert.equal(readiness.signingKeyPresent, false);
-      assert.equal(readiness.publicConfigPresent, false);
       assert.equal(readiness.commercialConfigured, false);
       assert.equal(readiness.ianaTimezone, 'America/New_York');
       assert.equal(readiness.installationGeneration, '1');
@@ -552,7 +558,7 @@ test(
       assert.match(required(response.headers.get('Vary')), /Authorization/);
       const body = await response.json();
       assert.equal(body.shop, shop);
-      assert.equal(body.store.transform, 'missing');
+      assert.deepEqual([body.canRead, body.canEdit], [true, true]);
       assert.equal(
         (await handleAdminRequest(new Request(`${url}?shop=wrong.myshopify.com`, { headers }), services, route)).status,
         403,

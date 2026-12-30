@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { CONFIG_DRAFT_STORAGE_VERSION, createDurableCore } from '@insignia/database';
+import { PublicationAdminError } from '@insignia/shopify';
 import { Pool } from 'pg';
+import { STORE_SETUP_REFUSED } from '../../src/server/merchant-config.ts';
 import { createProductionConfigService, required } from './support/fixtures.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
 import { createSyntheticActivation } from './support/synthetic-activation.mts';
@@ -87,6 +89,7 @@ async function run(mode: string) {
     async set(target) {
       remoteWrites++;
       if (mode === 'unanswered') throw { kind: 'ambiguous_write' };
+      if (mode === 'write-refused') throw new PublicationAdminError('staff_refused');
       const current = fields.get(target.field);
       assert.equal(current?.compareDigest ?? null, target.compareDigest);
       const result = observed(target, target.value);
@@ -127,6 +130,7 @@ async function run(mode: string) {
           reason: 'Setup interrupted',
           code: 'STORE_SETUP_INTERRUPTED' as const,
         };
+      if (mode === 'store-refused') return { ready: false, ...STORE_SETUP_REFUSED };
       if (mode === 'store-preparing')
         return {
           ready: false,
@@ -264,7 +268,19 @@ async function run(mode: string) {
       draftVersion: saved.draftVersion,
       idempotencyKey: `publish-${mode}`,
     });
-    if (mode === 'setup-waiting' || mode === 'store-preparing' || mode === 'store-interrupted') {
+    if (mode === 'write-refused') {
+      assert.deepEqual(published, {
+        kind: 'invalid',
+        code: 'STORE_SETUP_PERMISSION_REQUIRED',
+        message: STORE_SETUP_REFUSED.reason,
+      });
+      assert.equal(remoteWrites, 1, 'a refusal is final for this staff member, so it is not tried again');
+      assert.equal(fields.size, 0, 'nothing was written');
+      const { publication: open } = required((await service.read(actor, productId)).config);
+      assert.equal(open.state, 'PUBLISH_REQUESTED', 'someone with the right can continue it');
+      return;
+    }
+    if (['setup-waiting', 'store-preparing', 'store-interrupted', 'store-refused'].includes(mode)) {
       assert.equal(published.kind, 'invalid');
       assert.equal(
         published.kind === 'invalid' && published.code,
@@ -272,7 +288,9 @@ async function run(mode: string) {
           ? 'PUBLICATION_UNAVAILABLE'
           : mode === 'store-interrupted'
             ? 'STORE_SETUP_INTERRUPTED'
-            : 'STORE_PREPARING',
+            : mode === 'store-refused'
+              ? 'STORE_SETUP_PERMISSION_REQUIRED'
+              : 'STORE_PREPARING',
       );
       assert.equal(
         published.kind === 'invalid' && published.readyAt,
@@ -367,6 +385,14 @@ test('publication waits for internal signing preparation before durable intent o
   await run('setup-waiting');
   await run('store-preparing');
   await run('store-interrupted');
+  await run('store-refused');
+});
+
+test('a publish whose write Shopify refuses to this staff member says so and leaves the product as it was', {
+  skip: !database,
+  timeout: 30000,
+}, async () => {
+  await run('write-refused');
 });
 
 test('#945: a publish on Free replaces a chosen product deleted in Shopify, unless the choice changed', {

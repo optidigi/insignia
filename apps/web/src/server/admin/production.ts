@@ -17,6 +17,7 @@ import { Pool } from 'pg';
 import { loadCredentialKeys } from '../../../../worker/src/config.ts';
 import { WEB_LOCKING_POOL_TIMEOUTS } from '../database-pool.ts';
 import { createMerchantConfigService } from '../merchant-config.js';
+import { createShopCredentials } from '../shop-credentials.ts';
 import { createSignerClient, type SignerClient } from '../signer-client.ts';
 import { webUsage } from '../usage.ts';
 import type { AdminActor, AdminServices } from './contracts.js';
@@ -101,11 +102,15 @@ export function createProductionAdminServices(
   const sessions = createStaffSessions({ core, shopify, enrollUninstall, offlineBootstrap, logger, track });
   const { active, grant } = sessions;
   const { functions } = releaseProfile;
-  const observe = observeStore ?? createStoreObserver({ appId, appClientId: apiKey, functions, sessions });
+  const shop = offlineBootstrap
+    ? createShopCredentials({ core, clientId: apiKey, clientSecret: apiSecret, fetchImpl: fetch })
+    : null;
+  const observe = observeStore ?? createStoreObserver({ appId, appClientId: apiKey, functions, sessions, shop });
   const authority = createPublicationAuthority({ sessions, observe });
   const storeFunctions = createStoreFunctionSetup({
     app: storeSetup && appId ? { id: appId, clientId: apiKey } : null,
     sessions,
+    shop,
     functions,
     authority,
     logger,
@@ -194,6 +199,7 @@ export function createProductionAdminServices(
         releaseProfile,
         shopify,
         sessions,
+        shop,
         signer: signerClient,
       })
     : undefined;
@@ -298,7 +304,6 @@ export function createProductionAdminServices(
       core,
       appId,
       sessions,
-      observe,
       commercialConfigured: partner !== null && policy !== null && appGid !== null,
     }),
     async shopTimeZone(actor) {
