@@ -1,5 +1,6 @@
 import { MERCHANT_PHOTO_LATE, MERCHANT_PHOTO_MAX_BYTES, MERCHANT_PHOTO_TOKEN_MARGIN_MS } from '@insignia/contracts';
 import { AdminOnlineIdentityError } from '@insignia/shopify';
+import { READ_PERMISSION_REQUIRED } from '../../shared/config-rejection.ts';
 import type { AdminServices } from './contracts.js';
 import {
   adminBusy,
@@ -46,7 +47,7 @@ export async function handleMerchantMediaRequest(
   try {
     const actor = await services.authenticate(request);
     if (!validActor(actor, Date.now())) return adminJson(401, { error: 'Authentication required' });
-    if (!actor.canRead) return adminJson(403, { error: 'Read permission required' });
+    if (!actor.canRead) return adminJson(403, { error: 'Read permission required', code: READ_PERMISSION_REQUIRED });
     if (!/^gid:\/\/shopify\/Product\/[1-9][0-9]{0,19}$/.test(productId))
       return adminJson(404, { error: 'Product not found' });
     const url = new URL(request.url);

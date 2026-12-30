@@ -1,20 +1,17 @@
 import { localDay } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import type { AdminServices } from './contracts.js';
-import type { createStoreObserver } from './publication-authority.ts';
 import type { StaffSessions } from './staff-session.ts';
 
 export function createTechnicalReadiness({
   core,
   appId,
   sessions,
-  observe,
   commercialConfigured,
 }: {
   core: DurableCore;
   appId: string | undefined;
   sessions: Pick<StaffSessions, 'active' | 'grant' | 'timeZone'>;
-  observe: ReturnType<typeof createStoreObserver>;
   commercialConfigured: boolean;
 }): NonNullable<AdminServices['inspectReadiness']> {
   const { active, grant, timeZone } = sessions;
@@ -26,7 +23,6 @@ export function createTechnicalReadiness({
       shopId: actor.tenantShopId,
       installationGeneration: actor.installationGeneration,
     };
-    const store = actor.canEdit ? await observe(actor) : null;
     const keysScope = await core.signingKeys.getActiveScope(scope.shopId, scope.installationGeneration);
     const keys = keysScope ? await core.signingKeys.list(keysScope) : [];
     const ianaTimezone = timeZone(actor);
@@ -46,7 +42,6 @@ export function createTechnicalReadiness({
       canEdit: actor.canEdit,
       ianaTimezone,
       merchantDay,
-      store,
       signingKeyPresent: keys.some(
         (key) =>
           ['pending', 'active'].includes(key.state) &&

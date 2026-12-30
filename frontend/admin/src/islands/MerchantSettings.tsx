@@ -18,7 +18,7 @@ import {
   writeAdminLanguagePreference,
 } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
-import { isForbidden } from '../shared/admin-request.js';
+import { lacksProductAccess } from '../shared/admin-request.js';
 import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client.js';
 
 const destinations = [
@@ -56,7 +56,7 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
         if (mounted) setCanReadPrivacy(view.canReadPrivacy === true);
       },
       (error: unknown) => {
-        if (mounted && isForbidden(error)) setForbidden(true);
+        if (mounted && lacksProductAccess(error)) setForbidden(true);
       },
     );
     return () => {

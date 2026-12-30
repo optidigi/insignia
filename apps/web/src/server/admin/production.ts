@@ -304,7 +304,6 @@ export function createProductionAdminServices(
       core,
       appId,
       sessions,
-      observe,
       commercialConfigured: partner !== null && policy !== null && appGid !== null,
     }),
     async shopTimeZone(actor) {

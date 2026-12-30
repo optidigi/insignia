@@ -51,11 +51,15 @@ test('failed shop discovery uses existing load failure/retry and never reads ano
   workflow.dispose();
 });
 
-test('a refused read says the account has no access, for the shop and for the stored wording', async () => {
-  const refuse = () => {
-    throw Object.assign(new Error('Read permission required'), { status: 403 });
-  };
-  for (const refused of ['shop', 'wording']) {
+test('only a read refused for product rights says so, for the shop and for the stored wording', async () => {
+  for (const [refused, code, reason] of [
+    ['shop', 'READ_PERMISSION_REQUIRED', 'forbidden'],
+    ['wording', 'READ_PERMISSION_REQUIRED', 'forbidden'],
+    ['wording', undefined, 'storage-read-failed'],
+  ] as const) {
+    const refuse = () => {
+      throw Object.assign(new Error('Refused'), { status: 403, code });
+    };
     const workflow = createCustomerTranslationsWorkflow({
       shop: null,
       resolveShop: async () => (refused === 'shop' ? refuse() : 'verified.myshopify.com'),
@@ -63,7 +67,7 @@ test('a refused read says the account has no access, for the shop and for the st
       storage: { read: refuse, write: () => {}, remove: () => {} },
     });
     assert.equal(await workflow.load(), false);
-    assert.equal(workflow.getSnapshot().error, 'forbidden', refused);
+    assert.equal(workflow.getSnapshot().error, reason, refused);
     workflow.dispose();
   }
 });

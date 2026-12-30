@@ -19,7 +19,7 @@ import ChooseProductsDialog from '../plan/choose-products-dialog';
 import PlanProductsMessage from '../plan/plan-products-message';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
-import { authenticatedJson } from '../shared/admin-request';
+import { authenticatedJson, lacksProductAccess } from '../shared/admin-request';
 import type { CatalogProduct } from '../shared/admin-view';
 import { createShopifyProduct } from '../shared/create-product.ts';
 import { withEmbeddedContext } from '../shared/embedded-context.ts';
@@ -191,7 +191,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     } catch (error) {
       if (request !== sequence.current) return;
       const status = typeof error === 'object' && error !== null && 'status' in error ? error.status : null;
-      const reason = status === 403 ? 'forbidden' : status === 401 ? 'session' : 'unavailable';
+      const reason = lacksProductAccess(error)
+        ? 'forbidden'
+        : status === 401 || status === 403
+          ? 'session'
+          : 'unavailable';
       dispatch({ type: 'read-failed', reason, request });
     }
   }

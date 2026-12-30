@@ -15,7 +15,7 @@ import { linkedPhotosOf, withLinkedPhotos } from '../placement/placement-linked-
 import ChooseProductsDialog from '../plan/choose-products-dialog';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
-import { authenticatedJson, isForbidden, isShopifyBusy, isUnansweredRequest } from '../shared/admin-request';
+import { authenticatedJson, isShopifyBusy, isUnansweredRequest, lacksProductAccess } from '../shared/admin-request';
 import type { ConfigView } from '../shared/admin-view';
 import { sessionStore } from '../shared/browser-storage';
 import {
@@ -434,7 +434,7 @@ function SelectedProductContainer({
         onDenied: (error) => {
           // In an open editor the refusal is about this session or a write, not about seeing products.
           if (version === requestVersion.current)
-            denied(client.current !== ownedClient && isForbidden(error) ? 403 : undefined);
+            denied(client.current !== ownedClient && lacksProductAccess(error) ? 403 : undefined);
         },
         onEditPermission: (value) => {
           if (version !== requestVersion.current) return;
@@ -524,7 +524,7 @@ function SelectedProductContainer({
         observeProduct({
           type: 'read-failed',
           request: version,
-          status: isForbidden(error) ? 403 : undefined,
+          status: lacksProductAccess(error) ? 403 : undefined,
           message: '',
         });
       }

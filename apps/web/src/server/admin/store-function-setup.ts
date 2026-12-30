@@ -12,7 +12,7 @@ import {
   storeFunctionsStatus,
   trackStorePreparation,
 } from './store-functions.ts';
-import { type AdminCredentials, storeTransport } from './store-transport.ts';
+import { type ShopCredentials, storeTransport } from './store-transport.ts';
 
 const FUNCTION_BLOCKING_LOG: Partial<Record<AutomaticFunctionResult['state'], FunctionBlockingStage>> = {
   CREATED: 'CREATED_NON_BLOCKING',
@@ -41,7 +41,7 @@ export function createStoreFunctionSetup({
 }: {
   app: { id: string; clientId: string } | null;
   sessions: Pick<StaffSessions, 'active' | 'grant' | 'call' | 'authenticateFresh' | 'correlationId'>;
-  shop: AdminCredentials | null;
+  shop: ShopCredentials | null;
   functions: FunctionBuild;
   authority: Pick<PublicationAuthority, 'verify'>;
   logger: Observability['logger'];
@@ -93,7 +93,13 @@ export function createStoreFunctionSetup({
           expected: expectedReleaseFunctions(app.clientId, functions),
           active: sessions.active,
           grant: sessions.grant,
-          transportFor: (staff) => storeTransport({ staff, shop, call: (run) => sessions.call(actor, run) }),
+          transportFor: (staff) =>
+            storeTransport({
+              staff,
+              owner: actor.isAccountOwner === true,
+              shop,
+              call: (run) => sessions.call(actor, run),
+            }),
           onCreating,
           authenticateFresh: () => sessions.authenticateFresh(actor),
         }),

@@ -1,6 +1,5 @@
 /** None of these ports may trust a shop, product or staff identity from the browser body. */
 
-import type { StoreRelease } from '@insignia/application';
 import type {
   IncludedProductsPage,
   MethodConfiguration,
@@ -129,8 +128,6 @@ export interface AdminServices {
     canEdit: boolean;
     ianaTimezone: string;
     merchantDay: number;
-    /** Not read for staff who can't edit. */
-    store: StoreRelease | null;
     signingKeyPresent: boolean;
     commercialConfigured: boolean;
   }>;

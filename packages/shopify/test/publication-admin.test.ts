@@ -386,6 +386,17 @@ describe('a refusal for a missing right', () => {
     });
     await expect(port.create('transform', tenant, () => true)).rejects.toMatchObject({ kind: 'staff_refused' });
   });
+  test('stays ambiguous for a write unless its own result is null', async () => {
+    const created = { cartTransform: { id: 'gid://shopify/CartTransform/1' }, userErrors: [] };
+    for (const body of [{ data: { cartTransformCreate: created }, ...denied }, denied]) {
+      const port = createFunctionProvisioningPort({
+        transport: transport(true, body),
+        appKey: 'synthetic-client',
+        functionIds: { transform: 'transform-id', validation: 'validation-id' },
+      });
+      await expect(port.create('transform', tenant, () => true)).rejects.toMatchObject({ kind: 'ambiguous_write' });
+    }
+  });
 });
 
 describe('product fields without a publication of their product', () => {

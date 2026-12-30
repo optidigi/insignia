@@ -1,4 +1,4 @@
-import { isForbidden, isShopifyBusy } from '../shared/admin-request.ts';
+import { isShopifyBusy, lacksProductAccess } from '../shared/admin-request.ts';
 import {
   type CustomerTranslationsLoadError,
   type CustomerTranslationsState,
@@ -115,7 +115,7 @@ export function createBrowserCustomerTranslationsStorage(): CustomerTranslations
 }
 
 const readFailure = (error: unknown): CustomerTranslationsLoadError =>
-  isShopifyBusy(error) ? 'busy' : isForbidden(error) ? 'forbidden' : 'storage-read-failed';
+  isShopifyBusy(error) ? 'busy' : lacksProductAccess(error) ? 'forbidden' : 'storage-read-failed';
 
 export function createCustomerTranslationsWorkflow(
   options: CustomerTranslationsWorkflowOptions,

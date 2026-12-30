@@ -142,10 +142,7 @@ exports[`the admin composition does the same work, in the same order, with the s
     "log info admin_authentication AUTHENTICATION_SUCCEEDED catalog success"
   ],
   "technical readiness": [
-    "sql select shops x3",
-    "sql select shop_credentials",
     "sql select shops",
-    "shopify InsigniaOwnedFunctions",
     "sql select signing_key_scope x2",
     "sql select signing_keys",
     "sql select shops"

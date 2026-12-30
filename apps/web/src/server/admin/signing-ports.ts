@@ -11,7 +11,7 @@ import {
 import type { SignerClient } from '../signer-client.ts';
 import type { SigningProvisionPorts } from './signing-provision.js';
 import type { StaffSessions } from './staff-session.ts';
-import { type AdminCredentials, storeTransport } from './store-transport.ts';
+import { type ShopCredentials, storeTransport } from './store-transport.ts';
 
 export function createSigningPorts({
   core,
@@ -27,7 +27,7 @@ export function createSigningPorts({
   releaseProfile: ReturnType<typeof resolveRuntimeReleaseProfile>;
   shopify: ReturnType<typeof createAdminOnlineIdentity>;
   sessions: Pick<StaffSessions, 'exchangeOnline'>;
-  shop: AdminCredentials | null;
+  shop: ShopCredentials | null;
   signer: Pick<SignerClient, 'provision'>;
 }): Omit<SigningProvisionPorts, 'journal'> {
   return {
@@ -45,6 +45,7 @@ export function createSigningPorts({
     bindProvider(online: OnlineStaffGrant, isCurrent, tenant) {
       const transport = storeTransport({
         shop,
+        owner: online.accountOwner === true,
         staff: {
           async acquire(input) {
             if (input.shopId !== tenant.shopId || input.installationGeneration !== tenant.installationGeneration)

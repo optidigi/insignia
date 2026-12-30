@@ -281,14 +281,12 @@ test(
       assert.equal(model.catalogReads, 1);
       const looks = () => model.graphqlCalls.filter((operation) => operation === 'InsigniaOwnedFunctions').length;
       const viewer = await required(services.inspectReadiness)(required(again));
-      assert.deepEqual([viewer.canRead, viewer.canEdit, viewer.store], [true, false, null]);
-      assert.equal(looks(), 0, "staff who can't edit need no look at the store");
+      assert.deepEqual([viewer.canRead, viewer.canEdit], [true, false]);
       model.userScopes = 'read_products,write_products';
       const editor = required(await services.authenticate(request(), { fresh: true }));
       const readiness = await required(services.inspectReadiness)(editor);
-      assert.equal(readiness.store?.transform, 'missing');
-      assert.equal(readiness.store?.validation, 'missing');
-      assert.equal(looks(), 1);
+      assert.deepEqual([readiness.canRead, readiness.canEdit], [true, true]);
+      assert.equal(looks(), 0, 'staff rights need no look at the store');
       assert.equal(readiness.signingKeyPresent, false);
       assert.equal(readiness.commercialConfigured, false);
       assert.equal(readiness.ianaTimezone, 'America/New_York');
@@ -556,7 +554,7 @@ test(
       assert.match(required(response.headers.get('Vary')), /Authorization/);
       const body = await response.json();
       assert.equal(body.shop, shop);
-      assert.equal(body.store.transform, 'missing');
+      assert.deepEqual([body.canRead, body.canEdit], [true, true]);
       assert.equal(
         (await handleAdminRequest(new Request(`${url}?shop=wrong.myshopify.com`, { headers }), services, route)).status,
         403,

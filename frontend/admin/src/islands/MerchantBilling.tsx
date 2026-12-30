@@ -1,9 +1,9 @@
-import { useEffect, useReducer, useRef } from 'preact/hooks';
+import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { BillingContentSkeleton } from '../components/AdminPageSkeleton';
 import ProductAccessNotice from '../components/ProductAccessNotice.js';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
-import { authenticatedJson } from '../shared/admin-request.js';
+import { authenticatedJson, lacksProductAccess } from '../shared/admin-request.js';
 import { billingDate, billingMoney, isFreeAmount } from '../shared/billing-display';
 import { billingStatus, cancellationNotice } from '../shared/billing-status';
 import type { BillingView } from '../shared/billing-view.js';
@@ -17,7 +17,7 @@ function MerchantBilling() {
   const busy = read.phase === 'loading';
   const failed = read.phase === 'failed' || read.phase === 'denied' || read.phase === 'missing';
   const denied = read.phase === 'denied';
-  const forbidden = read.status === 403;
+  const [forbidden, setForbidden] = useState(false);
   useAdminPageReady(!busy);
   const inFlight = useRef<AbortController | null>(null);
   const sequence = useRef(0);
@@ -26,6 +26,7 @@ function MerchantBilling() {
     const controller = new AbortController();
     inFlight.current = controller;
     const request = ++sequence.current;
+    setForbidden(false);
     dispatch({ type: 'read-started', request, clear: true });
     try {
       const value = await authenticatedJson<BillingView>('/api/admin/billing', { signal: controller.signal });
@@ -37,6 +38,7 @@ function MerchantBilling() {
         typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number'
           ? error.status
           : undefined;
+      setForbidden(lacksProductAccess(error));
       dispatch({ type: 'read-failed', request, status, message: '' });
     } finally {
       if (inFlight.current === controller) inFlight.current = null;

@@ -235,6 +235,20 @@ test('the publish review asks when this product can be published, without a prod
   }
 });
 
+test('only an account without product rights gets the code for it; another 403 stays without', async () => {
+  const read = async (actor: object, path: string) => {
+    const h = deps({ authenticate: async () => ({ ...identity, ...actor }) });
+    const response = await handleAdminRequest(request(path), h.services, { kind: 'list' });
+    assert.equal(response.status, 403);
+    return response.json();
+  };
+  assert.deepEqual(await read({ canRead: false, canEdit: false }, '/api/admin/products'), {
+    error: 'Read permission required',
+    code: 'READ_PERMISSION_REQUIRED',
+  });
+  assert.deepEqual(await read({}, '/api/admin/products?shop=other.myshopify.com'), { error: 'Shop mismatch' });
+});
+
 test('mutation refuses cross-origin and staff denial before invoking command', async () => {
   const h = deps({ authenticate: async () => ({ ...identity, canEdit: false }) });
   const body = { draftVersion: '1', draft: { version: 'm5-merchant-draft-v1' } };

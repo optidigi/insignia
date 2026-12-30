@@ -2,7 +2,7 @@ import { assertStoreRelease, type StoreRelease } from '@insignia/application';
 import { createFunctionOwnershipReconciler, expectedReleaseFunctions, type FunctionBuild } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
 import type { StaffSessions } from './staff-session.ts';
-import { type AdminCredentials, storeTransport } from './store-transport.ts';
+import { type ShopCredentials, storeTransport } from './store-transport.ts';
 
 /**
  * A step starts only while the last store look stays valid this long. The largest advance is 13
@@ -20,10 +20,11 @@ export class StoreNotVerifiedError extends Error {
 export function staffTransport(
   { active, grant, call }: Pick<StaffSessions, 'active' | 'grant' | 'call'>,
   actor: AdminActor,
-  shop: AdminCredentials | null = null,
+  shop: ShopCredentials | null = null,
 ) {
   return storeTransport({
     shop,
+    owner: actor.isAccountOwner === true,
     call: (run) => call(actor, run),
     staff: {
       async acquire(input: { shopId: string; installationGeneration: string }) {
@@ -51,7 +52,7 @@ export function createStoreObserver(input: {
   appClientId: string;
   functions: FunctionBuild;
   sessions: Pick<StaffSessions, 'active' | 'grant' | 'call'>;
-  shop: AdminCredentials | null;
+  shop: ShopCredentials | null;
 }) {
   return async (actor: AdminActor): Promise<StoreRelease> => {
     if (!input.appId || !actor.canEdit) throw new Error('Publication configuration unavailable');

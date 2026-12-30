@@ -21,7 +21,12 @@ import {
   PublicationAdminError,
   ShopifyAdminUnavailableError,
 } from '@insignia/shopify';
-import { type ConfigRejectionCode, EDIT_PERMISSION_REQUIRED, SETUP_CHANGED } from '../../shared/config-rejection.ts';
+import {
+  type ConfigRejectionCode,
+  EDIT_PERMISSION_REQUIRED,
+  READ_PERMISSION_REQUIRED,
+  SETUP_CHANGED,
+} from '../../shared/config-rejection.ts';
 import { ConfigProductNotFoundError, PUBLICATION_REQUEST_DEADLINE_MS, resendOutcome } from '../merchant-config.ts';
 import { logOriginDenial } from '../observability.ts';
 import { isStopping, RESTART_WAIT_MS, runPublication } from '../publication-drain.ts';
@@ -457,7 +462,7 @@ async function handleAuthenticatedAdminRequest(
   const actor = authenticated;
   if (url.searchParams.has('shop') && url.searchParams.get('shop') !== actor.shop)
     return adminJson(403, { error: 'Shop mismatch' });
-  if (!actor.canRead) return adminJson(403, { error: 'Read permission required' });
+  if (!actor.canRead) return adminJson(403, { error: 'Read permission required', code: READ_PERMISSION_REQUIRED });
 
   try {
     if (route.kind === 'methods' || route.kind === 'method') {

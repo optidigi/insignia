@@ -72,7 +72,9 @@ export async function runStoreFunctions(input: {
   return ensureStoreFunctions({
     tenant: input.tenant,
     expected: input.expected,
-    transport: (input.transportFor ?? ((staff) => storeTransport({ staff, shop: null })))(credentials),
+    transport: (
+      input.transportFor ?? ((staff) => storeTransport({ staff, owner: authority.isAccountOwner === true, shop: null }))
+    )(credentials),
     clock: () => new Date(now()),
     async verifyAuthority() {
       await input.active(authority);

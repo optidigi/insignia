@@ -293,7 +293,7 @@ async function openMerchantPage(
   // Registered last, so it answers before every route above.
   if (scenario.readDenied)
     await page.route(scenario.readDenied === 'products' ? /\/api\/admin\// : /\/api\/(admin|purchases)\//, (route) =>
-      route.fulfill({ status: 403, json: { error: 'Read permission required' } }),
+      route.fulfill({ status: 403, json: { error: 'Read permission required', code: 'READ_PERMISSION_REQUIRED' } }),
     );
   const url = `${server.base}${path}${scenario.locale ? `?locale=${scenario.locale}` : ''}`;
   await page.goto(scenario.embedded ? `${adminHost}?app=${encodeURIComponent(url)}` : url);

@@ -51,4 +51,7 @@ export type PublicationProblem = {
  */
 export const EDIT_PERMISSION_REQUIRED = 'EDIT_PERMISSION_REQUIRED';
 
+/** Only for an account without product rights; every other 403 is about the session, store or installation. */
+export const READ_PERMISSION_REQUIRED = 'READ_PERMISSION_REQUIRED';
+
 export const SETUP_CHANGED = 'SETUP_CHANGED';

@@ -5,7 +5,7 @@ import ProductAccessNotice from '../components/ProductAccessNotice.js';
 import { type MethodProduct, methodProductSchema } from '../methods/method-configuration.mts';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
-import { authenticatedJson, isForbidden, isShopifyBusy } from '../shared/admin-request.js';
+import { authenticatedJson, isShopifyBusy, lacksProductAccess } from '../shared/admin-request.js';
 import { sessionStore } from '../shared/browser-storage';
 import { createMethodCatalogTransport, methodConfigurationForPicker } from './method-catalog-transport';
 import SelectedMethods from './SelectedMethods';
@@ -157,7 +157,7 @@ function MethodsContainer() {
       if (current())
         setState({
           kind: 'failed',
-          reason: isShopifyBusy(error) ? 'busy' : isForbidden(error) ? 'forbidden' : undefined,
+          reason: isShopifyBusy(error) ? 'busy' : lacksProductAccess(error) ? 'forbidden' : undefined,
         });
     }
   }

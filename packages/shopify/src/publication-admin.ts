@@ -25,7 +25,7 @@ export type PublicationFailureKind =
   | 'reauth_required'
   | 'unauthorized'
   | 'forbidden'
-  /** The app may, this staff member may not. Nothing was written. */
+  /** The app may, this staff member may not. For a write: Shopify answered that it did nothing. */
   | 'staff_refused'
   | 'throttled'
   | 'not_dispatched'
@@ -226,6 +226,13 @@ const errorCodes = (body: unknown): unknown[] => {
   return Array.isArray(errors) ? errors.map((error: unknown) => jsonObject(jsonObject(error)?.extensions)?.code) : [];
 };
 
+/** The mutation's own result is null. Anything else next to an error may have been written. */
+const wroteNothing = (body: unknown): boolean => {
+  const data = jsonObject(body)?.data;
+  const results = Object.values(jsonObject(data) ?? {});
+  return data === null || (results.length > 0 && results.every((result) => result === null));
+};
+
 export function unwrapAdminAnswer(response: { status: number; body: unknown }): Record<string, unknown> {
   if (!response || !Number.isInteger(response.status)) return fail('provider_shape');
   if (response.status === 401) return fail('unauthorized');
@@ -378,7 +385,8 @@ export function createPublicationAdminAdapter(config: { transport: PublicationAd
       } catch (error) {
         if (
           error instanceof PublicationAdminError &&
-          !['network_or_timeout', 'provider_unavailable', 'throttled'].includes(error.kind)
+          // A refused read says nothing about the write before it.
+          !['network_or_timeout', 'provider_unavailable', 'throttled', 'staff_refused'].includes(error.kind)
         )
           throw error;
         return fail('ambiguous_write');
@@ -707,7 +715,8 @@ export function createPublicationAdminHttpTransport(config: {
           } catch {
             return fail('provider_shape');
           }
-          if (config.staff && errorCodes(parsed).includes('ACCESS_DENIED')) return fail('staff_refused');
+          if (config.staff && errorCodes(parsed).includes('ACCESS_DENIED') && (!mutating || wroteNothing(parsed)))
+            return fail('staff_refused');
           return { status: 200, body: parsed };
         };
         return await Promise.race([fetchAndRead(), deadline]);

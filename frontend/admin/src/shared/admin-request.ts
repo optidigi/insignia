@@ -1,3 +1,4 @@
+import { READ_PERMISSION_REQUIRED } from '../../../../apps/web/src/shared/config-rejection.ts';
 import { adminRequestPolicy } from './admin-request-policy.ts';
 import { needsRenewal, readFreshBridgeToken } from './bridge-token.ts';
 
@@ -88,9 +89,9 @@ async function jsonResponse<T>(response: Response): Promise<T> {
 export function isShopifyBusy(error: unknown): boolean {
   return !!error && typeof error === 'object' && 'code' in error && error.code === 'BUSY';
 }
-/** The account lacks the right for this read. A 401 is a lost session instead. */
-export function isForbidden(error: unknown): boolean {
-  return !!error && typeof error === 'object' && 'status' in error && error.status === 403;
+/** The account has no product rights. Another 403 can pass: a changed session, store or installation. */
+export function lacksProductAccess(error: unknown): boolean {
+  return !!error && typeof error === 'object' && 'code' in error && error.code === READ_PERMISSION_REQUIRED;
 }
 /** No HTTP answer after the request was sent: its effect is unknown. */
 export function isUnansweredRequest(error: unknown): boolean {
