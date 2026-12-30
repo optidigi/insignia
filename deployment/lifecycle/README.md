@@ -16,7 +16,7 @@ Each installation gets its own secret webhook address, `/api/webhooks/uninstall/
 | Log | Meaning |
 | --- | --- |
 | `lifecycle_credential_unavailable` (warning, at most hourly per installation) | The store's credential is missing, inactive or must be renewed. Trying again doesn't help: the merchant must open the app, or the installation must end |
-| `queue_job_rejected` with `UNINSTALL_ENROLLMENT_UNAVAILABLE` | Any other failure to register. A warning while another process renews the credential, an error after 5 minutes of that. Also a warning the first time that Shopify gives no answer, an error if it is still so 10 minutes later or on the next visit after that |
+| `queue_job_rejected` with `UNINSTALL_ENROLLMENT_UNAVAILABLE` | Any other failure to register. A warning while another process renews the credential, an error after 5 minutes of that. Also a warning the first time that Shopify gives no answer or refuses the token (401), an error if it is still so 10 minutes later or on the next visit after that |
 | `ORDER_FILE_RELEASE_UNAVAILABLE` | Files of ended installations could not be marked for deletion. The deletion of designs goes on |
 
 ## After an uninstall

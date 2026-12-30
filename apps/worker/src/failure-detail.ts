@@ -142,23 +142,30 @@ export function storeStop(error: unknown): StoreStop | undefined {
   return STORE_STOPS[error.status as StoreStopStatus];
 }
 
-/** Throttled, a timeout, a network failure or a 5xx. A refusal never is. */
+/**
+ * Throttled, a timeout, a network failure or a 5xx. Also a refused token (401): at an uninstall Shopify revokes it
+ * just before we hear of it. A missing permission never is.
+ */
 function isTemporary(error: unknown): boolean {
   if (error instanceof ShopifyAdminUnavailableError) return true;
   if (error instanceof WorkerCredentialError)
     return ['refresh_network_or_timeout', 'refresh_rate_limited', 'refresh_server_failure'].includes(error.kind);
   if (error instanceof ShopifyOrderReadError)
     return (
+      error.status === 401 ||
       error.kind === 'throttled' ||
       (error.kind === 'provider_order_error' && error.status === 500) ||
       (error.kind === 'provider_unavailable' && (error.status === undefined || error.status >= 500))
     );
   if (error instanceof PublicationAdminError)
-    return ['throttled', 'not_dispatched', 'network_or_timeout', 'provider_unavailable'].includes(error.kind);
+    return ['unauthorized', 'throttled', 'not_dispatched', 'network_or_timeout', 'provider_unavailable'].includes(
+      error.kind,
+    );
   if (error instanceof UninstallSubscriptionError)
-    return ['THROTTLED', 'INTERNAL_SERVER_ERROR', 'HTTP_429', 'HTTP_5XX', 'TIMEOUT', 'NETWORK'].includes(
+    return ['HTTP_401', 'THROTTLED', 'INTERNAL_SERVER_ERROR', 'HTTP_429', 'HTTP_5XX', 'TIMEOUT', 'NETWORK'].includes(
       error.providerCode ?? '',
     );
+  if (error instanceof CatalogReadError) return error.status === 401;
   return false;
 }
 
