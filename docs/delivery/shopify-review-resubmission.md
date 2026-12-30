@@ -2,18 +2,12 @@
 
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases.
 
-**Left to do (owner):**
-1. **Protected customer data answers.** The saved answer about backups still describes a separate server in the Netherlands: replace it with the words of the [privacy page](../../apps/site/src/pages/privacy.astro). Add PostHog and the usage statistics to the answers about third parties, purpose and retention.
-2. **Reviewer instructions.** Paste v11 into Shopify ([where it is](#reviewer-instructions)), not the older text that is saved there.
-3. **Listing text.**
-   - Customized products sell in every active Market and every currency Shopify offers.
-   - Company customers (Shopify B2B) buy at their own prices. Volume prices are not supported.
-   - Gift cards can't be customized.
-   - After an uninstall, the designs and files of orders stay until Shopify asks for erasure (about 48 hours) or at most 72 hours, and are back after a reinstall in that time. A setup's uploaded photos stay until that request, or 30 days. Uploads that were never ordered go at once; a design already in a cart is kept like the design of an order.
-4. **Screenshots.** Replace those that show the old **Preview** and **Test** buttons (now **Preview in store**) or the old Products page.
-5. **Install requirements and account.** Remove any limit to USD, EUR or a primary Market. Check the emergency contact. If an old approval for `read_all_orders` is still there, give it back.
-6. **Reviewer access.** Verify a reviewer-equivalent login and walk through Admin and storefront from an independent session.
-7. **Resubmit.** Review the evidence and submit in the Partner Dashboard ([release record](#release-record)). The protected customer data request is complete and saved as a draft; it goes in with the submission.
+Done at Shopify on 30 December, in the draft or its settings: the listing text and reviewer instructions v11. No country or currency limits are set, and the emergency contact is there. The protected customer data request stands as it was: order data for the app's own work, which covers the order note on a production sheet, and email addresses for the upload links. That form has no field for backups or PostHog. The old approval for `read_all_orders` shows "Access granted" without a way to give it back; the app doesn't ask for that scope.
+
+**Left to do:**
+1. **Pictures and video.** Upload the approved set: one feature picture, six for desktop and three for phones. None shows a price (4.2.2). The video is `https://insigniacustomizer.com/demo.mp4`.
+2. **Checks on the version that goes in.** The [table below](#what-the-last-reviewer-found) and parts A and B of the instructions, then Shopify's own automatic check and AI self review on the submission page. The automatic check expires, so run it just before submitting. Also the [login of a limited employee](state.md#open-checks).
+3. **Owner: resubmit.** Review the evidence and submit in the Partner Dashboard ([release record](#release-record)). The protected customer data request goes in with the submission.
 
 **Separate from the review (owner): terms update.** The terms promise 30 days' notice, by email or in the app, before any change. The fuller text on deletion and return is ready but not published: the item "Deletion and return" in `terms.html` and `voorwaarden.html` in [`b7ab8cdc`](https://github.com/optidigi/insignia/commit/b7ab8cdcea09212654e1cea97774d36a06ef50ad). Announce it first, then publish it.
 
@@ -33,7 +27,7 @@ Shopify reported this on 9 December. Every fault is fixed and live in production
 
 ## Reviewer instructions
 
-The text to paste is **v11**, outside Git because it is private: `~/insignia-qa/shopify-review/block-v11.txt` on the operator host. The store password is only in Shopify. Part A uses the product on `insignia-rewrite-dev`, which sells in the United States only and has no country selector: USD 10.00 plus USD 5.00 for a print, two pieces for USD 30.00. Part B uses the reviewer's own store and covers countries, orders and plans.
+Shopify's draft has **v11**. A copy is outside Git because it is private: `~/insignia-qa/shopify-review/block-v11.txt` on the operator host. The store password is only in Shopify. Part A uses the product on `insignia-rewrite-dev`, which sells in the United States only and has no country selector: USD 10.00 plus USD 5.00 for a print, two pieces for USD 30.00. Part B uses the reviewer's own store and covers countries, orders and plans.
 
 It describes what production runs since 29 December, with artwork up to 20 MB. The walk-through of 29 December followed v10; v11 corrects the button's name in part A, the method and placement step, the test payment gateway, the country selector and the cart after a currency change.
 
