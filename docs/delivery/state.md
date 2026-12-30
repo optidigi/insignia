@@ -28,17 +28,12 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 
 Merged changes that were not seen working yet. Remove a line once it is done.
 
-**On our own test store in production:**
-- [#1340](https://github.com/optidigi/insignia/pull/1340): the shipping words of Orders and of Shopify's own list are the same in Dutch, and for a Scheduled order. Unfulfilled and In progress matched in English.
-
 **Before the first real merchant, on our own test stores in production:**
-- **PostHog:** the first daily total of the Designer (`designer_day_counted`, sent after midnight UTC), a real error on the dashboard and as a mail, and the deletion of a store's data.
+- **Deleting a store's data, also at PostHog:** `insignia-erase-1230` installed and uninstalled the app on 30 December at 12:54 UTC. Expected: Shopify's `shop/redact` around 1 January, our request to PostHog a day later, and the store's events gone around 11 January.
 
 **Needs the owner:**
-- **Owners' dashboard:** each owner logs in once and sees "Production" and no merchants, and 26 stores under Test.
-- **A real iPhone and Android phone:** choosing artwork opens at once and lands on the chosen position ([#1339](https://github.com/optidigi/insignia/pull/1339)); closing the Designer and leaving at once keeps the design ([#1351](https://github.com/optidigi/insignia/pull/1351)); the row of sides slides ([#1372](https://github.com/optidigi/insignia/pull/1372)). In the Shopify app: Orders and Products show blocks ([#1358](https://github.com/optidigi/insignia/pull/1358)), a change made elsewhere appears on the order page ([#1343](https://github.com/optidigi/insignia/pull/1343)), and a tap on a problem mark opens the settings ([#1385](https://github.com/optidigi/insignia/issues/1385)).
-- **Staff logins:** with full rights, with orders and product view, and with orders only ([#1311](https://github.com/optidigi/insignia/pull/1311)); the card on Shopify's order page without owner rights ([#1424](https://github.com/optidigi/insignia/pull/1424)).
-- **Paper:** a production sheet with "Hold" and one with "Low resolution" ([#1380](https://github.com/optidigi/insignia/issues/1380), [#1409](https://github.com/optidigi/insignia/pull/1409)).
+- **Owners' dashboard:** each owner logs in once and sees "Production" and no merchants, and our own stores under Test.
+- **Staff logins, before the resubmission:** with full rights, with orders and product view, and with orders only ([#1311](https://github.com/optidigi/insignia/pull/1311)); the card on Shopify's order page without owner rights ([#1424](https://github.com/optidigi/insignia/pull/1424)).
 - **The order note** that a production sheet shows (#1380), before the resubmission: check that the privacy answers saved at Shopify cover it. The privacy page names it.
 
 **Next Shopify review.** Watch purchase discovery [as described](shopify-review-resubmission.md#during-the-next-review). Shopify has yet to confirm how it classifies the Cart Transform price under its fee guidance ([1.1.9](shopify-review-resubmission.md#other-review-items)).
@@ -51,7 +46,7 @@ Merged changes that were not seen working yet. Remove a line once it is done.
 All other deferred work is in the [backlog](../backlog/README.md).
 
 **Test stores and test orders stay** (owner, 14 December), of both apps, until after the resubmission and its final confirmation. One cleanup follows then; don't uninstall or remove any before it. It covers:
-- **Production stores:** `insignia-produsd-1214`, `insignia-prodfresh-1214`, `insignia-review-1220`, `insignia-rv-1221`, `insignia-review-1221b`, `insignia-final-blind-1221`, `insignia-final-nl-1221`, `insignia-final-rv-1221`, `insignia-recheck-rv-1221`, `insignia-recheck-mer-1221`, `insignia-last-rv-1221`, `insignia-last-gbp-1221`, `insignia-prel-gbp-1223`, `insignia-review-1229`, and the "Philippines" Market added to `insignia-produsd-1214` for a country check.
+- **Production stores:** `insignia-produsd-1214`, `insignia-prodfresh-1214`, `insignia-review-1220`, `insignia-rv-1221`, `insignia-review-1221b`, `insignia-final-blind-1221`, `insignia-final-nl-1221`, `insignia-final-rv-1221`, `insignia-recheck-rv-1221`, `insignia-recheck-mer-1221`, `insignia-last-rv-1221`, `insignia-last-gbp-1221`, `insignia-prel-gbp-1223`, `insignia-review-1229`, `insignia-erase-1230` (uninstalled on 30 December to follow a real erasure), and the "Philippines" Market added to `insignia-produsd-1214` for a country check.
 - **Test app stores:** `insignia-staging-us-review`, `insignia-staging-u8gmwyhx`, `insignia-blind-1214`, `insignia-reg-a-1214`, `insignia-reg-e-1214`, `insignia-v992-1214`, `insignia-embed-1214`, `insignia-s8fresh-1214`, `insignia-free958-1214`, `insignia-blind-1221`, `insignia-t2-gbp-1222`, `insignia-t2-jpy-1222`, `insignia-t3-b2b-1222` (its company contact with the owner's mailbox must go in the cleanup too), `insignia-t4-life-1222`, `insignia-t5-review-1222`, `insignia-t7-nl-1222`, `insignia-r4-keep-1222` (uninstalled on 22 December to follow a real erasure), `insignia-r5-review-1222`, `insignia-s2-shop-1222`, `insignia-s3-edit-1222`, `insignia-s4-back-1222`, `insignia-s5-review-1222`, `insignia-r20-home-1222`, `insignia-checks-1224`, `insignia-r21-review-1223` and `insignia-r28-review-1226`.
 - **Orders**, with their drafts, published test products and, in production, test uploads: every test order on the stores above, on `insignia-hardening-eu-1125` (the EUR/two-Market fixture), `insignia-staging-u8gmwyhx` and `insignia-staging-us-review`.
 
