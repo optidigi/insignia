@@ -29,7 +29,7 @@ for (const engine of [chromium, firefox]) {
         if (
           url.origin !== origin ||
           r.method() !== 'GET' ||
-          url.search ||
+          (url.search && !/^\?v=[0-9a-f]{10}$/.test(url.search)) ||
           !/^\/(?:assets\/[a-z.-]+[0-9]?|[a-z]+\.(?:js|css|png))?$/.test(url.pathname)
         )
           errors.push(r.url());

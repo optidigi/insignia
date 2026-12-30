@@ -69,7 +69,7 @@ export function pathsFor(lang: string) {
     dpa: nl ? '/nl/voorwaarden#verwerkersovereenkomst' : '/terms#dpa',
     title: nl ? 'Insignia · Productpersonalisatie voor Shopify' : 'Insignia · Product customizer for Shopify',
     description: nl
-      ? 'Laat klanten hun logo op je producten plaatsen en bekijk het ontwerp en de productiebon bij de bestelling.'
+      ? 'Laat klanten hun logo op je producten plaatsen en bekijk het ontwerp en het productieblad bij de bestelling.'
       : 'Let shoppers place their logo on your products and preview it live. Download original artwork and production sheets from your Shopify orders.',
   };
 }

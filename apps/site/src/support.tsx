@@ -13,7 +13,7 @@ export function Support({ lang }: { lang: string }) {
         'Insignia staat nog niet in de Shopify App Store. Mail ons om toegang aan te vragen. Met Free kun je één product aanbieden dat klanten zelf personaliseren.',
       ),
       t(
-        'Once installed, choose a product in Insignia, add photos and set the print areas, sizes, methods and prices. Preview the design before publishing. Enable the Insignia app embed in your Shopify theme to show the Customize button.',
+        'Once installed, choose a product in Insignia, add photos and set the placements, sizes, methods and prices. Preview the design before publishing. Enable the Insignia app embed in your Shopify theme to show the Customize button.',
         'Kies na de installatie een product in Insignia. Voeg foto’s toe en stel de decoratieplekken, formaten, methoden en prijzen in. Bekijk het voorbeeld voordat je publiceert. Schakel de Insignia-app-embed in je Shopify-thema in om de knop Personaliseren te tonen.',
       ),
       links.home + '#pricing',
@@ -40,7 +40,7 @@ export function Support({ lang }: { lang: string }) {
       t('Orders and downloads', 'Bestellingen en downloads'),
       t(
         'Open Orders in Insignia and select the order to download the original artwork or production sheet. Check the quantities and any warnings on the sheet before starting production.',
-        'Open Bestellingen in Insignia en kies de bestelling om het originele ontwerpbestand of de productiebon te downloaden. Controleer de aantallen en eventuele waarschuwingen op de bon voordat je begint.',
+        'Open Bestellingen in Insignia en kies de bestelling om het originele ontwerpbestand of het productieblad te downloaden. Controleer de aantallen en eventuele waarschuwingen op het blad voordat je begint.',
       ),
       t(
         'If you ordered from a store and need to change your design or ask about delivery, contact that store directly. The store manages your order.',

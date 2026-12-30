@@ -7,7 +7,7 @@ function Features({ data, t, open }: SectionProps) {
   const pages = [
     [
       'frame',
-      t('Set the print area', 'Kies het ontwerpgebied'),
+      t('Set the print area', 'Kies de decoratieplek'),
       t(
         'Use your own product photos. Choose where a logo can go, how far it can move and which sizes and methods you offer. Set a price for each combination.',
         'Gebruik je eigen productfoto’s. Bepaal waar het logo mag staan en hoeveel ruimte de klant heeft om het te verschuiven. Kies de formaten en methoden en bepaal per combinatie de prijs.',
@@ -26,7 +26,7 @@ function Features({ data, t, open }: SectionProps) {
       t('Send the right files to production', 'Geef de juiste bestanden door'),
       t(
         'Download the original file from the order. The production sheet shows your team what goes where, which method to use and how many items to make.',
-        'Download het originele bestand bij de bestelling. Op de productiebon ziet je team welk ontwerp waar komt, welke methode nodig is en om hoeveel artikelen het gaat.',
+        'Download het originele bestand bij de bestelling. Op het productieblad ziet je team welk ontwerp waar komt, welke methode nodig is en om hoeveel artikelen het gaat.',
       ),
     ],
   ];
@@ -110,7 +110,7 @@ function Features({ data, t, open }: SectionProps) {
               <div class="paper">
                 <div class="paperhead">
                   <I n="files" />
-                  {t('Production sheet', 'Productiebon')}
+                  {t('Production sheet', 'Productieblad')}
                 </div>
                 <Shirt {...data} />
                 <dl>
@@ -176,7 +176,7 @@ function Plans({ t }: { t: Translate }) {
     t('Live preview and placement', 'Live voorbeeld en positie kiezen'),
     t('Prices by method and size', 'Prijzen per methode en formaat'),
     t('Original artwork downloads', 'Originele bestanden downloaden'),
-    t('Production sheets per order', 'Productiebonnen per bestelling'),
+    t('Production sheets per order', 'Productiebladen per bestelling'),
     t('Artwork after checkout', 'Ontwerp na het afrekenen'),
     t('Copy product setups', 'Productinstellingen kopiëren'),
     t('Batch production tools', 'Meerdere bestellingen tegelijk verwerken'),
@@ -188,7 +188,7 @@ function Plans({ t }: { t: Translate }) {
       [
         one,
         t('Live product preview', 'Live productvoorbeeld'),
-        t('Original artwork and production sheets', 'Originele bestanden en productiebonnen'),
+        t('Original artwork and production sheets', 'Originele bestanden en productiebladen'),
       ],
     ],
     [
@@ -308,7 +308,7 @@ export function Sections(props: SectionProps) {
       t('Which files can shoppers use?', 'Welke bestanden kunnen klanten gebruiken?'),
       t(
         'Insignia accepts SVG, PNG and JPEG files up to 20 MiB, subject to file checks. The quick demo above uses PNG and JPEG files under 10 MB and keeps them in your browser.',
-        'Insignia controleert SVG-, PNG- en JPEG-bestanden tot 20 MiB. In de demo bovenaan kun je PNG- en JPEG-bestanden kleiner dan 10 MB gebruiken. Ze blijven in je browser.',
+        'Insignia accepteert SVG-, PNG- en JPEG-bestanden tot 20 MiB, na controle van het bestand. In de demo bovenaan kun je PNG- en JPEG-bestanden kleiner dan 10 MB gebruiken. Ze blijven in je browser.',
       ),
     ],
     [
@@ -322,7 +322,7 @@ export function Sections(props: SectionProps) {
       t('Can I test it on just one product?', 'Kan ik het met één product uitproberen?'),
       t(
         'Yes. Free covers one live customizable product, including the original artwork and production sheet. You can change plans through Shopify when you need more products.',
-        'Ja. Met Free kunnen klanten één actief product personaliseren. Je krijgt de originele bestanden en de productiebon. Voor meer producten kun je via Shopify van abonnement wisselen.',
+        'Ja. Met Free kunnen klanten één actief product personaliseren. Je krijgt de originele bestanden en het productieblad. Voor meer producten kun je via Shopify van abonnement wisselen.',
       ),
     ],
   ];

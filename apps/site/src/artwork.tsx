@@ -227,7 +227,7 @@ export function Viewer({
     <iframe
       title="Insignia Designer"
       srcDoc={
-        '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/designer.css"><div id="root"></div><script src="/designer.js"></script>'
+        '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/designer.css?v=__BUILD__"><div id="root"></div><script src="/designer.js?v=__BUILD__"></script>'
       }
       onLoad={(e) => {
         try {
@@ -269,7 +269,7 @@ export function Sheet({ data, t, close }: ModalProps) {
       <div class="paper">
         <div class="paperhead">
           <I n="files" />
-          {t('Sample production sheet', 'Voorbeeld van een productiebon')}
+          {t('Sample production sheet', 'Voorbeeld van een productieblad')}
         </div>
         <h2>{t('Classic T-shirt', 'Klassiek T-shirt')}</h2>
         <p>

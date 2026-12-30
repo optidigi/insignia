@@ -98,7 +98,7 @@ function Studio({
           <br />
           {t(
             'Download original artwork and production sheets from your orders.',
-            'Download het originele ontwerpbestand en de productiebon bij de bestelling.',
+            'Download het originele ontwerpbestand en het productieblad bij de bestelling.',
           )}
         </p>
       </div>
@@ -224,7 +224,7 @@ function Studio({
             </div>
             <div class="includes">
               <I n="check" />
-              {t('Production sheet', 'Productiebon')}
+              {t('Production sheet', 'Productieblad')}
             </div>
             {warn && <span class="warning">{t('Low resolution', 'Lage resolutie')}</span>}
             <button type="button" id="sheet" onClick={() => open('sheet')}>
@@ -252,7 +252,7 @@ export function Home({ language }: { language: string }) {
     return () => window.removeEventListener('popstate', syncLanguage);
   }, []);
   function syncLanguage() {
-    const next = location.pathname === '/nl' ? 'nl' : 'en';
+    const next = location.pathname.startsWith('/nl') ? 'nl' : 'en';
     const path = pathsFor(next).home;
     document.documentElement.lang = next;
     document.title = pathsFor(next).title;
