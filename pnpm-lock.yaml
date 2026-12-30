@@ -327,8 +327,8 @@ importers:
         specifier: 26.6.12
         version: 26.6.12
       liquidjs:
-        specifier: 10.31.1
-        version: 10.31.1
+        specifier: 10.31.2
+        version: 10.31.2
       playwright:
         specifier: 1.66.1
         version: 1.66.1
@@ -3016,8 +3016,8 @@ packages:
     resolution: {integrity: sha512-WkUDrojuJs0xkgGf2udWxa3yGBRxPtxUkB79i6aCZLRgc7PM8fZe9TosfPDcvEpQZbuFASnHYmRLBLUbmLOIIA==}
     engines: {node: '>= 12.0.0'}
 
-  liquidjs@10.31.1:
-    resolution: {integrity: sha512-JALKucOUATIZIkG17NVL/bVwuzpuWP99JJpjUAwJuzJJJ32oOOV6+VXCDbamdkzWX432ajXnPo3aXl9fAS6Zwg==}
+  liquidjs@10.31.2:
+    resolution: {integrity: sha512-lF2lYLO7N3VwYmaPiKnrsK05KRuBjOt+LnUC/Old5E6vLFXyMzTq2sNUQjfGa15r82wq7DtmmZgxMhBBsGrZnw==}
     engines: {node: '>=16'}
     hasBin: true
 
@@ -5918,7 +5918,7 @@ snapshots:
       lightningcss-win32-arm64-msvc: 1.33.0
       lightningcss-win32-x64-msvc: 1.33.0
 
-  liquidjs@10.31.1:
+  liquidjs@10.31.2:
     dependencies:
       commander: 10.0.1
 
