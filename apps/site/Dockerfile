@@ -1,6 +1,6 @@
 FROM public.ecr.aws/nginx/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY public/ /usr/share/nginx/html/
+COPY dist/ /usr/share/nginx/html/
 EXPOSE 8080
 # Traefik routes once the container is healthy, so check every second until then; a release is
 # offline that long.

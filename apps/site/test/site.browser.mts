@@ -1,0 +1,126 @@
+import { strict as assert } from 'node:assert';
+import test from 'node:test';
+import { chromium, firefox } from 'playwright';
+import { preview } from '../preview.mts';
+
+for (const engine of [chromium, firefox]) {
+  test(engine.name() + ' keeps the design local across the hero, Designer, language and order preview', async (t) => {
+    const server = preview();
+    t.after(() => server.close());
+    const browser = await engine.launch();
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 940 },
+        reducedMotion: 'reduce',
+        colorScheme: 'light',
+      });
+      page.setDefaultTimeout(3500);
+      const errors: string[] = [];
+      page.on('pageerror', (e) => {
+        errors.push(e.message);
+        console.error(e.message);
+      });
+      const origin = 'http://127.0.0.1:' + (server.address() as import('node:net').AddressInfo).port;
+      const requests: string[] = [];
+      page.on('request', (r) => {
+        if (!/^https?:/.test(r.url())) return;
+        const url = new URL(r.url());
+        requests.push(url.pathname);
+        if (
+          url.origin !== origin ||
+          r.method() !== 'GET' ||
+          (url.search && !/^\?v=[0-9a-f]{10}$/.test(url.search)) ||
+          !/^\/(?:assets\/[a-z.-]+[0-9]?|[a-z]+\.(?:js|css|png))?$/.test(url.pathname)
+        )
+          errors.push(r.url());
+      });
+      await page.goto(origin);
+      assert.ok(!requests.includes('/designer.js'));
+
+      const logo = page.getByRole('button', { name: /Move artwork/ });
+      await logo.focus();
+      const box = await logo.boundingBox();
+      assert.ok(box);
+      await page.keyboard.press('ArrowDown');
+      assert.ok((await logo.boundingBox())!.y > box.y);
+      const start = await logo.boundingBox();
+      assert.ok(start);
+      await page.mouse.move(start.x + 10, start.y + 15);
+      await page.mouse.down();
+      await page.mouse.move(start.x + 28, start.y + 58, { steps: 5 });
+      await page.mouse.up();
+      assert.ok((await logo.boundingBox())!.x > start.x + 10);
+      assert.ok((await logo.boundingBox())!.y > start.y + 35);
+      await page.getByRole('button', { name: 'Open Designer' }).first().click();
+      const frame = page.frameLocator('iframe');
+      await frame.getByRole('button', { name: /Move.*Sun Club/i }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('dialog').waitFor({ state: 'hidden' });
+      await page.setViewportSize({ width: 320, height: 780 });
+      await page.locator('#menu').focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.activeElement?.textContent === 'Demo', null, { timeout: 1000 });
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Ridgeline' }).click();
+      await page.getByRole('button', { name: '12 cm' }).click();
+      await page.getByRole('button', { name: 'Mint' }).click();
+      await page.locator('#sheet').click();
+      const modal = page.getByRole('dialog');
+      assert.match(await modal.innerText(), /12 × 9.1 cm/);
+      assert.match(await modal.innerText(), /Mint/);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => {
+        const file = new File(
+          [
+            Uint8Array.from(
+              atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='),
+              (v) => v.charCodeAt(0),
+            ),
+          ],
+          'local.png',
+          { type: 'image/png' },
+        );
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(file);
+        document.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+      });
+      await page.getByText('Low resolution', { exact: true }).waitFor();
+      await page.locator('#sheet').click();
+      assert.match(await modal.innerText(), /local.png/);
+      await page.keyboard.press('Escape');
+      await page
+        .locator('input')
+        .setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('bad') });
+      await page.getByRole('alert').waitFor();
+      await page.locator('input').setInputFiles(new URL('../public/logo.png', import.meta.url).pathname);
+      await page.getByRole('alert').waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Open Designer' }).first().click();
+      await frame.getByRole('button', { name: /Move.*logo.png/i }).waitFor();
+      await frame.getByRole('button', { name: 'Close preview' }).click();
+      await page.locator('#lang').click();
+      await page.getByRole('button', { name: 'Donkere modus' }).click();
+      await page.locator('.compare summary').click();
+      await page.locator('#faq summary').first().click();
+      for (const width of [320, 360, 375, 390, 620, 730, 861, 1060, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        const cutOff = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('button,a,summary,table')]
+            .filter(
+              (el) =>
+                el.offsetWidth &&
+                (el.getBoundingClientRect().right > innerWidth + 1 || el.getBoundingClientRect().left < -1),
+            )
+            .map((el) => el.textContent),
+        );
+        assert.deepEqual(cutOff, [], width + 'px ' + cutOff);
+      }
+      await page.getByRole('button', { name: 'Demo herstellen' }).click();
+      await page.getByRole('button', { name: 'Designer openen' }).first().click();
+      await frame.getByText('Klassiek T-shirt').first().waitFor();
+      assert.equal(new URL(page.url()).pathname, '/nl');
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  });
+}

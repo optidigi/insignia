@@ -1,4 +1,4 @@
-import { POSITION_TOLERANCE, RECT_TOLERANCE } from '@insignia/contracts';
+import { POSITION_TOLERANCE, RECT_TOLERANCE } from '@insignia/contracts/geometry-tolerance';
 
 /** Percentages of the fitted garment image content rectangle. */
 export interface PercentPoint {

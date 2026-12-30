@@ -277,6 +277,28 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
 
+  apps/site:
+    dependencies:
+      '@insignia/designer':
+        specifier: workspace:*
+        version: link:../../frontend/designer
+      '@insignia/visualizer':
+        specifier: workspace:*
+        version: link:../../packages/visualizer
+      preact:
+        specifier: 11.3.0
+        version: 11.3.0(preact-render-to-string@6.8.4)
+    devDependencies:
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      playwright:
+        specifier: 1.66.1
+        version: 1.66.1
+      preact-render-to-string:
+        specifier: 6.8.4
+        version: 6.8.4(preact@11.3.0)
+
   apps/storefront:
     dependencies:
       '@insignia/contracts':

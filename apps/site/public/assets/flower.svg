@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 222" fill="#ed4420">
+<title>Good Days</title>
+<defs><path id="arc" d="M 28 116 A 92 92 0 0 1 212 116"/><ellipse id="petal" cx="120" cy="76" rx="20" ry="38"/></defs>
+<text font-size="34" font-weight="bold" font-family="Georgia,serif" stroke="#ed4420" stroke-width="2.8" letter-spacing=".8"><textPath href="#arc" startOffset="50%" text-anchor="middle">GOOD DAYS</textPath></text>
+<g transform="translate(0 11)">
+<use href="#petal"/><use href="#petal" transform="rotate(45 120 114)"/><use href="#petal" transform="rotate(90 120 114)"/><use href="#petal" transform="rotate(135 120 114)"/><use href="#petal" transform="rotate(180 120 114)"/><use href="#petal" transform="rotate(225 120 114)"/><use href="#petal" transform="rotate(270 120 114)"/><use href="#petal" transform="rotate(315 120 114)"/>
+<circle cx="120" cy="114" r="34" fill="#ffdf73"/>
+<g fill="#292727" transform="rotate(-12 120 114)"><ellipse cx="110" cy="106" rx="3.7" ry="9"/><ellipse cx="130" cy="106" rx="3.7" ry="9"/><path d="M100 119q19 29 40 0" fill="none" stroke="#292727" stroke-width="3.5" stroke-linecap="round"/></g>
+</g>
+<path d="M18 127q0 17 13 18-13 0-13 18 0-18-13-18 13-1 13-18zm198-19q0 20 16 20-16 0-16 20 0-20-16-20 16 0 16-20z"/>
+</svg>

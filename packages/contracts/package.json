@@ -8,6 +8,10 @@
       "types": "./dist/v1/index.d.ts",
       "default": "./dist/v1/index.js"
     },
+    "./geometry-tolerance": {
+      "types": "./dist/v1/geometry-tolerance.d.ts",
+      "default": "./dist/v1/geometry-tolerance.js"
+    },
     "./browser-error": {
       "types": "./dist/v1/browser-error.d.ts",
       "default": "./dist/v1/browser-error.js"

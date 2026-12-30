@@ -1,0 +1,388 @@
+import type { Print } from '@insignia/designer';
+import { centimetres, fitSize, lowResolution } from '@insignia/visualizer/fit';
+import type { RefObject } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { printAtSize, resolvePrintCenter } from '../../../frontend/designer/src/position-geometry';
+import {
+  type Art,
+  colors,
+  type EditorProps,
+  initial,
+  type Panel,
+  photos,
+  position,
+  ratio,
+  type SectionProps,
+  Sheet,
+  Shirt,
+  samples,
+  Viewer,
+} from './artwork';
+import { Footer, Header, I, pathsFor } from './layout';
+import { Sections } from './sections';
+
+type StudioProps = SectionProps &
+  EditorProps & {
+    reset: () => void;
+    setColor: (i: number) => void;
+    colorsText: string[];
+    choose: (a: Art) => void;
+    error: boolean;
+    input: RefObject<HTMLInputElement | null>;
+    load: (file?: File) => void;
+  };
+function Studio({
+  t,
+  data,
+  reset,
+  change,
+  setColor,
+  colorsText,
+  choose,
+  moved,
+  open,
+  error,
+  input,
+  load,
+}: StudioProps) {
+  const { art, print, dimension, color, warn } = data;
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const thumbnail = document.querySelector<HTMLElement>('.mini .tee');
+    const placed = document.querySelector<HTMLElement>('.model .print img');
+    if (!placed || !thumbnail) return;
+    const end = thumbnail.getBoundingClientRect();
+    const start = placed.getBoundingClientRect();
+    const origin = Array.from(document.querySelectorAll('.artworks button'))
+      .find((el) => el.getAttribute('aria-pressed') === 'true')
+      ?.getBoundingClientRect();
+    const scale = start.width / placed.offsetWidth;
+    if (!scale) return;
+    const delta = (a: DOMRect, b: DOMRect) =>
+      'translate(' +
+      (a.left + a.width / 2 - b.left - b.width / 2) / scale +
+      'px,' +
+      (a.top + a.height / 2 - b.top - b.height / 2) / scale +
+      'px)';
+    if (origin)
+      placed.animate([{ transform: delta(origin, start) + ' scale(.35) rotate(-12deg)' }, { transform: 'none' }], {
+        duration: 380,
+        easing: 'cubic-bezier(.2,.8,.2,1)',
+      });
+    if (end.top < innerHeight && end.bottom > 0)
+      thumbnail.animate(
+        [
+          { transform: delta(start, end) + ' scale(1.7) rotate(-9deg)', opacity: 0 },
+          { opacity: 1, offset: 0.4 },
+          { transform: 'none' },
+        ],
+        { duration: 450, delay: origin ? 290 : 0, easing: 'cubic-bezier(.25,.55,.3,1)' },
+      );
+  }, [art]);
+  return (
+    <section id="demo" aria-label={t('Interactive preview', 'Interactief voorbeeld')}>
+      <div class="intro">
+        <h1>
+          {t('Your products.', 'Jouw producten.')} <em>{t('Their design.', 'Hun ontwerp.')}</em>
+        </h1>
+        <p>
+          {t(
+            'Let shoppers personalize products live in your Shopify store.',
+            'Laat klanten producten personaliseren in je Shopify-winkel.',
+          )}{' '}
+          <br />
+          {t(
+            'Download original artwork and production sheets from your orders.',
+            'Download het originele ontwerpbestand en het productieblad bij de bestelling.',
+          )}
+        </p>
+      </div>
+      <div class="studio wrap">
+        <div class="orbits" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </div>
+        <div class="choose">
+          <h2>{t('Try a design', 'Kies een ontwerp')}</h2>
+          <div class="artworks">
+            {samples.map((item) => (
+              <button
+                type="button"
+                aria-pressed={item === art}
+                aria-label={item.name.split('.')[0]}
+                onClick={() => choose(item)}
+              >
+                <img alt="" src={item.url} />
+              </button>
+            ))}
+          </div>
+          <input
+            type="file"
+            accept="image/png,image/jpeg"
+            hidden
+            ref={input}
+            onChange={(e) => {
+              load(e.currentTarget.files?.[0]);
+              e.currentTarget.value = '';
+            }}
+          />
+          <button type="button" class="pick" onClick={() => input.current?.click()}>
+            <I n="upload" />
+            {t('Try your logo', 'Probeer je logo')}
+          </button>
+          <span class="privacy">
+            <I n="lock" />
+            {t('Stays in your browser', 'Blijft in je browser')}
+          </span>
+          {error && (
+            <p role="alert">
+              {t(
+                'Choose a PNG or JPEG under 10 MB for this demo.',
+                'Kies voor deze demo een PNG of JPEG kleiner dan 10 MB.',
+              )}
+            </p>
+          )}
+        </div>
+        <div class="model">
+          <Shirt {...data} interactive={{ t, change, moved }} />
+          <span id="hint" class="sr">
+            {t(
+              'Drag or use arrow keys to move. Enter centers the artwork.',
+              'Sleep of gebruik de pijltjestoetsen om het ontwerp te verplaatsen. Druk op Enter om het te centreren.',
+            )}
+          </span>
+          <span class="sr" role="status">
+            {t('Position from left and top', 'Positie vanaf links en boven')}{' '}
+            {Math.round(resolvePrintCenter(position, print).x)}%, {Math.round(resolvePrintCenter(position, print).y)}%
+          </span>
+          <div class="tools">
+            <div>
+              {colors.map((c, i) => (
+                <button
+                  type="button"
+                  class="color"
+                  aria-pressed={color === i}
+                  aria-label={colorsText[i]}
+                  title={colorsText[i]}
+                  style={{ '--swatch': c }}
+                  onClick={() => setColor(i)}
+                />
+              ))}
+            </div>
+            <div>
+              {position.dimensions.map((dim, i) => (
+                <button
+                  type="button"
+                  class="size"
+                  aria-pressed={i === print.size}
+                  onClick={() => change(printAtSize(print, i, photos, ratio(art)))}
+                >
+                  {dim} cm
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              class="reset"
+              title={t('Reset demo', 'Demo herstellen')}
+              aria-label={t('Reset demo', 'Demo herstellen')}
+              onClick={reset}
+            >
+              <I n="reset" />
+            </button>
+          </div>
+          <button type="button" class="launch" onClick={(e) => open('designer', e)}>
+            <I n="expand" />
+            {t('Open Designer', 'Designer openen')}
+          </button>
+        </div>
+        <div class="receipt">
+          <div class="ticket">
+            <div class="ticketHead">
+              <I n="bag" />
+              {t('Order preview', 'Voorbeeldbestelling')}
+            </div>
+            <div class="mini" aria-live="polite">
+              <Shirt {...data} />
+              <div>
+                <strong>{t('Classic T-shirt', 'Klassiek T-shirt')}</strong>
+                <span>{data.colorName} · M</span>
+                <span>
+                  {t('Front', 'Voorkant')} · {dimension}
+                </span>
+              </div>
+            </div>
+            <div class="includes">
+              <I n="check" />
+              {t('Original artwork', 'Origineel bestand')}
+            </div>
+            <div class="includes">
+              <I n="check" />
+              {t('Production sheet', 'Productieblad')}
+            </div>
+            {warn && <span class="warning">{t('Low resolution', 'Lage resolutie')}</span>}
+            <button type="button" id="sheet" onClick={() => open('sheet')}>
+              {t('View order files', 'Bekijk bestanden')}
+              <I n="arrow" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+export function Home({ language }: { language: string }) {
+  const [lang, setLang] = useState(language);
+  function switchLanguage(event: MouseEvent) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const next = lang === 'en' ? 'nl' : 'en';
+    const path = pathsFor(next).home;
+    history.replaceState(null, '', path + location.hash);
+    syncLanguage();
+  }
+  useEffect(() => {
+    window.addEventListener('popstate', syncLanguage);
+    return () => window.removeEventListener('popstate', syncLanguage);
+  }, []);
+  function syncLanguage() {
+    const next = location.pathname.startsWith('/nl') ? 'nl' : 'en';
+    const path = pathsFor(next).home;
+    document.documentElement.lang = next;
+    document.title = pathsFor(next).title;
+    document.querySelector<HTMLLinkElement>('link[rel=canonical]')!.href = 'https://insigniacustomizer.com' + path;
+    document.querySelector<HTMLMetaElement>('meta[name=description]')!.content = pathsFor(next).description;
+    setLang(next);
+  }
+  const t = <T,>(en: T, nl: T) => (lang === 'en' ? en : nl);
+  const [print, setPrint] = useState(initial),
+    [art, setArt] = useState(samples[0]),
+    [color, setColor] = useState(0),
+    [moved, setMoved] = useState(false);
+  const [panel, setPanel] = useState<Panel | null>(null),
+    dialog = useRef<HTMLDialogElement>(null),
+    generation = useRef(0),
+    input = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState(false),
+    [drop, showDrop] = useState(false);
+  const colorsText = t(['White', 'Sky blue', 'Butter', 'Mint'], ['Wit', 'Lichtblauw', 'Geel', 'Mintgroen']);
+  const area = position.printAreasMm[print.size];
+  const dimension = centimetres(fitSize(area, ratio(art)), lang);
+  const data = {
+    print,
+    art,
+    color,
+    colorName: colorsText[color],
+    dimension: dimension ? dimension + ' cm' : t('Check size', 'Controleer formaat'),
+    warn: lowResolution(art.pixels, area),
+  };
+  useEffect(() => {
+    if (panel) dialog.current?.showModal();
+  }, [panel]);
+  function change(next: Print) {
+    setMoved(true);
+    setPrint(next);
+  }
+  function choose(a: Art) {
+    generation.current++;
+    setError(false);
+    setPrint((print) => printAtSize(print, print.size, photos, ratio(a)));
+    setArt(a);
+  }
+  function reset() {
+    choose(samples[0]);
+    setColor(0);
+    setMoved(false);
+    setPrint(initial);
+  }
+  async function load(file?: File) {
+    if (!file) return;
+    const id = ++generation.current;
+    if (!['image/png', 'image/jpeg'].includes(file.type) || file.size >= 1e7) return setError(true);
+    const image = new Image();
+    try {
+      const reader = new FileReader();
+      const url = await new Promise<string>((resolve, reject) => {
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      image.src = url;
+      await image.decode();
+      if (id !== generation.current) return;
+      const { naturalWidth: width, naturalHeight: height } = image;
+      if (width * height > 50000000 || Math.max(width, height) > 12000) throw new Error();
+      choose({ name: file.name, width, height, url, pixels: { width, height } });
+      document.querySelector<HTMLElement>('.model .print')?.focus();
+    } catch {
+      if (generation.current === id) setError(true);
+    }
+  }
+  const keyboard = useRef(false);
+  function open(target: Panel, event?: MouseEvent) {
+    keyboard.current = event?.detail === 0;
+    setPanel(target);
+  }
+  function close() {
+    dialog.current?.close();
+  }
+  useEffect(() => {
+    const over = (e: DragEvent) => {
+      e.preventDefault();
+      if (!dialog.current?.open && e.dataTransfer?.types.includes('Files')) showDrop(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!e.relatedTarget) showDrop(false);
+    };
+    const receive = (e: DragEvent) => {
+      e.preventDefault();
+      showDrop(false);
+      if (!dialog.current?.open) load(e.dataTransfer?.files[0]);
+    };
+    document.addEventListener('dragover', over);
+    document.addEventListener('dragleave', leave);
+    document.addEventListener('drop', receive);
+    return () => {
+      document.removeEventListener('dragover', over);
+      document.removeEventListener('dragleave', leave);
+      document.removeEventListener('drop', receive);
+    };
+  }, []);
+  return (
+    <>
+      <Header lang={lang} page="home" switchLanguage={switchLanguage} />
+      <main id="main">
+        <Studio {...{ t, data, reset, change, setColor, colorsText, choose, moved, open, error, input, load }} />
+        <Sections {...{ t, data, open }} />
+      </main>
+      <Footer lang={lang} switchLanguage={switchLanguage} />
+      {drop && (
+        <div class="drop">
+          <I n="upload" />
+          {t('Drop your logo here', 'Sleep je logo hierheen')}
+        </div>
+      )}
+      <dialog
+        ref={dialog}
+        class={panel || ''}
+        onClose={() => setPanel(null)}
+        closedby="any"
+        aria-label={panel === 'designer' ? 'Insignia Designer' : t('Sample order', 'Voorbeeldbestelling')}
+      >
+        {panel === 'designer' && (
+          <Viewer
+            keyboard={keyboard.current}
+            {...{ data, lang, theme: document.documentElement.dataset.theme ?? 'light', close, t }}
+          />
+        )}
+        {panel === 'sheet' && <Sheet {...{ data, t, close }} />}
+      </dialog>
+    </>
+  );
+}

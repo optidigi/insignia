@@ -1,5 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { z } from 'zod';
+import { RECT_TOLERANCE } from './geometry-tolerance.js';
 import { PublishedConfigSchema } from './pricing-config.js';
 
 const normalizedPointSchema = z
@@ -28,10 +29,7 @@ export type PlacementCalibration = z.infer<typeof placementCalibrationSchema>;
 export type CalibrationPoint = PlacementCalibration['a'];
 export type CalibrationImage = Pick<PlacementCalibration, 'imageUrl' | 'imageWidth' | 'imageHeight'>;
 
-/** Calculated edges on the same line can differ by a rounding error. */
-export const RECT_TOLERANCE = 1e-9;
-/** A chosen artwork position is kept in whole millionths of the photo: up to half a millionth beside the real one. */
-export const POSITION_TOLERANCE = 1e-6;
+export { POSITION_TOLERANCE, RECT_TOLERANCE } from './geometry-tolerance.js';
 
 type NormalizedRect = { centerX: number; centerY: number; width: number; height: number };
 

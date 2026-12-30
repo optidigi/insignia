@@ -33,7 +33,7 @@
     "dev:ui:admin": "corepack pnpm --filter @insignia/admin-ui dev",
     "dev:ui:customer": "corepack pnpm --filter @insignia/designer dev",
     "build:ui": "corepack pnpm -r --filter './frontend/**' build",
-    "check:ui": "corepack pnpm -r --filter './frontend/**' test"
+    "check:ui": "corepack pnpm -r --filter './frontend/**' test && corepack pnpm --filter @insignia/site test"
   },
   "devDependencies": {
     "@astrojs/compiler-rs": "0.6.0",
