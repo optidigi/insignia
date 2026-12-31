@@ -547,7 +547,7 @@ test('a feature is given to ticked stores only as it was shown, and leads back t
   assert.match(saved.to ?? '', /^\/stores\?group=g1&sort=name&saved=/);
   assert.match(
     textOf((await ask('busy', saved.to ?? '')).html),
-    /turned on “Many orders at once” without an end date · 2 stores/,
+    /You gave “Many orders at once” to 2 stores, without an end date/,
   );
   const late = await ask('busy', '/give', { ...shown, none: 'yes' });
   assert.equal(late.status, 409);

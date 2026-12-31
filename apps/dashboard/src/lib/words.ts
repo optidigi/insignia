@@ -230,13 +230,27 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
     action: null,
   },
 };
-/** What someone did, after their name. */
-export function changeText({ change, subject, report }: Pick<LoggedChange, 'change' | 'subject' | 'report'>): string {
+type Told = Pick<LoggedChange, 'at' | 'store' | 'change' | 'was' | 'subject' | 'report'>;
+/** What someone did, after their name. `whom`: the store, or how many of them, where the text says that. */
+export function changeText(
+  { at, store, change, was, subject, report }: Told,
+  whom = store ? shortDomain(store.domain) : 'a store',
+): string {
   switch (change.action) {
     case 'feature': {
       const name = `“${featureName(change.feature)}”`;
+      const given = was?.on === true;
+      if (change.to === 'default' && given) return `took back ${name} from ${whom}`;
+      if (change.to === 'on') {
+        const isLasting = given && !(was.until && Date.parse(was.until) <= Date.parse(at));
+        if (isLasting)
+          return change.until
+            ? `changed the end date of ${name} for ${whom} to ${formatDay(change.until)}`
+            : `took the end date off ${name} for ${whom}`;
+        return `gave ${name} to ${whom}, ${change.until ? `until ${formatDay(change.until)}` : 'without an end date'}`;
+      }
       if (change.to === 'default') return `let the plan decide about ${name} again`;
-      return `turned ${change.to} ${name}${change.until ? ` until ${formatDay(change.until)}` : change.to === 'on' ? ' without an end date' : ''}`;
+      return `turned ${change.to} ${name}${change.until ? ` until ${formatDay(change.until)}` : ''}`;
     }
     case 'products':
       if (change.to === 'default') return 'let the plan decide the number of products again';

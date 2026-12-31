@@ -338,7 +338,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
     const saved = await dashboard().applyStores(give, preview?.version ?? '', by.operator);
     const ids = typeof saved === 'object' ? (saved.saved?.split(',') ?? []) : [];
     expect(await dashboard().saved(ids)).toMatchObject(
-      ids.map(() => ({ change: { action: 'feature', to: 'on' }, group: 'Launch partners' })),
+      ids.map(() => ({ change: { action: 'feature', to: 'on' }, was: null, group: 'Launch partners' })),
     );
     expect(ids).toHaveLength(2);
     const listed = async (filter: StoreFilter) =>
@@ -362,9 +362,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
     expect(newest.map(({ change }) => change.action)).toEqual(['pause', 'pause', 'feature', 'feature']);
     const back = { ...give, action: 'take-back' } as const;
     const version = (await dashboard().previewStores(back))?.version ?? '';
-    expect(await dashboard().applyStores(back, version, by.operator)).toMatchObject({
-      saved: expect.stringContaining(','),
-    });
+    const taken = await dashboard().applyStores(back, version, by.operator);
+    const lines = typeof taken === 'object' ? (taken.saved?.split(',') ?? []) : [];
+    expect(await dashboard().saved(lines)).toMatchObject(
+      storeIds.map(() => ({ change: { to: 'default' }, was: { on: true, until: expect.any(String) }, reason: null })),
+    );
+    await sql`DELETE FROM store_groups`.execute(db);
+    await sql`DELETE FROM operator_changes WHERE action='feature_pause'`.execute(db);
+    await expect(database.owner.query(down), 'these lines have no reason').rejects.toThrow('asks a reason');
     expect(await ends(shops)).toEqual([null, null]);
   });
 

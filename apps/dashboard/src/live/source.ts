@@ -52,6 +52,8 @@ function readLogged({ id, at, by, store, group, reason, ...entry }: DashboardCha
         return { action: 'asked', problemId: about, to: (entry.to as { to: 'sent' | 'again' }).to };
     }
   })();
+  const from = change.action === 'feature' ? (entry.from as Exception) : null;
+  const was = from && { on: from.allowed, until: from.endsAt };
   const order = /^skip:.*\/(\d+)$/.exec(about)?.[1];
   const told =
     entry.action === 'store_asked' ? (entry.to as { kind: ProblemKind | 'posthog-error'; title?: string }) : null;
@@ -59,7 +61,7 @@ function readLogged({ id, at, by, store, group, reason, ...entry }: DashboardCha
     ? `“${told.title}”`
     : (entry.order ?? (order ? `Shopify ID ${order}` : (SUBJECTS[about.split(':')[0] ?? ''] ?? null)));
   const report = told !== null && (told.kind === 'posthog-error' || toldTo(told.kind) === 'report');
-  return { id, at, by, store, change, subject, report, group, reason };
+  return { id, at, by, store, change, was, subject, report, group, reason };
 }
 
 /** The day that the Designer's daily totals went live. */

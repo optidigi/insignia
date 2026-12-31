@@ -289,6 +289,8 @@ export type LoggedChange = {
   by: string;
   store: StoreRef | null;
   change: Change;
+  /** For `feature`: what we had given or taken there until this change. */
+  was: { on: boolean; until: string | null } | null;
   /** What `retry`, `handled` and `asked` were about. */
   subject: string | null;
   /** `asked` was about a report, not about a message to the store. */

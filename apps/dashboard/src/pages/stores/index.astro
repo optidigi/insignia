@@ -166,9 +166,8 @@ const listTitle = !installed
             {installed > 0 && !gone && !planUnknown && <span slot="beside" class="computer quiet small ml-2 font-normal">tick them to give a feature or make a group</span>}
             {group && (
               <p class="group">
-                <span class="quiet small truncate">{group.name}</span>
-                <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ rename: group.id })}`)}>Rename<span class="sr-only"> the group</span></a>
-                <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ delete: group.id })}`)}>Delete<span class="sr-only"> the group</span></a>
+                <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ rename: group.id })}`)}>Rename group</a>
+                <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ delete: group.id })}`)}>Delete group</a>
               </p>
             )}
           </Heading>

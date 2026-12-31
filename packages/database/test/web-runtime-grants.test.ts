@@ -380,7 +380,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261231000700_worker_store_switches.sql',
         '20261231000800_feature_share.sql',
         '20261231000900_store_groups.sql',
-        '20261231001000_store_exception_reason.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');

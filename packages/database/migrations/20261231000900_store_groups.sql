@@ -20,12 +20,17 @@ REVOKE ALL ON public.store_groups, public.store_group_members FROM PUBLIC;
 -- Paused: only a plan gives the feature. The audience and the exceptions stay as they are, for when it is resumed.
 ALTER TABLE public.feature_settings ADD COLUMN paused boolean NOT NULL DEFAULT false;
 
+-- reason: chosen stores or their group say enough. The dashboard still asks one for turning a feature on or off at one
+-- store.
 -- group_id: when stores were given a feature by group. The log holds no name, so none outlives its group here.
 ALTER TABLE public.operator_changes
   ADD COLUMN group_id uuid REFERENCES public.store_groups(group_id) ON DELETE SET NULL,
   DROP CONSTRAINT operator_changes_action_check,
   ADD CONSTRAINT operator_changes_action_check CHECK (action IN ('feature_setting', 'feature_pause', 'store_exception',
-    'test_store', 'statistics_off', 'failed_work_retry', 'order_problem_handled', 'store_asked'));
+    'test_store', 'statistics_off', 'failed_work_retry', 'order_problem_handled', 'store_asked')),
+  DROP CONSTRAINT operator_changes_check,
+  ADD CONSTRAINT operator_changes_check CHECK (reason IS NOT NULL
+    OR action IN ('failed_work_retry', 'order_problem_handled', 'store_asked', 'store_exception'));
 
 CREATE OR REPLACE FUNCTION public.erase_store_switches_for_shop_privacy() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -60,6 +65,9 @@ DO $$ BEGIN
     OR EXISTS (SELECT 1 FROM public.operator_changes WHERE action = 'feature_pause') THEN
     RAISE EXCEPTION 'without these rows nobody knows the groups, nor when a feature was paused';
   END IF;
+  IF EXISTS (SELECT 1 FROM public.operator_changes WHERE action = 'store_exception' AND reason IS NULL) THEN
+    RAISE EXCEPTION 'the rule from before asks a reason, and lines about chosen stores have none';
+  END IF;
 END $$;
 CREATE OR REPLACE FUNCTION public.erase_store_switches_for_shop_privacy() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -79,6 +87,9 @@ ALTER TABLE public.operator_changes
   DROP COLUMN group_id,
   DROP CONSTRAINT operator_changes_action_check,
   ADD CONSTRAINT operator_changes_action_check CHECK (action IN ('feature_setting', 'store_exception', 'test_store',
-    'statistics_off', 'failed_work_retry', 'order_problem_handled', 'store_asked'));
+    'statistics_off', 'failed_work_retry', 'order_problem_handled', 'store_asked')),
+  DROP CONSTRAINT operator_changes_check,
+  ADD CONSTRAINT operator_changes_check CHECK (reason IS NOT NULL
+    OR action IN ('failed_work_retry', 'order_problem_handled', 'store_asked'));
 ALTER TABLE public.feature_settings DROP COLUMN paused;
 DROP TABLE public.store_group_members, public.store_groups;

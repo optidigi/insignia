@@ -118,6 +118,8 @@ export type DashboardChange = {
     | 'order_problem_handled'
     | 'store_asked';
   about: string | null;
+  /** What it was before, and what it became. */
+  from: unknown;
   to: unknown;
   /** The order's name, for a problem of an order. */
   order: string | null;
@@ -391,7 +393,7 @@ export function createDashboardRepository(db: Kysely<Database>) {
     }) =>
       rows(sql<DashboardChange>`
         SELECT c.change_id::text AS id, ${iso('c.changed_at')} AS at, c.operator AS by, ${store} AS store, c.action,
-          c.subject AS about, c.new_value AS to, l.order_name AS order, g.name AS group, c.reason
+          c.subject AS about, c.old_value AS from, c.new_value AS to, l.order_name AS order, g.name AS group, c.reason
         FROM operator_changes c LEFT JOIN shops s ON s.shop_id=c.shop_id
         LEFT JOIN store_groups g ON g.group_id=c.group_id
         LEFT JOIN purchase_order_labels l ON l.shop_id=c.shop_id

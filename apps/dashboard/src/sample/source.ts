@@ -193,7 +193,7 @@ function build(sample: SampleName, now: number) {
   const paused = new Set<FeatureId>();
   const groups: StoreGroup[] = [];
   const passedOn: (Reported & { test: boolean })[] = [];
-  const log: (Omit<LoggedChange, 'store' | 'group'> & {
+  const log: (Omit<LoggedChange, 'store' | 'group' | 'was'> & {
     storeId: string | null;
     groupId: string | null;
     test: boolean;
@@ -849,12 +849,25 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
               : { count: 0, oldestAt: null },
         posthog: sample === 'busy' ? { waiting: 1, oldestAt: iso(started - 8 * DAY) } : { waiting: 0, oldestAt: null },
         monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
-        schema: { version: '20261231001000', pending: 0 },
+        schema: { version: '20261231000900', pending: 0 },
         commit: '818b47cca',
       };
     },
     async changes({ store, feature, ids, view, atMost }) {
-      return state.log
+      const inOrder = [...state.log].sort((a, b) => a.at.localeCompare(b.at));
+      return inOrder
+        .map((entry, at) => {
+          const { change } = entry;
+          if (change.action !== 'feature') return { ...entry, was: null };
+          const last = inOrder
+            .slice(0, at)
+            .map((one) => one.change)
+            .findLast(
+              (one) => one.action === 'feature' && one.storeId === change.storeId && one.feature === change.feature,
+            );
+          const had = last?.action === 'feature' && last.to !== 'default' ? last : null;
+          return { ...entry, was: had && { on: had.to === 'on', until: had.until } };
+        })
         .filter((entry) => (store === undefined || entry.storeId === store) && (!ids || ids.includes(entry.id)))
         .filter(({ change }) => !feature || ('feature' in change && change.feature === feature))
         .filter(({ storeId, test }) => view === undefined || about(storeId, test).test === (view === 'test'))
