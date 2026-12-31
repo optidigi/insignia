@@ -1,0 +1,24 @@
+---
+import type { StoreQuery } from '../data/numbers.ts';
+import type { StoreRef } from '../data/types.ts';
+import { canName, chosenHref, type Order } from '../lib/stores.ts';
+
+/** How many stores (`count`) and what about them, opening those. When they can't be named and the link shows more than
+ * just them, the number is no part of it. */
+interface Props {
+  /** With the filter that comes closest when there are too many to name. */
+  query: StoreQuery;
+  stores: readonly StoreRef[];
+  /** That puts them first then. Null when nothing does. */
+  order: Order | null;
+  /** That filter fits just these stores. */
+  exact?: boolean;
+}
+const { query, stores, order, exact = canName(stores) } = Astro.props;
+const href = (canName(stores) || order) && Astro.locals.inView(chosenHref(query, stores, order ?? 'orders'));
+const whole = exact || canName(stores);
+---
+
+{href && whole && <a class="tap" href={href}><slot name="count" /> <slot /></a>}
+{href && !whole && <Fragment><slot name="count" /> <a class="tap" href={href}><slot /></a></Fragment>}
+{!href && <Fragment><slot name="count" /> <slot /></Fragment>}

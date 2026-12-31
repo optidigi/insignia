@@ -2,7 +2,7 @@
 import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery, StoreRow } from '../../data/numbers.ts';
 import { count, shortDay } from '../../lib/format.ts';
-import { lackText, type StoresView } from '../../lib/stores.ts';
+import type { StoresView } from '../../lib/stores.ts';
 import StoresLink from '../StoresLink.astro';
 import Movers from './Movers.astro';
 import NameList from './NameList.astro';
@@ -18,9 +18,7 @@ const { query, show, found } = Astro.props;
 const { period } = query;
 const { data } = Astro.locals;
 const now = data.now();
-const { one, orders, selling, added, cart, income, erased } = found;
-const kinds = Map.groupBy(await data.problems(), ({ store }) => store?.id ?? '');
-const lack = (store: StoreRow) => lackText(store, new Set(kinds.get(store.id)?.map(({ kind }) => kind)));
+const { one, orders, selling, cart, income } = found;
 const movement = show === 'orders' ? orders.movement : cart.state === 'read' ? cart.movement : null;
 const gone = (store: StoreRow) => store.uninstalledAt && `removed ${shortDay(store.uninstalledAt, now)}`;
 ---
@@ -50,28 +48,12 @@ const gone = (store: StoreRow) => store.uninstalledAt && `removed ${shortDay(sto
   )
 }
 {
-  !one && show === 'new' && (
-    <Fragment>
-      <h2 class="strong">Who came, who left</h2>
-      {added.here.length === 0 && <p class="quiet mt-2">No new store that is still there.</p>}
-      <NameList title="New, the last one first" period={period} stores={added.here.map((store) => ({ store, note: store.orders.now ? 'Sells' : lack(store) }))} />
-      <NameList title="Removed Insignia" period={period} stores={added.left.map((store) => ({ store, note: shortDay(store.uninstalledAt ?? '', now) }))} />
-      {erased > 0 && <p class="note">{count(erased, 'store')} in these numbers {erased === 1 ? 'is' : 'are'} deleted, so {erased === 1 ? 'it has' : 'they have'} no name anymore.</p>}
-      {!added.removed && <p class="note">Who left isn’t known with this filter: it asks how a store is now.</p>}
-      <p class="goes">
-        <StoresLink query={query} stores={added.here} order="installed" text="Show who came" />
-        <StoresLink query={query} stores={added.left} order="installed" text="Show who left" />
-      </p>
-    </Fragment>
-  )
-}
-{
   !one && show === 'income' && (
     <Fragment>
       <h2 class="strong">What we don’t know</h2>
       <NameList title={`Whether ${count(income.unknown.length, 'store')} ${income.unknown.length === 1 ? 'pays' : 'pay'}: Shopify hasn’t told us yet`} period={period} stores={income.unknown.map((store) => ({ store, note: 'plan not known' }))} />
-      <p class="quiet mt-4">This is the list price. Discounts, trials and Shopify’s share make it less, and those aren’t known here.</p>
-      <p class="goes"><StoresLink query={query} stores={income.unknown} order="plan" /></p>
+      {income.unknown.length === 0 && <p class="quiet mt-2">Of each of these stores we know whether it pays.</p>}
+      <p class="goes"><StoresLink query={query} stores={income.unknown} order="-plan" /></p>
     </Fragment>
   )
 }

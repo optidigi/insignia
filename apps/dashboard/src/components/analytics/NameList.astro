@@ -5,7 +5,7 @@ import StoreName from '../StoreName.astro';
 
 /** The first three stores, each with a word about it. */
 interface Props {
-  title: string;
+  title?: string;
   period: Period;
   stores: readonly { store: StoreRef; note: string }[];
 }
@@ -15,8 +15,8 @@ const { title, period, stores } = Astro.props;
 {
   stores.length > 0 && (
     <Fragment>
-      <h3 class="sub">{title}</h3>
-      <ul class="list">{stores.slice(0, 3).map(({ store, note }) => <li><StoreName store={store} period={period} cut /><span class="quiet small">{note}</span></li>)}</ul>
+      {title && <h3 class="sub">{title}</h3>}
+      <ul class:list={['list', !title && 'mt-2']}>{stores.slice(0, 3).map(({ store, note }) => <li><StoreName store={store} period={period} cut /><span class="quiet small">{note}</span></li>)}</ul>
     </Fragment>
   )
 }

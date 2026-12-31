@@ -102,8 +102,8 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
       const { step, share, was, stores } = finding;
       return {
         icon: 'image',
-        says: `Most shoppers who leave, leave at ${step}: ${partText(share)}${was ? `, was ${partText(was)}` : ''}`,
-        short: `Most who leave, leave at ${step}: ${partText(share)}`,
+        says: `Shoppers leave most often at ${step}: ${partText(share)}${was ? `, was ${partText(was)}` : ''}`,
+        short: `Left most often at ${step}: ${partText(share)}`,
         names: stores.map(({ share: own, ...store }) => ({ store, note: partText(own) })),
         about: `${text(share.part)} of the ${text(share.of)} we know of`,
         stores,
@@ -169,9 +169,13 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
   }
 }
 
-/** After "Nothing stands out": what that isn't about. */
+const missingNames = { shoppers: 'what shoppers do', plans: 'which Free stores wanted a second product' };
+/** What the findings can't be about. */
+export const missingText = ({ missing }: Pick<Analytics, 'missing'>): string =>
+  missing.length ? `PostHog didn’t tell us ${missing.map((part) => missingNames[part]).join(' and ')}.` : '';
+/** After "Nothing stands out". */
 export function nothingText({ missing, cart }: Pick<Analytics, 'missing' | 'cart'>): string {
-  if (missing.includes('shoppers')) return 'That is about orders and stores: what shoppers do can’t be read now.';
+  if (missing.length) return missingText({ missing });
   return cart.state === 'read' && cart.since
     ? `Shoppers are counted since ${fullDay(cart.since)}, so there is nothing to compare them with yet.`
     : '';

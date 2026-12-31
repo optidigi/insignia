@@ -7,6 +7,7 @@ import Panel from '../components/analytics/Panel.astro';
 import Paying from '../components/analytics/Paying.astro';
 import Shoppers from '../components/analytics/Shoppers.astro';
 import Staying from '../components/analytics/Staying.astro';
+import CountLink from '../components/CountLink.astro';
 import FilterBar from '../components/FilterBar.astro';
 import Heading from '../components/Heading.astro';
 import NoMerchants from '../components/NoMerchants.astro';
@@ -17,10 +18,10 @@ import type { Parts } from '../data/analytics.ts';
 import Layout from '../layouts/Layout.astro';
 import { earlyText } from '../lib/analytics.ts';
 import { count } from '../lib/format.ts';
-import { analyticsHref, chosenHref, readStores } from '../lib/stores.ts';
+import { analyticsHref, readStores } from '../lib/stores.ts';
 
 /** What changed, and which stores are behind it. Stores has the same choice, with the list. */
-const { data, inView } = Astro.locals;
+const { data } = Astro.locals;
 const view = readStores(Astro.url.searchParams);
 const { filter, period, show } = view;
 const [found, every, groups] = await Promise.all([
@@ -59,7 +60,7 @@ const early = found.early.filter(({ part }) =>
       ) : (
         <Fragment>
           <Findings query={view} found={found} />
-          <section id="numbers" class="card board" aria-label="Numbers">
+          <section id="numbers" class="card board scroll-mt-4 max-[760px]:scroll-mt-[calc(var(--strip)+76px)]" aria-label="Numbers">
             <Numbers query={view} numbers={{ ...found, removed: found.added.removed }} cart={cart} open={{ show, found }} />
             <OpenNumber query={view} show={show} found={found} />
           </section>
@@ -90,8 +91,8 @@ const early = found.early.filter(({ part }) =>
               </Fragment>
             )
           }
-          {planUnknown.length > 0 && <p class="note mt-4!"><a class="tap" href={inView(chosenHref({ filter: {}, period }, planUnknown, 'plan'))}>{count(planUnknown.length, 'store')} left out</a>: we don’t know {planUnknown.length === 1 ? 'its' : 'their'} plan.</p>}
-          {off.length > 0 && <p class="note mt-4!"><a class="tap" href={inView(chosenHref(view, off, 'name'))}>{count(off.length, 'store')}</a> {off.length === 1 ? 'has' : 'have'} statistics off, so {off.length === 1 ? 'its' : 'their'} shoppers aren’t counted.</p>}
+          {planUnknown.length > 0 && <p class="note mt-4!"><CountLink query={{ filter: {}, period }} stores={planUnknown} order="-plan"><Fragment slot="count">{count(planUnknown.length, 'store')}</Fragment>left out</CountLink>: we don’t know {planUnknown.length === 1 ? 'its' : 'their'} plan.</p>}
+          {off.length > 0 && <p class="note mt-4!"><CountLink query={view} stores={off} order={null}><Fragment slot="count">{count(off.length, 'store')}</Fragment>{off.length === 1 ? 'has' : 'have'} statistics off</CountLink>, so {off.length === 1 ? 'its' : 'their'} shoppers aren’t counted.</p>}
         </Fragment>
       )
     }

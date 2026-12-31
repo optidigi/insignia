@@ -3,11 +3,13 @@ import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
 import { dollarsAndCents } from '../../lib/analytics.ts';
 import { fullDay } from '../../lib/days.ts';
-import { chosenHref, type StoresView } from '../../lib/stores.ts';
+import type { StoresView } from '../../lib/stores.ts';
 import { planNames } from '../../lib/words.ts';
 import DayChart from '../DayChart.astro';
 import NotRead from '../NotRead.astro';
 import Behind from './Behind.astro';
+import Came from './Came.astro';
+import FreeOfCharge from './FreeOfCharge.astro';
 import Installs from './Installs.astro';
 
 /** The chosen number: its chart, and beside it who is behind it. */
@@ -18,18 +20,30 @@ interface Props {
 }
 const { query, show, found } = Astro.props;
 const { period } = query;
-const { orders, selling, added, cart, income, plans, marks } = found;
+const { one, orders, selling, added, cart, income, plans, marks } = found;
 /** Fewer days make no chart. */
 const DAYS = 7;
 const paying = income.plans.filter(({ stores }) => stores);
+const moved = added.now + (added.removed?.now ?? 0) > 0;
+const stayed = `No store came${added.removed ? ' or left' : ''} in these ${period} days.`;
 const chart = { period, height: 200, words: false };
 ---
 
-<div class="open">
+{
+  show === 'new' && !one && (
+    <Fragment>
+      <div class="over">
+        {moved ? <Installs days={added.days} period={period} /> : <p class="quiet">{stayed}</p>}
+      </div>
+      <Came query={query} found={found} />
+    </Fragment>
+  )
+}
+{(show !== 'new' || one) && <div class="open">
   <div>
     {show === 'orders' && <DayChart {...chart} days={orders.days} unit="order" marks={marks} />}
     {show === 'selling' && <DayChart {...chart} days={selling.days} unit="store with an order" units="stores with an order" adds={false} />}
-    {show === 'new' && (added.now + (added.removed?.now ?? 0) ? <Installs days={added.days} period={period} /> : <p class="quiet">No store came{added.removed && ' or left'} in these {period} days.</p>)}
+    {show === 'new' && (moved ? <Installs days={added.days} period={period} high /> : <p class="quiet">{stayed}</p>)}
     {show === 'cart' && (cart.state !== 'read' ? (
       <NotRead state={cart.state} />
     ) : !cart.added ? (
@@ -49,10 +63,11 @@ const chart = { period, height: 200, words: false };
               <li class="strong"><span>Together</span><span class="n">{dollarsAndCents(income.total)}</span></li>
             </ul>
           ) : <p class="quiet mt-2">None of these stores pays, as far as we know.</p>}
-          {plans.free.length > 0 && <p class="note mt-4!"><a class="tap" href={Astro.locals.inView(chosenHref(query, plans.free, 'plan'))}>{plans.free.length} on a paid plan {plans.free.length === 1 ? 'is' : 'are'} free of charge</a>, so {plans.free.length === 1 ? 'it isn’t' : 'they aren’t'} counted here.</p>}
+          <FreeOfCharge query={query} stores={plans.free} />
+          {paying.length > 0 && <p class="note">This is the list price. Discounts, trials and Shopify’s share make it less, and those aren’t known here.</p>}
         </Fragment>
       )
     }
   </div>
   <div><Behind query={query} show={show} found={found} /></div>
-</div>
+</div>}

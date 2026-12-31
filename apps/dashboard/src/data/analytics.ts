@@ -78,18 +78,26 @@ export type Parts = {
     per100: { now: number | null; before: number | null };
     most: FailureCount[];
   }>;
-  /** Of the stores that were installed for the first time in the period: how many are that far now. */
-  newStores: Part<{ installed: number; setUp: StoreRef[]; live: StoreRef[]; sold: StoreRef[]; left: number }>;
+  /** Of the stores that were installed for the first time in the period: how many are that far now. `came`: all that
+   * aren't erased. */
+  newStores: Part<{
+    installed: number;
+    came: StoreRef[];
+    setUp: StoreRef[];
+    live: StoreRef[];
+    sold: StoreRef[];
+    left: number;
+  }>;
   /** Of the stores that came over 30 days ago, without those that went away and came back. `days`: of each that sold, the fastest first.
    * `median` is about those. */
-  firstOrder: Part<{ within30: Share; median: number | null; days: WaitingStore[] }>;
+  firstOrder: Part<{ median: number | null; days: WaitingStore[] }>;
   /** Of the stores that sold in the period before. `removed`: how many of `stopped` left. `erased`: how many more left
    * since then and are erased, so that nobody knows whether they sold. */
   kept: Part<{ again: Share; stopped: StoreRow[]; removed: number; erased: number }>;
   /** By month of the first installation, the last twelve with a store. `stores`: all that aren't erased. `gone`: as in
    * `StoreDay`. */
   staying: Part<{ months: { month: string; here: Share; stores: StoreRef[]; gone: (StoreRef | null)[] }[] }>;
-  biggest: Part<{ one: Share; five: Share; stores: (StoreRef & { orders: number })[] }>;
+  biggest: Part<{ five: Share; stores: (StoreRef & { orders: number })[] }>;
   /** Stores that pay more or less than before, or stopped or began paying. */
   moves: Part<{ up: PlanMove[]; down: PlanMove[] }>;
 };
@@ -327,7 +335,7 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
   const sellsNow = (store: StoreRow) => isInstalled(store) && store.orders.now > 0;
   const stopped = soldBefore.filter((store) => !sellsNow(store)).sort((a, b) => b.orders.before - a.orders.before);
   const countKept = (): Parts['kept'] => {
-    if (filter.orders) return { state: 'filter' };
+    if (!knowsRemoved(filter)) return { state: 'filter' };
     if (soldBefore.length < 5) return early(5, 'stores that sold before', soldBefore.length);
     return {
       state: 'read',
@@ -347,6 +355,7 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
     return {
       state: 'read',
       installed,
+      came: names(fresh),
       setUp: names(freshHere.filter(({ row }) => row.setUpProducts)),
       live: names(freshHere.filter(({ row }) => row.liveProducts)),
       sold: names(freshHere.filter(({ firstOrderAt }) => firstOrderAt)),
@@ -372,7 +381,6 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
     const [low, high] = [days[Math.ceil(days.length / 2) - 1], days[Math.floor(days.length / 2)]];
     return {
       state: 'read',
-      within30: share(days.filter((one) => one.days <= 30).length, old.length),
       median: low && high ? Math.round((low.days + high.days) / 2) : null,
       days,
     };
@@ -385,7 +393,6 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
     const together = sum(biggest.map((store) => store.orders.now));
     return {
       state: 'read',
-      one: share(biggest[0]?.orders.now ?? 0, orders.now),
       five: share(together, orders.now),
       stores: biggest.map((store) => ({ ...reference(store), orders: store.orders.now })),
     };

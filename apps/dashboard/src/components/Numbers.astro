@@ -23,7 +23,8 @@ const { query, numbers, cart, open } = Astro.props;
 const { filter, period } = query;
 const { installed, orders, selling, added, removed } = numbers;
 const to = (show: StoresView['show']) => ({
-  href: analyticsHref({ filter, period, show }),
+  // On a phone the chart would be out of sight.
+  href: `${analyticsHref({ filter, period, show })}${open ? '#numbers' : ''}`,
   chosen: open?.show === show,
   goes: !open,
 });

@@ -6,6 +6,7 @@ import type { StoreFilter } from '../src/data/filter.ts';
 import type { Finding } from '../src/data/findings.ts';
 import { lastSteps, PERIODS, type Period, type StoreUse, sum, type UseSums } from '../src/data/numbers.ts';
 import type { Problem, StoreRef } from '../src/data/types.ts';
+import { nothingText } from '../src/lib/analytics.ts';
 import { addDays } from '../src/lib/days.ts';
 import { chosenHref, filterChoices } from '../src/lib/stores.ts';
 import { createSampleSource, SAMPLES, type SampleName } from '../src/sample/source.ts';
@@ -311,6 +312,7 @@ test('a refused second product counts only for a store on Free now', async () =>
   assert.deepEqual(said(await read({ a: on('free') }, { planUse: wanted })), ['second-product a']);
   const failed = await read(stores, { planUse: async () => ({ state: 'failed' }) });
   assert.deepEqual([said(failed), failed.missing], [[], ['plans']]);
+  assert.match(nothingText(failed), /which Free stores wanted a second product\./);
 });
 
 test('one store with 40% of all orders stands out from 5 stores and 50 orders', async () => {
@@ -421,7 +423,7 @@ test('how far new stores are, how fast they sell, who stays and how much hangs o
     firstOrder.days.map(({ days }) => days),
     [0, 1, 2, 3, 4, 5, 6, 7, 40],
   );
-  assert.deepEqual([firstOrder.median, firstOrder.within30], [4, { part: 8, of: 10, percent: null }]);
+  assert.equal(firstOrder.median, 4);
   assert.ok(staying.state === 'read');
   assert.deepEqual(
     staying.months.map(({ month, here, stores: all, gone }) => [
@@ -440,11 +442,19 @@ test('how far new stores are, how fast they sell, who stays and how much hangs o
   assert.ok(kept.state === 'read');
   assert.deepEqual([kept.again, kept.stopped.length, kept.erased], [{ part: 8, of: 8, percent: null }, 0, 1]);
   assert.ok(biggest.state === 'read');
-  assert.deepEqual([biggest.one.part, biggest.five.part, biggest.five.of], [9, 35, 56]);
+  assert.deepEqual([biggest.five.part, biggest.five.of], [35, 56]);
 
   const pro = await read(stores, { erased }, { filter: { group: 'none' } });
   assert.deepEqual([pro.parts.staying, pro.installed], [{ state: 'filter' }, 0]);
-  assert.deepEqual((await read(stores, {}, { filter: { orders: 'sells' } })).parts.kept, { state: 'filter' });
+  // Stores that left don't fit these, so "all sold again" would say nothing.
+  for (const filter of [
+    { plan: 'pro' },
+    { pays: 'no' },
+    { feature: 'm5.copy-setup' },
+    { group: 'g' },
+    { orders: 'sells' },
+  ] as const)
+    assert.deepEqual((await read(stores, {}, { filter })).parts.kept, { state: 'filter' });
 });
 
 test('what is too early says what it needs, and one store shows its own steps', async () => {

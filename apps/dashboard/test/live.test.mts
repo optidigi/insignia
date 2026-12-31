@@ -204,7 +204,7 @@ test('the use of the Designer is kept for some minutes per period, and a failure
           ...[20, 10, 8, 7, 1],
           ...Array(34).fill(null),
         ],
-        ['a2', [], null, null],
+        ['a2', [], ...Array(78).fill(null)],
       ],
     });
   const asked: string[] = [];
@@ -250,6 +250,9 @@ test('the use of the Designer is kept for some minutes per period, and a failure
   for (const broken of [
     () => new Response('', { status: 403 }),
     () => Response.json({ results: null }),
+    () => Response.json({ results: [['a1', [], 12, 6]] }),
+    () => Response.json({ results: [['a1', [], '12', ...Array(77).fill(0)]] }),
+    () => Response.json({ results: [['a1', [['2026-12-28', '1']], ...Array(78).fill(0)]] }),
     () => {
       throw new TypeError('fetch failed');
     },
@@ -346,8 +349,14 @@ test('who changed plan and who wanted more is asked in one question', async (t) 
     { name: 'publish_refused', properties: { code: 'FREE_PRODUCT_TAKEN' } },
   ])
     assert.ok(UsageEventSchema.safeParse(event).success, event.name);
-  answer = () => new Response('', { status: 500 });
-  assert.deepEqual(await createPlanUseReader(posthog)(month), { state: 'failed' });
+  for (const broken of [
+    () => new Response('', { status: 500 }),
+    () => Response.json({ results: [['up', 'free', 'pro']] }),
+    () => Response.json({ results: [['up', 'free', 'pro', '1']] }),
+  ]) {
+    answer = broken;
+    assert.deepEqual(await createPlanUseReader(posthog)(month), { state: 'failed' });
+  }
   assert.deepEqual(await createPlanUseReader(null)(month), { state: 'off' });
 });
 

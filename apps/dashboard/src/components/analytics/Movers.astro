@@ -3,7 +3,7 @@ import type { Movement } from '../../data/analytics.ts';
 import type { StoreChange } from '../../data/findings.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
 import { signed } from '../../lib/format.ts';
-import { chosenHref } from '../../lib/stores.ts';
+import CountLink from '../CountLink.astro';
 import StoreName from '../StoreName.astro';
 
 /** Who makes up a change: up to the right of one line, down to the left. */
@@ -32,7 +32,7 @@ const bar = (value: number) => {
     ].map(({ first, more, way, order }) => (
       <Fragment>
         {first.map((store) => <li><StoreName store={store} period={query.period} cut /><svg width="100%" height="8" aria-hidden="true"><rect {...bar(store.change)} height="8" class={store.change < 0 ? 'fill-soft' : 'fill-ink'} /></svg><span>{signed(store.change)}</span></li>)}
-        {more.stores.length > 0 && <li class="quiet"><a class="tap" href={Astro.locals.inView(chosenHref(query, more.stores, order))}>{more.stores.length} more {way}</a><span>{signed(more.change)}</span></li>}
+        {more.stores.length > 0 && <li class="quiet"><span><CountLink query={query} stores={more.stores} order={order}><Fragment slot="count">{more.stores.length}</Fragment>more {way}</CountLink></span><span>{signed(more.change)}</span></li>}
       </Fragment>
     ))
   }

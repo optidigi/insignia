@@ -1,6 +1,6 @@
 import type { DesignerFailure, DesignerUse, Span, UseSums } from '../data/numbers.ts';
 import { failureNames } from '../lib/designer-words.ts';
-import { keepAnswers, logUnavailable, type PostHog } from './posthog.ts';
+import { checkRows, isCount, keepAnswers, logUnavailable, type PostHog } from './posthog.ts';
 
 const FAILURES = Object.keys(failureNames) as DesignerFailure[];
 const SUMS = ['opened', 'reached_quantities', 'reached_review', 'left', ...FAILURES];
@@ -22,6 +22,8 @@ const question = ({ before, from, until }: Span) => `
   GROUP BY store
   LIMIT 50000`;
 type Row = [store: string, days: [string, number | null][], ...sums: (number | null)[]];
+const isRow = ([, days, ...sums]: Row) =>
+  sums.length === PERIODS.length * SUMS.length && sums.every(isCount) && days.every(([, added]) => isCount(added));
 
 const readSums = ([opened, quantities, price, left, ...failures]: (number | null)[]): UseSums => ({
   opened: opened ?? 0,
@@ -40,7 +42,7 @@ export function createDesignerReader(posthog: PostHog, now = Date.now) {
       const { results } = (await posthog.ask('query/', { query })) as { results: Row[] };
       return {
         state: 'read',
-        stores: results.map(([analyticsId, days, ...sums]) => ({
+        stores: checkRows(results, isRow).map(([analyticsId, days, ...sums]) => ({
           analyticsId,
           added: Object.fromEntries(days.map(([day, added]) => [day, added ?? 0])),
           now: readSums(sums.slice(0, SUMS.length)),

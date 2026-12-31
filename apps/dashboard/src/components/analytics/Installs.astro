@@ -10,8 +10,10 @@ import { count, shortDomain } from '../../lib/format.ts';
 interface Props {
   days: readonly StoreDay[];
   period: Period;
+  /** Beside something high. */
+  high?: boolean;
 }
-const { days, period } = Astro.props;
+const { days, period, high = false } = Astro.props;
 const [ABOVE, BELOW, GAP] = [160, 60, 2];
 const parts = partsOf(days, period).map((part) => ({
   day: dayName(part[0]?.day ?? ''),
@@ -21,6 +23,7 @@ const parts = partsOf(days, period).map((part) => ({
 const most = (of: 'added' | 'removed') => Math.max(1, ...parts.map((part) => part[of].length));
 const unit = Math.min(20, ABOVE / most('added'), BELOW / most('removed'));
 const blocks = unit > 6;
+const [above, below] = high ? [ABOVE, BELOW] : [most('added') * unit, most('removed') * unit];
 const wide = 100 / parts.length;
 const name = (store: StoreRef | null) => (store ? shortDomain(store.domain) : 'A store that is deleted');
 const total = (of: 'added' | 'removed') => parts.reduce((all, part) => all + part[of].length, 0);
@@ -34,7 +37,7 @@ const bars = parts.flatMap(({ day, added, removed }, at) => {
         from * unit + GAP,
         some.length > 1 ? `${some.length} ${did}` : `${name(some[0] ?? null)}, ${did}`,
       ];
-      return { ...place, height, y: up ? ABOVE - low - height : ABOVE + low, up, tip };
+      return { ...place, height, y: up ? above - low - height : above + low, up, tip };
     });
   return [...draw(added, 'new', true), ...draw(removed, 'removed', false)];
 });
@@ -45,8 +48,8 @@ const bars = parts.flatMap(({ day, added, removed }, at) => {
   <li><i class="removed"></i>Removed</li>
   <li>{blocks ? 'Each block is a store' : `At most ${most('added')} new in a ${per}`}</li>
 </ul>
-<svg width="100%" height={ABOVE + BELOW} role="img" aria-label={`${count(total('added'), 'new store')} and ${total('removed')} removed in ${period} days`} class="mt-3 block">
-  <line x1="0" x2="100%" y1={ABOVE} y2={ABOVE} class="stroke-border" />
+<svg width="100%" height={above + below} role="img" aria-label={`${count(total('added'), 'new store')} and ${total('removed')} removed in ${period} days`} class="mt-3 block">
+  <line x1="0" x2="100%" y1={above} y2={above} class="stroke-border" />
   {bars.map(({ x, y, width, height, up, tip, day }) => <rect x={x} y={y.toFixed(1)} width={width} height={Math.max(1, height).toFixed(1)} class={up ? 'fill-ink' : 'fill-soft'} data-tip={tip} data-tip-note={day} />)}
 </svg>
 <p class="quiet small mt-2 flex justify-between"><span>{parts[0]?.day}</span><span>{dayName(days.at(-1)?.day ?? '')}</span></p>

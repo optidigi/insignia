@@ -4,7 +4,7 @@ import type { StoreQuery } from '../../data/numbers.ts';
 import { partText } from '../../lib/analytics.ts';
 import { monthName } from '../../lib/days.ts';
 import { shortDomain } from '../../lib/format.ts';
-import { chosenHref } from '../../lib/stores.ts';
+import { canName, chosenHref } from '../../lib/stores.ts';
 import Ranks from '../Ranks.astro';
 import StoresLink from '../StoresLink.astro';
 import Panel from './Panel.astro';
@@ -34,7 +34,7 @@ const others = biggest.state === 'read' ? biggest.five.of - biggest.five.part : 
         {kept.removed > 0 && ` ${kept.removed} removed Insignia.`}
         {kept.erased > 0 && ` ${kept.erased} more left and ${kept.erased === 1 ? 'is' : 'are'} deleted since.`}
       </Fragment>
-    ) : kept.state === 'filter' ? 'Who kept selling isn’t known with this filter: it asks who sells now.' : `Too few stores sold in the ${query.period} days before.`}
+    ) : kept.state === 'filter' ? 'Who left or stopped selling isn’t known with this filter: it only has stores as they are now.' : `Too few stores sold in the ${query.period} days before.`}
   </Fragment>
   {kept.state === 'read' && <Tally label={`${kept.again.part} sold again, ${kept.stopped.length} did not`} many={kept.again.of > SQUARES} on={kept.again.part} off={kept.stopped.map((store) => `${shortDomain(store.domain)}, ${store.uninstalledAt ? 'removed' : 'no order now'}`)} />}
   {
@@ -46,9 +46,9 @@ const others = biggest.state === 'read' ? biggest.five.of - biggest.five.part : 
             const says = here.part === here.of ? `all ${here.of}` : `${here.part} of ${here.of}`;
             return (
               <li>
-                <span>{monthName(month)}</span>
+                <span>{stores.length && canName(stores) ? <a class="tap" href={inView(chosenHref(query, stores, 'installed'))}>{monthName(month)}<span class="sr-only">, show the stores</span></a> : monthName(month)}</span>
                 <Tally label={`${says} still installed`} many={manyCame} on={here.part} off={gone.map((store) => `${store ? shortDomain(store.domain) : 'A store that is deleted'}, removed`)} most={most} />
-                {stores.length ? <a class="tap quiet" href={inView(chosenHref(query, stores, 'installed'))}>{says}<span class="sr-only">, show the stores</span></a> : <span class="quiet">{says}</span>}
+                <span class="quiet">{says}</span>
               </li>
             );
           })}
@@ -56,7 +56,6 @@ const others = biggest.state === 'read' ? biggest.five.of - biggest.five.part : 
       </Fragment>
     )
   }
-  {staying.state === 'filter' && <p class="note mt-4!">How many are still installed isn’t known with this filter: a store that left keeps no plan, feature, group or orders.</p>}
   {
     biggest.state === 'read' && (
       <Fragment>

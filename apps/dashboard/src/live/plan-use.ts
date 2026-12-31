@@ -1,5 +1,5 @@
 import type { Plan, PlanUse } from '../data/types.ts';
-import { keepAnswers, logUnavailable, type PostHog } from './posthog.ts';
+import { checkRows, isCount, keepAnswers, logUnavailable, type PostHog } from './posthog.ts';
 
 /** One row per store. An event that arrives twice changes nothing. */
 const question = (from: string, until: string) => `
@@ -13,7 +13,8 @@ const question = (from: string, until: string) => `
       OR (event = 'publish_refused' AND toString(properties.code) = 'FREE_PRODUCT_TAKEN'))
   GROUP BY store
   LIMIT 50000`;
-type Row = [store: string, first: Plan | '' | null, last: Plan | '' | null, refused: number];
+type Row = [store: string, first: Plan | '' | null, last: Plan | '' | null, refused: number | null];
+const isRow = (row: Row) => row.length === 4 && isCount(row[3]);
 
 /** Which stores changed plan and which wanted more products, from one UTC day until another. */
 export function createPlanUseReader(posthog: PostHog, now = Date.now) {
@@ -22,12 +23,13 @@ export function createPlanUseReader(posthog: PostHog, now = Date.now) {
     try {
       const query = { kind: 'HogQLQuery', query: question(from, until) };
       const { results } = (await posthog.ask('query/', { query })) as { results: Row[] };
+      const rows = checkRows(results, isRow);
       return {
         state: 'read',
-        moves: results.flatMap(([analyticsId, first, last]) =>
+        moves: rows.flatMap(([analyticsId, first, last]) =>
           first && last && first !== last ? [{ analyticsId, from: first, to: last }] : [],
         ),
-        wanted: results.filter(([, , , refused]) => refused > 0).map(([analyticsId]) => analyticsId),
+        wanted: rows.filter(([, , , refused]) => refused).map(([analyticsId]) => analyticsId),
       };
     } catch (error) {
       logUnavailable('dashboard_plan_use_unavailable', error);

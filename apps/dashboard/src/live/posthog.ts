@@ -51,6 +51,12 @@ export function keepAnswers<Days extends { from: string; until: string }, Answer
     return found.answer;
   };
 }
+/** What isn't a number must never be shown as 0. */
+export const isCount = (value: unknown) => value === null || typeof value === 'number';
+export function checkRows<Row>(rows: Row[], isRow: (row: Row) => boolean): Row[] {
+  if (!rows.every(isRow)) throw new Error('PostHog answered with other rows');
+  return rows;
+}
 export type PostHog = ReturnType<typeof createPostHog>;
 export function logUnavailable(event: string, error: unknown) {
   const said = error instanceof Error ? error.message : 'unknown';

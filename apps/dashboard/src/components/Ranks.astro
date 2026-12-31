@@ -1,7 +1,8 @@
 ---
+import type { StoreFilter } from '../data/filter.ts';
 import type { StoreQuery } from '../data/numbers.ts';
 import type { StoreRef } from '../data/types.ts';
-import { chosenHref, type Order } from '../lib/stores.ts';
+import { canName, chosenHref, type Order } from '../lib/stores.ts';
 import StoreName from './StoreName.astro';
 
 /** Bars from left to right, each with its name and number. */
@@ -10,8 +11,9 @@ interface Props {
   query: StoreQuery;
   /** How the stores behind a number are sorted when there are too many to name. */
   order?: Order;
-  /** `stores`: those behind the number, which then opens them. `note`: beside it. */
-  items: { name: string | StoreRef; value: number; stores?: readonly StoreRef[]; note?: string }[];
+  /** `stores`: those behind the number, which then opens them. `near`: what comes closest when they are too many to name;
+   * the name opens that. `note`: beside the number. */
+  items: { name: string | StoreRef; value: number; stores?: readonly StoreRef[]; near?: StoreFilter; note?: string }[];
 }
 const { label, items, query, order = 'orders' } = Astro.props;
 const most = Math.max(...items.map(({ value }) => value), 1);
@@ -20,11 +22,11 @@ const text = (value: number) => value.toLocaleString('en-GB');
 
 <ul aria-label={label} class:list={['ranks', items.some(({ note }) => note) && 'noted', items.some(({ name }) => typeof name !== 'string') && 'named']}>
   {
-    items.map(({ name, value, stores = [], note }) => (
+    items.map(({ name, value, stores = [], near, note }) => (
       <li>
-        {typeof name === 'string' ? <span>{name}</span> : <StoreName store={name} period={query.period} cut />}
+        {typeof name === 'string' ? <span>{near && !canName(stores) ? <a class="tap" href={Astro.locals.inView(chosenHref({ ...query, filter: { ...query.filter, ...near } }, stores, order))}>{name}</a> : name}</span> : <StoreName store={name} period={query.period} cut />}
         <svg width="100%" height="8" aria-hidden="true" class="bg-faint">{value > 0 && <rect width={`${Math.max(1, (value / most) * 100).toFixed(2)}%`} height="8" class="fill-ink" />}</svg>
-        <span class="n">{stores.length ? <a class="tap" href={Astro.locals.inView(chosenHref(query, stores, order))}>{text(value)}<span class="sr-only">, show the stores</span></a> : text(value)}</span>
+        <span class="n">{stores.length && canName(stores) ? <a class="tap" href={Astro.locals.inView(chosenHref(query, stores, order))}>{text(value)}<span class="sr-only">, show the stores</span></a> : text(value)}</span>
         {note && <span class="n quiet small">{note}</span>}
       </li>
     ))

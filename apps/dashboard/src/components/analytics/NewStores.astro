@@ -11,7 +11,7 @@ interface Props {
   found: Analytics;
 }
 const { query, found } = Astro.props;
-const { added, nothingLive } = found;
+const { nothingLive } = found;
 const { newStores, firstOrder } = found.parts;
 const sells = (sold: number, all: number) =>
   all === 1
@@ -32,10 +32,10 @@ const sells = (sold: number, all: number) =>
         query={query}
         order="installed"
         items={[
-          { name: 'Installed', value: newStores.installed, stores: added.here },
+          { name: 'Installed', value: newStores.installed, stores: newStores.came.length === newStores.installed ? newStores.came : [], near: { installed: 'new' } },
           { name: 'Set up', value: newStores.setUp.length, stores: newStores.setUp },
           { name: 'Product live', value: newStores.live.length, stores: newStores.live },
-          { name: 'First order', value: newStores.sold.length, stores: newStores.sold },
+          { name: 'First order', value: newStores.sold.length, stores: newStores.sold, near: { installed: 'new', orders: 'sells' } },
         ]}
       />
     )
@@ -43,7 +43,7 @@ const sells = (sold: number, all: number) =>
   {
     firstOrder.state === 'read' && firstOrder.median !== null && (
       <Fragment>
-        <h3 class="sub">Days to the first order. Half of the {firstOrder.days.length} stores that sell had it within {firstOrder.median}</h3>
+        <h3 class="sub">Days to the first order. Half of the {firstOrder.days.length} stores that sold had it within {firstOrder.median}</h3>
         <FirstOrders days={firstOrder.days} median={firstOrder.median} />
       </Fragment>
     )

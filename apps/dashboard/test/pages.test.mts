@@ -198,6 +198,17 @@ test('a finding opens exactly its stores, and says how many', async () => {
   assert.ok(opened > 6);
 });
 
+test('a link says how many stores only when it shows just those', async () => {
+  const { html } = await ask('many', '/analytics');
+  const main = mainOf(html);
+  const [, link = '', amount] = /<a class="tap" href="([^"]*)"><b>(\d+)<\/b>\s*Pro/.exec(main) ?? [];
+  assert.equal(link, '/stores?plan=pro');
+  assert.match(textOf(mainOf((await ask('many', link)).html)), new RegExp(`${amount} of [\\d,]+ stores`));
+  assert.match(main, /<b>\d+<\/b>\s*<a class="tap" href="\/stores\?sort=-plan">Not known/);
+  assert.match(main, /\d+\s*<a class="tap" href="\/stores\?sort=change">more up/);
+  assert.match(textOf(main), /stores that sold had it within/);
+});
+
 test('Analytics says what it can’t know, and what is too early to say', async () => {
   const read = async (sample: string, path: string) => textOf(mainOf((await ask(sample, path)).html));
   const failed = await read('stopped', '/analytics?show=cart');

@@ -53,7 +53,7 @@ export const storesHref = (view: Partial<StoresView> = {}) =>
 export const analyticsHref = ({ filter = {}, period = PLAIN.period, show = PLAIN.show }: Partial<StoresView> = {}) =>
   address('/analytics', storesQuery({ filter, period, show }));
 /** The way that a list is sorted when it is too long to name its stores. */
-export type Order = Sort | '-change' | '-orders';
+export type Order = Sort | '-change' | '-orders' | '-plan';
 export const canName = (stores: readonly StoreRef[]) => stores.length <= MOST_NAMES;
 /** Opens just these, one at its own page. An address can't name more than 50: then all that fit, in this order. */
 export function chosenHref({ filter, period }: StoreQuery, stores: readonly StoreRef[], order: Order) {
@@ -197,5 +197,6 @@ export const orderNames: Record<Order, string> = {
   '-change': 'sorted by change',
   name: 'by name',
   plan: 'sorted by plan',
+  '-plan': 'plans we don’t know first',
   installed: 'the newest first',
 };
