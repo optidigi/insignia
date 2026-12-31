@@ -1030,12 +1030,306 @@
         box-shadow: inset 0 3px 0 var(--ink);
       }
     }
-    .part {
-      padding: 16px;
+    .figures:last-child > * {
+      border-bottom: 0;
     }
-    .lines .row {
-      min-height: 56px;
-      padding-block: 8px;
+  }
+
+  /* Analytics: what stands out, the numbers with who is behind them, and four questions. */
+  .cut {
+    display: block;
+    min-width: 0;
+    font-weight: 500;
+  }
+  .go {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 500;
+    svg {
+      width: 14px;
+      height: 14px;
+      color: var(--quiet);
+    }
+  }
+  .goes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 24px;
+    margin-top: auto;
+    padding-top: 16px;
+    &:empty {
+      display: none;
+    }
+  }
+  .sub {
+    margin: 24px 0 12px;
+    color: var(--quiet);
+    font-size: 13px;
+  }
+  .findings {
+    display: grid;
+    &.of-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    &.of-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    > div {
+      position: relative;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 0 12px;
+      padding: 16px;
+      + div {
+        border-left: 1px solid var(--border);
+      }
+    }
+    &.of-0 > div {
+      gap: 0 16px;
+      align-items: center;
+    }
+    h2 {
+      text-wrap: pretty;
+    }
+    ul {
+      margin-top: 4px;
+      color: var(--quiet);
+      font-size: 13px;
+    }
+    li {
+      display: flex;
+      gap: 8px;
+      > span {
+        flex: none;
+        max-width: 60%;
+        font-variant-numeric: tabular-nums;
+      }
+    }
+  }
+  .figures.five {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    > * {
+      grid-template-rows: auto auto 1fr;
+    }
+    .spark {
+      align-self: end;
+      margin-top: 12px;
+    }
+  }
+  .figures .to {
+    position: absolute;
+    top: 22px;
+    right: 16px;
+    &:is(a > *) {
+      pointer-events: none;
+    }
+    @media (width <= 1200px) {
+      top: auto;
+      bottom: 18px;
+    }
+  }
+  .open {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    > * {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 20px 16px 16px;
+      + * {
+        padding-left: 24px;
+        border-left: 1px solid var(--border);
+      }
+    }
+  }
+  .movers {
+    margin-top: 12px;
+    li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 88px 52px;
+      align-items: center;
+      gap: 12px;
+      min-height: 28px;
+      > :last-child {
+        grid-column: 3;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+      }
+    }
+    .total {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+      font-weight: 600;
+    }
+  }
+  .list {
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 36px;
+      + li {
+        border-top: 1px solid var(--border);
+      }
+      > .small {
+        flex: none;
+      }
+    }
+    .n {
+      font-variant-numeric: tabular-nums;
+    }
+    .sum {
+      display: inline-block;
+      min-width: 96px;
+      text-align: right;
+    }
+    .sub + & {
+      margin-top: -8px;
+    }
+  }
+  .questions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 16px;
+    &:empty {
+      display: none;
+    }
+    > :last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+  }
+  .question {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0 !important;
+    padding: 20px;
+    > p:first-of-type {
+      margin-top: 4px;
+      b {
+        color: var(--foreground);
+      }
+      + :not(.sub, .note, .goes) {
+        margin-top: 20px;
+      }
+    }
+  }
+  .ranks {
+    display: grid;
+    gap: 12px;
+    li {
+      display: grid;
+      grid-template-columns: 136px minmax(0, 1fr) 60px;
+      align-items: center;
+      gap: 16px;
+    }
+    &.noted li {
+      grid-template-columns: 136px minmax(0, 1fr) 60px 104px;
+    }
+    &.named li {
+      grid-template-columns: 200px minmax(0, 1fr) 60px;
+    }
+    .n {
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+  }
+  .tally {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    i {
+      width: 10px;
+      height: 10px;
+      background: var(--ink);
+      &.off {
+        border: 1px solid var(--soft);
+        background: none;
+      }
+    }
+  }
+  .months {
+    display: grid;
+    gap: 8px;
+    li {
+      display: grid;
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 16px;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    margin-top: 12px;
+    color: var(--quiet);
+    font-size: 13px;
+    li {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    i {
+      width: 8px;
+      height: 8px;
+    }
+    b {
+      display: block;
+      color: var(--foreground);
+      font-size: 14px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  .shade-1 {
+    --shade: var(--ink);
+  }
+  .shade-2 {
+    --shade: light-dark(oklch(0.5 0 0), oklch(0.7 0 0));
+  }
+  .shade-3 {
+    --shade: var(--soft);
+  }
+  .shade-4 {
+    --shade: light-dark(oklch(0.84 0 0), oklch(0.38 0 0));
+  }
+  .shade-5 {
+    --shade: var(--faint);
+  }
+  [class^="shade-"] {
+    background: var(--shade);
+    fill: var(--shade);
+  }
+  .early > div {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 16px;
+    padding: 12px 16px;
+    + div {
+      border-top: 1px solid var(--border);
+    }
+    dt {
+      font-weight: 500;
+    }
+    dd {
+      color: var(--quiet);
+    }
+  }
+  @media (width <= 1200px) {
+    .open,
+    .questions {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .open > * + * {
+      padding-left: 16px;
+      border-top: 1px solid var(--border);
+      border-left: 0;
     }
   }
   .legend {
@@ -1057,6 +1351,9 @@
     .line {
       width: 14px;
       height: 2px;
+      background: var(--soft);
+    }
+    .removed {
       background: var(--soft);
     }
     .mark {
@@ -1645,7 +1942,7 @@
     .pop a:hover {
       background: var(--muted);
     }
-    :is(.more, .listing a:not(.cover), .menu li a):hover {
+    :is(.more, .go, .listing a:not(.cover), .menu li a):hover {
       color: var(--foreground);
       text-decoration: underline;
       text-underline-offset: 3px;
@@ -1820,6 +2117,77 @@
       > :nth-child(even) {
         border-left: 1px solid var(--border);
       }
+    }
+    .figures.five {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      > * {
+        padding: 10px 16px;
+        border-left: 0;
+      }
+      > :nth-child(-n + 2) {
+        border-top: 0;
+      }
+      > :nth-child(even) {
+        border-left: 1px solid var(--border);
+      }
+      > :last-child {
+        grid-column: 1 / -1;
+      }
+      .spark {
+        margin-top: 4px;
+        &[viewBox] {
+          height: 20px;
+        }
+      }
+    }
+    .findings:is(.of-2, .of-3) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .findings > div {
+      align-items: center;
+      min-height: 44px;
+      padding: 6px 16px;
+      + div {
+        border-top: 1px solid var(--border);
+        border-left: 0;
+      }
+      .tile {
+        width: 24px;
+        height: 24px;
+      }
+    }
+    .movers li {
+      grid-template-columns: minmax(0, 1fr) clamp(32px, 20vw - 24px, 88px) 52px;
+    }
+    .movers li,
+    .list li,
+    .key li,
+    .months li,
+    .go {
+      min-height: 44px;
+    }
+    .months,
+    .key {
+      row-gap: 0;
+    }
+    .question {
+      padding: 16px;
+    }
+    .ranks {
+      li {
+        grid-template-columns: 116px minmax(0, 1fr) 56px;
+        gap: 8px;
+      }
+      &.noted li {
+        grid-template-columns: 114px minmax(0, 1fr) 54px 62px;
+      }
+      &.named li {
+        grid-template-columns: minmax(0, 156px) minmax(32px, 1fr) 48px;
+      }
+    }
+    .early > div {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
     }
     .filtered > .bar {
       padding-block: 8px;

@@ -1,4 +1,5 @@
 ---
+import type { Period } from '../data/numbers.ts';
 import type { StoreRef } from '../data/types.ts';
 import { shortDomain } from '../lib/format.ts';
 import { storeHref } from '../lib/stores.ts';
@@ -9,9 +10,12 @@ interface Props {
   store: StoreRef & { test?: boolean };
   /** The link of the whole row. */
   cover?: boolean;
+  /** On one line, and a long name ends in "…". */
+  cut?: boolean;
+  period?: Period;
 }
-const { store, cover = false } = Astro.props;
+const { store, cover = false, cut = false, period } = Astro.props;
 const view = store.test === undefined ? Astro.locals.view : store.test ? 'test' : 'live';
 ---
 
-<a href={viewPath(view, storeHref(store.id))} class:list={['wrap-anywhere', cover ? 'cover' : 'tap']}>{shortDomain(store.domain)}</a>
+<a href={viewPath(view, storeHref(store.id, period))} title={cut ? shortDomain(store.domain) : undefined} class:list={[cut ? 'cut' : 'wrap-anywhere', cover ? 'cover' : 'tap']}>{cut ? <span class="block truncate">{shortDomain(store.domain)}</span> : shortDomain(store.domain)}</a>

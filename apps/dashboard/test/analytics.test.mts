@@ -5,7 +5,7 @@ import { createDashboard, type Source, type StoreFacts } from '../src/data/dashb
 import type { StoreFilter } from '../src/data/filter.ts';
 import type { Finding } from '../src/data/findings.ts';
 import { lastSteps, PERIODS, type Period, type StoreUse, sum, type UseSums } from '../src/data/numbers.ts';
-import type { Problem } from '../src/data/types.ts';
+import type { Problem, StoreRef } from '../src/data/types.ts';
 import { addDays } from '../src/lib/days.ts';
 import { chosenHref, filterChoices } from '../src/lib/stores.ts';
 import { createSampleSource, SAMPLES, type SampleName } from '../src/sample/source.ts';
@@ -77,6 +77,7 @@ async function read(
   };
   return createDashboard(source, 'live').analytics({ filter: {}, period: 30, ...query });
 }
+const ids = (stores: readonly StoreRef[] = []) => stores.map(({ id }) => id);
 const said = ({ findings }: Analytics) =>
   findings.map(({ rule, stores }) => [rule, ...stores.map(({ id }) => id)].join(' '));
 const find = <Rule extends Finding['rule']>({ findings }: Analytics, rule: Rule) =>
@@ -123,8 +124,8 @@ test('its numbers are those of Stores, with every filter, period and situation',
           assert.deepEqual([found.cart.added, found.cart.days], [cart.added, cart.days], about);
           const { shoppers } = found.parts;
           if (shoppers.state === 'read') {
-            assert.deepEqual(shoppers.now.steps, cart.steps, about);
             const { left, steps } = shoppers.now;
+            assert.equal(steps.added, cart.added?.now, about);
             assert.equal(left.known + left.unknown + steps.added, steps.opened, about);
           }
           const { movement } = found.cart;
@@ -141,7 +142,7 @@ test('its numbers are those of Stores, with every filter, period and situation',
         assert.equal(selling.started.length - selling.stopped.length, selling.now - selling.before, about);
         assert.equal(sum(added.days.map((day) => day.added.length)), added.now, about);
         if (added.removed) assert.equal(sum(added.days.map((day) => day.removed.length)), added.removed.now, about);
-        assert.equal(sum(plans.stores.map((one) => one.stores)), found.installed, about);
+        assert.equal(sum(plans.stores.map((one) => one.stores.length)), found.installed, about);
         const named = found.findings.flatMap((one) => one.stores.map(({ id }) => id));
         assert.ok(found.findings.length <= 3 && new Set(named).size === named.length, about);
       }
@@ -219,7 +220,7 @@ test('a failure stands out from 20 times, when it grew by itself and faster than
   assert.ok(find(await read({ a: failing(240, 100, 2000, 1000) }), rule));
   assert.equal(find(await read({ a: failing(239, 100, 2000, 1000) }), rule), undefined);
   const two = await read({ a: failing(100, 40), b: failing(100, 40), c: failing(0, 0) });
-  assert.deepEqual([find(two, rule)?.times, find(two, rule)?.at], [{ now: 200, before: 80 }, 2]);
+  assert.deepEqual([find(two, rule)?.times, ids(find(two, rule)?.at)], [{ now: 200, before: 80 }, ['a', 'b']]);
   assert.deepEqual(
     find(two, rule)?.stores.map(({ id }) => id),
     ['a'],
@@ -366,7 +367,11 @@ test('without the period before, or without an answer, the rest is still there',
   assert.deepEqual(short.cart.added, { now: 40, before: null });
   assert.deepEqual(
     [short.cart.movement, short.parts.shoppers.before, short.parts.failures.most],
-    [null, null, [{ failure: 'error_crashed', now: 30, before: null, stores: 1 }]],
+    [
+      null,
+      null,
+      [{ failure: 'error_crashed', now: 30, before: null, stores: [{ id: 'a', domain: 'a.myshopify.com' }] }],
+    ],
   );
   const failed = await read(stores, { designerUse: async () => ({ state: 'failed' }) });
   assert.deepEqual(
@@ -404,7 +409,13 @@ test('how far new stores are, how fast they sell, who stays and how much hangs o
   ];
   const found = await read(stores, { erased });
   const { newStores, firstOrder, staying, kept, biggest } = found.parts;
-  assert.deepEqual(newStores, { state: 'read', installed: 5, setUp: 2, live: 1, sold: 1, left: 2 });
+  assert.ok(newStores.state === 'read');
+  assert.deepEqual([newStores.installed, newStores.left], [5, 2]);
+  assert.deepEqual([newStores.setUp, newStores.live, newStores.sold].map(ids), [
+    ['fresh1', 'fresh2'],
+    ['fresh1'],
+    ['fresh1'],
+  ]);
   assert.ok(firstOrder.state === 'read');
   assert.deepEqual(
     firstOrder.days.map(({ days }) => days),
@@ -413,11 +424,17 @@ test('how far new stores are, how fast they sell, who stays and how much hangs o
   assert.deepEqual([firstOrder.median, firstOrder.within30], [4, { part: 8, of: 10, percent: null }]);
   assert.ok(staying.state === 'read');
   assert.deepEqual(
-    staying.months.map(({ month, here, gone }) => [month, here.part, here.of, gone.map((one) => one?.id ?? null)]),
+    staying.months.map(({ month, here, stores: all, gone }) => [
+      month,
+      here.part,
+      here.of,
+      all.length,
+      gone.map((one) => one?.id ?? null),
+    ]),
     [
-      ['2026-07', 1, 1, []],
-      ['2026-08', 9, 10, ['old0']],
-      ['2026-12', 3, 5, ['left', null]],
+      ['2026-07', 1, 1, 1, []],
+      ['2026-08', 9, 10, 10, ['old0']],
+      ['2026-12', 3, 5, 4, ['left', null]],
     ],
   );
   assert.ok(kept.state === 'read');
@@ -472,17 +489,15 @@ test('income is the list price of who pays, and says of how many we don’t know
   ] as const;
   const planUse = async () => ({ state: 'read', moves, wanted: [] }) as const;
   const { income, plans, parts } = await read(stores, { planUse });
-  assert.deepEqual([income.total, income.paying.part, income.paying.of, income.unknown], [169.97, 3, 7, 2]);
-  assert.deepEqual(plans, {
-    stores: [
-      { plan: 'pro', stores: 3 },
-      { plan: 'standard', stores: 2 },
-      { plan: 'free', stores: 1 },
-      { plan: 'none', stores: 0 },
-      { plan: 'unknown', stores: 1 },
-    ],
-    free: 1,
-  });
+  assert.deepEqual(
+    [income.total, income.paying.part, income.paying.of, ids(income.unknown)],
+    [169.97, 3, 7, ['c', 'g']],
+  );
+  assert.deepEqual(
+    plans.stores.map((one) => [one.plan, ...ids(one.stores)]),
+    [['pro', 'a', 'b', 'c'], ['standard', 'd', 'e'], ['free', 'f'], ['none'], ['unknown', 'g']],
+  );
+  assert.deepEqual(ids(plans.free), ['b']);
   assert.ok(parts.moves.state === 'read');
   assert.deepEqual([parts.moves.up.map(({ id }) => id), parts.moves.down.map(({ id }) => id)], [['a'], ['f']]);
   assert.deepEqual((await read(stores, { planUse }, { filter: { plan: 'pro' } })).parts.moves, { state: 'filter' });
@@ -491,16 +506,22 @@ test('income is the list price of who pays, and says of how many we don’t know
 test('a store with statistics off has orders but no shoppers, and is counted as such', async () => {
   const found = await read({ off: { statistics: false, analyticsId: null, orders: [30, 5] }, on: { orders: [1, 1] } });
   assert.ok(found.cart.state === 'read');
-  assert.deepEqual([found.cart.statisticsOff, found.orders.now, found.cart.added], [1, 31, { now: 0, before: 0 }]);
+  assert.deepEqual(
+    [ids(found.cart.statisticsOff), found.orders.now, found.cart.added],
+    [['off'], 31, { now: 0, before: 0 }],
+  );
   const only = await read({ off: { statistics: false, analyticsId: null } });
   assert.ok(only.cart.state === 'read' && only.cart.added === null);
 });
 
-test('a link names up to 50 stores, and above that opens all of them by change', () => {
+test('a link names up to 50 stores, and above that opens all of them in that order', () => {
   const stores = Array.from({ length: 51 }, (_, at) => ({ id: `s${at}`, domain: `s${at}.myshopify.com` }));
   const query = { filter: { plan: 'pro' }, period: 7 } as const;
-  assert.equal(chosenHref(query, stores.slice(0, 2)), '/stores?store=s0&store=s1&days=7');
-  assert.equal(new URLSearchParams(chosenHref(query, stores.slice(0, 50)).split('?')[1]).getAll('store').length, 50);
-  assert.equal(chosenHref(query, stores), '/stores?plan=pro&days=7&sort=change');
-  assert.equal(chosenHref(query, stores, 'down'), '/stores?plan=pro&days=7&sort=-change');
+  assert.equal(chosenHref(query, stores.slice(0, 2), 'change'), '/stores?store=s0&store=s1&days=7');
+  assert.equal(
+    new URLSearchParams(chosenHref(query, stores.slice(0, 50), 'change').split('?')[1]).getAll('store').length,
+    50,
+  );
+  assert.equal(chosenHref(query, stores, 'change'), '/stores?plan=pro&days=7&sort=change');
+  assert.equal(chosenHref(query, stores, '-change'), '/stores?plan=pro&days=7&sort=-change');
 });

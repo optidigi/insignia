@@ -1,0 +1,37 @@
+---
+import type { StoreGroup } from '../data/filter.ts';
+import { count } from '../lib/format.ts';
+import { filterChips, type StoresView } from '../lib/stores.ts';
+import { otherView, viewNames, viewPath } from '../lib/view.ts';
+import Empty from './Empty.astro';
+
+/** When the filter leaves nothing. */
+interface Props {
+  view: StoresView;
+  href: (view: Partial<StoresView>) => string;
+  groups: readonly StoreGroup[];
+  /** How many could still fit, if we knew their plan. */
+  planUnknown: number;
+}
+const { view, href, groups, planUnknown } = Astro.props;
+const { data, view: which, inView } = Astro.locals;
+const { filter } = view;
+const chips = filterChips(filter, groups);
+const other = otherView(which);
+// Only what someone typed can be a store of the other view.
+const asked = filter.stores?.length === 1 ? filter.stores[0] : undefined;
+const elsewhere = asked ? (await data.find(asked)).elsewhere : 0;
+const group = groups.find(({ id }) => id === filter.group);
+---
+
+<div class="card">
+  <Empty title="No store fits">
+    {chips.length === 1 ? `None is found with “${chips[0]?.name}”.` : `None has all of these: ${chips.map(({ name }) => `“${name}”`).join(', ')}.`}
+    {planUnknown > 0 && ` We don’t know the plan of ${count(planUnknown, 'store')}.`}
+    <p class="flex justify-center gap-2">
+      {elsewhere > 0 && asked && <a class="button" href={viewPath(other, href({ filter: { stores: [asked] } }))}>{elsewhere} in {viewNames[other]}</a>}
+      <a class="button" href={inView(href({ ...view, filter: {} }))}>Show all stores</a>
+      {group && <a class="button" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ delete: group.id })}`)}>Delete the group</a>}
+    </p>
+  </Empty>
+</div>

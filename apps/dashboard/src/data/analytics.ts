@@ -10,6 +10,7 @@ import {
   type StoreChange,
   type StoreShoppers,
   sortChanges,
+  storesWith,
   type WaitingStore,
   withNothingLive,
 } from './findings.ts';
@@ -38,20 +39,21 @@ import {
 import type { Plan, PlanUse, Problem, StoreRef } from './types.ts';
 
 /** `more`: the stores after the first three, and their change together. */
-export type Movers = { first: StoreChange[]; more: { stores: number; change: number } };
+export type Movers = { first: StoreChange[]; more: { stores: StoreRef[]; change: number } };
 /** Who makes up a change. `change`: all of it. */
 export type Movement = { change: number; up: Movers; down: Movers };
 /** Of a store whose data is erased only the date is known: null. */
 export type StoreDay = { day: string; installed: number; added: (StoreRef | null)[]; removed: (StoreRef | null)[] };
 /** `was` and other numbers of the period before are null when not all of its days were counted. */
 export type ShopperNumbers = {
-  steps: CartNumbers['steps'];
+  steps: { opened: number; quantities: number; price: number; added: number };
   /** Openings that ended in the cart. */
   ended: Share;
   /** The last step before leaving, of the openings of which that is `known`. */
   left: Record<LastStep, Share> & { known: number; unknown: number };
 };
-export type FailureCount = { failure: DesignerFailure; now: number; before: number | null; stores: number };
+/** `stores`: where it came up, the most often first. */
+export type FailureCount = { failure: DesignerFailure; now: number; before: number | null; stores: StoreRef[] };
 export type PlanMove = StoreRef & { from: Plan; to: Plan };
 
 /** What a number needs before it says something, by what is counted for it. */
@@ -77,20 +79,23 @@ export type Parts = {
     most: FailureCount[];
   }>;
   /** Of the stores that were installed for the first time in the period: how many are that far now. */
-  newStores: Part<{ installed: number; setUp: number; live: number; sold: number; left: number }>;
+  newStores: Part<{ installed: number; setUp: StoreRef[]; live: StoreRef[]; sold: StoreRef[]; left: number }>;
   /** Of the stores that came over 30 days ago, without those that went away and came back. `days`: of each that sold, the fastest first.
    * `median` is about those. */
   firstOrder: Part<{ within30: Share; median: number | null; days: WaitingStore[] }>;
   /** Of the stores that sold in the period before. `removed`: how many of `stopped` left. `erased`: how many more left
    * since then and are erased, so that nobody knows whether they sold. */
   kept: Part<{ again: Share; stopped: StoreRow[]; removed: number; erased: number }>;
-  /** By month of the first installation, the last twelve with a store. `gone`: as in `StoreDay`. */
-  staying: Part<{ months: { month: string; here: Share; gone: (StoreRef | null)[] }[] }>;
+  /** By month of the first installation, the last twelve with a store. `stores`: all that aren't erased. `gone`: as in
+   * `StoreDay`. */
+  staying: Part<{ months: { month: string; here: Share; stores: StoreRef[]; gone: (StoreRef | null)[] }[] }>;
   biggest: Part<{ one: Share; five: Share; stores: (StoreRef & { orders: number })[] }>;
   /** Stores that pay more or less than before, or stopped or began paying. */
   moves: Part<{ up: PlanMove[]; down: PlanMove[] }>;
 };
+/** `gone`: how many of the stores that fit left. */
 export type Analytics = Pick<StoreNumbers, 'span' | 'installed' | 'all' | 'planUnknown' | 'erased'> & {
+  gone: number;
   /** At most three. */
   findings: Finding[];
   /** What PostHog didn't tell, so the findings say nothing about it. */
@@ -104,14 +109,12 @@ export type Analytics = Pick<StoreNumbers, 'span' | 'installed' | 'all' | 'planU
   selling: Compared & { days: DayCount[]; started: StoreRow[]; stopped: StoreRow[]; idle: StoreRow[] };
   /** `here`: of the new ones, the newest first. `left`: the last one first. */
   added: Compared & { removed: Compared | null; days: StoreDay[]; here: StoreRow[]; left: StoreRow[] };
-  cart:
-    | Exclude<Cart, { state: 'read' }>
-    | ({ state: 'read'; movement: Movement | null } & Omit<CartNumbers, 'steps' | 'failures'>);
+  cart: Exclude<Cart, { state: 'read' }> | ({ state: 'read'; movement: Movement | null } & CartNumbers);
   /** In USD per 30 days, at list price. It is "at most" only without `unknown`: installed stores of which we don't know
    * whether they pay. */
-  income: { total: number; paying: Share; unknown: number; plans: { plan: Paid; stores: number; total: number }[] };
+  income: { total: number; paying: Share; unknown: StoreRef[]; plans: { plan: Paid; stores: number; total: number }[] };
   /** Of the installed stores, also the empty ones. `free`: on a paid plan without paying. */
-  plans: { stores: { plan: Plan | 'unknown'; stores: number }[]; free: number };
+  plans: { stores: { plan: Plan | 'unknown'; stores: StoreRef[] }[]; free: StoreRef[] };
   /** See `withNothingLive`. */
   nothingLive: WaitingStore[];
   parts: Parts;
@@ -157,7 +160,10 @@ function movementOf(changes: readonly StoreChange[]): Movement {
   const movers = (way: 1 | -1): Movers => {
     const all = sortChanges(changes, way);
     const more = all.slice(3);
-    return { first: all.slice(0, 3), more: { stores: more.length, change: sum(more.map(({ change }) => change)) } };
+    return {
+      first: all.slice(0, 3),
+      more: { stores: more.map(reference), change: sum(more.map(({ change }) => change)) },
+    };
   };
   return { change: sum(changes.map(({ change }) => change)), up: movers(1), down: movers(-1) };
 }
@@ -214,7 +220,7 @@ function shopperParts(
               failure,
               now: count,
               before: before && (earlier.find((one) => one.failure === failure)?.times ?? 0),
-              stores: shoppers.filter((one) => one.now.failures[failure]).length,
+              stores: storesWith(shoppers, failure).map(reference),
             })),
           },
   };
@@ -236,6 +242,7 @@ function countStaying(all: readonly Dated[], filter: StoreFilter, until: string)
     months: months.slice(-12).map(([month, stores]) => ({
       month,
       here: share(stores.filter(isInstalled).length, stores.length),
+      stores: stores.flatMap(({ store }) => store ?? []),
       gone: stores.filter((store) => !isInstalled(store)).map(({ store }) => store),
     })),
   };
@@ -265,12 +272,12 @@ function countIncome(here: readonly StoreRow[], paying: StoreNumbers['paying']):
     income: {
       total: (all.pro + all.standard) / 100,
       paying: share(paying.pro + paying.standard, here.length),
-      unknown: here.filter(({ plan }) => pays(plan) === null).length,
+      unknown: here.filter(({ plan }) => pays(plan) === null).map(reference),
       plans: (['pro', 'standard'] as const).map((plan) => ({ plan, stores: paying[plan], total: all[plan] / 100 })),
     },
     plans: {
-      stores: PLANS.map((plan) => ({ plan, stores: on(plan).length })),
-      free: [...on('pro'), ...on('standard')].filter(({ plan }) => pays(plan) === false).length,
+      stores: PLANS.map((plan) => ({ plan, stores: on(plan).map(reference) })),
+      free: [...on('pro'), ...on('standard')].filter(({ plan }) => pays(plan) === false).map(reference),
     },
   };
 }
@@ -333,15 +340,16 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
 
   const fresh = stores.filter(({ row }) => within(row.firstInstalledAt));
   const freshHere = fresh.filter(({ row }) => isInstalled(row));
+  const names = (some: typeof stores) => some.map(({ row }) => reference(row));
   const countNew = (): Parts['newStores'] => {
     const installed = numbers.added.now;
     if (!installed) return early(1, 'new stores', installed);
     return {
       state: 'read',
       installed,
-      setUp: freshHere.filter(({ row }) => row.setUpProducts).length,
-      live: freshHere.filter(({ row }) => row.liveProducts).length,
-      sold: freshHere.filter(({ firstOrderAt }) => firstOrderAt).length,
+      setUp: names(freshHere.filter(({ row }) => row.setUpProducts)),
+      live: names(freshHere.filter(({ row }) => row.liveProducts)),
+      sold: names(freshHere.filter(({ firstOrderAt }) => firstOrderAt)),
       left: installed - freshHere.length,
     };
   };
@@ -402,6 +410,7 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
   return {
     span,
     installed: numbers.installed,
+    gone: rows.length - here.length,
     all: numbers.all,
     planUnknown: numbers.planUnknown,
     erased: numbers.erased,

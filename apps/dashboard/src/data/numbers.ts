@@ -1,7 +1,7 @@
 import type { UsageProperties } from '@insignia/contracts';
 import { addDays, daysBetween, daysFrom, utcDay } from '../lib/days.ts';
 import type { StoreFilter } from './filter.ts';
-import type { StoreSummary } from './types.ts';
+import type { StoreRef, StoreSummary } from './types.ts';
 
 export const PERIODS = [7, 30, 90] as const;
 export type Period = (typeof PERIODS)[number];
@@ -55,7 +55,7 @@ export type StoreNumbers = {
   /** Without any filter. `ever`: also erased. */
   all: { installed: number; removed: number; ever: boolean };
   /** Left out only because we don't know their plan. */
-  planUnknown: number;
+  planUnknown: StoreRef[];
   orders: Compared;
   /** Installed stores with an order in the period, and every store that had one in the period before. */
   selling: Compared;
@@ -133,10 +133,8 @@ export type CartNumbers = {
   /** The first day with numbers, when that is within the two periods. Then nothing is said about the period before. */
   since: string | null;
   days: DayCount[];
-  steps: { opened: number; quantities: number; price: number; added: number };
-  /** The five most frequent. */
-  failures: { failure: DesignerFailure; times: number }[];
-  statisticsOff: number;
+  /** Installed, but not counted. */
+  statisticsOff: StoreRef[];
 };
 export type Cart = { state: 'off' | 'failed' } | ({ state: 'read' } & CartNumbers);
 
@@ -176,7 +174,7 @@ export function countFailures(uses: readonly Pick<UseSums, 'failures'>[]) {
 }
 export function countCart(
   use: readonly StoreUse[],
-  stores: readonly { analyticsId: string | null; statistics: boolean; uninstalledAt: string | null }[],
+  stores: readonly (StoreRef & { analyticsId: string | null; statistics: boolean; uninstalledAt: string | null })[],
   span: ReturnType<typeof countedSpan>,
   since: string,
 ): CartNumbers {
@@ -192,13 +190,6 @@ export function countCart(
         : { now, before: span.complete ? sum(added.map((one) => one.before)) : null },
     since: span.complete ? null : since,
     days: daysOf(span, span.complete ? span.before : null, (day) => sum(found.map((one) => one.added[day] ?? 0))),
-    steps: {
-      opened: sum(found.map((one) => one.now.opened)),
-      quantities: sum(found.map((one) => one.now.quantities)),
-      price: sum(found.map((one) => one.now.price)),
-      added: now,
-    },
-    failures: countFailures(found.map((one) => one.now)).slice(0, 5),
-    statisticsOff: off.filter(({ uninstalledAt }) => uninstalledAt === null).length,
+    statisticsOff: off.filter(({ uninstalledAt }) => uninstalledAt === null).map(({ id, domain }) => ({ id, domain })),
   };
 }

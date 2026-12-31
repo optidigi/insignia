@@ -111,7 +111,7 @@ test('a filter leaves out what we don’t know, and says of how many stores', as
     },
     { groups: async () => [{ id: 'g', name: 'Some', storeIds: ['free', 'left'] }] },
   );
-  const unknown = async (filter: StoreFilter) => (await board.stores({ filter, period: 30 })).planUnknown;
+  const unknown = async (filter: StoreFilter) => (await board.stores({ filter, period: 30 })).planUnknown.length;
   for (const [filter, found, planUnknown] of [
     [{}, 'pays gift unsure free secret left', 0],
     [{ plan: 'pro' }, 'pays gift unsure', 1],
@@ -209,8 +209,8 @@ test('designs in the cart count only for stores of the view, and only since they
     return cart;
   };
   const live = await read('2026-12-14');
-  assert.deepEqual([live.added, live.since, live.failures], [{ now: 2, before: 3 }, null, []]);
-  assert.deepEqual((await read('2026-12-14', 'test')).failures, [{ failure: 'error_crashed', times: 3 }]);
+  assert.deepEqual([live.added, live.since], [{ now: 2, before: 3 }, null]);
+  assert.deepEqual((await read('2026-12-14', 'test')).added, { now: 2, before: 3 });
   const later = await read('2026-12-26');
   assert.deepEqual([later.added, later.since], [{ now: 2, before: null }, '2026-12-26']);
   assert.deepEqual(

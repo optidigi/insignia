@@ -5,6 +5,7 @@ const PAGES: [RegExp, string][] = [
   [/^\/errors$/, 'Errors'],
   [/^\/privacy$/, 'Privacy requests'],
   [/^\/stores$/, 'Stores'],
+  [/^\/analytics$/, 'Analytics'],
   [/^\/stores\/[^/]+$/, 'the store'],
   [/^\/features(?:\/|$)/, 'Features'],
   [/^\/system$/, 'System'],

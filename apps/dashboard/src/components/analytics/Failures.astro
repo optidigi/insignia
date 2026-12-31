@@ -1,0 +1,16 @@
+---
+import type { Parts } from '../../data/analytics.ts';
+import type { StoreQuery } from '../../data/numbers.ts';
+import { wasText } from '../../lib/analytics.ts';
+import { failureNames } from '../../lib/designer-words.ts';
+import Ranks from '../Ranks.astro';
+
+/** Refused files and errors, with the stores where they came up. */
+interface Props {
+  query: StoreQuery;
+  failures: Extract<Parts['failures'], { state: 'read' }>;
+}
+const { query, failures } = Astro.props;
+---
+
+<Ranks label="Refused files and errors" query={query} items={failures.most.map(({ failure, now, before, stores }) => ({ name: failureNames[failure], value: now, stores, ...(before !== null && { note: wasText(before) }) }))} />

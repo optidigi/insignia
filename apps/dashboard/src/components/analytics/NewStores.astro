@@ -1,0 +1,52 @@
+---
+import type { Analytics } from '../../data/analytics.ts';
+import type { StoreQuery } from '../../data/numbers.ts';
+import Ranks from '../Ranks.astro';
+import StoresLink from '../StoresLink.astro';
+import FirstOrders from './FirstOrders.astro';
+import Panel from './Panel.astro';
+
+interface Props {
+  query: StoreQuery;
+  found: Analytics;
+}
+const { query, found } = Astro.props;
+const { added, nothingLive } = found;
+const { newStores, firstOrder } = found.parts;
+const sells = (sold: number, all: number) =>
+  all === 1
+    ? `The one new store ${sold ? 'sells already' : 'doesn’t sell yet'}.`
+    : sold
+      ? `${sold === all ? (all === 2 ? 'Both' : `All ${all}`) : `${sold} of the ${all}`} new stores ${sold === 1 ? 'sells' : 'sell'} already.`
+      : `None of the ${all} new stores sells yet.`;
+---
+
+<Panel title="Do new stores get going?">
+  <Fragment slot="answer">
+    {newStores.state === 'read' ? <Fragment><b>{sells(newStores.sold.length, newStores.installed)}</b>{newStores.left > 0 && ` ${newStores.left} left again.`}</Fragment> : `No new store in these ${query.period} days.`}
+  </Fragment>
+  {
+    newStores.state === 'read' && (
+      <Ranks
+        label="How far the new stores are"
+        query={query}
+        order="installed"
+        items={[
+          { name: 'Installed', value: newStores.installed, stores: added.here },
+          { name: 'Set up', value: newStores.setUp.length, stores: newStores.setUp },
+          { name: 'Product live', value: newStores.live.length, stores: newStores.live },
+          { name: 'First order', value: newStores.sold.length, stores: newStores.sold },
+        ]}
+      />
+    )
+  }
+  {
+    firstOrder.state === 'read' && firstOrder.median !== null && (
+      <Fragment>
+        <h3 class="sub">Days to the first order. Half of the {firstOrder.days.length} stores that sell had it within {firstOrder.median}</h3>
+        <FirstOrders days={firstOrder.days} median={firstOrder.median} />
+      </Fragment>
+    )
+  }
+  <StoresLink slot="go" query={query} stores={nothingLive} order="installed" text={`Show the ${nothingLive.length === 1 ? 'one' : nothingLive.length} with nothing live after 14 days`} />
+</Panel>

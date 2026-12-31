@@ -1,0 +1,35 @@
+---
+import type { DayCount } from '../../data/numbers.ts';
+import { sum } from '../../data/numbers.ts';
+
+/** A small line without numbers: each day with the six before it, so that weekends don't make it jump, and the period
+ * before in grey. Or `levels` as they are. */
+interface Props {
+  days?: readonly DayCount[];
+  levels?: readonly number[];
+}
+const { days = [], levels } = Astro.props;
+const HEIGHT = 28;
+const all = [...days.map((day) => day.before), ...days.map((day) => day.now)];
+const mean = all.map((_, at) => {
+  const last = Math.max(at, Math.min(6, all.length - 1));
+  const week = all.slice(Math.max(0, last - 6), last + 1);
+  return sum(week) / week.length;
+});
+const [before, now] = levels ? [[], levels] : [mean.slice(0, days.length), mean.slice(days.length)];
+const low = levels ? Math.min(...levels) - 1 : 0;
+const high = Math.max(...before, ...now, low + 1);
+const path = (values: readonly number[]) =>
+  values
+    .map((value, at) => {
+      const x = (100 * at) / Math.max(1, values.length - 1);
+      const y = HEIGHT - 2 - ((value - low) / (high - low)) * (HEIGHT - 4);
+      return `${at ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(1)}`;
+    })
+    .join('');
+---
+
+<svg class="spark" width="100%" height={HEIGHT} viewBox={`0 0 100 ${HEIGHT}`} preserveAspectRatio="none" fill="none" aria-hidden="true">
+  {before.length > 0 && <path d={path(before)} class="stroke-soft" stroke-width="1.5" vector-effect="non-scaling-stroke" />}
+  <path d={path(now)} class="stroke-ink" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+</svg>

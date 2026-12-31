@@ -4,13 +4,13 @@ import { FEATURES, type FeatureId, type StoreRef } from '../data/types.ts';
 import { shortDomain } from './format.ts';
 import { featureNames, planNames, problemWords } from './words.ts';
 
-/** The address of Stores: which stores, which period, and how they are shown. */
-export const CHARTS = ['orders', 'selling', 'new', 'cart'] as const;
+/** The address of Stores and of Analytics: which stores, which period, and how they are shown. */
+export const NUMBERS = ['orders', 'selling', 'new', 'cart', 'income'] as const;
 export const SORTS = ['orders', 'change', 'name', 'plan', 'installed'] as const;
 export type Sort = (typeof SORTS)[number];
 export type StoresView = StoreQuery & {
-  /** The number whose chart is open. */
-  show: (typeof CHARTS)[number];
+  /** The number that Analytics explains. */
+  show: (typeof NUMBERS)[number];
   sort: Sort;
   /** The other way around. */
   turned: boolean;
@@ -29,8 +29,10 @@ const PLAIN: StoresView = {
   give: null,
 };
 const MOST_NAMES = 50;
+const MOST_CHIPS = 3;
 
-export const storeHref = (id: string) => `/stores/${encodeURIComponent(id)}`;
+export const storeHref = (id: string, period = PLAIN.period) =>
+  `/stores/${encodeURIComponent(id)}${period === PLAIN.period ? '' : `?days=${period}`}`;
 export function storesQuery(view: Partial<StoresView>) {
   const { filter, period, show, sort, turned, whole, give } = { ...PLAIN, ...view };
   const query = new URLSearchParams();
@@ -44,16 +46,27 @@ export function storesQuery(view: Partial<StoresView>) {
   if (give) query.set('give', give);
   return query;
 }
-export function storesHref(view: Partial<StoresView> = {}): string {
-  const query = storesQuery(view);
-  return `/stores${query.size ? `?${query}` : ''}`;
+const address = (path: string, query: URLSearchParams) => `${path}${query.size ? `?${query}` : ''}`;
+export const storesHref = (view: Partial<StoresView> = {}) =>
+  address('/stores', storesQuery({ ...view, show: 'orders' }));
+/** Its stores, period and number; how a list is shown means nothing there. */
+export const analyticsHref = ({ filter = {}, period = PLAIN.period, show = PLAIN.show }: Partial<StoresView> = {}) =>
+  address('/analytics', storesQuery({ filter, period, show }));
+/** The way that a list is sorted when it is too long to name its stores. */
+export type Order = Sort | '-change' | '-orders';
+export const canName = (stores: readonly StoreRef[]) => stores.length <= MOST_NAMES;
+/** Opens just these, one at its own page. An address can't name more than 50: then all that fit, in this order. */
+export function chosenHref({ filter, period }: StoreQuery, stores: readonly StoreRef[], order: Order) {
+  const [only, second] = stores;
+  if (only && !second) return storeHref(only.id, period);
+  return canName(stores)
+    ? storesHref({ filter: { stores: stores.map(({ domain }) => shortDomain(domain)) }, period })
+    : storesHref({ filter, period, ...readSort(order) });
 }
-/** Opens Stores on just these. An address can't name more than 50: then on all that fit, sorted by change. */
-export function chosenHref({ filter, period }: StoreQuery, stores: readonly StoreRef[], way: 'up' | 'down' = 'up') {
-  return stores.length > MOST_NAMES
-    ? storesHref({ filter, period, sort: 'change', turned: way === 'down' })
-    : storesHref({ filter: { stores: stores.map(({ domain }) => shortDomain(domain)) }, period });
-}
+const readSort = (sort: string) => ({
+  sort: SORTS.find((name) => name === sort.replace(/^-/, '')) ?? PLAIN.sort,
+  turned: sort.startsWith('-'),
+});
 export function readStores(input: URLSearchParams): StoresView {
   const choice = <Value extends string>(name: string, values: readonly Value[]) =>
     values.find((value) => value === input.get(name));
@@ -65,7 +78,6 @@ export function readStores(input: URLSearchParams): StoresView {
   const group = input.get('group')?.slice(0, 100);
   const names = input.getAll('store').map((name) => shortDomain(name.trim().toLowerCase().slice(0, 100)));
   const stores = [...new Set(names)].filter(Boolean).slice(0, MOST_NAMES);
-  const sort = input.get('sort') ?? '';
   return {
     filter: {
       ...(plan && { plan }),
@@ -77,9 +89,8 @@ export function readStores(input: URLSearchParams): StoresView {
       ...(stores.length && { stores }),
     },
     period: PERIODS.find((days) => String(days) === input.get('days')) ?? PLAIN.period,
-    show: choice('show', CHARTS) ?? PLAIN.show,
-    sort: SORTS.find((name) => name === sort.replace(/^-/, '')) ?? PLAIN.sort,
-    turned: sort.startsWith('-'),
+    show: choice('show', NUMBERS) ?? PLAIN.show,
+    ...readSort(input.get('sort') ?? ''),
     whole: input.get('list') === 'all',
     give: choice('give', FEATURES) ?? null,
   };
@@ -106,10 +117,12 @@ export function filterChips(filter: StoreFilter, groups: readonly StoreGroup[]):
     ...chip('orders', orders && (orders === 'sells' ? 'Sells' : 'Doesn’t sell')),
     ...chip('feature', feature && `Has ${featureNames[feature].name}`),
     ...chip('group', group && `Group: ${groupName(groups, group)}`),
-    ...stores.map((name) => {
-      const others = stores.filter((other) => other !== name);
-      return { name, rest: { ...without(filter, 'stores'), ...(others.length && { stores: others }) } };
-    }),
+    ...(stores.length > MOST_CHIPS
+      ? chip('stores', `${stores.length} chosen stores`)
+      : stores.map((name) => {
+          const others = stores.filter((other) => other !== name);
+          return { name, rest: { ...without(filter, 'stores'), ...(others.length && { stores: others }) } };
+        })),
   ];
 }
 /** Everything that can be filtered on. One of a kind takes the place of the other. */
@@ -177,3 +190,12 @@ export function lackText(
   if (liveProducts) return 'Live, no order yet';
   return setUpProducts ? 'No product live yet' : 'Nothing set up yet';
 }
+export const orderNames: Record<Order, string> = {
+  orders: 'the most orders first',
+  '-orders': 'the fewest orders first',
+  change: 'sorted by change',
+  '-change': 'sorted by change',
+  name: 'by name',
+  plan: 'sorted by plan',
+  installed: 'the newest first',
+};

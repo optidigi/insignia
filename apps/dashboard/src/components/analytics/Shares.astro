@@ -1,0 +1,31 @@
+---
+/** One bar cut into its parts, from dark (1) to light (5). The numbers stand beside it. */
+interface Props {
+  parts: { name: string; value: number; shade: 1 | 2 | 3 | 4 | 5 }[];
+  height?: number;
+  /** What the whole width stands for, when that isn't all of them together. */
+  of?: number;
+  class?: string;
+}
+const { parts, height = 12, class: extra, of = parts.reduce((total, { value }) => total + value, 0) } = Astro.props;
+let end = 0;
+const drawn = parts
+  .filter(({ value }) => value)
+  .map(({ name, value, shade }) => {
+    const from = end;
+    const share = (100 * value) / of;
+    end += share;
+    return {
+      x: `${from.toFixed(2)}%`,
+      width: `${(end - from).toFixed(2)}%`,
+      shade,
+      thin: share < 2,
+      tip: `${name}: ${value.toLocaleString('en-GB')}`,
+    };
+  });
+---
+
+<svg width="100%" height={height} class:list={['block', extra]} aria-hidden="true">
+  {drawn.map(({ x, width, shade, tip }) => <rect x={x} width={width} height={height} class={`shade-${shade}`} data-tip={tip} />)}
+  {drawn.slice(1).filter(({ thin }, before) => !thin && !drawn[before]?.thin).map(({ x }) => <line x1={x} x2={x} y1="0" y2={height} class="stroke-card" stroke-width="2" />)}
+</svg>

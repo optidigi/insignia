@@ -1,0 +1,13 @@
+---
+/** One question with its answer. */
+interface Props {
+  title: string;
+}
+---
+
+<section class="card question">
+  <h2 class="strong">{Astro.props.title}</h2>
+  {Astro.slots.has('answer') && <p class="quiet"><slot name="answer" /></p>}
+  <slot />
+  <p class="goes"><slot name="go" /></p>
+</section>

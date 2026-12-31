@@ -2,6 +2,7 @@
 import Down from '@lucide/astro/icons/chevron-down';
 import type { Mark } from '../data/marks.ts';
 import type { DayCount, Period } from '../data/numbers.ts';
+import { partsOf } from '../lib/chart.ts';
 import { dayName } from '../lib/days.ts';
 import { count } from '../lib/format.ts';
 import { markText } from '../lib/words.ts';
@@ -12,24 +13,37 @@ interface Props {
   period: Period;
   /** "order" */
   unit: string;
+  units?: string;
   /** False when the period before isn't known. */
   compared?: boolean;
   /** Days on which we changed who gets a feature. */
   marks?: readonly Mark[];
   /** The chart is about one store. */
   own?: boolean;
+  height?: number;
+  /** Beside other things there is no room for the words of the marks. */
+  words?: boolean;
+  /** False for how many stores there were on a day: that can't be added up, so each day keeps its bar. */
+  adds?: boolean;
 }
-const { days, period, unit, compared = true, marks = [], own = false } = Astro.props;
-const HEIGHT = 150;
+const {
+  days,
+  period,
+  unit,
+  units = `${unit}s`,
+  compared = true,
+  marks = [],
+  own = false,
+  height: HEIGHT = 150,
+  words = true,
+  adds = true,
+} = Astro.props;
 const TOP = 20;
-const size = period === 90 ? 7 : 1;
-// The last week is whole, so the first one can be shorter.
-const parts: DayCount[][] = [];
-for (let end = days.length; end > 0; end -= size) parts.unshift(days.slice(Math.max(0, end - size), end));
+const parts = adds ? partsOf(days, period) : days.map((day) => [day]);
 const sum = (some: readonly DayCount[], of: 'now' | 'before') => some.reduce((total, day) => total + day[of], 0);
 // A line through a few loose orders says nothing.
 const line = compared && sum(days, 'before') >= 10;
-const most = Math.max(...parts.flatMap((part) => [sum(part, 'now'), line ? sum(part, 'before') : 0]), 1);
+const most = Math.max(...parts.flatMap((part) => [sum(part, 'now'), line ? sum(part, 'before') : 0]), 4);
 const unitStep = 10 ** Math.floor(Math.log10(Math.max(1, most / 2)));
 const step = Math.max(1, [1, 2, 5, 10].map((one) => one * unitStep).find((one) => most / one <= 3) ?? unitStep * 10);
 const top = Math.ceil(most / step) * step;
@@ -45,7 +59,7 @@ const bars = parts.map((part, at) => {
     now,
     before,
     when: first === last ? dayName(first) : `${dayName(first)} to ${dayName(last)}`,
-    says: `${count(now, unit)}${compared ? `, was ${before.toLocaleString('en-GB')}` : ''}`,
+    says: `${count(now, unit, units)}${compared ? `, was ${before.toLocaleString('en-GB')}` : ''}`,
   };
 });
 const path = bars
@@ -85,13 +99,17 @@ function placed(width: number) {
 }
 /** Each for charts of at least that width; the stylesheet shows the one that fits the screen. Without room for all words
  * there are no lines, only a tick under each day. */
-const screens = [300, 420, 860].map((width) => ({ screen: `from-${width}`, texts: placed(width) }));
-const label = `${count(sum(days, 'now'), unit)} in ${count(days.length, 'day')}${compared ? `, ${sum(days, 'before').toLocaleString('en-GB')} in the ${period} days before` : ''}`;
+const screens = words
+  ? [300, 420, 860].map((width) => ({ screen: `from-${width}`, texts: placed(width) }))
+  : [{ screen: undefined, texts: null }];
+const total = `${count(sum(days, 'now'), unit)} in ${count(days.length, 'day')}${compared ? `, ${sum(days, 'before').toLocaleString('en-GB')} in the ${period} days before` : ''}`;
+const label = adds ? total : `${units} per day, at most ${Math.max(...days.map(({ now }) => now), 0)}`;
 ---
 
 <ul class="legend">
-  <li><i></i>{line ? `These ${period} days` : `${unit.charAt(0).toUpperCase()}${unit.slice(1)}s per ${size > 1 ? 'week' : 'day'}`}</li>
+  <li><i></i>{line ? `These ${period} days` : `${units.charAt(0).toUpperCase()}${units.slice(1)} per ${parts.length < days.length ? 'week' : 'day'}`}</li>
   {line && <li><i class="line"></i>The {period} days before</li>}
+  {line && !adds && <li>{units}, per day</li>}
   {
     lined.length > 0 && (
       <li>

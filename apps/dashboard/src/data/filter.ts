@@ -1,7 +1,7 @@
 import { addDays, utcDay } from '../lib/days.ts';
 import { shortDomain } from '../lib/format.ts';
 import type { Compared, Span } from './numbers.ts';
-import type { FeatureId, KnownPlan } from './types.ts';
+import type { FeatureId, KnownPlan, StoreRef } from './types.ts';
 
 export const PLAN_CHOICES = ['pro', 'standard', 'free'] as const;
 /** What a view looks at, as it stands in the address. All of it has to fit; of several stores, one. */
@@ -55,7 +55,7 @@ export function matchStores<Store extends Candidate>(
     /** Null when it depends on a plan we don't know. */
     hasFeature: (store: Store, feature: FeatureId) => boolean | null;
   },
-): { matched: Store[]; planUnknown: number } {
+): { matched: Store[]; planUnknown: StoreRef[] } {
   const names = new Set(stores.map(({ domain }) => shortDomain(domain)));
   const members = new Set(about.groups.find(({ id }) => id === filter.group)?.storeIds);
   const fits = (store: Store): boolean | null => {
@@ -76,6 +76,6 @@ export function matchStores<Store extends Candidate>(
   const answers = stores.map((store) => [store, fits(store)] as const);
   return {
     matched: answers.filter(([, fit]) => fit).map(([store]) => store),
-    planUnknown: answers.filter(([, fit]) => fit === null).length,
+    planUnknown: answers.flatMap(([{ id, domain }, fit]) => (fit === null ? [{ id, domain }] : [])),
   };
 }

@@ -1,6 +1,7 @@
 ---
 import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
 import Activity from '@lucide/astro/icons/activity';
+import Chart from '@lucide/astro/icons/chart-column';
 import Both from '@lucide/astro/icons/chevrons-up-down';
 import Warning from '@lucide/astro/icons/circle-exclamation-point';
 import Home from '@lucide/astro/icons/house';
@@ -16,6 +17,7 @@ import Toggle from '@lucide/astro/icons/toggle-right';
 import logo from '../../../site/public/logo.png?url';
 import Toast from '../components/Toast.astro';
 import { personName } from '../lib/format.ts';
+import { analyticsHref, readStores, storesHref } from '../lib/stores.ts';
 import { readTheme, THEMES } from '../lib/theme.ts';
 import { todoOf } from '../lib/todo.ts';
 import { viewNames, viewPath } from '../lib/view.ts';
@@ -34,10 +36,13 @@ const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
 const theme = readTheme(Astro.cookies);
 // A page never waits for PostHog to count.
 const errors = bare ? 0 : (await todoOf(Astro.locals, data.knownCrashes())).open;
-type Screen = { href: string; name: string; icon: typeof Home; open?: number };
+type Screen = { href: string; to?: string | false; name: string; icon: typeof Home; open?: number };
+// Between Stores and Analytics the choice of stores and period goes along.
+const { filter, period } = readStores(Astro.url.searchParams);
 const screens: Screen[] = [
   { href: '/', name: 'Home', icon: Home },
-  { href: '/stores', name: 'Stores', icon: Store },
+  { href: '/stores', to: path === '/analytics' && storesHref({ filter, period }), name: 'Stores', icon: Store },
+  { href: '/analytics', to: path === '/stores' && analyticsHref({ filter, period }), name: 'Analytics', icon: Chart },
   { href: '/features', name: 'Features', icon: Toggle },
   { href: '/errors', name: 'Errors', icon: Warning, open: errors },
 ];
@@ -53,7 +58,7 @@ const testing = view === 'test' && !both;
 const kept = new URLSearchParams(Astro.url.searchParams);
 for (const name of ['store', 'group', 'go', 'saved', 'missed', 'sample', 'from']) kept.delete(name);
 const twin =
-  shared || ['/', '/stores', '/errors', '/privacy'].includes(path)
+  shared || ['/', '/stores', '/analytics', '/errors', '/privacy'].includes(path)
     ? `${path}${kept.size ? `?${kept}` : ''}`
     : (parent ?? '/');
 const clean = new URLSearchParams(Astro.url.searchParams);
@@ -102,9 +107,9 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
             {
               [screens, foot].map((part) => (
                 <ul class:list={['grid gap-1 max-wide:gap-2', part === foot && 'foot mt-auto']}>
-                  {part.map(({ href, name, icon: Mark, open = 0 }) => (
+                  {part.map(({ href, to, name, icon: Mark, open = 0 }) => (
                     <li>
-                      <a href={inView(href)} aria-current={path === href ? 'page' : chosen === href ? 'true' : undefined} class="nav">
+                      <a href={inView(to || href)} aria-current={path === href ? 'page' : chosen === href ? 'true' : undefined} class="nav">
                         <Mark class="icon" aria-hidden="true" />{name}
                         {open > 0 && <b>{open}<span class="sr-only"> open</span></b>}
                       </a>

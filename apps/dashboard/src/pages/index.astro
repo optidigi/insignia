@@ -9,7 +9,7 @@ import Layout from '../layouts/Layout.astro';
 import { count, formatClock, greeting, personName } from '../lib/format.ts';
 import { issueHref, issueTitle } from '../lib/issues.ts';
 import { isPressing } from '../lib/problems.ts';
-import { storesHref } from '../lib/stores.ts';
+import { analyticsHref } from '../lib/stores.ts';
 import { systemProblems } from '../lib/system.ts';
 import { todoOf } from '../lib/todo.ts';
 
@@ -74,10 +74,10 @@ const pay = paying.pro + paying.standard;
       <Fragment>
         <Heading title="Last 30 days" note="next to the 30 days before" />
         <div class="card figures four">
-          <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={was(orders.before)} href={storesHref()} />
-          <Figure value={selling.now} name={selling.now === 1 ? 'store sells' : 'stores sell'} note={was(selling.before)} href={storesHref({ show: 'selling' })} />
-          <Figure value={installed} name={installed === 1 ? 'store' : 'stores'} note={`${added.now || 'none'} new, ${removed?.now || 'none'} removed`} href={storesHref({ show: 'new' })} />
-          <Figure value={pay} name={pay === 1 ? 'pays' : 'pay'} note={pay ? [paying.pro && `${paying.pro} Pro`, paying.standard && `${paying.standard} Standard`].filter(Boolean).join(', ') : 'none on a paid plan'} href={storesHref({ filter: { pays: 'yes' } })} />
+          <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={was(orders.before)} href={analyticsHref()} />
+          <Figure value={selling.now} name={selling.now === 1 ? 'store sells' : 'stores sell'} note={was(selling.before)} href={analyticsHref({ show: 'selling' })} />
+          <Figure value={installed} name={installed === 1 ? 'store' : 'stores'} note={`${added.now || 'none'} new, ${removed?.now || 'none'} removed`} href={analyticsHref({ show: 'new' })} />
+          <Figure value={pay} name={pay === 1 ? 'pays' : 'pay'} note={pay ? [paying.pro && `${paying.pro} Pro`, paying.standard && `${paying.standard} Standard`].filter(Boolean).join(', ') : 'none on a paid plan'} href={analyticsHref({ show: 'income' })} />
         </div>
       </Fragment>
     )}

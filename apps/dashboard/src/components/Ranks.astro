@@ -1,20 +1,31 @@
 ---
+import type { StoreQuery } from '../data/numbers.ts';
+import type { StoreRef } from '../data/types.ts';
+import { chosenHref, type Order } from '../lib/stores.ts';
+import StoreName from './StoreName.astro';
+
 /** Bars from left to right, each with its name and number. */
 interface Props {
   label: string;
-  items: { name: string; value: number }[];
+  query: StoreQuery;
+  /** How the stores behind a number are sorted when there are too many to name. */
+  order?: Order;
+  /** `stores`: those behind the number, which then opens them. `note`: beside it. */
+  items: { name: string | StoreRef; value: number; stores?: readonly StoreRef[]; note?: string }[];
 }
-const { label, items } = Astro.props;
+const { label, items, query, order = 'orders' } = Astro.props;
 const most = Math.max(...items.map(({ value }) => value), 1);
+const text = (value: number) => value.toLocaleString('en-GB');
 ---
 
-<ul aria-label={label} class="grid gap-4">
+<ul aria-label={label} class:list={['ranks', items.some(({ note }) => note) && 'noted', items.some(({ name }) => typeof name !== 'string') && 'named']}>
   {
-    items.map(({ name, value }) => (
-      <li class="grid grid-cols-[152px_minmax(0,1fr)_48px] items-center gap-4 max-wide:grid-cols-[128px_minmax(0,1fr)_40px]">
-        <span>{name}</span>
-        <svg width="100%" height="8" aria-hidden="true">{value > 0 && <rect width={`${Math.max(1, (value / most) * 100)}%`} height="8" class="fill-ink" />}</svg>
-        <span class="text-right tabular-nums">{value.toLocaleString('en-GB')}</span>
+    items.map(({ name, value, stores = [], note }) => (
+      <li>
+        {typeof name === 'string' ? <span>{name}</span> : <StoreName store={name} period={query.period} cut />}
+        <svg width="100%" height="8" aria-hidden="true" class="bg-faint">{value > 0 && <rect width={`${Math.max(1, (value / most) * 100).toFixed(2)}%`} height="8" class="fill-ink" />}</svg>
+        <span class="n">{stores.length ? <a class="tap" href={Astro.locals.inView(chosenHref(query, stores, order))}>{text(value)}<span class="sr-only">, show the stores</span></a> : text(value)}</span>
+        {note && <span class="n quiet small">{note}</span>}
       </li>
     ))
   }

@@ -24,8 +24,8 @@ export type Finding =
   /** `stores`: the fewest, at most three, that make at least half of it. `spread`: when it takes more, all that went the
    * same way; `stores` are then the first three. Nobody is named when there is one store or another finding has them. */
   | { rule: 'orders-changed'; orders: Compared; change: number; stores: StoreChange[]; spread: StoreRef[] | null }
-  /** `stores`: the one with at least half of them, if any. `at`: at how many stores it came up. */
-  | { rule: 'more-failures'; failure: DesignerFailure; times: Compared; at: number; stores: StoreTimes[] }
+  /** `stores`: the one with at least half of them, if any. `at`: where it came up, the most often first. */
+  | { rule: 'more-failures'; failure: DesignerFailure; times: Compared; at: StoreRef[]; stores: StoreTimes[] }
   /** `was`: only when it clearly changed. `stores`: where clearly more leave at this step than elsewhere. */
   | { rule: 'last-step'; step: LastStep; share: Share; was: Share | null; stores: (StoreRef & { share: Share })[] }
   | { rule: 'selling-less'; stores: (StoreRef & { orders: Compared })[] }
@@ -86,6 +86,13 @@ export function sortChanges(changes: readonly StoreChange[], way: 1 | -1): Store
   return changes.filter(({ change }) => change * way > 0).sort((a, b) => way * (b.change - a.change));
 }
 
+/** Where a failure came up, the most often first. */
+export const storesWith = (shoppers: readonly StoreShoppers[], failure: DesignerFailure): StoreTimes[] =>
+  shoppers
+    .map((one) => ({ ...reference(one.store), times: one.now.failures[failure] ?? 0 }))
+    .filter((one) => one.times)
+    .sort((a, b) => b.times - a.times);
+
 type Rule = (facts: FindingFacts, isFree: (store: StoreRef) => boolean) => Finding | null;
 const RULES: readonly Rule[] = [
   function stoppedSelling({ stores, toDo, problems }) {
@@ -125,11 +132,9 @@ const RULES: readonly Rule[] = [
       if (now < 20 || now < times.before || !isClear(times)) continue;
       // More shoppers alone aren't a finding: its share of the openings is at least a fifth higher too.
       if (!openings.before || 5 * now * openings.before < 6 * times.before * openings.now) continue;
-      const at = shoppers
-        .map((one) => ({ ...reference(one.store), times: one.now.failures[failure] ?? 0 }))
-        .filter((one) => one.times);
+      const at = storesWith(shoppers, failure);
       const most = at.filter((one) => 2 * one.times >= now && isFree(one)).slice(0, 1);
-      return { rule: 'more-failures', failure, times, at: at.length, stores: shoppers.length > 1 ? most : [] };
+      return { rule: 'more-failures', failure, times, at: at.map(reference), stores: shoppers.length > 1 ? most : [] };
     }
     return null;
   },

@@ -1,0 +1,99 @@
+---
+import Failures from '../components/analytics/Failures.astro';
+import Findings from '../components/analytics/Findings.astro';
+import NewStores from '../components/analytics/NewStores.astro';
+import OpenNumber from '../components/analytics/OpenNumber.astro';
+import Panel from '../components/analytics/Panel.astro';
+import Paying from '../components/analytics/Paying.astro';
+import Shoppers from '../components/analytics/Shoppers.astro';
+import Staying from '../components/analytics/Staying.astro';
+import FilterBar from '../components/FilterBar.astro';
+import Heading from '../components/Heading.astro';
+import NoMerchants from '../components/NoMerchants.astro';
+import NoStoreFits from '../components/NoStoreFits.astro';
+import Numbers from '../components/Numbers.astro';
+import Page from '../components/Page.astro';
+import type { Parts } from '../data/analytics.ts';
+import Layout from '../layouts/Layout.astro';
+import { earlyText } from '../lib/analytics.ts';
+import { count } from '../lib/format.ts';
+import { analyticsHref, chosenHref, readStores } from '../lib/stores.ts';
+
+/** What changed, and which stores are behind it. Stores has the same choice, with the list. */
+const { data, inView } = Astro.locals;
+const view = readStores(Astro.url.searchParams);
+const { filter, period, show } = view;
+const [found, every, groups] = await Promise.all([
+  data.analytics(view),
+  data.stores({ filter: {}, period }),
+  data.groups(),
+]);
+const { installed, gone, all, one, parts, planUnknown, cart } = found;
+const isRead = (...some: (keyof Parts)[]) => some.some((part) => parts[part].state === 'read');
+const panels = {
+  newStores: !one && isRead('newStores', 'firstOrder'),
+  staying: !one && isRead('kept', 'staying', 'biggest'),
+  shoppers: parts.shoppers.state !== 'early' || (!filter.plan && !one && isRead('failures')),
+  // On one plan nobody starts paying.
+  failures: Boolean(filter.plan || one) && isRead('failures'),
+  paying: !one && !filter.plan && installed > 0,
+};
+const off = cart.state === 'read' ? cart.statisticsOff : [];
+const early = found.early.filter(({ part }) =>
+  part === 'newStores'
+    ? !panels.newStores
+    : part === 'shoppers' || part === 'failures'
+      ? cart.state === 'read' && cart.added
+      : true,
+);
+---
+
+<Layout title="Analytics">
+  <Page title="Analytics" class="filtered" note={all.installed === 1 && !all.removed ? 'One store so far.' : 'What changed, and which stores are behind it.'}>
+    {all.installed + all.removed > 0 && <FilterBar slot="bar" view={view} href={analyticsHref} installed={installed} gone={gone} all={all.installed} groups={groups} names={every.stores.map(({ domain }) => domain).sort()} />}
+    {
+      all.installed + all.removed === 0 ? (
+        <div class="card"><NoMerchants left={all.ever} /></div>
+      ) : installed + gone === 0 ? (
+        <NoStoreFits view={view} href={analyticsHref} groups={groups} planUnknown={planUnknown.length} />
+      ) : (
+        <Fragment>
+          <Findings query={view} found={found} />
+          <section id="numbers" class="card board" aria-label="Numbers">
+            <Numbers query={view} numbers={{ ...found, removed: found.added.removed }} cart={cart} open={{ show, found }} />
+            <OpenNumber query={view} show={show} found={found} />
+          </section>
+          <div class="questions">
+            {panels.newStores && <NewStores query={view} found={found} />}
+            {panels.staying && <Staying query={view} found={found} />}
+            {panels.shoppers && <Shoppers query={view} found={found} apart={panels.failures} />}
+            {
+              panels.failures && parts.failures.state === 'read' && (
+                <Panel title="What gets in their way?">
+                  <Fragment slot="answer">
+                    <b>{parts.failures.per100.now === null ? count(parts.failures.times.now, 'refused file or error', 'refused files and errors') : `${parts.failures.per100.now} refused files and errors in every 100 openings`}.</b>
+                    {parts.failures.per100.before !== null && (parts.failures.per100.before === parts.failures.per100.now ? ' The same as before.' : ` Was ${parts.failures.per100.before}.`)}
+                  </Fragment>
+                  <Failures query={view} failures={parts.failures} />
+                </Panel>
+              )
+            }
+            {panels.paying && <Paying query={view} found={found} />}
+          </div>
+          {
+            early.length > 0 && (
+              <Fragment>
+                <Heading title="Too early to say" />
+                <dl class="card early">
+                  {early.map(earlyText).map(({ name, needs }) => <div><dt>{name}</dt><dd>{needs}</dd></div>)}
+                </dl>
+              </Fragment>
+            )
+          }
+          {planUnknown.length > 0 && <p class="note mt-4!"><a class="tap" href={inView(chosenHref({ filter: {}, period }, planUnknown, 'plan'))}>{count(planUnknown.length, 'store')} left out</a>: we don’t know {planUnknown.length === 1 ? 'its' : 'their'} plan.</p>}
+          {off.length > 0 && <p class="note mt-4!"><a class="tap" href={inView(chosenHref(view, off, 'name'))}>{count(off.length, 'store')}</a> {off.length === 1 ? 'has' : 'have'} statistics off, so {off.length === 1 ? 'its' : 'their'} shoppers aren’t counted.</p>}
+        </Fragment>
+      )
+    }
+  </Page>
+</Layout>

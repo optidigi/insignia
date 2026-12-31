@@ -118,9 +118,12 @@ test('a feature is paused and resumed after saying who loses it, and only once',
   assert.doesNotMatch(textOf(mainOf((await ask('quiet', page)).html)), /Paused since/);
 });
 
-test('the chart of Stores and of one store name what we changed, also without scripts', async () => {
+test('the chart of Analytics and of one store name what we changed, also without scripts', async () => {
   const chart = async (path: string) => textOf(mainOf((await ask('busy', path)).html));
-  assert.match(await chart('/stores?group=g2'), /We changed a feature Many orders at once: Asked for bulk downloads/);
+  assert.match(
+    await chart('/analytics?group=g2'),
+    /We changed a feature Many orders at once: Asked for bulk downloads/,
+  );
   assert.match(await chart('/stores/s34'), /We changed a feature Many orders at once: off for this store/);
 });
 
@@ -140,14 +143,80 @@ test('a page that fails names no cause, also when a form was sent', async () => 
 });
 
 test('Stores stays useful without PostHog', async () => {
-  const { html } = await ask('stopped', '/stores?show=cart');
-  assert.match(html, /PostHog doesn’t answer now/);
+  const { html } = await ask('stopped', '/stores');
   assert.match(html, /<b>–<\/b> designs in the cart/);
   assert.match(html, /All 9 stores/);
 });
 
+/** The numbers of a page, in their order. */
+const figures = (html: string) =>
+  [...(/<div class="figures[\s\S]*?<\/div>/.exec(html)?.[0] ?? '').matchAll(/<b>([^<]*)<\/b> ([^<]*)</g)].map(
+    ([, value, name]) => `${value} ${name}`,
+  );
+const hrefs = (html: string) =>
+  [...html.matchAll(/ href="([^"]*)"/g)].map(([, link = '']) => link.replaceAll(/&(?:amp|#38);/g, '&'));
+
+test('Analytics and Stores give the same numbers for the same choice, and lead to each other with it', async () => {
+  for (const choice of ['?days=7', '?plan=pro&days=90', '?group=g2', '?orders=none', '?store=quarry-climbing-sample']) {
+    const [stores, analytics] = [await ask('busy', `/stores${choice}`), await ask('busy', `/analytics${choice}`)];
+    const numbers = figures(stores.html);
+    assert.equal(numbers.length, 4, choice);
+    assert.deepEqual(figures(analytics.html).slice(0, 4), numbers, choice);
+    const choose = (link: string) => [...new URL(link, app.base).searchParams].sort().join();
+    const menu = (html: string, to: string) => hrefs(html).find((link) => link.split('?')[0] === to) ?? '';
+    const same = choose(`/${choice}`);
+    assert.equal(choose(menu(stores.html, '/analytics')), same);
+    assert.equal(choose(menu(analytics.html, '/stores')), same);
+  }
+});
+
+test('a finding opens exactly its stores, and says how many', async () => {
+  let opened = 0;
+  for (const [sample, path] of [
+    ['busy', '/analytics'],
+    ['busy', '/analytics?plan=pro'],
+    ['busy', '/analytics?days=90'],
+    ['quiet', '/analytics'],
+    ['many', '/analytics'],
+    ['busy', '/test/analytics'],
+  ] as const) {
+    const [section = ''] =
+      /<section class="card findings[\s\S]*?<\/section>/.exec((await ask(sample, path)).html) ?? [];
+    for (const finding of section.split('<h2').slice(1)) {
+      const [, amount, one] = /Show (?:these (\d+) stores|(this) store)/.exec(textOf(finding)) ?? [];
+      if (!amount && !one) continue;
+      const names = finding.match(/[a-z0-9-]+-sample|the-original[a-z-]+/g) ?? [];
+      const links = hrefs(finding);
+      assert.equal(links[0], links.at(-1), 'a phone opens the same');
+      const { html } = await ask(sample, `${links[0]}${amount ? '&list=all' : ''}`);
+      const listed = new Set(hrefs(mainOf(html)).flatMap((link) => /\/stores\/(\w+)/.exec(link)?.[1] ?? []));
+      if (amount) assert.equal(listed.size, Number(amount), links[0]);
+      for (const name of names) assert.ok(mainOf(html).includes(name), `${name} at ${links[0]}`);
+      opened++;
+    }
+  }
+  assert.ok(opened > 6);
+});
+
+test('Analytics says what it can’t know, and what is too early to say', async () => {
+  const read = async (sample: string, path: string) => textOf(mainOf((await ask(sample, path)).html));
+  const failed = await read('stopped', '/analytics?show=cart');
+  assert.match(failed, /– designs in the cart can’t be read now/);
+  assert.match(failed, /Where do shoppers stop\? PostHog doesn’t answer now/);
+  assert.match(failed, /All 9 stores/);
+  const one = await read('one', '/analytics');
+  assert.match(one, /Nothing stands out in these 30 days\. Shoppers are counted since/);
+  assert.match(one, /Too early to say Where shoppers stop From 100 openings\. Now \d/);
+  assert.doesNotMatch(one, /Who makes up the change/);
+  assert.match(await read('busy', '/analytics?plan=pro&pays=no&orders=none'), /No store fits .*Show all stores/);
+  const off = await read('busy', '/analytics?store=quarry-climbing-sample&show=cart');
+  assert.match(off, /Statistics are off, so what shoppers do isn’t counted/);
+  assert.match(await read('busy', '/analytics?plan=pro'), /stores? left out ?: we don’t know (?:its|their) plan/);
+  assert.match(await read('busy', '/analytics?show=income'), /What we don’t know Whether 7 stores pay/);
+});
+
 test('before the first store Live is empty and names no test store, and Test has them all', async () => {
-  for (const path of ['/', '/stores']) {
+  for (const path of ['/', '/stores', '/analytics']) {
     const { html } = await ask('launch', path);
     assert.match(html, /No stores yet/);
     assert.match(html, /once Insignia is in the App Store/);
@@ -159,8 +228,8 @@ test('before the first store Live is empty and names no test store, and Test has
 test('the old addresses still work, with the same choice', async () => {
   for (const [from, to] of [
     ['/data?show=open', '/privacy?show=open'],
-    ['/analytics', '/stores'],
-    ['/test/analytics?days=7', '/test/stores?days=7'],
+    ['/stores?show=new', '/analytics?show=new'],
+    ['/test/stores?show=cart&days=7&plan=pro', '/test/analytics?plan=pro&days=7&show=cart'],
     ['/merchants?filter=paying&sort=plan', '/stores?pays=yes&sort=plan'],
     ['/merchants?filter=no-product&sort=products', '/stores'],
     ['/test/merchants?search=Demo&go=1', '/test/stores?store=demo'],
@@ -276,7 +345,7 @@ async function walk(start: string) {
     );
     if (to) links.push(to);
     // Sorting shows the same stores in another order, and one filter at a time is enough.
-    waiting.push(...links.filter((link) => !/[?&](?:sort|days|list)=|\/stores\?.*&/.test(link)));
+    waiting.push(...links.filter((link) => !/[?&](?:sort|days|list)=|\/(?:stores|analytics)\?.*&/.test(link)));
   }
   return pages;
 }
@@ -310,6 +379,7 @@ test('the switch keeps the page, or leads to the list of what isn’t in the oth
   assert.deepEqual(await twin('/'), ['/', '/test']);
   assert.deepEqual(await twin('/test/errors?show=bug&saved=c1'), ['/errors?show=bug', '/test/errors?show=bug']);
   assert.deepEqual(await twin('/stores/s1?days=7'), ['/stores', '/test/stores']);
+  assert.deepEqual(await twin('/analytics?show=new'), ['/analytics?show=new', '/test/analytics?show=new']);
   assert.deepEqual(await twin('/test/errors/x2'), ['/errors', '/test/errors']);
   assert.deepEqual(await twin('/features/products'), ['/features/products', '/test/features/products']);
   assert.deepEqual(await twin('/test/nothing'), ['/', '/test']);

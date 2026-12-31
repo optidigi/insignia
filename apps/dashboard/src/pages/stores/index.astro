@@ -1,169 +1,57 @@
 ---
-import DayChart from '../../components/DayChart.astro';
-import Empty from '../../components/Empty.astro';
-import Figure from '../../components/Figure.astro';
 import FilterBar from '../../components/FilterBar.astro';
 import Heading from '../../components/Heading.astro';
 import NoMerchants from '../../components/NoMerchants.astro';
-import NotRead from '../../components/NotRead.astro';
+import NoStoreFits from '../../components/NoStoreFits.astro';
+import Numbers from '../../components/Numbers.astro';
 import Page from '../../components/Page.astro';
-import Ranks from '../../components/Ranks.astro';
-import Row from '../../components/Row.astro';
-import StoreName from '../../components/StoreName.astro';
 import StoreTable from '../../components/StoreTable.astro';
-import type { StoreRow } from '../../data/numbers.ts';
 import Layout from '../../layouts/Layout.astro';
-import { fullDay } from '../../lib/days.ts';
-import { failureNames } from '../../lib/designer-words.ts';
-import { ago, count, shortDomain } from '../../lib/format.ts';
-import { filterChips, lackText, readStores, type StoresView, storeHref, storesHref } from '../../lib/stores.ts';
-import { otherView, viewNames, viewPath } from '../../lib/view.ts';
+import { count, shortDomain } from '../../lib/format.ts';
+import { analyticsHref, NUMBERS, readStores, storeHref, storesHref } from '../../lib/stores.ts';
 import { featureNames } from '../../lib/words.ts';
 
-const { data, view: which, inView } = Astro.locals;
-const view = readStores(Astro.url.searchParams);
-const { filter, period, show } = view;
-const now = data.now();
-const [numbers, every, cart, groups, problems, marks] = await Promise.all([
+const { data, inView } = Astro.locals;
+const asked = Astro.url.searchParams;
+const view = readStores(asked);
+const { filter, period } = view;
+// The numbers were explained here before.
+if (NUMBERS.some((name) => name === asked.get('show'))) return Astro.redirect(inView(analyticsHref(view)), 301);
+const [numbers, every, cart, groups] = await Promise.all([
   data.stores(view),
   data.stores({ filter: {}, period }),
   data.cart(view),
   data.groups(),
-  data.problems(),
-  show === 'orders' ? data.marks(view) : [],
 ]);
-const { stores, installed, all, orders, selling, added, removed, erased, planUnknown, days, span } = numbers;
+const { stores, installed, all, planUnknown } = numbers;
 const [first, second] = stores;
 // From the search, straight to the one store it finds.
-if (Astro.url.searchParams.get('go') && first && !second) return Astro.redirect(inView(storeHref(first.id)));
+if (asked.get('go') && first && !second) return Astro.redirect(inView(storeHref(first.id)));
 
-const chips = filterChips(filter, groups);
-const other = otherView(which);
-// Only what someone typed can be a store of the other view.
-const asked = !first && filter.stores?.length === 1 ? filter.stores[0] : undefined;
-const elsewhere = asked ? (await data.find(asked)).elsewhere : 0;
-const to = (change: Partial<StoresView>) => storesHref({ ...view, ...change });
-const was = (before: number) => `was ${before.toLocaleString('en-GB')}`;
-const kinds = Map.groupBy(problems, ({ store }) => store?.id ?? '');
-const lacks = (store: StoreRow) =>
-  store.orders.now ? 'Sells' : lackText(store, new Set(kinds.get(store.id)?.map(({ kind }) => kind)));
-const byAge = [...stores].sort((a, b) => a.installedAt.localeCompare(b.installedAt));
-const idle = byAge.filter((store) => !store.uninstalledAt && !store.orders.now);
-const within = (time: string | null) =>
-  time !== null && time.slice(0, 10) >= span.from && time.slice(0, 10) < span.until;
-const fresh = byAge.filter((store) => !store.uninstalledAt && within(store.firstInstalledAt)).reverse();
-const left = byAge.filter(({ uninstalledAt }) => within(uninstalledAt));
-const FEW = 5;
 const group = groups.find(({ id }) => id === filter.group);
 /** Of the chosen group, but not in the list: a group keeps a store that removed Insignia. */
 const goneOfGroup = every.stores.filter(({ id, uninstalledAt }) => uninstalledAt && group?.storeIds.includes(id));
-const cartNote =
-  cart.state !== 'read'
-    ? 'can’t be read now'
-    : !cart.added
-      ? 'not counted, statistics are off'
-      : cart.added.before === null
-        ? `counted since ${fullDay(cart.since ?? '')}`
-        : was(cart.added.before);
 const gone = stores.length - installed;
+const filtered = Object.keys(filter).length > 0;
 const listTitle = !installed
   ? 'Removed stores'
   : installed === 1
     ? '1 store'
-    : `${chips.length ? 'These' : 'All'} ${count(installed, 'store')}`;
+    : `${filtered ? 'These' : 'All'} ${count(installed, 'store')}`;
 ---
 
 <Layout title="Stores">
   <Page title="Stores" class="filtered" note={all.installed === 1 && !all.removed ? 'One store so far.' : 'Choose which stores you look at. The numbers and the list follow.'}>
-    {all.installed + all.removed > 0 && <FilterBar slot="bar" view={view} numbers={numbers} groups={groups} names={every.stores.map(({ domain }) => domain).sort()} />}
+    {all.installed + all.removed > 0 && <FilterBar slot="bar" view={view} href={storesHref} installed={installed} gone={gone} all={all.installed} groups={groups} names={every.stores.map(({ domain }) => domain).sort()} />}
     {
       all.installed + all.removed === 0 ? (
         <div class="card"><NoMerchants left={all.ever} /></div>
       ) : stores.length === 0 ? (
-        <div class="card">
-          <Empty title="No store fits">
-            {chips.length === 1 ? `None is found with “${chips[0]?.name}”.` : `None has all of these: ${chips.map(({ name }) => `“${name}”`).join(', ')}.`}
-            {planUnknown > 0 && ` We don’t know the plan of ${count(planUnknown, 'store')}.`}
-            <p class="flex justify-center gap-2">
-              {elsewhere > 0 && asked && <a class="button" href={viewPath(other, storesHref({ filter: { stores: [asked] } }))}>{elsewhere} in {viewNames[other]}</a>}
-              <a class="button" href={inView(to({ filter: {} }))}>Show all stores</a>
-              {group && <a class="button" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ delete: group.id })}`)}>Delete the group</a>}
-            </p>
-          </Empty>
-        </div>
+        <NoStoreFits view={view} href={storesHref} groups={groups} planUnknown={planUnknown.length} />
       ) : (
         <Fragment>
-          <section class="card board" aria-label="Numbers">
-            <div class="figures four">
-              <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={was(orders.before)} href={to({ show: 'orders' })} chosen={show === 'orders'} />
-              <Figure value={selling.now} name={`of ${count(installed, 'store')} ${installed === 1 ? 'sells' : 'sell'}`} note={was(selling.before)} href={to({ show: 'selling' })} chosen={show === 'selling'} />
-              <Figure value={added.now} name="new" note={`${was(added.before)}${removed?.now ? ` · ${removed.now} removed` : ''}`} href={to({ show: 'new' })} chosen={show === 'new'} />
-              <Figure value={cart.state === 'read' ? (cart.added?.now ?? null) : null} name={`${cart.state === 'read' && cart.added?.now === 1 ? 'design' : 'designs'} in the cart`} note={cartNote} href={to({ show: 'cart' })} chosen={show === 'cart'} />
-            </div>
-            {show === 'orders' && <div class="part"><DayChart days={days} period={period} unit="order" marks={marks} /></div>}
-            {
-              show === 'selling' && (
-                <Fragment>
-                  <h2 class="strong p-4 pb-1">{idle.length ? 'Didn’t sell' : 'Every one of these stores sold in these days.'}</h2>
-                  <ul class="lines">
-                    {idle.slice(0, FEW).map((store) => <Row><StoreName slot="title" store={store} cover /><Fragment slot="about">{lacks(store)} · installed {ago(store.installedAt, now)}</Fragment></Row>)}
-                    {idle.length > FEW && <li class="row"><a href={inView(to({ filter: { ...filter, orders: 'none' } }))} class="cover">All {count(idle.length, 'store')}</a></li>}
-                  </ul>
-                </Fragment>
-              )
-            }
-            {
-              show === 'new' && (
-                <Fragment>
-                  {fresh.length > 0 && <h2 class="strong p-4 pb-1">How far they are</h2>}
-                  <ul class="lines">
-                    {fresh.slice(0, FEW).map((store) => <Row><StoreName slot="title" store={store} cover /><Fragment slot="about">{lacks(store)} · installed {ago(store.installedAt, now)}</Fragment></Row>)}
-                    {fresh.length > FEW && <li class="row"><a href={inView(`${to({ sort: 'installed', turned: false, whole: true })}#list`)} class="cover">All stores, the newest first</a></li>}
-                    {fresh.length === 0 && <li class="row quiet">No new store that is still there in these {period} days.</li>}
-                  </ul>
-                  {left.length > 0 && <h2 class="strong border-t p-4 pb-1">Removed</h2>}
-                  {left.length > 0 && <ul class="lines">{left.map((store) => <Row><StoreName slot="title" store={store} cover /><Fragment slot="about">Removed {ago(store.uninstalledAt ?? '', now)}, installed {ago(store.installedAt, now)}</Fragment></Row>)}</ul>}
-                  {erased > 0 && <p class="quiet small border-t p-4">{count(erased, 'store')} in these numbers {erased === 1 ? 'was' : 'were'} removed and deleted, so {erased === 1 ? 'it has' : 'they have'} no name anymore.</p>}
-                  {!removed && <p class="quiet small border-t p-4">Stores that removed Insignia aren’t counted with this filter: it asks what we no longer know of them.</p>}
-                </Fragment>
-              )
-            }
-            {
-              show === 'cart' && (
-                <div class="part">
-                  {cart.state !== 'read' ? (
-                    <NotRead state={cart.state} />
-                  ) : !cart.added ? (
-                    <p class="quiet">Statistics are off, so what shoppers do isn’t counted.</p>
-                  ) : (
-                    <Fragment>
-                      {cart.days.length > 0 ? <DayChart days={cart.days} period={period} unit="design" compared={cart.added.before !== null} /> : <p class="quiet">No full day is counted yet.</p>}
-                      <div class="pair mt-6">
-                        <section>
-                          <h2 class="strong mb-4">Where shoppers stop</h2>
-                          <Ranks
-                            label="How far shoppers got"
-                            items={[
-                              { name: 'Opened', value: cart.steps.opened },
-                              { name: 'Got to quantities', value: cart.steps.quantities },
-                              { name: 'Got to review', value: cart.steps.price },
-                              { name: 'Added to cart', value: cart.steps.added },
-                            ]}
-                          />
-                        </section>
-                        <section>
-                          <h2 class="strong mb-4">What gets in their way</h2>
-                          {cart.failures.length ? <Ranks label="Refused files and errors" items={cart.failures.map(({ failure, times }) => ({ name: failureNames[failure], value: times }))} /> : <p class="quiet">No refused files and no errors.</p>}
-                        </section>
-                      </div>
-                      {cart.statisticsOff > 0 && <p class="note mt-4!">{count(cart.statisticsOff, 'store')} {cart.statisticsOff === 1 ? 'has' : 'have'} statistics off, so {cart.statisticsOff === 1 ? 'its' : 'their'} shoppers aren’t counted.</p>}
-                    </Fragment>
-                  )}
-                </div>
-              )
-            }
-          </section>
-          <Heading id="list" title={listTitle} hint={installed > 0 && `tick stores to ${view.give ? `give “${featureNames[view.give].name}”` : 'give a feature or make a group'}`} note={[installed && gone ? 'and removed ones' : '', planUnknown ? `${count(planUnknown, 'store')} left out: we don’t know ${planUnknown === 1 ? 'its' : 'their'} plan` : ''].filter(Boolean).join(' · ') || undefined}>
+          <section class="card board" aria-label="Numbers"><Numbers query={view} numbers={numbers} cart={cart} /></section>
+          <Heading id="list" title={listTitle} hint={installed > 0 && `tick stores to ${view.give ? `give “${featureNames[view.give].name}”` : 'give a feature or make a group'}`} note={[installed && gone ? 'and removed ones' : '', planUnknown.length ? `${count(planUnknown.length, 'store')} left out: we don’t know ${planUnknown.length === 1 ? 'its' : 'their'} plan` : ''].filter(Boolean).join(' · ') || undefined}>
             {group && (
               <p class="group">
                 <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ rename: group.id })}`)}>Rename group</a>

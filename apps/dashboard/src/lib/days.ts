@@ -10,5 +10,8 @@ const short = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric'
 const long = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'long' });
 /** "29 December 2026" */
 export const fullDay = (day: string) => long.format(new Date(day));
+const month = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short' });
+/** "Dec", of `2026-12`. */
+export const monthName = (yearMonth: string) => month.format(new Date(`${yearMonth}-01`));
 /** "29 Dec" */
 export const dayName = (day: string) => short.format(new Date(day));
