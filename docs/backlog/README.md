@@ -15,19 +15,13 @@ Renovate opens dependency PRs daily (lock file maintenance weekly) under the [sh
 
 From the first real merchant on, a new Shopify version must first be tried with the test app (`shopify.app.staging.toml`) and a local run of Insignia. There is no recipe for that run yet: write and try one before that merchant. The test app needs a server at `app-staging.insigniacustomizer.com`, its own database, bucket and secrets, and an address that Shopify's [IP allowlist](../../deployment/m5-runtime/README.md#live-layout) accepts.
 
-## Larger orders, after App Store approval
+## Larger orders
 
-The owner approved 64 customized lines per cart (now 32) and 500,000 pieces per line (now 10,000 for the whole cart). It needs a new Shopify version, so it waits for the approval. Measured with the production Functions on 31 December:
+Built: 64 customized lines of 500,000 pieces each ([limits](../architecture/CART-LINE-V3.md#limits)). Open:
 
-- **Lines.** 64 customized plus 136 other lines with four keys uses 95% of Shopify's 11 million instructions, after two speed-ups in `crates/cart-authorization/src/line_v3.rs`: compare hashes 8 bytes at a time, and drop the second base64 check. The line format allows 64 already, with a proof of 6 hashes. Shopify stops every cart at 500 lines.
-- **First confirm on a development store** that Function output may be 40 kB, as Shopify documents, and not 20 kB, as its runner says (then about 60 lines fit), and whether input is counted as JSON. The heaviest cart is 141 kB of JSON; the limit is 128 kB.
-- **Pieces.** Computing doesn't depend on the quantity. The browser and the server must still refuse a total they can't calculate exactly.
-- **Where.** Both Functions, `BUYER_CART_CAPACITY` and its copies, the theme's cart files, the Designer, one migration that widens the checks, and a `maxLines` value in the release profile, so that the server only signs what the live Functions accept. Order: database, server with the old limits, Shopify version, profile.
-- **Texts.** The limit messages say that the rest can be ordered separately, and the [help page](../../apps/site/src/components/support.tsx) names the new limits.
-- **Fix with it:** Validation refuses a cart of more than 200 lines as soon as it holds one Insignia product, even when nothing is customized (`crates/cart-validation/src/main.rs`).
-- **Count how often shoppers reach the limit.** Only if they really do: one signed list per cart instead of a proof per line fits 120 to 150 lines, but rebuilds the price protection.
-
-The speed-ups are in signature code and need their own independent review.
+- **After release,** the [help page](../../apps/site/src/components/support.tsx) still names 32 combinations and 10,000 items. Change it once production runs a profile with `maxLines` 64.
+- **Once no rollback target has `maxLines` 32,** remove `EARLIER_CART_CAPACITY`, `maxLines` and the message `recovery.cartLimit`. Take the two unread numbers out of the published configuration too.
+- **More lines, only if shoppers really reach the limit.** The dashboard counts it as "Too many designs in the cart". One signed list per cart instead of a proof per line fits 120 to 150 lines, but rebuilds the price protection.
 
 ## Server refactor input (Insignia)
 
