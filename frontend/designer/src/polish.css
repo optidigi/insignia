@@ -93,7 +93,7 @@
   border-color: var(--border-control-hover);
   font-size: 16px;
 }
-/* Six digits, in a sixth of the panel. Phones have three wider fields, and zoom in on text below 16px. */
+/* Five or six digits, in a sixth of the panel. Phones have three wider fields, and zoom in on text below 16px. */
 @media (min-width: 781px) {
   .quantity-grid input.long-quantity {
     padding: 0;

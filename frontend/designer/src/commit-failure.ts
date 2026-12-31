@@ -1,5 +1,6 @@
-import { type BuyerCartCapacity, EARLIER_CART_CAPACITY } from '@insignia/contracts';
+import { EARLIER_CART_CAPACITY } from '@insignia/contracts';
 import { type CustomerMessage, customerMessage } from '@insignia/ui-localization/customer';
+import type { ProductConfig } from './config';
 import type { PortFailure } from './port-failure';
 
 /** `preparation`: the quote must be prepared again, so the primary action reviews again. */
@@ -94,7 +95,7 @@ const minutes = (seconds: number) => Math.ceil(seconds / 60);
 export function commitFailureView(
   failure: CommitFailure,
   formatLocale: string,
-  capacity: BuyerCartCapacity = EARLIER_CART_CAPACITY,
+  capacity: ProductConfig['cartCapacity'] = EARLIER_CART_CAPACITY,
 ): { message: CustomerMessage; detail?: string; action: CommitFailureAction; waiting: boolean } {
   const retry = failure.preparation ? 'retry-review' : 'retry-add';
   const view = (message: CustomerMessage, action: CommitFailureAction = retry) => ({ message, action, waiting: false });
