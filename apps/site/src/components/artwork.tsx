@@ -1,8 +1,10 @@
 import type { Print } from '@insignia/designer';
 import type { lowResolution } from '@insignia/visualizer/fit';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   clampArtworkCenter,
+  type PositionGeometry,
   printWidthPercentForArtwork,
   resolvePrintCenter,
 } from '../../../../frontend/designer/src/position-geometry';
@@ -28,9 +30,14 @@ export type Panel = 'designer' | 'sheet';
 export type SectionProps = { t: Translate; data: DemoData; open: (panel: Panel, event?: MouseEvent) => void };
 export type EditorProps = { t: Translate; moved: boolean; change: (next: Print, moved?: boolean) => void };
 export const photos = [{ position, imageAspectRatio: 1 }];
+export const arrows: Record<string, [across: number, down: number] | undefined> = {
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+};
 export const ratio = (a: Art) => a.width / a.height;
-function mockup(art: Art, print: Print) {
-  const place = positionOf(print);
+function mockup(art: Art, print: Print, place: PositionGeometry = positionOf(print)) {
   const { x, y } = resolvePrintCenter(place, print);
   const width = printWidthPercentForArtwork(place, print.size, ratio(art), 1);
   return { left: x + '%', top: y + '%', width: width + '%', height: width / ratio(art) + '%' };
@@ -42,7 +49,15 @@ export function Shirt({
   placed = [{ art, print }],
   interactive,
   next,
-}: Shown & { placed?: Placed[]; interactive?: EditorProps; next?: Placed }) {
+  place,
+  children,
+}: Shown & {
+  placed?: Placed[];
+  interactive?: EditorProps;
+  next?: Placed;
+  place?: PositionGeometry;
+  children?: ComponentChildren;
+}) {
   const drag = useRef<{
     id: number;
     print: Print;
@@ -75,7 +90,7 @@ export function Shirt({
     drag.current = null;
   }
   function keys(e: KeyboardEvent) {
-    const step = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+    const step = arrows[e.key];
     if (e.key === 'Escape') cancel();
     if (!step) return;
     e.preventDefault();
@@ -156,7 +171,7 @@ export function Shirt({
       ) : (
         <>
           {placed.map((entry) => (
-            <div class="print" key={entry.print.id + entry.art.url} style={mockup(entry.art, entry.print)}>
+            <div class="print" key={entry.print.id + entry.art.url} style={mockup(entry.art, entry.print, place)}>
               <img src={entry.art.url} alt="" draggable={false} />
             </div>
           ))}
@@ -167,8 +182,25 @@ export function Shirt({
           )}
         </>
       )}
+      {children}
     </div>
   );
+}
+/** Back closes the window instead of leaving the page. */
+export function useBackEntry(active: boolean, close: () => void) {
+  useEffect(() => {
+    if (!active) return;
+    const owner = {};
+    const backEntry = import('../../../../frontend/designer/src/back-entry');
+    let left = false;
+    void backEntry.then(({ holdBackEntry }) => {
+      if (!left) holdBackEntry(owner, close);
+    });
+    return () => {
+      left = true;
+      void backEntry.then(({ releaseBackEntry }) => releaseBackEntry(owner));
+    };
+  }, [active]);
 }
 /** Stays loaded behind the page, like in a store, so that a second visit finds what was entered. */
 export function Viewer({
@@ -191,19 +223,7 @@ export function Viewer({
   useEffect(() => {
     if (active && state === 'open') designer.current?.show(keyboard);
   }, [active, state]);
-  useEffect(() => {
-    if (!active) return;
-    const owner = {};
-    const backEntry = import('../../../../frontend/designer/src/back-entry');
-    let left = false;
-    void backEntry.then(({ holdBackEntry }) => {
-      if (!left) holdBackEntry(owner, () => requestClose.current());
-    });
-    return () => {
-      left = true;
-      void backEntry.then(({ releaseBackEntry }) => releaseBackEntry(owner));
-    };
-  }, [active]);
+  useBackEntry(active, () => requestClose.current());
   return (
     <>
       {state !== 'failed' && (

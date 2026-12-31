@@ -25,7 +25,7 @@ export const methods: { id: string; label: Text }[] = [
   { id: 'print', label: ['Screen print', 'Zeefdruk'] },
   { id: 'embroidery', label: ['Embroidery', 'Borduren'] },
 ];
-const methodIds = methods.map(({ id }) => id);
+export const methodIds = methods.map(({ id }) => id);
 const squares = (sizes: number[]) => sizes.map((mm) => ({ width: mm, height: mm }));
 export const position = {
   id: 'front',

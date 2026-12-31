@@ -5,6 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { printAtSize, resolvePrintCenter } from '../../../../frontend/designer/src/position-geometry';
 import { type EditorProps, type Panel, photos, ratio, type SectionProps, Sheet, Shirt, Viewer } from './artwork';
 import type { Order, Placed, Shown } from './designer';
+import { MerchantDemo } from './merchant/demo';
+import type { Store } from './merchant/model';
 import { lessMotion, motion, slide } from './motion';
 import { Footer, Header, I, type Lang, pathsFor } from './navigation';
 import {
@@ -430,6 +432,10 @@ export function Home({ language }: { language: Lang }) {
   /** The key of the loaded Designer, and what is in it. */
   const [viewer, setViewer] = useState(0);
   const session = useRef<{ lang: Lang; theme: string; shown?: Shown; order?: Order }>(null);
+  /** The merchant's settings that the Designer shows; it then leaves the design of the page alone. */
+  const [store, setStore] = useState<Store>();
+  /** Undefined until its first opening. */
+  const [merchant, showMerchant] = useState<boolean>();
   const requestClose = useRef(close);
   const closing = useRef(false);
   function open(target: Panel, event?: MouseEvent) {
@@ -438,6 +444,11 @@ export function Home({ language }: { language: Lang }) {
     if (target !== 'designer') return;
     const { theme = 'light' } = document.documentElement.dataset;
     if (session.current?.lang !== lang || session.current.theme !== theme) setViewer(0);
+  }
+  function preview(chosen: Store, event: MouseEvent) {
+    setStore(chosen);
+    setViewer(0);
+    open('designer', event);
   }
   // An upload on the page can finish while the window is open: the Designer then starts again with that artwork.
   useLayoutEffect(() => {
@@ -456,6 +467,12 @@ export function Home({ language }: { language: Lang }) {
     closing.current = false;
     setPanel(null);
     if (panel !== 'designer') return;
+    if (store) {
+      setStore(undefined);
+      setViewer(0);
+      if (session.current?.order) ignorePresses();
+      return;
+    }
     const { shown, order } = session.current!;
     // An unfinished opening starts again.
     if (!shown) return setViewer(0);
@@ -504,7 +521,7 @@ export function Home({ language }: { language: Lang }) {
         <Studio
           {...{ t, data, reset, change, setColor: chooseColor, colorsText, choose, moved, open, error, input, load }}
         />
-        <Sections {...{ t, data, open }} />
+        <Sections {...{ t, data, open }} openMerchant={() => showMerchant(true)} />
       </main>
       <Footer {...{ lang, translated, switchLanguage }} />
       {drop && (
@@ -512,6 +529,9 @@ export function Home({ language }: { language: Lang }) {
           <I n="upload" />
           {t('Drop your logo here', 'Sleep je logo hierheen')}
         </div>
+      )}
+      {merchant !== undefined && (
+        <MerchantDemo key={lang} active={merchant} close={() => showMerchant(false)} {...{ t, data, preview }} />
       )}
       <dialog
         ref={dialog}
@@ -531,7 +551,8 @@ export function Home({ language }: { language: Lang }) {
             active={panel === 'designer'}
             keyboard={keyboard.current}
             theme={session.current!.theme}
-            shown={{ art, print, color }}
+            shown={{ art, print, color, ...store?.shown }}
+            store={store}
             change={(shown) => {
               session.current!.shown = { ...shown };
             }}

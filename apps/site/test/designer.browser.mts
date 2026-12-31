@@ -36,7 +36,7 @@ async function addToCart(page: Page) {
 }
 const next = (page: Page) => designer(page).locator('.panel-footer .primary-button').click();
 async function open(page: Page) {
-  await page.locator('.launch').click();
+  await page.locator('#demo .launch').click();
   await designer(page).locator('.inline-artwork').first().waitFor();
 }
 
@@ -265,11 +265,11 @@ test('closing halfway asks nothing, shows the design on the page and keeps the q
   await amount(page, 'M').fill('12');
   await page.keyboard.press('Escape');
   await closed(page);
-  assert.equal(await page.locator('.launch').evaluate((button) => button === document.activeElement), true);
+  assert.equal(await page.locator('#demo .launch').evaluate((button) => button === document.activeElement), true);
   assert.deepEqual(await card(page), ['Classic T-shirt', 'Mint · M', 'Front · 20 × 20 cm']);
   assert.equal(await page.locator('.size[aria-pressed=true]').innerText(), '20 cm');
 
-  await page.locator('.launch').click();
+  await page.locator('#demo .launch').click();
   assert.equal(await amount(page, 'M').inputValue(), '12');
   await close(page);
   await page.getByRole('button', { name: 'Ridgeline', exact: true }).click();
@@ -304,7 +304,7 @@ test('an opening that is closed while it loads leaves the design of the page alo
   await close(page);
   await page.getByRole('button', { name: 'Ridgeline', exact: true }).click();
   await page.route(/designer-/, () => {});
-  await page.locator('.launch').click();
+  await page.locator('#demo .launch').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
   await closed(page);
   assert.equal(await page.locator('.model .print img').getAttribute('src'), '/assets/ridge.svg');
@@ -329,7 +329,7 @@ for (const engine of [chromium, firefox])
     await closed(page);
     await released();
 
-    await page.locator('.launch').click();
+    await page.locator('#demo .launch').click();
     await held();
     await close(page);
     await released();
@@ -339,7 +339,7 @@ for (const engine of [chromium, firefox])
     await released();
     assert.equal(new URL(page.url()).pathname, '/');
 
-    await page.locator('.launch').click();
+    await page.locator('#demo .launch').click();
     await held();
     await page.reload();
     await released();

@@ -6,6 +6,7 @@
   "scripts": {
     "build": "astro check && astro build",
     "dev": "astro dev",
+    "pictures": "node scripts/pictures.mts",
     "preview": "astro preview",
     "test": "node --test test/*.browser.mts"
   },
