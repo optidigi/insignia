@@ -818,13 +818,19 @@ dd {
 .area {
   position: absolute;
   inset: 18% 25.5% 20%;
+}
+.area:before {
+  content: "";
+  position: absolute;
+  inset: 0;
   border: 1.5px dashed var(--brand);
   background: #1d6bf111;
+  transform-origin: 0 0;
 }
 .area b {
   position: absolute;
-  top: -2px;
-  left: -2px;
+  top: -1px;
+  left: -1px;
   transform: translateY(-100%);
   background: var(--brand);
   color: white;
@@ -1099,13 +1105,17 @@ td svg {
   width: 48%;
   align-self: end;
 }
-.collection .blank {
-  filter: drop-shadow(0 10px 15px #091c4d45);
-}
 .collection .tee {
   width: 55%;
   flex-shrink: 0;
   transform: translateY(25%) rotate(-16deg);
+}
+/* A shadow drawn beforehand: a blurred one costs a phone too much while the shirts slide. */
+.collection .tee:before {
+  content: "";
+  position: absolute;
+  inset: calc(10px - 12.5%) -12.5% calc(-10px - 12.5%);
+  background: url(/assets/tee-shadow.webp) center / 100%;
 }
 .collection .tee + .tee {
   margin-left: -32%;
@@ -1707,7 +1717,7 @@ td svg {
     font-size: 13px;
   }
 }
-@media screen and (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) {
   .choose,
   .receipt {
     animation: rise 0.52s 0.17s ease-out backwards;
@@ -1746,61 +1756,26 @@ td svg {
   dialog[open] .original {
     animation: arrive 0.5s ease-out;
   }
-  h1 em:after {
-    animation: draw 0.7s 0.3s var(--out) backwards;
-  }
-  /* The design flies in from its button. In the stylesheet, so that it doesn't wait for a script. */
-  .model .print img {
-    --button: translate(-278%, 14%) scale(0.28);
-    animation: land 0.7s 0.15s var(--out) backwards;
-  }
-  @media (max-width: 860px) {
-    .model .print img {
-      --button: translate(-102%, -162%) scale(0.27);
-    }
-  }
-  /* On a phone the order is below the screen. */
-  @media (min-width: 861px) {
-    .fresh .print img {
-      animation: hand-over 0.7s 0.6s var(--out) backwards;
-    }
-  }
   .scene0:not([data-waiting]) .print img,
   .collection:not([data-waiting]) .tee {
     transition: transform 0.7s var(--out);
   }
-  .scene0:not([data-waiting]) .area {
+  .scene0:not([data-waiting]) .area:before {
     transition: transform 0.7s 0.2s var(--out);
   }
-  .scene0[data-waiting] .print img {
-    transform: translateY(-240%) rotate(-12deg);
-  }
-  .scene0[data-waiting] .area {
-    transform: scale(0.5);
-  }
-  .collection[data-waiting] .tee:first-child {
-    transform: translate(45%, 14%);
-  }
-  .collection[data-waiting] .tee:last-child {
-    transform: translate(-45%, 14%);
-  }
-  @keyframes draw {
-    from {
-      scale: 0 1;
+  /* Not on paper: a waiting picture would be printed that way. */
+  @media screen {
+    .scene0[data-waiting] .print img {
+      transform: translateY(-240%) rotate(-12deg);
     }
-  }
-  @keyframes land {
-    from {
-      transform: var(--button) rotate(-12deg);
+    .scene0[data-waiting] .area:before {
+      transform: scale(0.5);
     }
-  }
-  @keyframes hand-over {
-    from {
-      opacity: 0;
-      transform: translateX(max(-25vw, -356px)) scale(6.5);
+    .collection[data-waiting] .tee:first-child {
+      transform: translate(45%, 14%);
     }
-    1% {
-      opacity: 1;
+    .collection[data-waiting] .tee:last-child {
+      transform: translate(-45%, 14%);
     }
   }
   @keyframes arrive {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { initial, type SectionProps, Shirt, samples } from './artwork';
-import { lessMotion, slide } from './motion';
+import { lessMotion, motion, slide } from './motion';
 import { Access, I, type Translate } from './navigation';
 
 function Features({ data, t, open }: SectionProps) {
@@ -22,7 +22,7 @@ function Features({ data, t, open }: SectionProps) {
     const box = scene.current!.getBoundingClientRect();
     from.x += box.x;
     from.y += box.y;
-    for (const logo of scene.current!.querySelectorAll('.print img, .file img')) slide(logo, from);
+    for (const logo of scene.current!.querySelectorAll<HTMLElement>('.print img, .file img')) slide(logo, from, motion);
   }, [step]);
   const pages = [
     [
@@ -304,7 +304,8 @@ function Plans({ t }: { t: Translate }) {
 }
 export function Sections(props: SectionProps) {
   const { t } = props;
-  // These two pictures play once, when they come into view. The script marks them, so that they are complete without it.
+  // These two pictures play once, when they come into view: at 30%, just before the empty place on the shirt would show.
+  // The script marks them, so that they are complete without it.
   useEffect(() => {
     if (lessMotion()) return;
     const observer = new IntersectionObserver(
@@ -316,7 +317,7 @@ export function Sections(props: SectionProps) {
         }
       },
       // The margin counts pictures that a jump down the page has passed.
-      { rootMargin: '99999px 0px 0px', threshold: 0.4 },
+      { rootMargin: '99999px 0px 0px', threshold: 0.3 },
     );
     for (const picture of document.querySelectorAll('.scene, .collection')) {
       if (picture.getBoundingClientRect().top < innerHeight) continue;

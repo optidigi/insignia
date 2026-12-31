@@ -91,26 +91,26 @@ function Studio({
   const [landed, land] = useState(art);
   // The order keeps the previous design until the new one has landed on the shirt.
   const order = useRef(data);
-  const fresh = useRef(true);
   if (landed === art) order.current = data;
   // A layout effect, so that the new design is never painted in place before it moves.
   useLayoutEffect(() => {
     if (landed === art) return;
-    fresh.current = false;
     if (lessMotion()) return land(art);
-    const logo = document.querySelector('.model .print img')!;
-    const [previous, arriving] = document.querySelectorAll('.mini .print img');
+    const logo = document.querySelector<HTMLElement>('.model .print img')!;
+    const [previous, arriving] = document.querySelectorAll<HTMLElement>('.mini .print img');
+    // A press can interrupt the opening.
+    for (const flight of [logo, previous].flatMap((moving) => moving.getAnimations())) flight.cancel();
     const tile = document.querySelector('.artworks [aria-pressed="true"]')?.getBoundingClientRect();
     const placed = logo.getBoundingClientRect();
     const target = arriving.getBoundingClientRect();
     const slides: Animation[] = [];
-    if (tile) slides.push(slide(logo, tile, -12));
+    if (tile) slides.push(slide(logo, tile, motion, -12));
     // On a phone the order can be below the screen: it then changes once the design is on the shirt.
     if (target.top < innerHeight && target.bottom > 0) {
       const delay = tile ? handover : 0;
       slides.push(
         previous.animate([{}, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { ...motion, delay }),
-        slide(arriving, placed, 0, delay),
+        slide(arriving, placed, { ...motion, delay }),
       );
     }
     const last = slides.at(-1);
@@ -241,7 +241,7 @@ function Studio({
               <I n="bag" />
               {t('Order preview', 'Voorbeeldbestelling')}
             </div>
-            <div class={fresh.current && landed === art ? 'mini fresh' : 'mini'} aria-live="polite">
+            <div class="mini" aria-live="polite">
               <Shirt {...order.current} next={landed === art ? undefined : data} />
               <div>
                 <strong>{t('Classic T-shirt', 'Klassiek T-shirt')}</strong>

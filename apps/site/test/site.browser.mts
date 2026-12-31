@@ -195,12 +195,14 @@ test('a chosen design slides to the shirt and on to the order, which keeps the o
   assert.deepEqual(await visible(), ['/assets/ridge.svg']);
 });
 
-/** Skips to the end of everything that moves, then finds the designs that aren't exactly in their own place. */
-async function misplaced(page: Page) {
-  await page.evaluate(() => {
+/** Skips to the end of everything that moves. */
+const finish = (page: Page) =>
+  page.evaluate(() => {
     for (const animation of document.getAnimations()) animation.finish();
   });
-  return page.locator('.print img').evaluateAll((logos) =>
+/** The designs that aren't exactly in their own place. */
+const misplaced = (page: Page) =>
+  page.locator('.print img').evaluateAll((logos) =>
     logos
       .filter((logo) => {
         const at = logo.getBoundingClientRect();
@@ -210,7 +212,6 @@ async function misplaced(page: Page) {
       })
       .map((logo) => logo.closest('.model, .mini, .scene, .collection')?.className),
   );
-}
 const designs = (page: Page, place: string) =>
   page.locator(place + ' .print img').evaluateAll((logos) => logos.map((logo) => logo.getAttribute('src')));
 
@@ -225,7 +226,7 @@ for (const width of [1440, 390]) {
     await visit(page, origin);
     for (const name of ['Ridgeline', 'Good Days', 'Sun Club', 'Good Days'])
       await page.getByRole('button', { name, exact: true }).click();
-    await misplaced(page);
+    await finish(page);
     await page.locator('.arriving').waitFor({ state: 'detached' });
     assert.deepEqual(await designs(page, '.model'), ['/assets/flower.svg']);
     assert.deepEqual(await designs(page, '.mini'), ['/assets/flower.svg']);
@@ -233,14 +234,122 @@ for (const width of [1440, 390]) {
     await page.locator('.scene[data-waiting]').waitFor({ state: 'attached' });
     for (const picture of ['.scene', '.collection']) await page.locator(picture).scrollIntoViewIfNeeded();
     await page.locator('[data-waiting]').first().waitFor({ state: 'detached' });
+    await finish(page);
     assert.deepEqual(await misplaced(page), []);
 
     const steps = page.locator('.chooser h3 button');
     for (const step of [1, 2, 0, 1]) await steps.nth(step).click();
+    await finish(page);
     assert.deepEqual(await misplaced(page), []);
     assert.deepEqual(await designs(page, '.scene'), Array(3).fill('/assets/flower.svg'));
   });
 }
+
+for (const [width, height] of [
+  [1440, 900],
+  [1440, 800],
+  [1280, 720],
+  [390, 844],
+]) {
+  test('designs fly from where they were at ' + width + ' by ' + height, async (t) => {
+    const { origin, stop } = await startPreview();
+    t.after(stop);
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(3500);
+    // Holds every flight at its start.
+    await page.addInitScript(() => {
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (...how) {
+        const flight = animate.apply(this, how);
+        flight.pause();
+        return flight;
+      };
+    });
+    const at = (time: number) =>
+      page.evaluate((time) => {
+        for (const logo of document.querySelectorAll('.print img'))
+          for (const flight of logo.getAnimations()) flight.currentTime = time;
+      }, time);
+    /** Middle and width. The buttons themselves rise 12 pixels on opening. */
+    const spot = async (selector: string) => {
+      const box = await page.locator(selector).boundingBox();
+      assert.ok(box, selector);
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2, width: box.width };
+    };
+    type Spot = Awaited<ReturnType<typeof spot>>;
+    const same = (actual: Spot, expected: Spot, turned = 1) => {
+      const message = JSON.stringify({ actual, expected });
+      assert.ok(Math.abs(actual.x - expected.x) < 3, message);
+      assert.ok(Math.abs(actual.y - expected.y) < 14, message);
+      assert.ok(Math.abs(actual.width / turned - expected.width) < 3, message);
+    };
+    /** A tilt of 12 degrees makes the box around a square logo this much wider. */
+    const tilted = 1.186;
+    await visit(page, origin);
+    const shirt = '.model .print img';
+    same(await spot(shirt), await spot('.artworks button:first-child img'), tilted);
+    if (width > 860) {
+      const ordered = page.locator('.mini .print img');
+      const opacity = () => ordered.evaluate((logo) => getComputedStyle(logo).opacity);
+      assert.equal(await opacity(), '0');
+      await at(600);
+      assert.equal(await opacity(), '1');
+      same(await spot('.mini .print img'), await spot('.model .print'));
+    }
+
+    // A press during the opening.
+    await at(300);
+    await page.locator('.artworks button:last-child').click();
+    await page.locator('.arriving').waitFor({ state: 'attached' });
+    same(await spot(shirt), await spot('.artworks button:last-child'), tilted);
+    if (width > 860) {
+      // It leaves when the design is all but on the shirt.
+      await at(300);
+      same(await spot('.arriving img'), await spot('.model .print'));
+      assert.equal(
+        await page.locator('.mini .print:not(.arriving) img').evaluate((l) => getComputedStyle(l).opacity),
+        '1',
+      );
+    }
+    await finish(page);
+    await page.locator('.arriving').waitFor({ state: 'detached' });
+
+    await page.locator('.scene').scrollIntoViewIfNeeded();
+    await page.locator('.scene[data-waiting]').waitFor({ state: 'detached' });
+    await finish(page);
+    const left = await spot('.scene .print img');
+    const scene = await spot('.scene');
+    await page.locator('.chooser h3 button').nth(1).click();
+    const moved = await spot('.scene');
+    for (const nth of [1, 2, 3])
+      same(await spot(`.lineup > :nth-child(${nth}) .print img`), {
+        ...left,
+        x: left.x + moved.x - scene.x,
+        y: left.y + moved.y - scene.y,
+      });
+    await finish(page);
+    assert.deepEqual(await misplaced(page), []);
+  });
+}
+
+test('the opening plays only once', async (t) => {
+  const { origin, stop } = await startPreview();
+  t.after(stop);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await visit(page, origin);
+  await finish(page);
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.emulateMedia({ media: 'print' });
+  await page.emulateMedia({ media: 'screen' });
+  const replayed = await page
+    .locator('h1 em, .model .print, .mini .print')
+    .evaluateAll((parts) => parts.flatMap((part) => part.getAnimations({ subtree: true })).length);
+  assert.equal(replayed, 0);
+});
 
 test('the design is in its place at once with less movement and without scripts', async (t) => {
   const { origin, stop } = await startPreview();
@@ -256,6 +365,7 @@ test('the design is in its place at once with less movement and without scripts'
 
   const plain = await browser.newPage({ javaScriptEnabled: false });
   await plain.goto(origin);
+  assert.equal(await plain.evaluate(() => document.getAnimations().length), 0);
   assert.deepEqual(await misplaced(plain), []);
 });
 

@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { Home } from './home';
+import { opening, slide } from './motion';
 import { type Lang, pathsFor } from './navigation';
 
 interface Props {
@@ -11,4 +12,5 @@ const { title, description } = pathsFor(lang);
 ---
 <Layout {lang} {title} {description} addresses={{ en: pathsFor('en').home, nl: pathsFor('nl').home }}>
   <Home language={lang} client:load />
+  <script is:inline set:html={`(${opening})(${slide})`} />
 </Layout>
