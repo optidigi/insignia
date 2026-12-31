@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import type { ArtworkScope, CurrencyConversion, QuoteAuthorityPorts } from '@insignia/application';
 import { createArtworkUsabilityPort } from '@insignia/application';
+import { releaseCartCapacity } from '@insignia/contracts';
 import { createDurableCore } from '@insignia/database';
 import type { BuyerFailureDiagnostic } from '@insignia/observability';
 import { Pool } from 'pg';
@@ -50,6 +51,7 @@ export async function fixture(
     artworkRetentionDays?: number;
     timezone?: string;
     maxLineFlags?: 1 | 3;
+    maxLines?: 32 | 64;
   } = {},
 ) {
   const isolated = options.isolated ? await isolatedDatabase('buyer_cleanup') : undefined;
@@ -187,6 +189,7 @@ export async function fixture(
     context,
     ...abroad.get(context.companyLocationId ?? context.country),
   });
+  let cartCapacity = releaseCartCapacity(options.maxLines ?? 32);
   const createGuest = () =>
     createArtworkGuestAuthority({
       core,
@@ -200,6 +203,7 @@ export async function fixture(
     const value = createQuoteAuthorityPorts({
       core,
       maxLineFlags: options.maxLineFlags ?? 1,
+      cartCapacity,
       appId: 'synthetic',
       entitlementPolicy: { policyVersion: 'synthetic-unused', maxAgeMs: 60000, plans: [] },
       readSubscription: async () => {
@@ -288,6 +292,7 @@ export async function fixture(
   }
   const createServices = () =>
     createBuyerServices({
+      cartCapacity,
       storeConversions: async () => [],
       core,
       guest,
@@ -455,6 +460,11 @@ export async function fixture(
           variants: [{ variantId: '333', quantity: 1 }],
         },
       };
+    },
+    /** As when the web server selects another release profile. */
+    release: (maxLines: 32 | 64) => {
+      cartCapacity = releaseCartCapacity(maxLines);
+      services = createServices();
     },
     amount: (value: string) => {
       amount = value;

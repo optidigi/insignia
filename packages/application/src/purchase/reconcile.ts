@@ -11,6 +11,7 @@ import {
   signedForV3,
   verifyLineSetV3,
 } from '@insignia/cart-authorization';
+import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import { localDay } from '../quote/accept-quote.js';
 import { isAcceptedShopifyApiVersion } from '../shopify/api-version.js';
 import type {
@@ -21,8 +22,6 @@ import type {
   VerifiedOrder,
 } from './model.js';
 
-/** Shared with the Functions; quantity itself is not signed. */
-const MAX_CUSTOMIZED_UNITS = 10000;
 /** Shopify's online store checkout; its orders have source `web`. */
 const ONLINE_STORE_APP = 'gid://shopify/App/580111';
 function uuid(hex: string): string {
@@ -197,7 +196,7 @@ function verifyOffer(
       quote.economics.lines.length !== header.count,
   );
   if (lines.length < 1) fail('INCOMPLETE_AUTHORIZATION_SET');
-  // Split parts count, as in the Functions: over 32 customized lines was never authorized.
+  // Split parts count, as in the Functions: more customized lines were never authorized.
   if (lines.length > MAX_LINES_V3) fail('ORDER_LINE_MISMATCH');
   // A repeated index is only a split part with the byte-identical carrier; anything else on it is not this line.
   const byIndex = new Map<number, string>();
@@ -216,7 +215,7 @@ function verifyOffer(
   // Staff may agree another price on a draft: the order's price is then the purchase's, one per signed line.
   const staffDraft = isStaffDraftOrder(order);
   const agreedUnits = new Map<number, string>();
-  let units = 0;
+  const units = new Map<number, number>();
   const mapped = lines
     .map((line, i) => {
       const record = records[i];
@@ -225,7 +224,8 @@ function verifyOffer(
       const refs = line.attributes.filter((attribute) => attribute.key === REF_ATTRIBUTE);
       const stored = authorization.members[record.index];
       const economic = quote.economics.lines[record.index];
-      units += line.quantity;
+      const pieces = (units.get(record.index) ?? 0) + line.quantity;
+      units.set(record.index, pieces);
       const unitMinor = staffDraft ? (agreedUnits.get(record.index) ?? line.originalUnitPriceMinor) : record.unitMinor;
       agreedUnits.set(record.index, unitMinor);
       if (
@@ -244,7 +244,7 @@ function verifyOffer(
         line.sellingPlanId !== null ||
         !Number.isSafeInteger(line.quantity) ||
         line.quantity < 1 ||
-        units > MAX_CUSTOMIZED_UNITS
+        pieces > BUYER_CART_CAPACITY.quantity
       )
         fail('ORDER_LINE_MISMATCH');
       return {

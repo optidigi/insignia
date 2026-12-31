@@ -426,7 +426,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
       },
     ): Promise<BuyerProposal> {
       const request = bounded(input.request, 120000),
-        candidate = bounded(input.candidate, 240000);
+        candidate = bounded(input.candidate, 480000);
       return write(scope, input.now, async (tx, live) => {
         const row = await retain(tx, live);
         const retainPrivateUntil = input.retainPrivateUntil ?? row.expires_at;

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { BUYER_CART_CAPACITY } from '@insignia/contracts';
+import { type BuyerCartCapacity, type BuyerCartCapacityExceeded, buyerCartCapacityExceeded } from '@insignia/contracts';
 import {
   CURRENCY_RESOLUTION_VERSION,
   type CustomizationGroup,
@@ -239,6 +239,8 @@ export interface QuoteAuthorityPorts {
   };
   authorization: CartAuthorizationPort;
   store: QuoteAcceptanceStore;
+  /** What the active release's Functions accept. */
+  cartCapacity: BuyerCartCapacity;
 }
 
 function requireTenant(value: ActiveQuoteTenant | null, request: QuoteRequest): ActiveQuoteTenant {
@@ -328,7 +330,7 @@ function boundedRequestBytes(value: unknown): number {
   while (stack.length > 0) {
     const entry = stack.pop();
     if (!entry) break;
-    if (++nodes > 4096 || entry.depth > 16)
+    if (++nodes > 8192 || entry.depth > 16)
       throw new Error('candidate request complexity exceeded before provider reads');
     const item = entry.value;
     if (typeof item === 'string') {
@@ -461,8 +463,12 @@ function validAuthorization(quote: AcceptedQuote, set: QuoteAuthorizationSet): v
     throw new Error('incomplete or invalid cart authorization');
 }
 
-function capacityExceeded(stage: string, reason?: 'CART_LINES'): BuyerRejectedError {
-  return new BuyerRejectedError('CAPACITY_EXCEEDED', `candidate capacity exceeded ${stage}`, reason);
+function capacityExceeded(stage: string, exceeded: BuyerCartCapacityExceeded): BuyerRejectedError {
+  return new BuyerRejectedError(
+    'CAPACITY_EXCEEDED',
+    `candidate capacity exceeded ${stage}`,
+    exceeded === 'CART_LINES' ? exceeded : undefined,
+  );
 }
 
 function validatedRequest(
@@ -494,9 +500,7 @@ function validatedRequest(
     request.capacity.inputBytes > 128_000
   )
     throw new Error('invalid candidate capacity before provider reads');
-  if (request.groups.length > BUYER_CART_CAPACITY.variants) throw capacityExceeded('before provider reads');
   let requestedVariants = 0;
-  let requestedQuantity = 0;
   for (const entry of request.groups) {
     if (
       !entry?.group ||
@@ -505,17 +509,19 @@ function validatedRequest(
       entry.group.variants.length === 0
     )
       throw new Error('invalid quote group');
+    // Before reading the entries of a hostile request.
     requestedVariants += entry.group.variants.length;
-    if (requestedVariants > BUYER_CART_CAPACITY.variants) throw capacityExceeded('before provider reads');
-    for (const variant of entry.group.variants) {
+    if (requestedVariants > ports.cartCapacity.variants) throw capacityExceeded('before provider reads', 'SIGNED_SET');
+    for (const variant of entry.group.variants)
       if (!variant || !Number.isSafeInteger(variant.quantity) || variant.quantity < 1)
         throw new Error('invalid quote physical quantity');
-      requestedQuantity += variant.quantity;
-    }
-    if (requestedQuantity > BUYER_CART_CAPACITY.quantity) throw capacityExceeded('before provider reads');
   }
-  if (requestedVariants + request.capacity.ordinaryLineCount > BUYER_CART_CAPACITY.cartLines)
-    throw capacityExceeded('before provider reads', 'CART_LINES');
+  const exceeded = buyerCartCapacityExceeded(
+    ports.cartCapacity,
+    request.groups.map((entry) => entry.group),
+    request.capacity.ordinaryLineCount,
+  );
+  if (exceeded) throw capacityExceeded('before provider reads', exceeded);
   boundedRequestBytes(request);
   const marketId = normalizeMarketId(request.marketId);
   if (request.groups.some((entry) => entry.sellingPlanId !== undefined && entry.sellingPlanId !== null))
@@ -759,13 +765,12 @@ async function prepareValidatedQuote(
     roundingPolicy: ROUNDING_POLICY_VERSION as typeof ROUNDING_POLICY_VERSION,
   };
   const economics = priceLeanProposal(pricing);
-  if (
-    economics.lines.length > BUYER_CART_CAPACITY.variants ||
-    economics.customizedQuantity > BUYER_CART_CAPACITY.quantity
-  )
-    throw capacityExceeded('after pricing');
-  if (economics.lines.length + request.capacity.ordinaryLineCount > BUYER_CART_CAPACITY.cartLines)
-    throw capacityExceeded('after pricing', 'CART_LINES');
+  const exceeded = buyerCartCapacityExceeded(
+    ports.cartCapacity,
+    [{ variants: economics.lines }],
+    request.capacity.ordinaryLineCount,
+  );
+  if (exceeded) throw capacityExceeded('after pricing', exceeded);
   ports.authorization.admit({ economics, capacity: request.capacity });
   const acceptedInstant = ports.clock();
   const day = localDay(acceptedInstant, shop.timezone);

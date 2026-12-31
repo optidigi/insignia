@@ -8,6 +8,7 @@ import {
   signedForV3,
   verifyLineSetV3,
 } from '@insignia/cart-authorization';
+import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import { type Kysely, sql, type Transaction } from 'kysely';
 import type { Database } from '../client/database.js';
 import { runInsideFence } from '../client/fence-reads.js';
@@ -92,9 +93,8 @@ export function validateEconomicConservation(value: StoredResult): void {
   if (
     !Number.isInteger(economics.customizedQuantity) ||
     economics.customizedQuantity < 1 ||
-    economics.customizedQuantity > 10000 ||
     economics.lines.length < 1 ||
-    economics.lines.length > 32 ||
+    economics.lines.length > BUYER_CART_CAPACITY.variants ||
     !/^(0|[1-9][0-9]*)$/.test(economics.totalMinor)
   )
     throw new Error('invalid accepted quote economics');
@@ -106,6 +106,7 @@ export function validateEconomicConservation(value: StoredResult): void {
       line.lineIndex !== index ||
       !Number.isInteger(line.quantity) ||
       line.quantity < 1 ||
+      line.quantity > BUYER_CART_CAPACITY.quantity ||
       !/^(0|[1-9][0-9]*)$/.test(line.unitPriceMinor) ||
       !/^(0|[1-9][0-9]*)$/.test(line.lineTotalMinor)
     )

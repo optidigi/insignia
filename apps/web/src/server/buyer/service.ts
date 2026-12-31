@@ -23,8 +23,8 @@ import {
 } from '@insignia/application';
 import { currencyExponent, decodeLineCarrierV3, type HeaderV3, LINE_ATTRIBUTE } from '@insignia/cart-authorization';
 import {
-  BUYER_CART_CAPACITY,
   type BUYER_CART_ITEM_STATES,
+  type BuyerCartCapacity,
   type BuyerDesired,
   type BuyerDesiredGroup,
   BuyerDesiredGroupsSchema,
@@ -164,6 +164,8 @@ export function createBuyerServices(input: {
     allowsDeferredArtwork: boolean;
   }>;
   ports(scope: ArtworkScope): BuyerQuotePorts;
+  /** What the active release's Functions accept. */
+  cartCapacity: BuyerCartCapacity;
   catalog(
     scope: { shopId: string; installationGeneration: string },
     productId: string,
@@ -717,6 +719,8 @@ export function createBuyerServices(input: {
         variants: catalog.variants,
         geometry,
         imageUrls,
+        // Only on request, like the handle.
+        ...(params.has('limits') && { cartCapacity: input.cartCapacity }),
         // Never present a publication without prices or variants as usable.
         ready:
           !contextual ||
@@ -1067,8 +1071,7 @@ export function createBuyerServices(input: {
     },
     async cartState(scope: BuyerScope, lines: ObservedLine[]) {
       if (!lines.length) return { groups: [], repairRequired: false };
-      // The Functions bound customized units summed over every line, split parts included.
-      if (lines.reduce((sum, line) => sum + line.quantity, 0) > BUYER_CART_CAPACITY.quantity) return review();
+      if (buyerCartCapacityExceeded(input.cartCapacity, [{ variants: lines }])) return review();
       const observed = observedGroups(),
         sets = new Set<string>(),
         quoteIds = new Set<string>();
@@ -1096,6 +1099,8 @@ export function createBuyerServices(input: {
         if (!design) return review();
         observed.add(design, line);
       }
+      // The Functions add up the split parts of a line.
+      if (buyerCartCapacityExceeded(input.cartCapacity, observed.groups)) return review();
       const result = BuyerDesiredGroupsSchema.parse(observed.groups);
       // A subset or changed quantities stays valid under v3: only expiry needs a buyer action.
       return {
@@ -1138,7 +1143,8 @@ export function createBuyerServices(input: {
         const design = own && !line.sellingPlan ? await lineDesign(scope, newest, value, line) : null;
         indexes.push(design ? observed.add(design, line) : undefined);
       }
-      if (buyerCartCapacityExceeded(observed.groups)) throw new BuyerRejectedError('CAPACITY_EXCEEDED');
+      if (buyerCartCapacityExceeded(input.cartCapacity, observed.groups))
+        throw new BuyerRejectedError('CAPACITY_EXCEEDED');
       const groups = observed.groups.length ? BuyerDesiredGroupsSchema.parse(observed.groups) : [];
       const verdicts: ('sign' | 'artwork' | 'unsure')[] = [];
       for (const group of groups)

@@ -6,10 +6,10 @@ import {
   BuyerDesiredSchema,
   BuyerProposalRequestSchema,
   BuyerRenewalSchema,
-  buyerCartCapacityExceeded,
   buyerCartCapacityViolation,
   isBuyerCartCapacityIssue,
 } from './buyer.js';
+import { type BuyerCartCapacity, buyerCartCapacityExceeded, releaseCartCapacity } from './buyer-cart-capacity.js';
 
 const group = (variants: { variantId: string; quantity: number }[]) => ({
   productId: '111',
@@ -34,19 +34,21 @@ const desired = (groups: unknown[], ordinaryLineCount = 0) => ({
 const capability = 'synthetic.signature';
 const idempotencyKey = '11111111-1111-4111-8111-111111111111';
 
-describe('whole-cart capacity of one signed set (#335)', () => {
-  it('admits exactly 32 variant entries and 10,000 garments across all groups', () => {
-    expect(BuyerDesiredSchema.safeParse(desired([group(variants(16)), group(variants(16))])).success).toBe(true);
-    expect(BuyerDesiredSchema.safeParse(desired([group(variants(2, 5000))])).success).toBe(true);
+describe('cart capacity of one signed set (#335)', () => {
+  it('admits exactly 64 variant entries of 500,000 garments each, across all groups', () => {
+    expect(BuyerDesiredSchema.safeParse(desired([group(variants(32, 500_000)), group(variants(32))])).success).toBe(
+      true,
+    );
+    expect(BuyerDesiredSchema.safeParse(desired([group(variants(64, 500_000))])).success).toBe(true);
   });
 
-  it('marks more than 32 variant entries or 10,000 garments in total as a capacity issue', () => {
+  it('marks more than 64 variant entries or 500,000 garments in one as a capacity issue', () => {
     for (const groups of [
-      [group(variants(16)), group(variants(17))],
-      [group(variants(33))],
-      Array.from({ length: 33 }, () => group(variants(1))),
-      [group(variants(2, 6000))],
-      [group(variants(1, 10000)), group(variants(1))],
+      [group(variants(32)), group(variants(33))],
+      [group(variants(65))],
+      Array.from({ length: 65 }, () => group(variants(1))),
+      [group(variants(1, 500_001))],
+      [group(variants(1)), group(variants(1, 500_001))],
     ]) {
       for (const parsed of [
         BuyerDesiredSchema.safeParse(desired(groups)),
@@ -65,12 +67,31 @@ describe('whole-cart capacity of one signed set (#335)', () => {
     expect(parsed.error?.issues.some(isBuyerCartCapacityIssue)).toBe(false);
   });
 
-  it('exposes the same rule for the storefront pre-check', () => {
-    expect(buyerCartCapacityExceeded([{ variants: variants(32) }])).toBeUndefined();
-    expect(buyerCartCapacityExceeded([{ variants: variants(31) }, { variants: variants(2) }])).toBe('SIGNED_SET');
-    expect(buyerCartCapacityExceeded([{ variants: variants(2, 6000) }])).toBe('SIGNED_SET');
-    expect(buyerCartCapacityExceeded([{ variants: variants(10) }], 190)).toBeUndefined();
-    expect(buyerCartCapacityExceeded([{ variants: variants(11) }], 190)).toBe('CART_LINES');
+  it('follows what the release takes', () => {
+    const [earlier, now] = [releaseCartCapacity(32), releaseCartCapacity(64)];
+    const check = (capacity: BuyerCartCapacity, counts: [number, number?][], ordinary?: number) =>
+      buyerCartCapacityExceeded(
+        capacity,
+        counts.map(([count, quantity]) => ({ variants: variants(count, quantity) })),
+        ordinary,
+      );
+    for (const capacity of [earlier, now]) {
+      const max = capacity.variants;
+      expect(check(capacity, [[max]])).toBeUndefined();
+      expect(check(capacity, [[max - 1], [2]])).toBe('SIGNED_SET');
+      expect(check(capacity, [[1, capacity.quantity]])).toBeUndefined();
+      expect(check(capacity, [[1, capacity.quantity + 1]])).toBe('SIGNED_SET');
+      expect(check(capacity, [[10]], 190)).toBeUndefined();
+      expect(check(capacity, [[11]], 190)).toBe('CART_LINES');
+    }
+    expect(check(earlier, [[2, 5000]])).toBeUndefined();
+    expect(
+      check(earlier, [
+        [1, 5000],
+        [1, 5001],
+      ]),
+    ).toBe('SIGNED_SET');
+    expect(check(now, [[2, 500_000]])).toBeUndefined();
   });
 
   it('answers capacity only when every issue is the capacity or a bound it implies', () => {
@@ -79,18 +100,18 @@ describe('whole-cart capacity of one signed set (#335)', () => {
       expect(parsed.success).toBe(false);
       return buyerCartCapacityViolation(parsed.error?.issues ?? []);
     };
-    expect(violation(desired([group(variants(16)), group(variants(17))]))).toBe('SIGNED_SET');
-    expect(violation(desired([group(variants(33))]))).toBe('SIGNED_SET');
-    expect(violation(desired(Array.from({ length: 33 }, () => group(variants(1)))))).toBe('SIGNED_SET');
+    expect(violation(desired([group(variants(32)), group(variants(65))]))).toBe('SIGNED_SET');
+    expect(violation(desired([group(variants(65))]))).toBe('SIGNED_SET');
+    expect(violation(desired(Array.from({ length: 65 }, () => group(variants(1)))))).toBe('SIGNED_SET');
     expect(violation(desired([group(variants(11))], 190))).toBe('CART_LINES');
     expect(violation(desired([group(variants(1))], 201))).toBe('CART_LINES');
-    expect(violation({ ...desired([group(variants(33))]), country: 'us' })).toBeUndefined();
-    expect(violation({ ...desired([group(variants(2, 6000))]), marketId: 'x' })).toBeUndefined();
+    expect(violation({ ...desired([group(variants(65))]), country: 'us' })).toBeUndefined();
+    expect(violation({ ...desired([group(variants(1, 500_001))]), marketId: 'x' })).toBeUndefined();
     expect(violation(desired([group([{ variantId: '', quantity: 1 }])]))).toBeUndefined();
     const defective = { variantId: '', quantity: 1 };
-    expect(violation(desired([group([...variants(32), defective])]))).toBeUndefined();
+    expect(violation(desired([group([...variants(64), defective])]))).toBeUndefined();
     expect(
-      violation(desired([...Array.from({ length: 32 }, () => group(variants(1))), group([defective])])),
+      violation(desired([...Array.from({ length: 64 }, () => group(variants(1))), group([defective])])),
     ).toBeUndefined();
   });
 });
@@ -111,7 +132,7 @@ describe('saved drafts before quantities (#366)', () => {
   });
 
   it('keeps a draft bounded and its quantities positive', () => {
-    expect(BuyerDesignSchema.safeParse({ capability, expectedVersion: 0, group: group(variants(33)) }).success).toBe(
+    expect(BuyerDesignSchema.safeParse({ capability, expectedVersion: 0, group: group(variants(65)) }).success).toBe(
       false,
     );
     expect(

@@ -24,7 +24,7 @@ export function currencyExponent(code: string): number | undefined {
 
 export const CurrencyCodeSchema = z.string().refine((code) => CURRENCY_EXPONENTS.has(code), 'Unknown currency');
 
-/** 999,999,999.99 with two decimals: ten thousand items at this price still add up exactly in a browser. */
+/** 999,999,999.99 with two decimals. Totals pass the safe integers, so add them up as bigint; the largest cart fits a u64. */
 export const MAX_PRICE_MINOR = 99_999_999_999n;
 
 /** Never rounds. "1,500" with three decimals is refused, as it can also mean 1500; stored text always has ".". */

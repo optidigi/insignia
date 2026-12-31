@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ARTWORK_MAX_BYTES } from './artwork-file.js';
+import { BUYER_CART_CAPACITY } from './buyer-cart-capacity.js';
 import { MerchantPresentationSchema } from './merchant-draft.js';
 
 const id = z.string().min(1).max(128);
@@ -49,7 +50,7 @@ export const PurchaseGroupSchema = z.strictObject({
         refundedQuantity: z.number().int().positive().optional(),
       }),
     )
-    .max(32),
+    .max(BUYER_CART_CAPACITY.variants),
   placements: z.array(PurchasePlacementSchema).max(32),
   geometry: z.unknown().nullable(),
   presentation: MerchantPresentationSchema.nullable(),

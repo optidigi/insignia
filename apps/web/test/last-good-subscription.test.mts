@@ -7,6 +7,7 @@ import {
   type QuoteEntitlement,
 } from '@insignia/application';
 import type { StoreSwitches } from '@insignia/contracts';
+import { releaseCartCapacity } from '@insignia/contracts';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import { createBuyerBootstrap } from '../src/server/buyer/bootstrap.ts';
@@ -266,7 +267,7 @@ function shopperChecks() {
     readSubscription: read,
     clock,
     maxObservationAgeMs: 30_000,
-    releaseProfile: { functions: PRODUCTION.functions, maxLineFlags: 1 },
+    releaseProfile: { functions: PRODUCTION.functions, maxLineFlags: 1, maxLines: 32 },
   });
   const open = async () => {
     const values = {
@@ -298,6 +299,7 @@ function shopperChecks() {
     storeConversions: unused,
     signing: { keyId: 1, signer: { signLineSet: unused } },
     maxLineFlags: 1,
+    cartCapacity: releaseCartCapacity(32),
     readiness: { assertReady: unused },
     clock,
   });

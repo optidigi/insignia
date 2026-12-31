@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { releaseCartCapacity } from '@insignia/contracts';
 import { createArtworkGuestAuthority } from '../src/server/artwork/guest.ts';
 import { createEligibilityCache, ELIGIBILITY_CACHE_MS } from '../src/server/buyer/eligibility-cache.ts';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
@@ -81,6 +82,7 @@ function storefront(waitForEffectiveRead?: () => Promise<void>) {
     core,
   });
   const service = createBuyerServices({
+    cartCapacity: releaseCartCapacity(32),
     storeConversions: async () => [],
     core,
     guest,

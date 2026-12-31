@@ -10,6 +10,7 @@ import {
   type QuoteRenewalStore,
 } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
+import { BUYER_CART_CAPACITY, releaseCartCapacity } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import { parseShopifyMinor } from '@insignia/domain';
 import {
@@ -65,7 +66,7 @@ export type ProductionBuyerInputs = {
   credentials: AdminCredentialSource;
   readSubscription(target: SubscriptionTarget): Promise<ActiveSubscriptionSnapshot>;
   maxObservationAgeMs: number;
-  releaseProfile: Pick<RuntimeReleaseProfile, 'functions' | 'maxLineFlags'>;
+  releaseProfile: Pick<RuntimeReleaseProfile, 'functions' | 'maxLineFlags' | 'maxLines'>;
   readVariantAvailability?(
     target: Scope & { productId: string; variantIds: readonly string[] },
   ): Promise<BuyerVariantAvailability>;
@@ -110,6 +111,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     input.maxObservationAgeMs > 300000
   )
     throw new Error('Buyer production configuration incomplete');
+  const cartCapacity = releaseCartCapacity(input.releaseProfile.maxLines);
   const clock = input.clock ?? (() => new Date());
   // No Shopify request may leave while a signing fence holds the shop lock.
   const fetchImpl = fenceGuardedFetch((target, options) =>
@@ -291,6 +293,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           artwork,
           signing: { keyId: selected.id, signer },
           maxLineFlags: input.releaseProfile.maxLineFlags,
+          cartCapacity,
           readiness,
           clock,
           fetchImpl,
@@ -299,6 +302,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       }));
     return {
       clock,
+      cartCapacity,
       ids: {
         quoteId: () => {
           if (!composed) throw new Error('Buyer quote preparation incomplete');
@@ -451,6 +455,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   }, 60_000);
   purgeVisitors.unref();
   return createBuyerServices({
+    cartCapacity,
     core: input.core,
     guest,
     ports,
@@ -507,7 +512,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       if (
         !/^[1-9][0-9]{0,19}$/.test(productId) ||
         variantIds.length < 1 ||
-        variantIds.length > 32 ||
+        variantIds.length > BUYER_CART_CAPACITY.variants ||
         new Set(variantIds).size !== variantIds.length ||
         variantIds.some((id) => !/^[1-9][0-9]{0,19}$/.test(id))
       )

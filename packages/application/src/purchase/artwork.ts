@@ -1,3 +1,4 @@
+import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import type { ArtworkRecord, ArtworkStorage } from '../artwork/artwork.js';
 
 /** From the merchant session, never browser-supplied. */
@@ -34,7 +35,7 @@ export async function attachPurchaseArtwork<T>(
     !uuid.test(input.assetId) ||
     !Number.isInteger(input.groupIndex) ||
     input.groupIndex < 0 ||
-    input.groupIndex > 31 ||
+    input.groupIndex >= BUYER_CART_CAPACITY.variants ||
     !input.placementId ||
     input.placementId.length > 128
   )

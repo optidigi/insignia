@@ -11,7 +11,6 @@ import {
   StoreReleaseError,
 } from '@insignia/application';
 import {
-  BUYER_CART_CAPACITY,
   BuyerAcceptanceSchema,
   BuyerCapabilitySchema,
   BuyerCartStateSchema,
@@ -98,7 +97,8 @@ const REJECTIONS: Record<
   CAPACITY_EXCEEDED: {
     status: 422,
     errorClass: 'CapacityExceeded',
-    message: `Your cart has reached the customization limit of ${BUYER_CART_CAPACITY.variants} customized cart lines and ${BUYER_CART_CAPACITY.quantity.toLocaleString('en-US')} customized items. Remove items from your cart or lower quantities to continue.`,
+    message:
+      'Your cart has reached the customization limit. Remove items from your cart or lower quantities to continue.',
   },
   RATE_LIMITED: {
     status: 429,

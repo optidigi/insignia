@@ -141,7 +141,7 @@ function fixture(authority?: {
     },
     clock: () => new Date(clock),
     maxObservationAgeMs: 30000,
-    releaseProfile: { functions: PRODUCTION.functions, maxLineFlags: 1 },
+    releaseProfile: { functions: PRODUCTION.functions, maxLineFlags: 1, maxLines: 32 },
   };
   return {
     input,

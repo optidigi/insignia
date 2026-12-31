@@ -8,6 +8,7 @@ import {
   linearLineRecordsV3,
   verifyLineSetV3,
 } from '@insignia/cart-authorization';
+import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -489,6 +490,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
           qualifyingUsageDisposition: 'NOT_METERED' as const,
         }),
       },
+      cartCapacity: BUYER_CART_CAPACITY,
       publication: { getEffective: core.acceptedQuotes.getEffective },
       artwork: {
         readUsability: async (input: {
@@ -548,7 +550,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
       authorization: {
         admit: ({ economics, capacity }: Parameters<QuoteAuthorityPorts['authorization']['admit']>[0]) => {
           const lines = economics.lines.map((line) => ({ index: line.lineIndex, quantity: line.quantity }));
-          const decision = admitCandidate(lines, { ordinaryLineHint: capacity.ordinaryLineCount });
+          const decision = admitCandidate(BUYER_CART_CAPACITY, lines, { ordinaryLineHint: capacity.ordinaryLineCount });
           if (decision.status !== 'ADMIT') throw new Error(`candidate rejected: ${decision.reason}`);
         },
         issue: async ({ quote }: Parameters<QuoteAuthorityPorts['authorization']['issue']>[0]) => {

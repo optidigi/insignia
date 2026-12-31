@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BuyerConfigSchema, MerchantPresentationSchema } from '@insignia/contracts';
+import { BuyerConfigSchema, MerchantPresentationSchema, releaseCartCapacity } from '@insignia/contracts';
 import type { PublishedConfig } from '@insignia/domain';
 import { createBuyerServices } from '../src/server/buyer/service.ts';
 import { fixtureCore } from './admin/support/durable-core.mts';
@@ -120,6 +120,7 @@ function fixture(
     transactions: { run: async (work) => work(fixtureTransaction) },
   });
   const service = createBuyerServices({
+    cartCapacity: releaseCartCapacity(32),
     storeConversions: async () => [],
     core,
     guest: buyerFixture({ guest: { resolve: async () => scope, resolveShop: async () => scope } }).guest,
@@ -195,6 +196,10 @@ test('a published Lean configuration without selected authoring state exports ac
     { placementId: 'front', methodId: 'print', stepId: 'large', minor: '0' },
   ]);
   assert.deepEqual(result.wording, f.wording);
+  // Only on request: older browsers refuse a field they don't know.
+  assert.equal(result.cartCapacity, undefined);
+  const limited = await f.service.config(new Request('https://app.example/config?country=US&limits=1'));
+  assert.deepEqual(BuyerConfigSchema.parse(limited).cartCapacity, releaseCartCapacity(32));
   assert.deepEqual(result.variants, f.catalog.variants);
   assert.deepEqual(result.geometry, f.geometry);
   assert.deepEqual(result.imageUrls, { photo: 'https://captured.example.test/frozen.png?signature=1' });
