@@ -150,6 +150,30 @@ test('the order warns about its own artwork, each at its own size, and not about
   );
 });
 
+test('artwork that was chosen but is not in the order does not fly to it', async (t) => {
+  const page = await openSite(t, chromium);
+  await open(page);
+  await designer(page).locator('.artwork-choice').first().click();
+  await designer(page)
+    .getByRole('dialog')
+    .getByRole('button', { name: /Ridgeline/ })
+    .click();
+  await (await addSleeve(page)).getByRole('button', { name: /Good Days/ }).click();
+  await designer(page).locator('.print-card-heading', { hasText: 'Centre front' }).click();
+  await designer(page).locator('.print-card.active').getByRole('button', { name: 'Remove artwork' }).click();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() => {
+    const { animate } = Element.prototype;
+    Element.prototype.animate = function (...how) {
+      document.body.dataset.flights = `${document.body.dataset.flights ?? ''}${this.closest('.mini') ? 'order' : 'shirt'} `;
+      return animate.apply(this, how);
+    };
+  });
+  await orderTwo(page);
+  assert.equal(await page.locator('body').getAttribute('data-flights'), 'shirt ');
+  assert.equal(await page.locator('.mini .print img').getAttribute('src'), '/assets/flower.svg');
+});
+
 test('before an order the files show the design of the page', async (t) => {
   const page = await openSite(t, chromium);
   await page.locator('#sheet').click();

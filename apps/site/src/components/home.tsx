@@ -106,7 +106,8 @@ function Studio({
     const slides: Animation[] = [];
     if (tile) slides.push(slide(logo, tile, motion, -12));
     // On a phone the order can be below the screen: it then changes once the design is on the shirt.
-    if (target.top < innerHeight && target.bottom > 0) {
+    const inOrder = data.order.placed.some((entry) => entry.print.id === position.id);
+    if (inOrder && target.top < innerHeight && target.bottom > 0) {
       const delay = tile ? handover : 0;
       slides.push(
         ...previous.map((old) => old.animate([{}, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { ...motion, delay })),
