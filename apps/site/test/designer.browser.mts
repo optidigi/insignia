@@ -215,17 +215,30 @@ test('a look without a change keeps “Drag me”', async (t) => {
   assert.equal(await page.locator('.cursor').count(), 0);
 });
 
+test('an upload on the page that finishes while the window is open is what the window shows', async (t) => {
+  const page = await openSite(t, chromium);
+  await holdUploads(page);
+  await page.locator('input[type=file]').setInputFiles(small);
+  await open(page);
+  await page.evaluate(() => dispatchEvent(new Event('finish-upload')));
+  await designer(page).getByText('small.png').first().waitFor();
+  await close(page);
+  assert.match((await page.locator('.model .print img').getAttribute('src')) ?? '', /^data:image\/png/);
+});
+
+/** Uploads wait until the test lets them finish. */
+const holdUploads = (page: Page) =>
+  page.evaluate(() => {
+    const { decode } = HTMLImageElement.prototype;
+    HTMLImageElement.prototype.decode = async function () {
+      await new Promise<void>((resolve) => addEventListener('finish-upload', () => resolve(), { once: true }));
+      return decode.call(this);
+    };
+  });
 for (const way of ['requestClose', 'close'] as const)
   test(`a system Back (${way}) during an upload asks first, and page and window keep the same artwork`, async (t) => {
     const page = await openSite(t, chromium, { width: 390, height: 780 });
-    // An upload that waits until the test lets it finish.
-    await page.evaluate(() => {
-      const { decode } = HTMLImageElement.prototype;
-      HTMLImageElement.prototype.decode = async function () {
-        await new Promise<void>((resolve) => addEventListener('finish-upload', () => resolve(), { once: true }));
-        return decode.call(this);
-      };
-    });
+    await holdUploads(page);
     const back = () => page.locator('dialog').evaluate((dialog: HTMLDialogElement, name) => dialog[name](), way);
     await open(page);
     const ui = designer(page);
@@ -320,14 +333,15 @@ for (const engine of [chromium, firefox])
     await held();
     await close(page);
     await released();
+    // Forward to the entry that the browser keeps: it steps back by itself, and only once.
+    await go(1);
+    await page.waitForTimeout(700);
+    await released();
+    assert.equal(new URL(page.url()).pathname, '/');
 
     await page.locator('.launch').click();
     await held();
     await page.reload();
-    await released();
-    // Forward to the entry that is still there: it steps back by itself.
-    await go(1);
-    await page.waitForTimeout(500);
     await released();
     await page.goBack();
     await page.waitForURL(/privacy/);

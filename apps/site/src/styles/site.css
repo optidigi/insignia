@@ -665,6 +665,7 @@ iframe {
   height: 40px;
 }
 .originals {
+  width: 100%;
   display: grid;
   gap: 24px;
   min-width: 0;

@@ -437,11 +437,15 @@ export function Home({ language }: { language: Lang }) {
     setPanel(target);
     if (target !== 'designer') return;
     const { theme = 'light' } = document.documentElement.dataset;
-    if (viewer && session.current?.lang === lang && session.current.theme === theme) return;
-    session.current = { lang, theme };
+    if (session.current?.lang !== lang || session.current.theme !== theme) setViewer(0);
+  }
+  // An upload on the page can finish while the window is open: the Designer then starts again with that artwork.
+  useLayoutEffect(() => {
+    if (panel !== 'designer' || viewer) return;
+    session.current = { lang, theme: document.documentElement.dataset.theme ?? 'light' };
     requestClose.current = close;
     setViewer(Date.now());
-  }
+  }, [panel, viewer]);
   function closed() {
     // A browser can close the dialog by itself, without asking: the Designer decides here too.
     if (panel === 'designer' && !closing.current) {

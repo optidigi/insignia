@@ -15,10 +15,6 @@ const { title, description } = pathsFor(lang);
   <script is:inline set:html={`(${opening})(${slide})`} />
 </Layout>
 <script>
-  // The entry that an open Designer had added (back-entry.ts) can remain after a reload: one Back then leaves the page.
-  const leave = () => {
-    if (history.state?.insigniaDesigner && !document.querySelector('dialog[open]')) history.back();
-  };
-  leave();
-  addEventListener('popstate', leave);
+  // A reload on the entry that an open Designer had added (back-entry.ts): one Back then leaves the page.
+  if (history.state?.insigniaDesigner) history.back();
 </script>
