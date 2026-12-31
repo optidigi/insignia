@@ -692,6 +692,8 @@ dl {
 .paper .tee {
   width: 65%;
   margin: 16px auto;
+}
+.paper .blank {
   filter: drop-shadow(0 8px 7px #12274926);
 }
 dl div {
@@ -810,7 +812,7 @@ dd {
   left: 2%;
   top: 10%;
 }
-.blueprint .tee {
+.blueprint .blank {
   filter: drop-shadow(0 10px 20px #172e5133);
 }
 .area {
@@ -874,6 +876,8 @@ dd {
 }
 .lineup > div {
   width: 34%;
+}
+.lineup .blank {
   filter: drop-shadow(0 5px 10px #23508322);
 }
 .lineup > div + div {
@@ -1095,10 +1099,12 @@ td svg {
   width: 48%;
   align-self: end;
 }
+.collection .blank {
+  filter: drop-shadow(0 10px 15px #091c4d45);
+}
 .collection .tee {
   width: 55%;
   flex-shrink: 0;
-  filter: drop-shadow(0 10px 15px #091c4d45);
   transform: translateY(25%) rotate(-16deg);
 }
 .collection .tee + .tee {
@@ -1701,10 +1707,7 @@ td svg {
     font-size: 13px;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .model > .tee {
-    animation: arrive 0.65s cubic-bezier(0.15, 0.83, 0.2, 1) backwards;
-  }
+@media screen and (prefers-reduced-motion: no-preference) {
   .choose,
   .receipt {
     animation: rise 0.52s 0.17s ease-out backwards;
@@ -1742,6 +1745,63 @@ td svg {
   }
   dialog[open] .original {
     animation: arrive 0.5s ease-out;
+  }
+  h1 em:after {
+    animation: draw 0.7s 0.3s var(--out) backwards;
+  }
+  /* The design flies in from its button. In the stylesheet, so that it doesn't wait for a script. */
+  .model .print img {
+    --button: translate(-278%, 14%) scale(0.28);
+    animation: land 0.7s 0.15s var(--out) backwards;
+  }
+  @media (max-width: 860px) {
+    .model .print img {
+      --button: translate(-102%, -162%) scale(0.27);
+    }
+  }
+  /* On a phone the order is below the screen. */
+  @media (min-width: 861px) {
+    .fresh .print img {
+      animation: hand-over 0.7s 0.6s var(--out) backwards;
+    }
+  }
+  .scene0:not([data-waiting]) .print img,
+  .collection:not([data-waiting]) .tee {
+    transition: transform 0.7s var(--out);
+  }
+  .scene0:not([data-waiting]) .area {
+    transition: transform 0.7s 0.2s var(--out);
+  }
+  .scene0[data-waiting] .print img {
+    transform: translateY(-240%) rotate(-12deg);
+  }
+  .scene0[data-waiting] .area {
+    transform: scale(0.5);
+  }
+  .collection[data-waiting] .tee:first-child {
+    transform: translate(45%, 14%);
+  }
+  .collection[data-waiting] .tee:last-child {
+    transform: translate(-45%, 14%);
+  }
+  @keyframes draw {
+    from {
+      scale: 0 1;
+    }
+  }
+  @keyframes land {
+    from {
+      transform: var(--button) rotate(-12deg);
+    }
+  }
+  @keyframes hand-over {
+    from {
+      opacity: 0;
+      transform: translateX(max(-25vw, -356px)) scale(6.5);
+    }
+    1% {
+      opacity: 1;
+    }
   }
   @keyframes arrive {
     from {

@@ -19,6 +19,7 @@ import {
   shirts,
   Viewer,
 } from './artwork';
+import { lessMotion, motion, slide } from './motion';
 import { Footer, Header, I, type Lang, pathsFor } from './navigation';
 import { Sections } from './sections';
 
@@ -70,24 +71,8 @@ function Orbits() {
     </svg>
   );
 }
-/** The easing is --out in the stylesheet. */
-const motion = { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' } as const;
 /** The logo is all but in place on the shirt by now, so that the slide to the order can start. */
 const handover = 300;
-/** Slides a logo from another spot to its own place. */
-function slide(logo: Element, from: DOMRect, turn = 0, delay = 0) {
-  const to = logo.getBoundingClientRect();
-  const x = from.left + from.width / 2 - to.left - to.width / 2;
-  const y = from.top + from.height / 2 - to.top - to.height / 2;
-  const transform = `translate(${x}px,${y}px) scale(${from.width / to.width}) rotate(${turn}deg)`;
-  return logo.animate(
-    [
-      { opacity: 1, transform },
-      { opacity: 1, transform: 'none' },
-    ],
-    { ...motion, delay },
-  );
-}
 function Studio({
   t,
   data,
@@ -106,11 +91,13 @@ function Studio({
   const [landed, land] = useState(art);
   // The order keeps the previous design until the new one has landed on the shirt.
   const order = useRef(data);
+  const fresh = useRef(true);
   if (landed === art) order.current = data;
   // A layout effect, so that the new design is never painted in place before it moves.
   useLayoutEffect(() => {
     if (landed === art) return;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return land(art);
+    fresh.current = false;
+    if (lessMotion()) return land(art);
     const logo = document.querySelector('.model .print img')!;
     const [previous, arriving] = document.querySelectorAll('.mini .print img');
     const tile = document.querySelector('.artworks [aria-pressed="true"]')?.getBoundingClientRect();
@@ -254,7 +241,7 @@ function Studio({
               <I n="bag" />
               {t('Order preview', 'Voorbeeldbestelling')}
             </div>
-            <div class="mini" aria-live="polite">
+            <div class={fresh.current && landed === art ? 'mini fresh' : 'mini'} aria-live="polite">
               <Shirt {...order.current} next={landed === art ? undefined : data} />
               <div>
                 <strong>{t('Classic T-shirt', 'Klassiek T-shirt')}</strong>
