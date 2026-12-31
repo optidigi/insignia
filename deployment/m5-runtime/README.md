@@ -67,7 +67,7 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
   GROUP BY 1;
   ```
 
-**The server can go back to `271df71e`** (release 43) or `69e1b28d` (release 42) without other steps. Unless a feature is paused (see migration 121 below), it can also go to `9b09cf0f` (release 41) or `0bb187d4` (release 40). Unless a feature ever went to a share of stores (see migration 120 below), it can also go to `bc25cc86` (release 38) or `c182c495` (release 37) without other steps, to `f2ab5c41` (release 36), and to `1136bc41` before it. The last two don't know the profile of release 37, so while production runs that one, first go [back to the previous Shopify version](#activate-a-production-shopify-version) with its profile. Once web and worker run it, [release](#release-channels) the older commit. The migrations stay.
+**The server can go back to `68ab8a3e`** (release 44), `271df71e` (release 43) or `69e1b28d` (release 42) without other steps. Unless a feature is paused (see migration 121 below), it can also go to `9b09cf0f` (release 41) or `0bb187d4` (release 40). Unless a feature ever went to a share of stores (see migration 120 below), it can also go to `bc25cc86` (release 38) or `c182c495` (release 37) without other steps, to `f2ab5c41` (release 36), and to `1136bc41` before it. The last two don't know the profile of release 37, so while production runs that one, first go [back to the previous Shopify version](#activate-a-production-shopify-version) with its profile. Once web and worker run it, [release](#release-channels) the older commit. The migrations stay.
 - With `f2ab5c41`, staff without the "Manage settings" permission can't publish, and limited staff see errors instead of an explanation.
 - With `1136bc41`, the dashboard also has its old shape. It lists a report that was passed on as a message to a store, and counts that problem as open again.
 
@@ -589,7 +589,7 @@ To read the rollback to release 32 back: `maxLineFlags` 3 and the identities in 
 **Rollback:**
 - **Shopify and profile.** To release 32: revert the infra pull request that selected release 37's profile, with the current image pins. Then, from the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-release32-9895060d-20261229 --allow-updates`. Only the theme files change: the small visual flaws in the Designer come back.
 - **To a profile with a lower `maxLineFlags`**, always change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. A version without an extension that the Active one has also needs `--allow-deletes`.
-- **Server.** To `271df71e` or `69e1b28d`. Unless a feature is paused: to `9b09cf0f` or `0bb187d4`, or, unless one ever went to a share of stores, to `bc25cc86`, `c182c495`, `f2ab5c41` or `1136bc41`, [as described](#rollback-limits).
+- **Server.** To `68ab8a3e`, `271df71e` or `69e1b28d`. Unless a feature is paused: to `9b09cf0f` or `0bb187d4`, or, unless one ever went to a share of stores, to `bc25cc86`, `c182c495`, `f2ab5c41` or `1136bc41`, [as described](#rollback-limits).
 - **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, web runs the restored profile, and web and worker are healthy.
 
 ## Apply a migration through the guarded schema owner
