@@ -4,8 +4,9 @@ import Page from '../components/Page.astro';
 import Panel from '../components/Panel.astro';
 import Layout from '../layouts/Layout.astro';
 import { cameFrom, withSaved } from '../lib/back.ts';
+import { readForm } from '../lib/change.ts';
 import { count, formatDay, shortDomain } from '../lib/format.ts';
-import { giveHref, groupGifts, readForm, readTicked } from '../lib/give.ts';
+import { giveHref, groupGifts, readTicked } from '../lib/give.ts';
 import { GROUP_ACTIONS, groupSaved, readGroupName } from '../lib/groups.ts';
 import { otherView, viewNames } from '../lib/view.ts';
 import { featureNames } from '../lib/words.ts';
@@ -43,12 +44,14 @@ const chosen = groups.find(({ id }) => id === into);
 const naming = action === 'rename' || (action === 'add' && into === 'new');
 let wrongName = saving && naming && !name ? `Fill in a name of at most ${MAX_GROUP_NAME} characters.` : '';
 const wrongGroup = saving && action === 'add' && !naming && !chosen;
+let nameTaken = false;
 let gone = false;
 if (saving && !refused && !wrongName && !wrongGroup) {
   const done = (what: Parameters<typeof groupSaved>[0], id: string, href = from.href) =>
     Astro.redirect(inView(withSaved(href, groupSaved(what, id))), 303);
   const takeName = (answer: unknown) => {
     if (answer !== 'name-taken') return;
+    nameTaken = true;
     const here = groups.some((one) => one.name.toLowerCase() === name?.toLowerCase());
     wrongName = `There is a group with this name already${here ? '' : `, in ${viewNames[otherView(view)]}`}.`;
   };
@@ -83,7 +86,7 @@ if (saving && !refused && !wrongName && !wrongGroup) {
     gone = answer === 'gone';
   }
 }
-if (saving) Astro.response.status = gone || refused || wrongName.startsWith('There') ? 409 : 422;
+if (saving) Astro.response.status = gone || refused || nameTaken ? 409 : 422;
 
 const gifts =
   action === 'added' && group && !refused

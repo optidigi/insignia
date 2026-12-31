@@ -4,16 +4,14 @@ import Page from '../../components/Page.astro';
 import Panel from '../../components/Panel.astro';
 import { FEATURES } from '../../data/types.ts';
 import Layout from '../../layouts/Layout.astro';
-import { MAX_REASON, readReason } from '../../lib/change.ts';
+import { MAX_REASON, readForm, readReason } from '../../lib/change.ts';
 import { personName } from '../../lib/format.ts';
 import { featureNames, nowText } from '../../lib/words.ts';
 
 /** Pausing a feature, or resuming it. It names who loses or gets it back, and only that is saved. */
 const { data, operator, inView } = Astro.locals;
 const saving = Astro.request.method === 'POST';
-const input = new URLSearchParams(Astro.url.searchParams);
-if (saving)
-  for (const [name, value] of await Astro.request.formData()) if (typeof value === 'string') input.set(name, value);
+const input = await readForm(Astro);
 const feature = FEATURES.find((one) => one === input.get('feature'));
 const to = (['on', 'off'] as const).find((one) => one === input.get('to'));
 if (!feature || !to) return saving ? Astro.redirect(inView('/features'), 303) : Astro.rewrite('/404');

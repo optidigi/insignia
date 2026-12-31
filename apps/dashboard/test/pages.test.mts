@@ -565,6 +565,17 @@ test('a feature is given to ticked stores only as it was shown, and leads back t
   assert.doesNotMatch(late.html, /Give it to/);
   const paused = await ask('busy', '/give?feature=m5.logo-later&store=s5,s7,s9');
   assert.match(textOf(paused.html), /This feature is paused[\s\S]*1 store gets it once it’s resumed/);
+  const back = await ask('busy', '/give?action=take-back&feature=m5.logo-later&store=s7');
+  assert.match(textOf(back.html), /This feature is paused[\s\S]*1 store won’t have it again when it’s resumed/);
+  const store = (await ask('busy', '/stores/s4')).html;
+  assert.match(textOf(store), /Artwork after the order Off · not in Free, and we paused it Give /);
+  assert.match(store, /href="\/give\?action=give&(?:amp;|#38;)feature=m5\.logo-later&(?:amp;|#38;)store=s4"/);
+});
+
+test('an error that is gone after a change leads to the list, with what was saved', async () => {
+  const gone = await ask('busy', '/errors/nothing?saved=c1');
+  assert.deepEqual([gone.status, gone.to], [302, '/errors?saved=c1']);
+  assert.equal((await ask('busy', '/errors/nothing')).status, 404);
 });
 
 test('ticked stores that can’t be changed together say why', async () => {

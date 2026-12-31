@@ -1111,6 +1111,12 @@
     &.limits {
       --columns: minmax(0, 1fr) 112px 160px 48px;
     }
+    @media (width > 1200px) {
+      --columns: minmax(0, 1fr) 176px 112px 72px 72px;
+      &.having {
+        --columns: minmax(0, 1fr) 320px 120px;
+      }
+    }
     display: block;
     border: 1px solid var(--border);
     background: var(--card);
@@ -1348,13 +1354,20 @@
       align-items: flex-start;
       gap: 16px;
       h2 {
+        font-size: 20px;
         font-weight: 600;
+        line-height: 28px;
+        letter-spacing: -0.015em;
         overflow-wrap: anywhere;
         outline: none;
       }
     }
     dialog & > .top {
       display: flex;
+    }
+    .sheet > & {
+      border: 0;
+      background: none;
     }
     > form {
       max-width: 392px;
@@ -1440,20 +1453,8 @@
       display: none;
     }
   }
-  .dialog:has(.give),
-  .sheet:has(.give) {
-    .top h2 {
-      font-size: 20px;
-      line-height: 28px;
-      letter-spacing: -0.015em;
-    }
-  }
   .sheet:has(.give) {
     width: min(520px, 100vw);
-    > .card {
-      border: 0;
-      background: none;
-    }
   }
   .give .names {
     display: grid;

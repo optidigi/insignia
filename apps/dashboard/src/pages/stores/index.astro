@@ -67,7 +67,7 @@ const cartNote =
         : was(cart.added.before);
 const gone = stores.length - installed;
 const listTitle = !installed
-  ? count(gone, 'removed store')
+  ? 'Removed stores'
   : installed === 1
     ? '1 store'
     : `${chips.length ? 'These' : 'All'} ${count(installed, 'store')}`;
@@ -163,7 +163,7 @@ const listTitle = !installed
               )
             }
           </section>
-          <Heading id="list" title={listTitle} hint={installed > 0 && (view.give || (!gone && !planUnknown)) && `tick them to ${view.give ? `give “${featureNames[view.give].name}”` : 'give a feature or make a group'}`} note={[installed && gone ? `and ${gone} removed` : '', planUnknown ? `${count(planUnknown, 'store')} left out: we don’t know ${planUnknown === 1 ? 'its' : 'their'} plan` : ''].filter(Boolean).join(' · ') || undefined}>
+          <Heading id="list" title={listTitle} hint={installed > 0 && `tick stores to ${view.give ? `give “${featureNames[view.give].name}”` : 'give a feature or make a group'}`} note={[installed && gone ? 'and removed ones' : '', planUnknown ? `${count(planUnknown, 'store')} left out: we don’t know ${planUnknown === 1 ? 'its' : 'their'} plan` : ''].filter(Boolean).join(' · ') || undefined}>
             {group && (
               <p class="group">
                 <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ rename: group.id })}`)}>Rename group</a>

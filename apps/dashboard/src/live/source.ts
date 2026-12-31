@@ -18,7 +18,7 @@ const SUBJECTS: Record<string, string> = {
   message: 'a message from Shopify',
 };
 
-function readLogged({ id, at, by, store, group, reason, ...entry }: DashboardChange): LoggedChange {
+function readLogged({ id, at, by, store, stores, group, reason, ...entry }: DashboardChange): LoggedChange {
   const storeId = store?.id ?? '';
   const about = entry.about ?? '';
   const change = ((): Change => {
@@ -61,7 +61,7 @@ function readLogged({ id, at, by, store, group, reason, ...entry }: DashboardCha
     ? `“${told.title}”`
     : (entry.order ?? (order ? `Shopify ID ${order}` : (SUBJECTS[about.split(':')[0] ?? ''] ?? null)));
   const report = told !== null && (told.kind === 'posthog-error' || toldTo(told.kind) === 'report');
-  return { id, at, by, store, change, was, subject, report, group, reason };
+  return { id, at, by, store, stores, change, was, subject, report, group, reason };
 }
 
 /** The day that the Designer's daily totals went live. */
@@ -171,12 +171,14 @@ export function createLiveSource(from: {
     crashes: from.crashes,
     knownCrashes: from.knownCrashes,
     passedOn: (view) => facts.passedOn({ test: view === 'test' }),
-    async changes({ store, ids, view, atMost }) {
+    async changes({ store, ids, view, problems = false, together = false, atMost }) {
       const found = await facts.changes({
         ...(store === undefined ? {} : { shopId: store }),
         // They come from the address bar.
         ...(ids && { ids: ids.filter((id) => /^\d{1,18}$/.test(id)) }),
         ...(view === undefined ? {} : { test: view === 'test' }),
+        problems,
+        together,
         atMost,
       });
       return found.map(readLogged);

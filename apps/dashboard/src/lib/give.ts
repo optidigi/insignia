@@ -6,17 +6,6 @@ import { planNames, planText } from './words.ts';
 /** Giving a feature to chosen stores, another end date, and taking it back: one address and one panel. */
 export const ACTIONS = ['give', 'end-date', 'take-back'] as const satisfies readonly StoresAction[];
 
-/** What a form can't have twice stands there once, as it does in an address. */
-export async function readForm({ url, request }: { url: URL; request: Request }): Promise<URLSearchParams> {
-  const input = new URLSearchParams(url.searchParams);
-  if (request.method !== 'POST') return input;
-  const form = await request.formData();
-  for (const name of new Set(form.keys())) {
-    input.delete(name);
-    for (const value of form.getAll(name)) if (typeof value === 'string') input.append(name, value);
-  }
-  return input;
-}
 /** Each once. "Tick all" sends many in one value. */
 export const readTicked = (input: URLSearchParams) => [
   ...new Set(
@@ -107,6 +96,18 @@ const kinds: Record<StoresAction, Kind[]> = {
     [SKIPPED, 'cross', 'is skipped', 'are skipped'],
   ],
 };
+/** What a store that has it by us keeps or loses is only seen once the feature is resumed. */
+const PAUSED: { [action in StoresAction]?: { [outcome in StoreOutcome]?: [one: string, many: string] } } = {
+  give: {
+    gets: ['gets it once it’s resumed', 'get it once it’s resumed'],
+    keeps: ['has it once it’s resumed, and keeps it', 'have it once it’s resumed, and keep it'],
+  },
+  'take-back': {
+    loses: ['won’t have it again when it’s resumed', 'won’t have it again when it’s resumed'],
+    'may-lose': ['may not have it again when it’s resumed', 'may not have it again when it’s resumed'],
+    keeps: ['still has it once it’s resumed', 'still have it once it’s resumed'],
+  },
+};
 const until = (end: string | null) => (end ? `until ${formatDay(end)}` : 'no end date');
 
 /** What the change does to each store, in plain words. */
@@ -143,10 +144,10 @@ export function giveSections(action: StoresAction, { stores, paused }: StoresPre
   return kinds[action].flatMap(([outcomes, mark, one, many]) => {
     const found = stores.filter(({ outcome }) => outcomes.includes(outcome));
     if (!found.length) return [];
-    const later = paused && outcomes.includes('gets') ? ' once it’s resumed' : '';
+    const [says, all] = (paused && PAUSED[action]?.[outcomes[0] as StoreOutcome]) || [one, many];
     return {
       mark,
-      says: `${count(found.length, 'store')} ${found.length === 1 ? one : many}${later}`,
+      says: `${count(found.length, 'store')} ${found.length === 1 ? says : all}`,
       off: outcomes.includes('in-plan') || outcomes === SKIPPED,
       stores: found.map((store) => ({ ...store, note: note(store) })),
     };

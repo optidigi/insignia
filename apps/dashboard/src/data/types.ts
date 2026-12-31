@@ -30,6 +30,8 @@ export type StoreFeature = {
   /** Null when it depends on a plan we don't know. */
   on: boolean | null;
   why: FeatureReason;
+  /** For every store that doesn't have it by its plan. */
+  paused: boolean;
   exception: FeatureException | null;
 };
 /** `limit` null: no limit. Without an exception it is the plan's, `undefined` when we don't know that plan. */
@@ -262,8 +264,10 @@ export type Change =
    * be an error from PostHog, by its ID there. */
   | { action: 'asked'; problemId: string; to: 'sent' | 'again' };
 
-/** Who gets a feature, and its pause, have a dialog of their own. */
-export type OtherChange = Exclude<Change, { action: 'audience' | 'pause' }>;
+/** Who gets a feature, its pause and giving it have a dialog of their own. */
+export type OtherChange =
+  | Exclude<Change, { action: 'audience' | 'pause' | 'feature' }>
+  | (Extract<Change, { action: 'feature' }> & { to: 'off' | 'default' });
 
 /** One change for at most `MAX_STORES_AT_ONCE` stores; more than that is an error. It is all saved or nothing is.
  * `until` counts for `give` and `end-date`. `groupId`: when these are stores of that group, chosen as a group. */
@@ -297,6 +301,8 @@ export type LoggedChange = {
   at: string;
   by: string;
   store: StoreRef | null;
+  /** How many stores were changed at once. Only `everyChange` has one line for all of them. */
+  stores: number;
   change: Change;
   /** For `feature`: what we had given or taken there until this change. */
   was: { on: boolean; until: string | null } | null;
@@ -306,7 +312,7 @@ export type LoggedChange = {
   report: boolean;
   /** The name that the group has now with which a store was given a feature. Null once the group is deleted. */
   group: string | null;
-  /** Null where `needsReason` asks for none, and for a change of many stores at once. */
+  /** Null where `needsReason` asks for none, and for what `/give` changes. */
   reason: string | null;
 };
 export type ChangeContext = {
@@ -349,7 +355,7 @@ export interface DashboardData {
   problems(): Promise<Problem[]>;
   /** What we did about problems and errors, newest first. */
   handled(): Promise<LoggedChange[]>;
-  /** What we changed at the stores of both views and on Features, newest first. */
+  /** What we changed at the stores of both views and on Features, newest first. One line per change, also of many stores. */
   everyChange(): Promise<LoggedChange[]>;
   data(): Promise<DataOverview>;
   crashes(): Promise<Crashes>;

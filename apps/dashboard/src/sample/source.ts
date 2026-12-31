@@ -193,7 +193,7 @@ function build(sample: SampleName, now: number) {
   const paused = new Set<FeatureId>();
   const groups: StoreGroup[] = [];
   const passedOn: (Reported & { test: boolean })[] = [];
-  const log: (Omit<LoggedChange, 'store' | 'group' | 'was'> & {
+  const log: (Omit<LoggedChange, 'store' | 'stores' | 'group' | 'was'> & {
     storeId: string | null;
     groupId: string | null;
     test: boolean;
@@ -849,20 +849,26 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         commit: '818b47cca',
       };
     },
-    async changes({ store, ids, view, atMost }) {
+    async changes({ store, ids, view, problems, together, atMost }) {
       const inOrder = [...state.log].sort((a, b) => a.at.localeCompare(b.at));
+      const act = ({ at, change }: (typeof inOrder)[number]) =>
+        change.action === 'feature' ? JSON.stringify([at, { ...change, storeId: null }]) : change;
+      const acts = Map.groupBy(inOrder, act);
       return inOrder
-        .map((entry, at) => {
+        .filter((entry) => !together || acts.get(act(entry))?.at(-1) === entry)
+        .filter(({ change }) => !problems || 'problemId' in change)
+        .map((entry) => {
           const { change } = entry;
-          if (change.action !== 'feature') return { ...entry, was: null };
+          const stores = together ? (acts.get(act(entry))?.length ?? 1) : 1;
+          if (change.action !== 'feature') return { ...entry, stores, was: null };
           const last = inOrder
-            .slice(0, at)
+            .slice(0, inOrder.indexOf(entry))
             .map((one) => one.change)
             .findLast(
               (one) => one.action === 'feature' && one.storeId === change.storeId && one.feature === change.feature,
             );
           const had = last?.action === 'feature' && last.to !== 'default' ? last : null;
-          return { ...entry, was: had && { on: had.to === 'on', until: had.until } };
+          return { ...entry, stores, was: had && { on: had.to === 'on', until: had.until } };
         })
         .filter((entry) => (store === undefined || entry.storeId === store) && (!ids || ids.includes(entry.id)))
         .filter(({ storeId, test }) => view === undefined || about(storeId, test).test === (view === 'test'))

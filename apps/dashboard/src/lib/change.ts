@@ -7,6 +7,18 @@ export const MAX_REASON = 200;
 /** The most products that a plan may be limited to (MAX_INCLUDED_PRODUCTS in @insignia/contracts). */
 export const MAX_PRODUCTS = 1000;
 
+/** What a form can't have twice stands there once, as it does in an address. */
+export async function readForm({ url, request }: { url: URL; request: Request }): Promise<URLSearchParams> {
+  const input = new URLSearchParams(url.searchParams);
+  if (request.method !== 'POST') return input;
+  const form = await request.formData();
+  for (const name of new Set(form.keys())) {
+    input.delete(name);
+    for (const value of form.getAll(name)) if (typeof value === 'string') input.append(name, value);
+  }
+  return input;
+}
+
 const oneOf = <Value extends string>(value: string | null, allowed: readonly Value[]): Value | null =>
   allowed.find((known) => known === value) ?? null;
 
@@ -27,7 +39,7 @@ export function readChange(input: URLSearchParams): OtherChange | null {
   const to = input.get('to');
   switch (input.get('action')) {
     case 'feature': {
-      const value = oneOf(to, ['on', 'off', 'default']);
+      const value = oneOf(to, ['off', 'default']);
       return storeId && feature && value ? { action: 'feature', storeId, feature, to: value, until: null } : null;
     }
     case 'products': {

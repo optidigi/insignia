@@ -9,6 +9,7 @@ import {
   needsReason,
   readChange,
   readEndDate,
+  readForm,
   readReason,
   returnPath,
 } from '../lib/change.ts';
@@ -18,9 +19,7 @@ import { explainChange, LAST_DAY } from '../lib/words.ts';
 
 const { data, operator, inView } = Astro.locals;
 const saving = Astro.request.method === 'POST';
-const input = new URLSearchParams(Astro.url.searchParams);
-if (saving)
-  for (const [name, value] of await Astro.request.formData()) if (typeof value === 'string') input.set(name, value);
+const input = await readForm(Astro);
 
 const choosing = input.get('action') === 'products' && input.get('to') !== 'default';
 // Without a number yet, explain what a limit does.

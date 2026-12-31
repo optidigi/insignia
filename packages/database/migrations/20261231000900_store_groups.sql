@@ -20,10 +20,11 @@ REVOKE ALL ON public.store_groups, public.store_group_members FROM PUBLIC;
 -- Paused: only a plan gives the feature. The audience and the exceptions stay as they are, for when it is resumed.
 ALTER TABLE public.feature_settings ADD COLUMN paused boolean NOT NULL DEFAULT false;
 
--- reason: chosen stores or their group say enough. The dashboard still asks one for turning a feature on or off at one
--- store.
+-- changed_at: of the transaction, so that the lines of stores that were changed at once have the same.
+-- reason: chosen stores or their group say enough. The dashboard still asks one for turning a feature off at one store.
 -- group_id: when stores were given a feature by group. The log holds no name, so none outlives its group here.
 ALTER TABLE public.operator_changes
+  ALTER COLUMN changed_at SET DEFAULT now(),
   ADD COLUMN group_id uuid REFERENCES public.store_groups(group_id) ON DELETE SET NULL,
   DROP CONSTRAINT operator_changes_action_check,
   ADD CONSTRAINT operator_changes_action_check CHECK (action IN ('feature_setting', 'feature_pause', 'store_exception',
@@ -84,6 +85,7 @@ BEGIN
   RETURN NEW;
 END $$;
 ALTER TABLE public.operator_changes
+  ALTER COLUMN changed_at SET DEFAULT clock_timestamp(),
   DROP COLUMN group_id,
   DROP CONSTRAINT operator_changes_action_check,
   ADD CONSTRAINT operator_changes_action_check CHECK (action IN ('feature_setting', 'store_exception', 'test_store',

@@ -136,7 +136,16 @@ export interface Source {
   /** What stores used, from one UTC day until another. */
   featureUse(period: { from: string; until: string }): Promise<FoundUse>;
   /** Newest first. `view`: what isn't about a store, such as a feature's setting, is in Live. */
-  changes(about: { store?: string; ids?: readonly string[]; view?: View; atMost: number }): Promise<LoggedChange[]>;
+  changes(about: {
+    store?: string;
+    ids?: readonly string[];
+    view?: View;
+    /** Only what we did about problems and errors. */
+    problems?: boolean;
+    /** One line for all stores that were changed at once. */
+    together?: boolean;
+    atMost: number;
+  }): Promise<LoggedChange[]>;
   /** What the log says about who has a feature, oldest first. */
   history(): Promise<readonly SwitchEvent[]>;
   /** Of the stores of both views. */
@@ -189,7 +198,8 @@ function resolveFeature(
   const { allowed, reason } = decideFeature(plan, knownStore(store, settings), feature, now);
   const stored = store.exceptions.find(({ name }) => name === feature);
   const exception = stored && { on: stored.allowed, until: stored.endsAt, ended: exceptionEnded(stored, now) };
-  return { feature, on: allowed, why: reason, exception: exception ?? null };
+  const paused = settings.paused.includes(feature);
+  return { feature, on: allowed, why: reason, paused, exception: exception ?? null };
 }
 const reference = ({ id, domain }: StoreRef): StoreRef => ({ id, domain });
 const digest = (facts: unknown) => createHash('sha256').update(JSON.stringify(facts)).digest('hex');
@@ -249,7 +259,6 @@ export function createDashboard(source: Source, view: View): DashboardData {
   const everyProblem = once(async () => [...(await source.problems())].sort((a, b) => a.since.localeCompare(b.since)));
   const problems = async () => (await everyProblem()).filter(here);
   const everyInstalled = async () => (await everyStore()).filter(({ uninstalledAt }) => uninstalledAt === null);
-  const changes = once(() => source.changes({ view, atMost: 200 }));
 
   const problemKinds = once(async () => {
     const [open, waiting] = [new Map<string, Set<string>>(), new Map<string, Set<string>>()];
@@ -688,10 +697,8 @@ export function createDashboard(source: Source, view: View): DashboardData {
     feature: featureDetail,
     audience: async (feature) => (await switches()).audiences[feature] ?? 'plan',
     problems,
-    async handled() {
-      return (await changes()).filter(({ change }) => 'problemId' in change).slice(0, 50);
-    },
-    everyChange: () => source.changes({ atMost: CHANGES }),
+    handled: () => source.changes({ view, problems: true, atMost: 50 }),
+    everyChange: () => source.changes({ together: true, atMost: CHANGES }),
     async data() {
       const [requests, { posthog }, found, all] = await Promise.all([
         source.requests(),

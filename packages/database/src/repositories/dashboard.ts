@@ -108,6 +108,7 @@ export type DashboardChange = {
   at: string;
   by: string;
   store: StoreRef | null;
+  stores: number;
   action:
     | 'feature_setting'
     | 'feature_pause'
@@ -376,22 +377,28 @@ export function createDashboardRepository(db: Kysely<Database>) {
       if (!found) throw new Error('Dashboard facts unavailable');
       return found;
     },
-    /** Newest first. `feature`: who gets it, and its exceptions. `test`: only about test stores, or only the others with
-     * what is about no store. */
+    /** Newest first. `test`: only about test stores, or only the others with what is about no store. `problems`: only what
+     * was done about them. `together`: one line for all stores that were changed at once. */
     changes: ({
       shopId,
       ids,
       test,
+      problems = false,
+      together = false,
       atMost,
     }: {
       shopId?: string;
       ids?: readonly string[];
       test?: boolean;
+      problems?: boolean;
+      together?: boolean;
       atMost: number;
     }) =>
       rows(sql<DashboardChange>`
         SELECT c.change_id::text AS id, ${iso('c.changed_at')} AS at, c.operator AS by, ${store} AS store, c.action,
-          c.subject AS about, c.old_value AS from, c.new_value AS to, l.order_name AS order, g.name AS group, c.reason
+          c.subject AS about, c.old_value AS from, c.new_value AS to, l.order_name AS order, g.name AS group, c.reason,
+          CASE WHEN ${together}::boolean AND c.action='store_exception' THEN (SELECT count(*)::int FROM operator_changes o
+            WHERE o.changed_at=c.changed_at AND o.action=c.action AND o.subject=c.subject) ELSE 1 END AS stores
         FROM operator_changes c LEFT JOIN shops s ON s.shop_id=c.shop_id
         LEFT JOIN store_groups g ON g.group_id=c.group_id
         LEFT JOIN purchase_order_labels l ON l.shop_id=c.shop_id
@@ -401,6 +408,9 @@ export function createDashboardRepository(db: Kysely<Database>) {
           AND (${ids ?? null}::bigint[] IS NULL OR c.change_id=ANY(${ids ?? null}::bigint[]))
           AND (${test ?? null}::boolean IS NULL OR CASE WHEN c.shop_id IS NULL
             THEN coalesce((c.new_value->>'test')::boolean, false) ELSE ${isTestStore} END=${test ?? null}::boolean)
+          AND (NOT ${problems}::boolean OR c.action IN ('failed_work_retry', 'order_problem_handled', 'store_asked'))
+          AND NOT (${together}::boolean AND c.action='store_exception' AND EXISTS (SELECT 1 FROM operator_changes o
+            WHERE o.changed_at=c.changed_at AND o.action=c.action AND o.subject=c.subject AND o.change_id>c.change_id))
         ORDER BY c.change_id DESC LIMIT ${atMost}`),
 
     async turnStatisticsOff(
