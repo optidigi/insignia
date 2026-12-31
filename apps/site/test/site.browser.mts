@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
-import { chromium, firefox, type Page } from 'playwright';
+import { chromium, firefox, type Locator, type Page } from 'playwright';
 import { startPreview, visit } from './preview.mts';
 
 for (const engine of [chromium, firefox]) {
@@ -136,6 +136,9 @@ for (const engine of [chromium, firefox]) {
   });
 }
 
+/** Presses without a mouse: that would enlarge a button, and scroll the page while the button moves. */
+const press = (button: Locator) => button.dispatchEvent('click');
+
 test('a chosen design slides to the shirt and on to the order, which keeps the old one until then', async (t) => {
   const { origin, stop } = await startPreview();
   t.after(stop);
@@ -152,7 +155,7 @@ test('a chosen design slides to the shirt and on to the order, which keeps the o
         logos.filter((logo) => getComputedStyle(logo).opacity !== '0').map((logo) => logo.getAttribute('src')),
       );
   const choose = async (name: string, at: number) => {
-    await page.getByRole('button', { name, exact: true }).click();
+    await press(page.getByRole('button', { name, exact: true }));
     await page.locator('.arriving').waitFor({ state: 'attached' });
     await page.evaluate((time) => {
       for (const slide of document.getAnimations()) {
@@ -183,7 +186,7 @@ test('a chosen design slides to the shirt and on to the order, which keeps the o
 
   await page.setViewportSize({ width: 390, height: 500 });
   await page.evaluate(() => scrollTo(0, 0));
-  await page.getByRole('button', { name: 'Ridgeline', exact: true }).click();
+  await press(page.getByRole('button', { name: 'Ridgeline', exact: true }));
   await page.locator('.arriving').waitFor({ state: 'attached' });
   assert.equal(
     await card
@@ -225,7 +228,7 @@ for (const width of [1440, 390]) {
     page.setDefaultTimeout(3500);
     await visit(page, origin);
     for (const name of ['Ridgeline', 'Good Days', 'Sun Club', 'Good Days'])
-      await page.getByRole('button', { name, exact: true }).click();
+      await press(page.getByRole('button', { name, exact: true }));
     await finish(page);
     await page.locator('.arriving').waitFor({ state: 'detached' });
     assert.deepEqual(await designs(page, '.model'), ['/assets/flower.svg']);
@@ -238,7 +241,7 @@ for (const width of [1440, 390]) {
     assert.deepEqual(await misplaced(page), []);
 
     const steps = page.locator('.chooser h3 button');
-    for (const step of [1, 2, 0, 1]) await steps.nth(step).click();
+    for (const step of [1, 2, 0, 1]) await press(steps.nth(step));
     await finish(page);
     assert.deepEqual(await misplaced(page), []);
     assert.deepEqual(await designs(page, '.scene'), Array(3).fill('/assets/flower.svg'));
@@ -258,21 +261,20 @@ for (const [width, height] of [
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width, height } });
     page.setDefaultTimeout(3500);
-    // Holds every flight at its start.
+    // Holds every flight at its start, and with it the buttons and the order, which rise on opening.
     await page.addInitScript(() => {
       const animate = Element.prototype.animate;
       Element.prototype.animate = function (...how) {
         const flight = animate.apply(this, how);
-        flight.pause();
+        for (const moving of document.getAnimations()) moving.pause();
         return flight;
       };
     });
     const at = (time: number) =>
       page.evaluate((time) => {
-        for (const logo of document.querySelectorAll('.print img'))
-          for (const flight of logo.getAnimations()) flight.currentTime = time;
+        for (const moving of document.getAnimations()) moving.currentTime = time;
       }, time);
-    /** Middle and width. The buttons themselves rise 12 pixels on opening. */
+    /** Middle and width. */
     const spot = async (selector: string) => {
       const box = await page.locator(selector).boundingBox();
       assert.ok(box, selector);
@@ -282,12 +284,13 @@ for (const [width, height] of [
     const same = (actual: Spot, expected: Spot, turned = 1) => {
       const message = JSON.stringify({ actual, expected });
       assert.ok(Math.abs(actual.x - expected.x) < 3, message);
-      assert.ok(Math.abs(actual.y - expected.y) < 14, message);
+      assert.ok(Math.abs(actual.y - expected.y) < 3, message);
       assert.ok(Math.abs(actual.width / turned - expected.width) < 3, message);
     };
     /** A tilt of 12 degrees makes the box around a square logo this much wider. */
     const tilted = 1.186;
     await visit(page, origin);
+    await at(0);
     const shirt = '.model .print img';
     same(await spot(shirt), await spot('.artworks button:first-child img'), tilted);
     if (width > 860) {
@@ -301,7 +304,7 @@ for (const [width, height] of [
 
     // A press during the opening.
     await at(300);
-    await page.locator('.artworks button:last-child').click();
+    await press(page.locator('.artworks button:last-child'));
     await page.locator('.arriving').waitFor({ state: 'attached' });
     same(await spot(shirt), await spot('.artworks button:last-child'), tilted);
     if (width > 860) {
@@ -321,7 +324,7 @@ for (const [width, height] of [
     await finish(page);
     const left = await spot('.scene .print img');
     const scene = await spot('.scene');
-    await page.locator('.chooser h3 button').nth(1).click();
+    await press(page.locator('.chooser h3 button').nth(1));
     const moved = await spot('.scene');
     for (const nth of [1, 2, 3])
       same(await spot(`.lineup > :nth-child(${nth}) .print img`), {

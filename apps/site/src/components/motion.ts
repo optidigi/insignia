@@ -24,7 +24,7 @@ export function slide(logo: HTMLElement, from: DOMRect, timing: KeyframeAnimatio
   );
 }
 
-/** Plays once, from an inline script: that is before the first paint, but also without imports. */
+/** Plays once, from an inline script: that is early, but also without imports. */
 export function opening(fly: typeof slide) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const find = (selector: string) => document.querySelector<HTMLElement>(selector)!;
@@ -36,6 +36,8 @@ export function opening(fly: typeof slide) {
   // On a phone the order is below the screen.
   if (innerWidth < 861) return;
   const ordered = find('.mini .print img');
+  // The order is measured 12 pixels low: it rises on opening.
+  place.y += 12;
   fly(ordered, place, { ...timing, delay: 600 });
   ordered.animate({ opacity: [0, 0] }, 600);
 }
