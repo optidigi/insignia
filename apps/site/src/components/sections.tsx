@@ -324,7 +324,7 @@ function Plans({ t }: { t: Translate }) {
               <p>{subtitle}</p>
               <div class="price">
                 <strong>${price}</strong>
-                <span>{index ? t('USD / 30 days', 'USD / 30 dagen') : t('Free plan', 'Gratis abonnement')}</span>
+                <span>{index ? t('Per 30 days', 'Per 30 dagen') : t('Free plan', 'Gratis abonnement')}</span>
               </div>
               <ul>
                 {list.map((item) => (
