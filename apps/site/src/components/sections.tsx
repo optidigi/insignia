@@ -200,81 +200,44 @@ function Features({ data, t, open }: SectionProps) {
 function Plans({ t }: { t: Translate }) {
   const tiers = ['Free', 'Standard', 'Pro'];
   const all = t('All', 'Alle');
+  const none = t('None', 'Geen');
+  const unlimited = t('No limit', 'Geen limiet');
   const later = t('Artwork after checkout', 'Ontwerp na het afrekenen');
   const everyPlan = [true, true, true];
-  const onlyPro = [false, false, true];
   const groups: [heading: string, rows: [label: string, perPlan: (string | boolean)[]][]][] = [
     [
-      t('For your shoppers', 'Voor je klanten'),
+      t('For shoppers', 'Voor klanten'),
       [
-        [t('Live preview on your own product photos', 'Live voorbeeld op je eigen productfoto’s'), everyPlan],
-        [t('Choice of position and size', 'Keuze uit posities en formaten'), everyPlan],
-        [t('Moving the artwork where you allow it', 'Ontwerp verschuiven waar jij dat toestaat'), everyPlan],
-        [t('SVG, PNG and JPEG uploads up to 20 MB', 'SVG-, PNG- en JPEG-bestanden tot 20 MB'), everyPlan],
-        [
-          t(
-            'Dimensions in cm and a low resolution warning on measured products',
-            'Bij opgemeten producten: afmetingen in cm en een waarschuwing bij lage resolutie',
-          ),
-          everyPlan,
-        ],
-        [t('Editing a design from the cart', 'Personalisatie aanpassen vanuit de winkelwagen'), everyPlan],
+        [t('Live preview', 'Live voorbeeld'), everyPlan],
+        [t('Move artwork', 'Ontwerp verschuiven'), everyPlan],
+        ['Uploads (SVG, PNG, JPEG)', ['20 MB', '20 MB', '20 MB']],
+        [t('Low resolution warning', 'Waarschuwing bij lage resolutie'), everyPlan],
+        [t('Quantities per size and colour', 'Aantallen per maat en kleur'), everyPlan],
+        [t('Edit from cart', 'Aanpassen vanuit winkelwagen'), everyPlan],
+        [t('Languages', 'Talen'), ['6', '6', '6']],
+        [t('Multi-currency', 'Meerdere valuta’s'), everyPlan],
       ],
     ],
     [
-      t('Setup and prices', 'Instellingen en prijzen'),
+      t('Setup', 'Instellen'),
       [
-        [t('Live customizable products', 'Producten met personalisatie'), ['1', all, all]],
-        [
-          t('Copy a setup to other products', 'Instellingen naar andere producten kopiëren'),
-          [false, false, t('100 at once', '100 tegelijk')],
-        ],
-        [t('Several print areas per product', 'Meerdere decoratieplekken per product'), everyPlan],
-        [t('Your own photo for each colour or variant', 'Een eigen foto per kleur of variant'), everyPlan],
-        [t('Your own decoration methods and sizes', 'Je eigen decoratiemethoden en formaten'), everyPlan],
-        [
-          t('A price for each print area, method and size', 'Een prijs per decoratieplek, methode en formaat'),
-          everyPlan,
-        ],
-        [t('Preview in store before you publish', 'Voorbeeld in je webshop voordat je publiceert'), everyPlan],
+        [t('Products', 'Producten'), ['1', all, all]],
+        [t('Multiple print areas', 'Meerdere decoratieplekken'), everyPlan],
+        [t('Photo per variant', 'Foto per variant'), everyPlan],
+        [t('Custom methods and sizes', 'Eigen methoden en formaten'), everyPlan],
+        [t('Custom pricing', 'Eigen prijzen'), everyPlan],
+        [t('Copy setup', 'Instellingen kopiëren'), [false, false, t('100 at once', '100 tegelijk')]],
       ],
     ],
     [
-      t('Selling', 'Verkopen'),
+      t('Orders', 'Bestellingen'),
       [
-        [later, onlyPro],
-        [t('Quantities by colour and size in one design', 'Aantallen per kleur en maat in één ontwerp'), everyPlan],
-        [
-          t('Shopify checkout, with your Shopify discounts', 'Afrekenen via Shopify, met je Shopify-kortingen'),
-          everyPlan,
-        ],
-        [t('Prices in the shopper’s currency', 'Prijzen in de valuta van je klant'), everyPlan],
-        [
-          t(
-            'Designer in English, Dutch, German, French, Spanish and Italian',
-            'Designer in het Nederlands, Engels, Duits, Frans, Spaans en Italiaans',
-          ),
-          everyPlan,
-        ],
-      ],
-    ],
-    [
-      t('Orders and production', 'Bestellingen en productie'),
-      [
-        [
-          t(
-            'Orders per download of production sheets and artwork',
-            'Bestellingen per download van productiebladen en ontwerpen',
-          ),
-          ['1', '1', '20'],
-        ],
-        [t('Original artwork files for each order', 'Originele ontwerpbestanden per bestelling'), everyPlan],
-        [t('A production sheet for each order', 'Een productieblad per bestelling'), everyPlan],
-        [t('The design on Shopify’s order page', 'Het ontwerp op de bestelpagina van Shopify'), everyPlan],
-        [
-          t('No order limit and no fee per order', 'Geen limiet aan bestellingen en geen kosten per bestelling'),
-          everyPlan,
-        ],
+        [t('Number of orders', 'Aantal bestellingen'), [unlimited, unlimited, unlimited]],
+        [t('Fee per order', 'Kosten per bestelling'), [none, none, none]],
+        [t('Original artwork files', 'Originele bestanden'), everyPlan],
+        [t('Production sheets', 'Productiebladen'), everyPlan],
+        [t('Bulk download', 'Bulkdownload'), [false, false, '20 orders']],
+        [later, [false, false, true]],
       ],
     ],
   ];
