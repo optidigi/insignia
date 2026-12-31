@@ -351,7 +351,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
       orders: { now: 0, before: 0 },
       cart: { state: 'off' },
       missing: ['shoppers', 'plans'],
-      plans: { stores: expect.arrayContaining([{ plan: 'free', stores: 2 }]) },
+      plans: { stores: expect.arrayContaining([{ plan: 'free', stores: [expect.anything(), expect.anything()] }]) },
     });
     const pause = async (to: 'on' | 'off') => {
       const change = { action: 'pause', feature, to } as const;
