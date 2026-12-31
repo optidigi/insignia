@@ -106,7 +106,8 @@ test('undo stops at a saved setup, and the demo goes on without placements', asy
   await width.fill('24');
   await press('Save');
   await width.fill('30');
-  await width.blur();
+  await width.press('Tab');
+  assert.ok(await focused(demo.getByRole('textbox', { name: 'Height', exact: true })));
   await width.fill('32');
   const widths = [];
   for (let i = 0; i < 3; i++) {

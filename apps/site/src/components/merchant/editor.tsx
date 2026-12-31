@@ -25,7 +25,12 @@ function Bar({ t, editor, preview }: Part & Pick<MerchantProps, 'preview'>) {
         {t('More actions', 'Meer acties')}
         <Icon n="down" />
       </span>
-      <button type="button" class="outlined" onClick={(e) => (refusal ? refuse(setup) : preview(store(), e))}>
+      <button
+        type="button"
+        class="outlined"
+        onClick={(e) => (refusal ? refuse(setup) : preview(store(), e))}
+        onBlur={() => refuse(undefined)}
+      >
         <Icon n="store" />
         {t('Preview in store', 'Voorbeeld in webshop')}
       </button>
@@ -157,7 +162,7 @@ export function MerchantEditor({ t, data, preview }: MerchantProps) {
   );
   const views = t('Views & placements', 'Aanzichten & plekken');
   return (
-    <div class={hidden ? 'app alone' : 'app'} ref={app} onFocusOut={editor.endStep}>
+    <div class={hidden ? 'app alone' : 'app'} ref={app} onFocusIn={editor.endStep}>
       <Bar {...{ t, editor, preview }} />
       <div class="panels" data-panel={panel}>
         <div class="tabs">

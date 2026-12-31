@@ -666,7 +666,7 @@
     display: none;
   }
 }
-@media (max-width: 960px) {
+@media (max-width: 1180px) {
   .unsaved > div {
     top: auto;
     bottom: 14px;
