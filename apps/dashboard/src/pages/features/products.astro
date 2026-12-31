@@ -1,0 +1,47 @@
+---
+import Heading from '../../components/Heading.astro';
+import Page from '../../components/Page.astro';
+import StoreName from '../../components/StoreName.astro';
+import Layout from '../../layouts/Layout.astro';
+import { changeUrl } from '../../lib/change.ts';
+import { formatDay, shortDomain } from '../../lib/format.ts';
+import { limitText } from '../../lib/words.ts';
+
+/** How many products a store can have live: by plan, and for the stores with their own number. */
+const { data, inView } = Astro.locals;
+const own = (await data.productLimits()).sort((a, b) => Number(a.exception.ended) - Number(b.exception.ended));
+const plans = [
+  ['1', 'product on Free'],
+  ['No limit', 'on Standard'],
+  ['No limit', 'on Pro'],
+];
+---
+
+<Layout title="Number of products" parent="/features">
+  <Page title="Number of products" note="How many products a store can have live." back={{ href: '/features', name: 'Features' }}>
+    <div slot="act" class="acts"><a class="button primary" data-opens="dialog" href={inView('/choose?action=products')}>Change it for a store</a></div>
+    <Heading title="Who gets what" />
+    <div class="card figures facts">{plans.map(([limit, plan]) => <div><span class="font-medium"><b>{limit}</b> {plan}</span></div>)}</div>
+    <Heading title="Stores with their own number" />
+    {own.length ? (
+      <table class="listing limits">
+        <thead><tr><th scope="col">Store</th><th scope="col">Products</th><th scope="col" class="computer">Until</th><th scope="col"><span class="sr-only">Change</span></th></tr></thead>
+        <tbody>
+          {own.map(({ store, exception: { limit, until, ended } }) => {
+            const end = `${ended ? 'ended on ' : ''}${until ? formatDay(until) : 'no end date'}`;
+            return (
+              <tr>
+                <td title={shortDomain(store.domain)}><StoreName store={store} cover /><span class="quiet small phone">{ended ? end : until ? `until ${end}` : end}</span></td>
+                <td>{limitText(limit)}</td>
+                <td class="computer quiet">{end}</td>
+                <td class="n">{!ended && <a class="more tap" data-opens="dialog" href={inView(changeUrl({ action: 'products', storeId: store.id, to: 'default', until: null }))}>End<span class="sr-only"> the own number of {shortDomain(store.domain)}</span></a>}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    ) : (
+      <p class="card row quiet">None. Every store has what its plan gives.</p>
+    )}
+  </Page>
+</Layout>

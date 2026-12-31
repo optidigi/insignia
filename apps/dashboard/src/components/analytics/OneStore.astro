@@ -1,0 +1,38 @@
+---
+import Done from '@lucide/astro/icons/check';
+import type { Analytics } from '../../data/analytics.ts';
+import type { StoreQuery } from '../../data/numbers.ts';
+import { count, shortDay } from '../../lib/format.ts';
+import { planText } from '../../lib/words.ts';
+import StoresLink from '../StoresLink.astro';
+
+/** The only store there is: how far it is, instead of who makes up a number. */
+interface Props {
+  query: StoreQuery;
+  one: NonNullable<Analytics['one']>;
+}
+const { query, one } = Astro.props;
+const { store, firstOrder } = one;
+const now = Astro.locals.data.now();
+const sold =
+  firstOrder &&
+  (firstOrder.days === null
+    ? shortDay(firstOrder.at, now)
+    : firstOrder.days
+      ? `after ${count(firstOrder.days, 'day')}`
+      : 'the same day');
+const steps: [name: string, done: boolean, when?: string | null][] = [
+  ['Installed', true, shortDay(store.firstInstalledAt, now)],
+  ['Set up', store.setUpProducts > 0],
+  ['Product live', store.liveProducts > 0],
+  ['First order', sold !== null, sold],
+];
+---
+
+<h2 class="strong">This store</h2>
+<ul class="checks">
+  {steps.map(([name, done, when]) => <li class={done ? 'done' : undefined}><i>{done && <Done aria-hidden="true" />}</i><span class="text">{name}</span><span class="small">{done ? when : 'not yet'}</span></li>)}
+</ul>
+<h3 class="sub">Plan</h3>
+<p>{planText(store.plan).name}</p>
+<p class="goes"><StoresLink query={query} stores={[store]} order="orders" /></p>

@@ -1,0 +1,20 @@
+---
+import Chevron from '@lucide/astro/icons/chevron-right';
+import type { StoreQuery } from '../data/numbers.ts';
+import type { StoreRef } from '../data/types.ts';
+import { canName, chosenHref, type Order, orderNames } from '../lib/stores.ts';
+
+/** Opens the stores behind something. Nothing when there are none. */
+interface Props {
+  query: StoreQuery;
+  stores: readonly StoreRef[];
+  /** How they are sorted when there are too many to name. */
+  order: Order;
+  text?: string | undefined;
+}
+const { query, stores, order, text } = Astro.props;
+const some = stores.length === 1 ? 'Show this store' : `Show these ${stores.length} stores`;
+const says = canName(stores) ? (text ?? some) : `Show all stores, ${orderNames[order]}`;
+---
+
+{stores.length > 0 && <a class="go" href={Astro.locals.inView(chosenHref(query, stores, order))}>{says}<Chevron aria-hidden="true" /></a>}

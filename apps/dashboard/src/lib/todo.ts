@@ -1,47 +1,69 @@
 import type { Crashes, Problem, SystemOverview } from '../data/types.ts';
-import { errorIssues, type Issue, type Job, problemIssues } from './issues.ts';
-import { daysLeft, problemPlace } from './problems.ts';
-import { systemProblems, unreadChecks } from './system.ts';
+import { errorIssues, type Issue, isError, isGrowing, problemIssues } from './issues.ts';
+import { isPressing } from './problems.ts';
+import { checkReport, systemProblems, unreadChecks } from './system.ts';
 
-/** A deadline with fewer days left than this stands above everything else. */
-const SOON = 20;
+/** One order or email, or work of ours that nobody waits for. */
+const SMALL = new Set(['order-unread', 'email-uncertain', 'message-failed', 'file-cleanup']);
+/** How long an error that isn't seen again still counts as one of today. */
+const RECENT = 2 * 24 * 60 * 60_000;
 
-/** Everything that is open, by what we do about it. `system` is null where another view already shows it. */
+/** The worst is 0: it grows, or Shopify's deadline is close. Then what stops a store, a later deadline, and the rest. */
+function weight(issue: Issue, now: Date): 0 | 1 | 2 | 3 {
+  const [first] = issue.problems;
+  if (first?.dueAt) return isPressing(first, now) ? 0 : 2;
+  if (isError(issue)) {
+    if (isGrowing(issue.error)) return 0;
+    return now.getTime() - Date.parse(issue.lastAt) < RECENT ? 1 : 3;
+  }
+  return first && SMALL.has(first.kind) ? 3 : 1;
+}
+export const issueLook = (issue: Issue, now: Date) =>
+  issue.job ? (['bad', 'bad', 'wait', ''] as const)[weight(issue, now)] : '';
+const dueAt = ({ problems: [first] }: Issue) => first?.dueAt ?? '';
+
+/** Everything that is open. `system` is null where another view already shows it. */
 export function readTodo(
   found: { problems: readonly Problem[]; crashes: Crashes; system: SystemOverview | null },
   now: Date,
 ) {
-  const listed = found.problems.filter((problem) => problemPlace(problem) === '/errors');
-  const erasures = problemIssues(found.problems.filter((problem) => problemPlace(problem) === '/privacy'));
-  const errors = [...problemIssues(listed), ...errorIssues(found.crashes, now)];
-  const broken = found.system ? systemProblems(found.system, now) : [];
-  const soon = [...erasures, ...errors].filter(
-    ({ problems: [first], firstAt }) => first?.dueAt && daysLeft(firstAt, now) < SOON,
-  );
-  const urgent = soon.filter(({ job }) => job);
-  const needs = errors.filter(({ job }) => job);
-  const rest = [...needs, ...erasures].filter((issue) => issue.job && !urgent.includes(issue));
-  const of = (job: Job) => rest.filter((issue) => issue.job === job);
-  const inState = (state: Issue['state']) => errors.filter((issue) => issue.state === state);
-  const [wait, bug] = [inState('wait'), inState('bug')];
+  const { crashes, system } = found;
+  const issues = [...problemIssues(found.problems), ...errorIssues(crashes, now).sort((a, b) => b.stores - a.stores)];
+  const broken = system
+    ? systemProblems(system, now).map((check) => ({ ...check, report: checkReport(check, system, now) }))
+    : [];
+  const needs = issues
+    .filter(({ job }) => job)
+    .sort((a, b) => weight(a, now) - weight(b, now) || dueAt(a).localeCompare(dueAt(b)));
+  const inState = (state: Issue['state']) => issues.filter((issue) => issue.state === state);
+  const wait = inState('wait');
+  const count = broken.length + needs.length;
   return {
-    /** Parts of the system that the monitor doesn't tell about. */
-    unread: found.system ? unreadChecks(found.system) : [],
-    broken,
-    urgent,
-    /** Not in the count, but the days go on. */
-    passedSoon: soon.filter(({ state }) => state === 'passed'),
-    jobs: { write: of('write'), retry: of('retry'), report: of('report') },
-    other: of('other'),
-    count: broken.length + urgent.length + rest.length,
-    /** What Errors lists. Privacy requests have their own page, but what was passed on stands together. */
-    errors: {
-      all: [...needs, ...wait, ...bug],
-      needs,
-      asked: inState('asked'),
-      passed: [...erasures, ...errors].filter(({ state }) => state === 'passed'),
-      wait,
-      bug,
+    /** What can't be known now: why PostHog's errors are missing, and the parts that the monitor doesn't tell about. */
+    unread: {
+      errors: crashes.state === 'read' ? null : crashes.state,
+      checks: system ? unreadChecks(system, now) : [],
     },
+    broken,
+    needs,
+    wait,
+    asked: inState('asked'),
+    passed: inState('passed'),
+    /** What needs someone. */
+    count,
+    /** The number at Errors: that, and what solves itself. */
+    open: count + wait.length,
   };
+}
+export type Todo = ReturnType<typeof readTodo>;
+
+/** The menu, Home and Errors all read it here, so that their numbers are the same. */
+export async function todoOf({ data, view }: Pick<App.Locals, 'data' | 'view'>, crashes: Promise<Crashes>) {
+  const [problems, found, system] = await Promise.all([
+    data.problems(),
+    crashes,
+    // What is about both views is said once.
+    view === 'live' ? data.system() : null,
+  ]);
+  return readTodo({ problems, crashes: found, system }, data.now());
 }

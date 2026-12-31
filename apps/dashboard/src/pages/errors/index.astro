@@ -1,96 +1,71 @@
 ---
 import Out from '@lucide/astro/icons/arrow-up-right';
-import Act from '../../components/Act.astro';
 import Empty from '../../components/Empty.astro';
+import IssueRow from '../../components/IssueRow.astro';
 import Page from '../../components/Page.astro';
-import PassedOn from '../../components/PassedOn.astro';
-import PutBack from '../../components/PutBack.astro';
-import Row from '../../components/Row.astro';
-import SeenAt from '../../components/SeenAt.astro';
 import Status from '../../components/Status.astro';
 import StoreName from '../../components/StoreName.astro';
 import Tabs from '../../components/Tabs.astro';
 import Time from '../../components/Time.astro';
+import TodoRows from '../../components/TodoRows.astro';
+import UnreadRows from '../../components/UnreadRows.astro';
 import Layout from '../../layouts/Layout.astro';
-import { count, personName } from '../../lib/format.ts';
-import { type Issue, isError, issueHref, issueStates, listedAt } from '../../lib/issues.ts';
-import { readTodo } from '../../lib/todo.ts';
+import { personName } from '../../lib/format.ts';
+import { todoOf } from '../../lib/todo.ts';
 import { changeText } from '../../lib/words.ts';
 
-const FILTERS = {
-  all: { name: 'All', nothing: 'No open problems' },
-  needs: { name: 'Needs you', nothing: 'Nothing needs you' },
-  waiting: { name: 'Solves itself', nothing: 'Nothing is being tried again' },
-  bug: { name: 'Bugs', nothing: 'No open bugs' },
-  handled: { name: 'Handled', nothing: 'Nothing handled yet' },
-} as const;
-type Filter = keyof typeof FILTERS;
 const { data, inView } = Astro.locals;
-const now = data.now();
-const [problems, crashes, handled] = await Promise.all([data.problems(), data.crashes(), data.handled()]);
-const { errors } = readTodo({ problems, crashes, system: null }, now);
+const [todo, handled] = await Promise.all([todoOf(Astro.locals, data.crashes()), data.handled()]);
+const told = [...todo.asked, ...todo.passed];
 // What still waits is a row of its own.
-const open = new Set([
-  ...problems.map(({ id }) => id),
-  ...(crashes.state === 'read' ? crashes.groups.map(({ id }) => id) : []),
-]);
+const open = new Set(
+  [...todo.needs, ...todo.wait, ...told].flatMap(({ id, problems }) => [id, ...problems.map((one) => one.id)]),
+);
 const done = handled.filter(
   ({ change }) => change.action !== 'asked' || (change.to === 'sent' && !open.has(change.problemId)),
 );
-const names = Object.keys(FILTERS) as Filter[];
-const filter = names.find((name) => name === Astro.url.searchParams.get('show')) ?? 'all';
-const lists: Record<Filter, Issue[]> = {
-  all: errors.all,
-  needs: errors.needs,
-  waiting: errors.wait,
-  bug: errors.bug,
-  handled: [...errors.asked, ...errors.passed],
+const TABS = {
+  needs: { name: 'Needs someone', href: '/errors', count: todo.count },
+  waiting: { name: 'Solves itself', href: '/errors?show=waiting', count: todo.wait.length },
+  handled: { name: 'Handled', href: '/errors?show=handled', count: told.length + done.length },
 };
-const link = (name: Filter) => (name === 'all' ? '/errors' : `/errors?show=${name}`);
-const issues = lists[filter];
-const unread = crashes.state !== 'read' && filter !== 'handled';
-const times = (issue: Issue) => (isError(issue) ? issue.error.times : null);
+const names = Object.keys(TABS) as (keyof typeof TABS)[];
+const tab = names.find((name) => name === Astro.url.searchParams.get('show')) ?? 'needs';
+const back = inView(TABS[tab].href);
+const unread = todo.unread.errors !== null || todo.unread.checks.length > 0;
 ---
 
 <Layout title="Errors" parent="/errors">
-  <Page title="Errors" note="Everything that went wrong, also what solves itself">
-    <Tabs slot="bar" label="Show" items={names.map((name) => ({ href: link(name), name: FILTERS[name].name, count: lists[name].length + (name === 'handled' ? done.length : 0), current: name === filter }))} />
-    {
-      unread && (
-        <div class="card row"><Status kind="wait">{crashes.state === 'off' ? 'Not every error can be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so errors may be missing here. Try again in a few minutes.'}</Status></div>
-      )
-    }
-    <ul class="card">
-      {issues.map((issue) => (
-        <Row title={issue.title} href={issueHref(issue.id)} opens="sheet">
-          <Fragment slot="about">
-            {issue.store ? <StoreName store={issue.store} /> : isError(issue) && issue.stores > 0 ? <SeenAt issue={issue} /> : issue.stores > 0 ? count(issue.stores, 'store') : 'Insignia itself'}
-            {issue.detail && ` · ${issue.detail}`}
-            {times(issue) !== null && ` · at least ${count(times(issue) ?? 0, 'time')}`}
-            {issue.state === 'wait' && ` · ${issue.next}`}{filter === 'all' && issue.state === 'bug' && ` · ${issueStates.bug}`} · {issue.state === 'passed' && issue.told ? <PassedOn told={issue.told} /> : <Time at={listedAt(issue)} />}
-          </Fragment>
-          {issue.told ? (
-            <div class="act"><Status kind="good">{issueStates[issue.state]}</Status><PutBack issue={issue} back={inView(link(filter))} /></div>
-          ) : isError(issue) && issue.state === 'bug' ? (
-            <a class="button" href={issue.error.url} rel="noreferrer">Open<span class="sr-only"> in PostHog</span><Out class="out" aria-hidden="true" /></a>
-          ) : (
-            <Act issue={issue} back={inView(link(filter))} />
-          )}
-        </Row>
-      ))}
-      {filter === 'handled' && done.map((entry) => (
-        <li class="row">
-          <div class="text">
-            <p class="font-medium first-letter:uppercase">{changeText(entry)}</p>
-            <p class="quiet small">{entry.store && <Fragment><StoreName store={entry.store} /> · </Fragment>}{personName(entry.by)} · <Time at={entry.at} />{entry.reason && ` · “${entry.reason}”`}</p>
-          </div>
-          <Status kind="good">{entry.change.action === 'retry' ? 'Tried again' : entry.change.action === 'asked' ? (entry.report ? 'Passed on' : 'Message sent') : 'Handled'}</Status>
-        </li>
-      ))}
-      {issues.length === 0 && (filter !== 'handled' || done.length === 0) && (
-        <li><Empty title={unread ? 'No other open problems' : FILTERS[filter].nothing} good={!unread && filter !== 'handled'}>{filter === 'handled' && 'What you wrote about, passed on, tried again or marked as handled shows up here.'}</Empty></li>
+  <Page title="Errors" note="Everything that went wrong, worst first">
+    <Tabs slot="bar" label="Show" items={names.map((name) => ({ ...TABS[name], current: name === tab }))} />
+    <ul class:list={['card', tab === 'needs' && 'todo']}>
+      {tab === 'needs' ? (
+        <Fragment>
+          <TodoRows todo={todo} back={back} names />
+          {!todo.count && !unread && <li><Empty title="Nothing needs you" good /></li>}
+        </Fragment>
+      ) : tab === 'waiting' ? (
+        <Fragment>
+          <UnreadRows unread={todo.unread} />
+          {todo.wait.map((issue) => <IssueRow issue={issue} back={back} names />)}
+          {!todo.wait.length && !unread && <li><Empty title="Nothing is being tried again" good /></li>}
+        </Fragment>
+      ) : (
+        <Fragment>
+          {told.map((issue) => <IssueRow issue={issue} back={back} names />)}
+          {done.map((entry) => (
+            <li class="row">
+              <div class="text">
+                <p class="font-medium first-letter:uppercase">{changeText(entry)}</p>
+                <p class="quiet small">{entry.store && <Fragment><StoreName store={entry.store} /> · </Fragment>}{personName(entry.by)} · <Time at={entry.at} />{entry.reason && ` · “${entry.reason}”`}</p>
+              </div>
+              <Status kind="good">{entry.change.action === 'retry' ? 'Tried again' : entry.change.action === 'asked' ? (entry.report ? 'Passed on' : 'Message sent') : 'Handled'}</Status>
+            </li>
+          ))}
+          {!told.length && !done.length && <li><Empty title="Nothing handled yet">What you wrote about, passed on, tried again or marked as handled shows up here.</Empty></li>}
+        </Fragment>
       )}
     </ul>
-    {filter === 'bug' && <p class="note"><a class="inline-flex items-center gap-1 tap" href="https://eu.posthog.com/error-tracking" rel="noreferrer">All errors in PostHog<Out class="icon" aria-hidden="true" /></a></p>}
+    {tab === 'needs' && <p class="note"><a class="inline-flex items-center gap-1 tap" href="https://eu.posthog.com/error-tracking" rel="noreferrer">All errors in PostHog<Out class="icon" aria-hidden="true" /></a></p>}
   </Page>
 </Layout>

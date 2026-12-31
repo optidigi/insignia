@@ -12,37 +12,24 @@ export type DashboardStore = StoreRef & {
   test: boolean;
   markedTest: boolean;
   developmentStore: boolean;
+  /** Of its first installation, and of this one. */
+  firstInstalledAt: string;
   installedAt: string;
   uninstalledAt: string | null;
   plan: { plan: 'none' | 'free' | 'standard' | 'pro'; at: string; paid: boolean | null } | null;
   /** Products with a setup, live or not. */
   setUpProducts: number;
   liveProducts: number;
-  orders: {
-    lastDay: number;
-    dayBefore: number;
-    last30Days: number;
-    total: number;
-    lastAt: string | null;
-    /** The last 30 times 24 hours, oldest first. */
-    days: number[];
-  };
+  /** `perDay`: by UTC day, for the last 180 whole ones and today. A day without orders isn't in it. */
+  orders: { total: number; firstAt: string | null; lastAt: string | null; perDay: { [day: string]: number } };
   /** The steps of Getting started that the store ticked, and `test` once an order was read. */
   ticked: string[];
   statistics: boolean;
   /** How PostHog knows the store, if it ever sent something. */
   analyticsId: string | null;
 };
-export type DashboardInstallation = {
-  storeId: string;
-  /** False when the store came back. */
-  first: boolean;
-  installedAt: string;
-  uninstalledAt: string | null;
-  test: boolean;
-  /** The store's data is gone. */
-  erased: boolean;
-};
+/** Its dates outlive the store's data. */
+export type DashboardErasedStore = Pick<DashboardStore, 'firstInstalledAt' | 'installedAt' | 'uninstalledAt' | 'test'>;
 export type DashboardProduct = {
   title: string | null;
   state: 'live' | 'draft' | 'publishing' | 'stopped' | 'off' | 'deleted';
@@ -121,8 +108,10 @@ export type DashboardChange = {
   at: string;
   by: string;
   store: StoreRef | null;
+  stores: number;
   action:
     | 'feature_setting'
+    | 'feature_pause'
     | 'store_exception'
     | 'test_store'
     | 'statistics_off'
@@ -130,9 +119,13 @@ export type DashboardChange = {
     | 'order_problem_handled'
     | 'store_asked';
   about: string | null;
+  /** What it was before, and what it became. */
+  from: unknown;
   to: unknown;
   /** The order's name, for a problem of an order. */
   order: string | null;
+  /** The name that the group has now with which the store was given a feature. Null without one, or once it is deleted. */
+  group: string | null;
   reason: string | null;
 };
 
@@ -141,6 +134,10 @@ const iso = (time: string) => sql.raw(`to_char(${time} AT TIME ZONE 'UTC', 'YYYY
 /** An erased store keeps its row, without its address. */
 const store = sql`CASE WHEN s.shop_domain NOT LIKE '%.erased.invalid'
   THEN jsonb_build_object('id', s.shop_id, 'domain', s.shop_domain) END`;
+const firstInstalledAt = iso('(SELECT min(g.activated_at) FROM installation_generations g WHERE g.shop_id=s.shop_id)');
+/** Its data is gone, or going. */
+const isErased = sql`EXISTS (SELECT 1 FROM shop_privacy_fences f
+  WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation)`;
 const installed = sql`SELECT s.shop_id, s.current_generation AS generation FROM shops s
   JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
   WHERE i.deactivated_at IS NULL`;
@@ -286,26 +283,24 @@ export function createDashboardRepository(db: Kysely<Database>) {
           FROM purchase_orders o
         ), orders AS (
           SELECT shop_id, count(*) FILTER (WHERE sold) AS total,
-            count(*) FILTER (WHERE sold AND at>now()-interval '1 day') AS last_day,
-            count(*) FILTER (WHERE sold AND at>now()-interval '2 days' AND at<=now()-interval '1 day') AS day_before,
-            count(*) FILTER (WHERE sold AND at>now()-interval '30 days') AS month, max(at) FILTER (WHERE sold) AS last_at
+            min(at) FILTER (WHERE sold) AS first_at, max(at) FILTER (WHERE sold) AS last_at
           FROM seen GROUP BY shop_id
         ), days AS (
-          SELECT shop_id, jsonb_object_agg(age, orders) AS orders FROM (
-            SELECT shop_id, greatest(0, floor(extract(epoch FROM now()-at)/86400))::int AS age, count(*) AS orders
-            FROM seen WHERE sold AND at>now()-interval '30 days' GROUP BY 1, 2
+          SELECT shop_id, jsonb_object_agg(day, orders) AS orders FROM (
+            SELECT shop_id, (at AT TIME ZONE 'UTC')::date AS day, count(*) AS orders
+            FROM seen WHERE sold AND at>=(date_trunc('day', now() AT TIME ZONE 'UTC')-interval '180 days') AT TIME ZONE 'UTC'
+            GROUP BY 1, 2
           ) one GROUP BY shop_id
         ), products AS (SELECT shop_id, count(*) AS set_up, count(*) FILTER (WHERE state='live') AS live
           FROM dashboard_products GROUP BY shop_id)
         SELECT s.shop_id AS id, s.shop_domain AS domain, ${isTestStore} AS test, ${isMarkedTest} AS "markedTest",
-          ${isDevelopmentStore} AS "developmentStore", ${iso('i.activated_at')} AS "installedAt",
+          ${isDevelopmentStore} AS "developmentStore", ${firstInstalledAt} AS "firstInstalledAt",
+          ${iso('i.activated_at')} AS "installedAt",
           ${iso('i.deactivated_at')} AS "uninstalledAt",
           CASE WHEN p.shop_id IS NOT NULL THEN jsonb_build_object('plan', p.plan, 'at', ${iso('p.seen_at')}, 'paid', p.paid) END AS plan,
           coalesce(r.set_up, 0)::int AS "setUpProducts", coalesce(r.live, 0)::int AS "liveProducts",
-          jsonb_build_object('lastDay', coalesce(o.last_day, 0), 'dayBefore', coalesce(o.day_before, 0),
-            'last30Days', coalesce(o.month, 0), 'total', coalesce(o.total, 0), 'lastAt', ${iso('o.last_at')},
-            'days', (SELECT jsonb_agg(coalesce(days.orders->ago::text, '0') ORDER BY ago DESC)
-              FROM generate_series(0, 29) AS ago)) AS orders,
+          jsonb_build_object('total', coalesce(o.total, 0), 'firstAt', ${iso('o.first_at')},
+            'lastAt', ${iso('o.last_at')}, 'perDay', coalesce(days.orders, '{}')) AS orders,
           coalesce(m.guidance->'completedSteps', '[]') || CASE WHEN o.shop_id IS NULL THEN '[]' ELSE '["test"]' END::jsonb
             AS ticked,
           coalesce(m.usage_statistics, true) AS statistics, a.analytics_id::text AS "analyticsId"
@@ -313,17 +308,13 @@ export function createDashboardRepository(db: Kysely<Database>) {
           LEFT JOIN store_plans p ON p.shop_id=s.shop_id LEFT JOIN merchant_preferences m ON m.shop_id=s.shop_id
           LEFT JOIN orders o ON o.shop_id=s.shop_id LEFT JOIN days ON days.shop_id=s.shop_id
           LEFT JOIN products r ON r.shop_id=s.shop_id LEFT JOIN store_analytics a ON a.shop_id=s.shop_id
-        WHERE NOT EXISTS (SELECT 1 FROM shop_privacy_fences f
-          WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation)`),
-    /** Every installation there ever was. Its dates outlive the store's erasure. */
-    installations: () =>
-      rows(sql<DashboardInstallation>`
-        SELECT i.shop_id AS "storeId", i.generation=1 AS first, ${iso('i.activated_at')} AS "installedAt",
-          ${iso('i.deactivated_at')} AS "uninstalledAt", ${isTestStore} AS test,
-          EXISTS (SELECT 1 FROM shop_privacy_fences f
-            WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation) AS erased
-        FROM installation_generations i JOIN shops s ON s.shop_id=i.shop_id
-        ORDER BY i.activated_at, i.shop_id`),
+        WHERE NOT ${isErased}`),
+    erased: () =>
+      rows(sql<DashboardErasedStore>`
+        SELECT ${firstInstalledAt} AS "firstInstalledAt", ${iso('i.activated_at')} AS "installedAt",
+          ${iso('i.deactivated_at')} AS "uninstalledAt", ${isTestStore} AS test
+        FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
+        WHERE ${isErased}`),
     async products(shopId: string, atMost: number): Promise<{ total: number; newest: DashboardProduct[] }> {
       const found = await rows(sql<DashboardProduct & { total: number }>`
         SELECT title, state, ${iso('changed_at')} AS "changedAt", (count(*) OVER ())::int AS total
@@ -387,34 +378,40 @@ export function createDashboardRepository(db: Kysely<Database>) {
       if (!found) throw new Error('Dashboard facts unavailable');
       return found;
     },
-    /** Newest first. `feature`: who gets it, and its exceptions. `test`: only about test stores, or only the others with
-     * what is about no store. */
+    /** Newest first. `test`: only about test stores, or only the others with what is about no store. `problems`: only what
+     * was done about them. `together`: one line for all stores that were changed at once. */
     changes: ({
       shopId,
-      feature,
       ids,
       test,
+      problems = false,
+      together = false,
       atMost,
     }: {
       shopId?: string;
-      feature?: string;
       ids?: readonly string[];
       test?: boolean;
+      problems?: boolean;
+      together?: boolean;
       atMost: number;
     }) =>
       rows(sql<DashboardChange>`
         SELECT c.change_id::text AS id, ${iso('c.changed_at')} AS at, c.operator AS by, ${store} AS store, c.action,
-          c.subject AS about, c.new_value AS to, l.order_name AS order, c.reason
+          c.subject AS about, c.old_value AS from, c.new_value AS to, l.order_name AS order, g.name AS group, c.reason,
+          CASE WHEN ${together}::boolean AND c.action='store_exception' THEN (SELECT count(*)::int FROM operator_changes o
+            WHERE o.changed_at=c.changed_at AND o.action=c.action AND o.subject=c.subject) ELSE 1 END AS stores
         FROM operator_changes c LEFT JOIN shops s ON s.shop_id=c.shop_id
+        LEFT JOIN store_groups g ON g.group_id=c.group_id
         LEFT JOIN purchase_order_labels l ON l.shop_id=c.shop_id
           AND l.purchase_id=CASE WHEN c.subject ~ '^(order|email):' AND c.action IN ('order_problem_handled', 'store_asked')
             THEN split_part(c.subject, ':', 2)::uuid END
         WHERE (${shopId ?? null}::text IS NULL OR c.shop_id=${shopId ?? null})
-          AND (${feature ?? null}::text IS NULL
-            OR c.action IN ('feature_setting', 'store_exception') AND c.subject=${feature ?? null})
           AND (${ids ?? null}::bigint[] IS NULL OR c.change_id=ANY(${ids ?? null}::bigint[]))
           AND (${test ?? null}::boolean IS NULL OR CASE WHEN c.shop_id IS NULL
             THEN coalesce((c.new_value->>'test')::boolean, false) ELSE ${isTestStore} END=${test ?? null}::boolean)
+          AND (NOT ${problems}::boolean OR c.action IN ('failed_work_retry', 'order_problem_handled', 'store_asked'))
+          AND NOT (${together}::boolean AND c.action='store_exception' AND EXISTS (SELECT 1 FROM operator_changes o
+            WHERE o.changed_at=c.changed_at AND o.action=c.action AND o.subject=c.subject AND o.change_id>c.change_id))
         ORDER BY c.change_id DESC LIMIT ${atMost}`),
 
     async turnStatisticsOff(

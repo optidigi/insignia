@@ -1,0 +1,53 @@
+---
+import Done from '@lucide/astro/icons/check';
+import Clock from '@lucide/astro/icons/clock';
+import File from '@lucide/astro/icons/file';
+import Picture from '@lucide/astro/icons/image';
+import Store from '@lucide/astro/icons/store';
+import Tag from '@lucide/astro/icons/tag';
+import Down from '@lucide/astro/icons/trending-down';
+import Up from '@lucide/astro/icons/trending-up';
+import type { Analytics } from '../../data/analytics.ts';
+import type { StoreQuery } from '../../data/numbers.ts';
+import { findingWords, missingText, nothingText } from '../../lib/analytics.ts';
+import { analyticsHref, canName, chosenHref } from '../../lib/stores.ts';
+import StoreName from '../StoreName.astro';
+import StoresLink from '../StoresLink.astro';
+
+/** What stands out. On a phone each is one line, which opens its stores. */
+interface Props {
+  query: StoreQuery;
+  found: Analytics;
+}
+const { query, found } = Astro.props;
+const { filter, period } = query;
+const { inView } = Astro.locals;
+const icons = { up: Up, down: Down, file: File, image: Picture, clock: Clock, store: Store, plan: Tag };
+const alone = found.one !== null;
+const findings = found.findings.map((finding) => findingWords(finding, alone));
+---
+
+<section class:list={['card findings', `of-${findings.length}`]} aria-label="What stands out">
+  {
+    findings.map(({ icon, tone, says, short = says, names, about, stores, order, show }) => {
+      const Mark = icons[icon];
+      const href = stores.length && canName(stores) && !alone ? chosenHref(query, stores, order) : `${analyticsHref({ filter, period, show })}#numbers`;
+      return (
+        <div>
+          <span class:list={['tile', tone]}><Mark class="icon" aria-hidden="true" /></span>
+          <div class="min-w-0">
+            <h2 class="strong"><span class="computer">{says}</span><a class="cover phone" href={inView(href)}>{short}</a></h2>
+            <div class="computer">
+              {names.length && !alone ? (
+                <ul>{names.slice(0, 3).map(({ store, note }) => <li><StoreName store={store} period={period} cut /><span>{note}</span></li>)}</ul>
+              ) : about && <p class="quiet small mt-1">{about}</p>}
+              {!alone && <p class="mt-2 empty:hidden"><StoresLink query={query} stores={stores} order={order} /></p>}
+            </div>
+          </div>
+        </div>
+      );
+    })
+  }
+  {findings.length === 0 && <div><span class="tile tiny"><Done class="icon" aria-hidden="true" /></span><p><b>Nothing stands out in these {period} days.</b> <span class="quiet">{nothingText(found)}</span></p></div>}
+</section>
+{findings.length > 0 && found.missing.length > 0 && <p class="note mb-4!">{missingText(found)}</p>}

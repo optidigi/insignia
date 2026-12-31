@@ -1,0 +1,37 @@
+---
+import type { Analytics } from '../../data/analytics.ts';
+import type { StoreQuery, StoreRow } from '../../data/numbers.ts';
+import { count, shortDay } from '../../lib/format.ts';
+import { lackText } from '../../lib/stores.ts';
+import StoresLink from '../StoresLink.astro';
+import NameList from './NameList.astro';
+
+/** Who came and who left, beside each other. */
+interface Props {
+  query: StoreQuery;
+  found: Analytics;
+}
+const { query, found } = Astro.props;
+const { period } = query;
+const { data } = Astro.locals;
+const now = data.now();
+const { added, erased } = found;
+const kinds = Map.groupBy(await data.problems(), ({ store }) => store?.id ?? '');
+const lack = (store: StoreRow) => lackText(store, new Set(kinds.get(store.id)?.map(({ kind }) => kind)));
+---
+
+<div class="came">
+  <div>
+    <h2 class="strong">Who came, the last one first</h2>
+    {added.here.length === 0 && <p class="quiet mt-2">No new store that is still there.</p>}
+    <NameList period={period} stores={added.here.map((store) => ({ store, note: store.orders.now ? 'Sells' : lack(store) }))} />
+    <p class="goes"><StoresLink query={query} stores={added.here} order="installed" text="Show who came" /></p>
+  </div>
+  <div>
+    <h2 class="strong">Who left, the last one first</h2>
+    {!added.removed ? <p class="quiet mt-2">Not known with this filter: it only has stores as they are now.</p> : added.left.length === 0 && <p class="quiet mt-2">{added.removed.now ? 'No store that still has a name here.' : `No store in these ${period} days.`}</p>}
+    <NameList period={period} stores={added.left.map((store) => ({ store, note: shortDay(store.uninstalledAt ?? '', now) }))} />
+    <p class="goes"><StoresLink query={query} stores={added.left} order="installed" text="Show who left" /></p>
+  </div>
+</div>
+{erased > 0 && <p class="note mt-0! px-4 pb-4">{count(erased, 'store')} in these numbers {erased === 1 ? 'is' : 'are'} deleted, so {erased === 1 ? 'it has' : 'they have'} no name anymore.</p>}

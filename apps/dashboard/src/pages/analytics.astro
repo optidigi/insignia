@@ -1,150 +1,100 @@
 ---
-import Bars from '../components/Bars.astro';
-import Empty from '../components/Empty.astro';
-import Figure from '../components/Figure.astro';
+import Failures from '../components/analytics/Failures.astro';
+import Findings from '../components/analytics/Findings.astro';
+import NewStores from '../components/analytics/NewStores.astro';
+import OpenNumber from '../components/analytics/OpenNumber.astro';
+import Panel from '../components/analytics/Panel.astro';
+import Paying from '../components/analytics/Paying.astro';
+import Shoppers from '../components/analytics/Shoppers.astro';
+import Staying from '../components/analytics/Staying.astro';
+import CountLink from '../components/CountLink.astro';
+import FilterBar from '../components/FilterBar.astro';
 import Heading from '../components/Heading.astro';
 import NoMerchants from '../components/NoMerchants.astro';
-import NotRead from '../components/NotRead.astro';
+import NoStoreFits from '../components/NoStoreFits.astro';
+import Numbers from '../components/Numbers.astro';
 import Page from '../components/Page.astro';
-import Ranks from '../components/Ranks.astro';
-import Row from '../components/Row.astro';
-import StoreBars from '../components/StoreBars.astro';
-import StoreName from '../components/StoreName.astro';
-import Tabs from '../components/Tabs.astro';
-import UseLines from '../components/UseLines.astro';
-import { PERIODS, type Period } from '../data/analytics.ts';
+import type { Parts } from '../data/analytics.ts';
 import Layout from '../layouts/Layout.astro';
-import { failureNames, lackNames } from '../lib/analytics-words.ts';
-import { fullDay } from '../lib/days.ts';
+import { earlyText } from '../lib/analytics.ts';
 import { count } from '../lib/format.ts';
+import { analyticsHref, readStores } from '../lib/stores.ts';
 
-const input = Astro.url.searchParams;
-const period = PERIODS.find((days) => String(days) === input.get('days')) ?? 30;
-const link = (days: Period) => `/analytics${days === 30 ? '' : `?days=${days}`}`;
-const { data, view, inView } = Astro.locals;
-const { known, ever, installed, stores, started, stuck, shoppers, countedSince, statisticsOff } =
-  await data.analytics(period);
-const { counts, orderDays } = await data.overview();
-const ordered = orderDays.reduce((sum, day) => sum + day, 0);
-const kind = view === 'test' ? 'test store' : 'store';
-const before = (value: number) => `${value} in the ${period} days before`;
-const list = '/merchants?sort=installed';
-const notes = [
-  stores.returned && `The installed bars also count ${count(stores.returned, 'store')} that came back.`,
-].filter(Boolean);
-const { added, removed, returned } = stores;
-const nothing = known === 0 && !(added.now + added.before + removed.now + removed.before + returned);
-const allNew = started.installed + started.gaveUp + started.erased;
-const more = started.installed ? ' more' : '';
-const unfollowed = [
-  started.gaveUp &&
-    `${started.gaveUp}${more} removed Insignia before ${started.gaveUp === 1 ? 'its' : 'their'} first order.`,
-  started.erased &&
-    `${started.erased}${more} left and ${started.erased === 1 ? 'is' : 'are'} deleted, so we can’t see how far ${started.erased === 1 ? 'it' : 'they'} got.`,
-].filter(Boolean);
-const shown = shoppers.state === 'read' ? shoppers.days.length : 0;
-const used = shoppers.state === 'read' && shoppers.steps.opened > 0;
+/** What changed, and which stores are behind it. Stores has the same choice, with the list. */
+const { data } = Astro.locals;
+const view = readStores(Astro.url.searchParams);
+const { filter, period, show } = view;
+const [found, every, groups] = await Promise.all([
+  data.analytics(view),
+  data.stores({ filter: {}, period }),
+  data.groups(),
+]);
+const { installed, gone, all, one, parts, planUnknown, cart } = found;
+const isRead = (...some: (keyof Parts)[]) => some.some((part) => parts[part].state === 'read');
+const panels = {
+  newStores: !one && isRead('newStores', 'firstOrder'),
+  staying: !one && isRead('kept', 'staying', 'biggest'),
+  shoppers: parts.shoppers.state !== 'early' || (!filter.plan && !one && isRead('failures')),
+  // On one plan nobody starts paying.
+  failures: Boolean(filter.plan || one) && isRead('failures'),
+  paying: !one && !filter.plan && installed > 0,
+};
+const off = cart.state === 'read' ? cart.statisticsOff : [];
+const early = found.early.filter(({ part }) =>
+  part === 'newStores'
+    ? !panels.newStores
+    : part === 'shoppers' || part === 'failures'
+      ? cart.state === 'read' && cart.added
+      : true,
+);
 ---
 
 <Layout title="Analytics">
-  <Page title="Analytics" note="Are we growing, where do new stores get stuck, and does the Designer sell?">
-    <Tabs slot="bar" label="Period" items={PERIODS.map((days) => ({ href: link(days), name: `${days} days`, current: days === period }))} />
-    {nothing ? (
-      <div class="card"><NoMerchants left={ever} /></div>
-    ) : (
-      <Fragment>
-        <Heading title="Stores" note="Are we growing?" />
-        <div class="card figures">
-          <Figure value={installed} name="installed" note="now" href="/merchants" />
-          <Figure value={added.now} name="new" note={before(added.before)} href={list} />
-          <Figure value={removed.now} name="removed" note={before(removed.before)} href="/merchants?filter=uninstalled&sort=installed" />
-        </div>
-        <section class="card plot"><h3 class="strong mb-4">{period === 7 ? 'Per day' : 'Per week, from Monday'}</h3><StoreBars bars={stores.bars} /></section>
-        {notes.length > 0 && <p class="note">{notes.join(' ')}</p>}
-
-        <Heading title="Orders" note="Do they sell?" />
-        <div class="card figures">
-          <Figure value={counts.ordersLastDay} name={counts.ordersLastDay === 1 ? 'order' : 'orders'} note={`in the last 24 hours, ${counts.ordersDayBefore} the day before`} />
-          <Figure value={counts.selling} name="sold in the last 30 days" note={`of ${count(counts.installed, kind)}`} href="/merchants?sort=orders" />
-          <Figure value={counts.installed - counts.selling} name="didn’t sell" note="in the last 30 days" />
-        </div>
-        <section class="card plot"><div class="flex items-baseline gap-4"><h3 class="text"><b>{ordered.toLocaleString('en-GB')}</b> {ordered === 1 ? 'order' : 'orders'} with a design</h3><p class="quiet small">last 30 days</p></div><Bars days={orderDays} unit="order" /></section>
-
-        <Heading title="Getting started" note="Where do new stores get stuck?" />
-        <div class="pair">
-          <section class="card p-4">
-            <h3 class="strong mb-4">{count(allNew, `new ${kind}`)} <span class="quiet small font-normal">in {period} days</span></h3>
-            {started.installed > 0 && (
-              <Ranks
-                label="How far the new stores got"
-                items={[
-                  { name: 'Installed', value: started.installed },
-                  { name: 'Set up a product', value: started.setup },
-                  { name: 'Product is live', value: started.live },
-                  { name: 'First order', value: started.order },
-                ]}
-              />
-            )}
-            {allNew === 0 && <p class="quiet">No new stores in these {period} days.</p>}
-            {unfollowed.length > 0 && <p class="quiet small not-first:mt-4">{unfollowed.join(' ')}</p>}
+  <Page title="Analytics" class="filtered" note={all.installed === 1 && !all.removed ? 'One store so far.' : 'What changed, and which stores are behind it.'}>
+    {all.installed + all.removed > 0 && <FilterBar slot="bar" view={view} href={analyticsHref} installed={installed} gone={gone} all={all.installed} groups={groups} names={every.stores.map(({ domain }) => domain).sort()} />}
+    {
+      all.installed + all.removed === 0 ? (
+        <div class="card"><NoMerchants left={all.ever} /></div>
+      ) : installed + gone === 0 ? (
+        <NoStoreFits view={view} href={analyticsHref} groups={groups} planUnknown={planUnknown.length} />
+      ) : (
+        <Fragment>
+          <Findings query={view} found={found} />
+          <section id="numbers" class="card board scroll-mt-4 max-[760px]:scroll-mt-[calc(var(--strip)+76px)]" aria-label="Numbers">
+            <Numbers query={view} numbers={{ ...found, removed: found.added.removed }} cart={cart} open={{ show, found }} />
+            <OpenNumber query={view} show={show} found={found} />
           </section>
-          <section class="card mt-0!">
-            <h3 class="strong p-4">Stuck longest <span class="quiet small font-normal">days since install</span></h3>
-            <ul class="border-t">
-              {stuck.map(({ store, lacks, days }) => <Row><StoreName slot="title" store={store} cover /><Fragment slot="about">{lackNames[lacks]} · {days ? count(days, 'day') : 'today'}</Fragment></Row>)}
-              {stuck.length === 0 && <li class="row quiet">{installed ? 'Every installed store has had an order.' : 'No store is installed now.'}</li>}
-            </ul>
-          </section>
-        </div>
-
-        <Heading title="Shoppers" note="Does the Designer sell?" />
-        <p class="quiet small mb-4">
-          {countedSince ? `Counted since ${fullDay(countedSince)}${shown ? ', up to yesterday' : ''}.` : `The ${period} days up to yesterday.`} Today’s numbers come tomorrow.
-          {statisticsOff > 0 && (
-            <Fragment>
-              {' '}<a href={inView('/privacy')} class="link tap">{count(statisticsOff, kind)}</a> {statisticsOff === 1 ? 'has' : 'have'} statistics off. {statisticsOff === 1 ? 'Its' : 'Their'} shoppers aren’t counted while it is off.
-            </Fragment>
-          )}
-        </p>
-        {shoppers.state !== 'read' ? (
-          <div class="card row"><NotRead state={shoppers.state} /></div>
-        ) : shown === 0 ? (
-          <div class="card"><Empty title="No full day is counted yet" /></div>
-        ) : !used && !shoppers.failures.length ? (
-          <div class="card"><Empty title={shown === 1 ? 'Nobody opened the Designer yesterday' : `Nobody opened the Designer in these ${shown} days`} /></div>
-        ) : (
-          <div class="pair">
-            <section class="card p-4"><h3 class="strong mb-4">Designer per day</h3><UseLines days={shoppers.days} /></section>
-            <section class="card mt-0! p-4">
-              <h3 class="strong mb-4">Where shoppers stop</h3>
-              <Ranks
-                label="How far shoppers got"
-                items={[
-                  { name: 'Opened', value: shoppers.steps.opened },
-                  { name: 'Got to quantities', value: shoppers.steps.quantities },
-                  { name: 'Got to review', value: shoppers.steps.price },
-                  { name: 'Added to cart', value: shoppers.steps.added },
-                ]}
-              />
-            </section>
-            <section class="card mt-0! p-4">
-              <h3 class="strong mb-4">What gets in their way</h3>
-              {shoppers.failures.length ? (
-                <Ranks label="Refused files and errors" items={shoppers.failures.map(({ failure, times }) => ({ name: failureNames[failure], value: times }))} />
-              ) : (
-                <p class="quiet">No refused files and no errors.</p>
-              )}
-            </section>
-            <section class="card mt-0!">
-              <h3 class="strong p-4">Busiest stores</h3>
-              <ul class="border-t">
-                {shoppers.busiest.map(({ store, opened, added }) => <Row><StoreName slot="title" store={store} cover /><Fragment slot="about">{opened.toLocaleString('en-GB')} opened · {added.toLocaleString('en-GB')} in cart</Fragment></Row>)}
-                {shoppers.busiest.length === 0 && <li class="row quiet">No store’s Designer was opened.</li>}
-              </ul>
-            </section>
+          <div class="questions">
+            {panels.newStores && <NewStores query={view} found={found} />}
+            {panels.staying && <Staying query={view} found={found} />}
+            {panels.shoppers && <Shoppers query={view} found={found} apart={panels.failures} />}
+            {
+              panels.failures && parts.failures.state === 'read' && (
+                <Panel title="What gets in their way?">
+                  <Fragment slot="answer">
+                    <b>{parts.failures.per100.now === null ? count(parts.failures.times.now, 'refused file or error', 'refused files and errors') : `${parts.failures.per100.now} refused files and errors in every 100 openings`}.</b>
+                    {parts.failures.per100.before !== null && (parts.failures.per100.before === parts.failures.per100.now ? ' The same as before.' : ` Was ${parts.failures.per100.before}.`)}
+                  </Fragment>
+                  <Failures query={view} failures={parts.failures} />
+                </Panel>
+              )
+            }
+            {panels.paying && <Paying query={view} found={found} />}
           </div>
-        )}
-      </Fragment>
-    )}
+          {
+            early.length > 0 && (
+              <Fragment>
+                <Heading title="Too early to say" />
+                <dl class="card early">
+                  {early.map(earlyText).map(({ name, needs }) => <div><dt>{name}</dt><dd>{needs}</dd></div>)}
+                </dl>
+              </Fragment>
+            )
+          }
+          {planUnknown.length > 0 && <p class="note mt-4!"><CountLink query={{ filter: {}, period }} stores={planUnknown} order="-plan"><Fragment slot="count">{count(planUnknown.length, 'store')}</Fragment>left out</CountLink>: we don’t know {planUnknown.length === 1 ? 'its' : 'their'} plan.</p>}
+          {off.length > 0 && <p class="note mt-4!"><CountLink query={view} stores={off} order={null}><Fragment slot="count">{count(off.length, 'store')}</Fragment>{off.length === 1 ? 'has' : 'have'} statistics off</CountLink>, so {off.length === 1 ? 'its' : 'their'} shoppers aren’t counted.</p>}
+        </Fragment>
+      )
+    }
   </Page>
 </Layout>

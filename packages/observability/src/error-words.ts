@@ -166,7 +166,7 @@ const CLASSES: Record<RuntimeErrorClass, Story> = {
 };
 const EVENTS = {
   admin_request_failed: {
-    title: 'Something failed in the merchant pages',
+    title: 'Something failed on a page for stores',
     what: 'A store asked Insignia for something, and our server couldn’t do it.',
   },
   buyer_request_failed: {
@@ -201,7 +201,7 @@ export type ErrorEvent = keyof typeof EVENTS;
 
 const CRASHES: Record<string, Story> = {
   designer: { title: 'Crash in the Designer', what: 'Our code stopped on a page that shoppers use.' },
-  admin: { title: 'Crash in the merchant pages', what: 'Our code stopped on a page that stores use.' },
+  admin: { title: 'Crash on a page for stores', what: 'Our code stopped on a page that stores use.' },
   server: { title: 'Crash on our server', what: 'Our server stopped. It starts again by itself.' },
   worker: { title: 'Crash in the background', what: 'Our work in the background stopped. It starts again by itself.' },
 };

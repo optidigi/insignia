@@ -1,0 +1,47 @@
+---
+import type { FeatureId, FeaturePreview, ViewedStoreRef } from '../data/types.ts';
+import { count } from '../lib/format.ts';
+import { takingAway } from '../lib/words.ts';
+import StoreName from './StoreName.astro';
+
+/** Which stores get or lose a feature by a change that is about all of them, and what they notice. */
+interface Props {
+  feature: FeatureId;
+  preview: FeaturePreview;
+  /** Beside the test stores that get or lose it. */
+  aboutTests?: string;
+  /** Said before and after what is always said. */
+  first?: string[];
+  last: string;
+}
+const { feature, preview, aboutTests = '', first = [], last } = Astro.props;
+const { gain, lose, mayGain, mayLose, unknown } = preview;
+const group = (stores: readonly ViewedStoreRef[], one: string, many: string, note = '') =>
+  [false, true].map((test) => {
+    const own = stores.filter((store) => store.test === test);
+    return {
+      stores: own,
+      says: `${count(own.length, test ? 'test store' : 'store')} ${own.length === 1 ? one : many}`,
+      about: note || (test ? aboutTests : ''),
+    };
+  });
+const groups = [
+  ...group(gain, 'gets it', 'get it'),
+  ...group(lose, 'loses it', 'lose it'),
+  ...group(mayGain, 'may get it', 'may get it', 'we don’t know the plan'),
+  ...group(mayLose, 'may lose it', 'may lose it', 'we don’t know the plan'),
+].filter(({ stores }) => stores.length > 0);
+const unsure = mayGain.length + mayLose.length;
+const lines = [
+  ...first,
+  ...(unknown
+    ? [`We don’t know the plan of ${unsure ? `${unknown} more` : count(unknown, 'store')}. Nothing changes there.`]
+    : []),
+  ...(lose.length + mayLose.length ? [...takingAway[feature], 'Insignia doesn’t tell the stores that lose it.'] : []),
+  last,
+];
+---
+
+{groups.length === 0 && <p class="font-medium">No store changes.<slot name="none" /></p>}
+{groups.map(({ stores, says, about }) => <div><p class="font-medium">{says}{about && <span class="quiet font-normal">, {about}</span>}</p><ul class="names">{stores.map((store) => <li><StoreName store={store} /></li>)}</ul></div>)}
+<ul class="quiet text-pretty">{lines.map((line) => <li>{line}</li>)}</ul>

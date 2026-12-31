@@ -1,0 +1,14 @@
+---
+/** Stores that can be ticked, and under them what can be done with the ticked ones: buttons in the slot `act`, each with
+ * its `formaction`. The rows have a `Tick`, the head a `TickAll`. Without scripts the bar is always there. */
+interface Props {
+  /** How many can be ticked. Without any there is no bar. */
+  total: number;
+}
+const { total } = Astro.props;
+---
+
+<form action={Astro.locals.inView('/give')} data-ticks data-opens="sheet">
+  <slot />
+  {total > 0 && <div class="ticked"><p class="text" data-ticked>Tick stores first</p><div><slot name="act" /></div></div>}
+</form>

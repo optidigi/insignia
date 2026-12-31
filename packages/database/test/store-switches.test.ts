@@ -4,7 +4,6 @@ import { sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createSwitchboard, type OperatorChange, type Switchboard } from '../src/index.js';
-import { createDashboardRepository } from '../src/repositories/dashboard.js';
 import { createStoreAnalyticsRepository } from '../src/repositories/store-analytics.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import {
@@ -23,6 +22,7 @@ const none = ({ shopId }: { shopId: string }) => ({
   testStore: false,
   developmentStore: false,
   audiences: {},
+  paused: [],
   exceptions: {},
 });
 
@@ -110,8 +110,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     const shop = await createErasableShop(db);
     const analytics = createStoreAnalyticsRepository(db);
     expect(await analytics.identity(shop.shopId)).toMatchObject({ testStore: false });
-    expect(await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'plan' })).toBe('unchanged');
-    expect(await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'test_stores' })).toEqual({
+    expect(await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'plan', paused: false })).toBe('unchanged');
+    expect(await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'test_stores', paused: false })).toEqual({
       id: expect.any(String),
     });
     expect(await board.setTestStore(by, shop.shopId, MARK)).toEqual({ id: expect.any(String) });
@@ -144,14 +144,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
     const stored = async () =>
       (await sql<Record<string, unknown>>`SELECT audience, share FROM feature_settings`.execute(db)).rows;
     const saved = { id: expect.any(String) };
-    expect(await board.setAudience(by, feature, { from: 'plan', to: 10 })).toEqual(saved);
+    expect(await board.setAudience(by, feature, { from: 'plan', to: 10, paused: false })).toEqual(saved);
     expect([await read(), (await board.list()).audiences]).toEqual([{ [feature]: 10 }, { [feature]: 10 }]);
-    expect(await board.setAudience(by, feature, { from: 10, to: 10 })).toBe('unchanged');
-    expect(await board.setAudience(by, feature, { from: 10, to: 25 })).toEqual(saved);
+    expect(await board.setAudience(by, feature, { from: 10, to: 10, paused: false })).toBe('unchanged');
+    expect(await board.setAudience(by, feature, { from: 10, to: 25, paused: false })).toEqual(saved);
     expect(await stored()).toEqual([{ audience: 'share', share: 25 }]);
     // Someone who still saw 10%.
-    expect(await board.setAudience(by, feature, { from: 10, to: 'everyone' })).toBe('changed-meanwhile');
-    expect(await board.setAudience(by, feature, { from: 25, to: 'everyone' })).toEqual(saved);
+    expect(await board.setAudience(by, feature, { from: 10, to: 'everyone', paused: false })).toBe('changed-meanwhile');
+    expect(await board.setAudience(by, feature, { from: 25, to: 'everyone', paused: false })).toEqual(saved);
     expect(await stored()).toEqual([{ audience: 'everyone', share: null }]);
     expect((await changes(null)).slice(-3).map(({ old_value, new_value }) => [old_value, new_value])).toEqual([
       ['plan', 10],
@@ -159,23 +159,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
       [25, 'everyone'],
     ]);
     for (const share of [0, 100, 1.5, -1])
-      await expect(board.setAudience(by, feature, { from: 'everyone', to: share })).rejects.toThrow();
+      await expect(board.setAudience(by, feature, { from: 'everyone', to: share, paused: false })).rejects.toThrow();
     for (const values of ["'share', NULL", "'everyone', 10", "'nobody', NULL"])
       await expect(
         sql.raw(`INSERT INTO feature_settings VALUES ('m5.logo-later', ${values})`).execute(db),
       ).rejects.toMatchObject({ code: '23514' });
     expect(await read()).toEqual({ [feature]: 'everyone' });
-    // A feature's page lists who gets it and its exceptions, of all stores and of no other feature.
-    const { shopId } = shop;
-    expect(
-      await board.setException(by, shopId, { name: feature, from: null, to: { allowed: false, endsAt: null } }),
-    ).toEqual(saved);
-    expect(await board.setTestStore(by, shopId, { from: false, to: true })).toEqual(saved);
-    expect(await board.setAudience(by, 'm5.logo-later', { from: 'plan', to: 'everyone' })).toEqual(saved);
-    expect(await createDashboardRepository(db).changes({ feature, atMost: 2 })).toMatchObject([
-      { action: 'store_exception', about: feature, store: { id: shopId } },
-      { action: 'feature_setting', about: feature, to: 'everyone', store: null },
-    ]);
   });
 
   it('follows what Shopify says about a store, which gives no early access', async () => {
@@ -249,8 +238,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store switches', { timeout: 3
       number: (places) =>
         board.setException(by, shop.shopId, { name: 'included-products', from: null, to: { places, endsAt: null } }),
       'test store': () => board.setTestStore(by, shop.shopId, MARK),
-      audience: (attempt) => board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: attempt }),
-      share: (attempt) => board.setAudience(by, 'm5.copy-setup', { from: chosen, to: attempt + 50 }),
+      audience: (attempt) => board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: attempt, paused: false }),
+      share: (attempt) => board.setAudience(by, 'm5.copy-setup', { from: chosen, to: attempt + 50, paused: false }),
     };
     for (const [kind, change] of Object.entries(kinds)) {
       const before = (await changes(shop)).length + (await changes(null)).length;

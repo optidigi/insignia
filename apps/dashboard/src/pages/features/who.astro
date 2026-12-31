@@ -1,19 +1,17 @@
 ---
+import Effect from '../../components/Effect.astro';
 import Page from '../../components/Page.astro';
 import Panel from '../../components/Panel.astro';
-import StoreName from '../../components/StoreName.astro';
-import { FEATURES, type ViewedStoreRef } from '../../data/types.ts';
+import { FEATURES } from '../../data/types.ts';
 import Layout from '../../layouts/Layout.astro';
-import { AUDIENCES, MAX_REASON, readAudience, readReason } from '../../lib/change.ts';
+import { AUDIENCES, MAX_REASON, readAudience, readForm, readReason } from '../../lib/change.ts';
 import { count, personName } from '../../lib/format.ts';
-import { featureNames, planList, takingAway, whoText } from '../../lib/words.ts';
+import { featureNames, planList, whoText } from '../../lib/words.ts';
 
 /** Who gets a feature. It shows what the choice does, and only that is saved. */
 const { data, operator, inView } = Astro.locals;
 const saving = Astro.request.method === 'POST';
-const input = new URLSearchParams(Astro.url.searchParams);
-if (saving)
-  for (const [name, value] of await Astro.request.formData()) if (typeof value === 'string') input.set(name, value);
+const input = await readForm(Astro);
 const feature = FEATURES.find((one) => one === input.get('feature'));
 if (!feature) return saving ? Astro.redirect(inView('/features'), 303) : Astro.rewrite('/404');
 const back = `/features/${feature}`;
@@ -57,26 +55,9 @@ const options = {
 };
 const isNow = (one: string) => one === (typeof now === 'number' ? 'share' : now);
 const found = context?.preview;
-const group = (stores: readonly ViewedStoreRef[], one: string, many: string, note = '') =>
-  [false, true].map((test) => {
-    const own = stores.filter((store) => store.test === test);
-    const about = note || (test && typeof to === 'number' ? 'not counted in the share' : '');
-    return {
-      stores: own,
-      says: `${count(own.length, test ? 'test store' : 'store')} ${own.length === 1 ? one : many}`,
-      about,
-    };
-  });
-const groups = found
+const first = found
   ? [
-      ...group(found.gain, 'gets it', 'get it'),
-      ...group(found.lose, 'loses it', 'lose it'),
-      ...group(found.mayGain, 'may get it', 'may get it', 'we don’t know the plan'),
-      ...group(found.mayLose, 'may lose it', 'may lose it', 'we don’t know the plan'),
-    ].filter(({ stores }) => stores.length > 0)
-  : [];
-const lines = found
-  ? [
+      ...(found.paused ? ['It is paused, so this counts from when you resume it.'] : []),
       ...(typeof to === 'number'
         ? [
             found.chosen + found.mayBeChosen === 0
@@ -85,15 +66,6 @@ const lines = found
             'The test stores we marked have it too. They are never counted in the share.',
           ]
         : []),
-      ...(found.unknown
-        ? [
-            `We don’t know the plan of ${found.mayGain.length + found.mayLose.length ? `${found.unknown} more` : count(found.unknown, 'store')}. Nothing changes there.`,
-          ]
-        : []),
-      ...(found.lose.length + found.mayLose.length
-        ? [...takingAway[feature], 'Insignia doesn’t tell the stores that lose it.']
-        : []),
-      'What was given or taken by hand stays.',
     ]
   : [];
 ---
@@ -135,9 +107,7 @@ const lines = found
                   <dt>Now</dt><dd>{whoText(feature, now)}</dd>
                   <dt>After</dt><dd class="font-medium">{whoText(feature, to)}</dd>
                 </dl>
-                {groups.length === 0 && <p class="font-medium">No store changes.{to === now && ' This is how it is now.'}</p>}
-                {groups.map(({ stores, says, about }) => <div><p class="font-medium">{says}{about && <span class="quiet font-normal">, {about}</span>}</p><ul class="names">{stores.map((store) => <li><StoreName store={store} /></li>)}</ul></div>)}
-                <ul class="quiet text-pretty">{lines.map((line) => <li>{line}</li>)}</ul>
+                <Effect feature={feature} preview={found} aboutTests={typeof to === 'number' ? 'not counted in the share' : ''} first={first} last="What was given or taken by hand stays.">{to === now && <Fragment slot="none"> This is how it is now.</Fragment>}</Effect>
               </Fragment>
             )}
           </div>

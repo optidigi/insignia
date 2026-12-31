@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { BrowserUsageEventSchema, UsageEventSchema } from '@insignia/contracts';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import type { UseSums } from '../src/data/numbers.ts';
 import { environmentOf } from '../src/lib/environment.ts';
 import { createCrashReader } from '../src/live/crashes.ts';
 import { createDesignerReader } from '../src/live/designer.ts';
 import { createDoor } from '../src/live/door.ts';
 import { createFeatureUseReader } from '../src/live/feature-use.ts';
 import { readMonitor } from '../src/live/monitor.ts';
+import { createPlanUseReader } from '../src/live/plan-use.ts';
 import { createPostHog, storeEventsUrl } from '../src/live/posthog.ts';
 import { readSettings } from '../src/live/settings.ts';
 
@@ -189,16 +191,20 @@ test('the use of the Designer is kept for some minutes per period, and a failure
         [
           'a1',
           [
-            ['2026-12-27', 5, 1],
-            ['2026-12-28', 7, null],
+            ['2026-12-20', 1],
+            ['2026-12-28', null],
           ],
+          12,
           6,
           4,
+          5,
           3,
           ...Array(33).fill(0),
           2,
+          ...[20, 10, 8, 7, 1],
+          ...Array(34).fill(null),
         ],
-        ['a2', [], null, null],
+        ['a2', [], ...Array(78).fill(null)],
       ],
     });
   const asked: string[] = [];
@@ -208,24 +214,33 @@ test('the use of the Designer is kept for some minutes per period, and a failure
     return answer();
   }) as typeof fetch);
   const read = createDesignerReader(posthog, () => at);
-  const week = { from: '2026-12-22', until: '2026-12-29' };
+  const week = { before: '2026-12-15', from: '2026-12-22', until: '2026-12-29' };
   const use = await read(week);
   assert.ok(use.state === 'read');
   const [first, second] = use.stores;
-  assert.deepEqual(first?.days, [
-    { day: '2026-12-27', opened: 5, added: 1 },
-    { day: '2026-12-28', opened: 7, added: 0 },
-  ]);
-  assert.deepEqual([first.quantities, first.price, second?.quantities], [6, 4, 0]);
+  assert.deepEqual(first?.added, { '2026-12-20': 1, '2026-12-28': 0 });
+  const steps = ({ opened, quantities, price, left }: UseSums) => [opened, quantities, price, left];
   assert.deepEqual(
-    Object.entries(first.failures).filter(([, times]) => times),
+    [first.now, first.before, second?.now].map((sums) => sums && steps(sums)),
+    [
+      [12, 6, 4, 5],
+      [20, 10, 8, 7],
+      [0, 0, 0, 0],
+    ],
+  );
+  assert.deepEqual([first.before.failures.refused_file_too_large, first.before.failures.error_crashed], [1, 0]);
+  assert.deepEqual(
+    Object.entries(first.now.failures).filter(([, times]) => times),
     [
       ['refused_file_too_large', 3],
       ['error_crashed', 2],
     ],
   );
   assert.match(asked[0] ?? '', /GROUP BY uuid[\s\S]*LIMIT 50000/);
-  assert.match(asked[0] ?? '', /'2026-12-22 00:00:00'[\s\S]*< toDateTime\('2026-12-29 00:00:00'\)/);
+  assert.match(
+    asked[0] ?? '',
+    /sumIf\(total_left, day >= '2026-12-22'\)[\s\S]*sumIf\(total_left, day < '2026-12-22'\)[\s\S]*'2026-12-15 00:00:00'[\s\S]*< toDateTime\('2026-12-29 00:00:00'\)/,
+  );
 
   await read(week);
   assert.equal(asked.length, 1);
@@ -235,6 +250,9 @@ test('the use of the Designer is kept for some minutes per period, and a failure
   for (const broken of [
     () => new Response('', { status: 403 }),
     () => Response.json({ results: null }),
+    () => Response.json({ results: [['a1', [], 12, 6]] }),
+    () => Response.json({ results: [['a1', [], '12', ...Array(77).fill(0)]] }),
+    () => Response.json({ results: [['a1', [['2026-12-28', '1']], ...Array(78).fill(0)]] }),
     () => {
       throw new TypeError('fetch failed');
     },
@@ -251,9 +269,9 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
   let answer = () =>
     Response.json({
       results: [
-        ['m5.copy-setup', 'a1', 3, '2026-12-28'],
-        ['m5.copy-setup', 'a2', 1, '2026-12-02'],
-        ['m5.logo-later', 'a1', 1, '2026-12-05'],
+        ['m5.copy-setup', 'a1', ['2026-12-05', '2026-12-28']],
+        ['m5.copy-setup', 'a2', ['2026-12-02']],
+        ['m5.logo-later', 'a1', ['2026-12-05']],
       ],
     });
   let asked = '';
@@ -266,10 +284,10 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
     state: 'read',
     features: {
       'm5.copy-setup': [
-        { analyticsId: 'a1', days: 3, lastDay: '2026-12-28' },
-        { analyticsId: 'a2', days: 1, lastDay: '2026-12-02' },
+        { analyticsId: 'a1', days: ['2026-12-05', '2026-12-28'] },
+        { analyticsId: 'a2', days: ['2026-12-02'] },
       ],
-      'm5.logo-later': [{ analyticsId: 'a1', days: 1, lastDay: '2026-12-05' }],
+      'm5.logo-later': [{ analyticsId: 'a1', days: ['2026-12-05'] }],
     },
   });
   // Exactly what counts as use, and a day in UTC: a mistake here gives wrong numbers without any error.
@@ -281,8 +299,7 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
     [
       `SELECT multiIf(${later}, 'm5.logo-later', ${copied}, 'm5.copy-setup', ${many}, 'm5.production-tools', '') AS feature,`,
       'toString(properties.store) AS store,',
-      `count(DISTINCT toDate(toTimeZone(timestamp, 'UTC'))) AS days,`,
-      `toString(max(toDate(toTimeZone(timestamp, 'UTC')))) AS last_day`,
+      `arraySort(groupUniqArray(toString(toDate(toTimeZone(timestamp, 'UTC'))))) AS days`,
       `FROM events WHERE timestamp >= toDateTime('2026-11-29 00:00:00', 'UTC')`,
       `AND timestamp < toDateTime('2026-12-29 00:00:00', 'UTC')`,
       `AND toString(properties.is_test_store) = 'false'`,
@@ -302,6 +319,45 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
   answer = () => new Response('', { status: 403 });
   assert.deepEqual(await createFeatureUseReader(posthog)(month), { state: 'failed' });
   assert.deepEqual(await createFeatureUseReader(null)(month), { state: 'off' });
+});
+
+test('who changed plan and who wanted more is asked in one question', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let answer = () =>
+    Response.json({
+      results: [
+        ['up', 'free', 'pro', 0],
+        ['back', 'free', 'free', 1],
+        ['wanted', '', null, 3],
+      ],
+    });
+  let asked = '';
+  const posthog = createPostHog({ key: 'phx_test', project: '7' }, (async (_: string, init: RequestInit) => {
+    asked = JSON.parse(String(init.body)).query.query;
+    return answer();
+  }) as typeof fetch);
+  const month = { from: '2026-11-29', until: '2026-12-29' };
+  assert.deepEqual(await createPlanUseReader(posthog)(month), {
+    state: 'read',
+    moves: [{ analyticsId: 'up', from: 'free', to: 'pro' }],
+    wanted: ['back', 'wanted'],
+  });
+  assert.match(asked, /'2026-11-29 00:00:00', 'UTC'\) AND timestamp < toDateTime\('2026-12-29 00:00:00', 'UTC'\)/);
+  assert.match(asked, /event = 'publish_refused' AND toString\(properties\.code\) = 'FREE_PRODUCT_TAKEN'/);
+  for (const event of [
+    { name: 'plan_changed', properties: { from: 'free', to: 'pro' } },
+    { name: 'publish_refused', properties: { code: 'FREE_PRODUCT_TAKEN' } },
+  ])
+    assert.ok(UsageEventSchema.safeParse(event).success, event.name);
+  for (const broken of [
+    () => new Response('', { status: 500 }),
+    () => Response.json({ results: [['up', 'free', 'pro']] }),
+    () => Response.json({ results: [['up', 'free', 'pro', '1']] }),
+  ]) {
+    answer = broken;
+    assert.deepEqual(await createPlanUseReader(posthog)(month), { state: 'failed' });
+  }
+  assert.deepEqual(await createPlanUseReader(null)(month), { state: 'off' });
 });
 
 test('the monitor files are optional, and an old count is no count', async () => {

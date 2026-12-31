@@ -1,0 +1,68 @@
+---
+import FilterBar from '../../components/FilterBar.astro';
+import Heading from '../../components/Heading.astro';
+import NoMerchants from '../../components/NoMerchants.astro';
+import NoStoreFits from '../../components/NoStoreFits.astro';
+import Numbers from '../../components/Numbers.astro';
+import Page from '../../components/Page.astro';
+import StoreTable from '../../components/StoreTable.astro';
+import Layout from '../../layouts/Layout.astro';
+import { count, shortDomain } from '../../lib/format.ts';
+import { analyticsHref, NUMBERS, readStores, storeHref, storesHref } from '../../lib/stores.ts';
+import { featureNames } from '../../lib/words.ts';
+
+const { data, inView } = Astro.locals;
+const asked = Astro.url.searchParams;
+const view = readStores(asked);
+const { filter, period } = view;
+// The numbers were explained here before.
+if (NUMBERS.some((name) => name === asked.get('show'))) return Astro.redirect(inView(analyticsHref(view)), 301);
+const [numbers, every, cart, groups] = await Promise.all([
+  data.stores(view),
+  data.stores({ filter: {}, period }),
+  data.cart(view),
+  data.groups(),
+]);
+const { stores, installed, all, planUnknown } = numbers;
+const [first, second] = stores;
+// From the search, straight to the one store it finds.
+if (asked.get('go') && first && !second) return Astro.redirect(inView(storeHref(first.id)));
+
+const group = groups.find(({ id }) => id === filter.group);
+/** Of the chosen group, but not in the list: a group keeps a store that removed Insignia. */
+const goneOfGroup = every.stores.filter(({ id, uninstalledAt }) => uninstalledAt && group?.storeIds.includes(id));
+const gone = stores.length - installed;
+const filtered = Object.keys(filter).length > 0;
+const listTitle = !installed
+  ? 'Removed stores'
+  : installed === 1
+    ? '1 store'
+    : `${filtered ? 'These' : 'All'} ${count(installed, 'store')}`;
+---
+
+<Layout title="Stores">
+  <Page title="Stores" class="filtered" note={all.installed === 1 && !all.removed ? 'One store so far.' : 'Choose which stores you look at. The numbers and the list follow.'}>
+    {all.installed + all.removed > 0 && <FilterBar slot="bar" view={view} href={storesHref} installed={installed} gone={gone} all={all.installed} groups={groups} names={every.stores.map(({ domain }) => domain).sort()} />}
+    {
+      all.installed + all.removed === 0 ? (
+        <div class="card"><NoMerchants left={all.ever} /></div>
+      ) : stores.length === 0 ? (
+        <NoStoreFits view={view} href={storesHref} groups={groups} planUnknown={planUnknown.length} />
+      ) : (
+        <Fragment>
+          <section class="card board" aria-label="Numbers"><Numbers query={view} numbers={numbers} cart={cart} /></section>
+          <Heading id="list" title={listTitle} hint={installed > 0 && `tick stores to ${view.give ? `give “${featureNames[view.give].name}”` : 'give a feature or make a group'}`} note={[installed && gone ? 'and removed ones' : '', planUnknown.length ? `${count(planUnknown.length, 'store')} left out: we don’t know ${planUnknown.length === 1 ? 'its' : 'their'} plan` : ''].filter(Boolean).join(' · ') || undefined}>
+            {group && (
+              <p class="group">
+                <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ rename: group.id })}`)}>Rename group</a>
+                <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ delete: group.id })}`)}>Delete group</a>
+              </p>
+            )}
+          </Heading>
+          <StoreTable stores={stores} view={view} />
+          {group && goneOfGroup.length > 0 && <p class="note">Also in this group, but removed Insignia: {goneOfGroup.map(({ domain }) => shortDomain(domain)).join(', ')}. <a class="link tap" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ out: group.id, store: goneOfGroup.map(({ id }) => id).join(',') })}`)}>Take out</a></p>}
+        </Fragment>
+      )
+    }
+  </Page>
+</Layout>

@@ -1,13 +1,20 @@
 ---
+import Chevron from '@lucide/astro/icons/chevron-right';
+
 /** One number with what it means and something to compare it with. Goes in `.figures`. */
 interface Props {
-  value: number;
+  /** Null when it can't be known. */
+  value: number | string | null;
   name: string;
   note: string;
   href?: string;
+  /** What is behind it is open below. */
+  chosen?: boolean | undefined;
+  /** It is explained on another page. */
+  goes?: boolean;
 }
-const { value, name, note, href } = Astro.props;
+const { value, name, note, href, chosen, goes } = Astro.props;
 const Tag = href ? 'a' : 'div';
 ---
 
-<Tag href={href && Astro.locals.inView(href)}><span class="font-medium"><b>{value.toLocaleString('en-GB')}</b> {name}</span><span class="quiet small">{note}</span></Tag>
+<Tag href={href && Astro.locals.inView(href)} aria-current={chosen ? 'true' : undefined}><span class="font-medium"><b>{value?.toLocaleString('en-GB') ?? '–'}</b> {name}</span><span class="quiet small">{note}</span>{goes && <Chevron class="icon quiet to" aria-hidden="true" />}<slot /></Tag>

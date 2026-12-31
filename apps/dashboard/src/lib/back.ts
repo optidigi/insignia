@@ -1,12 +1,16 @@
-import { type View, viewOf, viewPath, viewWords } from './view.ts';
+import { type View, viewOf, viewPath } from './view.ts';
 
 const PAGES: [RegExp, string][] = [
   [/^\/$/, 'Home'],
   [/^\/errors$/, 'Errors'],
   [/^\/privacy$/, 'Privacy requests'],
+  [/^\/stores$/, 'Stores'],
   [/^\/analytics$/, 'Analytics'],
+  [/^\/stores\/[^/]+$/, 'the store'],
   [/^\/features(?:\/|$)/, 'Features'],
   [/^\/system$/, 'System'],
+  // What else its new stores can get.
+  [/^\/groups$/, 'the group'],
 ];
 export type Back = { href: string; name: string };
 
@@ -31,13 +35,12 @@ export function cameFrom(url: URL, request: Request, view: View): Back | null {
   for (const told of ['saved', 'missed']) kept.delete(told);
   const query = String(kept);
   const plain = (view === 'test' ? name?.slice(viewPath('test', '/').length) : name)?.replace(/(.)\/$/, '$1') || '/';
-  const found = /^\/merchants\/[^/]+$/.test(plain)
-    ? 'the store'
-    : plain === '/merchants'
-      ? viewWords[view].list
-      : PAGES.find(([known]) => known.test(plain))?.[1];
+  const found = PAGES.find(([known]) => known.test(plain))?.[1];
   return found ? { href: plain + (query ? `?${query}` : ''), name: found } : null;
 }
+/** The page to go back to, which then says once what was saved. */
+export const withSaved = (href: string, saved: string | null) =>
+  saved ? `${href}${href.includes('?') ? '&' : '?'}${new URLSearchParams({ saved })}` : href;
 const refererPath = (referer: string | null) => {
   const { pathname, search } = new URL(referer ?? '');
   return pathname + search;

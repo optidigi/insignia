@@ -11,6 +11,9 @@ const moment = new Intl.DateTimeFormat('en-GB', {
 
 export const count = (value: number, one: string, many = `${one}s`) =>
   `${value.toLocaleString('en-GB')} ${value === 1 ? one : many}`;
+/** "+12", "−3" or "0" */
+export const signed = (value: number) =>
+  value ? `${value > 0 ? '+' : '−'}${Math.abs(value).toLocaleString('en-GB')}` : '0';
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, hour: '2-digit', minute: '2-digit' });
 export const formatClock = (time: Date) => clock.format(time);
 export function greeting(time: Date) {
@@ -46,3 +49,7 @@ export function personName(address: string): string {
 }
 /** Every store's address ends the same, so lists leave that part out. */
 export const shortDomain = (domain: string) => domain.replace(/\.myshopify\.com$/, '');
+const near = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, day: 'numeric', month: 'short' });
+/** "16 Oct", with its year when that isn't this one. */
+export const shortDay = (time: string, now: Date) =>
+  now.getTime() - Date.parse(time) < 300 * DAY ? near.format(new Date(time)) : formatDay(time);

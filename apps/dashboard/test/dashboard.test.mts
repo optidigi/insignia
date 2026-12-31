@@ -11,22 +11,25 @@ import {
   type StoreFacts,
   type Switches,
 } from '../src/data/dashboard.ts';
+import type { StoreFilter } from '../src/data/filter.ts';
+import { countHelp } from '../src/data/helped.ts';
 import type {
   Audience,
   Change,
   KnownPlan,
   Problem,
   ProblemKind,
-  StoreFilter,
+  StoresChange,
   ViewedStoreRef,
 } from '../src/data/types.ts';
 import { ownPath } from '../src/lib/back.ts';
-import { errorIssues, problemAction, problemIssue, problemIssues } from '../src/lib/issues.ts';
+import { helpVerdict } from '../src/lib/helped.ts';
+import { errorIssues, issueTitle, problemAction, problemIssue, problemIssues } from '../src/lib/issues.ts';
 import { storeMessage, toldTo } from '../src/lib/messages.ts';
 import { isPressing, needsUsNow } from '../src/lib/problems.ts';
 import { readTodo } from '../src/lib/todo.ts';
 import type { View } from '../src/lib/view.ts';
-import { changeText, featureReason, leftOutText, lostText, reportReturns } from '../src/lib/words.ts';
+import { changeText, featureNames, featureReason, markText, reportReturns } from '../src/lib/words.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
 const now = new Date('2026-12-28T12:00:00Z');
@@ -34,6 +37,8 @@ const sample = (change: (source: Source) => Partial<Source> = () => ({}), view: 
   const source = createSampleSource('busy', () => now);
   return createDashboard({ ...source, ...change(source) }, view);
 };
+
+const installed = async (view: View) => (await sample(undefined, view).stores({ filter: {}, period: 30 })).installed;
 
 test('the screens say how many products the application gives, for every plan and exception', async () => {
   const policy = JSON.parse(
@@ -54,6 +59,7 @@ test('the screens say how many products the application gives, for every plan an
           })),
         switches: async () => ({
           audiences: {},
+          paused: [],
           exceptions: exception ? [{ ...exception, storeId: 's1', name: PRODUCTS, allowed: true }] : [],
         }),
       }));
@@ -74,6 +80,7 @@ test('the screens say how many products the application gives, for every plan an
             testStore: false,
             developmentStore: false,
             audiences: {},
+            paused: [],
             exceptions: one ? { [PRODUCTS]: { ...one, allowed: true } } : {},
           },
           now,
@@ -86,7 +93,7 @@ test('a store says what it may use and why, and an unknown plan is never shown a
   const facts = (over: Partial<StoreFacts>, switches: Partial<Switches> = {}) =>
     sample((source) => ({
       stores: async () => (await source.stores()).map((store) => (store.id === 's1' ? { ...store, ...over } : store)),
-      switches: async () => ({ audiences: { 'm5.copy-setup': 'everyone' }, exceptions: [], ...switches }),
+      switches: async () => ({ audiences: { 'm5.copy-setup': 'everyone' }, paused: [], exceptions: [], ...switches }),
     }));
   const said = async (dashboard: ReturnType<typeof facts>) => {
     const store = await dashboard.store('s1');
@@ -111,11 +118,12 @@ test('a store says what it may use and why, and an unknown plan is never shown a
   const uses = async (plan: KnownPlan | null) => {
     const dashboard = sample((source) => ({
       stores: async () => (await source.stores()).map((store) => ({ ...store, plan })),
-      switches: async () => ({ audiences: { 'm5.copy-setup': 'everyone' }, exceptions: [] }),
+      switches: async () => ({ audiences: { 'm5.copy-setup': 'everyone' }, paused: [], exceptions: [] }),
     }));
-    const { features, merchants } = await dashboard.features();
+    const { features } = await dashboard.features();
+    const all = await installed('live');
     const { has, by } = features.find(({ feature }) => feature === 'm5.copy-setup') ?? {};
-    return [has === merchants && by?.everyone === merchants, has === 0 && by?.['plan-unknown'] === merchants];
+    return [has === all && by?.everyone === all, has === 0 && by?.['plan-unknown'] === all];
   };
   assert.deepEqual(await uses(on('free').plan), [true, false]);
   assert.deepEqual(await uses(null), [false, true]);
@@ -123,7 +131,14 @@ test('a store says what it may use and why, and an unknown plan is never shown a
 
 test('the log tells a share, and what this dashboard doesn’t know in readable words', () => {
   const said = (feature: string, to: unknown) =>
-    changeText({ change: { action: 'audience', feature, to } as Change, subject: null, report: false });
+    changeText({
+      at: '',
+      store: null,
+      change: { action: 'audience', feature, to } as Change,
+      was: null,
+      subject: null,
+      report: false,
+    });
   assert.equal(said('m5.copy-setup', 'test_stores'), 'set “Copy a setup” to: Pro plan and test stores');
   assert.equal(said('m5.copy-setup', 10), 'set “Copy a setup” to: Pro plan and 10% of other stores');
   assert.equal(
@@ -131,41 +146,57 @@ test('the log tells a share, and what this dashboard doesn’t know in readable 
     'set “Copy a setup” to: something this dashboard doesn’t know ("nobody")',
   );
   assert.match(said('m5.gone', null), /^set “m5\.gone” to: something this dashboard doesn’t know/);
-  assert.equal(
-    changeText({
-      change: { action: 'feature', storeId: 's1', feature: 'toString', to: 'on', until: null } as unknown as Change,
-      subject: null,
-      report: false,
-    }),
-    'turned on “toString”',
-  );
+});
+
+test('the log says gave, took back and turned off by what it was before', () => {
+  const until = '2027-02-28T21:59:59.999Z';
+  const said = (
+    to: 'on' | 'off' | 'default',
+    was: { on: boolean; until: string | null } | null,
+    end = '',
+    whom?: string,
+  ) =>
+    changeText(
+      {
+        at: now.toISOString(),
+        store: { id: 's1', domain: 'one.myshopify.com' },
+        change: { action: 'feature', storeId: 's1', feature: 'm5.copy-setup', to, until: end || null },
+        was,
+        subject: null,
+        report: false,
+      },
+      whom,
+    );
+  const [given, over, off] = [
+    { on: true, until: null },
+    { on: true, until: '2026-01-01T00:00:00.000Z' },
+    { on: false, until: null },
+  ];
+  assert.equal(said('on', null, until), 'gave “Copy a setup” to one, until 28 Feb 2027');
+  assert.equal(said('on', over, until, '2 stores'), 'gave “Copy a setup” to 2 stores, until 28 Feb 2027');
+  assert.equal(said('on', given, until), 'changed the end date of “Copy a setup” for one to 28 Feb 2027');
+  assert.equal(said('default', given), 'took back “Copy a setup” from one');
+  assert.equal(said('off', given), 'turned off “Copy a setup”');
+  assert.equal(said('default', off), 'let the plan decide about “Copy a setup” again');
 });
 
 test('every fact is in one view: merchants in Live, test stores in Test', async () => {
   const source = createSampleSource('busy', () => now);
   const facts = async (view: View) => {
     const dashboard = createDashboard(source, view);
-    const all = await Promise.all(
-      (['all', 'uninstalled'] as const).map(
-        async (filter) => (await dashboard.stores({ search: '', sort: 'name', filter })).stores.length,
-      ),
-    );
-    const { counts } = await dashboard.overview();
+    const { stores } = await dashboard.stores({ filter: {}, period: 90 });
     const { requests, problems: held, statisticsOff } = await dashboard.data();
-    const { stuck, shoppers, installed } = await dashboard.analytics(30);
-    assert.deepEqual([counts.installed + counts.left, counts.left, installed], [...all, counts.installed]);
     const named = [
       ...(await dashboard.problems()),
       ...held,
       ...requests,
       ...(await dashboard.handled()),
-      ...stuck,
-      ...(shoppers.state === 'read' ? shoppers.busiest : []),
+      ...stores.map((store) => ({ store })),
       ...statisticsOff.map((store) => ({ store })),
     ];
     for (const { store } of named) assert.ok(!store || store.id.startsWith(view === 'test' ? 't' : 's'), store?.id);
     return {
-      stores: all[0] ?? 0,
+      stores: stores.length,
       problems: (await dashboard.problems()).length,
       requests: requests.length,
       erased: requests.filter(({ store }) => !store).length,
@@ -179,30 +210,34 @@ test('every fact is in one view: merchants in Live, test stores in Test', async 
   assert.deepEqual([live.erased, own.erased], [2, 1]);
 });
 
-test('many changes in one view don’t push out those of the other', async () => {
+test('many other changes, in either view, don’t push out what was handled', async () => {
   const source = createSampleSource('busy', () => now);
   const read = () => createDashboard(source, 'live').handled();
   const before = await read();
   assert.ok(before.length);
-  const change = { action: 'statistics', storeId: 't1', to: 'off', erase: false } as const;
-  for (let index = 0; index < 250; index++) await source.write(change, {} as Seen, 'a@example.com', 'Again');
+  for (const storeId of ['t1', 's1']) {
+    const change = { action: 'statistics', storeId, to: 'off', erase: false } as const;
+    for (let index = 0; index < 250; index++) await source.write(change, {} as Seen, 'a@example.com', 'Again');
+  }
   assert.deepEqual(await read(), before);
 });
 
-test('Features and System say the same in both views', async () => {
+test('System says the same in both views, and Features counts the stores of its own', async () => {
   const [live, own] = [sample(), sample(undefined, 'test')];
-  assert.deepEqual(await live.features(), await own.features());
   assert.deepEqual(await live.system(), await own.system());
   assert.deepEqual(await live.everyChange(), await own.everyChange());
-  const { merchants, marked, features } = await live.features();
-  assert.equal(merchants, (await live.overview()).counts.installed);
-  // The other company's store isn't ours to try a feature on.
-  assert.equal(marked.length, (await own.overview()).counts.installed - 1);
-  for (const { by } of features)
-    assert.equal(
-      Object.values(by).reduce((sum, stores) => sum + stores),
-      merchants,
-    );
+  for (const [view, data] of [
+    ['live', live],
+    ['test', own],
+  ] as const) {
+    const { features } = await data.features();
+    for (const { by } of features)
+      assert.equal(
+        Object.values(by).reduce((sum, stores) => sum + stores),
+        await installed(view),
+      );
+    assert.equal(features.map(({ audience }) => String(audience)).join(), 'plan,test_stores,10');
+  }
 });
 
 test('the search finds stores of its own view, and counts those of the other', async () => {
@@ -241,8 +276,7 @@ test('a problem that the store was told about needs us no more, until that is ta
   const { id, store } = problem;
   const read = async () => {
     const { problems, waiting } = (await dashboard().store(store.id)) ?? {};
-    const query = { search: store.domain, filter: 'attention', sort: 'name' } as const;
-    const listed = (await dashboard().stores(query)).stores.length;
+    const listed = (await dashboard().find(store.domain)).stores[0]?.problems;
     const now = (await dashboard().problems()).find((one) => one.id === id);
     return [problems, waiting, listed, now && needsUsNow(now), now?.asked?.by];
   };
@@ -336,15 +370,50 @@ test('a report about a deadline says when it needs us again, and near it not eve
   assert.match(reportReturns(null, now), /still seen more than 7 days later/);
 });
 
-test('a failed privacy message has its deadline on Home, also once it was passed on, and is counted once', async () => {
-  const [found] = (await sample().problems()).filter(({ kind }) => kind === 'message-failed');
+test('worst first: what grows or is nearly too late, then what stops a store, then the rest', async () => {
+  const day = 24 * 60 * 60_000;
+  const found = await sample().problems();
+  const first = (kind: ProblemKind) => found.find((problem) => problem.kind === kind) as Problem;
+  const due = (days: number) => ({
+    ...first('erasure-held'),
+    id: `due-${days}`,
+    dueAt: new Date(+now + days * day).toISOString(),
+  });
+  const crashes = await sample().crashes();
+  assert.ok(crashes.state === 'read' && crashes.groups[0]);
+  const crash = (id: string, days: number[], age = 0) => ({
+    ...(crashes.groups[0] as (typeof crashes.groups)[0]),
+    id,
+    days: [...Array(30 - days.length).fill(0), ...days],
+    lastSeenAt: new Date(+now - age * day).toISOString(),
+  });
+  const groups = [crash('old', [1], 9), crash('steady', [5, 5, 5, 4]), crash('growing', [1, 0, 3, 4])];
+  const problems = [first('order-unread'), first('connection-lost'), due(20)];
+  const read = (more: Problem[]) =>
+    readTodo({ problems: [...problems, ...more], crashes: { state: 'read', groups }, system: null }, now).needs;
+  assert.deepEqual(
+    read([]).map(({ id }) => id),
+    ['growing', first('connection-lost').id, 'steady', 'due-20', first('order-unread').id, 'old'],
+  );
+  // Deadlines at one store stand together, under the closest.
+  assert.deepEqual(
+    read([{ ...due(3), store: { id: 's2', domain: 'two.myshopify.com' } }])
+      .map(({ id }) => id)
+      .slice(0, 2),
+    ['growing', 'due-3'],
+  );
+});
+
+test('a stuck privacy request is counted once, and no more after its report was passed on', async () => {
+  const [found] = (await sample().problems()).filter(({ kind }) => kind === 'erasure-held');
   assert.ok(found?.dueAt);
   const todo = (asked: Problem['asked']) =>
     readTodo({ problems: [{ ...found, asked }], crashes: { state: 'read', groups: [] }, system: null }, now);
   const open = todo(null);
-  assert.deepEqual([open.count, open.urgent.length, open.passedSoon.length, open.errors.all.length], [1, 1, 0, 1]);
+  assert.deepEqual([open.count, open.open, open.passed.length], [1, 1, 0]);
+  assert.equal(open.needs[0] && issueTitle(open.needs[0], now), '19 days left to delete a store’s data');
   const passed = todo({ at: now.toISOString(), by: 'a@example.com' });
-  assert.deepEqual([passed.count, passed.passedSoon.length, passed.errors.passed.length], [0, 1, 1]);
+  assert.deepEqual([passed.count, passed.open, passed.passed.length], [0, 0, 1]);
 });
 
 test('there is a message for the store only where it can do something', async () => {
@@ -382,60 +451,12 @@ test('an error names only installed stores of its own view', async () => {
     return crashes.state === 'read' ? (crashes.groups[0]?.storeRefs ?? []) : [];
   };
   const own = await groups('test');
-  assert.equal(own.length, (await sample(undefined, 'test').overview()).counts.installed);
+  assert.equal(own.length, await installed('test'));
   assert.ok(own.every(({ id }) => id.startsWith('t')));
   const live = await groups('live');
   assert.equal(live.length, 10);
   assert.ok(live.every(({ id }) => id.startsWith('s')));
   assert.deepEqual(Object.keys(live[0] ?? {}), ['id', 'domain']);
-});
-
-test('the list of merchants starts with who needs us, and sorts by a number', async () => {
-  const list = async (sort: 'status' | 'orders') =>
-    (await sample().stores({ search: '', filter: 'all', sort })).stores.filter(({ uninstalledAt }) => !uninstalledAt);
-  const waiting = (await list('status')).map(({ problems }) => problems > 0);
-  assert.ok(waiting[0]);
-  assert.deepEqual(
-    waiting,
-    waiting.toSorted((a, b) => Number(b) - Number(a)),
-  );
-  const most = (await list('orders')).map((store) => store.ordersLast30Days);
-  assert.deepEqual(
-    most,
-    most.toSorted((a, b) => b - a),
-  );
-});
-
-test('a number on Home opens exactly the stores that it counts', async () => {
-  for (const view of ['live', 'test'] as const) {
-    const dashboard = sample(undefined, view);
-    const { counts, paying, newStores } = await dashboard.overview();
-    const listed = async (filter: StoreFilter) =>
-      (await dashboard.stores({ search: '', filter, sort: 'name' })).stores.length;
-    assert.deepEqual(await Promise.all((['new', 'no-product', 'paying', 'uninstalled'] as const).map(listed)), [
-      newStores.length,
-      counts.installed - counts.live,
-      paying.pro + paying.standard,
-      counts.left,
-    ]);
-  }
-});
-
-test('Home counts the last 7 days and the 7 before them, orders and the stores that had one', async () => {
-  const source = createSampleSource('busy', () => now);
-  const [one, two, ...others] = (await source.stores()).filter(({ id }) => id.startsWith('s'));
-  assert.ok(one && two);
-  const selling = (store: typeof one, ordered: Record<number, number>) => ({
-    ...store,
-    orders: { ...store.orders, days: Array.from({ length: 30 }, (_, day) => ordered[day] ?? 0) },
-  });
-  const stores = [
-    selling(one, { 15: 100, 16: 1, 22: 2, 23: 4, 29: 8 }),
-    selling(two, { 29: 1 }),
-    ...others.map((store) => selling(store, {})),
-  ];
-  const { weeks } = await createDashboard({ ...source, stores: async () => stores }, 'live').overview();
-  assert.deepEqual(weeks, { orders: { last: 13, before: 3 }, stores: { last: 2, before: 1 } });
 });
 
 test('every problem that needs us is one job on Home, and none once the store was told', async () => {
@@ -459,11 +480,7 @@ test('every problem that needs us is one job on Home, and none once the store wa
     const { job } = problemIssue({ first: problem, all: [problem] });
     assert.equal(job, needsUsNow(problem) ? jobs[problem.kind] : null, problem.kind);
   }
-  const count = (some: Problem[]) => {
-    const { jobs, other, urgent, count } = readTodo({ problems: some, crashes: { state: 'off' }, system: null }, now);
-    assert.equal(Object.values(jobs).flat().length + other.length + urgent.length, count);
-    return count;
-  };
+  const count = (some: Problem[]) => readTodo({ problems: some, crashes: { state: 'off' }, system: null }, now).count;
   assert.equal(count(problems), problemIssues(problems.filter(needsUsNow)).length);
   const told = problems.map((problem) => ({ ...problem, asked: { at: now.toISOString(), by: 'a@example.com' } }));
   assert.equal(count(told), 0);
@@ -475,7 +492,7 @@ test('Home never says that all is fine while a part of the monitor is unknown', 
       (source) => ({ background: async () => ({ ...(await source.background()), monitor }) }),
       view,
     );
-    return readTodo({ problems: [], crashes: { state: 'off' }, system: await dashboard.system() }, now).unread;
+    return readTodo({ problems: [], crashes: { state: 'off' }, system: await dashboard.system() }, now).unread.checks;
   };
   const backupAt = now.toISOString();
   assert.deepEqual(await unread({ backupAt, overdue: 0 }), []);
@@ -496,7 +513,7 @@ test('one request reads the background once', async () => {
 });
 
 test('a way back is always a path of ours', () => {
-  for (const path of ['/', '/merchants/s1?tab=products', '/test/errors?show=bug']) assert.equal(ownPath(path), path);
+  for (const path of ['/', '/stores/s1?days=7', '/test/errors?show=bug']) assert.equal(ownPath(path), path);
   for (const path of [null, '', '//', '//evil.example', '/.//evil.example', '/\\evil.example', 'https://evil.example/'])
     assert.equal(ownPath(path), null, String(path));
 });
@@ -602,6 +619,7 @@ function few({ audience = 'plan', exceptions = [] }: Few = {}, more: Partial<Sou
       },
       switches: async () => ({
         audiences: { [TOOLS]: state.audience },
+        paused: [],
         exceptions: exceptions.map((one) => ({ ...one, name: TOOLS, places: null })),
       }),
       write: async (change, seen) => {
@@ -623,7 +641,7 @@ function few({ audience = 'plan', exceptions = [] }: Few = {}, more: Partial<Sou
 }
 
 test('who gets a feature is previewed by name, with the decision that the application makes', async () => {
-  const none = { gain: '', lose: '', mayGain: '', mayLose: '', unknown: 0, chosen: 0, mayBeChosen: 0 };
+  const none = { paused: false, gain: '', lose: '', mayGain: '', mayLose: '', unknown: 0, chosen: 0, mayBeChosen: 0 };
   assert.deepEqual(await few().preview('plan'), { ...none, now: 'plan', unknown: 1 });
   assert.deepEqual(await few().preview(10), {
     ...none,
@@ -684,72 +702,229 @@ test('who gets a feature is saved only over the setting and the stores that were
   );
 });
 
-test('past use is counted for merchants only, apart from who has a feature now', async () => {
-  const used = (domain: string, days: number) => ({ analyticsId: `a-${domain}`, days, lastDay: '2026-12-27' });
-  const rows = [used('free-3', 2), used('free-90', 1), used('ours-8', 5), used('erased', 3)];
-  const features = { [TOOLS]: rows, 'm5.logo-later': rows };
+test('use is counted for real stores only, and never shown as none when it can’t be known', async () => {
+  const used = (domain: string, ...days: string[]) => ({ analyticsId: `a-${domain}`, days });
+  const rows = [
+    used('free-3', '2026-12-02', '2026-12-27'),
+    used('free-90', '2026-12-20'),
+    used('ours-8', '2026-12-26'),
+  ];
   const asked: unknown[] = [];
-  const read = few(
+  const board = few(
     { audience: 10 },
     {
       featureUse: async (period) => {
         asked.push(period);
-        return { state: 'read', features };
+        return { state: 'read', features: { [TOOLS]: rows } };
       },
     },
-  ).read;
-  const tools = await read().feature(TOOLS);
-  assert.deepEqual([tools.has, tools.merchants, tools.testStores], [2, 5, 1]);
-  assert.deepEqual(tools.used, { state: 'read', stores: 2, onMoreDays: 1 });
-  assert.deepEqual(
-    tools.now.map(({ domain, why, lastUsed }) => [domain, why, lastUsed]),
-    [
-      ['free-3', 'share', '2026-12-27'],
-      ['pro-40', 'plan', null],
-    ],
   );
-  assert.deepEqual(
-    tools.before.map((store) => [store.domain, lostText(store)]),
-    [['free-90', 'Not in their plan']],
-  );
+  const tools = await board.read().feature(TOOLS);
   assert.partialDeepStrictEqual(asked[0], { from: '2026-11-28', until: '2026-12-28' });
-  assert.deepEqual((await read().feature('m5.logo-later')).used, { state: 'read', stores: 2, onMoreDays: null });
-  assert.deepEqual([tools.plansUnknown, tools.statisticsOff], [1, 0]);
+  assert.deepEqual([tools.has, tools.by['plan-unknown'], tools.testStores], [2, 1, 1]);
+  assert.deepEqual(tools.used, { state: 'read', stores: 2 });
+  const now = ({ now }: typeof tools) => now.map(({ domain, why, used }) => [domain, why, used?.at(-1) ?? used]);
+  assert.deepEqual(now(tools), [
+    ['free-3', 'share', '2026-12-27'],
+    ['pro-40', 'plan', []],
+  ]);
+  for (const [, , facts] of board.state.people) Object.assign(facts, { statistics: false });
+  const off = await board.read().feature(TOOLS);
+  assert.deepEqual([off.used, now(off)[1]], [{ state: 'read', stores: 2 }, ['pro-40', 'plan', null]]);
   for (const state of ['off', 'failed'] as const) {
     const unread = await few({ audience: 10 }, { featureUse: async () => ({ state }) })
       .read()
       .feature(TOOLS);
-    assert.deepEqual([unread.has, unread.used, unread.before], [2, { state }, []]);
+    assert.deepEqual([unread.has, unread.used, now(unread)[0]], [2, { state }, ['free-3', 'share', null]]);
   }
 });
 
-test('what we don’t know about a store is never shown as no use or no feature', async () => {
-  const seen = async (used: string[], facts: Record<string, Partial<StoreFacts>>) => {
-    const { state, read } = few(
-      {},
-      {
-        featureUse: async () => ({
-          state: 'read',
-          features: { [TOOLS]: used.map((name) => ({ analyticsId: `a-${name}`, days: 1, lastDay: '2026-12-27' })) },
-        }),
-      },
-    );
-    for (const [name, , own] of state.people) Object.assign(own, facts.all, facts[name]);
-    return read().feature(TOOLS);
+const LATER = 'm5.logo-later';
+const partners = async (view: View = 'live') => {
+  const data = sample(undefined, view);
+  const group = (await data.groups()).find(({ name }) => name === 'Launch partners');
+  assert.ok(group);
+  const change = (action: StoresChange['action'], until: string | null = null): StoresChange => ({
+    action,
+    feature: TOOLS,
+    storeIds: group.storeIds,
+    groupId: group.id,
+    until,
+  });
+  const outcomes = async (action: StoresChange['action']) => {
+    const preview = await data.previewStores(change(action));
+    assert.ok(preview);
+    return {
+      preview,
+      says: Object.fromEntries(preview.stores.map(({ domain, outcome }) => [domain.split('-sample')[0], outcome])),
+    };
   };
-  const left = { uninstalledAt: '2026-12-27T12:00:00Z' };
-  const known = await seen(['unknown-8', 'free-3'], {});
+  return { data, group, change, outcomes };
+};
+
+test('giving a feature to a group says what it does to each store, and does just that', async () => {
+  const { data, change, outcomes } = await partners();
+  const until = '2027-02-28T21:59:59.999Z';
+  const { preview, says } = await outcomes('give');
+  assert.deepEqual(says, {
+    'boomgaard-shirts': 'in-plan',
+    'copperline-goods': 'left',
+    'greenhouse-totes': 'gets',
+    'kaap-noord': 'gets',
+    'oak-street-aprons': 'taken',
+  });
+  assert.deepEqual([preview.changes, preview.paused, preview.group?.name], [2, false, 'Launch partners']);
+  const saved = await data.applyStores(change('give', until), preview.version, 'a@example.com');
+  assert.ok(saved !== 'changed-meanwhile' && saved.saved);
+  const lines = await data.saved(saved.saved.split(','));
   assert.deepEqual(
-    [known.used, known.before.map(({ domain }) => domain)],
-    [{ state: 'read', stores: 2, onMoreDays: 0 }, ['free-3']],
+    lines.map(({ group }) => group),
+    ['Launch partners', 'Launch partners'],
   );
-  assert.deepEqual((await seen(['unknown-8'], { 'unknown-8': left })).before.map(lostText), ['Removed Insignia']);
-  assert.deepEqual((await seen([], {})).used, { state: 'read', stores: 0, onMoreDays: 0 });
-  const nobody = await seen([], { all: { statistics: false } });
-  assert.deepEqual([nobody.statisticsOff, nobody.used], [5, { state: 'read', stores: null, onMoreDays: null }]);
+  const totes = async () => {
+    const id = preview.stores.find(({ domain }) => domain.startsWith('greenhouse'))?.id ?? '';
+    return (await data.store(id))?.features.find(({ feature }) => feature === TOOLS);
+  };
+  assert.partialDeepStrictEqual(await totes(), {
+    why: 'given',
+    exception: { until },
+    start: { since: now.toISOString(), group: 'Launch partners' },
+  });
   assert.equal(
-    leftOutText(nobody),
-    'We don’t know the plan of 1 store. 5 stores have statistics off, so their use isn’t counted.',
+    await data.applyStores(change('give'), preview.version, 'a@example.com'),
+    'changed-meanwhile',
+    'the stores aren’t as that page showed them',
   );
-  assert.equal(leftOutText({ plansUnknown: 0, statisticsOff: 0 }), '');
+  const back = await outcomes('take-back');
+  assert.deepEqual([back.says['greenhouse-totes'], back.preview.changes], ['loses', 2]);
+  await data.applyStores(change('take-back'), back.preview.version, 'a@example.com');
+  assert.partialDeepStrictEqual(await totes(), { on: false, exception: null, start: null });
+});
+
+test('only stores of the group go by group, and a group shows the stores of one view', async () => {
+  const { data, group, change } = await partners();
+  assert.equal(await data.previewStores({ ...change('give'), storeIds: ['s1'] }), null);
+  assert.equal(await data.previewStores({ ...change('give'), storeIds: ['nobody'], groupId: null }), null);
+  assert.equal(await data.changeGroup(group.id, { add: ['t1'], remove: [group.storeIds[0] ?? ''] }), 'saved');
+  const [after] = await data.groups();
+  assert.deepEqual([after?.storeIds.length, after?.elsewhere], [4, 1]);
+});
+
+test('a pause names who loses the feature, keeps who had it, and gives it back to them', async () => {
+  const data = sample();
+  const run = async (to: 'on' | 'off') => {
+    const change = { action: 'pause', feature: LATER, to } as const;
+    const context = await data.changeContext(change);
+    assert.ok(context?.preview);
+    const done = await data.apply(change, context.version, 'a@example.com', 'Uploads fail');
+    assert.ok(done !== 'changed-meanwhile' && done.saved);
+    return context.preview;
+  };
+  // The sample has it paused.
+  await run('off');
+  const before = await data.feature(LATER);
+  assert.equal(before.pause, null);
+  const lost = await run('on');
+  assert.deepEqual(
+    [lost.paused, lost.lose.map(({ domain }) => domain), lost.gain],
+    [false, ['canal-street-caps-sample.myshopify.com'], []],
+  );
+  const paused = await data.feature(LATER);
+  assert.deepEqual(
+    [paused.paused, paused.has, paused.by.paused, paused.pause?.since, paused.pause?.stores.map(({ id }) => id)],
+    [true, before.has - 1, 1, now.toISOString(), lost.lose.map(({ id }) => id)],
+  );
+  assert.equal(paused.pause?.stores[0]?.start?.since, before.now.find(({ why }) => why === 'given')?.start?.since);
+  const back = await run('off');
+  assert.deepEqual([back.paused, back.gain, back.lose], [true, lost.lose, []]);
+  const after = await data.feature(LATER);
+  assert.deepEqual([after.has, after.by, after.pause], [before.has, before.by, null]);
+  assert.deepEqual(
+    (await data.everyChange()).map((change) => changeText(change)).slice(0, 3),
+    ['resumed', 'paused', 'resumed'].map((what) => `${what} “${featureNames[LATER].name}”`),
+  );
+});
+
+test('orders before and since a gift are about as many whole UTC days, and only where that is fair', () => {
+  const at = new Date('2026-12-30T01:00:00Z');
+  const orders = {
+    '2026-11-09': 100,
+    '2026-11-17': 1,
+    '2026-12-07': 2,
+    // The day itself is in neither.
+    '2026-12-08': 100,
+    '2026-12-09': 4,
+    '2026-12-29': 8,
+    // Today isn't over.
+    '2026-12-30': 100,
+  };
+  const help = (since: string, installedAt = '2026-01-01T00:00:00Z', perDay: typeof orders | object = orders) =>
+    countHelp({ start: { since, group: null, resumedAt: null }, installedAt, orders: { ...perDay } }, at);
+  const early = { given: '2026-12-08', days: 21, before: 3, since: 12, tooNew: false, enoughOn: '2027-01-06' };
+  assert.deepEqual(help('2026-12-08T23:30:00Z'), { ...early, resumedAt: null });
+  assert.partialDeepStrictEqual(help('2026-12-08T23:30:00Z', '2026-11-17T09:00:00Z'), { before: 3, tooNew: false });
+  assert.partialDeepStrictEqual(help('2026-12-08T23:30:00Z', '2026-11-18T09:00:00Z'), {
+    before: null,
+    since: 12,
+    tooNew: true,
+  });
+  // Never more than the first 28 days, and an earlier number stays what it was.
+  const later = { '2026-10-02': 9, '2026-10-03': 1, '2026-11-28': 2, '2026-11-29': 9 };
+  assert.partialDeepStrictEqual(help('2026-10-31T12:00:00Z', undefined, later), { days: 28, before: 1, since: 2 });
+  for (const today of ['2026-12-29T09:00:00Z', '2026-12-30T00:30:00Z'])
+    assert.partialDeepStrictEqual(help(today), { days: 0, before: null, since: null });
+  // Orders are read back 180 days.
+  assert.partialDeepStrictEqual(help('2026-07-10T09:00:00Z'), { days: 28, before: null, since: 0 });
+});
+
+test('only stores that got a feature from us and have it now are compared, when we know since when', async () => {
+  const day = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  const exceptions = ['shop-46', 'shop-5'].map((storeId) => ({ storeId, allowed: true, endsAt: null }));
+  const gift = { kind: 'exception', feature: TOOLS, to: { allowed: true, endsAt: null }, group: null } as const;
+  const history = async () => [{ ...gift, at: day(11), storeId: 'shop-46' }];
+  const { helped, startUnknown, ...detail } = await few({ exceptions }, { history }).read().feature(TOOLS);
+  assert.deepEqual(
+    helped.map(({ store, help }) => [store.domain, help.days]),
+    [['free-3', 10]],
+  );
+  assert.equal(startUnknown, 1);
+  const verdict = (used: string[] | null, given: number, usedFrom = detail.usedFrom) =>
+    helpVerdict({
+      ...detail,
+      usedFrom,
+      helped: helped.map(({ store, help }) => ({
+        store: { ...store, used },
+        help: { ...help, days: given, given: day(given + 1).slice(0, 10) },
+      })),
+    })?.title;
+  assert.equal(verdict(['2026-12-20'], 10), '1 of 1 uses it. Too early to say more.');
+  assert.equal(verdict(['2026-12-20'], 28), '1 of 1 uses it.');
+  assert.equal(verdict([], 10), 'Nobody used it yet. Too early to say more.');
+  assert.equal(verdict([], 10, '2026-12-26'), 'Nobody used it since 26 December 2026. Too early to say more.');
+  assert.equal(verdict(null, 28), 'Its use isn’t counted.');
+  // Used before it was given, such as in an earlier plan, isn't use of the gift.
+  assert.equal(verdict(['2026-12-01'], 10), 'Nobody used it yet. Too early to say more.');
+});
+
+test('a mark on the chart is a change that touched these stores, and one act for many stores is one', async () => {
+  const data = sample();
+  const says = async (filter: StoreFilter, own = false) =>
+    (await data.marks({ filter, period: 30 })).map(
+      ({ day, changes }) => `${day}: ${changes.map((change) => markText(change, own)).join(', ')}`,
+    );
+  assert.deepEqual(await says({ group: 'g2' }), [
+    '2026-12-06: Many orders at once: Asked for bulk downloads',
+    '2026-12-22: Artwork after the order: canal-street-caps-sample',
+    '2026-12-25: Artwork after the order: paused',
+  ]);
+  assert.deepEqual(await says({ stores: ['oak-street-aprons-sample'] }, true), [
+    '2026-12-19: Many orders at once: off for this store',
+  ]);
+  // Its plan has them all, so what we set for others doesn't touch it.
+  assert.deepEqual(await says({ stores: ['ink-and-ivory-sample'] }), []);
+  assert.ok((await says({})).length > 3);
+  assert.deepEqual(
+    await sample(undefined, 'test').marks({ filter: { stores: ['oak-street-aprons'] }, period: 30 }),
+    [],
+  );
 });

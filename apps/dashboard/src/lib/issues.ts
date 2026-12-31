@@ -2,7 +2,7 @@ import { COPY_REPORT, COPY_REPORT_SHORT, type ErrorWords, explainError } from '@
 import type { Crashes, CrashGroup, Problem, StoreRef } from '../data/types.ts';
 import { count, DAY } from './format.ts';
 import { storeMessage, toldTo } from './messages.ts';
-import { groupProblems, needsUsNow, type ProblemGroup } from './problems.ts';
+import { daysLeft, groupProblems, needsUsNow, type ProblemGroup, workDue } from './problems.ts';
 import { asksReport, report } from './report.ts';
 import { type Area, isStoreStop, problemWait, problemWords } from './words.ts';
 
@@ -92,7 +92,7 @@ export function problemIssue({ first, all }: ProblemGroup): Issue {
         ? 'Tries again by itself'
         : passOn
           ? COPY_REPORT_SHORT
-          : words.next(first.subject, all.length),
+          : words.next,
     todo: !first.needsUs ? problemWait(first) : passOn ? COPY_REPORT : words.todo,
   };
 }
@@ -107,7 +107,7 @@ export function errorIssue(error: CrashGroup, now: Date): ErrorIssue | null {
     id: error.id,
     state: told ? 'passed' : words.state,
     told,
-    job: words.state === 'bad' && !told ? 'report' : null,
+    job: words.state !== 'wait' && !told ? 'report' : null,
     title: words.title,
     detail: words.during,
     area: words.title.startsWith('Shopify') ? 'Shopify' : 'Insignia',
@@ -128,6 +128,12 @@ export const errorIssues = (crashes: Crashes, now: Date) =>
   crashes.state === 'read' ? crashes.groups.flatMap((error) => errorIssue(error, now) ?? []) : [];
 
 export const isError = (issue: Issue): issue is ErrorIssue => 'error' in issue;
+/** A deadline says how many days are left. */
+export function issueTitle({ title, firstAt, problems: [first] }: Issue, now: Date): string {
+  if (!first?.dueAt) return title;
+  const left = daysLeft(firstAt, now);
+  return left ? `${count(left, 'day')} left to ${workDue(first)}` : `Shopify’s 30 days to ${workDue(first)} are over`;
+}
 /** The time in a list: how long a problem has been there, or when an error was seen last. */
 export const listedAt = (issue: Issue) => (isError(issue) ? issue.lastAt : issue.firstAt);
 export const issueCodes = (issue: Issue) => [
@@ -137,6 +143,16 @@ export const issueCodes = (issue: Issue) => [
       : issue.problems.map(({ code }) => code),
   ),
 ];
+const lastTwoDays = ({ days }: CrashGroup, until = days.length) =>
+  days.slice(Math.max(0, until - 2), until).reduce((sum, day) => sum + day, 0);
+/** More often in the last 2 days than in the 2 before, and not less on the last. Once or twice says nothing yet. */
+export const isGrowing = (error: CrashGroup) =>
+  lastTwoDays(error) > Math.max(2, lastTwoDays(error, error.days.length - 2)) &&
+  (error.days.at(-1) ?? 0) >= (error.days.at(-2) ?? 0);
+export const howOftenShort = (error: CrashGroup) =>
+  isGrowing(error)
+    ? `at least ${count(lastTwoDays(error), 'time')} in 2 days, and growing`
+    : `at least ${count(error.times, 'time')} in 30 days`;
 export const howOften = ({ times, stores }: CrashGroup) =>
   `At least ${count(times, 'time')} in 30 days, at up to ${count(Math.max(1, stores), 'store')}`;
 

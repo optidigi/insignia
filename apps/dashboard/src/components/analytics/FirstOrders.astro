@@ -1,0 +1,40 @@
+---
+import type { WaitingStore } from '../../data/findings.ts';
+import { count, shortDomain } from '../../lib/format.ts';
+
+/** On which day after installing each store had its first order: a mark per store, or bars when there are many. */
+interface Props {
+  days: readonly WaitingStore[];
+  median: number;
+}
+const { days, median } = Astro.props;
+const LAST = 42;
+const HEIGHT = 72;
+const places = Array.from({ length: LAST + 1 }, (_, at) => days.filter((one) => Math.min(one.days, LAST) === at));
+const most = Math.max(1, ...places.map(({ length }) => length));
+const unit = Math.min(6, HEIGHT / most);
+const height = most * unit + 4;
+const wide = 100 / places.length;
+const middle = (day: number) => `${((Math.min(day, LAST) + 0.5) * wide).toFixed(2)}%`;
+const marks = places.flatMap((stores, at) => {
+  const day = at === LAST ? `${LAST} days or more` : count(at, 'day');
+  return unit < 6
+    ? stores.length
+      ? [{ at, from: 0, size: stores.length * unit, tip: count(stores.length, 'store'), day }]
+      : []
+    : stores.map((store, from) => ({
+        at,
+        from: from * unit,
+        size: 4,
+        tip: shortDomain(store.domain),
+        day: count(store.days, 'day'),
+      }));
+});
+---
+
+<svg width="100%" height={height + 26} role="img" aria-label={`Days from installing to the first order, of ${count(days.length, 'store')}: half within ${median}`} class="block overflow-visible">
+  {marks.map(({ at, from, size, tip, day }) => <rect x={`${((at + 0.14) * wide).toFixed(2)}%`} width={`${(0.72 * wide).toFixed(2)}%`} y={(height - 1 - from - size).toFixed(1)} height={size.toFixed(1)} class="fill-ink" data-tip={tip} data-tip-note={day} />)}
+  <line x1="0" x2="100%" y1={height} y2={height} class="stroke-border" />
+  <line x1={middle(median)} x2={middle(median)} y1="0" y2={height + 5} class="stroke-quiet" stroke-width="1.5" stroke-dasharray="4 3" />
+  {[0, 10, 20, 30, 40].map((day) => <text x={middle(day)} y={height + 20} text-anchor="middle" class="small fill-quiet">{day === 40 ? '40 days' : day}</text>)}
+</svg>

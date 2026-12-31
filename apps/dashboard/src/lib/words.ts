@@ -1,9 +1,9 @@
-import { type FeatureReason, plansWith } from '@insignia/application';
+import { plansWith } from '@insignia/application';
 import { COPY_REPORT, COPY_REPORT_SHORT, explainError, STORE_STOP_WORDS } from '@insignia/observability/error-words';
+import type { MarkedChange } from '../data/marks.ts';
 import type {
   ChangeContext,
   FeatureId,
-  FeatureOverview,
   FeatureStore,
   FoundStore,
   KnownPlan,
@@ -26,10 +26,10 @@ export const featureNames: Record<FeatureId, { name: string; explains: string }>
     name: 'Artwork after the order',
     explains: 'Shoppers can order first and send their artwork later.',
   },
-  'm5.copy-setup': { name: 'Copy a setup', explains: 'Merchants copy the setup of one product to other products.' },
+  'm5.copy-setup': { name: 'Copy a setup', explains: 'Stores copy the setup of one product to other products.' },
   'm5.production-tools': {
     name: 'Many orders at once',
-    explains: 'Merchants download print sheets and artwork for several orders in one go.',
+    explains: 'Stores download print sheets and artwork for several orders in one go.',
   },
 };
 export const planNames: Record<Plan, string> = { none: 'No plan', free: 'Free', standard: 'Standard', pro: 'Pro' };
@@ -50,6 +50,9 @@ export function whoText(feature: FeatureId, audience: unknown): string {
     `something this dashboard doesn’t know (${JSON.stringify(audience)})`
   );
 }
+/** The same, also while it is paused. */
+export const nowText = (feature: FeatureId, { audience, paused }: { audience: unknown; paused: boolean }) =>
+  paused ? `Paused. Only the ${planList(feature)} plan has it` : whoText(feature, audience);
 const featureName = (feature: string) => known(featureNames, feature)?.name ?? feature;
 export const setupNames: Record<SetupStep, string> = {
   product: 'A product is live',
@@ -77,40 +80,26 @@ export function planText(plan: KnownPlan | null): { name: string; note: string }
     : { name: 'Not known', note: 'not seen yet' };
 }
 
-/** Why a store has a feature or not, in a list of stores. */
-export const reasonNames: Record<FeatureReason, string> = {
-  plan: 'In their plan',
-  share: 'Chosen by the percentage',
-  test_stores: 'Test store',
-  everyone: 'Every store has it',
-  given: 'Given by hand',
-  taken: 'Taken by hand',
-  'plan-unknown': 'Plan not known',
-  none: 'Not in their plan',
-};
-export const lostText = ({ uninstalledAt, plan, why }: FeatureStore) =>
-  uninstalledAt ? 'Removed Insignia' : plan?.plan === 'none' ? 'No active plan' : reasonNames[why];
+/** Why a store has a feature, in a list of stores. */
+export function whyText({ why, given, plan, start }: Pick<FeatureStore, 'why' | 'given' | 'plan' | 'start'>): string {
+  if (why === 'plan') return `On ${planText(plan).name}${given ? ', also given by us' : ''}`;
+  if (why === 'share') return 'In the share';
+  if (why === 'everyone') return 'Every store has it';
+  if (why === 'test_stores') return 'Our test store';
+  return start?.group ? `Given: ${start.group}` : 'Given by us';
+}
 
-/** What the numbers of a feature leave out. */
-export const leftOutText = ({ plansUnknown, statisticsOff }: Pick<FeatureOverview, 'plansUnknown' | 'statisticsOff'>) =>
-  [
-    plansUnknown > 0 && `We don’t know the plan of ${count(plansUnknown, 'store')}.`,
-    statisticsOff > 0 &&
-      `${count(statisticsOff, 'store')} ${statisticsOff === 1 ? 'has statistics off, so its' : 'have statistics off, so their'} use isn’t counted.`,
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-export function featureReason({ why, on, exception }: StoreFeature, plan: KnownPlan | null): string {
+export function featureReason({ why, on, paused, exception }: StoreFeature, plan: KnownPlan | null): string {
   if (plan?.plan === 'none') return 'the store has no active plan';
   if (why === 'given' || why === 'taken')
     return `${on ? 'extra' : 'blocked'} for this store${exception?.until ? ` until ${formatDay(exception.until)}` : ''}`;
   if (why === 'test_stores') return 'because it is a test store';
   if (why === 'everyone') return 'on for every store';
-  if (why === 'share') return 'chosen by the percentage';
+  if (why === 'share') return 'in the share we chose';
+  if (why === 'paused') return 'we paused it, and it comes back when we resume it';
   if (why === 'plan-unknown')
     return `${exception && !exception.ended ? 'extra for this store, but it ' : ''}depends on the plan, which we don’t know`;
-  return `${on ? 'part of' : 'not in'} ${plan ? planNames[plan.plan] : 'the plan'}`;
+  return `${on ? 'part of' : 'not in'} ${plan ? planNames[plan.plan] : 'the plan'}${!on && paused ? ', and we paused it' : ''}`;
 }
 export const limitText = (limit: number | null | undefined) =>
   limit === undefined ? 'Not known' : limit === null ? 'No limit' : count(limit, 'product');
@@ -126,7 +115,7 @@ type ProblemWords = {
   title: (subject: string | null, n: number) => string;
   area: Area;
   /** The next step, short enough for a list. */
-  next: (subject: string | null, n: number) => string;
+  next: string;
   /** The title leaves the subject out, because it can be long. */
   subjectBeside?: true;
   what: string;
@@ -138,12 +127,12 @@ const orders = (subject: string | null, n: number, one: string, many: string) =>
   n > 1 ? `${n} ${many}` : `Order ${subject ?? 'without a known number'} ${one}`;
 const stop = (status: keyof typeof STORE_STOP_WORDS): ProblemWords => {
   const { title, what, todo, next = 'Nothing to do' } = STORE_STOP_WORDS[status];
-  return { title: () => title, area: 'Shopify', next: () => next, what, todo, action: null };
+  return { title: () => title, area: 'Shopify', next, what, todo, action: null };
 };
 export const problemWords: Record<ProblemKind, ProblemWords> = {
   'order-unmatched': {
     area: 'Order',
-    next: (_, n) => `Ask them to check ${n > 1 ? `${n} orders` : 'the order'} before they make anything`,
+    next: 'Ask them to check before they make anything',
     title: (subject, n) => orders(subject, n, 'has no design', 'orders have no design'),
     what: 'Insignia couldn’t match the order to what the shopper designed.',
     todo: 'Ask the store to look in Shopify before they make anything.',
@@ -151,7 +140,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'order-changed': {
     area: 'Order',
-    next: (subject, n) => `Ask them to check what to make for ${n > 1 ? `${n} orders` : (subject ?? 'an order')}`,
+    next: 'Ask them to check what to make',
     title: (subject, n) => orders(subject, n, 'was changed in Shopify', 'orders were changed in Shopify'),
     what: 'The store changed the order, and it no longer fits the design.',
     todo: 'Ask the store to check what they should make.',
@@ -159,7 +148,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'order-unread': {
     area: 'Order',
-    next: () => 'Try again',
+    next: 'One press, we do the rest',
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `${n} orders couldn’t be read` : 'An order couldn’t be read'),
     what: 'We tried for 7 days. The store doesn’t see this order in Insignia.',
@@ -168,7 +157,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'publish-stopped': {
     area: 'Publishing',
-    next: (_, n) => `Ask them to finish publishing ${n > 1 ? `${n} products` : 'a product'}`,
+    next: 'Ask them to finish it in Insignia',
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `Publishing stopped for ${n} products` : 'Publishing stopped'),
     what: 'The change isn’t live yet.',
@@ -177,7 +166,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'publish-conflict': {
     area: 'Publishing',
-    next: (_, n) => `Ask them to open ${n > 1 ? `${n} products` : 'a product'}`,
+    next: 'Ask them to open the product in Insignia',
     subjectBeside: true,
     title: (_, n) => (n > 1 ? `Publishing failed for ${n} products` : 'Publishing failed'),
     what: 'Something else changed Insignia’s fields on this product.',
@@ -186,15 +175,15 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'connection-lost': {
     area: 'Connection',
-    next: () => 'Ask them to open Insignia once',
-    title: () => 'Connection with the store lost',
+    next: 'Ask them to open Insignia once',
+    title: () => 'Connection with a store lost',
     what: 'Insignia can’t read orders or change products there.',
     todo: 'Ask the store to open Insignia once. That repairs it.',
     action: null,
   },
   'shopify-unreachable': {
     area: 'Shopify',
-    next: () => 'Look at shopifystatus.com',
+    next: 'Look at shopifystatus.com',
     title: () => 'Shopify can’t be reached',
     what: 'New orders appear later in Insignia. None get lost.',
     todo: `Look at shopifystatus.com. If all is well there: ${COPY_REPORT}`,
@@ -206,7 +195,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   'store-closed': stop(404),
   'email-uncertain': {
     area: 'Email',
-    next: (subject, n) => `Ask them to send the upload link of ${n > 1 ? `${n} orders` : (subject ?? 'an order')}`,
+    next: 'Ask them to send the upload link',
     title: (subject, n) =>
       n > 1
         ? `${n} artwork emails may not have arrived`
@@ -217,7 +206,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'message-failed': {
     area: 'Message',
-    next: () => COPY_REPORT_SHORT,
+    next: COPY_REPORT_SHORT,
     title: (_, n) =>
       n > 1 ? `${n} messages from Shopify weren’t processed` : 'A message from Shopify wasn’t processed',
     what: 'It isn’t about an order; those we find ourselves.',
@@ -226,7 +215,7 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'file-cleanup': {
     area: 'Files',
-    next: () => 'Try again',
+    next: 'One press, we do the rest',
     title: (subject) => `${subject ?? 'Files'} couldn’t be deleted`,
     what: 'Old artwork is still stored. The store and shoppers don’t notice.',
     todo: 'Try again.',
@@ -234,23 +223,37 @@ export const problemWords: Record<ProblemKind, ProblemWords> = {
   },
   'erasure-held': {
     area: 'Deletion',
-    next: () => COPY_REPORT_SHORT,
+    next: COPY_REPORT_SHORT,
     title: () => 'Store data not deleted yet',
     what: 'Shopify asked us to delete it within 30 days. Insignia stopped to be safe, because its own check didn’t pass.',
     todo: COPY_REPORT,
     action: null,
   },
 };
-/** What someone did, after their name. */
-export function changeText({ change, subject, report }: Pick<LoggedChange, 'change' | 'subject' | 'report'>): string {
+type Told = Pick<LoggedChange, 'at' | 'store' | 'change' | 'was' | 'subject' | 'report'>;
+/** What someone did, after their name. `whom`: the store, or how many of them, where the text says that. */
+export function changeText(
+  { at, store, change, was, subject, report }: Told,
+  whom = store ? shortDomain(store.domain) : 'a store',
+): string {
   switch (change.action) {
     case 'feature': {
       const name = `“${featureName(change.feature)}”`;
-      if (change.to === 'default') return `ended the exception for ${name}`;
+      const given = was?.on === true;
+      if (change.to === 'default' && given) return `took back ${name} from ${whom}`;
+      if (change.to === 'on') {
+        const isLasting = given && !(was.until && Date.parse(was.until) <= Date.parse(at));
+        if (isLasting)
+          return change.until
+            ? `changed the end date of ${name} for ${whom} to ${formatDay(change.until)}`
+            : `took the end date off ${name} for ${whom}`;
+        return `gave ${name} to ${whom}, ${change.until ? `until ${formatDay(change.until)}` : 'without an end date'}`;
+      }
+      if (change.to === 'default') return `let the plan decide about ${name} again`;
       return `turned ${change.to} ${name}${change.until ? ` until ${formatDay(change.until)}` : ''}`;
     }
     case 'products':
-      if (change.to === 'default') return 'ended the exception for the number of products';
+      if (change.to === 'default') return 'let the plan decide the number of products again';
       return `${change.to === 'unlimited' ? 'took off the product limit' : `set the limit to ${count(change.to, 'product')}`}${
         change.until ? ` until ${formatDay(change.until)}` : ''
       }`;
@@ -260,6 +263,8 @@ export function changeText({ change, subject, report }: Pick<LoggedChange, 'chan
       return change.erase ? 'turned off statistics and had the old ones deleted' : 'turned off statistics';
     case 'audience':
       return `set “${featureName(change.feature)}” to: ${whoText(change.feature, change.to)}`;
+    case 'pause':
+      return `${change.to === 'on' ? 'paused' : 'resumed'} “${featureName(change.feature)}”`;
     case 'retry':
       return `tried again${subject ? `: ${subject}` : ''}`;
     case 'handled':
@@ -275,8 +280,26 @@ export function changeText({ change, subject, report }: Pick<LoggedChange, 'chan
   }
 }
 
+/** A change on a chart, in a few words. `own`: the chart is about one store. */
+export function markText(change: MarkedChange, own = false): string {
+  const name = featureName(change.feature);
+  if (change.what === 'audience') {
+    const to = typeof change.to === 'number' ? `${change.to}% of stores` : AUDIENCE_MARKS[change.to];
+    return `${name}: ${to}`;
+  }
+  if (!('stores' in change)) return `${name}: ${change.what}`;
+  const { stores, group } = change;
+  const [first] = stores;
+  const who = own
+    ? 'this store'
+    : (group ?? (first && stores.length === 1 ? shortDomain(first.domain) : count(stores.length, 'store')));
+  const did = { given: '', off: 'off for ', ended: 'taken back from ', free: 'no longer off for ' }[change.what];
+  return `${name}: ${did}${who}`;
+}
+const AUDIENCE_MARKS = { plan: 'only the plan', test_stores: 'our test stores', everyone: 'all stores' };
+
 export type Explained = { title: string; now: string; after: string; happens: string[]; button: string };
-/** Beside the field for the last day of an exception. */
+/** Beside the field for the last day of what a store got from us. */
 export const LAST_DAY = 'After it the plan decides again. Insignia doesn’t warn the store.';
 
 export const takingAway: Record<FeatureId, string[]> = {
@@ -288,12 +311,7 @@ export const takingAway: Record<FeatureId, string[]> = {
   'm5.copy-setup': ['The copy button stops working for the store.', 'Copies that were made stay.'],
   'm5.production-tools': ['The store can still download sheets and artwork per order.'],
 };
-const giving: Record<FeatureId, string[]> = {
-  'm5.logo-later': ['The store can turn it on per product. Shoppers see it after the store publishes that product.'],
-  'm5.copy-setup': ['The copy button works the next time the store opens Insignia.'],
-  'm5.production-tools': ['The buttons on the order list work the next time the store opens Insignia.'],
-};
-/** The merchant pages know only the plan as a reason. */
+/** The pages that a store sees know only the plan as a reason. */
 const PRO_WORDS =
   'The store pays for Pro, but Insignia tells it there that this is “part of Insignia Pro”. So tell the store yourself.';
 const onOff = (on: boolean | null) => (on === null ? 'Not known' : on ? 'On' : 'Off');
@@ -316,14 +334,13 @@ export function reportReturns(problem: Pick<Problem, 'dueAt'> | null, at: Date):
 function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext, now: Date): Explained {
   const words = error && explainError(error.title, error.detail);
   const about = words ? words.title : problem ? problemTitle(problem) : '';
-  const bug = words?.state === 'bug';
   if (to === 'again')
     return {
       title: 'Not passed on',
       now: about,
-      after: bug ? 'Bug in Insignia' : 'Needs you',
-      happens: [bug ? 'It counts again as an open bug.' : 'It counts again as something that needs you.'],
-      button: bug ? 'Put back in Bugs' : 'Put back in To do',
+      after: 'Needs you',
+      happens: ['It counts again as something that needs you.'],
+      button: 'Put back in To do',
     };
   return {
     title: 'I’ve passed on the report',
@@ -352,36 +369,30 @@ export function explainChange(change: OtherChange, context: ChangeContext, now: 
         : 'Not known';
       if (change.to === 'default')
         return {
-          title: `End the exception for “${name}”`,
+          title: `Let the plan decide about “${name}”`,
           now,
           after: 'As for other stores: by plan and by what is set on Features',
           happens: ['The store may lose or get the feature within a minute.'],
-          button: 'End the exception',
+          button: 'Let the plan decide',
         };
-      const on = change.to === 'on';
       return {
-        title: `Turn ${change.to} “${name}”`,
+        title: `Turn off “${name}”`,
         now,
-        after: `${on ? 'On' : 'Off'}, only for ${store}`,
+        after: `Off, only for ${store}`,
         happens: [
           'It works within a minute.',
-          ...(on ? giving : takingAway)[change.feature],
-          ...(!on && context.store?.plan?.plan === 'pro' && planList(change.feature).includes('Pro')
-            ? [PRO_WORDS]
-            : []),
-          ...(context.store?.plan?.plan === 'none'
-            ? ['The store has no active plan, so it gets nothing until it chooses one.']
-            : []),
+          ...takingAway[change.feature],
+          ...(context.store?.plan?.plan === 'pro' && planList(change.feature).includes('Pro') ? [PRO_WORDS] : []),
           'The store’s plan and what it pays stay the same.',
         ],
-        button: `Turn ${change.to}`,
+        button: 'Turn off',
       };
     }
     case 'products': {
       const after =
         change.to === 'default' ? 'What the plan includes' : limitText(change.to === 'unlimited' ? null : change.to);
       return {
-        title: change.to === 'default' ? 'End the exception for products' : 'Change the number of products',
+        title: change.to === 'default' ? 'Let the plan decide the number of products' : 'Change the number of products',
         now: `${limitText(context.store?.productLimit.limit)}, ${count(context.store?.liveProducts ?? 0, 'product')} live`,
         after,
         happens: [
@@ -400,7 +411,7 @@ export function explainChange(change: OtherChange, context: ChangeContext, now: 
             after: storeKind(true),
             happens: [
               ...(context.store?.test ? [] : ['It moves from Live to Test in this dashboard.']),
-              'It gets every feature that Features gives to test stores.',
+              'It gets every feature that Features gives to our test stores.',
               'Its use counts as a test in our statistics.',
               'Shoppers and the store see no difference.',
             ],
@@ -494,7 +505,7 @@ export function storeState({
 } {
   if (problems) return { kind: 'bad', name: problems > 1 ? `${problems} problems` : 'Needs you' };
   if (waiting) return { kind: 'wait', name: 'Waiting for the store' };
-  if (uninstalledAt) return { kind: 'none', name: 'Left' };
+  if (uninstalledAt) return { kind: 'none', name: 'Removed' };
   if (!liveProducts) return { kind: 'wait', name: 'Not live' };
   return lastOrderAt ? { kind: 'good', name: 'Working' } : { kind: 'wait', name: 'No order yet' };
 }

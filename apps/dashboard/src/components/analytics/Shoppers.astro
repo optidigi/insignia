@@ -1,0 +1,46 @@
+---
+import type { Analytics } from '../../data/analytics.ts';
+import type { Share, StoreQuery } from '../../data/numbers.ts';
+import NotRead from '../NotRead.astro';
+import Ranks from '../Ranks.astro';
+import Failures from './Failures.astro';
+import Panel from './Panel.astro';
+
+interface Props {
+  query: StoreQuery;
+  found: Analytics;
+  /** Another panel has what gets in their way. */
+  apart: boolean;
+}
+const { query, found, apart } = Astro.props;
+const { shoppers, failures } = found.parts;
+const [now, before] = shoppers.state === 'read' ? [shoppers.now, shoppers.before] : [null, null];
+const leaves = ({ part, percent }: Share) =>
+  `${percent === null ? part.toLocaleString('en-GB') : `${percent}%`} left here`;
+const was = before?.ended.percent ?? null;
+---
+
+<Panel title="Where do shoppers stop?">
+  {(now || shoppers.state === 'early') && <Fragment slot="answer">
+    {now ? (
+      <Fragment><b>{now.ended.percent} of every 100 openings end in the cart.</b>{was !== null && (was === now.ended.percent ? ' The same as before.' : ` Was ${was}.`)}</Fragment>
+    ) : 'Too early to say.'}
+  </Fragment>}
+  {(shoppers.state === 'off' || shoppers.state === 'failed') && <NotRead state={shoppers.state} />}
+  {
+    now && (
+      <Ranks
+        label="How far shoppers got"
+        query={query}
+        items={[
+          { name: 'Opened', value: now.steps.opened, note: leaves(now.left.artwork) },
+          { name: 'Got to quantities', value: now.steps.quantities, note: leaves(now.left.quantities) },
+          { name: 'Got to review', value: now.steps.price, note: leaves(now.left.review) },
+          { name: 'In the cart', value: now.steps.added },
+        ]}
+      />
+    )
+  }
+  {!apart && failures.state === 'read' && <Fragment><h3 class="sub">What gets in their way, and how often</h3><Failures query={query} failures={failures} /></Fragment>}
+  {now && now.left.known > 0 && <p class="note mt-4!">Left here: of the {now.left.known.toLocaleString('en-GB')} we know of.{now.left.unknown > 0 && ` How ${now.left.unknown.toLocaleString('en-GB')} others ended isn’t known.`}</p>}
+</Panel>

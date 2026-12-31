@@ -11,29 +11,28 @@ const USED: Record<FeatureId, string> = {
 const used = Object.entries(USED);
 
 /** A day is a UTC day, whatever time zone the project has. An event that arrives twice changes nothing. What a store did
- * while it was a test store isn't a merchant's use. */
+ * while it was a test store isn't a real store's use. */
 const question = (from: string, until: string) => `
   SELECT multiIf(${used.map(([feature, when]) => `${when}, '${feature}'`).join(', ')}, '') AS feature,
     toString(properties.store) AS store,
-    count(DISTINCT toDate(toTimeZone(timestamp, 'UTC'))) AS days,
-    toString(max(toDate(toTimeZone(timestamp, 'UTC')))) AS last_day
+    arraySort(groupUniqArray(toString(toDate(toTimeZone(timestamp, 'UTC'))))) AS days
   FROM events
   WHERE timestamp >= toDateTime('${from} 00:00:00', 'UTC') AND timestamp < toDateTime('${until} 00:00:00', 'UTC')
     AND toString(properties.is_test_store) = 'false'
     AND (${used.map(([, when]) => `(${when})`).join(' OR ')})
   GROUP BY feature, store
   LIMIT 50000`;
-type Row = [feature: FeatureId, store: string, days: number, lastDay: string];
+type Row = [feature: FeatureId, store: string, days: string[]];
 
 /** Which stores used which features, from one UTC day until another. */
 export function createFeatureUseReader(posthog: PostHog, now = Date.now) {
-  async function read(from: string, until: string): Promise<FoundUse> {
+  async function read({ from, until }: { from: string; until: string }): Promise<FoundUse> {
     if (!posthog) return { state: 'off' };
     try {
       const query = { kind: 'HogQLQuery', query: question(from, until) };
       const { results } = (await posthog.ask('query/', { query })) as { results: Row[] };
       const features = Map.groupBy(results, ([feature]) => feature);
-      const counted = ([, analyticsId, days, lastDay]: Row): CountedUse => ({ analyticsId, days, lastDay });
+      const counted = ([, analyticsId, days]: Row): CountedUse => ({ analyticsId, days });
       return {
         state: 'read',
         features: Object.fromEntries([...features].map(([feature, rows]) => [feature, rows.map(counted)])),

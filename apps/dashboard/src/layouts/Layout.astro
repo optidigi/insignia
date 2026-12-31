@@ -17,16 +17,16 @@ import Toggle from '@lucide/astro/icons/toggle-right';
 import logo from '../../../site/public/logo.png?url';
 import Toast from '../components/Toast.astro';
 import { personName } from '../lib/format.ts';
-import { systemProblems } from '../lib/system.ts';
+import { analyticsHref, readStores, storesHref } from '../lib/stores.ts';
 import { readTheme, THEMES } from '../lib/theme.ts';
-import { readTodo } from '../lib/todo.ts';
-import { viewNames, viewPath, viewWords } from '../lib/view.ts';
+import { todoOf } from '../lib/todo.ts';
+import { viewNames, viewPath } from '../lib/view.ts';
 import '../styles/dashboard.css';
 
 interface Props {
   title: string;
   /** The page that this one belongs to, when it isn't in the menu itself. */
-  parent?: '/' | '/merchants' | '/features' | '/errors' | '/privacy';
+  parent?: '/' | '/stores' | '/features' | '/errors' | '/privacy';
   /** Without anything from the database, for when that doesn't answer. */
   bare?: boolean;
 }
@@ -34,34 +34,31 @@ const { title, parent, bare = false } = Astro.props;
 const { data, view, inView, operator, environment, samples } = Astro.locals;
 const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
 const theme = readTheme(Astro.cookies);
-const read = async () => {
-  // A page never waits for PostHog to count.
-  const [problems, crashes, system] = await Promise.all([data.problems(), data.knownCrashes(), data.system()]);
-  const here = readTodo({ problems, crashes, system: view === 'live' ? system : null }, data.now());
-  return { home: here.count, errors: here.errors.all.length, system: systemProblems(system, data.now()).length };
-};
-const open = bare ? { home: 0, errors: 0, system: 0 } : await read();
-type Screen = { href: string; name: string; icon: typeof Home; open?: number; says?: string };
-const separate: Screen[] = [
-  { href: '/', name: 'Home', icon: Home, open: open.home },
-  { href: '/merchants', name: viewWords[view].list, icon: Store },
-  { href: '/analytics', name: 'Analytics', icon: Chart },
-  { href: '/errors', name: 'Errors', icon: Warning, open: open.errors, says: 'open' },
-];
-const both: Screen[] = [
+// A page never waits for PostHog to count.
+const errors = bare ? 0 : (await todoOf(Astro.locals, data.knownCrashes())).open;
+type Screen = { href: string; to?: string | false; name: string; icon: typeof Home; open?: number };
+// Between Stores and Analytics the choice of stores and period goes along.
+const { filter, period } = readStores(Astro.url.searchParams);
+const screens: Screen[] = [
+  { href: '/', name: 'Home', icon: Home },
+  { href: '/stores', to: path === '/analytics' && storesHref({ filter, period }), name: 'Stores', icon: Store },
+  { href: '/analytics', to: path === '/stores' && analyticsHref({ filter, period }), name: 'Analytics', icon: Chart },
   { href: '/features', name: 'Features', icon: Toggle },
-  { href: '/system', name: 'System', icon: Activity, open: open.system },
+  { href: '/errors', name: 'Errors', icon: Warning, open: errors },
 ];
+const foot: Screen[] = [{ href: '/system', name: 'System', icon: Activity }];
 const home = parent ?? path;
 /** Privacy requests open from Home. */
 const chosen = home === '/privacy' ? '/' : home;
-const shared = both.some(({ href }) => home.startsWith(href));
-const testing = view === 'test' && !shared;
+const shared = ['/features', '/system'].some((href) => home.startsWith(href));
+/** These are about the stores of both views. */
+const both = home === '/system' || ['/features/who', '/features/pause'].includes(path);
+const testing = view === 'test' && !both;
 // The same page in the other view. What is about one store or problem isn't there, so that leads to its list.
 const kept = new URLSearchParams(Astro.url.searchParams);
-for (const name of ['search', 'go', 'saved', 'missed', 'sample', 'from', 'job']) kept.delete(name);
+for (const name of ['store', 'group', 'go', 'saved', 'missed', 'sample', 'from']) kept.delete(name);
 const twin =
-  shared || ['/', '/merchants', '/analytics', '/errors', '/privacy'].includes(path)
+  shared || ['/', '/stores', '/analytics', '/errors', '/privacy'].includes(path)
     ? `${path}${kept.size ? `?${kept}` : ''}`
     : (parent ?? '/');
 const clean = new URLSearchParams(Astro.url.searchParams);
@@ -91,7 +88,7 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
         testing && (
           <aside aria-label="Test stores" class="test-bar">
             <Tube class="icon" aria-hidden="true" />
-            <p class="text"><strong class="strong">Test stores</strong> Nothing on this page is about a real merchant.</p>
+            <p class="text"><strong class="strong">Test stores</strong> Nothing on this page is about a real store.</p>
             <a href={viewPath('live', twin)} class="link relative whitespace-nowrap after:absolute after:-inset-3">Back to live</a>
           </aside>
         )
@@ -108,13 +105,13 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
         <div id="menu" popover>
           <nav aria-label="Screens" class="contents">
             {
-              [separate, both].map((screens) => (
-                <ul class:list={['grid gap-1 max-wide:gap-2', screens === both && 'foot mt-auto']}>
-                  {screens.map(({ href, name, icon: Mark, open: waiting = 0, says = 'need you' }) => (
+              [screens, foot].map((part) => (
+                <ul class:list={['grid gap-1 max-wide:gap-2', part === foot && 'foot mt-auto']}>
+                  {part.map(({ href, to, name, icon: Mark, open = 0 }) => (
                     <li>
-                      <a href={inView(href)} aria-current={path === href ? 'page' : chosen === href ? 'true' : undefined} class="nav">
+                      <a href={inView(to || href)} aria-current={path === href ? 'page' : chosen === href ? 'true' : undefined} class="nav">
                         <Mark class="icon" aria-hidden="true" />{name}
-                        {waiting > 0 && <b>{waiting}<span class="sr-only"> {says}</span></b>}
+                        {open > 0 && <b>{open}<span class="sr-only"> open</span></b>}
                       </a>
                     </li>
                   ))}
@@ -122,7 +119,7 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
               ))
             }
           </nav>
-          <details class="who">
+          <details class="who" data-closes>
             <summary><span aria-hidden="true">{personName(operator).charAt(0)}</span><span class="text">{personName(operator)}</span><Both class="icon quiet" aria-hidden="true" /></summary>
             <div class="profile">
               <div><p class="strong">{personName(operator)}</p><p class="quiet small wrap-anywhere">{operator}</p></div>
@@ -154,9 +151,9 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
     {
       !bare && (
         <div id="find" popover role="dialog" aria-label="Search" class="pop">
-          <form action={inView('/merchants')} role="search">
+          <form action={inView('/stores')} role="search">
             <Search class="icon" aria-hidden="true" />
-            <input name="search" type="search" maxlength="100" autofocus placeholder="Store, problem or page" aria-label="Search" autocomplete="off" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="found" />
+            <input name="store" type="search" maxlength="100" autofocus placeholder="Store, problem or page" aria-label="Search" autocomplete="off" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="found" />
             <input type="hidden" name="go" value="1" />
           </form>
           <div id="found" role="listbox" aria-label="Found"></div>

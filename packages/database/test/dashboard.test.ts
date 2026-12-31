@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import type { Kysely } from 'kysely';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { countStarted, countStores } from '../../../apps/dashboard/src/data/analytics.ts';
-import { createDatabase, type Database, withTransaction } from '../src/client/database.js';
-import { createDashboardFacts, createSwitchboard, type DashboardFacts, type Switchboard } from '../src/index.js';
+import { countStores, spanOf } from '../../../apps/dashboard/src/data/numbers.ts';
+import { type Database, withTransaction } from '../src/client/database.js';
+import type { DashboardFacts, Switchboard } from '../src/index.js';
 import { CONFIG_DRAFT_STORAGE_VERSION, createConfigRepositoryInternal } from '../src/repositories/config.js';
 import { listConfiguredProducts } from '../src/repositories/config-summary.js';
 import { markShopifyProductDeleted } from '../src/repositories/product-presence.js';
 import { createPublicationRepository } from '../src/repositories/publication.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
+import { type DashboardDatabase, openDashboardDatabase } from './support/dashboard-database.js';
 import {
   createErasableShop,
   type ErasableShop,
@@ -18,7 +18,7 @@ import {
   reinstallShop,
   uninstallShop,
 } from './support/erasable-shop.js';
-import { migrate, migrations } from './support/migrated-database.js';
+import { migrations } from './support/migrated-database.js';
 
 const by = { operator: 'owner@example.com', reason: 'Asked for it' };
 /** Of two at the same moment, one is written. */
@@ -28,8 +28,7 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
 /** A database of its own, because the facts are about every store, and the role as it is in production. */
 describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30_000 }, () => {
-  const name = `dashboard_${randomUUID().replaceAll('-', '')}`;
-  let admin: Pool;
+  let database: DashboardDatabase;
   let owner: Pool;
   let db: Kysely<Database>;
   let pool: Pool;
@@ -93,36 +92,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
   }
 
   beforeAll(async () => {
-    const address = new URL(process.env.DATABASE_URL!);
-    address.pathname = `/${name}`;
-    admin = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
-    await admin.query(`CREATE DATABASE ${name}`);
-    owner = new Pool({ connectionString: address.href, max: 4 });
-    await migrate(owner, address.href);
-    db = createDatabase(owner);
-    const role = await readFile(
-      new URL('../../../scripts/database/dashboard-role.sql', import.meta.url).pathname,
-      'utf8',
-    );
-    // Twice: it is run again after each change of the file.
-    await owner.query(role);
-    await owner.query(role);
-    const password = randomUUID();
-    await owner.query(`ALTER ROLE insignia_dashboard PASSWORD '${password}'`);
-    address.username = 'insignia_dashboard';
-    address.password = password;
-    pool = new Pool({ connectionString: address.href, max: 3 });
-    facts = createDashboardFacts(pool);
-    board = createSwitchboard(pool);
+    database = await openDashboardDatabase();
+    ({ owner, db, pool, facts, board } = database);
     shop = await createErasableShop(db);
   }, 120_000);
-  afterAll(async () => {
-    await pool?.end();
-    await db?.destroy();
-    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
-    await admin.query('DROP ROLE IF EXISTS insignia_dashboard');
-    await admin.end();
-  });
+  afterAll(() => database?.close());
 
   it('may read what the screens show and nothing private, and may write only its own changes', async () => {
     const { rows } = await pool.query<{ privilege: string; at: string }>(
@@ -131,7 +105,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
        WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','m','f') AND a.attnum>0 AND NOT a.attisdropped
          AND has_column_privilege(c.oid, a.attnum, p.privilege) ORDER BY 1, 2`,
     );
-    const may = (privilege: string, skip = /^(feature_settings|store_exceptions|test_stores)\./) =>
+    const may = (privilege: string, skip = /^(feature_settings|store_exceptions|test_stores|store_group_members)\./) =>
       rows.filter((row) => row.privilege === privilege && !skip.test(row.at)).map(({ at }) => at);
     expect(
       may('SELECT').filter((at) => /envelope|secret|token|payload|hash|digest|key|draft|email|manifest/.test(at)),
@@ -150,18 +124,27 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       'purchase_discovery_skips.last_attempt_at',
       'purchase_discovery_skips.skipped_at',
       'shops.updated_at',
+      'store_groups.name',
     ]);
-    expect(may('INSERT')).toEqual(
-      ['action', 'new_value', 'old_value', 'operator', 'reason', 'shop_id', 'subject'].map(
+    expect(may('INSERT')).toEqual([
+      ...['action', 'group_id', 'new_value', 'old_value', 'operator', 'reason', 'shop_id', 'subject'].map(
         (column) => `operator_changes.${column}`,
       ),
-    );
+      'store_groups.name',
+    ]);
+    expect(may('UPDATE', /^$/).filter((at) => at.startsWith('store_group_members.'))).toEqual([]);
     expect(may('REFERENCES', /^$/)).toEqual([]);
     const { rows: tables } = await pool.query(
       `SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p','v')
          AND has_table_privilege(oid, 'DELETE,TRUNCATE,TRIGGER') ORDER BY 1`,
     );
-    expect(tables.map(({ relname }) => relname)).toEqual(['feature_settings', 'store_exceptions', 'test_stores']);
+    expect(tables.map(({ relname }) => relname)).toEqual([
+      'feature_settings',
+      'store_exceptions',
+      'store_group_members',
+      'store_groups',
+      'test_stores',
+    ]);
     const { rows: functions } = await pool.query(
       `SELECT proname FROM pg_proc WHERE pronamespace='public'::regnamespace AND prosecdef
          AND prorettype NOT IN ('trigger'::regtype,'event_trigger'::regtype) AND has_function_privilege(oid, 'EXECUTE')`,
@@ -285,22 +268,30 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     const [files, wrong, unread, away] = found;
     if (!files || !wrong || !unread || !away) throw new Error('Expected problems');
     const { orders, ticked } = (await facts.stores())[0]!;
-    expect(orders).toMatchObject({ lastDay: 2, dayBefore: 0, last30Days: 2, total: 2 });
-    expect(orders.days).toEqual([...Array(29).fill(0), 2]);
+    expect(orders.total).toBe(2);
+    // Two of an hour ago can be on either side of midnight in UTC.
+    expect(Object.values(orders.perDay).reduce((sum, day) => sum + day, 0)).toBe(2);
+    expect(Object.keys(orders.perDay).at(-1)).toBe(orders.lastAt?.slice(0, 10));
     expect(ticked).toEqual(['test']);
     // Shopify can take a cancellation back: the newest reading of the order decides.
     const sold = async () => (await facts.stores())[0]?.orders.total;
+    // The first order that counts, in whole hours ago: neither the cancelled one before it nor a test order.
+    const first = async () => {
+      const { orders } = (await facts.stores())[0]!;
+      return Math.floor((Date.now() - Date.parse(orders.firstAt ?? '')) / 3_600_000);
+    };
+    expect(await first()).toBe(21);
     await past([observed(cancelled, null, minutesAgo(20))]);
-    expect(await sold()).toBe(3);
+    expect([await sold(), await first()]).toEqual([3, 41]);
     await past([observed(cancelled, null, minutesAgo(10), minutesAgo(10))]);
     expect(await sold()).toBe(2);
     // A test store's test order counts too, its cancelled one doesn't.
-    for (const [test, total] of [
-      [true, 3],
-      [false, 2],
+    for (const [test, total, hours] of [
+      [true, 3, 61],
+      [false, 2, 21],
     ] as const) {
       await createTenantRepository(db).keepDevelopmentStore(shopId, '1', test);
-      expect(await sold()).toBe(total);
+      expect([await sold(), await first()]).toEqual([total, hours]);
     }
     const state = async (code: string) => {
       await owner.query('UPDATE purchase_reconciliation_cursors SET last_error_class=$1', [code]);
@@ -606,10 +597,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     const latest = async (test: boolean) => (await facts.changes({ test, atMost: 1 })).map(({ store }) => store?.id);
     expect(await latest(true)).toEqual([ours.shopId]);
     expect(await latest(false)).not.toEqual([ours.shopId]);
-    await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'everyone' });
+    await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'everyone', paused: false });
     expect(await latest(true)).toEqual([ours.shopId]);
     expect(await facts.changes({ test: false, atMost: 1 })).toMatchObject([{ action: 'feature_setting', store: null }]);
-    await board.setAudience(by, 'm5.copy-setup', { from: 'everyone', to: 'plan' });
+    // What was done about problems isn't pushed out by newer lines about something else.
+    expect(await facts.changes({ test: false, problems: true, atMost: 1 })).toMatchObject([
+      { action: expect.stringMatching(/^(failed_work_retry|order_problem_handled|store_asked)$/) },
+    ]);
+    await board.setAudience(by, 'm5.copy-setup', { from: 'everyone', to: 'plan', paused: false });
     await uninstallShop(db, ours);
   });
 
@@ -645,72 +640,47 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     await uninstallShop(db, here);
   });
 
-  it('counts what was installed and removed, also of stores that came back or are erased', async () => {
-    const now = new Date('2026-12-29T12:00:00Z');
+  it('gives the dates that new and removed are counted from, also of stores that came back or are erased', async () => {
     const dates = (id: string, generation: number, installed: string, left: string | null): [string, unknown[]] => [
       'UPDATE installation_generations SET activated_at=$3, deactivated_at=$4 WHERE shop_id=$1 AND generation=$2',
       [id, generation, installed, left],
     ];
-    const [fresh, older, back, gone, ours, goneOurs] = [
-      await createErasableShop(db),
-      await createErasableShop(db),
+    const [fresh, back, gone, goneOurs] = [
       await createErasableShop(db),
       await createErasableShop(db),
       await createErasableShop(db),
       await createErasableShop(db),
     ];
-    await createTenantRepository(db).keepDevelopmentStore(ours.shopId, '1', true);
     await board.setTestStore(by, goneOurs.shopId, { from: false, to: true });
     for (const one of [back, gone, goneOurs]) await uninstallShop(db, one);
     await reinstallShop(db, back);
     for (const one of [gone, goneOurs]) await eraseShop(db, one);
     await past([
-      // Thirty days until 29 December start on 30 November in Amsterdam, an hour before that day in UTC.
-      dates(fresh.shopId, 1, '2026-11-29T23:00:00Z', null),
-      dates(older.shopId, 1, '2026-11-29T22:59:59Z', null),
+      dates(fresh.shopId, 1, '2026-11-28T23:59:59Z', null),
       dates(back.shopId, 1, '2026-06-01T12:00:00Z', '2026-11-30T12:00:00Z'),
-      dates(back.shopId, 2, '2026-12-29T11:00:00Z', null),
+      dates(back.shopId, 2, '2026-12-28T11:00:00Z', null),
       dates(gone.shopId, 1, '2026-12-08T12:00:00Z', '2026-12-10T12:00:00Z'),
-      dates(ours.shopId, 1, '2026-12-08T12:00:00Z', null),
-      dates(goneOurs.shopId, 1, '2026-12-08T12:00:00Z', '2026-12-10T12:00:00Z'),
+      dates(goneOurs.shopId, 1, '2026-12-09T12:00:00Z', '2026-12-11T12:00:00Z'),
     ]);
-    const mine: string[] = [fresh, older, back, gone, ours, goneOurs].map(({ shopId }) => shopId);
-    const installations = (await facts.installations()).filter(({ storeId }) => mine.includes(storeId));
-    const merchants = countStores(installations, { now, period: 30, test: false });
-    expect(merchants).toMatchObject({
-      added: { now: 2, before: 1 },
-      removed: { now: 2, before: 0 },
-      returned: 1,
-      newStores: [
-        { id: fresh.shopId, erased: false },
-        { id: gone.shopId, erased: true },
-      ],
-    });
-    expect(merchants.bars.map(({ days, installed, removed }) => [days[0], installed, removed])).toEqual([
-      ['2026-11-30', 1, 1],
-      ['2026-12-07', 1, 1],
-      ['2026-12-14', 0, 0],
-      ['2026-12-21', 0, 0],
-      ['2026-12-28', 1, 0],
+    const mine: string[] = [fresh, back, gone, goneOurs].map(({ shopId }) => shopId);
+    const stores = (await facts.stores()).filter(({ id }) => mine.includes(id));
+    expect(stores.map(({ firstInstalledAt, installedAt }) => [firstInstalledAt, installedAt]).sort()).toEqual([
+      ['2026-06-01T12:00:00.000Z', '2026-12-28T11:00:00.000Z'],
+      ['2026-11-28T23:59:59.000Z', '2026-11-28T23:59:59.000Z'],
     ]);
-    expect(countStores(installations, { now, period: 7, test: false })).toMatchObject({
-      added: { now: 0, before: 0 },
-      removed: { now: 0, before: 0 },
-      returned: 1,
-    });
-    expect(countStores(installations, { now, period: 30, test: true })).toMatchObject({
-      added: { now: 2, before: 0 },
-      removed: { now: 1, before: 0 },
-    });
-    const started = (await facts.stores()).filter(({ id }) => id === shop.shopId || id === fresh.shopId);
-    expect(countStarted(started)).toEqual({ installed: 2, setup: 1, live: 1, order: 1, gaveUp: 0 });
-    // Who removed Insignia after an order is followed, who did before it isn't.
-    const removed = started.map((store) => ({ ...store, uninstalledAt: '2026-12-20T12:00:00Z' }));
-    expect(countStarted(removed)).toEqual({ installed: 1, setup: 1, live: 1, order: 1, gaveUp: 1 });
-    const again = installations.filter(({ storeId, first }) => storeId === back.shopId && !first);
-    const twice = countStores([...installations, ...again], { now, period: 30, test: false });
-    expect([twice.returned, twice.bars.at(-1)?.installed]).toEqual([1, 2]);
-    for (const { shopId } of [fresh, older, ours]) await past([dates(shopId, 1, '2026-01-01', '2026-01-02')]);
+    const erased = (await facts.erased()).filter(({ installedAt }) => installedAt.startsWith('2026-12-0'));
+    expect(erased.map(({ test, uninstalledAt }) => [test, uninstalledAt]).sort()).toEqual([
+      [false, '2026-12-10T12:00:00.000Z'],
+      [true, '2026-12-11T12:00:00.000Z'],
+    ]);
+    const counted = countStores(
+      stores.map((store) => ({ ...store, perDay: {}, orders: { now: 0, before: 0 } })),
+      erased,
+      spanOf(new Date('2026-12-29T12:00:00Z'), 30),
+    );
+    // The store that came back is neither.
+    expect(counted).toMatchObject({ added: { now: 2, before: 1 }, removed: { now: 2, before: 0 }, erased: 2 });
+    await past([dates(fresh.shopId, 1, '2026-01-01', '2026-01-02')]);
     await past([dates(back.shopId, 2, '2026-01-01', '2026-01-02')]);
   });
 

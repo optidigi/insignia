@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createDashboard } from '../src/data/dashboard.ts';
 import type { OtherChange } from '../src/data/types.ts';
 import { changeUrl, readAudience, readChange, readEndDate, readReason } from '../src/lib/change.ts';
+import { twoMonthsAhead } from '../src/lib/give.ts';
 import { systemProblems } from '../src/lib/system.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
@@ -11,7 +12,7 @@ const read = (query: string) => readChange(new URLSearchParams(query));
 
 test('a change survives its own address, and anything else is refused', () => {
   const changes: OtherChange[] = [
-    { action: 'feature', storeId: 'a b', feature: 'm5.logo-later', to: 'on', until: null },
+    { action: 'feature', storeId: 'a b', feature: 'm5.logo-later', to: 'off', until: null },
     { action: 'products', storeId: 's1', to: 5, until: null },
     { action: 'products', storeId: 's1', to: 'unlimited', until: null },
     { action: 'test-store', storeId: 's1', to: 'off' },
@@ -22,8 +23,9 @@ test('a change survives its own address, and anything else is refused', () => {
   for (const change of changes) assert.deepEqual(read(changeUrl(change).split('?')[1] ?? ''), change);
   for (const query of [
     '',
-    'action=feature&store=s1&feature=prices&to=on',
-    'action=feature&feature=m5.logo-later&to=on',
+    'action=feature&store=s1&feature=prices&to=off',
+    'action=feature&store=s1&feature=m5.logo-later&to=on',
+    'action=feature&feature=m5.logo-later&to=off',
     'action=products&store=s1&to=0',
     'action=products&store=s1&to=1001',
     'action=products&store=s1&to=5e2',
@@ -71,4 +73,13 @@ test('only what other screens do not list yet counts as a problem of the system'
   assert.deepEqual(await count('busy'), []);
   assert.deepEqual(await count('quiet'), []);
   assert.deepEqual(await count('stopped'), ['Work in the background', 'Messages from Shopify', 'Backup']);
+});
+
+test('the proposed end is two months later, also where that month is shorter', () => {
+  const proposed = (day: string) => twoMonthsAhead(new Date(`${day}T12:00:00Z`));
+  assert.deepEqual(['2026-12-31', '2027-01-15', '2027-06-30'].map(proposed), [
+    '2027-02-28',
+    '2027-03-15',
+    '2027-08-30',
+  ]);
 });

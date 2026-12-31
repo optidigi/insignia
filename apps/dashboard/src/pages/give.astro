@@ -1,0 +1,177 @@
+---
+import { MAX_STORES_AT_ONCE } from '@insignia/contracts';
+import Check from '@lucide/astro/icons/check';
+import Minus from '@lucide/astro/icons/minus';
+import Cross from '@lucide/astro/icons/x';
+import Page from '../components/Page.astro';
+import Panel from '../components/Panel.astro';
+import { FEATURES } from '../data/types.ts';
+import Layout from '../layouts/Layout.astro';
+import { cameFrom, withSaved } from '../lib/back.ts';
+import { readEndDate, readForm } from '../lib/change.ts';
+import { DAY, shortDomain } from '../lib/format.ts';
+import {
+  giveButton,
+  giveHref,
+  giveSections,
+  giveTitle,
+  nothingChanges,
+  readGive,
+  twoMonthsAhead,
+} from '../lib/give.ts';
+import { otherView, viewPath } from '../lib/view.ts';
+import { featureNames, planList, takingAway } from '../lib/words.ts';
+
+/** Gives a feature to chosen stores, changes its end date or takes it back. It first says what that does to each. */
+const { data, view, operator, inView } = Astro.locals;
+const saving = Astro.request.method === 'POST';
+const input = await readForm(Astro);
+const { action, feature, storeIds, groupId } = readGive(input);
+const now = data.now();
+const from = cameFrom(new URL(`?${input}`, Astro.url), Astro.request, view) ?? { href: '/stores', name: 'Stores' };
+
+const plans = feature ? planList(feature) : '';
+const asked = input.has('until') || input.has('none');
+const noEnd = asked ? input.has('none') : !plans;
+const day = asked ? (input.get('until') ?? '') : twoMonthsAhead(now);
+const end = action === 'take-back' || noEnd ? null : day ? readEndDate(day, now) : 'invalid';
+const tooMany = storeIds.length > MAX_STORES_AT_ONCE;
+const change = feature && {
+  action,
+  feature,
+  storeIds,
+  groupId,
+  until: end === 'invalid' ? null : end,
+};
+// Without a feature yet, any of them tells whether the stores are still there.
+const look = () =>
+  storeIds.length && !tooMany
+    ? data.previewStores(change ?? { action, feature: FEATURES[0], storeIds, groupId, until: null })
+    : null;
+let preview = await look();
+if (!saving && preview?.stores.length && preview.stores.every(({ test }) => test !== (view === 'test')))
+  return Astro.redirect(viewPath(otherView(view), Astro.url.pathname + Astro.url.search));
+if (preview?.stores.some(({ test }) => test !== (view === 'test'))) preview = null;
+
+const isSame = (a: string | null, b: string | null) => (a && Date.parse(a)) === (b && Date.parse(b));
+const problems = {
+  end: saving && end === 'invalid',
+  same:
+    saving &&
+    action === 'end-date' &&
+    preview?.changes !== 0 &&
+    preview?.stores.every(({ outcome, until }) => outcome !== 'new-end' || isSame(until, end)),
+  // Another feature was chosen than the one whose stores were shown.
+  shown: saving && input.get('shown') !== feature,
+};
+let meanwhile = false;
+if (saving && change && preview && !Object.values(problems).includes(true)) {
+  const answer = await data.applyStores(change, input.get('version') ?? '', operator);
+  if (answer !== 'changed-meanwhile') return Astro.redirect(inView(withSaved(from.href, answer.saved)), 303);
+  preview = await look();
+  meanwhile = true;
+}
+if (saving) Astro.response.status = meanwhile || !preview ? 409 : 422;
+const failed = meanwhile
+  ? 'Not saved: something changed in the meantime. Look at what it does now and save again.'
+  : problems.end || problems.same
+    ? 'Not saved yet. Look at the marked field.'
+    : 'Not saved yet. Look at what it does and save again.';
+
+const sections = preview && feature ? giveSections(action, preview, now) : [];
+const given = action === 'give' ? (preview?.stores.filter(({ outcome }) => outcome === 'given') ?? []) : [];
+const other = (next: 'end-date' | 'take-back') =>
+  feature
+    ? inView(
+        giveHref({ action: next, feature, storeIds: given.map(({ id }) => id), groupId }, { from: inView(from.href) }),
+      )
+    : '';
+const loses = preview?.stores.some(({ outcome }) => outcome === 'loses' || outcome === 'may-lose');
+const title = tooMany ? 'Too many stores' : giveTitle(action, storeIds.length);
+const marks = { check: Check, minus: Minus, cross: Cross };
+const FEW = 8;
+const tomorrow = new Date(now.getTime() + DAY).toISOString().slice(0, 10);
+const wrong = problems.end || problems.same;
+---
+
+<Layout title={title} parent={from.href.startsWith('/features') ? '/features' : '/stores'}>
+  <Page title={title} note={preview?.group ? `Group: ${preview.group.name}` : undefined} back={from}>
+    <Panel title={title} back={from.href}>
+      {preview?.group && <p slot="under" class="quiet small">Group: {preview.group.name}</p>}
+      {!preview ? (
+        <div class="give">
+          <p role={saving ? 'alert' : undefined}>
+            {tooMany
+              ? `One change is for at most ${MAX_STORES_AT_ONCE} stores. Tick fewer, or filter first and do it in parts.`
+              : storeIds.length
+                ? 'A store or the group isn’t there anymore, or isn’t in this view. Go back and tick the stores again.'
+                : 'No store is ticked. Go back and tick the stores first.'}
+          </p>
+          <div class="end"><a class="button" data-close href={inView(from.href)}>Back to {from.name}</a></div>
+        </div>
+      ) : (
+        <form method="post" action={inView('/give')} class="give" data-preview data-goes>
+          <input type="hidden" name="action" value={action} />
+          <input type="hidden" name="store" value={storeIds.join(',')} />
+          {groupId && <input type="hidden" name="group" value={groupId} />}
+          <input type="hidden" name="from" value={inView(from.href)} />
+          {saving && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{failed}</p>}
+          <p data-failed hidden role="alert" class="border border-bad p-3">Not sent: no connection. Try again.</p>
+          <div class="ask">
+            <label for="feature">Feature</label>
+            <select id="feature" name="feature" class="field" required autocomplete="off">
+              {!feature && <option value="">Choose a feature</option>}
+              {FEATURES.map((one) => <option value={one} selected={one === feature}>{featureNames[one].name}</option>)}
+            </select>
+          </div>
+          <button formmethod="get" formnovalidate class="button without-scripts justify-self-start">Show who that is</button>
+          <div class="shown" data-shown data-says={sections.map(({ says }) => says).join(', ') || undefined}>
+            {feature && (
+              <Fragment>
+                <input type="hidden" name="shown" value={feature} />
+                <input type="hidden" name="version" value={preview.version} />
+                {plans && <p class="quiet small hint">This feature belongs to the {plans} plan.</p>}
+                {preview.paused && <p class="border p-3"><span class="font-medium">This feature is paused.</span> {action === 'give' && preview.changes ? 'These stores have it once it’s resumed.' : 'Only stores with it in their plan have it now.'}</p>}
+                <div class="names">
+                  {sections.map(({ mark, says, off, stores }) => {
+                    const Mark = marks[mark];
+                    const row = (store: (typeof stores)[number]) => <li><span class="font-medium wrap-anywhere">{shortDomain(store.domain)}</span><span class="quiet small">{store.note}</span></li>;
+                    // A few more are shown at once, or opening them would show only those.
+                    const shown = stores.length > FEW + 2 ? stores.slice(0, FEW) : stores;
+                    return (
+                      <section class:list={[off && 'off']}>
+                        <h3><span class:list={['tile tiny', mark === 'check' && 'good']}><Mark class="icon" aria-hidden="true" /></span>{says}</h3>
+                        <ul>{shown.map(row)}</ul>
+                        {shown.length < stores.length && <details><summary>{stores.length - shown.length} more</summary><ul>{stores.slice(FEW).map(row)}</ul></details>}
+                      </section>
+                    );
+                  })}
+                </div>
+                {given.length > 0 && <p class="quiet small">What we gave already: <a class="link tap" data-opens="here" href={other('end-date')}>change its end date</a> or <a class="link tap" data-opens="here" href={other('take-back')}>take it back</a>.</p>}
+                {preview.changes === 0 ? (
+                  <p class="font-medium">{nothingChanges[action]}</p>
+                ) : action === 'take-back' ? (
+                  <ul class="quiet small list-disc pl-4">{loses && !preview.paused && takingAway[feature].map((line) => <li>{line}</li>)}<li>The stores get no message from us.</li></ul>
+                ) : (
+                  <div class="ask">
+                    <label for="until">Until</label>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <input id="until" name="until" type="date" min={tomorrow} value={day} class="field w-44!" aria-invalid={wrong ? 'true' : undefined} aria-describedby={wrong ? 'until-error until-hint' : 'until-hint'} />
+                      <label class="pick"><input type="checkbox" name="none" value="yes" checked={noEnd} /> No end date</label>
+                    </div>
+                    {wrong && <p id="until-error" class="wrong">{problems.same ? 'They have this end date already.' : 'Choose a day after today, at most two years ahead, or no end date.'}</p>}
+                    <p id="until-hint" class="quiet small"><span class="with-end">Then it stops by itself. </span>The stores get no message from us.</p>
+                  </div>
+                )}
+              </Fragment>
+            )}
+            <div class="end">
+              {feature && preview.changes > 0 && <button class="button primary">{giveButton(action, preview.changes)}</button>}
+              <a class="button" data-close href={inView(from.href)}>{feature && preview.changes === 0 ? 'Close' : 'Cancel'}</a>
+            </div>
+          </div>
+        </form>
+      )}
+    </Panel>
+  </Page>
+</Layout>

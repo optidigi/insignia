@@ -4,7 +4,7 @@ import {
   type PlanFeaturePolicy,
   projectEntitlement,
 } from '@insignia/application';
-import type { StoreSwitches } from '@insignia/contracts';
+import { LIST_PRICES, type StoreSwitches } from '@insignia/contracts';
 import { createObservability } from '@insignia/observability';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import type { BillingView } from '../../shared/billing-view.js';
@@ -21,11 +21,10 @@ type BoundSubscription = ActiveSubscriptionSnapshot & { tenantShopId: string; in
 const logger = createObservability().logger;
 /** The last moment a Date can hold: every exception with an end is over then. */
 const LAST_DATE = new Date(8.64e15);
-const STANDARD_MONTHLY_AMOUNT = '49.99';
 const monthlyPlans: ReadonlyMap<string, NonNullable<BillingView['plan']>> = new Map([
   ['insignia-free', { name: 'Insignia Free', monthlyAmount: '0.00' }],
-  ['insignia-standard', { name: 'Insignia Standard', monthlyAmount: STANDARD_MONTHLY_AMOUNT }],
-  ['insignia-pro', { name: 'Insignia Pro', monthlyAmount: '69.99' }],
+  ['insignia-standard', { name: 'Insignia Standard', monthlyAmount: LIST_PRICES.standard }],
+  ['insignia-pro', { name: 'Insignia Pro', monthlyAmount: LIST_PRICES.pro }],
 ]);
 function displayPlan(plan: PlanFeaturePolicy | undefined): BillingView['plan'] {
   if (!plan) return null;
@@ -175,9 +174,9 @@ export function createMerchantBillingReader(ports: {
       }),
       ...(includedProducts && { includedProducts }),
       standardPrice:
-        !snapshot || billingPeriod === 'ANNUAL' || (plan && plan.monthlyAmount !== STANDARD_MONTHLY_AMOUNT)
+        !snapshot || billingPeriod === 'ANNUAL' || (plan && plan.monthlyAmount !== LIST_PRICES.standard)
           ? null
-          : { amount: STANDARD_MONTHLY_AMOUNT, currency: 'USD', intervalDays: 30 },
+          : { amount: LIST_PRICES.standard, currency: 'USD', intervalDays: 30 },
       recurringPrice,
       // Shopify charges development stores $0 for a recognized paid plan.
       developmentTerms:

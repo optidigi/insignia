@@ -1,0 +1,14 @@
+---
+import type { StoreQuery } from '../../data/numbers.ts';
+import type { StoreRef } from '../../data/types.ts';
+import CountLink from '../CountLink.astro';
+
+interface Props {
+  query: StoreQuery;
+  stores: readonly StoreRef[];
+}
+const { query, stores } = Astro.props;
+const one = stores.length === 1;
+---
+
+{stores.length > 0 && <p class="note mt-4!"><CountLink query={{ ...query, filter: { ...query.filter, pays: 'no' } }} stores={stores} order="plan"><Fragment slot="count">{stores.length}</Fragment>on a paid plan {one ? 'is' : 'are'} free of charge</CountLink>, so {one ? 'it isn’t' : 'they aren’t'} counted as paying.</p>}

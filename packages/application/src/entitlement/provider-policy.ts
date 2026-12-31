@@ -119,34 +119,48 @@ export const exceptionEnded = ({ endsAt }: { endsAt: string | null }, at: Date) 
 export const sharePlace = (feature: SwitchableFeature, shopId: string) =>
   createHash('sha256').update(`${feature}:${shopId}`).digest().readUInt32BE() % 100;
 
-/** `given` and `taken`: by the store's own exception. `none`: nothing gives it. */
-export type FeatureReason = 'plan' | 'share' | 'test_stores' | 'everyone' | 'given' | 'taken' | 'plan-unknown' | 'none';
+/** `given` and `taken`: by the store's own exception. `paused`: the store has it again once the feature is resumed.
+ * `none`: nothing gives it. */
+export type FeatureReason =
+  'plan' | 'share' | 'test_stores' | 'everyone' | 'given' | 'taken' | 'paused' | 'plan-unknown' | 'none';
 /** `allowed` null: it depends on a plan that we don't know. */
 export type FeatureDecision = { allowed: boolean | null; reason: FeatureReason };
+/** The last known plan, as `decideFeature` takes it. */
+export const planGrant = (plan: UsagePlan | null) =>
+  plan === null || plan === 'none' ? plan : { features: PLAN_FEATURES[plan] };
+/** What gives a feature to a store whose plan doesn't have it. */
+function audienceReason(
+  { shopId, testStore, developmentStore, audiences }: StoreSwitches,
+  feature: SwitchableFeature,
+): FeatureReason {
+  const audience = audiences[feature];
+  const share = typeof audience === 'number' ? audience : null;
+  if (audience === 'everyone') return 'everyone';
+  if (testStore && (audience === 'test_stores' || share !== null)) return 'test_stores';
+  if (share !== null && !developmentStore && sharePlace(feature, shopId) < share) return 'share';
+  return 'none';
+}
 /**
  * Whether a store may use a feature at that moment, and why (specification §6.6). `none`: it has no current, recognized
  * subscription. Null: we don't know its plan.
  */
 export function decideFeature(
   plan: Pick<PlanFeaturePolicy, 'features'> | 'none' | null,
-  { shopId, testStore, developmentStore, audiences, exceptions }: StoreSwitches,
+  switches: StoreSwitches,
   feature: SwitchableFeature,
   at: Date,
 ): FeatureDecision {
   if (plan === 'none') return { allowed: false, reason: 'none' };
-  const stored = exceptions[feature];
+  const stored = switches.exceptions[feature];
   const exception = stored && !exceptionEnded(stored, at) ? stored : null;
   if (exception && !exception.allowed) return { allowed: false, reason: 'taken' };
   if (!plan) return { allowed: null, reason: 'plan-unknown' };
-  if (exception) return { allowed: true, reason: 'given' };
-  if (includes(plan.features, feature)) return { allowed: true, reason: 'plan' };
-  const audience = audiences[feature];
-  const share = typeof audience === 'number' ? audience : null;
-  if (audience === 'everyone') return { allowed: true, reason: 'everyone' };
-  if (testStore && (audience === 'test_stores' || share !== null)) return { allowed: true, reason: 'test_stores' };
-  if (share !== null && !developmentStore && sharePlace(feature, shopId) < share)
-    return { allowed: true, reason: 'share' };
-  return { allowed: false, reason: 'none' };
+  const inPlan = includes(plan.features, feature);
+  const paused = switches.paused.includes(feature);
+  if (inPlan && (paused || !exception)) return { allowed: true, reason: 'plan' };
+  const reason = exception ? 'given' : audienceReason(switches, feature);
+  if (reason === 'none') return { allowed: false, reason };
+  return paused ? { allowed: false, reason: 'paused' } : { allowed: true, reason };
 }
 
 /** What a store on this plan may use at that moment. Only a current, recognized subscription has a plan to ask this for. */

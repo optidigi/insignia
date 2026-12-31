@@ -1,7 +1,8 @@
 ---
+import Chevron from '@lucide/astro/icons/chevron-right';
 import CopyReport from '../components/CopyReport.astro';
-import Heading from '../components/Heading.astro';
 import Page from '../components/Page.astro';
+import Row from '../components/Row.astro';
 import Status from '../components/Status.astro';
 import Story from '../components/Story.astro';
 import { CHANGES } from '../data/types.ts';
@@ -13,35 +14,51 @@ import { checkReport, systemChecks } from '../lib/system.ts';
 const { data } = Astro.locals;
 const now = data.now();
 const [system, changes] = await Promise.all([data.system(), data.everyChange()]);
-const order = { bad: 0, wait: 1, none: 2, good: 2 };
+const order = { bad: 0, unknown: 1, wait: 2, none: 3, good: 3 };
 const checks = systemChecks(system, now).sort((a, b) => order[a.state] - order[b.state]);
-const bad = checks.filter(({ state }) => state === 'bad').length;
-const slow = checks.some(({ state }) => state === 'wait');
-const words = { good: 'Fine', wait: 'Solves itself', bad: 'Needs you', none: 'Nothing to check' };
-const elsewhere = [
-  ...(system.monitor
-    ? []
-    : [{ name: 'Backups', where: 'The server mails when the last good one is older than a day.' }]),
-  { name: 'Alerts that were sent', where: 'In the mailbox insignia@optidigi.nl.' },
-  { name: 'The shop pages themselves', where: 'Fine here means that our side works. Open a test store to be sure.' },
-  { name: 'Version of this dashboard', where: system.commit ?? 'Not known' },
-];
+const having = (state: keyof typeof order) => checks.filter((check) => check.state === state).length;
+const [bad, unknown, slow] = [having('bad'), having('unknown'), having('wait')];
+const words = {
+  good: 'Fine',
+  wait: 'Solves itself',
+  bad: 'Needs you',
+  none: 'Nothing to check',
+  unknown: 'Not known now',
+};
+const says = bad
+  ? `${count(bad, 'part')} need${bad === 1 ? 's' : ''} you`
+  : unknown
+    ? `${count(unknown, 'part')} can’t be checked now`
+    : slow
+      ? 'Running, one part solves itself'
+      : 'Everything runs';
 ---
 
 <Layout title="System">
-  <Page title="System" note={`${bad ? `${count(bad, 'part')} need${bad === 1 ? 's' : ''} you` : slow ? 'Running, one part solves itself' : 'Everything runs'}. The same for live and test.`}>
+  <Page title="System" note={`${says}. The same for live and test.`}>
     <ul class="card">
       {checks.map((check) => (
         <li class="row">
           <div class="text"><p class="font-medium">{check.name}</p><p class="quiet small">{check.says}{check.todo && `. ${check.todo}`}</p></div>
-          <Status kind={check.state}>{words[check.state]}</Status>
+          <Status kind={check.state === 'unknown' ? 'wait' : check.state}>{words[check.state]}</Status>
           {asksReport(check.todo) && <CopyReport text={checkReport(check, system, now)} />}
         </li>
       ))}
     </ul>
-    <Heading title="Not visible here" />
-    <ul class="card">{elsewhere.map(({ name, where }) => <li class="row"><div class="text"><p class="font-medium">{name}</p><p class="quiet small">{where}</p></div></li>)}</ul>
-    <Heading title="Changes by us" note={changes.length === CHANGES ? `the last ${CHANGES}` : changes.length ? String(changes.length) : undefined} />
-    {changes.length ? <Story changes={changes} /> : <p class="card row quiet">Nobody changed anything yet.</p>}
+    <ul class="card">
+      <Row title="Privacy requests" href="/privacy">
+        <Fragment slot="about">What Shopify asked us to delete or copy</Fragment>
+        <Chevron class="icon quiet" aria-hidden="true" />
+      </Row>
+    </ul>
+    <details class="card job">
+      <Row as="summary">
+        <span slot="title" class="font-medium">Changes by us</span>
+        <Fragment slot="about">{changes.length === CHANGES ? `The last ${CHANGES}` : changes.length ? count(changes.length, 'change') : 'Nobody changed anything yet'}</Fragment>
+        <Chevron class="icon turn" aria-hidden="true" />
+      </Row>
+      <div class="border-t p-4"><Story changes={changes} /></div>
+    </details>
+    {system.commit && <p class="note">Version of this dashboard: {system.commit}</p>}
   </Page>
 </Layout>

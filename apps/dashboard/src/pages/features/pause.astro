@@ -1,0 +1,69 @@
+---
+import Effect from '../../components/Effect.astro';
+import Page from '../../components/Page.astro';
+import Panel from '../../components/Panel.astro';
+import { FEATURES } from '../../data/types.ts';
+import Layout from '../../layouts/Layout.astro';
+import { MAX_REASON, readForm, readReason } from '../../lib/change.ts';
+import { personName } from '../../lib/format.ts';
+import { featureNames, nowText } from '../../lib/words.ts';
+
+/** Pausing a feature, or resuming it. It names who loses or gets it back, and only that is saved. */
+const { data, operator, inView } = Astro.locals;
+const saving = Astro.request.method === 'POST';
+const input = await readForm(Astro);
+const feature = FEATURES.find((one) => one === input.get('feature'));
+const to = (['on', 'off'] as const).find((one) => one === input.get('to'));
+if (!feature || !to) return saving ? Astro.redirect(inView('/features'), 303) : Astro.rewrite('/404');
+const back = `/features/${feature}`;
+const change = { action: 'pause', feature, to } as const;
+
+const reasonText = input.get('reason') ?? '';
+const reason = readReason(reasonText);
+let meanwhile = false;
+if (saving && reason) {
+  const answer = await data.apply(change, input.get('version') ?? '', operator, reason);
+  if (answer !== 'changed-meanwhile')
+    return Astro.redirect(inView(back + (answer.saved ? `?saved=${answer.saved}` : '')), 303);
+  meanwhile = true;
+}
+const context = await data.changeContext(change);
+const preview = context?.preview;
+// It is so already, also when a form was sent twice.
+if (!context || !preview || preview.paused === (to === 'on')) return Astro.redirect(inView(back), 303);
+if (saving) Astro.response.status = meanwhile ? 409 : 422;
+const pausing = to === 'on';
+const title = `${pausing ? 'Pause' : 'Resume'} “${featureNames[feature].name}”`;
+const state = (paused: boolean) => nowText(feature, { audience: preview.now, paused });
+---
+
+<Layout title={title} parent="/features">
+  <Page title={title} back={{ href: back, name: featureNames[feature].name }}>
+    <Panel title={title} back={back}>
+      <p slot="under" class="quiet">For all stores, live and test</p>
+      <form method="post" action={inView('/features/pause')}>
+        <input type="hidden" name="feature" value={feature} />
+        <input type="hidden" name="to" value={to} />
+        <input type="hidden" name="version" value={context.version} />
+        <div class="stack">
+          {saving && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{meanwhile ? 'Not saved: this changed in the meantime. Look at what it does now and save again.' : 'Not saved yet. Look at the marked field.'}</p>}
+          <p data-failed hidden role="alert" class="border border-bad p-3">Not sent: no connection. Try again.</p>
+          <div class="preview">
+            <dl class="pairs">
+              <dt>Now</dt><dd>{state(!pausing)}</dd>
+              <dt>After</dt><dd class="font-medium">{state(pausing)}</dd>
+            </dl>
+            <Effect feature={feature} preview={preview} last={pausing ? 'We remember who had it. Resume gives it back to them.' : 'A gift that ended in the meantime doesn’t come back.'} />
+          </div>
+          <div class="ask">
+            <label for="reason">Why?</label>
+            <input id="reason" name="reason" type="text" required minlength="3" maxlength={MAX_REASON} value={reasonText} placeholder={pausing ? 'For example: downloads fail' : 'For example: it is solved'} autocomplete="off" class="field" aria-invalid={saving && !reason ? 'true' : undefined} aria-describedby={saving && !reason ? 'reason-error reason-hint' : 'reason-hint'} />
+            {saving && !reason && <p id="reason-error" class="wrong">Say in a few words why.</p>}
+            <p id="reason-hint" class="quiet small">Saved with your name, {personName(operator)}. No customer names.</p>
+          </div>
+        </div>
+        <div class="end justify-end"><a class="button" data-close href={inView(back)}>Cancel</a><button class="button primary">{pausing ? 'Pause it' : 'Resume it'}</button></div>
+      </form>
+    </Panel>
+  </Page>
+</Layout>

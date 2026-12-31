@@ -1,0 +1,28 @@
+---
+import System from '@lucide/astro/icons/activity';
+import type { Todo } from '../lib/todo.ts';
+import CopyReport from './CopyReport.astro';
+import IssueRow from './IssueRow.astro';
+import Row from './Row.astro';
+import UnreadRows from './UnreadRows.astro';
+
+/** What needs someone, worst first. What stopped comes before everything, then what can't be known now. */
+interface Props {
+  todo: Todo;
+  back: string;
+  names?: boolean;
+}
+const { todo, back, names = false } = Astro.props;
+---
+
+{
+  todo.broken.map((check, at) => (
+    <Row title={`${check.name}: ${check.says.charAt(0).toLowerCase()}${check.says.slice(1)}`} href="/system">
+      <span slot="tile" class="tile bad"><System class="icon" aria-hidden="true" /></span>
+      <Fragment slot="about">{check.todo}</Fragment>
+      <CopyReport text={check.report} primary={at === 0} />
+    </Row>
+  ))
+}
+<UnreadRows unread={todo.unread} />
+{todo.needs.map((issue, at) => <IssueRow issue={issue} back={back} names={names} primary={at === 0 && !todo.broken.length} />)}

@@ -67,6 +67,7 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('authority', 'owner_lifecycle_decisions', 'replace'), ('authority', 'uninstall_destinations', 'replace'),
   ('authority', 'uninstall_destination_events', 'add'), ('authority', 'shop_privacy_identity', 'add'),
   ('authority', 'store_analytics', 'replace'), ('authority', 'analytics_deletions', 'add'),
+  ('authority', 'store_groups', 'add'), ('authority', 'store_group_members', 'add'),
   ('authority', 'designer_days', 'add'), ('authority', 'feature_settings', 'add'), ('authority', 'store_exceptions', 'add'),
   ('authority', 'test_stores', 'add'), ('authority', 'operator_changes', 'add'), ('authority', 'store_plans', 'replace'),
   ('artwork', 'artwork_assets', 'replace'), ('artwork', 'merchant_preview_assets', 'replace'),
@@ -88,9 +89,9 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('receipts', 'webhook_obligation_facts', 'add'), ('receipts', 'shopify_expired_transport', 'add'),
   ('receipts', 'uninstall_delivery_authority', 'add'), ('receipts', 'generic_uninstall_scopes', 'add'),
   ('receipts', 'generic_uninstall_dispositions', 'add');
--- Absent before migrations 109, 111 and 112. Any other missing table must stop the carry.
+-- Absent before migrations 109, 111, 112 and 121. Any other missing table must stop the carry.
 DELETE FROM carried WHERE tbl IN ('store_analytics', 'analytics_deletions', 'designer_days', 'feature_settings', 'store_exceptions',
-  'test_stores', 'operator_changes', 'store_plans') AND to_regclass('public.' || tbl) IS NULL;
+  'test_stores', 'operator_changes', 'store_plans', 'store_groups', 'store_group_members') AND to_regclass('public.' || tbl) IS NULL;
 DELETE FROM carried WHERE grp = ANY (string_to_array(current_setting('carry.skip'), ','));
 
 CREATE TEMP TABLE report (tbl text, grp text, copy bigint, saved bigint, only_saved bigint, only_copy bigint, result bigint)
@@ -140,6 +141,11 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
   IF to_regclass('public.store_exceptions') IS NOT NULL THEN
     DELETE FROM public.store_exceptions; DELETE FROM public.test_stores; DELETE FROM public.feature_settings;
   END IF;
+  -- Nor a group, or a store in it, that was taken away since.
+  IF to_regclass('public.store_groups') IS NOT NULL THEN
+    DELETE FROM public.store_group_members; DELETE FROM public.store_groups;
+    UPDATE public.operator_changes SET group_id = NULL WHERE group_id NOT IN (SELECT group_id FROM carry.store_groups);
+  END IF;
   FOR t IN SELECT * FROM carried ORDER BY position LOOP
     SELECT string_agg(format('%I', attname), ',' ORDER BY attnum) INTO names FROM pg_attribute
       WHERE attrelid = format('public.%I', t.tbl)::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
@@ -155,7 +161,7 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       -- It names the shop, also an erased one; its receipt does not. The erasure finds the receipt only through it.
       WHEN t.tbl = 'generic_uninstall_scopes' THEN 'inbox_id IN (SELECT id FROM public.inbox_messages)'
       WHEN t.tbl = 'shop_privacy_identity' THEN 'shop_id NOT IN (SELECT e.shop_id FROM erased_shop e JOIN public.shops USING (shop_id))'
-      WHEN t.tbl IN ('analytics_deletions', 'feature_settings') THEN 'true'
+      WHEN t.tbl IN ('analytics_deletions', 'feature_settings', 'store_groups') THEN 'true'
       WHEN t.tbl = 'operator_changes' THEN '(shop_id IS NULL OR shop_id IN (SELECT shop_id FROM live_shop))'
       WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = format('public.%I', t.tbl)::regclass AND attname = 'shop_id')
         THEN 'shop_id IN (SELECT shop_id FROM live_shop)'

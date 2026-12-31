@@ -1,0 +1,66 @@
+---
+import type { Analytics } from '../data/analytics.ts';
+import type { Cart, Compared, StoreQuery } from '../data/numbers.ts';
+import { dollars, paysText, wasText } from '../lib/analytics.ts';
+import { dayName } from '../lib/days.ts';
+import { count } from '../lib/format.ts';
+import { analyticsHref, type StoresView } from '../lib/stores.ts';
+import { planNames } from '../lib/words.ts';
+import Shares from './analytics/Shares.astro';
+import Spark from './analytics/Spark.astro';
+import Figure from './Figure.astro';
+
+/** The numbers of a choice of stores, each opening what is behind it on Analytics. There they have a small line, and
+ * income beside them. */
+interface Props {
+  query: StoreQuery;
+  numbers: { installed: number; orders: Compared; selling: Compared; added: Compared; removed: Compared | null };
+  cart: { state: 'off' | 'failed' } | Pick<Extract<Cart, { state: 'read' }>, 'state' | 'added' | 'since'>;
+  /** On Analytics itself. */
+  open?: { show: StoresView['show']; found: Analytics };
+}
+const { query, numbers, cart, open } = Astro.props;
+const { filter, period } = query;
+const { installed, orders, selling, added, removed } = numbers;
+const to = (show: StoresView['show']) => ({
+  // On a phone the chart would be out of sight.
+  href: `${analyticsHref({ filter, period, show })}${open ? '#numbers' : ''}`,
+  chosen: open?.show === show,
+  goes: !open,
+});
+const designs = cart.state === 'read' ? cart.added : null;
+const cartNote =
+  cart.state !== 'read'
+    ? 'can’t be read now'
+    : !cart.added
+      ? 'not counted, statistics are off'
+      : cart.added.before === null
+        ? `counted since ${dayName(cart.since ?? '')}`
+        : wasText(cart.added.before);
+const found = open?.found;
+/** A line through a few orders says nothing. */
+const lines = found && orders.now + orders.before >= 30;
+const moved = added.now + (removed?.now ?? 0) > 0;
+---
+
+<div class:list={['figures', found ? 'five' : 'four']}>
+  <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={wasText(orders.before)} {...to('orders')}>
+    {lines && <Spark days={found.orders.days} />}
+  </Figure>
+  <Figure value={selling.now} name={`of ${count(installed, 'store')} ${installed === 1 ? 'sells' : 'sell'}`} note={wasText(selling.before)} {...to('selling')}>
+    {lines && <Spark days={found.selling.days} />}
+  </Figure>
+  <Figure value={added.now} name="new" note={`${wasText(added.before)}${removed?.now ? ` · ${removed.now} removed` : ''}`} {...to('new')}>
+    {found && moved && <Spark levels={found.added.days.map((day) => day.installed)} />}
+  </Figure>
+  <Figure value={designs?.now ?? null} name={`${designs?.now === 1 ? 'design' : 'designs'} in the cart`} note={cartNote} {...to('cart')}>
+    {lines && found.cart.state === 'read' && designs?.before != null && <Spark days={found.cart.days} />}
+  </Figure>
+  {
+    found && (
+      <Figure value={dollars(found.income.total)} name={found.income.unknown.length ? 'a month' : 'at most a month'} note={paysText(found.income)} {...to('income')}>
+        {found.income.total > 0 && <Shares class="spark" height={8} parts={found.income.plans.map(({ plan, stores }) => ({ name: planNames[plan], value: stores, shade: plan === 'pro' ? 1 : 3 }))} />}
+      </Figure>
+    )
+  }
+</div>

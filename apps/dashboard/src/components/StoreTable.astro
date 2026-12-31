@@ -1,0 +1,93 @@
+---
+import Toggle from '@lucide/astro/icons/toggle-right';
+import Group from '@lucide/astro/icons/users';
+import { PLAN_CHOICES } from '../data/filter.ts';
+import type { StoreRow } from '../data/numbers.ts';
+import { shortDay, shortDomain, signed } from '../lib/format.ts';
+import { lackText, type Sort, type StoresView, sortStores, storesHref } from '../lib/stores.ts';
+import { planText } from '../lib/words.ts';
+import StoreName from './StoreName.astro';
+import Tick from './Tick.astro';
+import TickAll from './TickAll.astro';
+import TickList from './TickList.astro';
+
+/** The stores of Stores, each with its orders next to those of the period before. They can be ticked while they have
+ * Insignia. */
+interface Props {
+  stores: readonly StoreRow[];
+  view: StoresView;
+}
+const { stores, view } = Astro.props;
+const { data, inView } = Astro.locals;
+const SHOWN = 12;
+const now = data.now();
+const sorted = sortStores(stores, view);
+// A few more are shown at once, or the last line would only ask for one more press.
+const shown = view.whole || sorted.length <= SHOWN + 3 ? sorted : sorted.slice(0, SHOWN);
+const ids = (some: readonly StoreRow[]) => some.filter(({ uninstalledAt }) => !uninstalledAt).map(({ id }) => id);
+const tickable = ids(sorted);
+const group = view.filter.group;
+const kinds = Map.groupBy(await data.problems(), ({ store }) => store?.id ?? '');
+const heads: [Sort, string, string][] = [
+  ['name', 'Name', 'named'],
+  ['plan', 'Plan', 'computer'],
+  ['installed', 'Installed', 'computer'],
+  ['orders', 'Orders', 'n'],
+  ['change', 'Change', 'n'],
+];
+/** Text and dates start with the smallest or the newest, numbers with the most. */
+const direction = (sort: Sort) => ((sort === 'name' || sort === 'plan') !== view.turned ? 'ascending' : 'descending');
+const about = (store: StoreRow) =>
+  store.uninstalledAt
+    ? `Removed ${shortDay(store.uninstalledAt, now)}`
+    : store.orders.now
+      ? ''
+      : lackText(store, new Set(kinds.get(store.id)?.map(({ kind }) => kind)));
+---
+
+<TickList total={tickable.length}>
+  <table class="listing ticks">
+    <thead>
+      <tr>
+        <td>{tickable.length > 1 && <TickAll stores={tickable} hidden={ids(sorted.slice(shown.length))} />}</td>
+        {
+          heads.map(([sort, name, extra]) => (
+            <th scope="col" aria-sort={sort === view.sort ? direction(sort) : undefined} class={extra}>
+              <a href={inView(`${storesHref({ ...view, sort, turned: sort === view.sort && !view.turned })}#list`)}>{name}</a>
+            </th>
+          ))
+        }
+      </tr>
+    </thead>
+    <tbody>
+      {
+        shown.map((store) => {
+          const plan = PLAN_CHOICES.find((one) => one === store.plan?.plan);
+          const name = planText(store.plan).name;
+          const installed = shortDay(store.installedAt, now);
+          return (
+            <tr>
+              <td>{!store.uninstalledAt && <Tick store={store.id} name={shortDomain(store.domain)} />}</td>
+              <td title={shortDomain(store.domain)}>
+                <StoreName store={store} cover />
+                {about(store) && <span class="quiet small">{about(store)}</span>}
+                <span class="quiet small phone">{store.plan ? name : 'Plan not known'} · installed {installed}</span>
+              </td>
+              <td class="computer">{plan ? <a href={inView(storesHref({ ...view, filter: { ...view.filter, plan }, whole: false }))} class="tap">{name}</a> : <span class="quiet">{name}</span>}</td>
+              <td class="computer quiet">{installed}</td>
+              <td class="n">{store.orders.now.toLocaleString('en-GB')}</td>
+              <td class="n quiet">{signed(store.orders.now - store.orders.before)}</td>
+            </tr>
+          );
+        })
+      }
+    </tbody>
+  </table>
+  {shown.length < sorted.length && <a href={inView(`${storesHref({ ...view, whole: true })}#list`)} class="listing-foot">Show all {sorted.length.toLocaleString('en-GB')}</a>}
+  <Fragment slot="act">
+    {view.give && <input type="hidden" name="feature" value={view.give} />}
+    <button class="button" name={group && 'group'} value={group}><Toggle aria-hidden="true" />Give a feature</button>
+    <button class="button" formaction={inView('/groups')}><Group aria-hidden="true" />Add to group</button>
+    {group && <button class="button" formaction={inView('/groups')} name="out" value={group}>Take out</button>}
+  </Fragment>
+</TickList>

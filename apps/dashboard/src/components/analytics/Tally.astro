@@ -1,0 +1,24 @@
+---
+import Shares from './Shares.astro';
+
+/** A square per store: filled, or open for the ones that are gone. Of many stores a bar. */
+interface Props {
+  /** What the picture says. */
+  label: string;
+  on: number;
+  /** A name for each, as far as we know it. */
+  off: readonly string[];
+  many: boolean;
+  /** The most that a picture beside this one has, so that they can be compared. */
+  most?: number;
+}
+const { label, on, off, many, most = on + off.length } = Astro.props;
+---
+
+<div role="img" aria-label={label} class="min-w-0">
+  {many ? (
+    <Shares of={most} parts={[{ name: 'Still there', value: on, shade: 1 }, { name: 'Not anymore', value: off.length, shade: 4 }]} />
+  ) : (
+    <div class="tally">{Array.from({ length: on }, () => <i></i>)}{off.map((name) => <i class="off" data-tip={name}></i>)}</div>
+  )}
+</div>

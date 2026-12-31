@@ -38,15 +38,24 @@ export function storeEventsUrl(project: string, analyticsId: string): string {
 }
 const KEPT = 5 * 60_000;
 /** Asks once per period of UTC days, and keeps each answer for some minutes, also a failure. */
-export function keepAnswers<Answer>(read: (from: string, until: string) => Promise<Answer>, now: () => number) {
+export function keepAnswers<Days extends { from: string; until: string }, Answer>(
+  read: (days: Days) => Promise<Answer>,
+  now: () => number,
+) {
   const kept = new Map<string, { at: number; answer: Promise<Answer> }>();
-  return ({ from, until }: { from: string; until: string }): Promise<Answer> => {
+  return (days: Days): Promise<Answer> => {
     for (const [key, { at }] of kept) if (now() - at > KEPT) kept.delete(key);
-    const key = `${from} ${until}`;
-    const found = kept.get(key) ?? { at: now(), answer: read(from, until) };
+    const key = JSON.stringify(days);
+    const found = kept.get(key) ?? { at: now(), answer: read(days) };
     kept.set(key, found);
     return found.answer;
   };
+}
+/** What isn't a number must never be shown as 0. */
+export const isCount = (value: unknown) => value === null || typeof value === 'number';
+export function checkRows<Row>(rows: Row[], isRow: (row: Row) => boolean): Row[] {
+  if (!rows.every(isRow)) throw new Error('PostHog answered with other rows');
+  return rows;
 }
 export type PostHog = ReturnType<typeof createPostHog>;
 export function logUnavailable(event: string, error: unknown) {
