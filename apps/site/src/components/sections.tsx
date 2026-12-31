@@ -8,7 +8,10 @@ function Features({ data, t, open }: SectionProps) {
   const scene = useRef<HTMLDivElement>(null);
   /** Where the design was in the previous step, measured from the corner of the scene. */
   const previous = useRef<DOMRect | null>(null);
-  function go(next: number) {
+  /** The pressed step and its place on the screen. */
+  const pressed = useRef<{ button: HTMLElement; top: number } | null>(null);
+  function go(next: number, button: HTMLElement) {
+    pressed.current = { button, top: button.getBoundingClientRect().top };
     const box = scene.current!.getBoundingClientRect();
     const logo = scene
       .current!.querySelector(':is(.blueprint, .lineup > :nth-child(2), .paper) .print img')!
@@ -17,6 +20,11 @@ function Features({ data, t, open }: SectionProps) {
     select(next);
   }
   useLayoutEffect(() => {
+    // On a phone the text that closes above would pull the pressed step up, sometimes out of view.
+    if (pressed.current && innerWidth < 861) {
+      const { button, top } = pressed.current;
+      scrollBy({ top: button.getBoundingClientRect().top - top, behavior: 'instant' });
+    }
     const from = previous.current;
     if (!from || lessMotion()) return;
     const box = scene.current!.getBoundingClientRect();
@@ -62,7 +70,12 @@ function Features({ data, t, open }: SectionProps) {
           {pages.map(([icon, title, body], i) => (
             <div class={step === i ? 'current' : ''}>
               <h3>
-                <button type="button" aria-expanded={step === i} aria-controls={'details' + i} onClick={() => go(i)}>
+                <button
+                  type="button"
+                  aria-expanded={step === i}
+                  aria-controls={'details' + i}
+                  onClick={(e) => go(i, e.currentTarget)}
+                >
                   <I n={icon} />
                   {title}
                   <I n="arrow" />

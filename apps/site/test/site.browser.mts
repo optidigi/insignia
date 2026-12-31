@@ -337,6 +337,22 @@ for (const [width, height] of [
   });
 }
 
+test('a pressed step stays in its place on a phone when the text above it closes', async (t) => {
+  const { origin, stop } = await startPreview();
+  t.after(stop);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await visit(page, origin);
+  const step = page.locator('.chooser h3 button').nth(2);
+  const top = () => step.evaluate((button) => button.getBoundingClientRect().top);
+  await step.evaluate((button) => scrollBy(0, button.getBoundingClientRect().top - 100));
+  const before = await top();
+  await press(step);
+  await page.locator('.scene2').waitFor();
+  assert.ok(Math.abs((await top()) - before) < 2);
+});
+
 test('the opening plays only once', async (t) => {
   const { origin, stop } = await startPreview();
   t.after(stop);
