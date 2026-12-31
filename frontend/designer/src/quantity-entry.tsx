@@ -152,6 +152,7 @@ export function QuantityEntry({
       <input
         id={target}
         type="text"
+        className={shown.length > 5 ? 'long-quantity' : undefined}
         inputMode="numeric"
         name={`${rowId}-${sizeId}-quantity`}
         disabled={!cell.available}

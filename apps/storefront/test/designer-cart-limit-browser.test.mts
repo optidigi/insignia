@@ -137,6 +137,9 @@ async function quantitiesFollow(t: TestContext, cartCapacity: BuyerCartCapacity)
   const error = ui.locator('#quantity-white-s0-error');
   await field.fill(String(pieces));
   assert.equal(await error.count(), 0);
+  // On a desktop six fields share a row.
+  await page.setViewportSize({ width: 800, height: 740 });
+  assert.equal(await field.evaluate((input) => input.scrollWidth > input.clientWidth), false, 'every digit is shown');
   // These and 5 times 2, at 10 dollars.
   const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
   await ui
