@@ -1,0 +1,14 @@
+{
+  "versionId": "@VERSION_ID@",
+  "versionTag": "@VERSION_TAG@",
+  "candidateObservedAt": "@OBSERVED_AT@",
+  "activeVersionIdAtObservation": "1318411436033",
+  "moduleHash": "@MODULE_HASH@",
+  "foundationCommit": "@SOURCE@",
+  "themeAssetVersion": "@THEME_ASSET_VERSION@",
+  "functionsSourceCommit": "@FUNCTIONS_SOURCE@",
+  "functionModuleIds": {
+    "transform": "@TRANSFORM_MODULE@",
+    "validation": "@VALIDATION_MODULE@"
+  }
+}

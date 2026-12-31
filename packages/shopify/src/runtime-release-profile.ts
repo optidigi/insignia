@@ -47,6 +47,13 @@ const NO_MARKET_BUILD: FunctionBuild = Object.freeze({
   transform: { inputQuerySha256: 'ea82c73f6d7471e7f509774786e06ce5eda11b6448ea3a8d6fdf77070e6e9471' },
   validation: { inputQuerySha256: 'ea207f0d01972648defc43053150516e455a46653f1f5df005c9821f6baf7c74' },
 });
+/** Takes 64 customized lines of 500,000 pieces each; earlier builds take 32 lines and 10,000 pieces in the cart. */
+const LARGER_ORDERS_BUILD: FunctionBuild = Object.freeze({
+  sourceCommit: '@FUNCTIONS_SOURCE@',
+  apiVersion: '2026-10',
+  transform: { inputQuerySha256: '184dc3b7a97710870e8ef997e3081d9ea4c87e53ef072b01dc95b821d8d5637b' },
+  validation: { inputQuerySha256: '97c24e927f28dd71985958d52c834c23745c2ad30d4915eb213ee7a723b7e475' },
+});
 interface ReleaseProfileEntry {
   /** The value of `INSIGNIA_RELEASE_PROFILE`. */
   readonly name: string;
@@ -63,6 +70,14 @@ interface ReleaseProfileEntry {
  * newest. To add one, follow deployment/m5-runtime/README.md, "Adding a release profile". */
 const entries = [
   {
+    name: '@VERSION_TAG@',
+    activeVersionRef: '@VERSION_ID@',
+    functions: LARGER_ORDERS_BUILD,
+    app: SHOPIFY_APPS.production,
+    maxLineFlags: 3,
+    maxLines: 64,
+  },
+  {
     name: 'prod-release37-c8f1665a-20261230',
     activeVersionRef: '1318411436033',
     functions: NO_MARKET_BUILD,
@@ -73,14 +88,6 @@ const entries = [
   {
     name: 'prod-release32-9895060d-20261229',
     activeVersionRef: '1316321427457',
-    functions: NO_MARKET_BUILD,
-    app: SHOPIFY_APPS.production,
-    maxLineFlags: 3,
-    maxLines: 32,
-  },
-  {
-    name: 'prod-release31-1e5940e4-20261229',
-    activeVersionRef: '1316048896001',
     functions: NO_MARKET_BUILD,
     app: SHOPIFY_APPS.production,
     maxLineFlags: 3,

@@ -572,7 +572,7 @@ Additive migrations stay applied when images roll back, so the `production ledge
 
 The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do this and names the versions that must never be released. Record the basis first; it covers going back to the current Active version too. Take the candidate's identities from its release binding, and those of the Active version and its rollback from [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
-To read the rollback to release 32 back: `maxLineFlags` 3 and the identities in [its binding](prod-release32-9895060d-20261229-release-binding.json).
+To read the rollback to release 37 back: `maxLineFlags` 3, `maxLines` 32 and the identities in [its binding](prod-release37-c8f1665a-20261230-release-binding.json).
 
 **Before activating:**
 1. Release the images that carry the binding to `:stable` under the current profile ([Promote to production](#promote-to-production)), and read production back.
@@ -599,7 +599,11 @@ To read the rollback to release 32 back: `maxLineFlags` 3 and the identities in 
 - Record the activation in [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
 **Rollback:**
-- **Shopify and profile.** To release 32: revert the infra pull request that selected release 37's profile, with the current image pins. Then, from the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-release32-9895060d-20261229 --allow-updates`. Only the theme files change: the small visual flaws in the Designer come back.
+- **Shopify and profile.** To release 37, in this order, because its Functions refuse more than 32 customized lines or 10,000 pieces:
+  1. Revert the infra pull request that selected `@VERSION_TAG@`, with the current image pins, and wait until web and worker run `prod-release37-c8f1665a-20261230`.
+  2. At once after that, from the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-release37-c8f1665a-20261230 --allow-updates`.
+
+  A shopper with a larger cart can't check out any more and has to make it smaller. Going back with the images has [its own limits](#rollback-limits).
 - **To a profile with a lower `maxLineFlags` or `maxLines`**, always change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. A version without an extension that the Active one has also needs `--allow-deletes`.
 - **Server.** To `68ab8a3e`, `271df71e` or `69e1b28d`. Unless a feature is paused: to `9b09cf0f` or `0bb187d4`, or, unless one ever went to a share of stores, to `bc25cc86`, `c182c495`, `f2ab5c41` or `1136bc41`, [as described](#rollback-limits).
 - **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, web runs the restored profile, and web and worker are healthy.
