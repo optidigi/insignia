@@ -63,6 +63,7 @@ const lined = marks.flatMap(({ day, changes }) => {
     : [
         {
           x: (part + within / (parts[part]?.length ?? 1)) * wide,
+          middle: (part + (within + 0.5) / (parts[part]?.length ?? 1)) * wide,
           day,
           changes,
           texts,
@@ -70,19 +71,21 @@ const lined = marks.flatMap(({ day, changes }) => {
         },
       ];
 });
-/** Where the words fit beside a line, on a chart of this width: right of it, left of it, or only in the list. */
+/** Where the words of each line go on a chart of this width: right of it or left of it. Null when they don't all fit. */
 function placed(width: number) {
   let taken = 0;
-  return lined.flatMap(({ x, text }, at) => {
+  const texts = lined.flatMap(({ x, text }, at) => {
     const room = ((text.length * 6.8 + 12) / width) * 100;
     const next = lined[at + 1]?.x ?? 100;
     const side = x + room <= next ? 'start' : x - room >= taken ? 'end' : null;
     taken = side === 'start' ? x + room : x;
     return side ? [{ x, text, side }] : [];
   });
+  return texts.length === lined.length ? texts : null;
 }
-/** Each for charts of at least that width; the stylesheet shows the one that fits the screen. */
-const labels = [300, 420, 860].map((width) => ({ screen: `from-${width}`, texts: placed(width) }));
+/** Each for charts of at least that width; the stylesheet shows the one that fits the screen. Without room for all words
+ * there are no lines, only a tick under each day. */
+const screens = [300, 420, 860].map((width) => ({ screen: `from-${width}`, texts: placed(width) }));
 const label = `${count(sum(days, 'now'), unit)} in ${count(days.length, 'day')}${compared ? `, ${sum(days, 'before').toLocaleString('en-GB')} in the ${period} days before` : ''}`;
 ---
 
@@ -93,7 +96,7 @@ const label = `${count(sum(days, 'now'), unit)} in ${count(days.length, 'day')}$
     lined.length > 0 && (
       <li>
         <details class="add" data-closes>
-          <summary class="tap"><i class="mark"></i>We changed a feature<Down class="icon" aria-hidden="true" /></summary>
+          <summary class="tap">{screens.map(({ screen, texts }) => <i class:list={['mark', screen, !texts && 'tick']}></i>)}We changed a feature<Down class="icon" aria-hidden="true" /></summary>
           <div class="menu one"><ul>{lined.map(({ day, changes, texts }) => changes.map((change, at) => <li><a href={Astro.locals.inView(`/features/${change.feature}`)}><span class="text">{texts[at]}</span><span class="quiet small">{dayName(day)}</span></a></li>))}</ul></div>
         </details>
       </li>
@@ -117,14 +120,22 @@ const label = `${count(sum(days, 'now'), unit)} in ${count(days.length, 'day')}$
       }
       {bars.map(({ x, says, when }) => <rect x={`${x.toFixed(2)}%`} width={`${wide.toFixed(2)}%`} y="0" height={TOP + HEIGHT} fill="transparent" data-tip={says} data-tip-note={when} />)}
       {
-        lined.map(({ x, day, texts }) => (
-          <g data-tip={texts.join(' · ')} data-tip-note={dayName(day)}>
-            <line x1={`${x.toFixed(2)}%`} x2={`${x.toFixed(2)}%`} y1="0" y2={TOP + HEIGHT} class="stroke-quiet" stroke-width="2" stroke-dasharray="2 3" />
-            <rect x={`${x.toFixed(2)}%`} width="12" y="0" height={TOP + HEIGHT} transform="translate(-6)" fill="transparent" />
+        screens.map(({ screen, texts: fitting }) => (
+          <g class={screen}>
+            {lined.map(({ x, middle, day, texts }) => {
+              const at = `${(fitting ? x : middle).toFixed(2)}%`;
+              const [from, to] = fitting ? [0, TOP + HEIGHT] : [TOP + HEIGHT, TOP + HEIGHT + 7];
+              return (
+                <g data-tip={texts.join(' · ')} data-tip-note={dayName(day)}>
+                  <line x1={at} x2={at} y1={from} y2={to} class="stroke-quiet" stroke-width="2" stroke-dasharray={fitting ? '2 3' : undefined} />
+                  <rect x={at} width="12" y={from} height={fitting ? to : 14} transform="translate(-6)" fill="transparent" />
+                </g>
+              );
+            })}
+            {fitting?.map(({ x, text, side }) => <text x={`${x.toFixed(2)}%`} y="10" dx={side === 'start' ? 6 : -6} text-anchor={side} class="fill-foreground">{text}</text>)}
           </g>
         ))
       }
-      {labels.map(({ screen, texts }) => <g class={screen}>{texts.map(({ x, text, side }) => <text x={`${x.toFixed(2)}%`} y="10" dx={side === 'start' ? 6 : -6} text-anchor={side} class="fill-foreground">{text}</text>)}</g>)}
     </svg>
     <p class="mt-2 flex justify-between"><span>{days.length > 1 && dayName(days[0]?.day ?? '')}</span><span>{days.length > 0 && dayName(days.at(-1)?.day ?? '')}</span></p>
   </div>

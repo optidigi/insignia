@@ -14,8 +14,8 @@ export const unusedText = (since: string | null, { usedFrom }: Pick<FeatureDetai
 export const sortHelped = (rows: readonly Row[]) =>
   [...rows].sort((a, b) => (usedDays(b) ?? -1) - (usedDays(a) ?? -1) || a.store.domain.localeCompare(b.store.domain));
 
-/** The line on top: who uses it, and whether there are days enough to compare. No winners and no percentages. Null without stores to
- * compare. */
+/** The line on top: who uses it, and whether there are days enough to compare. No winners and no percentages.
+ * Null without stores to compare. */
 export function helpVerdict(detail: Pick<FeatureDetail, 'helped' | 'usedFrom' | 'used'>) {
   const { helped, usedFrom, used } = detail;
   if (!helped.length) return null;

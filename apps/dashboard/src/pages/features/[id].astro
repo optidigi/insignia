@@ -13,7 +13,7 @@ import { count, formatDay, shortDomain } from '../../lib/format.ts';
 import { featureNames, planList } from '../../lib/words.ts';
 
 /** One feature: who gets it, whether it helped, and the stores that have it. */
-const { data, view, inView } = Astro.locals;
+const { data, inView } = Astro.locals;
 const feature = FEATURES.find((one) => one === Astro.params.id);
 if (!feature) return Astro.rewrite('/404');
 const [detail, groups] = await Promise.all([data.feature(feature), data.groups()]);
@@ -69,23 +69,20 @@ const facts = [
       says: 'because every store gets it',
       about: 'also on the other plans',
     },
-  !paused &&
-    audience !== 'plan' &&
-    (view === 'test' ? by.test_stores : detail.testStores) > 0 && {
-      stores: view === 'test' ? by.test_stores : detail.testStores,
-      says: 'of our test stores',
-      about: view === 'test' ? 'we marked them' : 'they are under Test, and not in the numbers here',
-    },
   taken.length > 0 && {
     stores: taken.length,
     says: 'turned off by us',
     about: `${names(taken)}${taken.length === 1 && off?.start ? `, ${since(off.start.since)}` : ''}`,
   },
-  by['plan-unknown'] > 0 && {
-    stores: by['plan-unknown'],
-    says: 'with a plan we don’t know',
-    about: `they have it if that is ${plans}`,
-  },
+].filter((one) => !!one);
+const unknown = by['plan-unknown'];
+const asides = [
+  by.test_stores > 0 &&
+    `${count(by.test_stores, 'store')} ${by.test_stores === 1 ? 'has it because we marked it as a test store' : 'have it because we marked them as test stores'}.`,
+  detail.testStores > 0 &&
+    `${detail.testStores} of our test stores ${detail.testStores === 1 ? 'has' : 'have'} it too.`,
+  unknown > 0 &&
+    `We don’t know the plan of ${count(unknown, 'store')}: ${unknown === 1 ? 'it has' : 'they have'} it if that is ${plans}.`,
 ].filter((one) => !!one);
 
 const who = (choice: string) => `/features/who?${new URLSearchParams({ feature, to: choice })}`;
@@ -129,7 +126,8 @@ const give = (group: (typeof groups)[number]) => {
     )}
 
     <Heading title="Who gets it" note={count(has, 'store')} />
-    {facts.length ? <div class="card figures facts">{facts.map(({ stores, says, about }) => <div><span class="font-medium"><b>{stores.toLocaleString('en-GB')}</b> {says}</span><span class="quiet small wrap-anywhere">{about}</span></div>)}</div> : <p class="card row quiet">No store here gets it now. It is in the {plans} plan.</p>}
+    {facts.length ? <div class="card figures facts">{facts.map(({ stores, says, about }) => <div><span class="font-medium"><b>{stores.toLocaleString('en-GB')}</b> {says}</span><span class="quiet small wrap-anywhere">{about}</span></div>)}</div> : !has && <p class="card row quiet">No store here gets it now. It is in the {plans} plan.</p>}
+    {asides.length > 0 && <p class="note">{asides.join(' ')}</p>}
 
     <Heading id="helped" title="Did it help?" />
     <Helped detail={detail} whole={input.get('helped') === 'all'} all={to({ helped: 'all' }, '#helped')} />

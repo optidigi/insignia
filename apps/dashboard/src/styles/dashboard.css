@@ -1064,6 +1064,10 @@
       height: 12px;
       border-left: 2px dotted var(--quiet);
       background: none;
+      &.tick {
+        height: 7px;
+        border-left-style: solid;
+      }
     }
     summary {
       display: flex;
@@ -1076,20 +1080,20 @@
     grid-template-columns: auto minmax(0, 1fr);
     gap: 0 8px;
     margin-top: 12px;
-    @media (width <= 760px) {
-      :is(.from-420, .from-860) {
-        display: none;
-      }
+  }
+  @media (width <= 760px) {
+    :is(.from-420, .from-860) {
+      display: none;
     }
-    @media (760px < width <= 1200px) {
-      :is(.from-300, .from-860) {
-        display: none;
-      }
+  }
+  @media (760px < width <= 1200px) {
+    :is(.from-300, .from-860) {
+      display: none;
     }
-    @media (width > 1200px) {
-      :is(.from-300, .from-420) {
-        display: none;
-      }
+  }
+  @media (width > 1200px) {
+    :is(.from-300, .from-420) {
+      display: none;
     }
   }
   :is(#list, #helped) {

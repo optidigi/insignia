@@ -150,8 +150,12 @@ export type FeatureStore = StoreRef &
     /** Until when, for a store that was given it or from which it was taken. Null: no end. */
     until: string | null;
   };
-/** `usedFrom`: the first of the last 30 whole UTC days on which use was counted. */
-type Counted = { usedFrom: string /** Fewer than 30 days. */; usedShort: boolean };
+type Counted = {
+  /** The first of the last 30 whole UTC days on which use was counted. */
+  usedFrom: string;
+  /** Fewer than 30 days were counted. */
+  usedShort: boolean;
+};
 export type FeatureDetail = FeatureUse &
   Counted & {
     /** Installed stores that have it now. */
@@ -307,8 +311,8 @@ export type ChangeContext = {
 
 /** How many of our changes System lists. */
 export const CHANGES = 200;
-/** All of it is about one view: real stores, or test stores. Only System is about both, and so is what a setting of a feature
- * changes. */
+/** All of it is about one view: real stores, or test stores.
+ * Only System is about both, and so is what a setting of a feature changes. */
 export interface DashboardData {
   now(): Date;
   /** The stores that fit a filter, with their numbers next to those of the period before. */
@@ -321,7 +325,8 @@ export interface DashboardData {
   /** The first six stores with this in their address, and how many the other view has. Also the first four open problems
    * with it in their title, subject or store. Without a search: the stores that need us. */
   find(search: string): Promise<{ stores: FoundStore[]; elsewhere: number; problems: Problem[] }>;
-  /** The store with this address, or else the installed stores with this in it. `elsewhere`: how many the other view has. */
+  /** The store with this address, or else the installed stores with this in it.
+   * `elsewhere`: how many the other view has. */
   named(name: string): Promise<{ stores: StoreRef[]; elsewhere: number }>;
   /** The other view, when this store or problem is there. */
   elsewhere(about: { store?: string | undefined; problem?: string | undefined }): Promise<View | null>;
