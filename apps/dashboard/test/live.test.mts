@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { BrowserUsageEventSchema, UsageEventSchema } from '@insignia/contracts';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import type { UseSums } from '../src/data/numbers.ts';
 import { environmentOf } from '../src/lib/environment.ts';
 import { createCrashReader } from '../src/live/crashes.ts';
 import { createDesignerReader } from '../src/live/designer.ts';
 import { createDoor } from '../src/live/door.ts';
 import { createFeatureUseReader } from '../src/live/feature-use.ts';
 import { readMonitor } from '../src/live/monitor.ts';
+import { createPlanUseReader } from '../src/live/plan-use.ts';
 import { createPostHog, storeEventsUrl } from '../src/live/posthog.ts';
 import { readSettings } from '../src/live/settings.ts';
 
@@ -195,9 +197,12 @@ test('the use of the Designer is kept for some minutes per period, and a failure
           12,
           6,
           4,
+          5,
           3,
           ...Array(33).fill(0),
           2,
+          ...[20, 10, 8, 7, 1],
+          ...Array(34).fill(null),
         ],
         ['a2', [], null, null],
       ],
@@ -214,9 +219,18 @@ test('the use of the Designer is kept for some minutes per period, and a failure
   assert.ok(use.state === 'read');
   const [first, second] = use.stores;
   assert.deepEqual(first?.added, { '2026-12-20': 1, '2026-12-28': 0 });
-  assert.deepEqual([first.opened, first.quantities, first.price, second?.quantities], [12, 6, 4, 0]);
+  const steps = ({ opened, quantities, price, left }: UseSums) => [opened, quantities, price, left];
   assert.deepEqual(
-    Object.entries(first.failures).filter(([, times]) => times),
+    [first.now, first.before, second?.now].map((sums) => sums && steps(sums)),
+    [
+      [12, 6, 4, 5],
+      [20, 10, 8, 7],
+      [0, 0, 0, 0],
+    ],
+  );
+  assert.deepEqual([first.before.failures.refused_file_too_large, first.before.failures.error_crashed], [1, 0]);
+  assert.deepEqual(
+    Object.entries(first.now.failures).filter(([, times]) => times),
     [
       ['refused_file_too_large', 3],
       ['error_crashed', 2],
@@ -225,7 +239,7 @@ test('the use of the Designer is kept for some minutes per period, and a failure
   assert.match(asked[0] ?? '', /GROUP BY uuid[\s\S]*LIMIT 50000/);
   assert.match(
     asked[0] ?? '',
-    /sumIf\(opened, day >= '2026-12-22'\)[\s\S]*'2026-12-15 00:00:00'[\s\S]*< toDateTime\('2026-12-29 00:00:00'\)/,
+    /sumIf\(total_left, day >= '2026-12-22'\)[\s\S]*sumIf\(total_left, day < '2026-12-22'\)[\s\S]*'2026-12-15 00:00:00'[\s\S]*< toDateTime\('2026-12-29 00:00:00'\)/,
   );
 
   await read(week);
@@ -302,6 +316,39 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
   answer = () => new Response('', { status: 403 });
   assert.deepEqual(await createFeatureUseReader(posthog)(month), { state: 'failed' });
   assert.deepEqual(await createFeatureUseReader(null)(month), { state: 'off' });
+});
+
+test('who changed plan and who wanted more is asked in one question', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let answer = () =>
+    Response.json({
+      results: [
+        ['up', 'free', 'pro', 0],
+        ['back', 'free', 'free', 1],
+        ['wanted', '', null, 3],
+      ],
+    });
+  let asked = '';
+  const posthog = createPostHog({ key: 'phx_test', project: '7' }, (async (_: string, init: RequestInit) => {
+    asked = JSON.parse(String(init.body)).query.query;
+    return answer();
+  }) as typeof fetch);
+  const month = { from: '2026-11-29', until: '2026-12-29' };
+  assert.deepEqual(await createPlanUseReader(posthog)(month), {
+    state: 'read',
+    moves: [{ analyticsId: 'up', from: 'free', to: 'pro' }],
+    wanted: ['back', 'wanted'],
+  });
+  assert.match(asked, /'2026-11-29 00:00:00', 'UTC'\) AND timestamp < toDateTime\('2026-12-29 00:00:00', 'UTC'\)/);
+  assert.match(asked, /event = 'publish_refused' AND toString\(properties\.code\) = 'FREE_PRODUCT_TAKEN'/);
+  for (const event of [
+    { name: 'plan_changed', properties: { from: 'free', to: 'pro' } },
+    { name: 'publish_refused', properties: { code: 'FREE_PRODUCT_TAKEN' } },
+  ])
+    assert.ok(UsageEventSchema.safeParse(event).success, event.name);
+  answer = () => new Response('', { status: 500 });
+  assert.deepEqual(await createPlanUseReader(posthog)(month), { state: 'failed' });
+  assert.deepEqual(await createPlanUseReader(null)(month), { state: 'off' });
 });
 
 test('the monitor files are optional, and an old count is no count', async () => {

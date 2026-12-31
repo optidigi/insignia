@@ -21,7 +21,7 @@ export type DashboardStore = StoreRef & {
   setUpProducts: number;
   liveProducts: number;
   /** `perDay`: by UTC day, for the last 180 whole ones and today. A day without orders isn't in it. */
-  orders: { total: number; lastAt: string | null; perDay: { [day: string]: number } };
+  orders: { total: number; firstAt: string | null; lastAt: string | null; perDay: { [day: string]: number } };
   /** The steps of Getting started that the store ticked, and `test` once an order was read. */
   ticked: string[];
   statistics: boolean;
@@ -282,7 +282,8 @@ export function createDashboardRepository(db: Kysely<Database>) {
             AND (o.purchase_id NOT IN (SELECT purchase_id FROM ever_cancelled) OR ${cancelledAt} IS NULL) AS sold
           FROM purchase_orders o
         ), orders AS (
-          SELECT shop_id, count(*) FILTER (WHERE sold) AS total, max(at) FILTER (WHERE sold) AS last_at
+          SELECT shop_id, count(*) FILTER (WHERE sold) AS total,
+            min(at) FILTER (WHERE sold) AS first_at, max(at) FILTER (WHERE sold) AS last_at
           FROM seen GROUP BY shop_id
         ), days AS (
           SELECT shop_id, jsonb_object_agg(day, orders) AS orders FROM (
@@ -298,8 +299,8 @@ export function createDashboardRepository(db: Kysely<Database>) {
           ${iso('i.deactivated_at')} AS "uninstalledAt",
           CASE WHEN p.shop_id IS NOT NULL THEN jsonb_build_object('plan', p.plan, 'at', ${iso('p.seen_at')}, 'paid', p.paid) END AS plan,
           coalesce(r.set_up, 0)::int AS "setUpProducts", coalesce(r.live, 0)::int AS "liveProducts",
-          jsonb_build_object('total', coalesce(o.total, 0), 'lastAt', ${iso('o.last_at')},
-            'perDay', coalesce(days.orders, '{}')) AS orders,
+          jsonb_build_object('total', coalesce(o.total, 0), 'firstAt', ${iso('o.first_at')},
+            'lastAt', ${iso('o.last_at')}, 'perDay', coalesce(days.orders, '{}')) AS orders,
           coalesce(m.guidance->'completedSteps', '[]') || CASE WHEN o.shop_id IS NULL THEN '[]' ELSE '["test"]' END::jsonb
             AS ticked,
           coalesce(m.usage_statistics, true) AS statistics, a.analytics_id::text AS "analyticsId"

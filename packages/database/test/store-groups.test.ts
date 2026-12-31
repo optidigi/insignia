@@ -322,6 +322,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
           knownCrashes: () => ({ state: 'off' }),
           designerUse: off,
           featureUse: off,
+          planUse: off,
           eventsUrl: () => null,
           monitor: null,
           release: { commit: 'a'.repeat(40), migrations: [] },
@@ -345,6 +346,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
       (await dashboard().stores({ filter, period: 30 })).stores.map(({ id }) => id).sort();
     expect(await listed({ group: groupId })).toEqual([...storeIds].sort());
     expect(await listed({ group: groupId, feature })).toEqual([...storeIds].sort());
+    expect(await dashboard().analytics({ filter: { group: groupId }, period: 30 })).toMatchObject({
+      installed: 2,
+      orders: { now: 0, before: 0 },
+      cart: { state: 'off' },
+      missing: ['shoppers', 'plans'],
+      plans: { stores: expect.arrayContaining([{ plan: 'free', stores: 2 }]) },
+    });
     const pause = async (to: 'on' | 'off') => {
       const change = { action: 'pause', feature, to } as const;
       const context = await dashboard().changeContext(change);

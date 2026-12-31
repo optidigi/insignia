@@ -22,7 +22,7 @@ export function countedSpan(now: Date, period: number, since: string) {
 export type Compared = { now: number; before: number };
 /** `before`: on the same day of the period before. */
 export type DayCount = Compared & { day: string };
-const daysOf = ({ from, until }: Span, before: string | null, count: (day: string) => number): DayCount[] =>
+export const daysOf = ({ from, until }: Span, before: string | null, count: (day: string) => number): DayCount[] =>
   daysFrom(from, daysBetween(from, until)).map((day) => ({
     day,
     now: count(day),
@@ -109,15 +109,21 @@ export type DesignerFailure = Extract<
   keyof UsageProperties<'designer_day_counted'>,
   `refused_${string}` | `error_${string}`
 >;
-/** What one store's shoppers did in the Designer. `analyticsId` is how PostHog knows the store. */
-export type StoreUse = {
-  analyticsId: string;
-  /** Designs added to the cart, also in the period before. The rest is only about the period itself. */
-  added: { [day: string]: number };
+/** `left`: closed at any step, as far as the Designer could still report it. */
+export type UseSums = {
   opened: number;
   quantities: number;
   price: number;
+  left: number;
   failures: { [failure in DesignerFailure]?: number };
+};
+/** What one store's shoppers did in the Designer. `analyticsId` is how PostHog knows the store. */
+export type StoreUse = {
+  analyticsId: string;
+  /** Designs added to the cart, in both periods. */
+  added: { [day: string]: number };
+  now: UseSums;
+  before: UseSums;
 };
 /** `off`: no key for it. `failed`: no answer. */
 export type DesignerUse = { state: 'off' | 'failed' } | { state: 'read'; stores: StoreUse[] };
@@ -134,6 +140,40 @@ export type CartNumbers = {
 };
 export type Cart = { state: 'off' | 'failed' } | ({ state: 'read' } & CartNumbers);
 
+export const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+
+/** `percent`: null below 30, where one more or less moves it too much to say anything. */
+export type Share = { part: number; of: number; percent: number | null };
+export const share = (part: number, of: number): Share => ({
+  part,
+  of,
+  percent: of >= 30 ? Math.round((100 * part) / of) : null,
+});
+export const LAST_STEPS = ['artwork', 'quantities', 'review'] as const;
+export type LastStep = (typeof LAST_STEPS)[number];
+/** The last step before leaving, of the openings of which the Designer could still report that. An event that lost a
+ * part can contradict itself, so nothing goes below zero. */
+export function lastSteps(use: UseSums, added: number): Record<LastStep, number> {
+  const least = (value: number) => Math.max(0, value);
+  return {
+    artwork: least(use.left - least(use.quantities - added)),
+    quantities: least(use.quantities - use.price),
+    review: least(use.price - added),
+  };
+}
+
+/** How often each of them occurred, the most frequent first. */
+export function countFailures(uses: readonly Pick<UseSums, 'failures'>[]) {
+  const failures = new Map<DesignerFailure, number>();
+  for (const use of uses)
+    for (const [name, times] of Object.entries(use.failures)) {
+      const failure = name as DesignerFailure;
+      if (times) failures.set(failure, (failures.get(failure) ?? 0) + times);
+    }
+  return [...failures]
+    .map(([failure, times]) => ({ failure, times }))
+    .sort((a, b) => b.times - a.times || a.failure.localeCompare(b.failure));
+}
 export function countCart(
   use: readonly StoreUse[],
   stores: readonly { analyticsId: string | null; statistics: boolean; uninstalledAt: string | null }[],
@@ -143,14 +183,7 @@ export function countCart(
   const known = new Set(stores.map(({ analyticsId }) => analyticsId));
   const found = use.filter(({ analyticsId }) => known.has(analyticsId));
   const added = found.map((one) => compareDays(one.added, span));
-  const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
   const now = sum(added.map((one) => one.now));
-  const failures = new Map<DesignerFailure, number>();
-  for (const one of found)
-    for (const [name, times] of Object.entries(one.failures)) {
-      const failure = name as DesignerFailure;
-      if (times) failures.set(failure, (failures.get(failure) ?? 0) + times);
-    }
   const off = stores.filter(({ statistics }) => !statistics);
   return {
     added:
@@ -160,15 +193,12 @@ export function countCart(
     since: span.complete ? null : since,
     days: daysOf(span, span.complete ? span.before : null, (day) => sum(found.map((one) => one.added[day] ?? 0))),
     steps: {
-      opened: sum(found.map(({ opened }) => opened)),
-      quantities: sum(found.map(({ quantities }) => quantities)),
-      price: sum(found.map(({ price }) => price)),
+      opened: sum(found.map((one) => one.now.opened)),
+      quantities: sum(found.map((one) => one.now.quantities)),
+      price: sum(found.map((one) => one.now.price)),
       added: now,
     },
-    failures: [...failures]
-      .map(([failure, times]) => ({ failure, times }))
-      .sort((a, b) => b.times - a.times || a.failure.localeCompare(b.failure))
-      .slice(0, 5),
+    failures: countFailures(found.map((one) => one.now)).slice(0, 5),
     statisticsOff: off.filter(({ uninstalledAt }) => uninstalledAt === null).length,
   };
 }

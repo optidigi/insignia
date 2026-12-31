@@ -23,6 +23,7 @@ import type {
   KnownPlan,
   LoggedChange,
   Plan,
+  PlanUse,
   Problem,
   ProblemKind,
   StoreProduct,
@@ -40,6 +41,8 @@ export const SAMPLES = {
   quiet: 'All fine',
   crashes: 'Fine, with bugs',
   launch: 'No stores yet',
+  one: 'One store',
+  many: '1,000 stores',
   stopped: 'Work stopped',
   offline: 'No database',
 } as const;
@@ -92,6 +95,9 @@ const LONG_NAME = 'the-original-amsterdam-workwear-and-promotional-clothing-stor
 const LONG_PRODUCT =
   'Unisex heavyweight brushed-fleece zip hoodie with contrast drawcords and embroidered cuffs, sizes XS to 5XL (made to order)';
 
+/** Days between installing and the first order. */
+const WAITS = [6, 2, 4, 1, 9, 3, 12, 5, 21, 8, 4, 14, 7, 3, 6, 11, 2, 18, 5, 10, 4, 27, 8, 3, 41, 6, 9, 34];
+
 const iso = (time: number) => new Date(time).toISOString();
 const seen = (plan: Plan, time: number, paid = plan === 'standard' || plan === 'pro'): KnownPlan => ({
   plan,
@@ -105,12 +111,14 @@ const only = (name: FeatureId, allowed: boolean, until: number | null): Omit<Sto
   endsAt: until === null ? null : iso(until),
 });
 
-/** Spreads its orders over 180 days and today: weekly quiet days, nothing before it came or after its last order. */
+/** Spreads its orders over 180 days and today: weekly quiet days, nothing before its first order or after its last. */
 function spread({ sales, installedAt }: Store, now: number, seed: number): StoreFacts['orders'] {
-  if (!sales) return { total: 0, lastAt: null, perDay: {} };
+  if (!sales) return { total: 0, firstAt: null, lastAt: null, perDay: {} };
   const perDay: { [day: string]: number } = {};
   const today = Math.floor(now / DAY);
-  const [first, last] = [Math.floor(installedAt / DAY), Math.floor(sales.lastAt / DAY)];
+  const last = Math.floor(sales.lastAt / DAY);
+  const came = Math.floor(installedAt / DAY);
+  const first = came + Math.min(WAITS[seed % WAITS.length] ?? 0, Math.floor((last - came) / 3));
   for (let block = 0; block < 6; block++) {
     const total = block === 0 ? sales.now : Math.round(sales.before * 0.92 ** (block - 1));
     const days = Array.from({ length: 30 }, (_, at) => today - 30 * (block + 1) + at);
@@ -128,8 +136,13 @@ function spread({ sales, installedAt }: Store, now: number, seed: number): Store
   }
   const lastDay = utcDay(new Date(sales.lastAt));
   perDay[lastDay] ||= 1;
-  const lastAt = iso(sales.lastAt);
-  return { total: Object.values(perDay).reduce((sum, orders) => sum + orders, 0), lastAt, perDay };
+  const firstDay = first < today - 180 ? utcDay(new Date(first * DAY)) : (Object.keys(perDay).sort()[0] ?? lastDay);
+  return {
+    total: Object.values(perDay).reduce((sum, orders) => sum + orders, 0),
+    firstAt: iso(Math.min(sales.lastAt, Math.max(installedAt, Date.parse(firstDay) + 12 * HOUR))),
+    lastAt: iso(sales.lastAt),
+    perDay,
+  };
 }
 
 function products(count: number, index: number, now: number): StoreProduct[] {
@@ -141,19 +154,23 @@ function products(count: number, index: number, now: number): StoreProduct[] {
 }
 
 function makeStores(now: number, count: number): Store[] {
-  return NAMES.slice(0, count).map((name, index) => {
+  return Array.from({ length: count }, (_, index) => {
+    const more = index >= NAMES.length;
+    const name = `${NAMES[index % NAMES.length]}${more ? `-${Math.floor(index / NAMES.length) + 1}` : ''}`;
     const plan = (['free', 'pro', 'standard', 'free', 'pro', null, 'free', 'standard'] as const)[index % 8] ?? null;
-    const age = index < 4 ? (index * 40 + 5) * HOUR : (index * 3 - 3) * DAY;
+    const age = index < 4 ? (index * 40 + 5) * HOUR : (more ? 1 + ((index * 37) % 720) : index * 3 - 3) * DAY;
+    const gone = more && index % 9 === 4 ? Math.floor(age / 3) : null;
     const live = index < 4 ? index % 2 : index % 9 === 0 ? 0 : plan === 'free' || !plan ? 1 : (index % 12) + 2;
     const monthly = live ? ((index * 7) % 23) * (plan === 'pro' ? 4 : 1) : 0;
-    const lastAt = monthly ? Math.max(now - ((index * 5) % 47) * HOUR - 20 * MINUTE, now - age + HOUR) : null;
+    const quiet = gone ?? 0;
+    const lastAt = monthly ? Math.max(now - quiet - ((index * 5) % 47) * HOUR - 20 * MINUTE, now - age + HOUR) : null;
     return {
       id: `s${index + 1}`,
       domain: `${name}-sample.myshopify.com`,
       markedTest: false,
       developmentStore: false,
       installedAt: now - age,
-      uninstalledAt: null,
+      uninstalledAt: gone === null ? null : now - gone,
       plan: plan && seen(plan, now - (index % 9) * 7 * HOUR - HOUR),
       steps: { theme: live > 0 && index % 7 !== 2, card: index % 3 === 0 && live > 0 },
       products: products(live + (index % 9 === 0 && index > 3 ? 0 : index % 3), index, now).map((product, at) => ({
@@ -168,7 +185,7 @@ function makeStores(now: number, count: number): Store[] {
 }
 
 function build(sample: SampleName, now: number) {
-  const stores = makeStores(now, { busy: NAMES.length, launch: 22 }[sample as string] ?? 9);
+  const stores = makeStores(now, { busy: NAMES.length, launch: 22, many: 1000 }[sample as string] ?? 9);
   const store = (name: string) => {
     const found = stores.find(({ domain }) => domain.startsWith(name));
     if (!found) throw new Error(`No sample store ${name}`);
@@ -530,9 +547,33 @@ function build(sample: SampleName, now: number) {
     const names = BULK.filter((name) => stores.some(({ domain }) => domain.startsWith(name)));
     gave(22, 'm5.production-tools', names, now + 59 * DAY, 'g2');
   }
+  if (sample === 'one') {
+    const only = store('bergkamp-teamwear');
+    only.installedAt = now - 85 * DAY;
+    only.plan = seen('free', now - 5 * HOUR);
+    only.products = products(1, 2, now);
+    only.sales = { now: 12, before: 7, lastAt: now - 26 * HOUR };
+    only.exceptions = [];
+    stores.splice(0, stores.length, only, ...stores.filter(({ id }) => id.startsWith('t')));
+    for (const list of [log, requests, groups]) list.length = 0;
+  }
   const orders = new Map(stores.map((one, index) => [one.id, spread(one, now, index)]));
   return { stores, orders, problems, passedOn, audiences, paused, groups, log, requests, erased };
 }
+
+/** Who changed plan, how many days ago. Each is on the last one now. */
+const MOVES: [name: string, days: number, from: Plan, to: Plan][] = [
+  ['slow-sunday', 4, 'free', 'standard'],
+  ['ember-workshop', 11, 'free', 'standard'],
+  ['lumen-events', 16, 'standard', 'pro'],
+  ['summit-crew', 23, 'standard', 'pro'],
+  ['greenhouse-totes', 6, 'standard', 'free'],
+];
+/** On Free, and wanted a second product. */
+const WANTED: [name: string, days: number][] = [
+  ['fabrik-nord', 3],
+  ['kaap-noord', 12],
+];
 
 /** As web, worker and the Designer report them. */
 type Report = [ErrorReport, latest: number[], stores: number, age: number];
@@ -664,7 +705,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     plan: store.plan,
     setUpProducts: store.products.length,
     liveProducts: store.products.filter(({ state: at }) => at === 'live').length,
-    orders: state.orders.get(store.id) ?? { total: 0, lastAt: null, perDay: {} },
+    orders: state.orders.get(store.id) ?? { total: 0, firstAt: null, lastAt: null, perDay: {} },
     ticked: [store.steps.theme && 'storefront', store.steps.card && 'order-card'].filter((step) => step !== false),
     statistics: store.statistics,
     analyticsId: store.id,
@@ -810,7 +851,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     },
     erased: async () => state.erased,
     eventsUrl: (analyticsId) => storeEventsUrl('0', analyticsId),
-    countedSince: iso(started - 60 * DAY).slice(0, 10),
+    countedSince: iso(started - ({ one: 1, many: 180 }[sample as string] ?? 60) * DAY).slice(0, 10),
     async featureUse(period) {
       const givenOn = (storeId: string, feature: FeatureId) =>
         state.log
@@ -820,6 +861,22 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         ? { state: 'failed' }
         : sampleFeatureUse(state.stores.map(facts), switches(), period, givenOn);
     },
+    async planUse({ from, until }): Promise<PlanUse> {
+      if (sample === 'stopped') return { state: 'failed' };
+      const inPeriod = (days: number) => {
+        const day = utcDay(new Date(started - days * DAY));
+        return day >= from && day < until;
+      };
+      const id = (name: string) =>
+        state.stores.filter(({ domain }) => domain === `${name}-sample.myshopify.com`).map((store) => store.id);
+      return {
+        state: 'read',
+        moves: MOVES.flatMap(([name, days, before, to]) =>
+          inPeriod(days) ? id(name).map((analyticsId) => ({ analyticsId, from: before, to })) : [],
+        ),
+        wanted: WANTED.flatMap(([name, days]) => (inPeriod(days) ? id(name) : [])),
+      };
+    },
     async designerUse(span) {
       if (sample === 'stopped') return { state: 'failed' };
       return sampleUse(
@@ -827,8 +884,9 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
           .filter(({ statistics, products }) => statistics && products.some(({ state: at }) => at === 'live'))
           .map(({ id, installedAt, uninstalledAt }) => ({
             id,
-            from: installedAt,
-            until: uninstalledAt ?? Number.POSITIVE_INFINITY,
+            from: iso(installedAt).slice(0, 10),
+            until: uninstalledAt === null ? null : iso(uninstalledAt).slice(0, 10),
+            orders: state.orders.get(id)?.perDay ?? {},
           })),
         span,
       );

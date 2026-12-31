@@ -8,7 +8,7 @@ export const PLAN_CHOICES = ['pro', 'standard', 'free'] as const;
 export type StoreFilter = {
   plan?: (typeof PLAN_CHOICES)[number];
   pays?: 'yes' | 'no';
-  /** In the last 90 days, or longer ago. */
+  /** For the first time, in the last 90 days or longer ago. */
   installed?: 'new' | 'older';
   /** In the chosen period. */
   orders?: 'sells' | 'none';
@@ -26,7 +26,7 @@ export type Candidate = {
   id: string;
   domain: string;
   plan: KnownPlan | null;
-  installedAt: string;
+  firstInstalledAt: string;
   uninstalledAt: string | null;
   orders: Compared;
 };
@@ -40,10 +40,10 @@ const isAboutNow = ({ plan, pays, feature, group }: StoreFilter) => Boolean(plan
 /** Whether every store that removed Insignia can still be placed. */
 export const knowsRemoved = (filter: StoreFilter) => !isAboutNow(filter) && !filter.orders;
 /** Of an erased store only its dates are left. */
-export const fitsErased = (filter: StoreFilter, installedAt: string, span: Span) =>
-  knowsRemoved(filter) && !filter.stores && fitsAge(filter, installedAt, span);
-const fitsAge = ({ installed }: StoreFilter, installedAt: string, { until }: Span) =>
-  !installed || (installed === 'new') === utcDay(new Date(installedAt)) >= addDays(until, -NEW_FOR);
+export const fitsErased = (filter: StoreFilter, firstInstalledAt: string, span: Span) =>
+  knowsRemoved(filter) && !filter.stores && fitsAge(filter, firstInstalledAt, span);
+const fitsAge = ({ installed }: StoreFilter, firstInstalledAt: string, { until }: Span) =>
+  !installed || (installed === 'new') === utcDay(new Date(firstInstalledAt)) >= addDays(until, -NEW_FOR);
 
 /** The one place that decides which stores a view counts and lists. `planUnknown`: left out only for that. */
 export function matchStores<Store extends Candidate>(
@@ -64,7 +64,7 @@ export function matchStores<Store extends Candidate>(
     if (filter.stores && !filter.stores.some((asked) => (names.has(asked) ? name === asked : name.includes(asked))))
       return false;
     if (filter.group && !members.has(store.id)) return false;
-    if (!fitsAge(filter, store.installedAt, about.span)) return false;
+    if (!fitsAge(filter, store.firstInstalledAt, about.span)) return false;
     if (filter.orders && (filter.orders === 'sells') !== store.orders.now > 0) return false;
     const ofPlan = [
       filter.plan && (store.plan ? store.plan.plan === filter.plan : null),

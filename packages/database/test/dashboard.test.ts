@@ -275,17 +275,23 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     expect(ticked).toEqual(['test']);
     // Shopify can take a cancellation back: the newest reading of the order decides.
     const sold = async () => (await facts.stores())[0]?.orders.total;
+    // The first order that counts, in whole hours ago: neither the cancelled one before it nor a test order.
+    const first = async () => {
+      const { orders } = (await facts.stores())[0]!;
+      return Math.floor((Date.now() - Date.parse(orders.firstAt ?? '')) / 3_600_000);
+    };
+    expect(await first()).toBe(21);
     await past([observed(cancelled, null, minutesAgo(20))]);
-    expect(await sold()).toBe(3);
+    expect([await sold(), await first()]).toEqual([3, 41]);
     await past([observed(cancelled, null, minutesAgo(10), minutesAgo(10))]);
     expect(await sold()).toBe(2);
     // A test store's test order counts too, its cancelled one doesn't.
-    for (const [test, total] of [
-      [true, 3],
-      [false, 2],
+    for (const [test, total, hours] of [
+      [true, 3, 61],
+      [false, 2, 21],
     ] as const) {
       await createTenantRepository(db).keepDevelopmentStore(shopId, '1', test);
-      expect(await sold()).toBe(total);
+      expect([await sold(), await first()]).toEqual([total, hours]);
     }
     const state = async (code: string) => {
       await owner.query('UPDATE purchase_reconciliation_cursors SET last_error_class=$1', [code]);

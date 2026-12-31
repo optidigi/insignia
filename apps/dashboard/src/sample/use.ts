@@ -1,6 +1,6 @@
 import { sharePlace } from '@insignia/application';
 import type { StoreFacts, Switches } from '../data/dashboard.ts';
-import type { DesignerUse, Span, StoreUse } from '../data/numbers.ts';
+import { type DesignerUse, type Span, type StoreUse, sum, type UseSums } from '../data/numbers.ts';
 import { FEATURES, type FeatureId, type FoundUse } from '../data/types.ts';
 import { daysBetween, daysFrom } from '../lib/days.ts';
 import { DAY } from '../lib/format.ts';
@@ -16,9 +16,10 @@ const FAILURES = [
   ['error_processing_timeout', 0.001],
 ] as const;
 
-/** Each store has as many shoppers on a day as its place in the list says, a little more every week. */
+/** Every order had its design in the cart that day, and some designs weren't ordered. Around those, each store has as
+ * many shoppers as its place in the list says, a little more every week. */
 export function sampleUse(
-  stores: readonly { id: string; from: number; until: number }[],
+  stores: readonly { id: string; from: string; until: string | null; orders: { [day: string]: number } }[],
   { before, from, until }: Span,
 ): DesignerUse {
   const all = daysFrom(before, daysBetween(before, until));
@@ -27,23 +28,34 @@ export function sampleUse(
     state: 'read',
     stores: stores.map((store, index): StoreUse => {
       const days = all.flatMap((day) => {
+        if (day < store.from || (store.until && day > store.until)) return [];
         const time = Date.parse(day);
-        if (time < store.from || time > store.until) return [];
         const growth = 1 - (end - time) / DAY / 200;
         const wave = 1 + ((((time / DAY) * 7 + index * 3) % 5) - 2) / 12;
-        const opened = Math.round((((index * 13) % 17) + 1) * (WEEK[new Date(day).getUTCDay()] ?? 1) * growth * wave);
-        return [{ day, opened, added: Math.floor(opened * (0.12 + (index % 4) / 12)) }];
+        const visits = Math.round((((index * 13) % 17) + 1) * (WEEK[new Date(day).getUTCDay()] ?? 1) * growth * wave);
+        const added = Math.ceil((store.orders[day] ?? 0) * 1.3) + Math.floor(visits * 0.06);
+        return [{ day, opened: visits + Math.round(added / (0.2 + (index % 4) / 12)), added }];
       });
-      const recent = days.filter(({ day }) => day >= from);
-      const opened = recent.reduce((sum, day) => sum + day.opened, 0);
-      const added = recent.reduce((sum, day) => sum + day.added, 0);
+      const sums = (some: typeof days): UseSums => {
+        const opened = sum(some.map((day) => day.opened));
+        const added = sum(some.map((day) => day.added));
+        const quantities = Math.round(added + (opened - added) * 0.4);
+        return {
+          opened,
+          quantities,
+          price: Math.round(added + (opened - added) * 0.17),
+          left: quantities - added + Math.round((opened - quantities) * (0.4 + (index % 5) * 0.06)),
+          // Not always rounded the same way, or many small stores together would show a growth that isn't there.
+          failures: Object.fromEntries(
+            FAILURES.map(([name, part]) => [name, Math.floor(opened * part + ((index * 7) % 10) / 10)]),
+          ),
+        };
+      };
       return {
         analyticsId: store.id,
         added: Object.fromEntries(days.map(({ day, added }) => [day, added])),
-        opened,
-        quantities: Math.round(added + (opened - added) * 0.4),
-        price: Math.round(added + (opened - added) * 0.17),
-        failures: Object.fromEntries(FAILURES.map(([name, part]) => [name, Math.round(opened * part)])),
+        now: sums(days.filter(({ day }) => day >= from)),
+        before: sums(days.filter(({ day }) => day < from)),
       };
     }),
   };

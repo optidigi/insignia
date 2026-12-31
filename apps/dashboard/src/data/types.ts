@@ -1,6 +1,7 @@
 import type { FeatureReason, FeatureStart, StoreOutcome, StoresAction } from '@insignia/application';
 import { type FeatureAudience, SWITCHABLE_FEATURES, type SwitchableFeature } from '@insignia/contracts';
 import type { View } from '../lib/view.ts';
+import type { Analytics } from './analytics.ts';
 import type { StoreGroup } from './filter.ts';
 import type { Helped } from './helped.ts';
 import type { Mark } from './marks.ts';
@@ -129,6 +130,11 @@ export type CountedUse = { analyticsId: string; days: readonly string[] };
 /** `off`: no key for it. `failed`: no answer. */
 export type FoundUse =
   { state: 'off' | 'failed' } | { state: 'read'; features: { [feature in FeatureId]?: readonly CountedUse[] } };
+/** `moves`: from the first plan of the period to the last. `wanted`: who was refused one more product because its plan
+ * has no place left. At least: a store can have statistics off, and an event can get lost. */
+export type PlanUse =
+  | { state: 'off' | 'failed' }
+  | { state: 'read'; moves: readonly { analyticsId: string; from: Plan; to: Plan }[]; wanted: readonly string[] };
 /** Who has a feature, of the installed stores of this view. */
 export type FeatureUse = {
   feature: FeatureId;
@@ -336,6 +342,8 @@ export interface DashboardData {
   stores(query: StoreQuery): Promise<StoreNumbers>;
   /** What the shoppers of the same stores did in the Designer. This one waits for PostHog. */
   cart(query: StoreQuery): Promise<Cart>;
+  /** All of the Analytics page. Its orders, stores and designs are those of `stores` and `cart`. */
+  analytics(query: StoreQuery): Promise<Analytics>;
   /** The changes of who gets a feature that touched the same stores, on the days of the chart. */
   marks(query: StoreQuery): Promise<Mark[]>;
   store(id: string): Promise<StoreDetail | null>;

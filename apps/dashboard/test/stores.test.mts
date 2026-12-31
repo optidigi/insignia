@@ -22,7 +22,8 @@ test('the list adds up to the four numbers and their charts, with every filter, 
   const single = filterChoices(groups).flatMap(({ items }) => items.map(([, filter]) => filter));
   const filters: StoreFilter[] = [{}, ...single, { plan: 'pro', installed: 'new', orders: 'sells' }];
   for (const name of Object.keys(SAMPLES) as SampleName[]) {
-    if (name === 'offline') continue;
+    // A thousand stores take long, and `analytics.test.mts` has them.
+    if (name === 'offline' || name === 'many') continue;
     for (const view of ['live', 'test'] as const) {
       const board = dashboard(name, undefined, view);
       const erased: ErasedStore[] = (await createSampleSource(name, () => now).erased()).filter(
@@ -74,17 +75,18 @@ test('store by store gives the same numbers as all of them together', async () =
   assert.equal(sum(each.map((one) => one.cart)), cart.added.now);
 });
 
+const june = '2026-06-01T12:00:00Z';
 /** One installed store of an unknown age, plan and so on, and what is different about others. */
 async function few(facts: Record<string, Partial<StoreFacts>>, more: Partial<Source> = {}) {
   const [any] = await createSampleSource('quiet', () => now).stores();
   assert.ok(any);
-  const plain = { ...any, uninstalledAt: null, installedAt: '2026-06-01T12:00:00Z', plan: null };
+  const plain = { ...any, uninstalledAt: null, firstInstalledAt: june, installedAt: june, plan: null };
   const stores = Object.entries(facts).map(([name, own]) => ({
     ...plain,
     id: name,
     domain: `${name}.myshopify.com`,
     analyticsId: name,
-    orders: { total: 0, lastAt: null, perDay: {} },
+    orders: { total: 0, firstAt: null, lastAt: null, perDay: {} },
     ...own,
   }));
   return dashboard('quiet', () => ({
@@ -161,10 +163,12 @@ test('periods are whole UTC days up to yesterday', async () => {
     '2026-12-13': 16,
   };
   const board = await few({
-    sold: { orders: { total: 131, lastAt: null, perDay }, firstInstalledAt: '2026-12-21T00:00:00Z' },
+    sold: { orders: { total: 131, firstAt: null, lastAt: null, perDay }, firstInstalledAt: '2026-12-21T00:00:00Z' },
     today: { firstInstalledAt: '2026-12-28T00:00:00Z', installedAt: '2026-12-28T00:00:00Z' },
     earlier: { firstInstalledAt: '2026-12-20T23:59:59Z', uninstalledAt: '2026-12-27T23:59:59Z' },
-    quarter: { installedAt: '2026-09-29T00:00:00Z' },
+    quarter: { firstInstalledAt: '2026-09-29T00:00:00Z' },
+    older: { firstInstalledAt: '2026-09-28T23:59:59Z' },
+    back: { installedAt: '2026-12-10T00:00:00Z' },
   });
   const { orders, added, removed, days } = await board.stores({ filter: {}, period: 7 });
   assert.deepEqual(
@@ -176,7 +180,7 @@ test('periods are whole UTC days up to yesterday', async () => {
     ],
   );
   assert.deepEqual(days[0], { day: '2026-12-21', now: 2, before: 8 });
-  assert.equal(await names(board, { installed: 'new' }), 'today quarter');
+  assert.equal(await names(board, { installed: 'new' }), 'sold today earlier quarter');
   assert.equal(await names(board, { orders: 'sells' }), 'sold');
 });
 
@@ -184,10 +188,8 @@ test('designs in the cart count only for stores of the view, and only since they
   const use = (analyticsId: string, crashed: number): StoreUse => ({
     analyticsId,
     added: { '2026-12-27': 2, '2026-12-20': 3 },
-    opened: 5,
-    quantities: 4,
-    price: 3,
-    failures: { error_crashed: crashed },
+    now: { opened: 5, quantities: 4, price: 3, left: 2, failures: { error_crashed: crashed } },
+    before: { opened: 9, quantities: 9, price: 9, left: 0, failures: { error_unknown: 9 } },
   });
   const asked: string[] = [];
   const read = async (since: string, view: View = 'live', filter: StoreFilter = {}) => {

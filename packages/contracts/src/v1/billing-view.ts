@@ -18,6 +18,9 @@ const includedPlan = z.strictObject({
   deleted: z.boolean(),
 });
 
+/** What the monthly plans cost in USD per 30 days, before any discount. */
+export const LIST_PRICES = { standard: '49.99', pro: '69.99' } as const;
+
 /** A display never grants new-action eligibility. */
 export const BillingViewSchema = z.strictObject({
   status: z.enum(['trial', 'active', 'inactive', 'unavailable']),
@@ -46,7 +49,7 @@ export const BillingViewSchema = z.strictObject({
     })
     .optional(),
   standardPrice: z
-    .strictObject({ amount: z.literal('49.99'), currency: z.literal('USD'), intervalDays: z.literal(30) })
+    .strictObject({ amount: z.literal(LIST_PRICES.standard), currency: z.literal('USD'), intervalDays: z.literal(30) })
     .nullable(),
   recurringPrice: z
     .strictObject({ amount: z.string(), currency: z.string(), billingPeriod: z.enum(['EVERY_30_DAYS', 'ANNUAL']) })

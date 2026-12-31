@@ -495,7 +495,7 @@ test('a filter shows as something to take off, and one that fits nobody says whi
   const main = async (path: string) => mainOf((await ask('busy', path)).html).replace(/&(?:amp|#38);/g, '&');
   const html = await main('/stores?plan=pro&installed=new');
   assert.match(html, /href="\/stores\?installed=new"[^>]*aria-label="Take off: On Pro now"/);
-  assert.match(html, /href="\/stores\?plan=pro"[^>]*aria-label="Take off: Installed in the last 90 days"/);
+  assert.match(html, /href="\/stores\?plan=pro"[^>]*aria-label="Take off: First installed in the last 90 days"/);
   const none = (await main('/stores?plan=free&store=insignia-demo')).replace(/<[^>]*>/g, ' ');
   assert.match(none, /No store fits/);
   assert.match(none, /None has all of these: “On Free now”, “insignia-demo”/);

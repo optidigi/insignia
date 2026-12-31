@@ -1,7 +1,7 @@
 import type { DashboardChange, DashboardFacts, OperatorChange, Switchboard } from '@insignia/database';
 import { type FoundCrashes, PRODUCTS, type Seen, type Source } from '../data/dashboard.ts';
 import type { DesignerUse, Span } from '../data/numbers.ts';
-import type { Change, FoundUse, LoggedChange, ProblemKind } from '../data/types.ts';
+import type { Change, FoundUse, LoggedChange, PlanUse, ProblemKind } from '../data/types.ts';
 import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
 import { readMonitor } from './monitor.ts';
@@ -74,6 +74,7 @@ export function createLiveSource(from: {
   knownCrashes: (view: View) => FoundCrashes;
   designerUse: (span: Span) => Promise<DesignerUse>;
   featureUse: (period: { from: string; until: string }) => Promise<FoundUse>;
+  planUse: (period: { from: string; until: string }) => Promise<PlanUse>;
   eventsUrl: (analyticsId: string) => string | null;
   monitor: string | null;
   release: { commit: string; migrations: readonly string[] };
@@ -132,6 +133,7 @@ export function createLiveSource(from: {
     countedSince: COUNTED_SINCE,
     designerUse: from.designerUse,
     featureUse: from.featureUse,
+    planUse: from.planUse,
     eventsUrl: from.eventsUrl,
     async switches() {
       const { audiences, paused, exceptions } = await board.list();

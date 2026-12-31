@@ -1,6 +1,6 @@
 import { PLAN_CHOICES, type StoreFilter, type StoreGroup } from '../data/filter.ts';
 import { PERIODS, type StoreQuery, type StoreRow } from '../data/numbers.ts';
-import { FEATURES, type FeatureId } from '../data/types.ts';
+import { FEATURES, type FeatureId, type StoreRef } from '../data/types.ts';
 import { shortDomain } from './format.ts';
 import { featureNames, planNames, problemWords } from './words.ts';
 
@@ -48,6 +48,12 @@ export function storesHref(view: Partial<StoresView> = {}): string {
   const query = storesQuery(view);
   return `/stores${query.size ? `?${query}` : ''}`;
 }
+/** Opens Stores on just these. An address can't name more than 50: then on all that fit, sorted by change. */
+export function chosenHref({ filter, period }: StoreQuery, stores: readonly StoreRef[], way: 'up' | 'down' = 'up') {
+  return stores.length > MOST_NAMES
+    ? storesHref({ filter, period, sort: 'change', turned: way === 'down' })
+    : storesHref({ filter: { stores: stores.map(({ domain }) => shortDomain(domain)) }, period });
+}
 export function readStores(input: URLSearchParams): StoresView {
   const choice = <Value extends string>(name: string, values: readonly Value[]) =>
     values.find((value) => value === input.get(name));
@@ -93,7 +99,10 @@ export function filterChips(filter: StoreFilter, groups: readonly StoreGroup[]):
   return [
     ...chip('plan', plan && `On ${planNames[plan]} now`),
     ...chip('pays', pays && (pays === 'yes' ? 'Paying now' : 'Not paying now')),
-    ...chip('installed', installed && (installed === 'new' ? 'Installed in the last 90 days' : 'Installed longer ago')),
+    ...chip(
+      'installed',
+      installed && (installed === 'new' ? 'First installed in the last 90 days' : 'First installed longer ago'),
+    ),
     ...chip('orders', orders && (orders === 'sells' ? 'Sells' : 'Doesn’t sell')),
     ...chip('feature', feature && `Has ${featureNames[feature].name}`),
     ...chip('group', group && `Group: ${groupName(groups, group)}`),
@@ -115,7 +124,7 @@ export function filterChoices(groups: readonly StoreGroup[]): { title: string; i
       ],
     },
     {
-      title: 'Installed',
+      title: 'First installed',
       items: [
         ['In the last 90 days', { installed: 'new' }],
         ['Longer ago', { installed: 'older' }],
