@@ -1,81 +1,34 @@
 ---
-import System from '@lucide/astro/icons/activity';
-import Done from '@lucide/astro/icons/check';
-import Chevron from '@lucide/astro/icons/chevron-right';
-import Report from '@lucide/astro/icons/clipboard';
-import Clock from '@lucide/astro/icons/clock';
-import Mail from '@lucide/astro/icons/mail';
-import Again from '@lucide/astro/icons/rotate-cw';
-import Act from '../components/Act.astro';
-import AreaIcon from '../components/AreaIcon.astro';
-import CopyReport from '../components/CopyReport.astro';
+import Empty from '../components/Empty.astro';
 import Figure from '../components/Figure.astro';
 import Heading from '../components/Heading.astro';
 import NoMerchants from '../components/NoMerchants.astro';
 import Page from '../components/Page.astro';
-import PassedOn from '../components/PassedOn.astro';
-import Row from '../components/Row.astro';
-import SeenAt from '../components/SeenAt.astro';
-import StoreName from '../components/StoreName.astro';
-import Time from '../components/Time.astro';
+import TodoRows from '../components/TodoRows.astro';
 import Layout from '../layouts/Layout.astro';
 import { count, formatClock, greeting, personName } from '../lib/format.ts';
-import { type Issue, isError, issueHref, listedAt } from '../lib/issues.ts';
-import { daysLeft, isPressing, workDue } from '../lib/problems.ts';
-import { checkReport } from '../lib/system.ts';
-import { readTodo } from '../lib/todo.ts';
-import { viewWords } from '../lib/view.ts';
-import { setupNames } from '../lib/words.ts';
+import { issueHref, issueTitle } from '../lib/issues.ts';
+import { isPressing } from '../lib/problems.ts';
+import { storesHref } from '../lib/stores.ts';
+import { systemProblems } from '../lib/system.ts';
+import { todoOf } from '../lib/todo.ts';
 
 const { data, view, inView, operator } = Astro.locals;
-const { one } = viewWords[view];
 const now = data.now();
-const [{ problems, newStores, counts, paying, weeks }, system, crashes, { requests }] = await Promise.all([
-  data.overview(),
+const [todo, numbers, system, { requests }] = await Promise.all([
+  todoOf(Astro.locals, data.crashes()),
+  data.stores({ filter: {}, period: 30 }),
   data.system(),
-  data.crashes(),
   data.data(),
 ]);
-// What is about both views is said once.
-const todo = readTodo({ problems, crashes, system: view === 'live' ? system : null }, now);
-const { broken, urgent, passedSoon, jobs, other, errors } = todo;
-const bugs = errors.bug.length;
-const unreadErrors = crashes.state !== 'read';
-const unread = unreadErrors || todo.unread.length > 0;
-const openRequests = requests.filter(({ state }) => state !== 'done').length;
-const stores = (issues: readonly Issue[]) => new Set(issues.map(({ store, id }) => store?.id ?? id)).size;
-
-const cards = [
-  {
-    job: 'write',
-    icon: Mail,
-    issues: jobs.write,
-    title: `Write to ${count(stores(jobs.write), 'store')}`,
-    note: 'They have to do something in Shopify. The message is ready.',
-  },
-  {
-    job: 'retry',
-    icon: Again,
-    issues: jobs.retry,
-    title: `Try ${count(jobs.retry.length, 'thing')} again`,
-    note: 'One press each. We do the rest.',
-  },
-  {
-    job: 'report',
-    icon: Report,
-    issues: jobs.report,
-    title: `Pass on ${count(jobs.report.length, 'report')}`,
-    note: 'Something is stuck on our side. Give it to whoever fixes Insignia.',
-  },
-].filter(({ issues }) => issues.length);
-const asked = Astro.url.searchParams.get('job');
-const opened = cards.find(({ job }) => job === asked) ?? cards[0];
-const dueTitle = ({ firstAt, problems: [first] }: Issue) => {
-  const [left, work] = [daysLeft(firstAt, now), first ? workDue(first) : ''];
-  return left ? `${count(left, 'day')} left to ${work}` : `Shopify’s 30 days to ${work} are over`;
-};
-const pressing = problems.some((problem) => isPressing(problem, now));
-const back = (job: string) => inView(`/?job=${job}`);
+const { all, installed, orders, selling, added, removed, paying } = numbers;
+const unread = todo.unread.errors !== null || todo.unread.checks.length > 0;
+// Passed on, but the days go on.
+const passed = todo.passed.filter(({ problems: [first] }) => first?.dueAt);
+const pressing = passed.some(({ problems: [first] }) => first && isPressing(first, now));
+const stopped = systemProblems(system, now).length > 0;
+const running = requests.filter(({ state }) => state === 'waiting' || state === 'running').length;
+const some = todo.count > 0 || unread;
 
 const says = [
   todo.count
@@ -83,152 +36,49 @@ const says = [
     : unread
       ? 'Not everything can be checked now.'
       : 'Nothing needs you right now.',
-  bugs
-    ? `${count(bugs, 'open bug')} in Insignia.`
-    : pressing
-      ? 'Shopify’s deadline for a privacy request is close or over.'
-      : unread || broken.length
-        ? ''
-        : todo.count
-          ? 'The rest runs fine.'
-          : 'Everything is fine.',
+  pressing && 'Shopify’s deadline for a privacy request is close or over.',
+  stopped && view === 'test' && 'A part of Insignia itself needs you: look at Live.',
+  todo.count > 0 && !unread && !stopped && !pressing && 'Everything else runs.',
   `Checked at ${formatClock(now)}.`,
 ];
-const meanwhile = [
-  errors.asked.length &&
-    `${count(stores(errors.asked), 'store')} ${stores(errors.asked) === 1 ? 'has' : 'have'} a message from you.`,
-  errors.passed.length &&
-    `${count(errors.passed.length, 'report')} ${errors.passed.length === 1 ? 'was' : 'were'} passed on.`,
-  errors.wait.length &&
-    `${count(errors.wait.length, 'thing')} ${errors.wait.length === 1 ? 'is' : 'are'} being solved by ${errors.wait.length === 1 ? 'itself' : 'themselves'}.`,
-  openRequests && `${count(openRequests, 'privacy request')} ${openRequests === 1 ? 'is' : 'are'} open.`,
-].filter(Boolean);
-const notLive = counts.installed - counts.live;
+const { length: waiting } = todo.wait;
+const was = (before: number) => `was ${before.toLocaleString('en-GB')}`;
+const pay = paying.pro + paying.standard;
 ---
 
 <Layout title="Home">
   <Page title={`${greeting(now)}, ${personName(operator)}`} note={says.filter(Boolean).join(' ')}>
-    <Heading title="To do">
-      <a href={inView('/errors')} class="more">All errors{!unreadErrors && <Fragment>{' '}<b>{errors.all.length}</b></Fragment>}</a>
-      <a href={inView('/privacy')} class="more">Privacy requests <b>{openRequests}</b></a>
-    </Heading>
-    {
-      broken.map((check) => (
-        <div class="card">
-          <Row as="div" title={`${check.name}: ${check.says.charAt(0).toLowerCase()}${check.says.slice(1)}`} href="/system">
-            <span slot="tile" class="tile bad"><System class="icon" aria-hidden="true" /></span>
-            <Fragment slot="about">{check.todo}</Fragment>
-            <CopyReport text={checkReport(check, system, now)} />
-          </Row>
-        </div>
-      ))
-    }
-    {
-      unreadErrors && (
-        <div class="card">
-          <Row as="div" title={crashes.state === 'off' ? 'Errors in Insignia can’t be shown' : 'Errors in Insignia can’t be read now'}>
-            <span slot="tile" class="tile wait"><Clock class="icon" aria-hidden="true" /></span>
-            <Fragment slot="about">{crashes.state === 'off' ? 'The dashboard has no key for PostHog, so there may be more to do.' : 'PostHog doesn’t answer, so there may be more to do. Try again in a few minutes.'}</Fragment>
-          </Row>
-        </div>
-      )
-    }
-    {
-      todo.unread.length > 0 && (
-        <div class="card">
-          <Row as="div" title={`Not known now: ${todo.unread.join(' and ').toLowerCase()}`} href="/system">
-            <span slot="tile" class="tile wait"><Clock class="icon" aria-hidden="true" /></span>
-            <Fragment slot="about">The monitor on the server doesn’t say, so there may be more to do.</Fragment>
-          </Row>
-        </div>
-      )
-    }
-    {
-      [...urgent, ...passedSoon].map((issue) => (
-        <div class="card">
-          <Row as="div" title={dueTitle(issue)} href={issueHref(issue.id)} opens="sheet">
-            <span slot="tile" class="tile wait"><Clock class="icon" aria-hidden="true" /></span>
-            <Fragment slot="about">{issue.told ? <PassedOn told={issue.told} /> : `Shopify gives us 30 days. ${issue.area === 'Deletion' ? 'Insignia stopped to be safe.' : 'Insignia couldn’t handle the request.'}`}</Fragment>
-            {!issue.told && <Act issue={issue} back={inView('/')} />}
-          </Row>
-        </div>
-      ))
-    }
-    {
-      other.map((issue) => (
-        <div class="card">
-          <Row as="div" title={issue.title} href={issueHref(issue.id)} opens="sheet">
-            <span slot="tile" class="tile bad"><AreaIcon area={issue.area} /></span>
-            <Fragment slot="about">{issue.store ? <StoreName store={issue.store} /> : count(issue.stores, 'store')} · {issue.next} · <Time at={listedAt(issue)} /></Fragment>
-            <Act issue={issue} back={inView('/')} />
-          </Row>
-        </div>
-      ))
-    }
-    {
-      cards.map((card) => (
-        <details name="job" class="card job" open={card === opened}>
-          <Row as="summary">
-            <span slot="tile" class="tile"><card.icon class="icon" aria-hidden="true" /></span>
-            <span slot="title" class="strong">{card.title}</span>
-            <Fragment slot="about">{card.note}</Fragment>
-            <Chevron class="icon turn" aria-hidden="true" />
-          </Row>
-          <ul>
-            {card.issues.map((issue) => (
-              <Row title={issue.store ? undefined : issue.title} href={issue.store ? undefined : issueHref(issue.id)} opens="sheet">
-                {issue.store && <StoreName slot="title" store={issue.store} cover />}
-                <Fragment slot="about">
-                  {issue.job === 'write' ? issue.next : issue.store ? issue.title : issue.what.split('. ')[0]?.replace(/\.$/, '')}{isError(issue) && issue.stores > 0 && <Fragment> · <SeenAt issue={issue} /></Fragment>}{' '}<span class="whitespace-nowrap">· <Time at={listedAt(issue)} /></span>
-                  {issue.message && <p class="without-scripts mt-2 text-foreground">{issue.message}</p>}
-                </Fragment>
-                <Act issue={issue} back={back(card.job)} />
-              </Row>
-            ))}
-          </ul>
-        </details>
-      ))
-    }
-    {
-      todo.count === 0 && !unread && !pressing && counts.installed > 0 && (
-        <div class="card empty">
-          <span class="tile good"><Done class="icon" aria-hidden="true" /></span>
-          <p class="strong">You’re up to date</p>
-          <div>{meanwhile.length ? meanwhile.join(' ') : 'New problems show up here.'}</div>
-        </div>
-      )
-    }
-
-    {counts.installed === 0 ? (
-      <div class="card"><NoMerchants left={counts.left > 0} /></div>
+    {(some || installed > 0 || waiting > 0) && (
+      <Fragment>
+        <Heading title="To do" note={todo.count > 1 ? `${todo.count}, worst first` : todo.count ? '1' : undefined}>
+          {todo.open > 0 && <a href={inView('/errors')} class="more">All errors <b>{todo.open}</b></a>}
+        </Heading>
+        <ul class="card todo">
+          <TodoRows todo={todo} back={inView('/')} />
+          {!some && <li><Empty title={pressing ? 'Nothing to do now' : 'You’re up to date'} good={!pressing}>New problems show up here.</Empty></li>}
+          {(waiting > 0 || passed.length > 0 || running > 0) && (
+            <li class="row rest quiet small">
+              <p class="text">
+                {waiting > 0 && <a href={inView('/errors?show=waiting')} class="tap">{todo.count ? (waiting === 1 ? 'The other one solves itself.' : `The other ${waiting} solve themselves.`) : waiting === 1 ? 'One problem solves itself.' : `${waiting} problems solve themselves.`}</a>}
+                {' '}{passed.map((issue) => <Fragment><a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap">Passed on: {issueTitle(issue, now)}.</a>{' '}</Fragment>)}
+                {running > 0 && <a href={inView('/privacy')} class="tap">{count(running, 'privacy request')} {running === 1 ? 'runs by itself' : 'run by themselves'}.</a>}
+              </p>
+            </li>
+          )}
+        </ul>
+      </Fragment>
+    )}
+    {installed === 0 ? (
+      <div class="card"><NoMerchants left={all.ever} /></div>
     ) : (
       <Fragment>
-        <Heading title="How is it going?" />
-        <div class="card figures">
-          <Figure value={counts.ordersLastDay} name={counts.ordersLastDay === 1 ? 'order' : 'orders'} note={`in the last 24 hours, ${counts.ordersDayBefore} the day before`} href="/analytics" />
-          <div>
-            <a href={inView('/merchants')} class="font-medium tap"><b>{counts.installed}</b> {one}{counts.installed === 1 ? '' : 's'}</a>
-            <span class="quiet small"><a href={inView('/merchants?filter=new')} class="tap">{newStores.length} new this week</a>, <a href={inView('/merchants?filter=no-product')} class="tap">{notLive} not live yet</a></span>
-          </div>
-          <Figure value={paying.pro + paying.standard} name={paying.pro + paying.standard === 1 ? 'pays' : 'pay'} note={`${paying.pro} on Pro, ${paying.standard} on Standard`} href="/merchants?filter=paying&sort=plan" />
+        <Heading title="Last 30 days" note="next to the 30 days before" />
+        <div class="card figures four">
+          <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={was(orders.before)} href={storesHref()} />
+          <Figure value={selling.now} name={selling.now === 1 ? 'store sells' : 'stores sell'} note={was(selling.before)} href={storesHref({ show: 'selling' })} />
+          <Figure value={installed} name={installed === 1 ? 'store' : 'stores'} note={`${added.now || 'none'} new, ${removed?.now || 'none'} removed`} href={storesHref({ show: 'new' })} />
+          <Figure value={pay} name={pay === 1 ? 'pays' : 'pay'} note={pay ? [paying.pro && `${paying.pro} Pro`, paying.standard && `${paying.standard} Standard`].filter(Boolean).join(', ') : 'none on a paid plan'} href={storesHref({ filter: { pays: 'yes' } })} />
         </div>
-        <Heading title="Last 7 days" />
-        <div class="card figures two">
-          <Figure value={weeks.orders.last} name={`${weeks.orders.last === 1 ? 'order' : 'orders'} with a design`} note={`${weeks.orders.before} in the 7 days before`} href="/analytics" />
-          <Figure value={weeks.stores.last} name={`${weeks.stores.last === 1 ? 'store' : 'stores'} that sold one`} note={`${weeks.stores.before} in the 7 days before`} href="/merchants?sort=last-order" />
-        </div>
-        <Heading title="New this week">{newStores.length > 0 && <a href={inView('/merchants?filter=new')} class="more">Show all</a>}</Heading>
-        <ul class="card">
-          {newStores.slice(0, 4).map((store) => (
-            <Row>
-              <StoreName slot="title" store={store} cover />
-              <Fragment slot="about">{store.next ? `Next step: ${setupNames[store.next].toLowerCase()}` : 'Set up'} · <Time at={store.installedAt} /></Fragment>
-              <span class="quiet small whitespace-nowrap">{store.stepsDone} of 4</span>
-              <span class:list={['steps', store.stepsDone === 4 && 'all']} aria-hidden="true">{[1, 2, 3, 4].map((step) => <i class:list={[step <= store.stepsDone && 'done']} />)}</span>
-            </Row>
-          ))}
-          {newStores.length === 0 && <li class="row quiet">No new {one}s this week.</li>}
-        </ul>
       </Fragment>
     )}
   </Page>

@@ -71,13 +71,11 @@ test('who gets a feature is saved from both views, and only as it was shown', as
   assert.equal((await ask('busy', '/change?action=audience&feature=m5.copy-setup&to=plan')).status, 404);
 });
 
-test('Features says which stores its numbers leave out', async () => {
-  for (const path of ['/features', '/features/m5.copy-setup'])
-    assert.match(
-      mainOf((await ask('busy', path)).html),
-      /We don’t know the plan of 7 stores\. 1 store has statistics off, so its use isn’t counted\./,
-      path,
-    );
+test('a feature says which stores its numbers leave out', async () => {
+  assert.match(
+    mainOf((await ask('busy', '/features/m5.copy-setup')).html),
+    /We don’t know the plan of 7 stores\. 1 store has statistics off, so its use isn’t counted\./,
+  );
   assert.match(mainOf((await ask('launch', '/features/m5.copy-setup')).html), /<b>–<\/b> stores used it/);
 });
 
@@ -85,7 +83,7 @@ test('Features shows no zero for use that can’t be read', async () => {
   for (const path of ['/features', '/features/m5.copy-setup']) {
     const { html } = await ask('stopped', path);
     assert.match(html, /PostHog doesn’t answer now/, path);
-    assert.doesNotMatch(mainOf(html), /0 used it|<b>0<\/b> stores used it/, path);
+    assert.doesNotMatch(mainOf(html), /0 stores used it|<b>0<\/b> stores used it/, path);
   }
 });
 
@@ -104,52 +102,123 @@ test('a page that fails names no cause, also when a form was sent', async () => 
   }
 });
 
-test('Analytics stays useful without PostHog', async () => {
-  const { html } = await ask('stopped', '/analytics');
+test('Stores stays useful without PostHog', async () => {
+  const { html } = await ask('stopped', '/stores?show=cart');
   assert.match(html, /PostHog doesn’t answer now/);
-  assert.match(html, /Stuck longest/);
+  assert.match(html, /<b>–<\/b> designs in the cart/);
+  assert.match(html, /All 9 stores/);
 });
 
-test('before the first merchant Live is empty and names no test store, and Test has them all', async () => {
-  for (const path of ['/', '/merchants', '/analytics']) {
+test('before the first store Live is empty and names no test store, and Test has them all', async () => {
+  for (const path of ['/', '/stores']) {
     const { html } = await ask('launch', path);
-    assert.match(html, /No merchants yet/);
+    assert.match(html, /No stores yet/);
     assert.match(html, /once Insignia is in the App Store/);
     assert.doesNotMatch(mainOf(html), /insignia-|test store/i, path);
-    assert.doesNotMatch(mainOf((await ask('launch', `/test${path}`)).html), /No (?:merchants|test stores)/, path);
+    assert.doesNotMatch(mainOf((await ask('launch', `/test${path}`)).html), /No (?:stores|test stores) yet/, path);
   }
 });
 
-test('the old address of Privacy still works', async () => {
-  const { status, to } = await ask('busy', '/data?show=open');
-  assert.deepEqual([status, to], [301, '/privacy?show=open']);
+test('the old addresses still work, with the same choice', async () => {
+  for (const [from, to] of [
+    ['/data?show=open', '/privacy?show=open'],
+    ['/analytics', '/stores'],
+    ['/test/analytics?days=7', '/test/stores?days=7'],
+    ['/merchants?filter=paying&sort=plan', '/stores?pays=yes&sort=plan'],
+    ['/merchants?filter=no-product&sort=products', '/stores'],
+    ['/test/merchants?search=Demo&go=1', '/test/stores?store=demo'],
+    ['/merchants/s1?tab=products', '/stores/s1'],
+  ] as const) {
+    const answer = await ask('busy', from);
+    assert.deepEqual([answer.status, answer.to], [301, to], from);
+  }
   assert.match((await ask('busy', '/privacy')).html, /<h1[^>]*>Privacy requests</);
 });
 
-test('Home says that everything is fine only when bugs are read and there are none', async () => {
-  const says = async (sample: string) => {
-    const { html } = await ask(sample, '/');
-    return [html.includes('Everything is fine'), /(\d+ open bug|Errors in Insignia can’t be read)/.exec(html)?.[1]];
+const textOf = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/ ([.,])/g, '$1');
+/** What the menu, Home and Errors say is open, all of them read from the screens. */
+async function counts(sample: string, view = '') {
+  const [home, errors] = [(await ask(sample, view || '/')).html, (await ask(sample, `${view}/errors`)).html];
+  const waiting = (await ask(sample, `${view}/errors?show=waiting`)).html;
+  const number = (words: RegExp, text: string) => Number(words.exec(textOf(text))?.[1] ?? 0);
+  const rows = (html: string) =>
+    (/<ul class="card[\s\S]*?<\/ul>/.exec(mainOf(html))?.[0].match(/<li class="row">/g) ?? []).length;
+  const missing = (html: string) => (mainOf(html).match(/can’t be read now/g) ?? []).length;
+  const solves = textOf(mainOf(home));
+  return {
+    menu: [home, errors, waiting].map((html) => number(/ Errors (\d+) open/, html)),
+    all: number(/All errors (\d+)/, mainOf(home)),
+    needs: [
+      number(/ (\d+) things? needs? you\./, home),
+      number(/To do (\d+)/, mainOf(home)),
+      number(/Needs someone (\d+)/, errors),
+      rows(home) - missing(home),
+      rows(errors) - missing(errors),
+    ],
+    waits: [
+      /other one solves itself|One problem solves itself/.test(solves)
+        ? 1
+        : number(/(\d+) (?:problems )?solve themselves/, solves),
+      number(/Solves itself (\d+)/, errors),
+      rows(waiting) - missing(waiting),
+    ],
   };
-  assert.deepEqual(await says('quiet'), [true, undefined]);
-  assert.deepEqual(await says('crashes'), [false, '2 open bug']);
-  assert.deepEqual(await says('stopped'), [false, 'Errors in Insignia can’t be read']);
+}
+
+test('the number in the menu, the list at Errors and both counts on Home agree, in Live and Test', async () => {
+  for (const view of ['', '/test'])
+    for (const sample of ['busy', 'quiet', 'crashes', 'stopped', 'launch']) {
+      const { menu, all, needs, waits } = await counts(sample, view);
+      const [need = 0, wait = 0] = [needs[0], waits[0]];
+      const at = `${sample} ${view}`;
+      assert.deepEqual(
+        needs,
+        needs.map(() => need),
+        at,
+      );
+      assert.deepEqual(
+        waits,
+        waits.map(() => wait),
+        at,
+      );
+      assert.deepEqual([...menu, all], Array(4).fill(need + wait), at);
+      if (sample === 'busy') assert.ok(need > 1 && wait, at);
+    }
 });
 
-test('the menu counts what needs us as Home does, and at Errors all that are open', async () => {
-  const { html } = await ask('busy', '/');
-  const text = html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-  const [, menu] = /Home (\d+) need you/.exec(text) ?? [];
-  const [, said] = / (\d+) things need you\./.exec(text) ?? [];
-  assert.ok(said);
-  assert.equal(menu, said);
-  const [, linked] = /All errors (\d+)/.exec(text) ?? [];
-  const errors = (await ask('busy', '/errors')).html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-  const [, all] = / All (\d+) Needs you/.exec(errors) ?? [];
-  assert.ok(Number(all));
-  assert.equal(linked, all);
-  for (const page of [text, errors]) assert.equal(/ Errors (\d+) open/.exec(page)?.[1], all);
-  assert.doesNotMatch((await ask('quiet', '/')).html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '), / Errors \d/);
+test('Home says what stopped and what can’t be read, and then never that everything runs', async () => {
+  const home = async (sample: string, view = '/') => textOf(mainOf((await ask(sample, view)).html));
+  assert.match(await home('quiet'), /Nothing needs you right now\.[\s\S]*You’re up to date/);
+  assert.match(
+    await home('crashes'),
+    /3 things need you\. Everything else runs\.[\s\S]*Crash in the Designer 6 stores/,
+  );
+  const stopped = await home('stopped');
+  assert.match(stopped, /Work in the background: stopped 41 minutes ago[\s\S]*Errors in Insignia can’t be read now/);
+  // It is listed in Live, so Test only says it.
+  const own = await home('stopped', '/test');
+  assert.match(own, /Not everything can be checked now\. A part of Insignia itself needs you: look at Live\./);
+  for (const text of [stopped, own]) assert.doesNotMatch(text, /Everything else runs|up to date|Nothing needs you/);
+});
+
+test('the words that were replaced are on none of these pages', async () => {
+  for (const path of [
+    '/',
+    '/errors',
+    '/errors?show=waiting',
+    '/errors?show=handled',
+    '/system',
+    '/privacy',
+    '/features',
+  ])
+    for (const view of ['', '/test']) {
+      const text = textOf(mainOf((await ask('busy', path === '/' && view ? view : view + path)).html));
+      assert.doesNotMatch(text, /merchant|exception|chosen by the percentage/i, view + path);
+    }
 });
 
 /** Every page that a view's links lead to, with what is opened over a page and what they redirect to. */
@@ -166,8 +235,8 @@ async function walk(start: string) {
       link.replaceAll(/&(?:amp|#38);/g, '&'),
     );
     if (to) links.push(to);
-    // Sorting shows the same stores in another order.
-    waiting.push(...links.filter((link) => !/[?&](?:sort|order|days)=/.test(link)));
+    // Sorting shows the same stores in another order, and one filter at a time is enough.
+    waiting.push(...links.filter((link) => !/[?&](?:sort|days|list)=|\/stores\?.*&/.test(link)));
   }
   return pages;
 }
@@ -182,7 +251,7 @@ test('no page shows a store of the other view, and its links stay in its own', a
   assert.ok(separate.filter(([path]) => !inTest(path)).length > 60);
   for (const [path, html] of separate) {
     const main = mainOf(html);
-    assert.equal(html.includes('Nothing on this page is about a real merchant.'), inTest(path), path);
+    assert.equal(html.includes('Nothing on this page is about a real store.'), inTest(path), path);
     if (inTest(path)) assert.doesNotMatch(main.replace(/<[^>]*>/g, ' '), /merchant/i, path);
     const names = main.match(/[a-z0-9-]+-sample|the-original[a-z-]+/g) ?? [];
     for (const name of names)
@@ -200,25 +269,25 @@ test('the switch keeps the page, or leads to the list of what isn’t in the oth
   };
   assert.deepEqual(await twin('/'), ['/', '/test']);
   assert.deepEqual(await twin('/test/errors?show=bug&saved=c1'), ['/errors?show=bug', '/test/errors?show=bug']);
-  assert.deepEqual(await twin('/merchants/s1?tab=products'), ['/merchants', '/test/merchants']);
+  assert.deepEqual(await twin('/stores/s1?days=7'), ['/stores', '/test/stores']);
   assert.deepEqual(await twin('/test/errors/x2'), ['/errors', '/test/errors']);
   assert.deepEqual(await twin('/features/products'), ['/features/products', '/test/features/products']);
   assert.deepEqual(await twin('/test/nothing'), ['/', '/test']);
-  assert.deepEqual(await twin('/merchants/?filter=new'), ['/merchants?filter=new', '/test/merchants?filter=new']);
+  assert.deepEqual(await twin('/stores/?plan=pro&store=x'), ['/stores?plan=pro', '/test/stores?plan=pro']);
   assert.deepEqual(await twin('/test/errors/'), ['/errors', '/test/errors']);
 });
 
 test('the address of a store or problem of the other view leads there', async () => {
   for (const [from, to] of [
-    ['/merchants/t1?tab=products', '/test/merchants/t1?tab=products'],
-    ['/test/merchants/s2', '/merchants/s2'],
+    ['/stores/t1?days=7', '/test/stores/t1?days=7'],
+    ['/test/stores/s2', '/stores/s2'],
     ['/errors/x2', '/test/errors/x2'],
     ['/test/errors/e2', '/errors/e2'],
     ['/change?action=test-store&store=t2&to=off', '/test/change?action=test-store&store=t2&to=off'],
     ['/test/data?show=open', '/test/privacy?show=open'],
   ] as const)
     assert.equal((await ask('busy', from)).to, to);
-  const nobody = await ask('busy', '/test/merchants/nobody');
+  const nobody = await ask('busy', '/test/stores/nobody');
   assert.equal(nobody.status, 404);
   assert.match(nobody.html, /href="\/test"[^>]*>To Home/);
 });
@@ -228,10 +297,10 @@ test('a change in Test is saved there, and a store that is marked moves to it', 
     ask('quiet', path, { version: version((await ask('quiet', path)).html), reason: 'Trying' });
   const { status, to } = await save('/test/change?action=statistics&store=t2');
   assert.equal(status, 303);
-  assert.match(to ?? '', /^\/test\/merchants\/t2\?saved=/);
+  assert.match(to ?? '', /^\/test\/stores\/t2\?saved=/);
   assert.match((await ask('quiet', to ?? '')).html, /Saved\.[\s\S]*turned off statistics/);
   const marked = (await save('/change?action=test-store&store=s3&to=on')).to ?? '';
-  assert.match(marked, /^\/merchants\/s3\?saved=/);
+  assert.match(marked, /^\/stores\/s3\?saved=/);
   assert.equal((await ask('quiet', marked)).to, `/test${marked}`);
   const unmark = async (id: string) => (await ask('quiet', `/test/change?action=test-store&store=${id}&to=off`)).html;
   assert.match(await unmark('t1'), /It moves from Test to Live/);
@@ -250,19 +319,6 @@ test('turning statistics off finds only a store of the view, and says where the 
   assert.match((await choose('/choose?action=statistics&domain=canal-street-caps')).to ?? '', /^\/change\?/);
   assert.match((await choose('/choose?action=statistics&domain=insignia-demo')).html, />1 in Test</);
   assert.match((await choose('/test/choose?action=statistics&domain=insignia-demo')).to ?? '', /^\/test\/change\?/);
-  assert.match((await choose('/choose?action=test-store&to=on&domain=studio-north')).to ?? '', /^\/change\?/);
-});
-
-test('a problem of the system is on Home of Live only, and in both menus', async () => {
-  const [live, own] = [(await ask('stopped', '/')).html, (await ask('stopped', '/test')).html];
-  const listed = (html: string) => / href="(?:\/test)?\/system"/.test(mainOf(html));
-  assert.deepEqual([listed(live), listed(own)], [true, false]);
-  const menu = (html: string) =>
-    /System\s*(\d+)/.exec(
-      (/<nav aria-label="Screens"[^>]*>[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '').replace(/<[^>]*>/g, ' '),
-    )?.[1];
-  assert.ok(menu(live));
-  assert.equal(menu(own), menu(live));
 });
 
 type Form = [string, string][];
@@ -294,7 +350,7 @@ async function press(form: Form) {
 }
 
 test('one press marks every message of a group as sent, and tells when someone was first', async () => {
-  const at = '/merchants/s1';
+  const at = '/stores/s1';
   const group = async () => (await forms(at)).find((form) => problemsOf(form) > 1) ?? [];
   const form = await group();
   const several = problemsOf(form);
@@ -316,25 +372,22 @@ test('one press marks every message of a group as sent, and tells when someone w
 
 test('what is sent from a detail returns to the page it was opened from', async () => {
   const detail = async (referer: string) => {
-    const { html } = await ask('busy', '/merchants/s1');
+    const { html } = await ask('busy', '/stores/s1');
     const link = / href="(\/errors\/[^"]*)"/.exec(html)?.[1] ?? '';
     const page = await fetch(app.base + link, { headers: { cookie: 'sample=busy', referer: app.base + referer } });
     return / name="back" value="([^"]*)"/.exec(mainOf(await page.text()))?.[1]?.replace(/&(?:amp|#38);/g, '&');
   };
-  assert.equal(await detail('/merchants/s1?sort=name&saved=c1'), '/merchants/s1?sort=name');
+  assert.equal(await detail('/stores/s1?days=7&saved=c1'), '/stores/s1?days=7');
   assert.equal(await detail('/errors?show=needs'), '/errors?show=needs');
-  assert.equal((await ask('busy', '/merchants/s2?from=//')).status, 200);
+  assert.equal((await ask('busy', '/stores/s2?from=//')).status, 200);
 });
 
 test('a report that was passed on leaves the count and stands under Handled, also for a bug', async () => {
-  const text = async (path: string) =>
-    mainOf((await ask('busy', path)).html)
-      .replace(/<[^>]*>/g, ' ')
-      .replace(/\s+/g, ' ');
+  const text = async (path: string) => textOf(mainOf((await ask('busy', path)).html));
   const count = async (path: string, words: RegExp) => Number(words.exec(await text(path))?.[1] ?? 0);
   const numbers = async () => [
     await count('/', /(\d+) things need you/),
-    await count('/', /(\d+) open bugs?/),
+    await count('/', /All errors (\d+)/),
     await count('/errors', / Handled (\d+)/),
   ];
   const passOn = async (id: string) => {
@@ -344,27 +397,26 @@ test('a report that was passed on leaves the count and stands under Handled, als
     assert.equal(saved.length, 1);
     return (await ask('busy', to.pathname + to.search)).html;
   };
-  const [needs = 0, bugs = 0, handled = 0] = await numbers();
+  const [needs = 0, open = 0, handled = 0] = await numbers();
   const erasure = decodeURIComponent(
     / href="\/errors\/([^"?]*)/.exec(mainOf((await ask('busy', '/privacy')).html))?.[1] ?? '',
   );
   const said = await passOn(erasure);
   assert.match(said, /Passed on ·/);
   assert.match(said, /Undo/);
-  assert.deepEqual(await numbers(), [needs - 1, bugs, handled + 1]);
-  assert.match(await text('/'), /days left to delete a store’s data Passed on by Shamil, just now Write/);
+  assert.deepEqual(await numbers(), [needs - 1, open - 1, handled + 1]);
+  assert.match(await text('/'), /Passed on: 19 days left to delete a store’s data\./);
 
-  const [bug = ''] = [...(await ask('busy', '/errors?show=bug')).html.matchAll(/ href="\/errors\/([^"?]*)/g)].map(
-    ([, id = '']) => id,
-  );
+  // The worst one.
+  const bug = / href="\/errors\/([^"?]*)/.exec(mainOf((await ask('busy', '/errors')).html))?.[1] ?? '';
   await passOn(bug);
-  assert.deepEqual(await numbers(), [needs - 1, bugs - 1, handled + 2]);
-  assert.match(await text(`/errors/${bug}`), /Passed on by [\s\S]* Put back in Bugs/);
+  assert.deepEqual(await numbers(), [needs - 2, open - 2, handled + 2]);
+  assert.match(await text(`/errors/${bug}`), /Passed on by [\s\S]* Put back in To do/);
   const again = (await forms('/errors?show=handled')).filter((form) =>
     form.some(([, value]) => value === erasure || value === bug),
   );
   for (const form of again) await press(form);
-  assert.deepEqual(await numbers(), [needs, bugs, handled]);
+  assert.deepEqual(await numbers(), [needs, open, handled]);
 });
 
 test('the chosen appearance is in the first answer, and Device forgets it', async () => {
@@ -386,12 +438,33 @@ test('the chosen appearance is in the first answer, and Device forgets it', asyn
   assert.doesNotMatch(await page('pink'), /<html[^>]* data-theme/);
 });
 
-test('a store that is opened from a filtered list keeps the list as it was', async () => {
-  const { html } = await ask('busy', '/merchants?filter=no-product&sort=name');
-  const link = /href="(\/merchants\/s[^"]*)"/.exec(html)?.[1]?.replace(/&(?:amp|#38);/g, '&') ?? '';
-  assert.match(link, /\?filter=no-product&sort=name$/);
-  const stores = (page: string) => page.match(/href="\/merchants\/s\d+/g)?.length;
-  assert.equal(stores((await ask('busy', link)).html), stores(html));
+test('a store leads back to the list with its filter, also after another period', async () => {
+  const from = '/stores?plan=pro&sort=name';
+  const read = async (path: string, referer = app.base + from) => {
+    const page = await fetch(app.base + path, { headers: { cookie: 'sample=busy', referer } });
+    return (await page.text()).replace(/&(?:amp|#38);/g, '&');
+  };
+  const html = await read('/stores/s2');
+  const back = / href="([^"]*)" aria-label="Back to Stores"/;
+  assert.equal(back.exec(html)?.[1], from);
+  const week = / href="(\/stores\/s2\?[^"]*)"[^>]*>7 days</.exec(html)?.[1] ?? '';
+  assert.equal(back.exec(await read(week, app.base + '/stores/s2'))?.[1], from);
+});
+
+test('a filter shows as something to take off, and one that fits nobody says which', async () => {
+  const main = async (path: string) => mainOf((await ask('busy', path)).html).replace(/&(?:amp|#38);/g, '&');
+  const html = await main('/stores?plan=pro&installed=new');
+  assert.match(html, /href="\/stores\?installed=new"[^>]*aria-label="Take off: On Pro now"/);
+  assert.match(html, /href="\/stores\?plan=pro"[^>]*aria-label="Take off: Installed in the last 90 days"/);
+  const none = (await main('/stores?plan=free&store=insignia-demo')).replace(/<[^>]*>/g, ' ');
+  assert.match(none, /No store fits/);
+  assert.match(none, /None has all of these: “On Free now”, “insignia-demo”/);
+  assert.match(none, /Show all stores/);
+  assert.match(
+    await main('/stores?store=insignia-demo'),
+    / href="\/test\/stores\?store=insignia-demo"[^>]*>1 in Test</,
+  );
+  assert.equal((await ask('busy', '/stores?store=ink-and&go=1')).to, '/stores/s21');
 });
 
 test('a page of Test that fails says so', async () => {
@@ -404,15 +477,15 @@ test('a page of Test that fails says so', async () => {
 test("a store's page links to its events in PostHog, in both views, but not without statistics", async () => {
   const link = async (path: string) =>
     /<a href="(https:\/\/eu\.posthog\.com[^"]*)"[^>]*>/.exec(mainOf((await ask('busy', path)).html))?.[1];
-  assert.match((await link('/merchants/s1')) ?? '', /activity\/explore#q=.*s1/);
-  assert.match((await link('/test/merchants/t1')) ?? '', /activity\/explore#q=.*t1/);
+  assert.match((await link('/stores/s1')) ?? '', /activity\/explore#q=.*s1/);
+  assert.match((await link('/test/stores/t1')) ?? '', /activity\/explore#q=.*t1/);
   const off = version((await ask('busy', '/change?action=statistics&store=s1&to=off')).html);
   assert.equal(
     (await ask('busy', '/change?action=statistics&store=s1&to=off', { version: off, reason: 'Asked' })).status,
     303,
   );
-  const { status, html } = await ask('busy', '/merchants/s1');
+  const { status, html } = await ask('busy', '/stores/s1');
   assert.equal(status, 200);
   assert.match(html, /Shopify Partners/);
-  assert.equal(await link('/merchants/s1'), undefined);
+  assert.equal(await link('/stores/s1'), undefined);
 });

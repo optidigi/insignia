@@ -21,7 +21,7 @@ const noted = about && about.problems.length > 0;
   {!below && <span class="copied done with-scripts"><Status kind="good">Copied</Status></span>}
   {noted ? (
     <Fragment>
-      <button type="button" data-copy={text} class={`${look} uncopied with-scripts`}><Copy aria-hidden="true" />Copy report</button>
+      <button type="button" data-copy={text} class={`${look} uncopied with-scripts`}><Copy aria-hidden="true" /><span>Copy report</span></button>
       <Press does="sent" problems={about.problems} back={about.back} class="copied" look={look}><Done aria-hidden="true" />Passed on</Press>
       {below && <button type="button" data-copy={text} class="button copied with-scripts"><Copy aria-hidden="true" />Copy again</button>}
     </Fragment>

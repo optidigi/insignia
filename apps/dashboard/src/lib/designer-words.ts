@@ -1,4 +1,4 @@
-import type { DesignerFailure, Step } from '../data/analytics.ts';
+import type { DesignerFailure } from '../data/numbers.ts';
 
 /** What gets in a shopper's way, short enough for a list. */
 export const failureNames: Record<DesignerFailure, string> = {
@@ -38,5 +38,3 @@ export const failureNames: Record<DesignerFailure, string> = {
   error_cart_unconfirmed: 'Cart couldn’t be confirmed',
   error_crashed: 'Designer crashed',
 };
-/** What a store that is stuck lacks. */
-export const lackNames: Record<Step, string> = { setup: 'nothing set up', live: 'not live', order: 'no order' };

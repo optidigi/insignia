@@ -1,6 +1,6 @@
 import { sharePlace } from '@insignia/application';
-import type { DesignerUse, StoreUse } from '../data/analytics.ts';
 import type { StoreFacts, Switches } from '../data/dashboard.ts';
+import type { DesignerUse, Span, StoreUse } from '../data/numbers.ts';
 import { FEATURES, type FoundUse } from '../data/types.ts';
 import { daysBetween, daysFrom } from '../lib/days.ts';
 import { DAY } from '../lib/format.ts';
@@ -19,26 +19,28 @@ const FAILURES = [
 /** Each store has as many shoppers on a day as its place in the list says, a little more every week. */
 export function sampleUse(
   stores: readonly { id: string; from: number; until: number }[],
-  { from, until }: { from: string; until: string },
+  { before, from, until }: Span,
 ): DesignerUse {
-  const all = daysFrom(from, daysBetween(from, until));
-  const now = Date.parse(until);
+  const all = daysFrom(before, daysBetween(before, until));
+  const end = Date.parse(until);
   return {
     state: 'read',
     stores: stores.map((store, index): StoreUse => {
       const days = all.flatMap((day) => {
         const time = Date.parse(day);
         if (time < store.from || time > store.until) return [];
-        const growth = 1 - (now - time) / DAY / 200;
+        const growth = 1 - (end - time) / DAY / 200;
         const wave = 1 + ((((time / DAY) * 7 + index * 3) % 5) - 2) / 12;
         const opened = Math.round((((index * 13) % 17) + 1) * (WEEK[new Date(day).getUTCDay()] ?? 1) * growth * wave);
         return [{ day, opened, added: Math.floor(opened * (0.12 + (index % 4) / 12)) }];
       });
-      const opened = days.reduce((sum, day) => sum + day.opened, 0);
-      const added = days.reduce((sum, day) => sum + day.added, 0);
+      const recent = days.filter(({ day }) => day >= from);
+      const opened = recent.reduce((sum, day) => sum + day.opened, 0);
+      const added = recent.reduce((sum, day) => sum + day.added, 0);
       return {
         analyticsId: store.id,
-        days,
+        added: Object.fromEntries(days.map(({ day, added }) => [day, added])),
+        opened,
         quantities: Math.round(added + (opened - added) * 0.4),
         price: Math.round(added + (opened - added) * 0.17),
         failures: Object.fromEntries(FAILURES.map(([name, part]) => [name, Math.round(opened * part)])),

@@ -4,6 +4,7 @@ import type { FeatureAudience, StoreException, UsagePlan } from '@insignia/contr
 import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDashboard } from '../../../apps/dashboard/src/data/dashboard.ts';
+import type { StoreFilter } from '../../../apps/dashboard/src/data/filter.ts';
 import { createLiveSource } from '../../../apps/dashboard/src/live/source.ts';
 import type { Database } from '../src/client/database.js';
 import type { Switchboard } from '../src/index.js';
@@ -340,12 +341,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
       ids.map(() => ({ change: { action: 'feature', to: 'on' }, group: 'Launch partners' })),
     );
     expect(ids).toHaveLength(2);
+    const listed = async (filter: StoreFilter) =>
+      (await dashboard().stores({ filter, period: 30 })).stores.map(({ id }) => id).sort();
+    expect(await listed({ group: groupId })).toEqual([...storeIds].sort());
+    expect(await listed({ group: groupId, feature })).toEqual([...storeIds].sort());
     const pause = async (to: 'on' | 'off') => {
       const change = { action: 'pause', feature, to } as const;
       const context = await dashboard().changeContext(change);
       return dashboard().apply(change, context?.version ?? '', by.operator, by.reason);
     };
     expect(await pause('on')).toEqual({ saved: expect.any(String) });
+    expect(await listed({ group: groupId, feature })).toEqual([]);
     const paused = await dashboard().feature(feature);
     expect(paused.pause).toMatchObject({
       since: expect.any(String),
@@ -374,8 +380,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
     expect(await board.renameGroup(id, 'Partners')).toBe('saved');
     expect(await board.changeGroup(id, { add: [three, three, two], remove: [one] })).toBe('saved');
     expect(await board.groups()).toEqual([
-      { id: typeof other === 'object' && other.id, name: 'Agencies', shopIds: [] },
-      { id, name: 'Partners', shopIds: [two, three].sort() },
+      { id: typeof other === 'object' && other.id, name: 'Agencies', storeIds: [] },
+      { id, name: 'Partners', storeIds: [two, three].sort() },
     ]);
     expect(await board.changeGroup(id, { add: [one, randomUUID()], remove: [] })).toBe('gone');
     expect(await board.makeGroup('Nobody', [randomUUID()])).toBe('gone');
@@ -388,9 +394,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
 
     const [, , erased] = shops as [ErasableShop, ErasableShop, ErasableShop];
     await uninstallShop(db, erased);
-    expect((await board.groups())[1]?.shopIds, 'a store that left stays').toContain(three);
+    expect((await board.groups())[1]?.storeIds, 'a store that left stays').toContain(three);
     await eraseShop(db, erased);
-    expect((await board.groups())[1]?.shopIds).toEqual([two]);
+    expect((await board.groups())[1]?.storeIds).toEqual([two]);
     expect(await board.changeGroup(id, { add: [three], remove: [] })).toBe('gone');
     expect(await board.deleteGroup(id)).toBe('saved');
     expect([
@@ -401,16 +407,19 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
   });
 
   it('saves overlapping changes of one group, and one of two equal names, at the same moment', async () => {
-    const ids = (await makeStores(40)).map(({ shopId }) => shopId);
-    const turned = (at: number) => [...ids.slice(at), ...ids.slice(0, at)];
-    const made = await Promise.all([0, 9].map((at) => board.makeGroup('Partners', turned(at))));
+    const ids = (await makeStores(100)).map(({ shopId }) => shopId);
+    const orders = [ids, [...ids].reverse()];
+    const made = await Promise.all(orders.map((stores) => board.makeGroup('Partners', stores)));
     expect(made).toEqual(expect.arrayContaining(['name-taken', { id: expect.any(String) }]));
     const id = (await board.groups())[0]?.id ?? '';
     const all = (how: (stores: string[]) => Parameters<Switchboard['changeGroup']>[1]) =>
-      Promise.all([0, 7, 19, 31].map((at) => board.changeGroup(id, how(turned(at)))));
-    expect(await all((remove) => ({ add: [], remove }))).toEqual(Array(4).fill('saved'));
-    expect(await all((add) => ({ add, remove: [] }))).toEqual(Array(4).fill('saved'));
-    expect((await board.groups())[0]?.shopIds).toEqual([...ids].sort());
+      Promise.all(orders.map((stores) => board.changeGroup(id, how(stores))));
+    // Several times, because two changes don't meet each time.
+    for (let round = 0; round < 20; round++) {
+      expect(await all((remove) => ({ add: [], remove }))).toEqual(['saved', 'saved']);
+      expect(await all((add) => ({ add, remove: [] }))).toEqual(['saved', 'saved']);
+    }
+    expect((await board.groups())[0]?.storeIds).toEqual([...ids].sort());
     const others = await Promise.all(['A', 'B'].map((name) => board.makeGroup(name, [])));
     const renamed = await Promise.all(
       others.map((one) => board.renameGroup(typeof one === 'object' ? one.id : '', 'Friends')),
@@ -437,6 +446,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
       await sql`ALTER TABLE shop_privacy_fences ENABLE TRIGGER USER`.execute(tx);
     });
     expect(await late).toBe('gone');
-    expect((await board.groups())[0]?.shopIds).toEqual([]);
+    expect((await board.groups())[0]?.storeIds).toEqual([]);
   });
 });

@@ -1,7 +1,8 @@
 import type { FeatureReason, FeatureStart, StoreOutcome, StoresAction } from '@insignia/application';
 import { type FeatureAudience, SWITCHABLE_FEATURES, type SwitchableFeature } from '@insignia/contracts';
 import type { View } from '../lib/view.ts';
-import type { Analytics, Period } from './analytics.ts';
+import type { StoreGroup } from './filter.ts';
+import type { Cart, StoreNumbers, StoreQuery } from './numbers.ts';
 
 /** Everything the screens show and change (`dashboard.ts`), from the database or from the sample. Times are ISO strings. */
 
@@ -35,10 +36,13 @@ export type LimitException = { limit: number | null; until: string | null; ended
 
 export type StoreSummary = ViewedStoreRef & {
   installedAt: string;
+  /** Earlier when the store came back. */
+  firstInstalledAt: string;
   uninstalledAt: string | null;
   plan: KnownPlan | null;
+  /** Products with a setup, live or not. */
+  setUpProducts: number;
   liveProducts: number;
-  ordersLast30Days: number;
   lastOrderAt: string | null;
   /** Kinds of problems that need us: three orders without a design count once, as on the screens. */
   problems: number;
@@ -66,25 +70,13 @@ export type StoreDetail = StoreSummary & {
   /** Why it is a test store. Only our own mark can be changed, and only it gives early access to features. */
   markedTest: boolean;
   developmentStore: boolean;
-  /** `days`: the last 30 times 24 hours, oldest first. */
-  orders: { last30Days: number; total: number; days: number[] };
+  /** Ever. */
+  orders: number;
   statistics: boolean;
   /** Its events in PostHog. */
   eventsUrl: string | null;
   openProblems: Problem[];
   changes: LoggedChange[];
-};
-
-/** `all`: also the ones that left. */
-export const STORE_FILTERS = ['all', 'attention', 'new', 'no-product', 'paying', 'uninstalled'] as const;
-export type StoreFilter = (typeof STORE_FILTERS)[number];
-export const STORE_SORTS = ['status', 'name', 'plan', 'products', 'orders', 'last-order', 'installed'] as const;
-export type StoreSort = (typeof STORE_SORTS)[number];
-export type StoreQuery = { search: string; filter: StoreFilter; sort: StoreSort };
-export type StoreList = {
-  stores: StoreSummary[];
-  /** How many stores of the other view the search finds. */
-  elsewhere: number;
 };
 
 /** Most urgent first. */
@@ -186,11 +178,7 @@ export type FeaturePreview = {
   chosen: number;
   mayBeChosen: number;
 };
-export type FeatureOverview = Counted & {
-  features: FeatureUse[];
-  /** The test stores that we marked. */
-  marked: ViewedStoreRef[];
-};
+export type FeatureOverview = Counted & { features: FeatureUse[] };
 
 export type DeletionRequest = {
   id: string;
@@ -246,26 +234,6 @@ export type CrashGroup = {
 /** `off`: no key for it. `failed`: no answer. */
 export type Crashes = { state: 'off' | 'failed' } | { state: 'read'; groups: CrashGroup[] };
 
-export type Overview = {
-  problems: Problem[];
-  newStores: (StoreRef & { installedAt: string; stepsDone: number; next: SetupStep | null })[];
-  /** `live`: with a live product. `left`: uninstalled, and not erased yet. */
-  counts: {
-    installed: number;
-    live: number;
-    left: number;
-    selling: number;
-    ordersLastDay: number;
-    ordersDayBefore: number;
-  };
-  /** The last 30 times 24 hours, oldest first. */
-  orderDays: number[];
-  /** The last 7 times 24 hours, and the 7 before those: orders with a design, and how many stores had one. */
-  weeks: { orders: { last: number; before: number }; stores: { last: number; before: number } };
-  /** Merchants whose plan costs money. */
-  paying: { standard: number; pro: number };
-};
-
 export type Change =
   | { action: 'feature'; storeId: string; feature: FeatureId; to: 'on' | 'off' | 'default'; until: string | null }
   | { action: 'products'; storeId: string; to: number | 'unlimited' | 'default'; until: string | null }
@@ -283,13 +251,6 @@ export type Change =
 /** Who gets a feature, and its pause, have a dialog of their own. */
 export type OtherChange = Exclude<Change, { action: 'audience' | 'pause' }>;
 
-/** A hand-picked list of stores. `stores`: those of this view. `elsewhere`: how many the other view has. */
-export type Group = {
-  id: string;
-  name: string;
-  stores: (StoreRef & Pick<StoreSummary, 'uninstalledAt'>)[];
-  elsewhere: number;
-};
 /** One change for at most `MAX_STORES_AT_ONCE` stores; more than that is an error. It is all saved or nothing is.
  * `until` counts for `give` and `end-date`. `groupId`: when these are stores of that group, chosen as a group. */
 export type StoresChange = {
@@ -342,11 +303,13 @@ export const CHANGES = 200;
 /** All of it is about one view: merchants, or test stores. Only Features and System are about both. */
 export interface DashboardData {
   now(): Date;
-  overview(): Promise<Overview>;
-  stores(query: StoreQuery): Promise<StoreList>;
+  /** The stores that fit a filter, with their numbers next to those of the period before. */
+  stores(query: StoreQuery): Promise<StoreNumbers>;
+  /** What the shoppers of the same stores did in the Designer. This one waits for PostHog. */
+  cart(query: StoreQuery): Promise<Cart>;
   store(id: string): Promise<StoreDetail | null>;
   /** The first six stores with this in their address, and how many the other view has. Also the first four open problems
-   * with it in their title, subject or store. */
+   * with it in their title, subject or store. Without a search: the stores that need us. */
   find(search: string): Promise<{ stores: FoundStore[]; elsewhere: number; problems: Problem[] }>;
   /** The store with this address, or else the installed stores with this in it. `elsewhere`: how many the other view has,
    * unless `everywhere` finds those too. */
@@ -367,7 +330,6 @@ export interface DashboardData {
   crashes(): Promise<Crashes>;
   /** What was read last, without waiting for PostHog and without the stores. */
   knownCrashes(): Promise<Crashes>;
-  analytics(period: Period): Promise<Analytics>;
   system(): Promise<SystemOverview>;
   /** Null when the store, feature or problem isn't there anymore, or the problem's store is erased. */
   changeContext(change: Change): Promise<ChangeContext | null>;
@@ -388,8 +350,10 @@ export interface DashboardData {
     by: string,
     reason: string,
   ): Promise<{ saved: string | null } | 'changed-meanwhile'>;
-  /** By name. Groups change nothing for their stores, so they need no reason and aren't in the log. */
-  groups(): Promise<Group[]>;
+  /** By name, with their stores of this view, also ones that removed Insignia. `elsewhere`: how many more the other view
+   * has; a group with only those isn't here. Groups change nothing for their stores, so they need no reason and aren't
+   * in the log. */
+  groups(): Promise<(StoreGroup & { elsewhere: number })[]>;
   /** The name has 1 to `MAX_GROUP_NAME` characters. `gone`: a store isn't there anymore. */
   makeGroup(name: string, storeIds: readonly string[]): Promise<{ id: string } | 'gone' | 'name-taken'>;
   renameGroup(id: string, name: string): Promise<'saved' | 'gone' | 'name-taken'>;

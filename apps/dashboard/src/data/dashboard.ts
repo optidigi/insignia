@@ -16,15 +16,18 @@ import { toldTo } from '../lib/messages.ts';
 import { needsUsNow } from '../lib/problems.ts';
 import { otherView, type View } from '../lib/view.ts';
 import { problemTitle } from '../lib/words.ts';
+import { fitsErased, knowsRemoved, matchStores, pays, type StoreGroup } from './filter.ts';
 import {
-  countShoppers,
-  countStarted,
+  compareDays,
+  countCart,
+  countedSpan,
   countStores,
   type DesignerUse,
-  type Installation,
-  stuckLongest,
-  usePeriod,
-} from './analytics.ts';
+  type ErasedStore,
+  type Span,
+  type StoreQuery,
+  spanOf,
+} from './numbers.ts';
 import {
   type Audience,
   CHANGES,
@@ -41,16 +44,13 @@ import {
   type FeatureStore,
   type FeatureUse,
   type FoundUse,
-  type Group,
   type KnownPlan,
   type LoggedChange,
   type Plan,
   type Problem,
   type StoreDetail,
   type StoreFeature,
-  type StoreFilter,
   type StoreRef,
-  type StoreSort,
   type StoreSummary,
   type StoresChange,
   type StoresPreview,
@@ -62,21 +62,16 @@ export type StoreFacts = StoreRef & {
   test: boolean;
   markedTest: boolean;
   developmentStore: boolean;
+  /** Of its first installation, and of this one. */
+  firstInstalledAt: string;
   installedAt: string;
   uninstalledAt: string | null;
   plan: KnownPlan | null;
   /** Products with a setup, live or not. */
   setUpProducts: number;
   liveProducts: number;
-  orders: {
-    lastDay: number;
-    dayBefore: number;
-    last30Days: number;
-    total: number;
-    lastAt: string | null;
-    /** The last 30 times 24 hours, oldest first. */
-    days: number[];
-  };
+  /** `perDay`: by UTC day, for at least the last 180 whole ones. */
+  orders: { total: number; lastAt: string | null; perDay: { [day: string]: number } };
   /** The steps that the store ticked itself. */
   ticked: readonly string[];
   statistics: boolean;
@@ -128,14 +123,14 @@ export interface Source {
   knownCrashes(view: View): FoundCrashes;
   /** An error can be in both views, and is passed on in each. */
   passedOn(view: View): Promise<readonly Reported[]>;
-  /** Every one there ever was, also of erased stores. */
-  installations(): Promise<readonly Installation[]>;
+  erased(): Promise<readonly ErasedStore[]>;
+  /** With the stores of both views. */
+  groups(): Promise<readonly StoreGroup[]>;
   /** The first UTC day that PostHog has numbers of. */
   countedSince: string;
   /** Where PostHog shows a store's events. Null without its project. */
   eventsUrl(analyticsId: string): string | null;
-  /** From one UTC day until another. */
-  designerUse(period: { from: string; until: string }): Promise<DesignerUse>;
+  designerUse(span: Span): Promise<DesignerUse>;
   /** What stores used, from one UTC day until another. */
   featureUse(period: { from: string; until: string }): Promise<FoundUse>;
   /** Newest first. `view`: what isn't about a store, such as a feature's setting, is in Live. */
@@ -149,7 +144,6 @@ export interface Source {
   /** What the log says about who has a feature, oldest first. */
   history(): Promise<readonly SwitchEvent[]>;
   /** Of the stores of both views. */
-  groups(): Promise<readonly { id: string; name: string; storeIds: readonly string[] }[]>;
   makeGroup: DashboardData['makeGroup'];
   renameGroup: DashboardData['renameGroup'];
   deleteGroup: DashboardData['deleteGroup'];
@@ -202,30 +196,10 @@ function resolveFeature(
   const exception = stored && { on: stored.allowed, until: stored.endsAt, ended: exceptionEnded(stored, now) };
   return { feature, on: allowed, why: reason, exception: exception ?? null };
 }
-const isPaying = (plan: KnownPlan | null) => plan?.paid === true && ['standard', 'pro'].includes(plan.plan);
 const reference = ({ id, domain }: StoreRef): StoreRef => ({ id, domain });
 const digest = (facts: unknown) => createHash('sha256').update(JSON.stringify(facts)).digest('hex');
 const byName = (a: StoreRef, b: StoreRef) => a.domain.localeCompare(b.domain);
 const withView = ({ id, domain, test }: Store) => ({ id, domain, test });
-
-/** What a column shows, smallest first; names decide between equals. */
-const PLAN_ORDER = ['pro', 'standard', 'free', 'none'];
-const sorts: Record<StoreSort, (store: StoreSummary) => number | string> = {
-  status: (store) => (store.problems ? 0 : store.waiting ? 1 : store.uninstalledAt ? 4 : store.liveProducts ? 3 : 2),
-  name: ({ domain }) => domain,
-  plan: ({ plan }) => (plan ? PLAN_ORDER.indexOf(plan.plan) : PLAN_ORDER.length),
-  products: ({ liveProducts }) => -liveProducts,
-  orders: ({ ordersLast30Days }) => -ordersLast30Days,
-  'last-order': ({ lastOrderAt }) => (lastOrderAt ? -Date.parse(lastOrderAt) : 0),
-  installed: ({ installedAt, uninstalledAt }) => -Date.parse(uninstalledAt ?? installedAt),
-};
-function compareStores(sort: StoreSort) {
-  const key = sorts[sort];
-  return (a: StoreSummary, b: StoreSummary) => {
-    const [one, other] = [key(a), key(b)];
-    return (one < other ? -1 : one > other ? 1 : 0) || a.domain.localeCompare(b.domain);
-  };
-}
 
 /** Still seen so long after it was passed on, an error needs us again. */
 const REPORT_HOLDS = 7 * DAY;
@@ -268,7 +242,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
   const background = once(source.background);
   const switches = once(source.switches);
   const history = once(source.history);
-  const groups = once(source.groups);
+  const everyGroup = once(source.groups);
   const everyStore = once(async (): Promise<Store[]> => {
     const [found, { exceptions }] = await Promise.all([source.stores(), switches()]);
     return found.map((store) => ({
@@ -291,28 +265,50 @@ export function createDashboard(source: Source, view: View): DashboardData {
     }
     return { open, waiting };
   });
-  const summaries = async (found: readonly Store[]) => {
+  const summarizer = async () => {
     const { open, waiting } = await problemKinds();
-    return found.map(
-      (store): StoreSummary => ({
-        ...withView(store),
-        installedAt: store.installedAt,
-        uninstalledAt: store.uninstalledAt,
-        plan: store.plan,
-        liveProducts: store.liveProducts,
-        ordersLast30Days: store.orders.last30Days,
-        lastOrderAt: store.orders.lastAt,
-        problems: open.get(store.id)?.size ?? 0,
-        waiting: waiting.get(store.id)?.size ?? 0,
-      }),
-    );
+    return (store: Store): StoreSummary => ({
+      ...withView(store),
+      firstInstalledAt: store.firstInstalledAt,
+      installedAt: store.installedAt,
+      uninstalledAt: store.uninstalledAt,
+      plan: store.plan,
+      setUpProducts: store.setUpProducts,
+      liveProducts: store.liveProducts,
+      lastOrderAt: store.orders.lastAt,
+      problems: open.get(store.id)?.size ?? 0,
+      waiting: waiting.get(store.id)?.size ?? 0,
+    });
   };
+  /** A group without stores belongs to both views. */
+  const groups = once(async () => {
+    const own = new Set((await stores()).map(({ id }) => id));
+    return (await everyGroup()).flatMap((group) => {
+      const storeIds = group.storeIds.filter((id) => own.has(id));
+      const elsewhere = group.storeIds.length - storeIds.length;
+      return storeIds.length || !elsewhere ? [{ ...group, storeIds, elsewhere }] : [];
+    });
+  });
+  /** The stores that a filter chooses, before anything is counted. */
+  async function match({ filter, period }: StoreQuery) {
+    const [own, settings, summarize, known] = await Promise.all([stores(), switches(), summarizer(), groups()]);
+    const span = spanOf(now(), period);
+    const every = own.map((store) => {
+      const { perDay } = store.orders;
+      return { ...summarize(store), orders: compareDays(perDay, span), perDay, store };
+    });
+    const hasFeature = ({ store }: { store: Store }, feature: FeatureId) =>
+      resolveFeature(store, settings, feature, now()).on;
+    return { span, every, ...matchStores(every, filter, { span, groups: known, hasFeature }) };
+  }
   /** Stores with this in their address, and how many the other view has. */
   const search = async (words: string) => {
     const term = words.trim().toLowerCase();
     const every = (await everyStore()).filter(({ domain }) => domain.includes(term));
-    const found = every.filter(here);
-    return { found: await summaries(found), elsewhere: term ? every.length - found.length : 0 };
+    const found = every.filter(here).map(await summarizer());
+    return term
+      ? { found, elsewhere: every.length - found.length }
+      : { found: found.filter(({ problems }) => problems), elsewhere: 0 };
   };
   const findProblems = async (words: string) => {
     const term = shortDomain(words.trim().toLowerCase());
@@ -340,8 +336,8 @@ export function createDashboard(source: Source, view: View): DashboardData {
     featureStart(knownStore(store, await switches()), feature, store.installedAt, await history(), now());
   async function detail(id: string): Promise<StoreDetail | null> {
     const store = (await everyStore()).find((one) => one.id === id);
-    const [summary] = store ? await summaries([store]) : [];
-    if (!store || !summary) return null;
+    if (!store) return null;
+    const summary = (await summarizer())(store);
     const settings = await switches();
     const limit = limitException(store);
     const features = FEATURES.map(async (feature) => ({
@@ -356,7 +352,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
       features: await Promise.all(features),
       productLimit: { limit: limit && !limit.ended ? limit.limit : planLimit(store.plan?.plan), exception: limit },
       products: await source.products(id),
-      orders: { last30Days: store.orders.last30Days, total: store.orders.total, days: store.orders.days },
+      orders: store.orders.total,
       statistics: store.statistics,
       eventsUrl: store.statistics && store.analyticsId ? source.eventsUrl(store.analyticsId) : null,
       openProblems: (await everyProblem()).filter((problem) => problem.store?.id === id),
@@ -364,8 +360,11 @@ export function createDashboard(source: Source, view: View): DashboardData {
     };
   }
   const merchants = async () => (await everyInstalled()).filter(({ test }) => !test);
-  const period = () => usePeriod(now(), 30, source.countedSince);
-  const featureUse = once(() => source.featureUse(period()));
+  const period = () => countedSpan(now(), 30, source.countedSince);
+  const featureUse = once(() => {
+    const { from, until } = period();
+    return source.featureUse({ from, until });
+  });
   /** What merchants used, by the store's ID. Null when it can't be read. */
   async function countedAt(feature: FeatureId) {
     const found = await featureUse();
@@ -429,7 +428,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
     merchants: (await merchants()).length,
     plansUnknown: (await merchants()).filter(({ plan }) => !plan).length,
     statisticsOff: (await merchants()).filter(({ statistics }) => !statistics).length,
-    usedSince: period().cut ? source.countedSince : null,
+    usedSince: period().from > spanOf(now(), 30).from ? source.countedSince : null,
   });
   async function featureDetail(feature: FeatureId): Promise<FeatureDetail> {
     const settings = await switches();
@@ -498,15 +497,6 @@ export function createDashboard(source: Source, view: View): DashboardData {
     }
     return found;
   }
-  const filters = {
-    all: () => true,
-    attention: (store) => store.problems > 0,
-    new: ({ uninstalledAt, installedAt }: Pick<StoreSummary, 'uninstalledAt' | 'installedAt'>) =>
-      uninstalledAt === null && Date.parse(installedAt) > now().getTime() - 7 * DAY,
-    'no-product': ({ uninstalledAt, liveProducts }) => uninstalledAt === null && liveProducts === 0,
-    paying: ({ uninstalledAt, plan }) => uninstalledAt === null && isPaying(plan),
-    uninstalled: ({ uninstalledAt }) => uninstalledAt !== null,
-  } satisfies Record<StoreFilter, (store: StoreSummary) => boolean>;
   const passedOn = once(() => source.passedOn(view));
   async function crashes(): Promise<Crashes> {
     const found = await source.crashes(view);
@@ -572,7 +562,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
   }
   /** What `previewStores` shows, and the facts that it saw. */
   async function storesContext({ action, feature, storeIds, groupId }: StoresChange) {
-    const [all, settings, every] = await Promise.all([everyStore(), switches(), groups()]);
+    const [all, settings, every] = await Promise.all([everyStore(), switches(), everyGroup()]);
     const chosen = [...new Set(storeIds)].map((id) => all.find((store) => store.id === id));
     const found = chosen.filter((store) => store !== undefined).sort(byName);
     const group = every.find(({ id }) => id === groupId) ?? null;
@@ -620,64 +610,47 @@ export function createDashboard(source: Source, view: View): DashboardData {
       if (written === 'changed-meanwhile') return written;
       return { saved: written === 'unchanged' ? null : written.ids.join(',') };
     },
-    async groups() {
-      const all = new Map((await everyStore()).map((store) => [store.id, store]));
-      return (await groups()).map(({ id, name, storeIds }): Group => {
-        const members = storeIds.flatMap((one) => all.get(one) ?? []).sort(byName);
-        const own = members.filter(here);
-        return {
-          id,
-          name,
-          stores: own.map((store) => ({ ...reference(store), uninstalledAt: store.uninstalledAt })),
-          elsewhere: members.length - own.length,
-        };
-      });
-    },
     makeGroup: (name, storeIds) => thenForget(source.makeGroup(name, storeIds)),
     renameGroup: (id, name) => thenForget(source.renameGroup(id, name)),
     deleteGroup: (id) => thenForget(source.deleteGroup(id)),
     changeGroup: (id, stores) => thenForget(source.changeGroup(id, stores)),
-    async overview() {
-      const own = await stores();
-      const installed = own.filter(({ uninstalledAt }) => uninstalledAt === null);
-      const sum = (one: (orders: StoreFacts['orders']) => number) =>
-        own.reduce((total, { orders }) => total + one(orders), 0);
-      const between = ({ days }: StoreFacts['orders'], from: number, until: number) =>
-        days.slice(from, until).reduce((total, day) => total + day, 0);
-      const selling = (from: number, until: number) =>
-        own.filter(({ orders }) => between(orders, from, until) > 0).length;
-      const added = installed.filter(filters.new).sort((a, b) => b.installedAt.localeCompare(a.installedAt));
+    async stores(query) {
+      const [{ span, every, matched, planUnknown }, erased] = await Promise.all([match(query), source.erased()]);
+      const { filter } = query;
+      const gone = erased.filter(here);
+      const paying = matched.filter(({ plan, uninstalledAt }) => pays(plan) && uninstalledAt === null);
+      const numbers = countStores(
+        matched,
+        gone.filter(({ installedAt }) => fitsErased(filter, installedAt, span)),
+        span,
+      );
+      const installed = every.filter(({ uninstalledAt }) => uninstalledAt === null).length;
       return {
-        problems: await problems(),
-        newStores: added.map((store) => ({
-          ...reference(store),
-          installedAt: store.installedAt,
-          stepsDone: setup(store).filter(({ done }) => done).length,
-          next: setup(store).find(({ done }) => !done)?.step ?? null,
-        })),
-        counts: {
-          installed: installed.length,
-          live: installed.filter(({ liveProducts }) => liveProducts > 0).length,
-          left: own.length - installed.length,
-          selling: installed.filter(({ orders }) => orders.last30Days > 0).length,
-          ordersLastDay: sum(({ lastDay }) => lastDay),
-          ordersDayBefore: sum(({ dayBefore }) => dayBefore),
-        },
-        orderDays: Array.from({ length: 30 }, (_, day) => sum(({ days }) => days[day] ?? 0)),
-        weeks: {
-          orders: { last: sum((orders) => between(orders, 23, 30)), before: sum((orders) => between(orders, 16, 23)) },
-          stores: { last: selling(23, 30), before: selling(16, 23) },
-        },
+        ...numbers,
+        span,
+        stores: matched.map(({ store: _, perDay: __, ...row }) => row),
+        all: { installed, removed: every.length - installed, ever: every.length + gone.length > 0 },
+        planUnknown,
+        removed: knowsRemoved(filter) ? numbers.removed : null,
         paying: {
-          standard: installed.filter(({ plan }) => isPaying(plan) && plan?.plan === 'standard').length,
-          pro: installed.filter(({ plan }) => isPaying(plan) && plan?.plan === 'pro').length,
+          standard: paying.filter(({ plan }) => plan?.plan === 'standard').length,
+          pro: paying.filter(({ plan }) => plan?.plan === 'pro').length,
         },
       };
     },
-    async stores({ search: words, filter, sort }) {
-      const { found, elsewhere } = await search(words);
-      return { stores: found.filter(filters[filter]).sort(compareStores(sort)), elsewhere };
+    async cart(query) {
+      const { countedSince } = source;
+      const span = countedSpan(now(), query.period, countedSince);
+      const { before, from, until } = span;
+      const [{ matched }, use] = await Promise.all([
+        match(query),
+        from < until ? source.designerUse({ before, from, until }) : ({ state: 'read', stores: [] } as const),
+      ]);
+      if (use.state !== 'read') return use;
+      const stores = matched.map(({ store }) => store);
+      return { state: 'read', ...countCart(use.stores, stores, span, countedSince) };
     },
+    groups,
     async store(id) {
       const store = await detail(id);
       return store && here(store) ? store : null;
@@ -709,7 +682,6 @@ export function createDashboard(source: Source, view: View): DashboardData {
       return {
         ...(await countedStores()),
         features: await Promise.all(FEATURES.map(use)),
-        marked: (await everyInstalled()).filter(({ markedTest }) => markedTest).map(withView),
       };
     },
     async productLimits() {
@@ -747,31 +719,6 @@ export function createDashboard(source: Source, view: View): DashboardData {
     },
     crashes,
     knownCrashes: async () => complete(source.knownCrashes(view), [], await passedOn()),
-    async analytics(period) {
-      const days = usePeriod(now(), period, source.countedSince);
-      const [ours, installations, use] = await Promise.all([
-        stores(),
-        source.installations(),
-        days.from < days.until ? source.designerUse(days) : ({ state: 'read', stores: [] } as const),
-      ]);
-      const installed = ours.filter(({ uninstalledAt }) => uninstalledAt === null);
-      const { newStores, ...counts } = countStores(installations, { now: now(), period, test: view === 'test' });
-      const isNew = new Set(newStores.map(({ id }) => id));
-      return {
-        known: ours.length,
-        ever: installations.some(here),
-        installed: installed.length,
-        stores: counts,
-        started: {
-          ...countStarted(ours.filter(({ id }) => isNew.has(id))),
-          erased: newStores.filter(({ erased }) => erased).length,
-        },
-        stuck: stuckLongest(installed, now()),
-        shoppers: use.state === 'read' ? { state: 'read', ...countShoppers(use.stores, ours, days) } : use,
-        countedSince: days.cut ? source.countedSince : null,
-        statisticsOff: installed.filter(({ statistics }) => !statistics).length,
-      };
-    },
     async system() {
       const [{ installed: stores, posthog: _, ...rest }, found] = await Promise.all([background(), everyProblem()]);
       const unreachable = found.filter(({ kind }) => kind === 'shopify-unreachable');

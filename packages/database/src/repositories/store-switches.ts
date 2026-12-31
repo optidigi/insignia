@@ -54,7 +54,6 @@ export type StoresChange = { ids: string[] } | 'unchanged' | 'gone' | 'changed-m
 export type SwitchList = Pick<StoreSwitches, 'audiences' | 'paused'> & {
   exceptions: ({ shopId: string; shopDomain: string; name: keyof StoreSwitches['exceptions'] } & StoreException)[];
 };
-export type StoreGroup = { id: string; name: string; shopIds: string[] };
 
 export async function recordChange(
   tx: DatabaseExecutor,
@@ -299,10 +298,10 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
       });
     },
 
-    async groups(): Promise<StoreGroup[]> {
-      const { rows } = await sql<StoreGroup>`
+    async groups(): Promise<{ id: string; name: string; storeIds: string[] }[]> {
+      const { rows } = await sql<{ id: string; name: string; storeIds: string[] }>`
         SELECT group_id::text AS id, name, coalesce(jsonb_agg(shop_id ORDER BY shop_id) FILTER (WHERE shop_id IS NOT NULL), '[]')
-          AS "shopIds"
+          AS "storeIds"
         FROM store_groups LEFT JOIN store_group_members USING (group_id) GROUP BY group_id ORDER BY lower(name)`.execute(
         db,
       );

@@ -12,37 +12,24 @@ export type DashboardStore = StoreRef & {
   test: boolean;
   markedTest: boolean;
   developmentStore: boolean;
+  /** Of its first installation, and of this one. */
+  firstInstalledAt: string;
   installedAt: string;
   uninstalledAt: string | null;
   plan: { plan: 'none' | 'free' | 'standard' | 'pro'; at: string; paid: boolean | null } | null;
   /** Products with a setup, live or not. */
   setUpProducts: number;
   liveProducts: number;
-  orders: {
-    lastDay: number;
-    dayBefore: number;
-    last30Days: number;
-    total: number;
-    lastAt: string | null;
-    /** The last 30 times 24 hours, oldest first. */
-    days: number[];
-  };
+  /** `perDay`: by UTC day, for the last 180 whole ones and today. A day without orders isn't in it. */
+  orders: { total: number; lastAt: string | null; perDay: { [day: string]: number } };
   /** The steps of Getting started that the store ticked, and `test` once an order was read. */
   ticked: string[];
   statistics: boolean;
   /** How PostHog knows the store, if it ever sent something. */
   analyticsId: string | null;
 };
-export type DashboardInstallation = {
-  storeId: string;
-  /** False when the store came back. */
-  first: boolean;
-  installedAt: string;
-  uninstalledAt: string | null;
-  test: boolean;
-  /** The store's data is gone. */
-  erased: boolean;
-};
+/** Its dates outlive the store's data. */
+export type DashboardErasedStore = Pick<DashboardStore, 'firstInstalledAt' | 'installedAt' | 'uninstalledAt' | 'test'>;
 export type DashboardProduct = {
   title: string | null;
   state: 'live' | 'draft' | 'publishing' | 'stopped' | 'off' | 'deleted';
@@ -144,6 +131,10 @@ const iso = (time: string) => sql.raw(`to_char(${time} AT TIME ZONE 'UTC', 'YYYY
 /** An erased store keeps its row, without its address. */
 const store = sql`CASE WHEN s.shop_domain NOT LIKE '%.erased.invalid'
   THEN jsonb_build_object('id', s.shop_id, 'domain', s.shop_domain) END`;
+const firstInstalledAt = iso('(SELECT min(g.activated_at) FROM installation_generations g WHERE g.shop_id=s.shop_id)');
+/** Its data is gone, or going. */
+const isErased = sql`EXISTS (SELECT 1 FROM shop_privacy_fences f
+  WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation)`;
 const installed = sql`SELECT s.shop_id, s.current_generation AS generation FROM shops s
   JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
   WHERE i.deactivated_at IS NULL`;
@@ -288,27 +279,24 @@ export function createDashboardRepository(db: Kysely<Database>) {
             AND (o.purchase_id NOT IN (SELECT purchase_id FROM ever_cancelled) OR ${cancelledAt} IS NULL) AS sold
           FROM purchase_orders o
         ), orders AS (
-          SELECT shop_id, count(*) FILTER (WHERE sold) AS total,
-            count(*) FILTER (WHERE sold AND at>now()-interval '1 day') AS last_day,
-            count(*) FILTER (WHERE sold AND at>now()-interval '2 days' AND at<=now()-interval '1 day') AS day_before,
-            count(*) FILTER (WHERE sold AND at>now()-interval '30 days') AS month, max(at) FILTER (WHERE sold) AS last_at
+          SELECT shop_id, count(*) FILTER (WHERE sold) AS total, max(at) FILTER (WHERE sold) AS last_at
           FROM seen GROUP BY shop_id
         ), days AS (
-          SELECT shop_id, jsonb_object_agg(age, orders) AS orders FROM (
-            SELECT shop_id, greatest(0, floor(extract(epoch FROM now()-at)/86400))::int AS age, count(*) AS orders
-            FROM seen WHERE sold AND at>now()-interval '30 days' GROUP BY 1, 2
+          SELECT shop_id, jsonb_object_agg(day, orders) AS orders FROM (
+            SELECT shop_id, (at AT TIME ZONE 'UTC')::date AS day, count(*) AS orders
+            FROM seen WHERE sold AND at>=(date_trunc('day', now() AT TIME ZONE 'UTC')-interval '180 days') AT TIME ZONE 'UTC'
+            GROUP BY 1, 2
           ) one GROUP BY shop_id
         ), products AS (SELECT shop_id, count(*) AS set_up, count(*) FILTER (WHERE state='live') AS live
           FROM dashboard_products GROUP BY shop_id)
         SELECT s.shop_id AS id, s.shop_domain AS domain, ${isTestStore} AS test, ${isMarkedTest} AS "markedTest",
-          ${isDevelopmentStore} AS "developmentStore", ${iso('i.activated_at')} AS "installedAt",
+          ${isDevelopmentStore} AS "developmentStore", ${firstInstalledAt} AS "firstInstalledAt",
+          ${iso('i.activated_at')} AS "installedAt",
           ${iso('i.deactivated_at')} AS "uninstalledAt",
           CASE WHEN p.shop_id IS NOT NULL THEN jsonb_build_object('plan', p.plan, 'at', ${iso('p.seen_at')}, 'paid', p.paid) END AS plan,
           coalesce(r.set_up, 0)::int AS "setUpProducts", coalesce(r.live, 0)::int AS "liveProducts",
-          jsonb_build_object('lastDay', coalesce(o.last_day, 0), 'dayBefore', coalesce(o.day_before, 0),
-            'last30Days', coalesce(o.month, 0), 'total', coalesce(o.total, 0), 'lastAt', ${iso('o.last_at')},
-            'days', (SELECT jsonb_agg(coalesce(days.orders->ago::text, '0') ORDER BY ago DESC)
-              FROM generate_series(0, 29) AS ago)) AS orders,
+          jsonb_build_object('total', coalesce(o.total, 0), 'lastAt', ${iso('o.last_at')},
+            'perDay', coalesce(days.orders, '{}')) AS orders,
           coalesce(m.guidance->'completedSteps', '[]') || CASE WHEN o.shop_id IS NULL THEN '[]' ELSE '["test"]' END::jsonb
             AS ticked,
           coalesce(m.usage_statistics, true) AS statistics, a.analytics_id::text AS "analyticsId"
@@ -316,17 +304,13 @@ export function createDashboardRepository(db: Kysely<Database>) {
           LEFT JOIN store_plans p ON p.shop_id=s.shop_id LEFT JOIN merchant_preferences m ON m.shop_id=s.shop_id
           LEFT JOIN orders o ON o.shop_id=s.shop_id LEFT JOIN days ON days.shop_id=s.shop_id
           LEFT JOIN products r ON r.shop_id=s.shop_id LEFT JOIN store_analytics a ON a.shop_id=s.shop_id
-        WHERE NOT EXISTS (SELECT 1 FROM shop_privacy_fences f
-          WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation)`),
-    /** Every installation there ever was. Its dates outlive the store's erasure. */
-    installations: () =>
-      rows(sql<DashboardInstallation>`
-        SELECT i.shop_id AS "storeId", i.generation=1 AS first, ${iso('i.activated_at')} AS "installedAt",
-          ${iso('i.deactivated_at')} AS "uninstalledAt", ${isTestStore} AS test,
-          EXISTS (SELECT 1 FROM shop_privacy_fences f
-            WHERE f.shop_id=s.shop_id AND f.installation_generation=s.current_generation) AS erased
-        FROM installation_generations i JOIN shops s ON s.shop_id=i.shop_id
-        ORDER BY i.activated_at, i.shop_id`),
+        WHERE NOT ${isErased}`),
+    erased: () =>
+      rows(sql<DashboardErasedStore>`
+        SELECT ${firstInstalledAt} AS "firstInstalledAt", ${iso('i.activated_at')} AS "installedAt",
+          ${iso('i.deactivated_at')} AS "uninstalledAt", ${isTestStore} AS test
+        FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
+        WHERE ${isErased}`),
     async products(shopId: string, atMost: number): Promise<{ total: number; newest: DashboardProduct[] }> {
       const found = await rows(sql<DashboardProduct & { total: number }>`
         SELECT title, state, ${iso('changed_at')} AS "changedAt", (count(*) OVER ())::int AS total

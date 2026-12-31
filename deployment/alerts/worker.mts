@@ -170,7 +170,7 @@ const issueMail = (issue: Issue): Mail => {
   const { title, what, todo } = explainError(issue.name, issue.description);
   return {
     subject: `[Insignia production] ${state} error: ${title}`,
-    text: `${state} error in Insignia production.\n\n${title}\n${what}\nWhat to do: ${todo}\n\nDashboard, merchants: https://dashboard.insigniacustomizer.com/errors\nDashboard, test stores: https://dashboard.insigniacustomizer.com/test/errors\nPostHog: https://eu.posthog.com/project/${issue.project}/error-tracking/fingerprint/${issue.fingerprint}\nCodes: ${issue.name} ${issue.description}`,
+    text: `${state} error in Insignia production.\n\n${title}\n${what}\nWhat to do: ${todo}\n\nDashboard, live stores: https://dashboard.insigniacustomizer.com/errors\nDashboard, test stores: https://dashboard.insigniacustomizer.com/test/errors\nPostHog: https://eu.posthog.com/project/${issue.project}/error-tracking/fingerprint/${issue.fingerprint}\nCodes: ${issue.name} ${issue.description}`,
   };
 };
 const noticeMail = (details: Details, now: number): Mail => ({

@@ -1,6 +1,6 @@
 import type { DashboardChange, DashboardFacts, OperatorChange, Switchboard } from '@insignia/database';
-import type { DesignerUse } from '../data/analytics.ts';
 import { type FoundCrashes, PRODUCTS, type Seen, type Source } from '../data/dashboard.ts';
+import type { DesignerUse, Span } from '../data/numbers.ts';
 import type { Change, FoundUse, LoggedChange, ProblemKind } from '../data/types.ts';
 import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
@@ -70,7 +70,7 @@ export function createLiveSource(from: {
   board: Switchboard;
   crashes: (view: View) => Promise<FoundCrashes>;
   knownCrashes: (view: View) => FoundCrashes;
-  designerUse: (period: { from: string; until: string }) => Promise<DesignerUse>;
+  designerUse: (span: Span) => Promise<DesignerUse>;
   featureUse: (period: { from: string; until: string }) => Promise<FoundUse>;
   eventsUrl: (analyticsId: string) => string | null;
   monitor: string | null;
@@ -126,7 +126,7 @@ export function createLiveSource(from: {
   return {
     now,
     stores: facts.stores,
-    installations: facts.installations,
+    erased: facts.erased,
     countedSince: COUNTED_SINCE,
     designerUse: from.designerUse,
     featureUse: from.featureUse,
@@ -181,7 +181,7 @@ export function createLiveSource(from: {
       return found.map(readLogged);
     },
     history: board.history,
-    groups: async () => (await board.groups()).map(({ shopIds, ...group }) => ({ ...group, storeIds: shopIds })),
+    groups: board.groups,
     makeGroup: board.makeGroup,
     renameGroup: board.renameGroup,
     deleteGroup: board.deleteGroup,
