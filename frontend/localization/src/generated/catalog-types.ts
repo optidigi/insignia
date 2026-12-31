@@ -2143,11 +2143,9 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_cartCommitFailed': object;
   'settings:translations.fields.customer_recovery_cartLimit': object;
   'settings:translations.fields.customer_recovery_cartLineLimit': object;
-  'settings:translations.fields.customer_recovery_cartOptionLimit': object;
   'settings:translations.fields.customer_recovery_cartRejected': object;
   'settings:translations.fields.customer_recovery_cartRejectedStock': object;
   'settings:translations.fields.customer_recovery_cartUnconfirmed': object;
-  'settings:translations.fields.customer_recovery_cartUndoneStock': object;
   'settings:translations.fields.customer_recovery_colorItemsRemoved': object;
   'settings:translations.fields.customer_recovery_companyBuyer': object;
   'settings:translations.fields.customer_recovery_companyBuyerItem': object;
@@ -2505,7 +2503,7 @@ export interface CustomerMessageTable {
   'customer:postOrder.title': object;
   'customer:postOrder.unavailable': object;
   'customer:quantities.addOption': object;
-  'customer:quantities.cartOptionLimit': { formattedCount: string; formattedMax: string };
+  'customer:quantities.cartOptionLimit': { formattedCount: string };
   'customer:quantities.checkQuantity': object;
   'customer:quantities.decreaseQuantity': { quantityName: string };
   'customer:quantities.fieldLabel': { rowName: string; sizeLabel: string };
@@ -2535,13 +2533,11 @@ export interface CustomerMessageTable {
   'customer:recovery.cantEdit': object;
   'customer:recovery.cartBusy': object;
   'customer:recovery.cartCommitFailed': object;
-  'customer:recovery.cartLimit': { formattedMaxItems: string; formattedMaxLines: string };
+  'customer:recovery.cartLimit': object;
   'customer:recovery.cartLineLimit': object;
-  'customer:recovery.cartOptionLimit': { formattedMaxItems: string; formattedMaxLines: string };
   'customer:recovery.cartRejected': object;
   'customer:recovery.cartRejectedStock': object;
   'customer:recovery.cartUnconfirmed': object;
-  'customer:recovery.cartUndoneStock': object;
   'customer:recovery.colorItemsRemoved': { colorName: string };
   'customer:recovery.companyBuyer': object;
   'customer:recovery.companyBuyerItem': { productName: string };

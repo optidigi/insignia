@@ -65,7 +65,7 @@ async function observe(page: Page) {
   };
 }
 
-const unpriced = { invalid: true, error: 'Use whole numbers from 0 to 99.', price: 'Per item €12.00' };
+const unpriced = { invalid: true, error: 'Enter a whole number, up to 99.', price: 'Per item €12.00' };
 const priced = (count: number) => ({
   invalid: false,
   error: '',

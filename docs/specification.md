@@ -754,7 +754,7 @@ Only Retry repeats a request: after a failed review a new quote, after a failed 
 | Another tab is changing the cart | The cart is being updated elsewhere | Retry, without signing again unless the cart changed |
 | Shopify refused the cart change | Shopify's explanation, or that this quantity isn't available, or a neutral text | Retry, with a new quote |
 | Shopify refused and Insignia undid a part of the change, or couldn't confirm the change and undid it | Our own text: this quantity isn't available and nothing was added, or we couldn't confirm the update and undid it | Retry, with a new quote |
-| `CAPACITY_EXCEEDED` | How many options and pieces of each fit, and to order the rest separately; or too many cart lines, artworks or design data: remove items | Edit quantities |
+| `CAPACITY_EXCEEDED` | The maximum is reached: remove items to order them separately; or too many cart lines, artworks or design data: remove items | Edit quantities |
 | `ARTWORK_EXPIRED` | The artwork has expired | Replace artwork |
 | `POSITION_INVALID` | The position is no longer allowed | Edit customization |
 | A product that this company can't buy | Its name, and to remove it | Close |

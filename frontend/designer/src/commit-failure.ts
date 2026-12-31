@@ -1,6 +1,4 @@
-import { EARLIER_CART_CAPACITY } from '@insignia/contracts';
 import { type CustomerMessage, customerMessage } from '@insignia/ui-localization/customer';
-import type { ProductConfig } from './config';
 import type { PortFailure } from './port-failure';
 
 /** `preparation`: the quote must be prepared again, so the primary action reviews again. */
@@ -92,11 +90,12 @@ export const isQuantityFailure = ({ cause }: CommitFailure) =>
 const minutes = (seconds: number) => Math.ceil(seconds / 60);
 
 /** `detail` is Shopify's plain-text explanation. The server's English message is never shown. */
-export function commitFailureView(
-  failure: CommitFailure,
-  formatLocale: string,
-  capacity: ProductConfig['cartCapacity'] = EARLIER_CART_CAPACITY,
-): { message: CustomerMessage; detail?: string; action: CommitFailureAction; waiting: boolean } {
+export function commitFailureView(failure: CommitFailure): {
+  message: CustomerMessage;
+  detail?: string;
+  action: CommitFailureAction;
+  waiting: boolean;
+} {
   const retry = failure.preparation ? 'retry-review' : 'retry-add';
   const view = (message: CustomerMessage, action: CommitFailureAction = retry) => ({ message, action, waiting: false });
   switch (failure.cause) {
@@ -124,7 +123,7 @@ export function commitFailureView(
     case 'review-required':
       return view(customerMessage('customer:recovery.reviewRequired'));
     case 'cart-undone-stock':
-      return view(customerMessage('customer:recovery.cartUndoneStock'));
+      return view(customerMessage('customer:recovery.cartRejectedStock'));
     case 'cart-unconfirmed':
       return view(customerMessage('customer:recovery.cartUnconfirmed'));
     case 'cart-rejected':
@@ -140,13 +139,7 @@ export function commitFailureView(
         ...(failure.detail ? { detail: failure.detail } : {}),
       };
     case 'capacity':
-      return view(
-        customerMessage(capacity.cartQuantity ? 'customer:recovery.cartLimit' : 'customer:recovery.cartOptionLimit', {
-          formattedMaxLines: new Intl.NumberFormat(formatLocale).format(capacity.variants),
-          formattedMaxItems: new Intl.NumberFormat(formatLocale).format(capacity.cartQuantity ?? capacity.quantity),
-        }),
-        'edit-quantities',
-      );
+      return view(customerMessage('customer:recovery.cartLimit'), 'edit-quantities');
     case 'cart-lines':
       return view(customerMessage('customer:recovery.cartLineLimit'), 'edit-quantities');
     case 'artwork-expired':

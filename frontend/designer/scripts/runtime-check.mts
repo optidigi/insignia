@@ -1784,7 +1784,7 @@ test('REVIEW_REQUIRED at Add to cart is a definite no-commit: Retry reviews agai
   await h.runtime.commit(true);
   await h.runtime.commit();
   assert.deepEqual(h.state.commit, { kind: 'failed', cause: 'review-required', preparation: true });
-  assert.equal(commitFailureView(h.state.commit as never, 'en').action, 'retry-review');
+  assert.equal(commitFailureView(h.state.commit as never).action, 'retry-review');
   await h.runtime.commit(true);
   assert.equal(preparations.length, 2, 'Retry prepares the current terms again');
   assert.notEqual(
@@ -1815,7 +1815,7 @@ test('Retry waits for Retry-After on BUSY and RATE_LIMITED; the runtime owns the
     retryAfterSeconds: 3,
     waiting: true,
   });
-  assert.equal(commitFailureView(h.state.commit as never, 'en').waiting, true);
+  assert.equal(commitFailureView(h.state.commit as never).waiting, true);
   await h.runtime.commit();
   assert.equal(calls, 1, 'nothing is re-sent while the wait runs');
   t.mock.timers.tick(2999);
@@ -1838,7 +1838,7 @@ test('Retry waits for Retry-After on BUSY and RATE_LIMITED; the runtime owns the
 });
 
 test('each failure cause routes its own primary action; the cart lock is never a review failure (#337)', () => {
-  const action = (failure: Parameters<typeof commitFailureView>[0]) => commitFailureView(failure, 'en').action;
+  const action = (failure: Parameters<typeof commitFailureView>[0]) => commitFailureView(failure).action;
   assert.equal(action(commitFailure({ code: 'UNAVAILABLE' }, true)), 'retry-review');
   assert.equal(action(commitFailure({ code: 'UNAVAILABLE' }, false)), 'retry-add');
   assert.equal(action(commitFailure({}, true)), 'retry-review');
@@ -1850,7 +1850,7 @@ test('each failure cause routes its own primary action; the cart lock is never a
 });
 
 test('a product in the cart that this company can’t have customized is named, and only Close is offered (#1228)', () => {
-  const view = (fields: object) => commitFailureView(commitFailure(portFailure(fields), true), 'en');
+  const view = (fields: object) => commitFailureView(commitFailure(portFailure(fields), true));
   assert.deepEqual(view({ code: 'COMPANY_BUYER', item: 'Cap' }), {
     message: { key: 'customer:recovery.companyBuyerItem', args: [{ productName: 'Cap' }] },
     action: 'close',
@@ -1881,7 +1881,7 @@ test('an exhausted session quota names the session limit and offers only Close, 
     assert.deepEqual(adding.state.commit, { kind: 'failed', cause: 'session-quota', preparation: false });
   }
   for (const preparation of [true, false])
-    assert.deepEqual(commitFailureView({ cause: 'session-quota', preparation }, 'en'), {
+    assert.deepEqual(commitFailureView({ cause: 'session-quota', preparation }), {
       message: { key: 'customer:recovery.sessionQuota', args: [] },
       action: 'close',
       waiting: false,
@@ -1907,7 +1907,7 @@ test('an exhausted session quota names the session limit and offers only Close, 
     await h.runtime.commit();
     assert.deepEqual(h.state.commit, expected, JSON.stringify(fields));
   }
-  assert.equal(commitFailureView(commitFailure({ code: 'RATE_LIMITED' }, false), 'en').action, 'retry-add');
+  assert.equal(commitFailureView(commitFailure({ code: 'RATE_LIMITED' }, false)).action, 'retry-add');
 });
 test('explicit preparation Retry recovers a transient preflight read before quote expiry without accepting', async () => {
   const preparations: CartRequest[] = [];

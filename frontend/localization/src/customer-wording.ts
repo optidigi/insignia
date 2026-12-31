@@ -273,6 +273,7 @@ const retiredKeys: ReadonlySet<string> = new Set([
   'customer:artwork.printQuality',
   'customer:artwork.printQualityLargerImage',
   'customer:recovery.cartReviewRequired',
+  'customer:recovery.cartUndoneStock',
   'customer:recovery.notCustomizableNowCheckOut',
   'customer:recovery.reopenFromCart',
   'customer:recovery.earlierSession',
@@ -284,6 +285,12 @@ const retiredKeys: ReadonlySet<string> = new Set([
   'customer:recovery.removeGroup',
   'customer:recovery.remainingItems',
   'customer:recovery.unavailableHelp',
+]);
+
+/** The same for saved wording with a placeholder its text no longer has: ours shows instead. */
+const retiredPlaceholders: ReadonlyMap<string, readonly string[]> = new Map([
+  ['customer:quantities.cartOptionLimit', ['formattedMax']],
+  ['customer:recovery.cartLimit', ['formattedMaxLines', 'formattedMaxItems']],
 ]);
 
 export function validateCustomerWordingOverlay(value: unknown): CustomerWordingValidation {
@@ -332,6 +339,7 @@ export function validateCustomerWordingOverlay(value: unknown): CustomerWordingV
         issues.push(issue('markup-not-allowed', key, form));
         continue;
       }
+      if (retiredPlaceholders.get(key)?.some((name) => placeholderCounts(rawText)?.has(name))) continue;
       if (
         !samePlaceholders(
           customerWordingSourceText(entry, form as CustomerWordingForm),

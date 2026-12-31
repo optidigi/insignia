@@ -571,12 +571,12 @@ test('merchant wording updates the selected Designer without losing its quantity
     assert.equal(await quantity.getAttribute('aria-label'), 'Bestel White in Small');
     await page.evaluate(() => window.__customerLocalizationTest.setWordingOverlay(null));
     await page.waitForFunction(() =>
-      document.querySelector('.quantity-error')?.textContent?.includes('Gebruik hele aantallen'),
+      document.querySelector('.quantity-error')?.textContent?.includes('Vul een heel aantal in'),
     );
     assert.equal(await page.locator('.app').getAttribute('lang'), 'nl');
     assert.equal(await quantity.inputValue(), '1001');
     assert.equal(await quantity.evaluate((input) => input === document.activeElement), true);
-    assert.match(await page.locator('.quantity-error').innerText(), /Gebruik hele aantallen/);
+    assert.match(await page.locator('.quantity-error').innerText(), /Vul een heel aantal in/);
     assert.equal(await quantity.getAttribute('aria-label'), 'Aantal voor White Small');
   } finally {
     await page.close();
@@ -1066,24 +1066,17 @@ test('pending and unavailable reviews mask stale group totals and per-item price
   }
 });
 
-test('a cart over the signed-set capacity names the limit in every language instead of Unavailable (#335)', async () => {
+test('a cart over the signed-set capacity says so in every language instead of Unavailable (#335)', async () => {
   const page = await openQuoteReview();
   try {
     await page.evaluate(() => window.__customerLocalizationTest.rejectReview('CAPACITY_EXCEEDED'));
     const alert = page.locator('.cart-submit-error');
     await alert.waitFor();
     const messages = new Set<string>();
-    for (const [language, quantity] of [
-      ['en', '10,000'],
-      ['nl', '10.000'],
-      ['de', '10.000'],
-      ['fr', '10\u202f000'],
-      ['es', '10.000'],
-      ['it', '10.000'],
-    ]) {
+    for (const language of ['en', 'nl', 'de', 'fr', 'es', 'it']) {
       await setLocale(page, language);
       const text = await alert.innerText();
-      assert.ok(text.includes('32') && text.includes(quantity), `${language} names both limits: ${text}`);
+      assert.match(text, /maxim|massimo|máximo/i, `${language} says the maximum is reached: ${text}`);
       assert.doesNotMatch(
         text,
         /Unavailable|Niet beschikbaar|Nicht verfügbar|Indisponible|No disponible|Non disponibile/,

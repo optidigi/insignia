@@ -763,7 +763,6 @@ function DesignerSession({
     step === 1 && cartLinesOver > 0
       ? t('customer:quantities.cartOptionLimit', {
           formattedCount: new Intl.NumberFormat(formatLocale).format(cartLinesOver),
-          formattedMax: new Intl.NumberFormat(formatLocale).format(config.cartCapacity.variants),
         })
       : '';
   const cartLimitShown = !!cartLimitText;
@@ -1314,7 +1313,7 @@ function DesignerSession({
           waiting: false,
         }
       : workflow.commit.kind === 'failed'
-        ? commitFailureView(workflow.commit, formatLocale, config.cartCapacity)
+        ? commitFailureView(workflow.commit)
         : undefined;
   const quoteStatus =
     ports.review && (!editing || unappliedDraft) && (!runtime.priced || quoteReview?.totalMinor === undefined)

@@ -49,7 +49,7 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
     };
   };
   const english = {
-    message: 'Your cart can hold 32 different options and 10,000 customized items. Remove some to continue.',
+    message: 'Maximum reached. Remove some items to order separately.',
     action: 'Edit quantities',
   };
 
@@ -62,15 +62,10 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
     assert.equal(await page.evaluate(() => Reflect.get(window, 'preparations')), preparations);
   }
   assert.deepEqual(await review('locale=de&server'), {
-    message:
-      'Ihr Warenkorb hat Platz für 32 verschiedene Optionen und 10.000 personalisierte Artikel. Entfernen Sie einige, um fortzufahren.',
+    message: 'Maximum erreicht. Entfernen Sie einige Artikel und bestellen Sie diese separat.',
     action: 'Mengen bearbeiten',
   });
-  assert.deepEqual(await review('locale=en&server&larger'), {
-    message:
-      'Your cart can hold 64 different options, with up to 500,000 items of each. Remove some and order them separately.',
-    action: 'Edit quantities',
-  });
+  assert.deepEqual(await review('locale=en&server&larger'), english);
   // Over 200 cart lines in total: generic copy, since the buyer didn't exceed the customized ones.
   assert.deepEqual(await review('locale=en&server&lines'), {
     message: 'Your cart has too many items to add this customization. Remove items from your cart to continue.',
@@ -115,11 +110,7 @@ async function quantitiesFollow(t: TestContext, cartCapacity: BuyerCartCapacity)
   for (const index of [0, 1, 2, 3, 4, 5]) await fill(index);
   assert.equal(await limit.count(), 0, `${lines} of ${lines} fits`);
   await fill(6);
-  await limit
-    .getByText(`Your cart can hold ${lines} different options. Remove 1 to order separately.`, {
-      exact: true,
-    })
-    .waitFor();
+  await limit.getByText('Maximum number of options reached. Remove 1 to order separately.', { exact: true }).waitFor();
   await fill(7);
   await limit.getByText(/Remove 2 to order separately\.$/).waitFor();
   await ui.locator('#quantity-white-s6').fill('0');
@@ -150,7 +141,7 @@ async function quantitiesFollow(t: TestContext, cartCapacity: BuyerCartCapacity)
     .first()
     .waitFor();
   await field.fill(String(pieces + 1));
-  await error.getByText(`Use whole numbers from 0 to ${pieces.toLocaleString('en-US')}.`, { exact: true }).waitFor();
+  await error.getByText(`Enter a whole number, up to ${pieces.toLocaleString('en-US')}.`, { exact: true }).waitFor();
 }
 test('Quantities says how many options to remove once the cart can’t hold them, with what the cart already has', (t) =>
   quantitiesFollow(t, EARLIER_CART_CAPACITY));
