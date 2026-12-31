@@ -3,6 +3,7 @@ import { type SectionProps, Shirt } from './artwork';
 import { lessMotion, motion, slide } from './motion';
 import { Access, I, type Translate } from './navigation';
 import { initial, samples } from './product';
+import { Setup, type SetupProps } from './setup';
 
 function Features({ data, t, open }: SectionProps) {
   const [step, select] = useState(0);
@@ -349,7 +350,7 @@ function Plans({ t }: { t: Translate }) {
     </section>
   );
 }
-export function Sections(props: SectionProps) {
+export function Sections(props: SectionProps & SetupProps) {
   const { t } = props;
   // These two pictures play once, when they come into view: at 30%, just before the empty place on the shirt would show.
   // The script marks them, so that they are complete without it.
@@ -451,6 +452,7 @@ export function Sections(props: SectionProps) {
   return (
     <>
       <Features {...props} />
+      <Setup {...props} />
       <Plans t={t} />
       <section class="block wrap" id="faq">
         <div>

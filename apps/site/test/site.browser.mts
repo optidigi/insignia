@@ -100,10 +100,10 @@ for (const engine of [chromium, firefox]) {
       assert.match(await modal.innerText(), /local.png/);
       await page.keyboard.press('Escape');
       await page
-        .locator('input')
+        .locator('#demo input')
         .setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('bad') });
       await page.getByRole('alert').waitFor();
-      await page.locator('input').setInputFiles(new URL('../public/logo.png', import.meta.url).pathname);
+      await page.locator('#demo input').setInputFiles(new URL('../public/logo.png', import.meta.url).pathname);
       await page.getByRole('alert').waitFor({ state: 'hidden' });
       await page.getByRole('button', { name: 'Open Designer' }).first().click();
       await frame.getByRole('button', { name: /Move.*logo.png/i }).waitFor();
@@ -157,7 +157,7 @@ test('a chosen design slides to the shirt and on to the order, which keeps the o
     await press(page.getByRole('button', { name, exact: true }));
     await page.locator('.arriving').waitFor({ state: 'attached' });
     await page.evaluate((time) => {
-      for (const slide of document.getAnimations()) {
+      for (const slide of document.getAnimations().filter((one) => one.timeline === document.timeline)) {
         slide.pause();
         slide.currentTime = time;
       }
@@ -165,7 +165,7 @@ test('a chosen design slides to the shirt and on to the order, which keeps the o
   };
   const arrive = async () => {
     await page.evaluate(() => {
-      for (const slide of document.getAnimations()) slide.finish();
+      for (const slide of document.getAnimations().filter((one) => one.timeline === document.timeline)) slide.finish();
     });
     await page.locator('.arriving').waitFor({ state: 'detached' });
   };
@@ -200,7 +200,8 @@ test('a chosen design slides to the shirt and on to the order, which keeps the o
 /** Skips to the end of everything that moves. */
 const finish = (page: Page) =>
   page.evaluate(() => {
-    for (const animation of document.getAnimations()) animation.finish();
+    for (const animation of document.getAnimations().filter((one) => one.timeline === document.timeline))
+      animation.finish();
   });
 /** The designs that aren't exactly in their own place. */
 const misplaced = (page: Page) =>
@@ -265,13 +266,15 @@ for (const [width, height] of [
       const animate = Element.prototype.animate;
       Element.prototype.animate = function (...how) {
         const flight = animate.apply(this, how);
-        for (const moving of document.getAnimations()) moving.pause();
+        for (const moving of document.getAnimations().filter((one) => one.timeline === document.timeline))
+          moving.pause();
         return flight;
       };
     });
     const at = (time: number) =>
       page.evaluate((time) => {
-        for (const moving of document.getAnimations()) moving.currentTime = time;
+        for (const moving of document.getAnimations().filter((one) => one.timeline === document.timeline))
+          moving.currentTime = time;
       }, time);
     /** Middle and width. */
     const spot = async (selector: string) => {
