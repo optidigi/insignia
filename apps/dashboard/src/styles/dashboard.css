@@ -1059,7 +1059,7 @@
       font-variant-numeric: tabular-nums;
       text-align: right;
     }
-    td:first-child > * {
+    td:first-child > :not(.phone) {
       display: block;
       overflow: hidden;
       text-overflow: ellipsis;
