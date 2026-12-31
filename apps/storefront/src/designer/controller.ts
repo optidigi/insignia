@@ -1,8 +1,8 @@
+import { leaveDesigner } from '../../../../frontend/designer/src/back-entry.ts';
 import type { ProductPageSelection } from '../../../../frontend/designer/src/model';
 import type { BuyerConfig, DesiredGroup } from '../buyer';
 import { createBuyerApi } from '../buyer';
 import { LINE } from '../cart-line';
-import { leaveDesigner } from './back-entry';
 import { createDesignerFrame } from './frame-host';
 import { desiredGroupKey, restorableDesign } from './group-key';
 import { type CartObservation, createLiveDesignerPorts } from './live-ports';

@@ -1153,7 +1153,7 @@ export class InsigniaThemeIntegration extends HTMLElement {
 if (!customElements.get('insignia-theme-integration'))
   customElements.define('insignia-theme-integration', InsigniaThemeIntegration);
 
-// A page reloaded, or opened again, on the history entry an open Designer had added (designer/back-entry.ts, same key):
+// A page reloaded, or opened again, on the history entry an open Designer had added (back-entry.ts, same key):
 // step back to the page's own entry, so the first Back leaves the page. The theme need not hear about it. The page was
 // rendered for this entry's URL, which can be newer than that of its own entry.
 if ((history.state as { insigniaDesigner?: true } | null)?.insigniaDesigner) {

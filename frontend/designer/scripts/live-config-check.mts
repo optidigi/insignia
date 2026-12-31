@@ -305,6 +305,8 @@ test('merchant variant photo groups choose real row axes, captured photos and al
   assert.equal(mapped.config.optionPresentation?.rowOption.label, 'Size');
   const large = mapped.config.colors.find((row) => row.name === 'L');
   assert(large);
+  // The next step doesn't wait for a photo whose shape is known.
+  assert.deepEqual(large.imageAspects, { [live.designerAlias('view:front')]: 1 });
   const model = models.createProductModel(mapped.config, 'en', large.id);
   assert.equal(model.imageFor(large.id, live.designerAlias('view:front')), 'https://captured.example.test/large.png');
   assert.equal(model.positionFor(live.designerAlias('front:chest')).x, 60);

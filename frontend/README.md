@@ -26,7 +26,7 @@ Each prints its local address. The examples use sample data and simulated saves,
 | `admin/src/methods` | Methods and their prices |
 | `admin/src/shared` | Product picker, number fields, publish states and other shared parts |
 | `admin/examples` | The local merchant app: sample catalog and orders, simulated server. Sources of its files: [catalog](admin/examples/admin/support/assets/legacy-catalog/README.md), [orders](admin/examples/admin/support/assets/order-demo/README.md), [variant photos](admin/examples/admin/support/assets/variant-photos/README.md), [Polaris](admin/examples/fixtures/README.md) |
-| `designer` | The customer Designer and its local preview ([README](designer/README.md)) |
+| `designer` | The customer Designer and its local preview. The [marketing site](../apps/site/README.md) opens it with an example product ([README](designer/README.md)) |
 | `localization` | All text, in six languages ([README](localization/README.md)) |
 | `visualizer` | Canvas and camera in the browser. The geometry for production is in `packages/visualizer` |
 | `skills` | Working instructions for screens and translations |

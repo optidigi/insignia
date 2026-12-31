@@ -1,6 +1,6 @@
 # Customer Designer
 
-The Designer is the window in which a buyer customizes a product. The Shopify theme keeps the product page, cart and checkout. The same component runs in the storefront, in the merchant's customer preview, on the artwork page of an order, and in a local preview with sample products.
+The Designer is the window in which a buyer customizes a product. The Shopify theme keeps the product page, cart and checkout. The same component runs in the storefront, in the merchant's customer preview, on the artwork page of an order, on the [marketing site](../../apps/site/README.md) with an example product, and in a local preview with sample products.
 
 The buyer flow, saved drafts, quotes and cart are specified in the [specification, §8](../../docs/specification.md#8-storefront). This document explains how the code is divided and the rules that code must keep.
 
@@ -13,7 +13,7 @@ The buyer flow, saved drafts, quotes and cart are specified in the [specificatio
 | Designer | `frontend/designer/src` | What the buyer sees and edits. No server call, no Shopify code |
 | Server | `apps/web` | Eligibility, prices, quotes, uploads, stored drafts |
 
-In the Designer, `designer-state.ts` is the reducer: the design, undo, validation and dialogs. `runtime.ts` runs the effects through the host's ports. `designer.tsx` renders. In the host, `controller.ts` starts everything, `modal.ts` and `frame-host.ts` own the window and frame, `live-ports.ts` implements the ports, `design-custody.ts` and `draft-autosave.ts` keep drafts, and `repair.tsx` shows a cart that needs attention.
+In the Designer, `designer-state.ts` is the reducer: the design, undo, validation and dialogs. `runtime.ts` runs the effects through the host's ports. `designer.tsx` renders. In the host, `controller.ts` starts everything, `modal.ts` and `frame-host.ts` own the window and frame (`src/back-entry.ts` here gives Back its step, also on the marketing site), `live-ports.ts` implements the ports, `design-custody.ts` and `draft-autosave.ts` keep drafts, and `repair.tsx` shows a cart that needs attention.
 
 ## The contract between Designer and host
 

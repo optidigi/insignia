@@ -2,7 +2,7 @@
  * Back closes an open Designer instead of leaving the page, through one extra history entry with
  * the same URL.
  */
-// element.tsx reads the same key.
+// The storefront's element.tsx and the marketing site's HomePage.astro read the same key.
 const KEY = 'insigniaDesigner';
 /** A theme's iframe can take the step back instead of the page. */
 const REMOVAL_LIMIT_MS = 500;
