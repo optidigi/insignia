@@ -199,7 +199,6 @@ function Features({ data, t, open }: SectionProps) {
 }
 function Plans({ t }: { t: Translate }) {
   const tiers = ['Free', 'Standard', 'Pro'];
-  const all = t('All', 'Alle');
   const none = t('None', 'Geen');
   const unlimited = t('No limit', 'Geen limiet');
   const later = t('Artwork after checkout', 'Ontwerp na het afrekenen');
@@ -214,14 +213,14 @@ function Plans({ t }: { t: Translate }) {
         [t('Low resolution warning', 'Waarschuwing bij lage resolutie'), everyPlan],
         [t('Quantities per size and colour', 'Aantallen per maat en kleur'), everyPlan],
         [t('Edit from cart', 'Aanpassen vanuit winkelwagen'), everyPlan],
-        [t('Languages', 'Talen'), ['6', '6', '6']],
+        [t('Multi-language', 'Meertalig'), everyPlan],
         [t('Multi-currency', 'Meerdere valuta’s'), everyPlan],
       ],
     ],
     [
       t('Setup', 'Instellen'),
       [
-        [t('Products', 'Producten'), ['1', all, all]],
+        [t('Products', 'Producten'), ['1', unlimited, unlimited]],
         [t('Multiple print areas', 'Meerdere decoratieplekken'), everyPlan],
         [t('Photo per variant', 'Foto per variant'), everyPlan],
         [t('Custom methods and sizes', 'Eigen methoden en formaten'), everyPlan],
