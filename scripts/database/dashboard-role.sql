@@ -60,7 +60,7 @@ GRANT SELECT (version) ON public.schema_migrations TO insignia_dashboard;
 -- The changes. The change log is only added to, with the database's own time.
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.feature_settings, public.store_exceptions, public.test_stores
   TO insignia_dashboard;
-GRANT SELECT, INSERT (operator, shop_id, action, subject, old_value, new_value, reason, group_name)
+GRANT SELECT, INSERT (operator, shop_id, action, subject, old_value, new_value, reason, group_id)
   ON public.operator_changes TO insignia_dashboard;
 -- Groups of stores, which no other role may read.
 GRANT SELECT, INSERT (name), UPDATE (name), DELETE ON public.store_groups TO insignia_dashboard;

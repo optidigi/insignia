@@ -134,7 +134,7 @@ export type DashboardChange = {
   to: unknown;
   /** The order's name, for a problem of an order. */
   order: string | null;
-  /** The name of the group that the store was given a feature with. */
+  /** The name that the group has now with which the store was given a feature. Null without one, or once it is deleted. */
   group: string | null;
   reason: string | null;
 };
@@ -407,8 +407,9 @@ export function createDashboardRepository(db: Kysely<Database>) {
     }) =>
       rows(sql<DashboardChange>`
         SELECT c.change_id::text AS id, ${iso('c.changed_at')} AS at, c.operator AS by, ${store} AS store, c.action,
-          c.subject AS about, c.new_value AS to, l.order_name AS order, c.group_name AS group, c.reason
+          c.subject AS about, c.new_value AS to, l.order_name AS order, g.name AS group, c.reason
         FROM operator_changes c LEFT JOIN shops s ON s.shop_id=c.shop_id
+        LEFT JOIN store_groups g ON g.group_id=c.group_id
         LEFT JOIN purchase_order_labels l ON l.shop_id=c.shop_id
           AND l.purchase_id=CASE WHEN c.subject ~ '^(order|email):' AND c.action IN ('order_problem_handled', 'store_asked')
             THEN split_part(c.subject, ':', 2)::uuid END

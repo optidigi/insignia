@@ -307,8 +307,8 @@ rehearse('a feature that was given and taken back since the copy does not come b
   const log = (database: string) =>
     value(
       database,
-      `INSERT INTO operator_changes(operator,shop_id,action,reason) VALUES('owner@example.com',$1,'store_exception','x')
-       RETURNING change_id`,
+      `INSERT INTO operator_changes(operator,shop_id,action,reason,group_id)
+       SELECT 'owner@example.com',$1,'store_exception','x',(SELECT group_id FROM store_groups) RETURNING change_id`,
       [state.sale.shopId],
     );
   const group = (name: string) =>
@@ -337,7 +337,14 @@ rehearse('a feature that was given and taken back since the copy does not come b
         ',',
       ]),
     ).toBe('Friends');
-    expect(await value(other, 'SELECT count(*) FROM operator_changes')).toBe('2');
+    // The first line was of the group that is gone.
+    expect(
+      await value(
+        other,
+        `SELECT string_agg(coalesce(name, '-'), ',' ORDER BY change_id)
+         FROM operator_changes LEFT JOIN store_groups USING(group_id)`,
+      ),
+    ).toBe('-,Friends');
     expect(Number(await log(other))).toBe(last + 1);
   } finally {
     await admin.query(`DROP DATABASE IF EXISTS ${other} WITH (FORCE)`);

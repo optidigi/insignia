@@ -127,7 +127,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       'store_groups.name',
     ]);
     expect(may('INSERT')).toEqual([
-      ...['action', 'group_name', 'new_value', 'old_value', 'operator', 'reason', 'shop_id', 'subject'].map(
+      ...['action', 'group_id', 'new_value', 'old_value', 'operator', 'reason', 'shop_id', 'subject'].map(
         (column) => `operator_changes.${column}`,
       ),
       'store_groups.name',
@@ -589,10 +589,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     const latest = async (test: boolean) => (await facts.changes({ test, atMost: 1 })).map(({ store }) => store?.id);
     expect(await latest(true)).toEqual([ours.shopId]);
     expect(await latest(false)).not.toEqual([ours.shopId]);
-    await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'everyone' });
+    await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'everyone', paused: false });
     expect(await latest(true)).toEqual([ours.shopId]);
     expect(await facts.changes({ test: false, atMost: 1 })).toMatchObject([{ action: 'feature_setting', store: null }]);
-    await board.setAudience(by, 'm5.copy-setup', { from: 'everyone', to: 'plan' });
+    await board.setAudience(by, 'm5.copy-setup', { from: 'everyone', to: 'plan', paused: false });
     await uninstallShop(db, ours);
   });
 

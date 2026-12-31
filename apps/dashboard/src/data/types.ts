@@ -321,7 +321,7 @@ export type LoggedChange = {
   subject: string | null;
   /** `asked` was about a report, not about a message to the store. */
   report: boolean;
-  /** The group that a store was given a feature with, by its name at that moment. */
+  /** The name that the group has now with which a store was given a feature. Null once the group is deleted. */
   group: string | null;
   /** Null only where `needsReason` asks for none. */
   reason: string | null;

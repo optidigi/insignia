@@ -93,8 +93,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
     (await Promise.all(shops.map(own))).map((one) => one && (one.endsAt ? Date.parse(one.endsAt) : one.allowed));
   const lines = async () =>
     (
-      await sql<{ shop_id: string | null; group_name: string | null }>`
-        SELECT shop_id, action, old_value, new_value, group_name FROM operator_changes ORDER BY change_id`.execute(db)
+      await sql<{ shop_id: string | null; group_id: string | null }>`
+        SELECT shop_id, action, old_value, new_value, group_id FROM operator_changes ORDER BY change_id`.execute(db)
     ).rows;
 
   it('decides for rows from before the migration, in every combination, exactly as before', async () => {
@@ -166,21 +166,26 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
       action: 'store_exception',
       old_value: null,
       new_value: { allowed: true, places: null },
-      group_name: 'Launch partners',
+      group_id: groupId,
     });
     expect(await change(await see(all), { groupId }), 'it has its own exception now').toBe('unchanged');
 
-    // Another last day, and a new name for the group: it is still the gift to that group.
+    // Another last day, and a new name for the group: it is still the gift to that group, until the group is gone.
     expect(await change(await see([one]), { action: 'end-date', endsAt: null })).toEqual({ ids: [expect.any(String)] });
     expect(await board.renameGroup(groupId, 'Friends')).toBe('saved');
     expect(await ends([one, two])).toEqual([true, Date.parse(MAY)]);
     const [known] = await see([one]);
-    const start = featureStart(known as KnownStore, feature, '2026-01-01', await board.history(), new Date());
-    expect(start).toMatchObject({ group: 'Launch partners', resumedAt: null });
+    const start = async () =>
+      featureStart(known as KnownStore, feature, '2026-01-01', await board.history(), new Date());
+    const since = (await start())?.since;
+    expect(await start()).toEqual({ since: expect.any(String), group: 'Friends', resumedAt: null });
+    expect(await board.deleteGroup(groupId)).toBe('saved');
+    expect(await start()).toEqual({ since, group: null, resumedAt: null });
+    expect(new Set((await lines()).map(({ group_id }) => group_id)), 'no line names it').toEqual(new Set([null]));
 
     expect(await change(await see(all), { action: 'take-back' })).toMatchObject({ ids: { length: 2 } });
     expect(await ends(all)).toEqual([null, null, null, false, null]);
-    expect((await lines()).at(-1)).toMatchObject({ new_value: null, group_name: null });
+    expect((await lines()).at(-1)).toMatchObject({ new_value: null, group_id: null });
   });
 
   it('refuses all of it when one store, the feature or the group is no longer what was seen', async () => {
@@ -198,8 +203,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
         () => board.setException(by, last.shopId, { name: feature, from: given(MAY), to: null }),
       ],
       'who gets the feature': [
-        () => board.setAudience(by, feature, { from: 'plan', to: 10 }),
-        () => board.setAudience(by, feature, { from: 10, to: 'plan' }),
+        () => board.setAudience(by, feature, { from: 'plan', to: 10, paused: false }),
+        () => board.setAudience(by, feature, { from: 10, to: 'plan', paused: false }),
       ],
       'a pause': [
         () => board.setPaused(by, feature, { from: false, to: true, audience: 'plan' }),
@@ -239,7 +244,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
       ...[0, 33, 50, 71].map((at) =>
         change(mixed(at), { endsAt: at ? new Date(Date.parse(MAY) + at).toISOString() : MAY }),
       ),
-      board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'everyone' }),
+      board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'everyone', paused: false }),
     ]);
     const written = results.slice(0, 4);
     expect(written.filter((one) => typeof one === 'object')).toMatchObject([{ ids: { length: 100 } }]);
@@ -266,7 +271,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
   it('pauses without touching a store, and resumes to exactly what it was', async () => {
     const [shop, pro] = [...(await makeStores(1)), ...(await makeStores(1, 'pro'))] as [ErasableShop, ErasableShop];
     await change(await see([shop]), { endsAt: MAY });
-    await board.setAudience(by, feature, { from: 'plan', to: 25 });
+    await board.setAudience(by, feature, { from: 'plan', to: 25, paused: false });
     const stored = async () =>
       (await sql`SELECT e.*, e.xmin::text FROM store_exceptions e ORDER BY shop_id, name`.execute(db)).rows;
     const decide = async (one: ErasableShop, plan: UsagePlan) =>
@@ -283,7 +288,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
     expect(await stored(), 'no write per store').toEqual(rows);
 
     // Whoever still saw it working, or saw another audience, saves nothing.
-    expect(await board.setAudience(by, feature, { from: 25, to: 'everyone' })).toBe('changed-meanwhile');
+    expect(await board.setAudience(by, feature, { from: 25, to: 'everyone', paused: false })).toBe('changed-meanwhile');
     expect(await pause(true, false, 'plan')).toBe('changed-meanwhile');
     expect(await board.setAudience(by, feature, { from: 25, to: 'everyone', paused: true })).toMatchObject({});
     expect(await decide(shop, 'free'), 'still paused').toEqual({ allowed: false, reason: 'paused' });
@@ -374,8 +379,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
     ]);
     expect(await board.changeGroup(id, { add: [one, randomUUID()], remove: [] })).toBe('gone');
     expect(await board.makeGroup('Nobody', [randomUUID()])).toBe('gone');
-    for (const name of ['', 'x'.repeat(61)])
-      await expect(board.makeGroup(name, [])).rejects.toMatchObject({ code: '23514' });
+    for (const name of [' \0', 'x'.repeat(61)]) {
+      await expect(board.makeGroup(name, [])).rejects.toThrow('1 to 60 characters');
+      await expect(board.renameGroup(id, name)).rejects.toThrow('1 to 60 characters');
+    }
+    expect(await board.renameGroup(id, '\u0007 Our\n\0 partners\u202e ')).toBe('saved');
+    expect((await board.groups())[1]?.name).toBe('Our partners');
 
     const [, , erased] = shops as [ErasableShop, ErasableShop, ErasableShop];
     await uninstallShop(db, erased);
@@ -389,6 +398,24 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
       await board.renameGroup(id, 'X'),
       await board.changeGroup(id, { add: [], remove: [] }),
     ]).toEqual(['gone', 'gone', 'gone']);
+  });
+
+  it('saves overlapping changes of one group, and one of two equal names, at the same moment', async () => {
+    const ids = (await makeStores(40)).map(({ shopId }) => shopId);
+    const turned = (at: number) => [...ids.slice(at), ...ids.slice(0, at)];
+    const made = await Promise.all([0, 9].map((at) => board.makeGroup('Partners', turned(at))));
+    expect(made).toEqual(expect.arrayContaining(['name-taken', { id: expect.any(String) }]));
+    const id = (await board.groups())[0]?.id ?? '';
+    const all = (how: (stores: string[]) => Parameters<Switchboard['changeGroup']>[1]) =>
+      Promise.all([0, 7, 19, 31].map((at) => board.changeGroup(id, how(turned(at)))));
+    expect(await all((remove) => ({ add: [], remove }))).toEqual(Array(4).fill('saved'));
+    expect(await all((add) => ({ add, remove: [] }))).toEqual(Array(4).fill('saved'));
+    expect((await board.groups())[0]?.shopIds).toEqual([...ids].sort());
+    const others = await Promise.all(['A', 'B'].map((name) => board.makeGroup(name, [])));
+    const renamed = await Promise.all(
+      others.map((one) => board.renameGroup(typeof one === 'object' ? one.id : '', 'Friends')),
+    );
+    expect(renamed.sort()).toEqual(['name-taken', 'saved']);
   });
 
   it('never puts a store in a group behind its erasure', async () => {

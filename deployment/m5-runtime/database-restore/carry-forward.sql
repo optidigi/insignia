@@ -67,9 +67,9 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('authority', 'owner_lifecycle_decisions', 'replace'), ('authority', 'uninstall_destinations', 'replace'),
   ('authority', 'uninstall_destination_events', 'add'), ('authority', 'shop_privacy_identity', 'add'),
   ('authority', 'store_analytics', 'replace'), ('authority', 'analytics_deletions', 'add'),
+  ('authority', 'store_groups', 'add'), ('authority', 'store_group_members', 'add'),
   ('authority', 'designer_days', 'add'), ('authority', 'feature_settings', 'add'), ('authority', 'store_exceptions', 'add'),
   ('authority', 'test_stores', 'add'), ('authority', 'operator_changes', 'add'), ('authority', 'store_plans', 'replace'),
-  ('authority', 'store_groups', 'add'), ('authority', 'store_group_members', 'add'),
   ('artwork', 'artwork_assets', 'replace'), ('artwork', 'merchant_preview_assets', 'replace'),
   ('config', 'product_configs', 'replace'), ('config', 'config_revisions', 'replace'),
   ('config', 'config_revision_geometry', 'replace'), ('config', 'config_revision_presentation', 'replace'),
@@ -144,6 +144,7 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
   -- Nor a group, or a store in it, that was taken away since.
   IF to_regclass('public.store_groups') IS NOT NULL THEN
     DELETE FROM public.store_group_members; DELETE FROM public.store_groups;
+    UPDATE public.operator_changes SET group_id = NULL WHERE group_id NOT IN (SELECT group_id FROM carry.store_groups);
   END IF;
   FOR t IN SELECT * FROM carried ORDER BY position LOOP
     SELECT string_agg(format('%I', attname), ',' ORDER BY attnum) INTO names FROM pg_attribute

@@ -471,11 +471,10 @@ export function createDashboard(source: Source, view: View): DashboardData {
   async function preview(change: Extract<Change, { action: 'audience' | 'pause' }>): Promise<FeaturePreview> {
     const { feature } = change;
     const settings = await switches();
-    const others = settings.paused.filter((one) => one !== feature);
     const next: Settings =
       change.action === 'audience'
         ? { ...settings, audiences: { ...settings.audiences, [feature]: change.to } }
-        : { ...settings, paused: change.to === 'on' ? [...others, feature] : others };
+        : { ...settings, paused: change.to === 'on' ? [feature] : [] };
     const found: FeaturePreview = {
       now: settings.audiences[feature] ?? 'plan',
       paused: settings.paused.includes(feature),

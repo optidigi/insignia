@@ -86,7 +86,7 @@ export function sameStore(a: KnownStore, b: KnownStore, feature: SwitchableFeatu
   return JSON.stringify(facts(a)) === JSON.stringify(facts(b));
 }
 
-/** One line of our own log about who has a feature. `group`: the group's name at that moment, when it went by group. */
+/** One line of our own log about who has a feature. `group`: the group's name of now, when it went by a group that still exists. */
 export type SwitchEvent = { at: string } & (
   | { kind: 'audience'; feature: SwitchableFeature; to: FeatureAudience }
   | { kind: 'paused'; feature: SwitchableFeature; to: boolean }

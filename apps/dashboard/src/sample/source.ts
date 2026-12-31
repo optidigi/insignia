@@ -180,7 +180,11 @@ function build(sample: SampleName, now: number) {
   const paused = new Set<FeatureId>();
   const groups: { id: string; name: string; storeIds: string[] }[] = [];
   const passedOn: (Reported & { test: boolean })[] = [];
-  const log: (Omit<LoggedChange, 'store'> & { storeId: string | null; test: boolean })[] = [];
+  const log: (Omit<LoggedChange, 'store' | 'group'> & {
+    storeId: string | null;
+    groupId: string | null;
+    test: boolean;
+  })[] = [];
   /** Installations that ended, of a store that came back or is erased. */
   const earlier: Installation[] = [];
   const requests: (Omit<DeletionRequest, 'store' | 'asked'> & { storeId: string | null })[] = [];
@@ -218,7 +222,7 @@ function build(sample: SampleName, now: number) {
       change,
       subject,
       report,
-      group: null,
+      groupId: null,
       reason,
       test: false,
     });
@@ -665,6 +669,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     paused: [...state.paused],
     exceptions: state.stores.flatMap(({ id, exceptions }) => exceptions.map((one) => ({ ...one, storeId: id }))),
   });
+  const groupName = (id: string | null) => state.groups.find((group) => group.id === id)?.name ?? null;
   const isTaken = (name: string, id?: string) =>
     state.groups.some((group) => group.id !== id && group.name.toLowerCase() === name.toLowerCase());
   return {
@@ -672,7 +677,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     async history() {
       return [...state.log]
         .sort((a, b) => a.at.localeCompare(b.at))
-        .flatMap(({ at, change, group }): SwitchEvent[] => {
+        .flatMap(({ at, change, groupId }): SwitchEvent[] => {
           if (change.action === 'audience') return [{ at, kind: 'audience', feature: change.feature, to: change.to }];
           if (change.action === 'pause')
             return [{ at, kind: 'paused', feature: change.feature, to: change.to === 'on' }];
@@ -681,7 +686,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
           if (change.action !== 'feature') return [];
           const { feature, storeId, to, until } = change;
           const exception = to === 'default' ? null : { allowed: to === 'on', endsAt: until };
-          return [{ at, kind: 'exception', feature, storeId, to: exception, group }];
+          return [{ at, kind: 'exception', feature, storeId, to: exception, group: groupName(groupId) }];
         });
     },
     groups: async () => state.groups.map((group) => ({ ...group, storeIds: [...group.storeIds] })),
@@ -712,14 +717,13 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     },
     async writeStores({ action, feature, until, groupId }, seen, seenAt, by, reason) {
       const to = action === 'take-back' ? 'default' : 'on';
-      const group = state.groups.find(({ id }) => id === groupId)?.name ?? null;
       const ids = seen
         .filter((one) => isChanged(storeOutcome(action, one, feature, seenAt)))
         .map(({ shopId: storeId }) => {
           const made: Change = { action: 'feature', storeId, feature, to, until: to === 'on' ? until : null };
           change(made, by, false);
           const id = `c${state.log.length + 1}`;
-          const line = { id, at: iso(time()), by, storeId, change: made, reason, group };
+          const line = { id, at: iso(time()), by, storeId, change: made, reason, groupId };
           state.log.push({ ...line, subject: null, report: false, test: false });
           return id;
         });
@@ -802,7 +806,11 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         .filter((entry) => (store === undefined || entry.storeId === store) && (!ids || ids.includes(entry.id)))
         .filter(({ change }) => !feature || ('feature' in change && change.feature === feature))
         .filter(({ storeId, test }) => view === undefined || about(storeId, test).test === (view === 'test'))
-        .map(({ storeId, test: _, ...entry }) => ({ ...entry, store: reference(storeId) }))
+        .map(({ storeId, groupId, test: _, ...entry }) => ({
+          ...entry,
+          store: reference(storeId),
+          group: groupName(groupId),
+        }))
         .sort((a, b) => b.at.localeCompare(a.at))
         .slice(0, atMost);
     },
@@ -814,7 +822,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       const subject = seen.error ? `“${seen.error.title}”` : (about?.subject ?? null);
       const report = made.action === 'asked' && (!about || toldTo(about.kind) === 'report');
       const storeId = 'storeId' in made ? made.storeId : (about?.storeId ?? null);
-      state.log.push({ id, at: iso(time()), by, storeId, change: made, subject, report, group: null, reason, test });
+      state.log.push({ id, at: iso(time()), by, storeId, change: made, subject, report, groupId: null, reason, test });
       return { id };
     },
   };
