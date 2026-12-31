@@ -6,11 +6,13 @@ interface Props {
   stores: readonly string[];
   /** The ones without a row of their own. */
   hidden?: readonly string[];
+  /** Which ones, when other rows have no tick. */
+  which?: string;
 }
-const { stores, hidden = [] } = Astro.props;
+const { stores, hidden = [], which = '' } = Astro.props;
 // One more than can be chosen is enough to say that it is too many, and an address can't have them all.
 const some = (ids: readonly string[]) => ids.slice(0, MAX_STORES_AT_ONCE + 1).join(',');
 ---
 
-<label class="tick all"><input type="checkbox" name="store" value={some(stores)} data-all autocomplete="off" /><span>Tick all {stores.length.toLocaleString('en-GB')}</span></label>
+<label class="tick all"><input type="checkbox" name="store" value={some(stores)} data-all autocomplete="off" /><span>Tick all {stores.length.toLocaleString('en-GB')} {which}</span></label>
 {hidden.length > 0 && <input type="checkbox" name="store" value={some(hidden)} data-count={hidden.length} hidden autocomplete="off" />}

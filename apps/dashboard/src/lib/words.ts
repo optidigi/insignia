@@ -81,8 +81,8 @@ export function planText(plan: KnownPlan | null): { name: string; note: string }
 }
 
 /** Why a store has a feature, in a list of stores. */
-export function whyText({ why, plan, start }: Pick<FeatureStore, 'why' | 'plan' | 'start'>): string {
-  if (why === 'plan') return `On ${planText(plan).name}`;
+export function whyText({ why, given, plan, start }: Pick<FeatureStore, 'why' | 'given' | 'plan' | 'start'>): string {
+  if (why === 'plan') return `On ${planText(plan).name}${given ? ', also given by us' : ''}`;
   if (why === 'share') return 'In the share';
   if (why === 'everyone') return 'Every store has it';
   if (why === 'test_stores') return 'Our test store';
@@ -293,7 +293,7 @@ export function markText(change: MarkedChange, own = false): string {
   const who = own
     ? 'this store'
     : (group ?? (first && stores.length === 1 ? shortDomain(first.domain) : count(stores.length, 'store')));
-  const did = { given: '', off: 'off for ', ended: 'ended for ', free: 'no longer off for ' }[change.what];
+  const did = { given: '', off: 'off for ', ended: 'taken back from ', free: 'no longer off for ' }[change.what];
   return `${name}: ${did}${who}`;
 }
 const AUDIENCE_MARKS = { plan: 'only the plan', test_stores: 'our test stores', everyone: 'all stores' };

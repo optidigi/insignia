@@ -47,7 +47,7 @@ const about = (store: StoreRow) =>
 ---
 
 <TickList total={tickable.length}>
-  <table class="listing">
+  <table class="listing ticks">
     <thead>
       <tr>
         <td>{tickable.length > 1 && <TickAll stores={tickable} hidden={ids(sorted.slice(shown.length))} />}</td>
@@ -69,7 +69,7 @@ const about = (store: StoreRow) =>
           return (
             <tr>
               <td>{!store.uninstalledAt && <Tick store={store.id} name={shortDomain(store.domain)} />}</td>
-              <td class="named" title={shortDomain(store.domain)}>
+              <td title={shortDomain(store.domain)}>
                 <StoreName store={store} cover />
                 {about(store) && <span class="quiet small">{about(store)}</span>}
                 <span class="quiet small phone">{store.plan ? name : 'Plan not known'} · installed {installed}</span>
@@ -86,6 +86,7 @@ const about = (store: StoreRow) =>
   </table>
   {shown.length < sorted.length && <a href={inView(`${storesHref({ ...view, whole: true })}#list`)} class="listing-foot">Show all {sorted.length.toLocaleString('en-GB')}</a>}
   <Fragment slot="act">
+    {view.give && <input type="hidden" name="feature" value={view.give} />}
     <button class="button" name={group && 'group'} value={group}><Toggle aria-hidden="true" />Give a feature</button>
     <button class="button" formaction={inView('/groups')}><Group aria-hidden="true" />Add to group</button>
     {group && <button class="button" formaction={inView('/groups')} name="out" value={group}>Take out</button>}

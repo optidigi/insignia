@@ -502,10 +502,6 @@ function build(sample: SampleName, now: number) {
     unsold.uninstalledAt = now - 9 * DAY;
     unsold.sales = null;
   }
-  if (sample === 'crashes') {
-    paused.add('m5.copy-setup');
-    logged(3 * DAY, 'shamil@example.com', null, { action: 'pause', feature: 'm5.copy-setup', to: 'on' }, 'Copies fail');
-  }
   if (launch) {
     for (const [index, one] of stores.entries()) {
       if (!one.id.startsWith('s')) continue;
@@ -853,7 +849,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         commit: '818b47cca',
       };
     },
-    async changes({ store, feature, ids, view, atMost }) {
+    async changes({ store, ids, view, atMost }) {
       const inOrder = [...state.log].sort((a, b) => a.at.localeCompare(b.at));
       return inOrder
         .map((entry, at) => {
@@ -869,7 +865,6 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
           return { ...entry, was: had && { on: had.to === 'on', until: had.until } };
         })
         .filter((entry) => (store === undefined || entry.storeId === store) && (!ids || ids.includes(entry.id)))
-        .filter(({ change }) => !feature || ('feature' in change && change.feature === feature))
         .filter(({ storeId, test }) => view === undefined || about(storeId, test).test === (view === 'test'))
         .map(({ storeId, groupId, test: _, ...entry }) => ({
           ...entry,

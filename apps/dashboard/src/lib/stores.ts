@@ -1,6 +1,6 @@
 import { PLAN_CHOICES, type StoreFilter, type StoreGroup } from '../data/filter.ts';
 import { PERIODS, type StoreQuery, type StoreRow } from '../data/numbers.ts';
-import { FEATURES } from '../data/types.ts';
+import { FEATURES, type FeatureId } from '../data/types.ts';
 import { shortDomain } from './format.ts';
 import { featureNames, planNames, problemWords } from './words.ts';
 
@@ -16,13 +16,23 @@ export type StoresView = StoreQuery & {
   turned: boolean;
   /** The whole list, however long. */
   whole: boolean;
+  /** The feature that the ticked stores will be given. */
+  give: FeatureId | null;
 };
-const PLAIN: StoresView = { filter: {}, period: 30, show: 'orders', sort: 'orders', turned: false, whole: false };
+const PLAIN: StoresView = {
+  filter: {},
+  period: 30,
+  show: 'orders',
+  sort: 'orders',
+  turned: false,
+  whole: false,
+  give: null,
+};
 const MOST_NAMES = 50;
 
 export const storeHref = (id: string) => `/stores/${encodeURIComponent(id)}`;
 export function storesQuery(view: Partial<StoresView>) {
-  const { filter, period, show, sort, turned, whole } = { ...PLAIN, ...view };
+  const { filter, period, show, sort, turned, whole, give } = { ...PLAIN, ...view };
   const query = new URLSearchParams();
   const { stores = [], ...choices } = filter;
   for (const [name, value] of Object.entries(choices)) query.set(name, value);
@@ -31,6 +41,7 @@ export function storesQuery(view: Partial<StoresView>) {
   if (show !== PLAIN.show) query.set('show', show);
   if (sort !== PLAIN.sort || turned) query.set('sort', `${turned ? '-' : ''}${sort}`);
   if (whole) query.set('list', 'all');
+  if (give) query.set('give', give);
   return query;
 }
 export function storesHref(view: Partial<StoresView> = {}): string {
@@ -64,6 +75,7 @@ export function readStores(input: URLSearchParams): StoresView {
     sort: SORTS.find((name) => name === sort.replace(/^-/, '')) ?? PLAIN.sort,
     turned: sort.startsWith('-'),
     whole: input.get('list') === 'all',
+    give: choice('give', FEATURES) ?? null,
   };
 }
 

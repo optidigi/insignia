@@ -4,8 +4,10 @@ interface Props {
   title: string;
   note?: string | undefined;
   id?: string;
+  /** What the list under it can do, where there is room to say it. */
+  hint?: string | false | undefined;
 }
-const { title, note, id } = Astro.props;
+const { title, note, id, hint } = Astro.props;
 ---
 
-<div class="heading"><h2 id={id}>{title}{note && <span class="quiet small ml-2 font-normal">{note}</span>}<slot name="beside" /></h2><slot /></div>
+<div class="heading"><h2 id={id}>{title}{note && <span class="quiet small ml-2 font-normal">{note}</span>}{hint && <span class="computer quiet small ml-2 font-normal">{hint}</span>}</h2><slot /></div>

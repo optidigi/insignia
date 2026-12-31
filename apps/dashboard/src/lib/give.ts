@@ -1,6 +1,6 @@
 import type { StoreOutcome, StoresAction } from '@insignia/application';
 import { type DashboardData, FEATURES, type FeatureId, type StoresChange, type StoresPreview } from '../data/types.ts';
-import { count, formatDay } from './format.ts';
+import { count, formatDay, shortDay } from './format.ts';
 import { planNames, planText } from './words.ts';
 
 /** Giving a feature to chosen stores, another end date, and taking it back: one address and one panel. */
@@ -109,18 +109,14 @@ const kinds: Record<StoresAction, Kind[]> = {
 };
 const until = (end: string | null) => (end ? `until ${formatDay(end)}` : 'no end date');
 
-/** What the change does to each store, in plain words. `takenOn`: when we turned the feature off for a store. */
-export function giveSections(
-  action: StoresAction,
-  { stores, paused }: StoresPreview,
-  takenOn: (storeId: string) => string | null,
-): Section[] {
-  const note = ({ id, plan, outcome, until: end }: Chosen): string => {
-    const now = plan ? `now on ${planText(plan).name}` : 'plan not known';
+/** What the change does to each store, in plain words. */
+export function giveSections(action: StoresAction, { stores, paused }: StoresPreview, now: Date): Section[] {
+  const note = ({ plan, outcome, until: end, takenAt }: Chosen): string => {
+    const onPlan = plan ? `now on ${planText(plan).name}` : 'plan not known';
     switch (outcome) {
       case 'gets':
       case 'loses':
-        return now;
+        return onPlan;
       case 'keeps':
         return action === 'give' ? 'also if we change who gets it' : 'has it without our gift too';
       case 'new-end':
@@ -134,10 +130,8 @@ export function giveSections(
         return `in its ${plan ? planNames[plan.plan] : ''} plan`;
       case 'given':
         return `given by us, ${until(end)}`;
-      case 'taken': {
-        const day = takenOn(id);
-        return `we turned it off${day ? ` on ${day}` : ''}${end ? `, ${until(end)}` : ''}`;
-      }
+      case 'taken':
+        return `we turned it off${takenAt ? ` on ${shortDay(takenAt, now)}` : ''}${end ? `, ${until(end)}` : ''}`;
       case 'not-given':
         return 'we didn’t give it';
       case 'left':

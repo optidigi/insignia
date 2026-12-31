@@ -9,7 +9,7 @@ import { FEATURES } from '../data/types.ts';
 import Layout from '../layouts/Layout.astro';
 import { cameFrom, withSaved } from '../lib/back.ts';
 import { readEndDate } from '../lib/change.ts';
-import { DAY, shortDay, shortDomain } from '../lib/format.ts';
+import { DAY, shortDomain } from '../lib/format.ts';
 import {
   giveButton,
   giveHref,
@@ -79,15 +79,7 @@ const failed = meanwhile
     ? 'Not saved yet. Look at the marked field.'
     : 'Not saved yet. Look at what it does and save again.';
 
-const taken = preview?.stores.some(({ outcome }) => outcome === 'taken') ? await data.everyChange() : [];
-const takenOn = (storeId: string) => {
-  const line = taken.find(
-    ({ store, change: one }) =>
-      store?.id === storeId && one.action === 'feature' && one.feature === feature && one.to === 'off',
-  );
-  return line ? shortDay(line.at, now) : null;
-};
-const sections = preview && feature ? giveSections(action, preview, takenOn) : [];
+const sections = preview && feature ? giveSections(action, preview, now) : [];
 const given = action === 'give' ? (preview?.stores.filter(({ outcome }) => outcome === 'given') ?? []) : [];
 const other = (next: 'end-date' | 'take-back') =>
   feature

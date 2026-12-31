@@ -1064,7 +1064,7 @@
       height: 12px;
       border-left: 2px dotted var(--quiet);
       background: none;
-      &.tick {
+      &.short {
         height: 7px;
         border-left-style: solid;
       }
@@ -1121,13 +1121,13 @@
       position: relative;
       display: grid;
       grid-template-columns: var(--columns);
-      form & {
-        grid-template-columns: 16px var(--columns);
-      }
       align-items: center;
       gap: 0 16px;
       min-height: 48px;
       padding: 6px 16px;
+    }
+    &.ticks tr {
+      grid-template-columns: 16px var(--columns);
     }
     tbody tr {
       border-top: 1px solid var(--border);
@@ -1160,7 +1160,7 @@
       font-variant-numeric: tabular-nums;
       text-align: right;
     }
-    td.named > :not(.phone) {
+    td[title] > :not(.phone) {
       display: block;
       overflow: hidden;
       text-overflow: ellipsis;

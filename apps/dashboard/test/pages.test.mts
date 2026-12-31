@@ -88,6 +88,17 @@ test('a feature’s page says who gets it, whether it helped, and what can’t b
   assert.match(textOf(mainOf((await ask('stopped', '/features')).html)), /PostHog doesn’t answer now/);
 });
 
+test('on a feature’s page only what we gave can be ticked, also while it is paused', async () => {
+  const page = async (feature: string) => mainOf((await ask('busy', `/features/${feature}`)).html);
+  const ticks = (html: string) => [...html.matchAll(/name="store" value="([^",]+)" aria-label/g)].map(([, id]) => id);
+  const tools = await page('m5.production-tools');
+  assert.match(textOf(tools), /Tick all 6 given by us/);
+  assert.equal(ticks(tools).length, 6);
+  assert.deepEqual(ticks(await page('m5.logo-later')), ['s7']);
+  const { html } = await ask('busy', `/give?feature=m5.production-tools&store=${ticks(tools)}&action=take-back`);
+  assert.match(textOf(html), /Take a feature back from 6 stores/);
+});
+
 test('a feature is paused and resumed after saying who loses it, and only once', async () => {
   const pause = (to: string) => `/features/pause?feature=m5.production-tools&to=${to}`;
   const page = '/features/m5.production-tools';
@@ -265,8 +276,7 @@ async function walk(start: string) {
     );
     if (to) links.push(to);
     // Sorting shows the same stores in another order, and one filter at a time is enough.
-    // `/give` comes with the ticking of stores.
-    waiting.push(...links.filter((link) => !/[?&](?:sort|days|list)=|\/stores\?.*&|\/give\?/.test(link)));
+    waiting.push(...links.filter((link) => !/[?&](?:sort|days|list)=|\/stores\?.*&/.test(link)));
   }
   return pages;
 }
@@ -553,8 +563,8 @@ test('a feature is given to ticked stores only as it was shown, and leads back t
   assert.equal(late.status, 409);
   assert.match(textOf(late.html), /changed in the meantime[\s\S]*Nothing to give/);
   assert.doesNotMatch(late.html, /Give it to/);
-  const paused = await ask('crashes', '/give?feature=m5.copy-setup&store=s5,s7,s9');
-  assert.match(textOf(paused.html), /This feature is paused[\s\S]*2 stores get it once it’s resumed/);
+  const paused = await ask('busy', '/give?feature=m5.logo-later&store=s5,s7,s9');
+  assert.match(textOf(paused.html), /This feature is paused[\s\S]*1 store gets it once it’s resumed/);
 });
 
 test('ticked stores that can’t be changed together say why', async () => {

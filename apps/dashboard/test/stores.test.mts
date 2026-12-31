@@ -251,7 +251,15 @@ test('the address keeps the filter, the period, the open chart and the order', (
     group: 'g1',
     stores: ['ink-and-ivory', 'kaap-noord'],
   } as const;
-  const view = { filter, period: 7, show: 'cart', sort: 'change', turned: true, whole: true } as const;
+  const view = {
+    filter,
+    period: 7,
+    show: 'cart',
+    sort: 'change',
+    turned: true,
+    whole: true,
+    give: 'm5.copy-setup',
+  } as const;
   const query = storesQuery(view);
   assert.deepEqual(readStores(query), view);
   assert.equal(String(storesQuery(readStores(new URLSearchParams('plan=gold&days=8&sort=x&store=')))), '');

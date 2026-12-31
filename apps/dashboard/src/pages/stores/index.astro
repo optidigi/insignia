@@ -18,6 +18,7 @@ import { failureNames } from '../../lib/designer-words.ts';
 import { ago, count, shortDomain } from '../../lib/format.ts';
 import { filterChips, lackText, readStores, type StoresView, storeHref, storesHref } from '../../lib/stores.ts';
 import { otherView, viewNames, viewPath } from '../../lib/view.ts';
+import { featureNames } from '../../lib/words.ts';
 
 const { data, view: which, inView } = Astro.locals;
 const view = readStores(Astro.url.searchParams);
@@ -162,8 +163,7 @@ const listTitle = !installed
               )
             }
           </section>
-          <Heading id="list" title={listTitle} note={[installed && gone ? `and ${gone} removed` : '', planUnknown ? `${count(planUnknown, 'store')} left out: we don’t know ${planUnknown === 1 ? 'its' : 'their'} plan` : ''].filter(Boolean).join(' · ') || undefined}>
-            {installed > 0 && !gone && !planUnknown && <span slot="beside" class="computer quiet small ml-2 font-normal">tick them to give a feature or make a group</span>}
+          <Heading id="list" title={listTitle} hint={installed > 0 && (view.give || (!gone && !planUnknown)) && `tick them to ${view.give ? `give “${featureNames[view.give].name}”` : 'give a feature or make a group'}`} note={[installed && gone ? `and ${gone} removed` : '', planUnknown ? `${count(planUnknown, 'store')} left out: we don’t know ${planUnknown === 1 ? 'its' : 'their'} plan` : ''].filter(Boolean).join(' · ') || undefined}>
             {group && (
               <p class="group">
                 <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ rename: group.id })}`)}>Rename group</a>

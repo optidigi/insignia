@@ -143,6 +143,8 @@ export type FeatureUse = {
 export type FeatureStore = StoreRef &
   Pick<StoreDetail, 'plan'> & {
     why: FeatureReason;
+    /** We gave it to this store, also while its plan has it too or it is paused. */
+    given: boolean;
     /** The UTC days since `usedFrom` on which it was used, oldest first. Null: that can't be known. */
     used: readonly string[] | null;
     /** As at `StoreDetail`. A paused feature keeps the start of what Resume gives back. */
@@ -162,7 +164,8 @@ export type FeatureDetail = FeatureUse &
     now: FeatureStore[];
     /** Installed stores from which we took it. */
     taken: FeatureStore[];
-    /** Null when it isn't paused. `stores`: installed stores that have it again when it is resumed. */
+    /** Null when it isn't paused. `stores`: installed stores that have it again when it is resumed, and
+     * why they have it then. */
     pause: { since: string | null; stores: FeatureStore[] } | null;
     /** What happened at those of `now` that got it from us. */
     helped: { store: FeatureStore; help: Helped }[];
@@ -272,8 +275,14 @@ export type StoresChange = {
   until: string | null;
 };
 export type StoresPreview = {
-  /** What it does to each chosen store, by name. `until`: the end of the exception that it has now. */
-  stores: (ViewedStoreRef & { plan: KnownPlan | null; outcome: StoreOutcome; until: string | null })[];
+  /** What it does to each chosen store, by name. `until`: the end of the exception that it has now. `takenAt`: since when we
+   * took it, when that is why it is skipped and we know. */
+  stores: (ViewedStoreRef & {
+    plan: KnownPlan | null;
+    outcome: StoreOutcome;
+    until: string | null;
+    takenAt: string | null;
+  })[];
   /** How many of them are changed (`isChanged`). */
   changes: number;
   /** Paused: the outcomes are then what the stores have once it is resumed. */

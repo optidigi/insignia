@@ -380,13 +380,11 @@ export function createDashboardRepository(db: Kysely<Database>) {
      * what is about no store. */
     changes: ({
       shopId,
-      feature,
       ids,
       test,
       atMost,
     }: {
       shopId?: string;
-      feature?: string;
       ids?: readonly string[];
       test?: boolean;
       atMost: number;
@@ -400,8 +398,6 @@ export function createDashboardRepository(db: Kysely<Database>) {
           AND l.purchase_id=CASE WHEN c.subject ~ '^(order|email):' AND c.action IN ('order_problem_handled', 'store_asked')
             THEN split_part(c.subject, ':', 2)::uuid END
         WHERE (${shopId ?? null}::text IS NULL OR c.shop_id=${shopId ?? null})
-          AND (${feature ?? null}::text IS NULL
-            OR c.action IN ('feature_setting', 'feature_pause', 'store_exception') AND c.subject=${feature ?? null})
           AND (${ids ?? null}::bigint[] IS NULL OR c.change_id=ANY(${ids ?? null}::bigint[]))
           AND (${test ?? null}::boolean IS NULL OR CASE WHEN c.shop_id IS NULL
             THEN coalesce((c.new_value->>'test')::boolean, false) ELSE ${isTestStore} END=${test ?? null}::boolean)

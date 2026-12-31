@@ -355,7 +355,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
     const paused = await dashboard().feature(feature);
     expect(paused.pause).toMatchObject({
       since: expect.any(String),
-      stores: storeIds.map(() => ({ start: { group: 'Launch partners' }, why: 'paused' })),
+      stores: storeIds.map(() => ({ start: { group: 'Launch partners' }, why: 'given', given: true })),
     });
     expect(await pause('off')).toEqual({ saved: expect.any(String) });
     const newest = (await dashboard().everyChange()).slice(0, 4);
