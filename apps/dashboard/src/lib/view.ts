@@ -1,4 +1,4 @@
-/** Real merchants, or test stores. The view is in the address: each page has a twin under `/test`. */
+/** Real stores, or test stores. The view is in the address: each page has a twin under `/test`. */
 export type View = 'live' | 'test';
 
 export const viewOf = (path: string): View => (/^\/test(?=\/|$)/.test(path) ? 'test' : 'live');

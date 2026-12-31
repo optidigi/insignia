@@ -13,15 +13,14 @@ const input = Astro.url.searchParams;
 const feature = FEATURES.find((one) => one === input.get('feature'));
 const questions: Record<
   string,
-  { title: string; parent: string; back: '/features' | '/privacy' | `/features/${string}` } | undefined
+  { title: string; parent: string; back: '/privacy' | `/features/${string}` } | undefined
 > = {
   feature: feature && {
-    title: `Exception for “${featureNames[feature].name}”`,
+    title: `“${featureNames[feature].name}” for one store`,
     parent: 'Features',
     back: `/features/${feature}`,
   },
-  products: { title: 'Exception for the number of products', parent: 'Features', back: '/features/products' },
-  'test-store': { title: 'Add a test store', parent: 'Features', back: '/features' },
+  products: { title: 'Number of products for one store', parent: 'Features', back: '/features/products' },
   statistics: { title: 'Turn off statistics', parent: 'Privacy requests', back: '/privacy' },
 };
 const action = input.get('action') ?? '';
@@ -62,7 +61,6 @@ if (domain) {
       <form action={inView('/choose')} data-opens="dialog">
         <input type="hidden" name="action" value={action} />
         {feature && <input type="hidden" name="feature" value={feature} />}
-        {action === 'test-store' && <input type="hidden" name="to" value="on" />}
         <div class="stack">
           <div class="ask">
             <label for="domain">Store</label>

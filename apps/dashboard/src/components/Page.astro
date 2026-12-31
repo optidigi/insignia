@@ -10,6 +10,7 @@ interface Props {
   class?: string;
 }
 const { title, note, back, class: extra } = Astro.props;
+const bar = await Astro.slots.render('bar');
 ---
 
 <div class:list={['page', extra]}>
@@ -21,6 +22,6 @@ const { title, note, back, class: extra } = Astro.props;
     </div>
     <slot name="act" />
   </header>
-  {Astro.slots.has('bar') && <div class="bar"><slot name="bar" /></div>}
+  {bar?.trim() && <div class="bar" set:html={bar} />}
   <div class="body"><slot /></div>
 </div>

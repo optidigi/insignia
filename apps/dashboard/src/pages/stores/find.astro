@@ -3,7 +3,7 @@ import Chevron from '@lucide/astro/icons/chevron-right';
 import File from '@lucide/astro/icons/file';
 import AreaIcon from '../../components/AreaIcon.astro';
 import { count, shortDomain } from '../../lib/format.ts';
-import { issueHref, problemIssues } from '../../lib/issues.ts';
+import { errorIssues, issueHref, issueTitle, problemIssues } from '../../lib/issues.ts';
 import { storeHref, storesHref } from '../../lib/stores.ts';
 import { otherView, viewNames, viewPath } from '../../lib/view.ts';
 import { storeState } from '../../lib/words.ts';
@@ -14,15 +14,21 @@ const search = (Astro.url.searchParams.get('search') ?? '').trim().slice(0, 100)
 const { data, view, inView } = Astro.locals;
 const { stores: every, elsewhere, problems } = await data.find(search);
 const stores = search ? every : every.slice(0, 4);
-const issues = problemIssues(problems);
+const words = search.toLowerCase();
+const errors = search ? errorIssues(await data.knownCrashes(), data.now()) : [];
+const issues = [...errors.filter(({ title }) => title.toLowerCase().includes(words)), ...problemIssues(problems)].slice(
+  0,
+  4,
+);
 const pages = [
-  ['/', 'Home'],
-  ['/stores', 'Stores'],
-  ['/errors', 'Errors'],
-  ['/privacy', 'Privacy requests'],
-  ['/features', 'Features'],
-  ['/system', 'System'],
-].filter(([, name]) => name?.toLowerCase().includes(search.toLowerCase()));
+  { href: '/', name: 'Home' },
+  // Its numbers had a page of their own before.
+  { href: '/stores', name: 'Stores', also: 'analytics numbers' },
+  { href: '/features', name: 'Features' },
+  { href: '/errors', name: 'Errors' },
+  { href: '/system', name: 'System' },
+  { href: '/privacy', name: 'Privacy requests' },
+].filter(({ name, also = '' }) => `${name} ${also}`.toLowerCase().includes(words));
 const other = otherView(view);
 ---
 
@@ -41,7 +47,7 @@ const other = otherView(view);
   issues.length > 0 && (
     <Fragment>
       <p class="label">Problems</p>
-      {issues.map((issue) => <a id={`found-${issue.id}`} role="option" aria-selected="false" tabindex="-1" href={inView(issueHref(issue.id))}><AreaIcon area={issue.area} /><span class="text truncate">{issue.title}{issue.detail && <span class="quiet"> · {issue.detail}</span>}</span><span class="quiet small max-w-2/5 truncate">{issue.store ? shortDomain(issue.store.domain) : count(issue.stores, 'store')}</span></a>)}
+      {issues.map((issue) => <a id={`found-${issue.id}`} role="option" aria-selected="false" tabindex="-1" href={inView(issueHref(issue.id))}><AreaIcon area={issue.area} /><span class="text truncate">{issueTitle(issue, data.now())}{issue.detail && <span class="quiet"> · {issue.detail}</span>}</span><span class="quiet small max-w-2/5 truncate">{issue.store ? shortDomain(issue.store.domain) : issue.stores ? count(issue.stores, 'store') : ''}</span></a>)}
     </Fragment>
   )
 }
@@ -57,7 +63,7 @@ const other = otherView(view);
   pages.length > 0 && (
     <Fragment>
       <p class="label">Go to</p>
-      {pages.map(([href = '/', name]) => <a id={`found-page-${name}`.replaceAll(' ', '-')} role="option" aria-selected="false" tabindex="-1" href={inView(href)}><File class="icon" aria-hidden="true" /><span class="text">{name}</span></a>)}
+      {pages.map(({ href, name }) => <a id={`found-page-${name}`.replaceAll(' ', '-')} role="option" aria-selected="false" tabindex="-1" href={inView(href)}><File class="icon" aria-hidden="true" /><span class="text">{name}</span></a>)}
     </Fragment>
   )
 }

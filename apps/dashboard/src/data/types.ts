@@ -165,11 +165,7 @@ export type FeaturePreview = {
   chosen: number;
   mayBeChosen: number;
 };
-export type FeatureOverview = Counted & {
-  features: FeatureUse[];
-  /** The test stores that we marked. */
-  marked: ViewedStoreRef[];
-};
+export type FeatureOverview = Counted & { features: FeatureUse[] };
 
 export type DeletionRequest = {
   id: string;

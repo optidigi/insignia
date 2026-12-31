@@ -553,7 +553,6 @@ export function createDashboard(source: Source, view: View): DashboardData {
       return {
         ...(await countedStores()),
         features: await Promise.all(FEATURES.map(use)),
-        marked: (await everyInstalled()).filter(({ markedTest }) => markedTest).map(withView),
       };
     },
     async productLimits() {

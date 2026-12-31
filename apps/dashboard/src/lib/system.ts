@@ -8,10 +8,11 @@ const MINUTE = 60_000;
 const BACKUP_MAX_AGE = 26 * 60 * MINUTE;
 export type Check = {
   name: string;
-  state: 'good' | 'wait' | 'bad' | 'none';
+  /** `none`: there is nothing to check. `unknown`: the monitor on the server didn't tell. */
+  state: 'good' | 'wait' | 'bad' | 'none' | 'unknown';
   says: string;
   todo?: string;
-  /** Also in the list of problems, so Home doesn't count it twice. */
+  /** Also in the list of problems, so it isn't counted twice. */
   listed?: true;
 };
 
@@ -54,25 +55,30 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
       : 'All processed',
     ...(late && { todo: `Orders appear late in Insignia. ${COPY_REPORT}` }),
   });
-  if (monitor) {
-    const { backupAt, overdue } = monitor;
-    const old = !backupAt || age(backupAt) > BACKUP_MAX_AGE;
-    checks.push({
-      name: 'Backup',
-      state: old ? 'bad' : 'good',
-      says: backupAt ? `The last good one is from ${duration(age(backupAt))} ago` : 'No good one found',
-      ...(old && { todo: COPY_REPORT }),
-    });
-    if (overdue === null)
-      checks.push({ name: 'Deleting old data', state: 'none', says: 'Not counted in the last hour' });
-    else
-      checks.push({
-        name: 'Deleting old data',
-        state: overdue ? 'bad' : 'good',
-        says: overdue ? `${count(overdue, 'piece')} past the date` : 'On time',
-        ...(overdue && { todo: COPY_REPORT }),
-      });
-  }
+  const old = !monitor?.backupAt || age(monitor.backupAt) > BACKUP_MAX_AGE;
+  checks.push(
+    monitor
+      ? {
+          name: 'Backup',
+          state: old ? 'bad' : 'good',
+          says: monitor.backupAt
+            ? `The last good one is from ${duration(age(monitor.backupAt))} ago`
+            : 'No good one found',
+          ...(old && { todo: COPY_REPORT }),
+        }
+      : { name: 'Backup', state: 'unknown', says: 'The server doesn’t tell' },
+  );
+  const overdue = monitor?.overdue ?? null;
+  checks.push(
+    overdue === null
+      ? { name: 'Deleting old data', state: 'unknown', says: 'Not counted in the last hour' }
+      : {
+          name: 'Deleting old data',
+          state: overdue ? 'bad' : 'good',
+          says: overdue ? `${count(overdue, 'piece')} past the date` : 'On time',
+          ...(overdue && { todo: COPY_REPORT }),
+        },
+  );
   checks.push(
     schema.pending
       ? {
@@ -85,10 +91,9 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
   );
   return checks;
 }
-/** What nobody knows now, because the monitor on the server didn't tell. */
-export const unreadChecks = ({ monitor }: SystemOverview) =>
-  monitor ? (monitor.overdue === null ? ['Deleting old data'] : []) : ['Backup', 'Deleting old data'];
-/** What only System shows. */
+export const unreadChecks = (system: SystemOverview, now: Date) =>
+  systemChecks(system, now).flatMap(({ state, name }) => (state === 'unknown' ? name : []));
+/** What isn't also a problem in the list. */
 export const systemProblems = (system: SystemOverview, now: Date) =>
   systemChecks(system, now).filter(({ state, listed }) => state === 'bad' && !listed);
 export const checkReport = ({ name, says }: Check, system: SystemOverview, now: Date) =>

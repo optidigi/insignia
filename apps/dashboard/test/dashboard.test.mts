@@ -13,7 +13,7 @@ import {
 } from '../src/data/dashboard.ts';
 import type { Audience, Change, KnownPlan, Problem, ProblemKind, ViewedStoreRef } from '../src/data/types.ts';
 import { ownPath } from '../src/lib/back.ts';
-import { errorIssues, problemAction, problemIssue, problemIssues } from '../src/lib/issues.ts';
+import { errorIssues, issueTitle, problemAction, problemIssue, problemIssues } from '../src/lib/issues.ts';
 import { storeMessage, toldTo } from '../src/lib/messages.ts';
 import { isPressing, needsUsNow } from '../src/lib/problems.ts';
 import { readTodo } from '../src/lib/todo.ts';
@@ -180,10 +180,8 @@ test('Features and System say the same in both views', async () => {
   assert.deepEqual(await live.features(), await own.features());
   assert.deepEqual(await live.system(), await own.system());
   assert.deepEqual(await live.everyChange(), await own.everyChange());
-  const { merchants, marked, features } = await live.features();
+  const { merchants, features } = await live.features();
   assert.equal(merchants, await installed('live'));
-  // The other company's store isn't ours to try a feature on.
-  assert.equal(marked.length, (await installed('test')) - 1);
   for (const { by } of features)
     assert.equal(
       Object.values(by).reduce((sum, stores) => sum + stores),
@@ -321,15 +319,50 @@ test('a report about a deadline says when it needs us again, and near it not eve
   assert.match(reportReturns(null, now), /still seen more than 7 days later/);
 });
 
-test('a failed privacy message has its deadline on Home, also once it was passed on, and is counted once', async () => {
-  const [found] = (await sample().problems()).filter(({ kind }) => kind === 'message-failed');
+test('worst first: what grows or is nearly too late, then what stops a store, then the rest', async () => {
+  const day = 24 * 60 * 60_000;
+  const found = await sample().problems();
+  const first = (kind: ProblemKind) => found.find((problem) => problem.kind === kind) as Problem;
+  const due = (days: number) => ({
+    ...first('erasure-held'),
+    id: `due-${days}`,
+    dueAt: new Date(+now + days * day).toISOString(),
+  });
+  const crashes = await sample().crashes();
+  assert.ok(crashes.state === 'read' && crashes.groups[0]);
+  const crash = (id: string, days: number[], age = 0) => ({
+    ...(crashes.groups[0] as (typeof crashes.groups)[0]),
+    id,
+    days: [...Array(30 - days.length).fill(0), ...days],
+    lastSeenAt: new Date(+now - age * day).toISOString(),
+  });
+  const groups = [crash('old', [1], 9), crash('steady', [5, 5, 5, 4]), crash('growing', [1, 0, 3, 4])];
+  const problems = [first('order-unread'), first('connection-lost'), due(20)];
+  const read = (more: Problem[]) =>
+    readTodo({ problems: [...problems, ...more], crashes: { state: 'read', groups }, system: null }, now).needs;
+  assert.deepEqual(
+    read([]).map(({ id }) => id),
+    ['growing', first('connection-lost').id, 'steady', 'due-20', first('order-unread').id, 'old'],
+  );
+  // Deadlines at one store stand together, under the closest.
+  assert.deepEqual(
+    read([{ ...due(3), store: { id: 's2', domain: 'two.myshopify.com' } }])
+      .map(({ id }) => id)
+      .slice(0, 2),
+    ['growing', 'due-3'],
+  );
+});
+
+test('a stuck privacy request is counted once, and no more after its report was passed on', async () => {
+  const [found] = (await sample().problems()).filter(({ kind }) => kind === 'erasure-held');
   assert.ok(found?.dueAt);
   const todo = (asked: Problem['asked']) =>
     readTodo({ problems: [{ ...found, asked }], crashes: { state: 'read', groups: [] }, system: null }, now);
   const open = todo(null);
-  assert.deepEqual([open.count, open.urgent.length, open.passedSoon.length, open.errors.all.length], [1, 1, 0, 1]);
+  assert.deepEqual([open.count, open.open, open.passed.length], [1, 1, 0]);
+  assert.equal(open.needs[0] && issueTitle(open.needs[0], now), '19 days left to delete a store’s data');
   const passed = todo({ at: now.toISOString(), by: 'a@example.com' });
-  assert.deepEqual([passed.count, passed.passedSoon.length, passed.errors.passed.length], [0, 1, 1]);
+  assert.deepEqual([passed.count, passed.open, passed.passed.length], [0, 0, 1]);
 });
 
 test('there is a message for the store only where it can do something', async () => {
@@ -396,11 +429,7 @@ test('every problem that needs us is one job on Home, and none once the store wa
     const { job } = problemIssue({ first: problem, all: [problem] });
     assert.equal(job, needsUsNow(problem) ? jobs[problem.kind] : null, problem.kind);
   }
-  const count = (some: Problem[]) => {
-    const { jobs, other, urgent, count } = readTodo({ problems: some, crashes: { state: 'off' }, system: null }, now);
-    assert.equal(Object.values(jobs).flat().length + other.length + urgent.length, count);
-    return count;
-  };
+  const count = (some: Problem[]) => readTodo({ problems: some, crashes: { state: 'off' }, system: null }, now).count;
   assert.equal(count(problems), problemIssues(problems.filter(needsUsNow)).length);
   const told = problems.map((problem) => ({ ...problem, asked: { at: now.toISOString(), by: 'a@example.com' } }));
   assert.equal(count(told), 0);
@@ -412,7 +441,7 @@ test('Home never says that all is fine while a part of the monitor is unknown', 
       (source) => ({ background: async () => ({ ...(await source.background()), monitor }) }),
       view,
     );
-    return readTodo({ problems: [], crashes: { state: 'off' }, system: await dashboard.system() }, now).unread;
+    return readTodo({ problems: [], crashes: { state: 'off' }, system: await dashboard.system() }, now).unread.checks;
   };
   const backupAt = now.toISOString();
   assert.deepEqual(await unread({ backupAt, overdue: 0 }), []);

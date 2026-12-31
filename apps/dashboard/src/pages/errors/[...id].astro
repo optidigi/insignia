@@ -21,11 +21,12 @@ import {
   issueId,
   issueReport,
   issueStates,
+  issueTitle,
   problemAction,
   problemIssue,
   reported,
 } from '../../lib/issues.ts';
-import { groupProblems, problemPlace } from '../../lib/problems.ts';
+import { groupProblems } from '../../lib/problems.ts';
 import { storeHref } from '../../lib/stores.ts';
 import { viewPath } from '../../lib/view.ts';
 import { problemTitle, reportReturns } from '../../lib/words.ts';
@@ -40,11 +41,8 @@ if (!issue) {
   return other ? Astro.redirect(viewPath(other, Astro.url.pathname + Astro.url.search)) : Astro.rewrite('/404');
 }
 const { store, problems, state } = issue;
-const back =
-  cameFrom(Astro.url, Astro.request, view) ??
-  (group && problemPlace(group.first) === '/privacy'
-    ? { href: '/privacy', name: 'Privacy requests' }
-    : { href: '/errors', name: 'Errors' });
+const title = issueTitle(issue, data.now());
+const back = cameFrom(Astro.url, Astro.request, view) ?? { href: '/errors', name: 'Errors' };
 const everywhere = group?.first.kind === 'shopify-unreachable' && problems.length > 1;
 const canHandle = group && problemAction(group.first) === 'handled';
 const report = issueReport(issue);
@@ -53,9 +51,9 @@ const placed = inView(back.href);
 const where = known?.error.storeRefs ?? [];
 ---
 
-<Layout title={issue.title} parent={back.href.startsWith('/stores') ? '/stores' : back.href.startsWith('/privacy') ? '/privacy' : '/errors'}>
-  <Page title={issue.title} note={issueStates[state]} back={back}>
-    <Panel title={issue.title} back={back.href}>
+<Layout title={title} parent={back.href.startsWith('/stores') ? '/stores' : back.href.startsWith('/privacy') ? '/privacy' : '/errors'}>
+  <Page title={title} note={issueStates[state]} back={back}>
+    <Panel title={title} back={back.href}>
       <p slot="under"><Status kind={state === 'asked' || state === 'passed' ? 'wait' : state}>{issueStates[state]}</Status></p>
       <div class="stack" data-copying={issue.job === 'write' ? '' : undefined}>
         {store && <p><StoreName store={store} />{issue.detail && <span class="quiet wrap-anywhere"> · {issue.detail}</span>}</p>}
@@ -110,7 +108,7 @@ const where = known?.error.storeRefs ?? [];
         </dl>
       </div>
       <div class="end">
-        {report && <CopyReport text={report} about={issue.told ? undefined : { problems: reported(issue), back: placed }} below primary={state === 'bug' || issue.job === 'report'} />}
+        {report && <CopyReport text={report} about={issue.told ? undefined : { problems: reported(issue), back: placed }} below primary={issue.job === 'report'} />}
         {known && <a class="button" href={known.error.url} rel="noreferrer">Details in PostHog<Out class="out" aria-hidden="true" /></a>}
         {store && <a class="button" href={inView(storeHref(store.id))}>Open the store</a>}
         {store && issue.message && <a class="button" href="https://partners.shopify.com" rel="noreferrer">Find contact<Out class="out" aria-hidden="true" /></a>}
