@@ -352,6 +352,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
         "INSERT INTO store_exceptions (shop_id, name, allowed) VALUES ('any', 'm5.logo-later', true)",
         'DELETE FROM store_exceptions',
         'SELECT 1 FROM operator_changes',
+        'SELECT 1 FROM store_groups',
         "UPDATE store_plans SET plan='pro'",
         'INSERT INTO analytics_deletions VALUES (gen_random_uuid())',
         'SELECT overlays FROM merchant_preferences',

@@ -19,6 +19,7 @@ export const byPlan: StoreSwitches = {
   testStore: false,
   developmentStore: false,
   audiences: {},
+  paused: [],
   exceptions: {},
 };
 type Overrides = { [K in keyof DurableCore]?: Partial<DurableCore[K]> };

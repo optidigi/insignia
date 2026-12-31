@@ -316,8 +316,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(120);
-      expect(names.slice(-61)).toEqual([
+      expect(names).toHaveLength(121);
+      expect(names.slice(-62)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -379,6 +379,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261231000600_store_asked.sql',
         '20261231000700_worker_store_switches.sql',
         '20261231000800_feature_share.sql',
+        '20261231000900_store_groups.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -495,6 +496,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         testStore: false,
         developmentStore: true,
         audiences: {},
+        paused: [],
         exceptions: {},
       });
       for (const refused of [
@@ -505,6 +507,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         "UPDATE feature_settings SET audience='everyone'",
         'DELETE FROM store_exceptions',
         'SELECT 1 FROM operator_changes',
+        'SELECT 1 FROM store_groups',
+        'SELECT 1 FROM store_group_members',
       ])
         await expect(web.query(refused)).rejects.toMatchObject({ code: '42501' });
       await expect(web.query('DELETE FROM merchant_preferences WHERE false')).rejects.toMatchObject({ code: '42501' });

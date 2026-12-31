@@ -89,7 +89,7 @@ async function few(facts: Record<string, Partial<StoreFacts>>, more: Partial<Sou
   }));
   return dashboard('quiet', () => ({
     stores: async () => stores,
-    switches: async () => ({ audiences: {}, exceptions: [] }),
+    switches: async () => ({ audiences: {}, paused: [], exceptions: [] }),
     ...more,
   }));
 }
@@ -126,6 +126,28 @@ test('a filter leaves out what we don’t know, and says of how many stores', as
   ] satisfies [StoreFilter, string, number][])
     assert.deepEqual([await names(board, filter), await unknown(filter)], [found, planUnknown], JSON.stringify(filter));
   assert.equal((await board.stores({ filter: { plan: 'pro' }, period: 30 })).removed, null);
+});
+
+test('a filter on a group or a feature follows a change of the group and a pause', async () => {
+  const board = dashboard('busy');
+  const found = async (filter: StoreFilter) =>
+    (await board.stores({ filter, period: 30 })).stores.map(({ domain, plan }) => [shortDomain(domain), plan?.plan]);
+  const id = (await board.groups()).find(({ name }) => name === 'Launch partners')?.id ?? '';
+  const before = await found({ group: id });
+  const [first] = (await board.stores({ filter: { group: id }, period: 30 })).stores;
+  assert.equal(await board.changeGroup(id, { add: [], remove: [first?.id ?? ''] }), 'saved');
+  assert.deepEqual(await found({ group: id }), before.slice(1));
+
+  const feature = 'm5.production-tools';
+  const had = await found({ feature });
+  assert.ok(had.some(([, plan]) => plan === 'free'));
+  const change = { action: 'pause', feature, to: 'on' } as const;
+  const { version = '' } = (await board.changeContext(change)) ?? {};
+  assert.ok((await board.apply(change, version, 'a@example.com', 'It fails')) !== 'changed-meanwhile');
+  assert.deepEqual(
+    await found({ feature }),
+    had.filter(([, plan]) => plan === 'pro'),
+  );
 });
 
 test('periods are whole UTC days up to yesterday', async () => {

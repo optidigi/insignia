@@ -18,13 +18,15 @@ const SUBJECTS: Record<string, string> = {
   message: 'a message from Shopify',
 };
 
-function readLogged({ id, at, by, store, reason, ...entry }: DashboardChange): LoggedChange {
+function readLogged({ id, at, by, store, group, reason, ...entry }: DashboardChange): LoggedChange {
   const storeId = store?.id ?? '';
   const about = entry.about ?? '';
   const change = ((): Change => {
     switch (entry.action) {
       case 'feature_setting':
         return { action: 'audience', feature: about, to: entry.to } as Change;
+      case 'feature_pause':
+        return { action: 'pause', feature: about, to: entry.to ? 'on' : 'off' } as Change;
       case 'store_exception': {
         const to = entry.to as Exception;
         const until = to?.endsAt ?? null;
@@ -57,7 +59,7 @@ function readLogged({ id, at, by, store, reason, ...entry }: DashboardChange): L
     ? `“${told.title}”`
     : (entry.order ?? (order ? `Shopify ID ${order}` : (SUBJECTS[about.split(':')[0] ?? ''] ?? null)));
   const report = told !== null && (told.kind === 'posthog-error' || toldTo(told.kind) === 'report');
-  return { id, at, by, store, change, subject, report, reason };
+  return { id, at, by, store, change, subject, report, group, reason };
 }
 
 /** The day that the Designer's daily totals went live. */
@@ -89,7 +91,17 @@ export function createLiveSource(from: {
     const by = { operator, reason };
     switch (change.action) {
       case 'audience':
-        return board.setAudience(by, change.feature, { from: seen.audience, to: change.to });
+        return board.setAudience(by, change.feature, {
+          from: seen.audience,
+          to: change.to,
+          paused: seen.paused,
+        });
+      case 'pause':
+        return board.setPaused(by, change.feature, {
+          from: seen.paused,
+          to: change.to === 'on',
+          audience: seen.audience,
+        });
       case 'feature':
         return board.setException(by, change.storeId, {
           name: change.feature,
@@ -115,16 +127,15 @@ export function createLiveSource(from: {
     now,
     stores: facts.stores,
     erased: facts.erased,
-    // Part A of the dashboard's new shape stores them.
-    groups: async () => [],
     countedSince: COUNTED_SINCE,
     designerUse: from.designerUse,
     featureUse: from.featureUse,
     eventsUrl: from.eventsUrl,
     async switches() {
-      const { audiences, exceptions } = await board.list();
+      const { audiences, paused, exceptions } = await board.list();
       return {
         audiences,
+        paused,
         exceptions: exceptions.map(({ shopId, name, allowed, places, endsAt }) => ({
           storeId: shopId,
           name,
@@ -168,6 +179,17 @@ export function createLiveSource(from: {
         atMost,
       });
       return found.map(readLogged);
+    },
+    history: board.history,
+    groups: board.groups,
+    makeGroup: board.makeGroup,
+    renameGroup: board.renameGroup,
+    deleteGroup: board.deleteGroup,
+    changeGroup: board.changeGroup,
+    async writeStores({ action, feature, until, groupId }, seen, seenAt, operator, reason) {
+      const by = { operator, reason };
+      const done = await board.changeStores(by, { action, feature, endsAt: until, groupId, seen, seenAt });
+      return done === 'gone' ? 'changed-meanwhile' : done;
     },
     async write(change, seen, by, reason) {
       const done = await perform(change, seen, by, reason);

@@ -1,4 +1,4 @@
-import type { FeatureReason } from '@insignia/application';
+import type { FeatureReason, FeatureStart, StoreOutcome, StoresAction } from '@insignia/application';
 import { type FeatureAudience, SWITCHABLE_FEATURES, type SwitchableFeature } from '@insignia/contracts';
 import type { View } from '../lib/view.ts';
 import type { StoreGroup } from './filter.ts';
@@ -63,7 +63,8 @@ export type StoreProduct = {
 export type StoreDetail = StoreSummary & {
   /** What the store ticked, plus what the database proves: a live product and a recorded order. */
   setup: { step: SetupStep; done: boolean }[];
-  features: StoreFeature[];
+  /** `start`: since when, and by which group. Null when the plan decides, when it has nothing, or when nobody knows. */
+  features: (StoreFeature & { start: FeatureStart | null })[];
   productLimit: ProductLimit;
   products: { total: number; newest: StoreProduct[] };
   /** Why it is a test store. Only our own mark can be changed, and only it gives early access to features. */
@@ -127,6 +128,8 @@ export type FoundUse =
 export type FeatureUse = {
   feature: FeatureId;
   audience: Audience;
+  /** Then only a plan gives it, whatever the audience and the exceptions say. */
+  paused: boolean;
   /** Merchants that have it. */
   has: number;
   /** Installed merchants, by the reason they have it or not. */
@@ -141,6 +144,10 @@ export type FeatureStore = ViewedStoreRef &
   Pick<StoreDetail, 'plan' | 'statistics' | 'uninstalledAt'> & {
     why: FeatureReason;
     lastUsed: string | null;
+    /** As at `StoreDetail`. A paused feature keeps the start of what Resume gives back. */
+    start: FeatureStart | null;
+    /** Until when, for a store that was given it or from which it was taken. Null: no end. */
+    until: string | null;
   };
 /** `usedSince`: the first UTC day that use is counted, when that is less than 30 days ago. */
 type Counted = { merchants: number; plansUnknown: number; statisticsOff: number; usedSince: string | null };
@@ -149,11 +156,17 @@ export type FeatureDetail = FeatureUse &
     /** Merchants that have it now, and merchants that used it but surely don't have it now. */
     now: FeatureStore[];
     before: FeatureStore[];
+    /** Installed merchants from which we took it. */
+    taken: FeatureStore[];
+    /** Null when it isn't paused. `stores`: installed merchants that have it again when it is resumed. */
+    pause: { since: string | null; stores: FeatureStore[] } | null;
     changes: LoggedChange[];
   };
-/** What another choice of who gets a feature does to the installed stores of both views. */
+/** What another choice of who gets a feature, a pause or its end does to the installed stores of both views. */
 export type FeaturePreview = {
   now: Audience;
+  /** Whether it is paused now. */
+  paused: boolean;
   gain: ViewedStoreRef[];
   lose: ViewedStoreRef[];
   /** We don't know their plan. It changes for them unless their plan has the feature. */
@@ -227,14 +240,37 @@ export type Change =
   | { action: 'test-store'; storeId: string; to: 'on' | 'off' }
   | { action: 'statistics'; storeId: string; to: 'off'; erase: boolean }
   | { action: 'audience'; feature: FeatureId; to: Audience }
+  /** `on` pauses the feature, `off` resumes it. */
+  | { action: 'pause'; feature: FeatureId; to: 'on' | 'off' }
   | { action: 'retry'; problemId: string }
   | { action: 'handled'; problemId: string }
   /** `sent`: we wrote to the store about it, or passed on the report. `again`: that is taken back. The problem can also
    * be an error from PostHog, by its ID there. */
   | { action: 'asked'; problemId: string; to: 'sent' | 'again' };
 
-/** Who gets a feature has a dialog of its own. */
-export type OtherChange = Exclude<Change, { action: 'audience' }>;
+/** Who gets a feature, and its pause, have a dialog of their own. */
+export type OtherChange = Exclude<Change, { action: 'audience' | 'pause' }>;
+
+/** One change for at most `MAX_STORES_AT_ONCE` stores; more than that is an error. It is all saved or nothing is.
+ * `until` counts for `give` and `end-date`. `groupId`: when these are stores of that group, chosen as a group. */
+export type StoresChange = {
+  action: StoresAction;
+  feature: FeatureId;
+  storeIds: readonly string[];
+  groupId: string | null;
+  until: string | null;
+};
+export type StoresPreview = {
+  /** What it does to each chosen store, by name. `until`: the end of the exception that it has now. */
+  stores: (ViewedStoreRef & { plan: KnownPlan | null; outcome: StoreOutcome; until: string | null })[];
+  /** How many of them are changed (`isChanged`). */
+  changes: number;
+  /** Paused: the outcomes are then what the stores have once it is resumed. */
+  paused: boolean;
+  group: { id: string; name: string } | null;
+  /** Saving names it, so that nothing is saved over what changed meanwhile. */
+  version: string;
+};
 
 export type LoggedChange = {
   id: string;
@@ -246,6 +282,8 @@ export type LoggedChange = {
   subject: string | null;
   /** `asked` was about a report, not about a message to the store. */
   report: boolean;
+  /** The name that the group has now with which a store was given a feature. Null once the group is deleted. */
+  group: string | null;
   /** Null only where `needsReason` asks for none. */
   reason: string | null;
 };
@@ -254,7 +292,7 @@ export type ChangeContext = {
   problem: Problem | null;
   /** An error that PostHog has. */
   error: CrashGroup | null;
-  /** Only for who gets a feature. */
+  /** Only for who gets a feature, and its pause. */
   preview: FeaturePreview | null;
   /** What it is now. Saving names it, so that a change made meanwhile isn't overwritten. */
   version: string;
@@ -269,7 +307,6 @@ export interface DashboardData {
   stores(query: StoreQuery): Promise<StoreNumbers>;
   /** What the shoppers of the same stores did in the Designer. This one waits for PostHog. */
   cart(query: StoreQuery): Promise<Cart>;
-  groups(): Promise<StoreGroup[]>;
   store(id: string): Promise<StoreDetail | null>;
   /** The first six stores with this in their address, and how many the other view has. Also the first four open problems
    * with it in their title, subject or store. Without a search: the stores that need us. */
@@ -303,6 +340,25 @@ export interface DashboardData {
     by: string,
     reason: string | null,
   ): Promise<{ saved: string | null } | 'changed-meanwhile'>;
-  /** What these IDs from `apply` are about. */
+  /** Null when a store or the group isn't there anymore, or a store isn't in the group. */
+  previewStores(change: StoresChange): Promise<StoresPreview | null>;
+  /** As `apply`, with one line in the log per changed store. `saved` has their IDs with commas in between, as the pages
+   * take them. */
+  applyStores(
+    change: StoresChange,
+    version: string,
+    by: string,
+    reason: string,
+  ): Promise<{ saved: string | null } | 'changed-meanwhile'>;
+  /** By name, with their stores of this view, also ones that removed Insignia. `elsewhere`: how many more the other view
+   * has; a group with only those isn't here. Groups change nothing for their stores, so they need no reason and aren't
+   * in the log. */
+  groups(): Promise<(StoreGroup & { elsewhere: number })[]>;
+  /** The name has 1 to `MAX_GROUP_NAME` characters. `gone`: a store isn't there anymore. */
+  makeGroup(name: string, storeIds: readonly string[]): Promise<{ id: string } | 'gone' | 'name-taken'>;
+  renameGroup(id: string, name: string): Promise<'saved' | 'gone' | 'name-taken'>;
+  deleteGroup(id: string): Promise<'saved' | 'gone'>;
+  changeGroup(id: string, stores: { add: readonly string[]; remove: readonly string[] }): Promise<'saved' | 'gone'>;
+  /** What these IDs from `apply` and `applyStores` are about. */
   saved(ids: readonly string[]): Promise<LoggedChange[]>;
 }

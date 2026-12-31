@@ -16,6 +16,10 @@ export type StoreException = {
   /** From this moment on it no longer counts. */
   endsAt: string | null;
 };
+/** One change gives a feature to at most so many stores, or takes it back. */
+export const MAX_STORES_AT_ONCE = 100;
+export const MAX_GROUP_NAME = 60;
+
 /** Stored facts, not the decision: `decideFeature` in the application package decides. */
 export type StoreSwitches = {
   shopId: string;
@@ -25,5 +29,7 @@ export type StoreSwitches = {
   developmentStore: boolean;
   /** Left out: by plan. */
   audiences: { [feature in SwitchableFeature]?: FeatureAudience };
+  /** Only a plan gives these now. Who had one by us keeps its audience and exceptions, and has it again afterwards. */
+  paused: readonly SwitchableFeature[];
   exceptions: { [name in SwitchableFeature | typeof INCLUDED_PRODUCTS]?: StoreException };
 };

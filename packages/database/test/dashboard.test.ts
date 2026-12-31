@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import type { Kysely } from 'kysely';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { countStores, spanOf } from '../../../apps/dashboard/src/data/numbers.ts';
-import { createDatabase, type Database, withTransaction } from '../src/client/database.js';
-import { createDashboardFacts, createSwitchboard, type DashboardFacts, type Switchboard } from '../src/index.js';
+import { type Database, withTransaction } from '../src/client/database.js';
+import type { DashboardFacts, Switchboard } from '../src/index.js';
 import { CONFIG_DRAFT_STORAGE_VERSION, createConfigRepositoryInternal } from '../src/repositories/config.js';
 import { listConfiguredProducts } from '../src/repositories/config-summary.js';
 import { markShopifyProductDeleted } from '../src/repositories/product-presence.js';
 import { createPublicationRepository } from '../src/repositories/publication.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
+import { type DashboardDatabase, openDashboardDatabase } from './support/dashboard-database.js';
 import {
   createErasableShop,
   type ErasableShop,
@@ -18,7 +18,7 @@ import {
   reinstallShop,
   uninstallShop,
 } from './support/erasable-shop.js';
-import { migrate, migrations } from './support/migrated-database.js';
+import { migrations } from './support/migrated-database.js';
 
 const by = { operator: 'owner@example.com', reason: 'Asked for it' };
 /** Of two at the same moment, one is written. */
@@ -28,8 +28,7 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
 /** A database of its own, because the facts are about every store, and the role as it is in production. */
 describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30_000 }, () => {
-  const name = `dashboard_${randomUUID().replaceAll('-', '')}`;
-  let admin: Pool;
+  let database: DashboardDatabase;
   let owner: Pool;
   let db: Kysely<Database>;
   let pool: Pool;
@@ -93,36 +92,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
   }
 
   beforeAll(async () => {
-    const address = new URL(process.env.DATABASE_URL!);
-    address.pathname = `/${name}`;
-    admin = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
-    await admin.query(`CREATE DATABASE ${name}`);
-    owner = new Pool({ connectionString: address.href, max: 4 });
-    await migrate(owner, address.href);
-    db = createDatabase(owner);
-    const role = await readFile(
-      new URL('../../../scripts/database/dashboard-role.sql', import.meta.url).pathname,
-      'utf8',
-    );
-    // Twice: it is run again after each change of the file.
-    await owner.query(role);
-    await owner.query(role);
-    const password = randomUUID();
-    await owner.query(`ALTER ROLE insignia_dashboard PASSWORD '${password}'`);
-    address.username = 'insignia_dashboard';
-    address.password = password;
-    pool = new Pool({ connectionString: address.href, max: 3 });
-    facts = createDashboardFacts(pool);
-    board = createSwitchboard(pool);
+    database = await openDashboardDatabase();
+    ({ owner, db, pool, facts, board } = database);
     shop = await createErasableShop(db);
   }, 120_000);
-  afterAll(async () => {
-    await pool?.end();
-    await db?.destroy();
-    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
-    await admin.query('DROP ROLE IF EXISTS insignia_dashboard');
-    await admin.end();
-  });
+  afterAll(() => database?.close());
 
   it('may read what the screens show and nothing private, and may write only its own changes', async () => {
     const { rows } = await pool.query<{ privilege: string; at: string }>(
@@ -131,7 +105,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
        WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','m','f') AND a.attnum>0 AND NOT a.attisdropped
          AND has_column_privilege(c.oid, a.attnum, p.privilege) ORDER BY 1, 2`,
     );
-    const may = (privilege: string, skip = /^(feature_settings|store_exceptions|test_stores)\./) =>
+    const may = (privilege: string, skip = /^(feature_settings|store_exceptions|test_stores|store_group_members)\./) =>
       rows.filter((row) => row.privilege === privilege && !skip.test(row.at)).map(({ at }) => at);
     expect(
       may('SELECT').filter((at) => /envelope|secret|token|payload|hash|digest|key|draft|email|manifest/.test(at)),
@@ -150,18 +124,27 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       'purchase_discovery_skips.last_attempt_at',
       'purchase_discovery_skips.skipped_at',
       'shops.updated_at',
+      'store_groups.name',
     ]);
-    expect(may('INSERT')).toEqual(
-      ['action', 'new_value', 'old_value', 'operator', 'reason', 'shop_id', 'subject'].map(
+    expect(may('INSERT')).toEqual([
+      ...['action', 'group_id', 'new_value', 'old_value', 'operator', 'reason', 'shop_id', 'subject'].map(
         (column) => `operator_changes.${column}`,
       ),
-    );
+      'store_groups.name',
+    ]);
+    expect(may('UPDATE', /^$/).filter((at) => at.startsWith('store_group_members.'))).toEqual([]);
     expect(may('REFERENCES', /^$/)).toEqual([]);
     const { rows: tables } = await pool.query(
       `SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p','v')
          AND has_table_privilege(oid, 'DELETE,TRUNCATE,TRIGGER') ORDER BY 1`,
     );
-    expect(tables.map(({ relname }) => relname)).toEqual(['feature_settings', 'store_exceptions', 'test_stores']);
+    expect(tables.map(({ relname }) => relname)).toEqual([
+      'feature_settings',
+      'store_exceptions',
+      'store_group_members',
+      'store_groups',
+      'test_stores',
+    ]);
     const { rows: functions } = await pool.query(
       `SELECT proname FROM pg_proc WHERE pronamespace='public'::regnamespace AND prosecdef
          AND prorettype NOT IN ('trigger'::regtype,'event_trigger'::regtype) AND has_function_privilege(oid, 'EXECUTE')`,
@@ -608,10 +591,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     const latest = async (test: boolean) => (await facts.changes({ test, atMost: 1 })).map(({ store }) => store?.id);
     expect(await latest(true)).toEqual([ours.shopId]);
     expect(await latest(false)).not.toEqual([ours.shopId]);
-    await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'everyone' });
+    await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'everyone', paused: false });
     expect(await latest(true)).toEqual([ours.shopId]);
     expect(await facts.changes({ test: false, atMost: 1 })).toMatchObject([{ action: 'feature_setting', store: null }]);
-    await board.setAudience(by, 'm5.copy-setup', { from: 'everyone', to: 'plan' });
+    await board.setAudience(by, 'm5.copy-setup', { from: 'everyone', to: 'plan', paused: false });
     await uninstallShop(db, ours);
   });
 

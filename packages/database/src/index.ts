@@ -70,7 +70,7 @@ export {
   type WebhookQueueHandoffState,
 } from './repositories/shopify-webhooks.js';
 export type { StoreAnalytics, StoreAnalyticsRepository } from './repositories/store-analytics.js';
-export type { Operator, OperatorChange, SwitchList } from './repositories/store-switches.js';
+export type { Operator, OperatorChange, StoresChange, SwitchList } from './repositories/store-switches.js';
 export type {
   ActiveAuthorizationScope,
   ManagedInstallationIdentity,

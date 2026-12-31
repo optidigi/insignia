@@ -1,5 +1,15 @@
 import { createHash } from 'node:crypto';
-import { decideFeature, exceptionEnded, PLAN_FEATURES } from '@insignia/application';
+import {
+  decideFeature,
+  exceptionEnded,
+  type FeatureStart,
+  featureStart,
+  isChanged,
+  type KnownStore,
+  planGrant,
+  type SwitchEvent,
+  storeOutcome,
+} from '@insignia/application';
 import { DAY, shortDomain } from '../lib/format.ts';
 import { errorIssue } from '../lib/issues.ts';
 import { toldTo } from '../lib/messages.ts';
@@ -31,6 +41,7 @@ import {
   type FeatureDetail,
   type FeatureId,
   type FeaturePreview,
+  type FeatureStore,
   type FeatureUse,
   type FoundUse,
   type KnownPlan,
@@ -41,6 +52,8 @@ import {
   type StoreFeature,
   type StoreRef,
   type StoreSummary,
+  type StoresChange,
+  type StoresPreview,
   type SystemOverview,
 } from './types.ts';
 
@@ -76,11 +89,13 @@ export type StoredException = {
 export type Switches = {
   /** Left out: by plan. */
   audiences: { [feature in FeatureId]?: Audience };
+  paused: readonly FeatureId[];
   exceptions: readonly StoredException[];
 };
 /** What a change is about, as the page showed it. Only what fits the change matters. */
 export type Seen = {
   audience: Audience;
+  paused: boolean;
   exception: StoredException | null;
   markedTest: boolean;
   statistics: boolean;
@@ -126,6 +141,21 @@ export interface Source {
     view?: View;
     atMost: number;
   }): Promise<LoggedChange[]>;
+  /** What the log says about who has a feature, oldest first. */
+  history(): Promise<readonly SwitchEvent[]>;
+  /** Of the stores of both views. */
+  makeGroup: DashboardData['makeGroup'];
+  renameGroup: DashboardData['renameGroup'];
+  deleteGroup: DashboardData['deleteGroup'];
+  changeGroup: DashboardData['changeGroup'];
+  /** `seen`: every chosen store, as it was at `seenAt`. All of them are changed and logged, or none. */
+  writeStores(
+    change: StoresChange,
+    seen: readonly KnownStore[],
+    seenAt: Date,
+    by: string,
+    reason: string,
+  ): Promise<{ ids: readonly string[] } | 'unchanged' | 'changed-meanwhile'>;
   /** Changes it and logs it in one transaction, which also checks that it is still as `seen`. */
   write(
     change: Change,
@@ -140,24 +170,28 @@ const COUNTED_AGAIN: readonly FeatureId[] = ['m5.logo-later'];
 const planLimit = (plan: Plan | undefined): number | null | undefined =>
   plan === 'free' ? 1 : plan === undefined || plan === 'none' ? undefined : null;
 
-const grantOf = (known: KnownPlan | null) =>
-  !known ? null : known.plan === 'none' ? known.plan : { features: PLAN_FEATURES[known.plan] };
+type Settings = Pick<Switches, 'audiences' | 'paused'>;
+const grantOf = (known: KnownPlan | null) => planGrant(known?.plan ?? null);
+/** A store as the application's rules take it. */
+const knownStore = (store: Store, { audiences, paused }: Settings): KnownStore => ({
+  shopId: store.id,
+  testStore: store.markedTest,
+  developmentStore: store.developmentStore,
+  audiences,
+  paused,
+  exceptions: Object.fromEntries(store.exceptions.map((one) => [one.name, one])),
+  plan: store.plan?.plan ?? null,
+  uninstalled: store.uninstalledAt !== null,
+});
 /** What the application decides, and why. */
 function resolveFeature(
   store: Store,
-  audiences: Switches['audiences'],
+  settings: Settings,
   feature: FeatureId,
   now: Date,
   plan = grantOf(store.plan),
 ): StoreFeature {
-  const { id: shopId, markedTest: testStore, developmentStore } = store;
-  const exceptions = Object.fromEntries(store.exceptions.map((one) => [one.name, one]));
-  const { allowed, reason } = decideFeature(
-    plan,
-    { shopId, testStore, developmentStore, audiences, exceptions },
-    feature,
-    now,
-  );
+  const { allowed, reason } = decideFeature(plan, knownStore(store, settings), feature, now);
   const stored = store.exceptions.find(({ name }) => name === feature);
   const exception = stored && { on: stored.allowed, until: stored.endsAt, ended: exceptionEnded(stored, now) };
   return { feature, on: allowed, why: reason, exception: exception ?? null };
@@ -207,6 +241,8 @@ export function createDashboard(source: Source, view: View): DashboardData {
   };
   const background = once(source.background);
   const switches = once(source.switches);
+  const history = once(source.history);
+  const everyGroup = once(source.groups);
   const everyStore = once(async (): Promise<Store[]> => {
     const [found, { exceptions }] = await Promise.all([source.stores(), switches()]);
     return found.map((store) => ({
@@ -244,24 +280,25 @@ export function createDashboard(source: Source, view: View): DashboardData {
       waiting: waiting.get(store.id)?.size ?? 0,
     });
   };
-  /** Of this view. A group without stores belongs to both. */
+  /** A group without stores belongs to both views. */
   const groups = once(async () => {
     const own = new Set((await stores()).map(({ id }) => id));
-    return (await source.groups()).flatMap((group) => {
+    return (await everyGroup()).flatMap((group) => {
       const storeIds = group.storeIds.filter((id) => own.has(id));
-      return storeIds.length || !group.storeIds.length ? [{ ...group, storeIds }] : [];
+      const elsewhere = group.storeIds.length - storeIds.length;
+      return storeIds.length || !elsewhere ? [{ ...group, storeIds, elsewhere }] : [];
     });
   });
   /** The stores that a filter chooses, before anything is counted. */
   async function match({ filter, period }: StoreQuery) {
-    const [own, { audiences }, summarize, known] = await Promise.all([stores(), switches(), summarizer(), groups()]);
+    const [own, settings, summarize, known] = await Promise.all([stores(), switches(), summarizer(), groups()]);
     const span = spanOf(now(), period);
     const every = own.map((store) => {
       const { perDay } = store.orders;
       return { ...summarize(store), orders: compareDays(perDay, span), perDay, store };
     });
     const hasFeature = ({ store }: { store: Store }, feature: FeatureId) =>
-      resolveFeature(store, audiences, feature, now()).on;
+      resolveFeature(store, settings, feature, now()).on;
     return { span, every, ...matchStores(every, filter, { span, groups: known, hasFeature }) };
   }
   /** Stores with this in their address, and how many the other view has. */
@@ -295,18 +332,24 @@ export function createDashboard(source: Source, view: View): DashboardData {
     const stored = store.exceptions.find(({ name }) => name === PRODUCTS);
     return stored ? { limit: stored.places, until: stored.endsAt, ended: exceptionEnded(stored, now()) } : null;
   };
+  const startOf = async (store: Store, feature: FeatureId): Promise<FeatureStart | null> =>
+    featureStart(knownStore(store, await switches()), feature, store.installedAt, await history(), now());
   async function detail(id: string): Promise<StoreDetail | null> {
     const store = (await everyStore()).find((one) => one.id === id);
     if (!store) return null;
     const summary = (await summarizer())(store);
-    const { audiences } = await switches();
+    const settings = await switches();
     const limit = limitException(store);
+    const features = FEATURES.map(async (feature) => ({
+      ...resolveFeature(store, settings, feature, now()),
+      start: await startOf(store, feature),
+    }));
     return {
       ...summary,
       markedTest: store.markedTest,
       developmentStore: store.developmentStore,
       setup: setup(store),
-      features: FEATURES.map((feature) => resolveFeature(store, audiences, feature, now())),
+      features: await Promise.all(features),
       productLimit: { limit: limit && !limit.ended ? limit.limit : planLimit(store.plan?.plan), exception: limit },
       products: await source.products(id),
       orders: store.orders.total,
@@ -337,13 +380,23 @@ export function createDashboard(source: Source, view: View): DashboardData {
     );
   }
   async function use(feature: FeatureId): Promise<FeatureUse> {
-    const { audiences } = await switches();
-    const by = { plan: 0, share: 0, test_stores: 0, everyone: 0, given: 0, taken: 0, 'plan-unknown': 0, none: 0 };
+    const settings = await switches();
+    const by: FeatureUse['by'] = {
+      plan: 0,
+      share: 0,
+      test_stores: 0,
+      everyone: 0,
+      given: 0,
+      taken: 0,
+      paused: 0,
+      'plan-unknown': 0,
+      none: 0,
+    };
     let has = 0;
     let testStores = 0;
     const exceptions: FeatureUse['exceptions'] = [];
     for (const store of await everyInstalled()) {
-      const { on, why, exception } = resolveFeature(store, audiences, feature, now());
+      const { on, why, exception } = resolveFeature(store, settings, feature, now());
       if (exception) exceptions.push({ store: withView(store), exception });
       if (store.test) {
         if (on) testStores++;
@@ -359,7 +412,8 @@ export function createDashboard(source: Source, view: View): DashboardData {
     const onMoreDays = COUNTED_AGAIN.includes(feature) ? null : uses.filter(({ days }) => days > 1).length;
     return {
       feature,
-      audience: audiences[feature] ?? 'plan',
+      audience: settings.audiences[feature] ?? 'plan',
+      paused: settings.paused.includes(feature),
       has,
       by,
       used:
@@ -377,31 +431,52 @@ export function createDashboard(source: Source, view: View): DashboardData {
     usedSince: period().from > spanOf(now(), 30).from ? source.countedSince : null,
   });
   async function featureDetail(feature: FeatureId): Promise<FeatureDetail> {
-    const { audiences } = await switches();
-    const counted = await countedAt(feature);
+    const settings = await switches();
+    const [counted, events] = [await countedAt(feature), await history()];
     const stores = (await everyStore())
       .filter(({ test }) => !test)
       .sort(byName)
       .map((store) => {
-        const { on, why } = resolveFeature(store, audiences, feature, now());
+        const { on, why, exception } = resolveFeature(store, settings, feature, now());
         const { plan, statistics, uninstalledAt } = store;
-        const lastUsed = counted?.get(store.id)?.lastDay ?? null;
-        const shown = { ...withView(store), plan, statistics, uninstalledAt, why, lastUsed };
+        const shown: FeatureStore = {
+          ...withView(store),
+          plan,
+          statistics,
+          uninstalledAt,
+          why,
+          lastUsed: counted?.get(store.id)?.lastDay ?? null,
+          start: featureStart(knownStore(store, settings), feature, store.installedAt, events, now()),
+          until: exception && !exception.ended ? exception.until : null,
+        };
         const left = uninstalledAt !== null;
         return { has: on && !left, hasNot: left || on === false, shown };
       });
+    const because = (reason: FeatureStore['why']) =>
+      stores.flatMap(({ shown }) => (shown.why === reason && shown.uninstalledAt === null ? [shown] : []));
+    const lastPause = events.filter((event) => event.kind === 'paused' && event.feature === feature).at(-1);
     return {
       ...(await use(feature)),
       ...(await countedStores()),
       now: stores.filter(({ has }) => has).map(({ shown }) => shown),
       before: stores.filter(({ hasNot, shown }) => hasNot && shown.lastUsed).map(({ shown }) => shown),
+      taken: because('taken'),
+      pause: settings.paused.includes(feature)
+        ? { since: lastPause?.to === true ? lastPause.at : null, stores: because('paused') }
+        : null,
       changes: await source.changes({ feature, atMost: 50 }),
     };
   }
-  async function preview(feature: FeatureId, to: Audience): Promise<FeaturePreview> {
-    const { audiences } = await switches();
+  async function preview(change: Extract<Change, { action: 'audience' | 'pause' }>): Promise<FeaturePreview> {
+    const { feature } = change;
+    const settings = await switches();
+    const next: Settings =
+      change.action === 'audience'
+        ? { ...settings, audiences: { ...settings.audiences, [feature]: change.to } }
+        : { ...settings, paused: change.to === 'on' ? [feature] : [] };
     const found: FeaturePreview = {
-      now: audiences[feature] ?? 'plan',
+      now: settings.audiences[feature] ?? 'plan',
+      paused: settings.paused.includes(feature),
       gain: [],
       lose: [],
       mayGain: [],
@@ -413,8 +488,8 @@ export function createDashboard(source: Source, view: View): DashboardData {
     for (const store of (await everyInstalled()).sort(byName)) {
       // Without a known plan: what it would be on one without the feature.
       const plan = grantOf(store.plan) ?? { features: [] };
-      const before = resolveFeature(store, audiences, feature, now(), plan);
-      const after = resolveFeature(store, { ...audiences, [feature]: to }, feature, now(), plan);
+      const before = resolveFeature(store, settings, feature, now(), plan);
+      const after = resolveFeature(store, next, feature, now(), plan);
       if (after.why === 'share') found[store.plan ? 'chosen' : 'mayBeChosen']++;
       if (before.on === after.on) found.unknown += store.plan ? 0 : 1;
       else if (store.plan) found[after.on ? 'gain' : 'lose'].push(withView(store));
@@ -447,11 +522,12 @@ export function createDashboard(source: Source, view: View): DashboardData {
     // An erased store has nothing left to change, but a report can still be passed on.
     const whom = problem && change.action === 'asked' ? toldTo(problem.kind) : 'store';
     if (!whom || (whom === 'store' && problem && !problem.store)) return null;
-    const effect = change.action === 'audience' ? await preview(change.feature, change.to) : null;
+    const effect = change.action === 'audience' || change.action === 'pause' ? await preview(change) : null;
     const { exceptions } = await switches();
     const name = change.action === 'products' ? PRODUCTS : change.action === 'feature' ? change.feature : null;
     const seen: Seen = {
       audience: effect?.now ?? 'plan',
+      paused: effect?.paused ?? false,
       exception: exceptions.find((one) => one.storeId === store?.id && one.name === name) ?? null,
       markedTest: store?.markedTest ?? false,
       statistics: store?.statistics ?? false,
@@ -475,6 +551,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
           : [
               effect && [
                 effect.now,
+                effect.paused,
                 ...[effect.gain, effect.lose, effect.mayGain, effect.mayLose].map((some) => some.map(({ id }) => id)),
               ],
               problem && [problem.kind, problem.since, problem.asked?.at],
@@ -483,8 +560,60 @@ export function createDashboard(source: Source, view: View): DashboardData {
       ),
     };
   }
+  /** What `previewStores` shows, and the facts that it saw. */
+  async function storesContext({ action, feature, storeIds, groupId }: StoresChange) {
+    const [all, settings, every] = await Promise.all([everyStore(), switches(), everyGroup()]);
+    const chosen = [...new Set(storeIds)].map((id) => all.find((store) => store.id === id));
+    const found = chosen.filter((store) => store !== undefined).sort(byName);
+    const group = every.find(({ id }) => id === groupId) ?? null;
+    if (found.length < chosen.length || (groupId !== null && !found.every(({ id }) => group?.storeIds.includes(id))))
+      return null;
+    const seenAt = now();
+    const seen = found.map((store) => knownStore(store, settings));
+    const stores = found.map((store, index): StoresPreview['stores'][number] => ({
+      ...withView(store),
+      plan: store.plan,
+      outcome: storeOutcome(action, seen[index] as KnownStore, feature, seenAt),
+      until: resolveFeature(store, settings, feature, seenAt).exception?.until ?? null,
+    }));
+    const paused = settings.paused.includes(feature);
+    const preview: StoresPreview = {
+      stores,
+      changes: stores.filter(({ outcome }) => isChanged(outcome)).length,
+      paused,
+      group: group && { id: group.id, name: group.name },
+      version: digest([
+        action,
+        settings.audiences[feature],
+        paused,
+        group?.name,
+        stores.map(({ id, plan, outcome, until }) => [id, plan?.plan, outcome, until]),
+      ]),
+    };
+    return { preview, seen, seenAt };
+  }
+  /** After a change, also a refused one, the page shows what it is now. */
+  const thenForget = async <Answer>(change: Promise<Answer>) => {
+    const answer = await change;
+    for (const each of forget) each();
+    return answer;
+  };
   return {
     now,
+    async previewStores(change) {
+      return (await storesContext(change))?.preview ?? null;
+    },
+    async applyStores(change, version, by, reason) {
+      const before = await storesContext(change);
+      if (before?.preview.version !== version) return 'changed-meanwhile';
+      const written = await thenForget(source.writeStores(change, before.seen, before.seenAt, by, reason));
+      if (written === 'changed-meanwhile') return written;
+      return { saved: written === 'unchanged' ? null : written.ids.join(',') };
+    },
+    makeGroup: (name, storeIds) => thenForget(source.makeGroup(name, storeIds)),
+    renameGroup: (id, name) => thenForget(source.renameGroup(id, name)),
+    deleteGroup: (id) => thenForget(source.deleteGroup(id)),
+    changeGroup: (id, stores) => thenForget(source.changeGroup(id, stores)),
     async stores(query) {
       const [{ span, every, matched, planUnknown }, erased] = await Promise.all([match(query), source.erased()]);
       const { filter } = query;
@@ -602,12 +731,8 @@ export function createDashboard(source: Source, view: View): DashboardData {
     async apply(change, version, by, reason) {
       const before = await changeContext(change);
       if (before?.version !== version) return 'changed-meanwhile';
-      const written = await source.write(change, before.seen, by, reason);
-      if (written === 'changed-meanwhile') {
-        // The page shows what it is now.
-        for (const each of forget) each();
-        return written;
-      }
+      const written = await thenForget(source.write(change, before.seen, by, reason));
+      if (written === 'changed-meanwhile') return written;
       return { saved: written === 'unchanged' ? null : written.id };
     },
     saved: (ids) => source.changes({ ids, atMost: ids.length }),

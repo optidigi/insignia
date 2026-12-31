@@ -58,6 +58,7 @@ const byPlan: StoreSwitches = {
   testStore: false,
   developmentStore: false,
   audiences: {},
+  paused: [],
   exceptions: {},
 };
 const context = (now: Date, switches = byPlan) => ({
@@ -448,6 +449,7 @@ test('every store has a fixed place per feature, which decides whether a share r
 
 const [on, off, open] = [true, false, null];
 const ended = exception(true, at.toISOString());
+const paused: Partial<StoreSwitches> = { paused: ['m5.logo-later'] };
 // The place of this store for this feature is 10.
 test.each<[string, Parameters<typeof decideFeature>[0], Partial<StoreSwitches>, boolean | null, FeatureReason]>([
   ['above its place', { features: [] }, { audiences: { 'm5.logo-later': 11 } }, on, 'share'],
@@ -502,6 +504,33 @@ test.each<[string, Parameters<typeof decideFeature>[0], Partial<StoreSwitches>, 
     { testStore: true, audiences: { 'm5.logo-later': 'everyone' }, exceptions: { 'm5.logo-later': exception(true) } },
     off,
     'none',
+  ],
+  ['paused, for everyone', { features: [] }, { ...paused, audiences: { 'm5.logo-later': 'everyone' } }, off, 'paused'],
+  ['paused, given', { features: [] }, { ...paused, exceptions: { 'm5.logo-later': exception(true) } }, off, 'paused'],
+  ['paused, for nobody', { features: [] }, paused, off, 'none'],
+  ['paused, below its place', { features: [] }, { ...paused, audiences: { 'm5.logo-later': 10 } }, off, 'none'],
+  ['paused, in the plan', { features: ['m5.logo-later'] }, paused, on, 'plan'],
+  [
+    'paused, in the plan and given',
+    { features: ['m5.logo-later'] },
+    { ...paused, exceptions: { 'm5.logo-later': exception(true) } },
+    on,
+    'plan',
+  ],
+  [
+    'paused, in the plan and taken',
+    { features: ['m5.logo-later'] },
+    { ...paused, exceptions: { 'm5.logo-later': exception(false) } },
+    off,
+    'taken',
+  ],
+  ['paused, unknown plan', null, { ...paused, exceptions: { 'm5.logo-later': exception(true) } }, open, 'plan-unknown'],
+  [
+    'another feature paused',
+    { features: [] },
+    { paused: ['m5.copy-setup'], audiences: { 'm5.logo-later': 'everyone' } },
+    on,
+    'everyone',
   ],
   ['unknown plan, everyone', null, { audiences: { 'm5.logo-later': 'everyone' } }, open, 'plan-unknown'],
   ['unknown plan, given', null, { exceptions: { 'm5.logo-later': exception(true) } }, open, 'plan-unknown'],

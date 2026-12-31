@@ -97,7 +97,14 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
     },
     storePlans: { see: async () => null, claimLook: async () => null },
     storeSwitches: {
-      read: async () => ({ shopId: 'shop', testStore: false, developmentStore: false, audiences: {}, exceptions: {} }),
+      read: async () => ({
+        shopId: 'shop',
+        testStore: false,
+        developmentStore: false,
+        audiences: {},
+        paused: [],
+        exceptions: {},
+      }),
     },
     customerPrivacy: {
       finalizePendingShops: unexpected,
