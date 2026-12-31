@@ -21,7 +21,13 @@ async function openSite(t: TestContext, engine: BrowserType, viewport = { width:
 const designer = (page: Page) => page.frameLocator('iframe');
 const amount = (page: Page, size: string) => designer(page).locator(`#quantity-3-${size}`);
 const card = async (page: Page) => (await page.locator('.mini').innerText()).split(/\s*\n\s*/).filter(Boolean);
-const closed = (page: Page) => page.locator('dialog').waitFor({ state: 'hidden' });
+/** Hidden isn't enough: the page takes the design over just after that, when it also drops the class. */
+const closed = (page: Page) => page.locator('dialog:not([open], .designer, .sheet)').waitFor({ state: 'attached' });
+/** With the button: the Designer takes Escape only from the frame after it opened or closed a dialog of its own. */
+async function close(page: Page) {
+  await designer(page).getByRole('button', { name: 'Close customizer', exact: true }).click();
+  await closed(page);
+}
 /** Adds to the cart, and waits until the page takes presses again after a possible double one. */
 async function addToCart(page: Page) {
   await designer(page).locator('.cart-button').click();
@@ -73,8 +79,7 @@ test('Add to cart shows the order on the page, with every original, until the de
   await page.keyboard.press('Escape');
 
   await open(page);
-  await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();
-  await closed(page);
+  await close(page);
   assert.deepEqual(await card(page), order, 'a look without a change keeps the order');
   await page.locator('#lang').click();
   assert.deepEqual((await card(page)).slice(1, 4), [
@@ -178,13 +183,11 @@ test('the second press of a double press on Add to cart does nothing on the page
 test('a look without a change keeps “Drag me”', async (t) => {
   const page = await openSite(t, chromium);
   await open(page);
-  await page.keyboard.press('Escape');
-  await closed(page);
+  await close(page);
   assert.equal(await page.locator('.cursor').isVisible(), true);
   await open(page);
   await designer(page).getByRole('button', { name: 'Choose Mint', exact: true }).click();
-  await page.keyboard.press('Escape');
-  await closed(page);
+  await close(page);
   assert.equal(await page.locator('.cursor').count(), 0);
 });
 
@@ -231,8 +234,7 @@ test('closing halfway asks nothing, shows the design on the page and keeps the q
 
   await page.locator('.launch').click();
   assert.equal(await amount(page, 'M').inputValue(), '12');
-  await page.keyboard.press('Escape');
-  await closed(page);
+  await close(page);
   await page.getByRole('button', { name: 'Ridgeline', exact: true }).click();
   await open(page);
   await ui.getByText('Ridgeline.svg').first().waitFor();
@@ -250,8 +252,7 @@ test('artwork chosen in the window becomes the page’s own, and is there again 
     .getByRole('dialog')
     .getByRole('button', { name: /Good Days/ })
     .click();
-  await page.keyboard.press('Escape');
-  await closed(page);
+  await close(page);
   assert.equal(await page.getByRole('button', { name: 'Good Days', exact: true }).getAttribute('aria-pressed'), 'true');
   await page.locator('.size').first().click();
   await open(page);
@@ -263,8 +264,7 @@ test('artwork chosen in the window becomes the page’s own, and is there again 
 test('an opening that is closed while it loads leaves the design of the page alone', async (t) => {
   const page = await openSite(t, chromium);
   await open(page);
-  await page.keyboard.press('Escape');
-  await closed(page);
+  await close(page);
   await page.getByRole('button', { name: 'Ridgeline', exact: true }).click();
   await page.route(/designer-/, () => {});
   await page.locator('.launch').click();
@@ -294,8 +294,7 @@ for (const engine of [chromium, firefox])
 
     await page.locator('.launch').click();
     await held();
-    await designer(page).getByRole('button', { name: 'Close customizer', exact: true }).click();
-    await closed(page);
+    await close(page);
     await released();
 
     await page.locator('.launch').click();

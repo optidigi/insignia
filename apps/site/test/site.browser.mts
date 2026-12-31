@@ -65,7 +65,7 @@ for (const engine of [chromium, firefox]) {
       const frame = page.frameLocator('iframe');
       await frame.getByRole('button', { name: /Move.*Sun Club/i }).waitFor();
       assert.equal(designerFiles().length, 2);
-      await page.keyboard.press('Escape');
+      await frame.getByRole('button', { name: 'Close customizer' }).click();
       await page.locator('dialog').waitFor({ state: 'hidden' });
       await page.setViewportSize({ width: 320, height: 780 });
       await page.locator('#menu').focus();
