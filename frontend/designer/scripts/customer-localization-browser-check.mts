@@ -571,12 +571,12 @@ test('merchant wording updates the selected Designer without losing its quantity
     assert.equal(await quantity.getAttribute('aria-label'), 'Bestel White in Small');
     await page.evaluate(() => window.__customerLocalizationTest.setWordingOverlay(null));
     await page.waitForFunction(() =>
-      document.querySelector('.quantity-error')?.textContent?.includes('Vul een heel aantal in'),
+      document.querySelector('.quantity-error')?.textContent?.includes('Vul een heel getal in'),
     );
     assert.equal(await page.locator('.app').getAttribute('lang'), 'nl');
     assert.equal(await quantity.inputValue(), '1001');
     assert.equal(await quantity.evaluate((input) => input === document.activeElement), true);
-    assert.match(await page.locator('.quantity-error').innerText(), /Vul een heel aantal in/);
+    assert.match(await page.locator('.quantity-error').innerText(), /Vul een heel getal in/);
     assert.equal(await quantity.getAttribute('aria-label'), 'Aantal voor White Small');
   } finally {
     await page.close();
