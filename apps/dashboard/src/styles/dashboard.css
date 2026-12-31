@@ -1111,6 +1111,12 @@
     &.limits {
       --columns: minmax(0, 1fr) 112px 160px 48px;
     }
+    @media (width > 1200px) {
+      --columns: minmax(0, 1fr) 176px 112px 72px 72px;
+      &.having {
+        --columns: minmax(0, 1fr) 320px 120px;
+      }
+    }
     display: block;
     border: 1px solid var(--border);
     background: var(--card);

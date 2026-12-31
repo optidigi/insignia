@@ -2,7 +2,7 @@
 import Done from '@lucide/astro/icons/check';
 import Toggle from '@lucide/astro/icons/toggle-right';
 import type { LoggedChange } from '../data/types.ts';
-import { personName } from '../lib/format.ts';
+import { count, personName } from '../lib/format.ts';
 import { changeText } from '../lib/words.ts';
 import StoreName from './StoreName.astro';
 import Time from './Time.astro';
@@ -18,8 +18,9 @@ const WHOM = '\n';
 <ul>
   {
     Astro.props.changes.map((change) => {
-      const elsewhere = change.store && change.store.id !== Astro.params.id ? change.store : null;
-      const [before, after] = (elsewhere ? changeText(change, WHOM) : changeText(change)).split(WHOM);
+      const many = change.stores > 1;
+      const elsewhere = !many && change.store && change.store.id !== Astro.params.id ? change.store : null;
+      const [before, after] = (many ? changeText(change, count(change.stores, 'store')) : elsewhere ? changeText(change, WHOM) : changeText(change)).split(WHOM);
       return (
       <li class="event">
         <span class="tile tiny">{'problemId' in change.change ? <Done class="icon" aria-hidden="true" /> : <Toggle class="icon" aria-hidden="true" />}</span>

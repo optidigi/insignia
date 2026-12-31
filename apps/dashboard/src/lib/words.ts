@@ -89,7 +89,7 @@ export function whyText({ why, given, plan, start }: Pick<FeatureStore, 'why' | 
   return start?.group ? `Given: ${start.group}` : 'Given by us';
 }
 
-export function featureReason({ why, on, exception }: StoreFeature, plan: KnownPlan | null): string {
+export function featureReason({ why, on, paused, exception }: StoreFeature, plan: KnownPlan | null): string {
   if (plan?.plan === 'none') return 'the store has no active plan';
   if (why === 'given' || why === 'taken')
     return `${on ? 'extra' : 'blocked'} for this store${exception?.until ? ` until ${formatDay(exception.until)}` : ''}`;
@@ -99,7 +99,7 @@ export function featureReason({ why, on, exception }: StoreFeature, plan: KnownP
   if (why === 'paused') return 'we paused it, and it comes back when we resume it';
   if (why === 'plan-unknown')
     return `${exception && !exception.ended ? 'extra for this store, but it ' : ''}depends on the plan, which we don’t know`;
-  return `${on ? 'part of' : 'not in'} ${plan ? planNames[plan.plan] : 'the plan'}`;
+  return `${on ? 'part of' : 'not in'} ${plan ? planNames[plan.plan] : 'the plan'}${!on && paused ? ', and we paused it' : ''}`;
 }
 export const limitText = (limit: number | null | undefined) =>
   limit === undefined ? 'Not known' : limit === null ? 'No limit' : count(limit, 'product');
@@ -311,11 +311,6 @@ export const takingAway: Record<FeatureId, string[]> = {
   'm5.copy-setup': ['The copy button stops working for the store.', 'Copies that were made stay.'],
   'm5.production-tools': ['The store can still download sheets and artwork per order.'],
 };
-const giving: Record<FeatureId, string[]> = {
-  'm5.logo-later': ['The store can turn it on per product. Shoppers see it after the store publishes that product.'],
-  'm5.copy-setup': ['The copy button works the next time the store opens Insignia.'],
-  'm5.production-tools': ['The buttons on the order list work the next time the store opens Insignia.'],
-};
 /** The pages that a store sees know only the plan as a reason. */
 const PRO_WORDS =
   'The store pays for Pro, but Insignia tells it there that this is “part of Insignia Pro”. So tell the store yourself.';
@@ -380,23 +375,17 @@ export function explainChange(change: OtherChange, context: ChangeContext, now: 
           happens: ['The store may lose or get the feature within a minute.'],
           button: 'Let the plan decide',
         };
-      const on = change.to === 'on';
       return {
-        title: `Turn ${change.to} “${name}”`,
+        title: `Turn off “${name}”`,
         now,
-        after: `${on ? 'On' : 'Off'}, only for ${store}`,
+        after: `Off, only for ${store}`,
         happens: [
           'It works within a minute.',
-          ...(on ? giving : takingAway)[change.feature],
-          ...(!on && context.store?.plan?.plan === 'pro' && planList(change.feature).includes('Pro')
-            ? [PRO_WORDS]
-            : []),
-          ...(context.store?.plan?.plan === 'none'
-            ? ['The store has no active plan, so it gets nothing until it chooses one.']
-            : []),
+          ...takingAway[change.feature],
+          ...(context.store?.plan?.plan === 'pro' && planList(change.feature).includes('Pro') ? [PRO_WORDS] : []),
           'The store’s plan and what it pays stay the same.',
         ],
-        button: `Turn ${change.to}`,
+        button: 'Turn off',
       };
     }
     case 'products': {

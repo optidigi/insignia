@@ -56,6 +56,8 @@ const plan = planText(store.plan);
 const done = store.setup.filter((step) => step.done).length;
 const next = store.setup.find((step) => !step.done)?.step;
 const age = Math.floor((now.getTime() - Date.parse(store.installedAt)) / DAY);
+/** As the panel decides: nothing is given without a plan that we know. */
+const canGet = store.plan && store.plan.plan !== 'none';
 const { exception, limit } = store.productLimit;
 const limited = exception && !exception.ended;
 const dots: Record<StoreProduct['state'], string> = {
@@ -105,8 +107,10 @@ const reach =
                       <a class="more" data-opens="sheet" href={inView(giveHref({ action: 'end-date', feature: item.feature, storeIds: [store.id] }))}>End date<span class="sr-only"> of {feature}</span></a>
                       <a class="more" data-opens="sheet" href={inView(giveHref({ action: 'take-back', feature: item.feature, storeIds: [store.id] }))}>Take back<span class="sr-only"> {feature}</span></a>
                     </span>
-                  ) : (
-                    <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'feature', storeId: store.id, feature: item.feature, to: own ? 'default' : item.on ? 'off' : 'on', until: null }))}>{own ? 'End' : 'Change'}<span class="sr-only"> {feature}</span></a>
+                  ) : own || item.on ? (
+                    <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'feature', storeId: store.id, feature: item.feature, to: own ? 'default' : 'off', until: null }))}>{own ? 'End' : 'Turn off'}<span class="sr-only"> {feature}</span></a>
+                  ) : canGet && (
+                    <a class="more" data-opens="sheet" href={inView(giveHref({ action: 'give', feature: item.feature, storeIds: [store.id] }))}>Give<span class="sr-only"> {feature}</span></a>
                   )}
                 </Row>
               );

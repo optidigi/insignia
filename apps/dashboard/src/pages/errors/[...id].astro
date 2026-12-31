@@ -37,6 +37,9 @@ const group = groupProblems(await data.problems()).find(({ all }) => all.some((p
 const known = group ? undefined : errorIssues(await data.crashes(), data.now()).find((one) => one.id === id);
 const issue = group ? problemIssue(group) : known;
 if (!issue) {
+  // It is gone because of what was just saved.
+  const saved = Astro.url.searchParams.get('saved');
+  if (saved) return Astro.redirect(inView(`/errors?${new URLSearchParams({ saved })}`));
   const other = await data.elsewhere({ problem: id });
   return other ? Astro.redirect(viewPath(other, Astro.url.pathname + Astro.url.search)) : Astro.rewrite('/404');
 }

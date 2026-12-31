@@ -2,7 +2,6 @@ import { MAX_GROUP_NAME } from '@insignia/contracts';
 
 /** What the address of `/groups` can ask about a group. Without one of these, ticked stores are added to a group. */
 export const GROUP_ACTIONS = ['rename', 'delete', 'out', 'added'] as const;
-export type GroupAction = (typeof GROUP_ACTIONS)[number];
 /** Null when nothing is left of it, or when it is too long. */
 export function readGroupName(value: string | null): string | null {
   const name = (value ?? '').replace(/[\s\p{C}]+/gu, ' ').trim();

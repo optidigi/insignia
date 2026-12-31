@@ -210,13 +210,15 @@ test('every fact is in one view: merchants in Live, test stores in Test', async 
   assert.deepEqual([live.erased, own.erased], [2, 1]);
 });
 
-test('many changes in one view don’t push out those of the other', async () => {
+test('many other changes, in either view, don’t push out what was handled', async () => {
   const source = createSampleSource('busy', () => now);
   const read = () => createDashboard(source, 'live').handled();
   const before = await read();
   assert.ok(before.length);
-  const change = { action: 'statistics', storeId: 't1', to: 'off', erase: false } as const;
-  for (let index = 0; index < 250; index++) await source.write(change, {} as Seen, 'a@example.com', 'Again');
+  for (const storeId of ['t1', 's1']) {
+    const change = { action: 'statistics', storeId, to: 'off', erase: false } as const;
+    for (let index = 0; index < 250; index++) await source.write(change, {} as Seen, 'a@example.com', 'Again');
+  }
   assert.deepEqual(await read(), before);
 });
 

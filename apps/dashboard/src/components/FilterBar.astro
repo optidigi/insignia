@@ -52,7 +52,7 @@ const removed = stores.length - installed;
 <p class="count">
   {
     chips.length ? (
-      <Fragment><b>{installed.toLocaleString('en-GB')}</b> of {count(all.installed, 'store')}{removed > 0 && ` and ${removed} removed`} · <a href={to({})} class="link tap">Show all</a></Fragment>
+      <Fragment><b>{installed.toLocaleString('en-GB')}</b> of {count(all.installed, 'store')}{removed > 0 && ' and removed ones'} · <a href={to({})} class="link tap">Show all</a></Fragment>
     ) : (
       all.installed > 1 && `All ${count(all.installed, 'store')}`
     )

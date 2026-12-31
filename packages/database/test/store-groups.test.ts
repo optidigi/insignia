@@ -358,8 +358,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
       stores: storeIds.map(() => ({ start: { group: 'Launch partners' }, why: 'given', given: true })),
     });
     expect(await pause('off')).toEqual({ saved: expect.any(String) });
-    const newest = (await dashboard().everyChange()).slice(0, 4);
-    expect(newest.map(({ change }) => change.action)).toEqual(['pause', 'pause', 'feature', 'feature']);
+    const newest = (await dashboard().everyChange()).slice(0, 3);
+    expect(newest.map(({ change, stores }) => [change.action, stores])).toEqual([
+      ['pause', 1],
+      ['pause', 1],
+      ['feature', 2],
+    ]);
+    // Only what was done about problems.
+    expect(await dashboard().handled()).toEqual([]);
     const back = { ...give, action: 'take-back' } as const;
     const version = (await dashboard().previewStores(back))?.version ?? '';
     const taken = await dashboard().applyStores(back, version, by.operator);

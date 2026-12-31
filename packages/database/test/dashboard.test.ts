@@ -594,6 +594,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
     await board.setAudience(by, 'm5.copy-setup', { from: 'plan', to: 'everyone', paused: false });
     expect(await latest(true)).toEqual([ours.shopId]);
     expect(await facts.changes({ test: false, atMost: 1 })).toMatchObject([{ action: 'feature_setting', store: null }]);
+    // What was done about problems isn't pushed out by newer lines about something else.
+    expect(await facts.changes({ test: false, problems: true, atMost: 1 })).toMatchObject([
+      { action: expect.stringMatching(/^(failed_work_retry|order_problem_handled|store_asked)$/) },
+    ]);
     await board.setAudience(by, 'm5.copy-setup', { from: 'everyone', to: 'plan', paused: false });
     await uninstallShop(db, ours);
   });

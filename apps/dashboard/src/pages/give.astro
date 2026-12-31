@@ -8,7 +8,7 @@ import Panel from '../components/Panel.astro';
 import { FEATURES } from '../data/types.ts';
 import Layout from '../layouts/Layout.astro';
 import { cameFrom, withSaved } from '../lib/back.ts';
-import { readEndDate } from '../lib/change.ts';
+import { readEndDate, readForm } from '../lib/change.ts';
 import { DAY, shortDomain } from '../lib/format.ts';
 import {
   giveButton,
@@ -16,7 +16,6 @@ import {
   giveSections,
   giveTitle,
   nothingChanges,
-  readForm,
   readGive,
   twoMonthsAhead,
 } from '../lib/give.ts';
@@ -152,7 +151,7 @@ const wrong = problems.end || problems.same;
                 {preview.changes === 0 ? (
                   <p class="font-medium">{nothingChanges[action]}</p>
                 ) : action === 'take-back' ? (
-                  <ul class="quiet small list-disc pl-4">{loses && takingAway[feature].map((line) => <li>{line}</li>)}<li>The stores get no message from us.</li></ul>
+                  <ul class="quiet small list-disc pl-4">{loses && !preview.paused && takingAway[feature].map((line) => <li>{line}</li>)}<li>The stores get no message from us.</li></ul>
                 ) : (
                   <div class="ask">
                     <label for="until">Until</label>
