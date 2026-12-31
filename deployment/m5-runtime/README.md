@@ -171,7 +171,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 | `INSIGNIA_DASHBOARD_OPERATORS` | The owners' addresses, separated by commas |
 | `INSIGNIA_DASHBOARD_ORIGIN` | `https://<host>`, the only page that changes are accepted from. Only `https://dashboard.insigniacustomizer.com` counts as production |
 | `DATABASE_URL` | The role above |
-| `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: the [key for PostHog](#worker-switches-and-triage) and the project's number, for the errors and the shoppers on Analytics |
+| `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: the [key for PostHog](#worker-switches-and-triage) and the project's number, for the errors and what shoppers do, on Stores |
 | `INSIGNIA_DASHBOARD_MONITOR_DIR` | Optional: the monitor's `aggregates` directory, read-only, for the last backup and overdue deletions |
 
 - **503 on every page:** a required setting is missing or wrong. The log line `dashboard_not_set_up` names it, without its value.
