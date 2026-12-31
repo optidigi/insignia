@@ -116,12 +116,12 @@ async function quantitiesFollow(t: TestContext, cartCapacity: BuyerCartCapacity)
   assert.equal(await limit.count(), 0, `${lines} of ${lines} fits`);
   await fill(6);
   await limit
-    .getByText(`Your cart can hold ${lines} different options. Remove 1 and order the rest separately.`, {
+    .getByText(`Your cart can hold ${lines} different options. Remove 1 and order those separately.`, {
       exact: true,
     })
     .waitFor();
   await fill(7);
-  await limit.getByText(/Remove 2 and order the rest separately\.$/).waitFor();
+  await limit.getByText(/Remove 2 and order those separately\.$/).waitFor();
   await ui.locator('#quantity-white-s6').fill('0');
   await ui.locator('#quantity-white-s7').fill('0');
   await limit.waitFor({ state: 'detached' });
@@ -135,8 +135,10 @@ async function quantitiesFollow(t: TestContext, cartCapacity: BuyerCartCapacity)
 
   const field = ui.locator('#quantity-white-s0');
   const error = ui.locator('#quantity-white-s0-error');
-  await field.fill(String(pieces));
+  await field.fill(pieces.toLocaleString('en-US'));
   assert.equal(await error.count(), 0);
+  await field.blur();
+  assert.equal(await field.inputValue(), String(pieces));
   // On a desktop six fields share a row.
   await page.setViewportSize({ width: 800, height: 740 });
   assert.equal(await field.evaluate((input) => input.scrollWidth > input.clientWidth), false, 'every digit is shown');

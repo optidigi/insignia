@@ -56,6 +56,21 @@ export interface ProductPageSelection {
   quantity: number;
 }
 
+/** A number input rewrites or drops typed separators ("1,5" becomes 15), so the field is text. Thousands may be grouped
+ * as the page's language does it. */
+export function enteredQuantity(text: string, locale: string): number {
+  const trimmed = text.trim();
+  if (trimmed === '') return 0;
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  if (!/^[1-9]\d{0,2}(?:([^\d])\d{3})(?:\1\d{3})*$/.test(trimmed)) return Number.NaN;
+  // French groups with a narrow space, which no keyboard has.
+  const plainSpace = (value: string | undefined) => value?.replace(/[\u00a0\u202f]/, ' ');
+  const separator = new Intl.NumberFormat(locale).formatToParts(1_000_000).find(({ type }) => type === 'group')?.value;
+  return plainSpace(trimmed.match(/\D/)?.[0]) === plainSpace(separator)
+    ? Number(trimmed.replace(/\D/g, ''))
+    : Number.NaN;
+}
+
 export function isValidQuantity(quantity: number, maximum: number): boolean {
   return Number.isSafeInteger(quantity) && quantity >= 0 && quantity <= maximum;
 }

@@ -133,7 +133,7 @@
     "soldOut": "Sold out",
     "noMatchingOptions": "No matching options",
     "addOption": "+ Add option",
-    "cartOptionLimit": "Your cart can hold {{formattedMax}} different options. Remove {{formattedCount}} and order the rest separately.",
+    "cartOptionLimit": "Your cart can hold {{formattedMax}} different options. Remove {{formattedCount}} and order those separately.",
     "noOptionsAvailable": "No options are currently available."
   },
   "options": {

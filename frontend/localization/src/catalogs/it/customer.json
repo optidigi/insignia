@@ -136,7 +136,7 @@
     "soldOut": "Esaurito",
     "noMatchingOptions": "Nessuna opzione corrispondente",
     "addOption": "+ Aggiungi opzione",
-    "cartOptionLimit": "Il carrello può contenere {{formattedMax}} opzioni diverse. Rimuovine {{formattedCount}} e ordina il resto separatamente.",
+    "cartOptionLimit": "Il carrello può contenere {{formattedMax}} opzioni diverse. Rimuovine {{formattedCount}} da ordinare separatamente.",
     "noOptionsAvailable": "Al momento non ci sono opzioni disponibili."
   },
   "options": {

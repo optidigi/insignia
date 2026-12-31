@@ -136,7 +136,7 @@
     "soldOut": "Agotado",
     "noMatchingOptions": "No hay opciones que coincidan",
     "addOption": "+ Añadir opción",
-    "cartOptionLimit": "Tu carrito admite {{formattedMax}} opciones diferentes. Elimina {{formattedCount}} y pide el resto por separado.",
+    "cartOptionLimit": "Tu carrito admite {{formattedMax}} opciones diferentes. Elimina {{formattedCount}} y haz un pedido aparte.",
     "noOptionsAvailable": "No hay opciones disponibles en este momento."
   },
   "options": {

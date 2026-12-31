@@ -136,7 +136,7 @@
     "soldOut": "Épuisé",
     "noMatchingOptions": "Aucune option correspondante",
     "addOption": "+ Ajouter une option",
-    "cartOptionLimit": "Votre panier peut contenir {{formattedMax}} options différentes. Retirez-en {{formattedCount}} et commandez le reste séparément.",
+    "cartOptionLimit": "Votre panier peut contenir {{formattedMax}} options différentes. Retirez-en {{formattedCount}} à commander séparément.",
     "noOptionsAvailable": "Aucune option n’est disponible pour le moment."
   },
   "options": {
