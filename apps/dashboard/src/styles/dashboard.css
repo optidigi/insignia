@@ -622,6 +622,9 @@
     .wait {
       color: var(--wait);
     }
+    .unread & {
+      white-space: normal;
+    }
   }
   .empty {
     display: grid;
@@ -791,7 +794,34 @@
       }
     }
   }
+  /* As many as there are, beside each other where they fit. */
+  .facts {
+    grid-template-columns: none;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    @container body (width < 720px) {
+      grid-auto-flow: row;
+      > * + * {
+        border-top: 1px solid var(--border);
+        border-left: 0;
+      }
+    }
+  }
   /* Features */
+  .acts {
+    display: flex;
+    gap: 16px;
+  }
+  .verdict {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px;
+    .big {
+      margin: 0;
+      font-weight: 600;
+    }
+  }
   .number {
     flex: none;
     font-variant-numeric: tabular-nums;
@@ -895,9 +925,16 @@
     position: relative;
     > summary {
       border-style: dashed;
+      &.primary,
+      .acts & {
+        border-style: solid;
+      }
     }
-    &[open] > summary {
+    &[open] > summary.button {
       background: var(--chosen);
+      &.primary {
+        background: var(--ink-hover);
+      }
     }
   }
   .menu {
@@ -927,6 +964,36 @@
       border-top: 1px solid var(--border);
       .field {
         margin-top: 4px;
+      }
+    }
+    &.one {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+      width: 240px;
+      max-height: 60dvh;
+      overflow: auto;
+      padding: 8px 16px;
+      .acts & {
+        right: 0;
+        left: auto;
+      }
+      ul + ul {
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+      li a {
+        min-height: 40px;
+        gap: 16px;
+        padding-block: 4px;
+      }
+      .legend & {
+        z-index: 1;
+        width: 360px;
+        color: var(--foreground);
+        li {
+          display: block;
+        }
       }
     }
   }
@@ -992,17 +1059,54 @@
       height: 2px;
       background: var(--soft);
     }
+    .mark {
+      width: 0;
+      height: 12px;
+      border-left: 2px dotted var(--quiet);
+      background: none;
+    }
+    summary {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
   }
   .chart {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: 0 8px;
     margin-top: 12px;
+    @media (width <= 760px) {
+      :is(.from-420, .from-860) {
+        display: none;
+      }
+    }
+    @media (760px < width <= 1200px) {
+      :is(.from-300, .from-860) {
+        display: none;
+      }
+    }
+    @media (width > 1200px) {
+      :is(.from-300, .from-420) {
+        display: none;
+      }
+    }
   }
-  #list {
+  :is(#list, #helped) {
     scroll-margin-top: calc(var(--strip) + 88px);
   }
   .listing {
+    --columns: minmax(0, 1fr) 72px 112px 72px 72px;
+    &.having {
+      --columns: minmax(0, 1fr) 200px 120px;
+    }
+    &.helped {
+      --columns: minmax(0, 1fr) 120px 120px 120px;
+      border-width: 1px 0 0;
+    }
+    &.limits {
+      --columns: minmax(0, 1fr) 112px 160px 48px;
+    }
     display: block;
     border: 1px solid var(--border);
     background: var(--card);
@@ -1012,7 +1116,7 @@
     tr {
       position: relative;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 72px 112px 72px 72px;
+      grid-template-columns: var(--columns);
       align-items: center;
       gap: 0 16px;
       min-height: 48px;
@@ -1594,10 +1698,46 @@
       li a {
         min-height: 44px;
       }
+      &.one,
+      .acts &.one,
+      .legend &.one {
+        right: 0;
+        left: 0;
+        width: auto;
+      }
     }
-    .listing tr {
-      grid-template-columns: minmax(0, 1fr) 52px 60px;
-      gap: 0 12px;
+    .listing {
+      --columns: minmax(0, 1fr) 52px 60px;
+      &.having {
+        --columns: minmax(0, 1fr) 96px;
+      }
+      &.helped {
+        --columns: minmax(0, 1fr) 72px 72px;
+        /* The name has a line of its own, or nothing would be left of it. */
+        tr > :first-child {
+          grid-column: 1 / -1;
+        }
+      }
+      &.limits {
+        --columns: minmax(0, 1fr) 80px 40px;
+      }
+      tr {
+        gap: 0 12px;
+      }
+    }
+    .head:has(> .acts) {
+      flex-wrap: wrap;
+      .acts {
+        flex-basis: 100%;
+        gap: 8px;
+        > .button,
+        > .add > summary {
+          width: 100%;
+        }
+        > * {
+          flex: 1;
+        }
+      }
     }
     .todo {
       > .row {

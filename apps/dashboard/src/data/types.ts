@@ -2,6 +2,8 @@ import type { FeatureReason, FeatureStart, StoreOutcome, StoresAction } from '@i
 import { type FeatureAudience, SWITCHABLE_FEATURES, type SwitchableFeature } from '@insignia/contracts';
 import type { View } from '../lib/view.ts';
 import type { StoreGroup } from './filter.ts';
+import type { Helped } from './helped.ts';
+import type { Mark } from './marks.ts';
 import type { Cart, StoreNumbers, StoreQuery } from './numbers.ts';
 
 /** Everything the screens show and change (`dashboard.ts`), from the database or from the sample. Times are ISO strings. */
@@ -120,47 +122,52 @@ export type Problem = {
   dueAt: string | null;
 };
 
-/** One store's use of a feature: on how many UTC days, and the last of them. */
-export type CountedUse = { analyticsId: string; days: number; lastDay: string };
+/** One store's use of a feature: the UTC days on which it did, oldest first. */
+export type CountedUse = { analyticsId: string; days: readonly string[] };
 /** `off`: no key for it. `failed`: no answer. */
 export type FoundUse =
   { state: 'off' | 'failed' } | { state: 'read'; features: { [feature in FeatureId]?: readonly CountedUse[] } };
+/** Who has a feature, of the installed stores of this view. */
 export type FeatureUse = {
   feature: FeatureId;
+  /** For the stores of both views. */
   audience: Audience;
   /** Then only a plan gives it, whatever the audience and the exceptions say. */
   paused: boolean;
-  /** Merchants that have it. */
   has: number;
-  /** Installed merchants, by the reason they have it or not. */
+  /** The reason that each has it or not. */
   by: Record<FeatureReason, number>;
-  /** Merchants that used it, also ones that don't have it now. Null: that can't be known. */
-  used: { state: 'off' | 'failed' } | { state: 'read'; stores: number | null; onMoreDays: number | null };
-  testStores: number;
-  exceptions: { store: ViewedStoreRef; exception: FeatureException }[];
+  /** Stores of this view that used it, also ones that don't have it now. Null: that can't be known. */
+  used: { state: 'off' | 'failed' } | { state: 'read'; stores: number | null };
 };
-/** `lastUsed` null: no use was counted. */
-export type FeatureStore = ViewedStoreRef &
-  Pick<StoreDetail, 'plan' | 'statistics' | 'uninstalledAt'> & {
+export type FeatureStore = StoreRef &
+  Pick<StoreDetail, 'plan'> & {
     why: FeatureReason;
-    lastUsed: string | null;
+    /** The UTC days since `usedFrom` on which it was used, oldest first. Null: that can't be known. */
+    used: readonly string[] | null;
     /** As at `StoreDetail`. A paused feature keeps the start of what Resume gives back. */
     start: FeatureStart | null;
     /** Until when, for a store that was given it or from which it was taken. Null: no end. */
     until: string | null;
   };
-/** `usedSince`: the first UTC day that use is counted, when that is less than 30 days ago. */
-type Counted = { merchants: number; plansUnknown: number; statisticsOff: number; usedSince: string | null };
+/** `usedFrom`: the first of the last 30 whole UTC days on which use was counted. */
+type Counted = { usedFrom: string /** Fewer than 30 days. */; usedShort: boolean };
 export type FeatureDetail = FeatureUse &
   Counted & {
-    /** Merchants that have it now, and merchants that used it but surely don't have it now. */
+    /** Installed stores that have it now. */
     now: FeatureStore[];
-    before: FeatureStore[];
-    /** Installed merchants from which we took it. */
+    /** Installed stores from which we took it. */
     taken: FeatureStore[];
-    /** Null when it isn't paused. `stores`: installed merchants that have it again when it is resumed. */
+    /** Null when it isn't paused. `stores`: installed stores that have it again when it is resumed. */
     pause: { since: string | null; stores: FeatureStore[] } | null;
-    changes: LoggedChange[];
+    /** What happened at those of `now` that got it from us. */
+    helped: { store: FeatureStore; help: Helped }[];
+    /** How many more got it from us, but nobody knows since when. */
+    startUnknown: number;
+    /** False when only is known whether a store used it, not on how many days. */
+    daysKnown: boolean;
+    /** Marked test stores in the other view that have it, when that is who gets it. */
+    testStores: number;
   };
 /** What another choice of who gets a feature, a pause or its end does to the installed stores of both views. */
 export type FeaturePreview = {
@@ -300,26 +307,28 @@ export type ChangeContext = {
 
 /** How many of our changes System lists. */
 export const CHANGES = 200;
-/** All of it is about one view: merchants, or test stores. Only Features and System are about both. */
+/** All of it is about one view: real stores, or test stores. Only System is about both, and so is what a setting of a feature
+ * changes. */
 export interface DashboardData {
   now(): Date;
   /** The stores that fit a filter, with their numbers next to those of the period before. */
   stores(query: StoreQuery): Promise<StoreNumbers>;
   /** What the shoppers of the same stores did in the Designer. This one waits for PostHog. */
   cart(query: StoreQuery): Promise<Cart>;
+  /** The changes of who gets a feature that touched the same stores, on the days of the chart. */
+  marks(query: StoreQuery): Promise<Mark[]>;
   store(id: string): Promise<StoreDetail | null>;
   /** The first six stores with this in their address, and how many the other view has. Also the first four open problems
    * with it in their title, subject or store. Without a search: the stores that need us. */
   find(search: string): Promise<{ stores: FoundStore[]; elsewhere: number; problems: Problem[] }>;
-  /** The store with this address, or else the installed stores with this in it. `elsewhere`: how many the other view has,
-   * unless `everywhere` finds those too. */
-  named(name: string, everywhere: boolean): Promise<{ stores: StoreRef[]; elsewhere: number }>;
+  /** The store with this address, or else the installed stores with this in it. `elsewhere`: how many the other view has. */
+  named(name: string): Promise<{ stores: StoreRef[]; elsewhere: number }>;
   /** The other view, when this store or problem is there. */
   elsewhere(about: { store?: string | undefined; problem?: string | undefined }): Promise<View | null>;
   features(): Promise<FeatureOverview>;
   feature(id: FeatureId): Promise<FeatureDetail>;
   audience(feature: FeatureId): Promise<Audience>;
-  productLimits(): Promise<{ store: ViewedStoreRef; exception: LimitException }[]>;
+  productLimits(): Promise<{ store: StoreRef; exception: LimitException }[]>;
   /** Everything open, oldest first; also what Privacy shows. */
   problems(): Promise<Problem[]>;
   /** What we did about problems and errors, newest first. */

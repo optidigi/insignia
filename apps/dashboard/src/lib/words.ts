@@ -1,9 +1,9 @@
-import { type FeatureReason, plansWith } from '@insignia/application';
+import { plansWith } from '@insignia/application';
 import { COPY_REPORT, COPY_REPORT_SHORT, explainError, STORE_STOP_WORDS } from '@insignia/observability/error-words';
+import type { MarkedChange } from '../data/marks.ts';
 import type {
   ChangeContext,
   FeatureId,
-  FeatureOverview,
   FeatureStore,
   FoundStore,
   KnownPlan,
@@ -50,6 +50,9 @@ export function whoText(feature: FeatureId, audience: unknown): string {
     `something this dashboard doesn’t know (${JSON.stringify(audience)})`
   );
 }
+/** The same, also while it is paused. */
+export const nowText = (feature: FeatureId, { audience, paused }: { audience: unknown; paused: boolean }) =>
+  paused ? `Paused. Only the ${planList(feature)} plan has it` : whoText(feature, audience);
 const featureName = (feature: string) => known(featureNames, feature)?.name ?? feature;
 export const setupNames: Record<SetupStep, string> = {
   product: 'A product is live',
@@ -77,30 +80,14 @@ export function planText(plan: KnownPlan | null): { name: string; note: string }
     : { name: 'Not known', note: 'not seen yet' };
 }
 
-/** Why a store has a feature or not, in a list of stores. */
-export const reasonNames: Record<FeatureReason, string> = {
-  plan: 'In their plan',
-  share: 'In the share we chose',
-  test_stores: 'Test store',
-  everyone: 'Every store has it',
-  given: 'Given by us',
-  taken: 'Turned off by us',
-  paused: 'Paused',
-  'plan-unknown': 'Plan not known',
-  none: 'Not in their plan',
-};
-export const lostText = ({ uninstalledAt, plan, why }: FeatureStore) =>
-  uninstalledAt ? 'Removed Insignia' : plan?.plan === 'none' ? 'No active plan' : reasonNames[why];
-
-/** What the numbers of a feature leave out. */
-export const leftOutText = ({ plansUnknown, statisticsOff }: Pick<FeatureOverview, 'plansUnknown' | 'statisticsOff'>) =>
-  [
-    plansUnknown > 0 && `We don’t know the plan of ${count(plansUnknown, 'store')}.`,
-    statisticsOff > 0 &&
-      `${count(statisticsOff, 'store')} ${statisticsOff === 1 ? 'has statistics off, so its' : 'have statistics off, so their'} use isn’t counted.`,
-  ]
-    .filter(Boolean)
-    .join(' ');
+/** Why a store has a feature, in a list of stores. */
+export function whyText({ why, plan, start }: Pick<FeatureStore, 'why' | 'plan' | 'start'>): string {
+  if (why === 'plan') return `On ${planText(plan).name}`;
+  if (why === 'share') return 'In the share';
+  if (why === 'everyone') return 'Every store has it';
+  if (why === 'test_stores') return 'Our test store';
+  return start?.group ? `Given: ${start.group}` : 'Given by us';
+}
 
 export function featureReason({ why, on, exception }: StoreFeature, plan: KnownPlan | null): string {
   if (plan?.plan === 'none') return 'the store has no active plan';
@@ -109,7 +96,7 @@ export function featureReason({ why, on, exception }: StoreFeature, plan: KnownP
   if (why === 'test_stores') return 'because it is a test store';
   if (why === 'everyone') return 'on for every store';
   if (why === 'share') return 'in the share we chose';
-  if (why === 'paused') return 'we paused it, except for a plan that has it';
+  if (why === 'paused') return 'we paused it, and it comes back when we resume it';
   if (why === 'plan-unknown')
     return `${exception && !exception.ended ? 'extra for this store, but it ' : ''}depends on the plan, which we don’t know`;
   return `${on ? 'part of' : 'not in'} ${plan ? planNames[plan.plan] : 'the plan'}`;
@@ -279,6 +266,24 @@ export function changeText({ change, subject, report }: Pick<LoggedChange, 'chan
   }
 }
 
+/** A change on a chart, in a few words. `own`: the chart is about one store. */
+export function markText(change: MarkedChange, own = false): string {
+  const name = featureName(change.feature);
+  if (change.what === 'audience') {
+    const to = typeof change.to === 'number' ? `${change.to}% of stores` : AUDIENCE_MARKS[change.to];
+    return `${name}: ${to}`;
+  }
+  if (!('stores' in change)) return `${name}: ${change.what}`;
+  const { stores, group } = change;
+  const [first] = stores;
+  const who = own
+    ? 'this store'
+    : (group ?? (first && stores.length === 1 ? shortDomain(first.domain) : count(stores.length, 'store')));
+  const did = { given: '', off: 'off for ', ended: 'ended for ', free: 'no longer off for ' }[change.what];
+  return `${name}: ${did}${who}`;
+}
+const AUDIENCE_MARKS = { plan: 'only the plan', test_stores: 'our test stores', everyone: 'all stores' };
+
 export type Explained = { title: string; now: string; after: string; happens: string[]; button: string };
 /** Beside the field for the last day of what a store got from us. */
 export const LAST_DAY = 'After it the plan decides again. Insignia doesn’t warn the store.';
@@ -403,7 +408,7 @@ export function explainChange(change: OtherChange, context: ChangeContext, now: 
             after: storeKind(true),
             happens: [
               ...(context.store?.test ? [] : ['It moves from Live to Test in this dashboard.']),
-              'It gets every feature that Features gives to test stores.',
+              'It gets every feature that Features gives to our test stores.',
               'Its use counts as a test in our statistics.',
               'Shoppers and the store see no difference.',
             ],

@@ -1,7 +1,10 @@
 ---
+import Down from '@lucide/astro/icons/chevron-down';
+import type { Mark } from '../data/marks.ts';
 import type { DayCount, Period } from '../data/numbers.ts';
 import { dayName } from '../lib/days.ts';
 import { count } from '../lib/format.ts';
+import { markText } from '../lib/words.ts';
 
 /** A bar per day, ninety days per week, with the period before as a line. The text is beside the drawing, so it keeps its size. */
 interface Props {
@@ -11,8 +14,12 @@ interface Props {
   unit: string;
   /** False when the period before isn't known. */
   compared?: boolean;
+  /** Days on which we changed who gets a feature. */
+  marks?: readonly Mark[];
+  /** The chart is about one store. */
+  own?: boolean;
 }
-const { days, period, unit, compared = true } = Astro.props;
+const { days, period, unit, compared = true, marks = [], own = false } = Astro.props;
 const HEIGHT = 150;
 const TOP = 20;
 const size = period === 90 ? 7 : 1;
@@ -44,12 +51,54 @@ const bars = parts.map((part, at) => {
 const path = bars
   .map(({ x, before }, at) => `${at ? 'L' : 'M'}${(x + wide / 2).toFixed(2)} ${y(before).toFixed(1)}`)
   .join('');
+/** Each mark stands before the bar of its day, or that far into its week. */
+const lined = marks.flatMap(({ day, changes }) => {
+  const at = days.findIndex((one) => one.day === day);
+  const part = parts.findIndex((some) => some.some((one) => one.day === day));
+  const within = parts[part]?.findIndex((one) => one.day === day) ?? 0;
+  const texts = changes.map((change) => markText(change, own));
+  const [first = ''] = texts;
+  return at < 0
+    ? []
+    : [
+        {
+          x: (part + within / (parts[part]?.length ?? 1)) * wide,
+          day,
+          changes,
+          texts,
+          text: texts.length > 1 ? count(texts.length, 'change') : first,
+        },
+      ];
+});
+/** Where the words fit beside a line, on a chart of this width: right of it, left of it, or only in the list. */
+function placed(width: number) {
+  let taken = 0;
+  return lined.flatMap(({ x, text }, at) => {
+    const room = ((text.length * 6.8 + 12) / width) * 100;
+    const next = lined[at + 1]?.x ?? 100;
+    const side = x + room <= next ? 'start' : x - room >= taken ? 'end' : null;
+    taken = side === 'start' ? x + room : x;
+    return side ? [{ x, text, side }] : [];
+  });
+}
+/** Each for charts of at least that width; the stylesheet shows the one that fits the screen. */
+const labels = [300, 420, 860].map((width) => ({ screen: `from-${width}`, texts: placed(width) }));
 const label = `${count(sum(days, 'now'), unit)} in ${count(days.length, 'day')}${compared ? `, ${sum(days, 'before').toLocaleString('en-GB')} in the ${period} days before` : ''}`;
 ---
 
 <ul class="legend">
   <li><i></i>{line ? `These ${period} days` : `${unit.charAt(0).toUpperCase()}${unit.slice(1)}s per ${size > 1 ? 'week' : 'day'}`}</li>
   {line && <li><i class="line"></i>The {period} days before</li>}
+  {
+    lined.length > 0 && (
+      <li>
+        <details class="add" data-closes>
+          <summary class="tap"><i class="mark"></i>We changed a feature<Down class="icon" aria-hidden="true" /></summary>
+          <div class="menu one"><ul>{lined.map(({ day, changes, texts }) => changes.map((change, at) => <li><a href={Astro.locals.inView(`/features/${change.feature}`)}><span class="text">{texts[at]}</span><span class="quiet small">{dayName(day)}</span></a></li>))}</ul></div>
+        </details>
+      </li>
+    )
+  }
 </ul>
 <div class="chart quiet small">
   <svg width={2 + 8 * top.toLocaleString('en-GB').length} height={TOP + HEIGHT} aria-hidden="true" class="overflow-visible fill-quiet tabular-nums">
@@ -67,6 +116,15 @@ const label = `${count(sum(days, 'now'), unit)} in ${count(days.length, 'day')}$
         )
       }
       {bars.map(({ x, says, when }) => <rect x={`${x.toFixed(2)}%`} width={`${wide.toFixed(2)}%`} y="0" height={TOP + HEIGHT} fill="transparent" data-tip={says} data-tip-note={when} />)}
+      {
+        lined.map(({ x, day, texts }) => (
+          <g data-tip={texts.join(' · ')} data-tip-note={dayName(day)}>
+            <line x1={`${x.toFixed(2)}%`} x2={`${x.toFixed(2)}%`} y1="0" y2={TOP + HEIGHT} class="stroke-quiet" stroke-width="2" stroke-dasharray="2 3" />
+            <rect x={`${x.toFixed(2)}%`} width="12" y="0" height={TOP + HEIGHT} transform="translate(-6)" fill="transparent" />
+          </g>
+        ))
+      }
+      {labels.map(({ screen, texts }) => <g class={screen}>{texts.map(({ x, text, side }) => <text x={`${x.toFixed(2)}%`} y="10" dx={side === 'start' ? 6 : -6} text-anchor={side} class="fill-foreground">{text}</text>)}</g>)}
     </svg>
     <p class="mt-2 flex justify-between"><span>{days.length > 1 && dayName(days[0]?.day ?? '')}</span><span>{days.length > 0 && dayName(days.at(-1)?.day ?? '')}</span></p>
   </div>

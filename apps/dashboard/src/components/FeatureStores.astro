@@ -1,0 +1,29 @@
+---
+import type { FeatureDetail, FeatureStore } from '../data/types.ts';
+import { shortDomain } from '../lib/format.ts';
+import { whyText } from '../lib/words.ts';
+import LastUsed from './LastUsed.astro';
+import StoreName from './StoreName.astro';
+
+/** Stores with a feature: why they have it, and when they last used it. */
+interface Props {
+  stores: readonly FeatureStore[];
+  use: Pick<FeatureDetail, 'used' | 'usedFrom'>;
+}
+const { stores, use } = Astro.props;
+---
+
+<table class="listing having">
+  <thead><tr><th scope="col">Store</th><th scope="col" class="computer">Why</th><th scope="col">Last used</th></tr></thead>
+  <tbody>
+    {
+      stores.map((store) => (
+        <tr>
+          <td title={shortDomain(store.domain)}><StoreName store={store} cover /><span class="quiet small phone">{whyText(store)}</span></td>
+          <td class="computer quiet">{whyText(store)}</td>
+          <td><LastUsed store={store} use={use} /></td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

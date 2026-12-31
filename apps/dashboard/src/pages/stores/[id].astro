@@ -40,7 +40,8 @@ if (!store) {
 }
 const { period } = readStores(Astro.url.searchParams);
 const name = shortDomain(store.domain);
-const { orders, days } = await data.stores({ filter: { stores: [name] }, period });
+const query = { filter: { stores: [name] }, period };
+const [{ orders, days }, marks] = await Promise.all([data.stores(query), data.marks(query)]);
 const now = data.now();
 const left = store.uninstalledAt !== null;
 const from = cameFrom(Astro.url, Astro.request, view) ?? { href: '/stores', name: 'Stores' };
@@ -83,7 +84,7 @@ const reach =
     <section class="card plot">
       <h3><b class="big">{orders.now.toLocaleString('en-GB')}</b> <span class="font-medium">{orders.now === 1 ? 'order' : 'orders'} with a design</span></h3>
       <p class="quiet small mb-4">was {orders.before.toLocaleString('en-GB')} · {store.orders.toLocaleString('en-GB')} ever</p>
-      {orders.now + orders.before > 0 && <DayChart days={days} period={period} unit="order" />}
+      {orders.now + orders.before > 0 && <DayChart days={days} period={period} unit="order" marks={marks} own />}
     </section>
 
     {

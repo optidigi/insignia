@@ -86,6 +86,8 @@ const TITLES = [
   'Enamel mug', 'Kids sweatshirt', 'Polo shirt', 'Work apron',
 ]; // biome-ignore format: a list of names
 
+/** The first three are in every situation. */
+const BULK = ['de-drukkerij-delft', 'canal-street-caps', 'bergkamp-teamwear', 'heritage-stitchers', 'ember-workshop'];
 const LONG_NAME = 'the-original-amsterdam-workwear-and-promotional-clothing-store';
 const LONG_PRODUCT =
   'Unisex heavyweight brushed-fleece zip hoodie with contrast drawcords and embroidered cuffs, sizes XS to 5XL (made to order)';
@@ -255,6 +257,29 @@ function build(sample: SampleName, now: number) {
       test,
     });
 
+  /** Gave a feature to these stores, that many days ago. */
+  const gave = (
+    days: number,
+    feature: FeatureId,
+    names: string[],
+    until: number | null,
+    group: string | null = null,
+  ) => {
+    for (const one of names.map(store)) {
+      one.exceptions.push(only(feature, true, until));
+      const end = until === null ? null : iso(until);
+      const made: Change = { action: 'feature', storeId: one.id, feature, to: 'on', until: end };
+      logged(days * DAY, 'shamil@example.com', one.id, made, 'Asked for it by email');
+      Object.assign(log.at(-1) ?? {}, { groupId: group });
+    }
+  };
+
+  // The sixth has its own line in one of the situations.
+  for (const { id, installedAt } of stores.filter((one) => one.markedTest && one.id !== 't6')) {
+    const mark: Change = { action: 'test-store', storeId: id, to: 'on' };
+    logged(now - installedAt - HOUR, 'armin@example.com', id, mark, 'One of ours');
+  }
+
   const caps = store('canal-street-caps');
   caps.plan = seen('free', now - 5 * HOUR);
   caps.exceptions.push(only('m5.logo-later', true, now + 24 * DAY));
@@ -293,6 +318,20 @@ function build(sample: SampleName, now: number) {
     const quarry = store('quarry-climbing');
     quarry.statistics = false;
     quarry.plan = null;
+    gave(45, 'm5.copy-setup', ['marnix-merchandise', 'northfield-schoolwear', 'open-air', 'paper-plane'], null);
+    for (const [days, to, reason] of [
+      [20, 'on', 'Copies failed'],
+      [18, 'off', 'It is solved'],
+    ] as const)
+      logged(days * DAY, 'armin@example.com', null, { action: 'pause', feature: 'm5.copy-setup', to }, reason);
+    paused.add('m5.logo-later');
+    logged(
+      3 * DAY,
+      'shamil@example.com',
+      null,
+      { action: 'pause', feature: 'm5.logo-later', to: 'on' },
+      'Uploads fail',
+    );
     const ended = store('gouden-draad');
     ended.plan = seen('none', now - 5 * HOUR);
     audiences['m5.copy-setup'] = 'test_stores';
@@ -481,8 +520,15 @@ function build(sample: SampleName, now: number) {
         name: 'Launch partners',
         storeIds: ids('boomgaard-shirts', 'copperline-goods', 'greenhouse-totes', 'kaap-noord', 'oak-street-aprons'),
       },
-      { id: 'g2', name: 'Asked for bulk downloads', storeIds: ids('de-drukkerij-delft', 'canal-street-caps') },
+      { id: 'g2', name: 'Asked for bulk downloads', storeIds: ids(...BULK) },
     );
+    for (const [at, name] of BULK.slice(0, 3).entries()) store(name).installedAt = now - (70 + at * 9) * DAY;
+    const bulk = store('bergkamp-teamwear');
+    bulk.products = products(3, 2, now);
+    bulk.steps.theme = true;
+    bulk.sales = { now: 24, before: 17, lastAt: now - 5 * HOUR };
+    const names = BULK.filter((name) => stores.some(({ domain }) => domain.startsWith(name)));
+    gave(22, 'm5.production-tools', names, now + 59 * DAY, 'g2');
   }
   const orders = new Map(stores.map((one, index) => [one.id, spread(one, now, index)]));
   return { stores, orders, problems, passedOn, audiences, paused, groups, log, requests, erased };
@@ -765,8 +811,14 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     erased: async () => state.erased,
     eventsUrl: (analyticsId) => storeEventsUrl('0', analyticsId),
     countedSince: iso(started - 60 * DAY).slice(0, 10),
-    async featureUse({ until }) {
-      return sample === 'stopped' ? { state: 'failed' } : sampleFeatureUse(state.stores.map(facts), switches(), until);
+    async featureUse(period) {
+      const givenOn = (storeId: string, feature: FeatureId) =>
+        state.log
+          .find(({ change }) => change.action === 'feature' && change.storeId === storeId && change.feature === feature)
+          ?.at.slice(0, 10) ?? null;
+      return sample === 'stopped'
+        ? { state: 'failed' }
+        : sampleFeatureUse(state.stores.map(facts), switches(), period, givenOn);
     },
     async designerUse(span) {
       if (sample === 'stopped') return { state: 'failed' };

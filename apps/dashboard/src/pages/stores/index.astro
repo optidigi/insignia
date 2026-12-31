@@ -23,12 +23,13 @@ const { data, view: which, inView } = Astro.locals;
 const view = readStores(Astro.url.searchParams);
 const { filter, period, show } = view;
 const now = data.now();
-const [numbers, every, cart, groups, problems] = await Promise.all([
+const [numbers, every, cart, groups, problems, marks] = await Promise.all([
   data.stores(view),
   data.stores({ filter: {}, period }),
   data.cart(view),
   data.groups(),
   data.problems(),
+  show === 'orders' ? data.marks(view) : [],
 ]);
 const { stores, installed, all, orders, selling, added, removed, erased, planUnknown, days, span } = numbers;
 const [first, second] = stores;
@@ -94,7 +95,7 @@ const listTitle = !installed
               <Figure value={added.now} name="new" note={`${was(added.before)}${removed?.now ? ` · ${removed.now} removed` : ''}`} href={to({ show: 'new' })} chosen={show === 'new'} />
               <Figure value={cart.state === 'read' ? (cart.added?.now ?? null) : null} name={`${cart.state === 'read' && cart.added?.now === 1 ? 'design' : 'designs'} in the cart`} note={cartNote} href={to({ show: 'cart' })} chosen={show === 'cart'} />
             </div>
-            {show === 'orders' && <div class="part"><DayChart days={days} period={period} unit="order" /></div>}
+            {show === 'orders' && <div class="part"><DayChart days={days} period={period} unit="order" marks={marks} /></div>}
             {
               show === 'selling' && (
                 <Fragment>
