@@ -469,18 +469,21 @@ h1 em:after {
   }
 }
 #site .launch {
-  gap: 8px;
+  background: white;
+  color: #114bc2;
+  border-radius: 12px;
   font-size: 15px;
-  font-weight: 620;
-  padding: 16px 14px 6px;
+  font-weight: 720;
+  min-height: 44px;
+  margin-top: 14px;
+  padding: 0 18px;
 }
 #site .launch svg {
   width: 17px;
 }
 @media (hover: hover) {
   #site .launch:hover {
-    text-decoration: underline;
-    text-underline-offset: 4px;
+    background: #e8f1ff;
   }
 }
 .receipt {
@@ -911,7 +914,8 @@ dd {
 }
 .scene2 .file {
   width: 32%;
-  transform: rotate(-8deg) translateX(8%);
+  margin: 0 4% 0 0;
+  transform: rotate(-8deg);
   box-shadow: 0 10px 25px #03306533;
 }
 .notes,
@@ -945,6 +949,7 @@ dd {
 }
 .sub {
   max-width: 620px;
+  text-wrap: balance;
   text-align: center;
   margin: 20px auto 0;
   text-wrap: balance;
@@ -1362,10 +1367,10 @@ td svg {
   .blueprint {
     width: 60%;
     max-width: 330px;
-    left: 14%;
+    left: 11%;
   }
   .settings {
-    right: 13%;
+    right: 9%;
   }
   .scene2 .paper {
     width: min(55%, 260px);
@@ -1425,7 +1430,6 @@ td svg {
 }
 @media (max-width: 620px) {
   header .wrap {
-    width: 94%;
     height: 62px;
   }
   header nav {
@@ -1452,7 +1456,9 @@ td svg {
     white-space: nowrap;
   }
   .actions {
-    gap: 4px;
+    gap: 0;
+    /* The menu icon ends where the page's content ends. */
+    margin-right: -13px;
   }
   #site .actions svg {
     width: 18px;
@@ -1461,8 +1467,9 @@ td svg {
   #site .actions .access svg {
     display: none;
   }
-  .actions :is(button, #lang) {
-    min-width: 32px;
+  #site .actions :is(button, #lang) {
+    min-width: 44px;
+    min-height: 44px;
   }
   .intro {
     padding-inline: 13px;
@@ -1526,15 +1533,25 @@ td svg {
     height: 285px;
   }
   .blueprint {
-    left: 2%;
-    width: 81%;
+    inset: 5% 0 auto;
+    margin: auto;
+    width: 70%;
+    max-width: 250px;
   }
   .settings {
-    right: 4%;
-    bottom: 4%;
-    gap: 5px;
+    inset: auto 4% 4%;
+    display: flex;
+    justify-content: space-between;
     padding: 10px;
     font-size: 13px;
+  }
+  .settings strong {
+    border: 0;
+    padding: 0;
+  }
+  /* The shirt already names the place. */
+  .settings > span {
+    display: none;
   }
   .sizes {
     gap: 3px;
@@ -1545,7 +1562,7 @@ td svg {
   }
   .scene2 .paper {
     padding: 12px;
-    width: 59%;
+    width: 53%;
   }
   .scene2 .paperhead,
   .scene2 dl {
@@ -1570,7 +1587,7 @@ td svg {
     margin: auto;
   }
   .handoff {
-    width: 100%;
+    width: 94vw;
     display: flex;
     flex-direction: column-reverse;
     gap: 18px;
@@ -1634,13 +1651,6 @@ td svg {
     font-size: 12px;
     padding: 0 7px;
   }
-  #site .actions :is(button, #lang) {
-    min-width: 29px;
-    font-size: 13px;
-  }
-  .actions {
-    gap: 1px;
-  }
   .artworks {
     gap: 8px;
   }
@@ -1684,8 +1694,8 @@ td svg {
   }
 }
 @media (max-width: 350px) {
-  #site .actions {
-    gap: 8px;
+  #site .actions :is(button, #lang) {
+    min-width: 38px;
   }
   #site .tools button {
     min-width: 28px;
