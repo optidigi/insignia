@@ -193,7 +193,7 @@ function build(sample: SampleName, now: number) {
   const paused = new Set<FeatureId>();
   const groups: StoreGroup[] = [];
   const passedOn: (Reported & { test: boolean })[] = [];
-  const log: (Omit<LoggedChange, 'store' | 'group'> & {
+  const log: (Omit<LoggedChange, 'store' | 'group' | 'was'> & {
     storeId: string | null;
     groupId: string | null;
     test: boolean;
@@ -770,7 +770,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       group.storeIds = [...new Set([...group.storeIds, ...add])].filter((one) => !remove.includes(one));
       return 'saved';
     },
-    async writeStores({ action, feature, until, groupId }, seen, seenAt, by, reason) {
+    async writeStores({ action, feature, until, groupId }, seen, seenAt, by) {
       const to = action === 'take-back' ? 'default' : 'on';
       const ids = seen
         .filter((one) => isChanged(storeOutcome(action, one, feature, seenAt)))
@@ -778,7 +778,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
           const made: Change = { action: 'feature', storeId, feature, to, until: to === 'on' ? until : null };
           change(made, by, false);
           const id = `c${state.log.length + 1}`;
-          const line = { id, at: iso(time()), by, storeId, change: made, reason, groupId };
+          const line = { id, at: iso(time()), by, storeId, change: made, reason: null, groupId };
           state.log.push({ ...line, subject: null, report: false, test: false });
           return id;
         });
@@ -849,10 +849,22 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         commit: '818b47cca',
       };
     },
-    async changes({ store, feature, ids, view, atMost }) {
-      return state.log
+    async changes({ store, ids, view, atMost }) {
+      const inOrder = [...state.log].sort((a, b) => a.at.localeCompare(b.at));
+      return inOrder
+        .map((entry, at) => {
+          const { change } = entry;
+          if (change.action !== 'feature') return { ...entry, was: null };
+          const last = inOrder
+            .slice(0, at)
+            .map((one) => one.change)
+            .findLast(
+              (one) => one.action === 'feature' && one.storeId === change.storeId && one.feature === change.feature,
+            );
+          const had = last?.action === 'feature' && last.to !== 'default' ? last : null;
+          return { ...entry, was: had && { on: had.to === 'on', until: had.until } };
+        })
         .filter((entry) => (store === undefined || entry.storeId === store) && (!ids || ids.includes(entry.id)))
-        .filter(({ change }) => !feature || ('feature' in change && change.feature === feature))
         .filter(({ storeId, test }) => view === undefined || about(storeId, test).test === (view === 'test'))
         .map(({ storeId, groupId, test: _, ...entry }) => ({
           ...entry,

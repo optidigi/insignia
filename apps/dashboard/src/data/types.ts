@@ -143,6 +143,8 @@ export type FeatureUse = {
 export type FeatureStore = StoreRef &
   Pick<StoreDetail, 'plan'> & {
     why: FeatureReason;
+    /** We gave it to this store, also while its plan has it too or it is paused. */
+    given: boolean;
     /** The UTC days since `usedFrom` on which it was used, oldest first. Null: that can't be known. */
     used: readonly string[] | null;
     /** As at `StoreDetail`. A paused feature keeps the start of what Resume gives back. */
@@ -162,7 +164,8 @@ export type FeatureDetail = FeatureUse &
     now: FeatureStore[];
     /** Installed stores from which we took it. */
     taken: FeatureStore[];
-    /** Null when it isn't paused. `stores`: installed stores that have it again when it is resumed. */
+    /** Null when it isn't paused. `stores`: installed stores that have it again when it is resumed, and
+     * why they have it then. */
     pause: { since: string | null; stores: FeatureStore[] } | null;
     /** What happened at those of `now` that got it from us. */
     helped: { store: FeatureStore; help: Helped }[];
@@ -272,8 +275,14 @@ export type StoresChange = {
   until: string | null;
 };
 export type StoresPreview = {
-  /** What it does to each chosen store, by name. `until`: the end of the exception that it has now. */
-  stores: (ViewedStoreRef & { plan: KnownPlan | null; outcome: StoreOutcome; until: string | null })[];
+  /** What it does to each chosen store, by name. `until`: the end of the exception that it has now. `takenAt`: since when we
+   * took it, when that is why it is skipped and we know. */
+  stores: (ViewedStoreRef & {
+    plan: KnownPlan | null;
+    outcome: StoreOutcome;
+    until: string | null;
+    takenAt: string | null;
+  })[];
   /** How many of them are changed (`isChanged`). */
   changes: number;
   /** Paused: the outcomes are then what the stores have once it is resumed. */
@@ -289,13 +298,15 @@ export type LoggedChange = {
   by: string;
   store: StoreRef | null;
   change: Change;
+  /** For `feature`: what we had given or taken there until this change. */
+  was: { on: boolean; until: string | null } | null;
   /** What `retry`, `handled` and `asked` were about. */
   subject: string | null;
   /** `asked` was about a report, not about a message to the store. */
   report: boolean;
   /** The name that the group has now with which a store was given a feature. Null once the group is deleted. */
   group: string | null;
-  /** Null only where `needsReason` asks for none. */
+  /** Null where `needsReason` asks for none, and for a change of many stores at once. */
   reason: string | null;
 };
 export type ChangeContext = {
@@ -356,13 +367,12 @@ export interface DashboardData {
   ): Promise<{ saved: string | null } | 'changed-meanwhile'>;
   /** Null when a store or the group isn't there anymore, or a store isn't in the group. */
   previewStores(change: StoresChange): Promise<StoresPreview | null>;
-  /** As `apply`, with one line in the log per changed store. `saved` has their IDs with commas in between, as the pages
-   * take them. */
+  /** As `apply`, with one line in the log per changed store, and without a reason: the chosen stores or their group say
+   * enough. `saved` has their IDs with commas in between, as the pages take them. */
   applyStores(
     change: StoresChange,
     version: string,
     by: string,
-    reason: string,
   ): Promise<{ saved: string | null } | 'changed-meanwhile'>;
   /** By name, with their stores of this view, also ones that removed Insignia. `elsewhere`: how many more the other view
    * has; a group with only those isn't here. Groups change nothing for their stores, so they need no reason and aren't

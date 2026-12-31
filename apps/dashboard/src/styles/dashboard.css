@@ -1064,7 +1064,7 @@
       height: 12px;
       border-left: 2px dotted var(--quiet);
       background: none;
-      &.tick {
+      &.short {
         height: 7px;
         border-left-style: solid;
       }
@@ -1126,6 +1126,9 @@
       min-height: 48px;
       padding: 6px 16px;
     }
+    &.ticks tr {
+      grid-template-columns: 16px var(--columns);
+    }
     tbody tr {
       border-top: 1px solid var(--border);
     }
@@ -1157,7 +1160,7 @@
       font-variant-numeric: tabular-nums;
       text-align: right;
     }
-    td:first-child > :not(.phone) {
+    td[title] > :not(.phone) {
       display: block;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -1166,6 +1169,58 @@
     td .tap {
       z-index: 1;
     }
+    tr:has(.tick :checked):not(:has(.all)) {
+      background: var(--muted);
+    }
+    /* Its words lie over the empty start of the next column. */
+    tr:has(.all) .named {
+      padding-left: 96px;
+    }
+  }
+  /* The whole height of its row, and wide enough for a finger. */
+  .tick {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 8px 0 16px;
+    cursor: pointer;
+    white-space: nowrap;
+    input {
+      scroll-margin-block: 160px 96px;
+    }
+  }
+  .ticked {
+    position: sticky;
+    bottom: 0;
+    z-index: 9;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    min-height: 60px;
+    padding: 12px 16px;
+    background: light-dark(oklch(0.205 0 0), oklch(0.27 0 0));
+    color: oklch(0.985 0 0);
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .button {
+      color: var(--foreground);
+    }
+    @media (scripting: enabled) {
+      form:not(:has(.tick :checked)) > & {
+        display: none;
+      }
+    }
+  }
+  .group {
+    display: flex;
+    gap: 16px;
   }
   .listing-foot {
     display: flex;
@@ -1352,6 +1407,95 @@
       color: var(--quiet);
     }
   }
+  /* Giving a feature, and groups. */
+  .give {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    max-width: 472px !important;
+    dialog & {
+      margin-top: 16px;
+    }
+    .end {
+      margin-top: 4px;
+    }
+    .shown {
+      display: grid;
+      gap: 20px;
+    }
+    .hint {
+      margin-top: -12px;
+    }
+    .pick {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: var(--control);
+    }
+    .ask:has([name="none"]:checked) :is(.with-end, [type="date"]:not(:focus)) {
+      opacity: 0.5;
+    }
+    .ask:has([name="none"]:checked) .with-end,
+    &:has([name="to"][type="radio"]):not(:has([value="new"]:checked)) .new-name {
+      display: none;
+    }
+  }
+  .dialog:has(.give),
+  .sheet:has(.give) {
+    .top h2 {
+      font-size: 20px;
+      line-height: 28px;
+      letter-spacing: -0.015em;
+    }
+  }
+  .sheet:has(.give) {
+    width: min(520px, 100vw);
+    > .card {
+      border: 0;
+      background: none;
+    }
+  }
+  .give .names {
+    display: grid;
+    gap: 16px;
+    h3 {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    ul {
+      border: 1px solid var(--border);
+    }
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 40px;
+      padding: 6px 12px;
+      + li {
+        border-top: 1px solid var(--border);
+      }
+      .small {
+        text-align: right;
+      }
+    }
+    .off li {
+      color: var(--quiet);
+    }
+    summary {
+      min-height: var(--control);
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-top: 0;
+      font-weight: 500;
+    }
+    details ul {
+      border-top: 0;
+    }
+  }
   .wrong {
     color: var(--bad);
     font-size: 13px;
@@ -1458,6 +1602,15 @@
       &:hover {
         background: #ffffff33;
       }
+    }
+  }
+  /* Above the bar of ticked stores, while that is there. */
+  :root:has(.tick :checked) .toast {
+    bottom: calc(var(--control) + 48px);
+  }
+  @media (scripting: none) {
+    :root:has(.ticked) .toast {
+      bottom: calc(var(--control) + 48px);
     }
   }
   .tip {
@@ -1743,6 +1896,19 @@
         }
       }
     }
+    .ticked > div {
+      width: 100%;
+      .button {
+        flex: 1;
+        padding: 0 8px;
+      }
+      svg {
+        display: none;
+      }
+    }
+    .heading:has(.group) {
+      flex-wrap: wrap;
+    }
     .todo {
       > .row {
         gap: 12px;
@@ -1791,6 +1957,14 @@
       bottom: 16px;
       max-width: none;
       translate: none;
+    }
+    :root:has(.tick :checked) .toast {
+      bottom: calc(var(--control) + 72px);
+    }
+    @media (scripting: none) {
+      :root:has(.ticked) .toast {
+        bottom: calc(var(--control) + 72px);
+      }
     }
   }
 }

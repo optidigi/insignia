@@ -1,0 +1,9 @@
+---
+interface Props {
+  store: string;
+  name: string;
+}
+const { store, name } = Astro.props;
+---
+
+<label class="tick"><input type="checkbox" name="store" value={store} aria-label={name} autocomplete="off" /></label>

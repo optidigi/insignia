@@ -11,20 +11,27 @@ import Time from './Time.astro';
 interface Props {
   changes: readonly LoggedChange[];
 }
+/** Stands for the store's name, which is a link here. */
+const WHOM = '\n';
 ---
 
 <ul>
   {
-    Astro.props.changes.map((change) => (
+    Astro.props.changes.map((change) => {
+      const elsewhere = change.store && change.store.id !== Astro.params.id ? change.store : null;
+      const [before, after] = (elsewhere ? changeText(change, WHOM) : changeText(change)).split(WHOM);
+      return (
       <li class="event">
         <span class="tile tiny">{'problemId' in change.change ? <Done class="icon" aria-hidden="true" /> : <Toggle class="icon" aria-hidden="true" />}</span>
         <p class="text wrap-anywhere">
-          <b>{personName(change.by)}</b> {changeText(change)}
-          {change.store && change.store.id !== Astro.params.id && <span class="quiet small block"><StoreName store={change.store} /></span>}
+          <b>{personName(change.by)}</b> {before}{after !== undefined && elsewhere && <Fragment><StoreName store={elsewhere} />{after}</Fragment>}
+          {after === undefined && elsewhere && <span class="quiet small block"><StoreName store={elsewhere} /></span>}
+          {change.group && <span class="quiet small block">With the group “{change.group}”</span>}
           {change.reason && <span class="quiet small block">“{change.reason}”</span>}
         </p>
         <p class="quiet small"><Time at={change.at} /></p>
       </li>
-    ))
+      );
+    })
   }
 </ul>

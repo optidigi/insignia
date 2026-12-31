@@ -94,7 +94,7 @@ export const changeLiveStore = (
 /** Null ends the exception. Returns the new lines of the log: none for a store that had exactly this. */
 async function writeExceptions(
   tx: DatabaseExecutor,
-  { operator, reason }: Operator,
+  { operator, reason }: { operator: string; reason: string | null },
   shopIds: readonly string[],
   name: string,
   exception: StoreException | null,
@@ -114,7 +114,7 @@ async function writeExceptions(
         RETURNING shop_id, ${value('old')} AS old_value, NULL::jsonb AS new_value`;
   const { rows } = await sql<{ id: string }>`WITH written AS (${written})
     INSERT INTO operator_changes (operator, reason, shop_id, action, subject, old_value, new_value, group_id)
-    SELECT ${operator}, ${reason.trim() || null}, shop_id, 'store_exception', ${name}, old_value, new_value, ${groupId}::uuid
+    SELECT ${operator}, ${reason?.trim() || null}, shop_id, 'store_exception', ${name}, old_value, new_value, ${groupId}::uuid
     FROM written WHERE old_value IS DISTINCT FROM new_value RETURNING change_id::text AS id`.execute(tx);
   return rows.map(({ id }) => id);
 }
@@ -224,7 +224,7 @@ export function createSwitchboardRepository(db: Kysely<Database>) {
      *   * groupId: when they were chosen as a group. Each one must still be in it.
      */
     async changeStores(
-      by: Operator,
+      by: { operator: string; reason: string | null },
       change: {
         action: StoresAction;
         feature: SwitchableFeature;

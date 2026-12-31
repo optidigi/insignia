@@ -1,0 +1,190 @@
+---
+import { MAX_GROUP_NAME, MAX_STORES_AT_ONCE } from '@insignia/contracts';
+import Page from '../components/Page.astro';
+import Panel from '../components/Panel.astro';
+import Layout from '../layouts/Layout.astro';
+import { cameFrom, withSaved } from '../lib/back.ts';
+import { count, formatDay, shortDomain } from '../lib/format.ts';
+import { giveHref, groupGifts, readForm, readTicked } from '../lib/give.ts';
+import { GROUP_ACTIONS, groupSaved, readGroupName } from '../lib/groups.ts';
+import { otherView, viewNames } from '../lib/view.ts';
+import { featureNames } from '../lib/words.ts';
+
+/** Makes a group of the ticked stores or adds them to one, takes them out, renames a group or deletes it. */
+const { data, view, inView } = Astro.locals;
+const saving = Astro.request.method === 'POST';
+const input = await readForm(Astro);
+const action = GROUP_ACTIONS.find((one) => input.has(one)) ?? 'add';
+const from = cameFrom(new URL(`?${input}`, Astro.url), Astro.request, view) ?? { href: '/stores', name: 'Stores' };
+const groups = await data.groups();
+const group = groups.find(({ id }) => id === input.get(action)) ?? null;
+if (action !== 'add' && !group) return saving ? Astro.redirect(inView(from.href), 303) : Astro.rewrite('/404');
+
+const storeIds = readTicked(input);
+const names = new Map(
+  (await data.stores({ filter: {}, period: 30 })).stores.map(({ id, domain }) => [id, shortDomain(domain)]),
+);
+const about = action === 'rename' || action === 'delete' ? null : count(storeIds.length, 'store');
+const refused =
+  about === null
+    ? null
+    : storeIds.length > MAX_STORES_AT_ONCE
+      ? `One change is for at most ${MAX_STORES_AT_ONCE} stores. Tick fewer, or filter first and do it in parts.`
+      : !storeIds.length
+        ? 'No store is ticked. Go back and tick the stores first.'
+        : storeIds.every((id) => names.has(id))
+          ? null
+          : 'A store isn’t there anymore, or isn’t in this view. Go back and tick the stores again.';
+
+const typed = input.get('name') ?? (action === 'rename' ? (group?.name ?? '') : '');
+const name = readGroupName(typed);
+const into = input.get('to') ?? (groups.length ? '' : 'new');
+const chosen = groups.find(({ id }) => id === into);
+const naming = action === 'rename' || (action === 'add' && into === 'new');
+let wrongName = saving && naming && !name ? `Fill in a name of at most ${MAX_GROUP_NAME} characters.` : '';
+const wrongGroup = saving && action === 'add' && !naming && !chosen;
+let gone = false;
+if (saving && !refused && !wrongName && !wrongGroup) {
+  const done = (what: Parameters<typeof groupSaved>[0], id: string, href = from.href) =>
+    Astro.redirect(inView(withSaved(href, groupSaved(what, id))), 303);
+  const takeName = (answer: unknown) => {
+    if (answer !== 'name-taken') return;
+    const here = groups.some((one) => one.name.toLowerCase() === name?.toLowerCase());
+    wrongName = `There is a group with this name already${here ? '' : `, in ${viewNames[otherView(view)]}`}.`;
+  };
+  if (action === 'delete' && group) {
+    await data.deleteGroup(group.id);
+    // Nothing fits a filter on a group that isn't there.
+    const [path = '', filter] = from.href.split('?');
+    const left = new URLSearchParams(filter);
+    if (left.get('group') === group.id) left.delete('group');
+    return done('deleted', group.id, path + (left.size ? `?${left}` : ''));
+  }
+  if (action === 'rename' && group && name) {
+    const answer = await data.renameGroup(group.id, name);
+    if (answer === 'saved') return done('renamed', group.id);
+    takeName(answer);
+    gone = answer === 'gone';
+  } else if (action === 'out' && group) {
+    if ((await data.changeGroup(group.id, { add: [], remove: storeIds })) === 'saved') return done('out', group.id);
+    gone = true;
+  } else if (action === 'add' && chosen) {
+    if ((await data.changeGroup(chosen.id, { add: storeIds, remove: [] })) === 'saved') {
+      const added = storeIds.filter((id) => !chosen.storeIds.includes(id));
+      if (!added.length) return done('added', chosen.id);
+      const next = new URLSearchParams({ added: chosen.id, store: added.join(','), from: inView(from.href) });
+      return Astro.redirect(inView(`/groups?${next}`), 303);
+    }
+    gone = true;
+  } else if (action === 'add' && name) {
+    const answer = await data.makeGroup(name, storeIds);
+    if (typeof answer === 'object') return done('made', answer.id);
+    takeName(answer);
+    gone = answer === 'gone';
+  }
+}
+if (saving) Astro.response.status = gone || refused || wrongName.startsWith('There') ? 409 : 422;
+
+const gifts =
+  action === 'added' && group && !refused
+    ? await groupGifts(
+        data,
+        group.storeIds.filter((id) => !storeIds.includes(id)),
+        storeIds,
+      )
+    : [];
+// Nothing is left to offer, also after the last one was given.
+if (action === 'added' && group && !refused && !gifts.length)
+  return Astro.redirect(inView(withSaved(from.href, input.get('saved') ?? groupSaved('added', group.id))));
+const here = inView(
+  `/groups?${new URLSearchParams({ added: group?.id ?? '', store: storeIds.join(','), from: inView(from.href) })}`,
+);
+const own = `“${group?.name}”`;
+const title = {
+  add: `Add ${about} to a group`,
+  added: `${about} added to ${own}`,
+  out: `Take ${about} out of ${own}`,
+  rename: 'Rename the group',
+  delete: `Delete the group ${own}`,
+}[action];
+const button = {
+  add: groups.length ? 'Add to group' : 'Make the group',
+  added: '',
+  out: 'Take out',
+  rename: 'Rename',
+  delete: 'Delete the group',
+}[action];
+const failed = gone
+  ? 'Not saved: the group or a store isn’t there anymore. Close this and look again.'
+  : 'Not saved yet. Look at the marked field.';
+const isIn = (ids: readonly string[]) => storeIds.filter((id) => ids.includes(id)).length;
+const inIt = (group?.storeIds.length ?? 0) + (group?.elsewhere ?? 0);
+---
+
+<Layout title={title} parent="/stores">
+  <Page title={title} back={from}>
+    <Panel title={title} back={from.href}>
+      {refused ? (
+        <div class="give">
+          <p role={saving ? 'alert' : undefined}>{refused}</p>
+          <div class="end"><a class="button" data-close href={inView(from.href)}>Back to {from.name}</a></div>
+        </div>
+      ) : action === 'added' && group ? (
+        <div class="give">
+          {gifts.map(({ feature, stores, until }) => (
+            <div class="ask">
+              <p>{count(stores, 'other store')} in this group {stores === 1 ? 'has' : 'have'} <span class="font-medium">{featureNames[feature].name}</span> from us{until === undefined ? '' : until ? `, until ${formatDay(until)}` : ', without an end date'}. {storeIds.length === 1 ? 'The new one doesn’t have it by being in the group.' : 'The new ones don’t have it by being in the group.'}</p>
+              <p><a class="button" data-opens="here" href={inView(giveHref({ action: 'give', feature, storeIds, groupId: group.id }, { from: here, ...(until !== undefined && { until }) }))}>Give it to {storeIds.length === 1 ? 'the new one' : `the ${storeIds.length} new ones`} too</a></p>
+            </div>
+          ))}
+          <div class="end"><a class="button" data-close href={inView(withSaved(from.href, groupSaved('added', group.id)))}>Not now</a></div>
+        </div>
+      ) : (
+        <form method="post" action={inView('/groups')} class="give" data-goes>
+          {group && <input type="hidden" name={action} value={group.id} />}
+          {storeIds.length > 0 && <input type="hidden" name="store" value={storeIds.join(',')} />}
+          <input type="hidden" name="from" value={inView(from.href)} />
+          {saving && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{failed}</p>}
+          <p data-failed hidden role="alert" class="border border-bad p-3">Not sent: no connection. Try again.</p>
+          {action === 'add' && groups.length === 0 && <input type="hidden" name="to" value="new" />}
+          {action === 'add' && groups.length > 0 && (
+            <fieldset class="ask" aria-describedby={wrongGroup ? 'group-error' : undefined}>
+              <legend class="sr-only">Group</legend>
+              <div class="boxed">
+                {groups.map(({ id, name: one, storeIds: ids }) => {
+                  const already = isIn(ids);
+                  const all = already === storeIds.length;
+                  return <label class:list={[all && 'quiet']}><input type="radio" name="to" value={id} checked={id === into && !all} disabled={all} /><span class="text wrap-anywhere"><span class="font-medium">{one}</span><span class="quiet small block">{count(ids.length, 'store')}{already > 0 && (all ? ', these too' : `, ${already} of these too`)}</span></span></label>;
+                })}
+                <label><input type="radio" name="to" value="new" checked={into === 'new'} /><span class="font-medium">New group</span></label>
+              </div>
+              {wrongGroup && <p id="group-error" class="wrong">Choose a group, or make a new one.</p>}
+            </fieldset>
+          )}
+          {(action === 'add' || action === 'rename') && (
+            <div class="ask new-name">
+              <label for="name">Name</label>
+              <input id="name" name="name" class="field" value={typed} maxlength={MAX_GROUP_NAME} autocomplete="off" aria-invalid={wrongName ? 'true' : undefined} aria-describedby={wrongName ? 'name-error name-hint' : 'name-hint'} />
+              {wrongName && <p id="name-error" class="wrong">{wrongName}</p>}
+              <p id="name-hint" class="quiet small">Don’t use the name of a store or person.</p>
+            </div>
+          )}
+          {action === 'out' && (
+            <Fragment>
+              <div class="names"><ul>{storeIds.map((id) => <li class="font-medium wrap-anywhere">{names.get(id)}</li>)}</ul></div>
+              <p>What we gave {storeIds.length === 1 ? 'it stays with it' : 'them stays with them'}.</p>
+            </Fragment>
+          )}
+          {action === 'delete' && group && (
+            <ul class="list-disc pl-4">
+              <li>{inIt ? `The ${count(inIt, 'store')} in it ${inIt === 1 ? 'stays' : 'stay'}${group.elsewhere ? `, also ${group.elsewhere} in ${viewNames[otherView(view)]}` : ''}. Only the group goes.` : 'It has no stores.'}</li>
+              <li>What the stores were given stays.</li>
+              <li>What we changed for this group no longer shows its name.</li>
+            </ul>
+          )}
+          <div class="end"><button class="button primary">{button}</button><a class="button" data-close href={inView(from.href)}>Cancel</a></div>
+        </form>
+      )}
+    </Panel>
+  </Page>
+</Layout>

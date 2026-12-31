@@ -131,7 +131,14 @@ test('a store says what it may use and why, and an unknown plan is never shown a
 
 test('the log tells a share, and what this dashboard doesn’t know in readable words', () => {
   const said = (feature: string, to: unknown) =>
-    changeText({ change: { action: 'audience', feature, to } as Change, subject: null, report: false });
+    changeText({
+      at: '',
+      store: null,
+      change: { action: 'audience', feature, to } as Change,
+      was: null,
+      subject: null,
+      report: false,
+    });
   assert.equal(said('m5.copy-setup', 'test_stores'), 'set “Copy a setup” to: Pro plan and test stores');
   assert.equal(said('m5.copy-setup', 10), 'set “Copy a setup” to: Pro plan and 10% of other stores');
   assert.equal(
@@ -139,14 +146,38 @@ test('the log tells a share, and what this dashboard doesn’t know in readable 
     'set “Copy a setup” to: something this dashboard doesn’t know ("nobody")',
   );
   assert.match(said('m5.gone', null), /^set “m5\.gone” to: something this dashboard doesn’t know/);
-  assert.equal(
-    changeText({
-      change: { action: 'feature', storeId: 's1', feature: 'toString', to: 'on', until: null } as unknown as Change,
-      subject: null,
-      report: false,
-    }),
-    'turned on “toString”',
-  );
+});
+
+test('the log says gave, took back and turned off by what it was before', () => {
+  const until = '2027-02-28T21:59:59.999Z';
+  const said = (
+    to: 'on' | 'off' | 'default',
+    was: { on: boolean; until: string | null } | null,
+    end = '',
+    whom?: string,
+  ) =>
+    changeText(
+      {
+        at: now.toISOString(),
+        store: { id: 's1', domain: 'one.myshopify.com' },
+        change: { action: 'feature', storeId: 's1', feature: 'm5.copy-setup', to, until: end || null },
+        was,
+        subject: null,
+        report: false,
+      },
+      whom,
+    );
+  const [given, over, off] = [
+    { on: true, until: null },
+    { on: true, until: '2026-01-01T00:00:00.000Z' },
+    { on: false, until: null },
+  ];
+  assert.equal(said('on', null, until), 'gave “Copy a setup” to one, until 28 Feb 2027');
+  assert.equal(said('on', over, until, '2 stores'), 'gave “Copy a setup” to 2 stores, until 28 Feb 2027');
+  assert.equal(said('on', given, until), 'changed the end date of “Copy a setup” for one to 28 Feb 2027');
+  assert.equal(said('default', given), 'took back “Copy a setup” from one');
+  assert.equal(said('off', given), 'turned off “Copy a setup”');
+  assert.equal(said('default', off), 'let the plan decide about “Copy a setup” again');
 });
 
 test('every fact is in one view: merchants in Live, test stores in Test', async () => {
@@ -741,7 +772,7 @@ test('giving a feature to a group says what it does to each store, and does just
     'oak-street-aprons': 'taken',
   });
   assert.deepEqual([preview.changes, preview.paused, preview.group?.name], [2, false, 'Launch partners']);
-  const saved = await data.applyStores(change('give', until), preview.version, 'a@example.com', 'Launch');
+  const saved = await data.applyStores(change('give', until), preview.version, 'a@example.com');
   assert.ok(saved !== 'changed-meanwhile' && saved.saved);
   const lines = await data.saved(saved.saved.split(','));
   assert.deepEqual(
@@ -758,13 +789,13 @@ test('giving a feature to a group says what it does to each store, and does just
     start: { since: now.toISOString(), group: 'Launch partners' },
   });
   assert.equal(
-    await data.applyStores(change('give'), preview.version, 'a@example.com', 'Again'),
+    await data.applyStores(change('give'), preview.version, 'a@example.com'),
     'changed-meanwhile',
     'the stores aren’t as that page showed them',
   );
   const back = await outcomes('take-back');
   assert.deepEqual([back.says['greenhouse-totes'], back.preview.changes], ['loses', 2]);
-  await data.applyStores(change('take-back'), back.preview.version, 'a@example.com', 'Over');
+  await data.applyStores(change('take-back'), back.preview.version, 'a@example.com');
   assert.partialDeepStrictEqual(await totes(), { on: false, exception: null, start: null });
 });
 
@@ -807,7 +838,7 @@ test('a pause names who loses the feature, keeps who had it, and gives it back t
   const after = await data.feature(LATER);
   assert.deepEqual([after.has, after.by, after.pause], [before.has, before.by, null]);
   assert.deepEqual(
-    (await data.everyChange()).map(changeText).slice(0, 3),
+    (await data.everyChange()).map((change) => changeText(change)).slice(0, 3),
     ['resumed', 'paused', 'resumed'].map((what) => `${what} “${featureNames[LATER].name}”`),
   );
 });

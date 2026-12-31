@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createDashboard } from '../src/data/dashboard.ts';
 import type { OtherChange } from '../src/data/types.ts';
 import { changeUrl, readAudience, readChange, readEndDate, readReason } from '../src/lib/change.ts';
+import { twoMonthsAhead } from '../src/lib/give.ts';
 import { systemProblems } from '../src/lib/system.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
@@ -71,4 +72,13 @@ test('only what other screens do not list yet counts as a problem of the system'
   assert.deepEqual(await count('busy'), []);
   assert.deepEqual(await count('quiet'), []);
   assert.deepEqual(await count('stopped'), ['Work in the background', 'Messages from Shopify', 'Backup']);
+});
+
+test('the proposed end is two months later, also where that month is shorter', () => {
+  const proposed = (day: string) => twoMonthsAhead(new Date(`${day}T12:00:00Z`));
+  assert.deepEqual(['2026-12-31', '2027-01-15', '2027-06-30'].map(proposed), [
+    '2027-02-28',
+    '2027-03-15',
+    '2027-08-30',
+  ]);
 });

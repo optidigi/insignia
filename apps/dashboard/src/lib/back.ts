@@ -8,6 +8,8 @@ const PAGES: [RegExp, string][] = [
   [/^\/stores\/[^/]+$/, 'the store'],
   [/^\/features(?:\/|$)/, 'Features'],
   [/^\/system$/, 'System'],
+  // What else its new stores can get.
+  [/^\/groups$/, 'the group'],
 ];
 export type Back = { href: string; name: string };
 
@@ -35,6 +37,9 @@ export function cameFrom(url: URL, request: Request, view: View): Back | null {
   const found = PAGES.find(([known]) => known.test(plain))?.[1];
   return found ? { href: plain + (query ? `?${query}` : ''), name: found } : null;
 }
+/** The page to go back to, which then says once what was saved. */
+export const withSaved = (href: string, saved: string | null) =>
+  saved ? `${href}${href.includes('?') ? '&' : '?'}${new URLSearchParams({ saved })}` : href;
 const refererPath = (referer: string | null) => {
   const { pathname, search } = new URL(referer ?? '');
   return pathname + search;

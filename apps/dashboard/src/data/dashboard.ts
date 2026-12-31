@@ -136,13 +136,7 @@ export interface Source {
   /** What stores used, from one UTC day until another. */
   featureUse(period: { from: string; until: string }): Promise<FoundUse>;
   /** Newest first. `view`: what isn't about a store, such as a feature's setting, is in Live. */
-  changes(about: {
-    store?: string;
-    feature?: FeatureId;
-    ids?: readonly string[];
-    view?: View;
-    atMost: number;
-  }): Promise<LoggedChange[]>;
+  changes(about: { store?: string; ids?: readonly string[]; view?: View; atMost: number }): Promise<LoggedChange[]>;
   /** What the log says about who has a feature, oldest first. */
   history(): Promise<readonly SwitchEvent[]>;
   /** Of the stores of both views. */
@@ -156,7 +150,6 @@ export interface Source {
     seen: readonly KnownStore[],
     seenAt: Date,
     by: string,
-    reason: string,
   ): Promise<{ ids: readonly string[] } | 'unchanged' | 'changed-meanwhile'>;
   /** Changes it and logs it in one transaction, which also checks that it is still as `seen`. */
   write(
@@ -420,6 +413,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
         ...reference(store),
         plan: store.plan,
         why,
+        given: exception?.on === true && !exception.ended,
         used: usedBy(store),
         start: featureStart(knownStore(store, settings), feature, store.installedAt, events, now()),
         until: exception && !exception.ended ? exception.until : null,
@@ -442,7 +436,14 @@ export function createDashboard(source: Source, view: View): DashboardData {
       now: found.filter(({ on }) => on).map(({ shown }) => shown),
       taken: because('taken'),
       pause: settings.paused.includes(feature)
-        ? { since: lastPause?.to === true ? lastPause.at : null, stores: because('paused') }
+        ? {
+            since: lastPause?.to === true ? lastPause.at : null,
+            stores: found.flatMap(({ shown, store }) =>
+              shown.why === 'paused'
+                ? [{ ...shown, why: resolveFeature(store, { ...settings, paused: [] }, feature, now()).why }]
+                : [],
+            ),
+          }
         : null,
       helped,
       startUnknown: byUs.length - helped.length,
@@ -554,12 +555,17 @@ export function createDashboard(source: Source, view: View): DashboardData {
       return null;
     const seenAt = now();
     const seen = found.map((store) => knownStore(store, settings));
-    const stores = found.map((store, index): StoresPreview['stores'][number] => ({
-      ...withView(store),
-      plan: store.plan,
-      outcome: storeOutcome(action, seen[index] as KnownStore, feature, seenAt),
-      until: resolveFeature(store, settings, feature, seenAt).exception?.until ?? null,
-    }));
+    const looked = found.map(async (store, index): Promise<StoresPreview['stores'][number]> => {
+      const outcome = storeOutcome(action, seen[index] as KnownStore, feature, seenAt);
+      return {
+        ...withView(store),
+        plan: store.plan,
+        outcome,
+        until: resolveFeature(store, settings, feature, seenAt).exception?.until ?? null,
+        takenAt: outcome === 'taken' ? ((await startOf(store, feature))?.since ?? null) : null,
+      };
+    });
+    const stores = await Promise.all(looked);
     const paused = settings.paused.includes(feature);
     const preview: StoresPreview = {
       stores,
@@ -587,10 +593,10 @@ export function createDashboard(source: Source, view: View): DashboardData {
     async previewStores(change) {
       return (await storesContext(change))?.preview ?? null;
     },
-    async applyStores(change, version, by, reason) {
+    async applyStores(change, version, by) {
       const before = await storesContext(change);
       if (before?.preview.version !== version) return 'changed-meanwhile';
-      const written = await thenForget(source.writeStores(change, before.seen, before.seenAt, by, reason));
+      const written = await thenForget(source.writeStores(change, before.seen, before.seenAt, by));
       if (written === 'changed-meanwhile') return written;
       return { saved: written === 'unchanged' ? null : written.ids.join(',') };
     },

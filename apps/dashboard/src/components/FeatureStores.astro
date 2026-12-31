@@ -1,29 +1,54 @@
 ---
-import type { FeatureDetail, FeatureStore } from '../data/types.ts';
+import type { FeatureDetail, FeatureId, FeatureStore } from '../data/types.ts';
 import { shortDomain } from '../lib/format.ts';
 import { whyText } from '../lib/words.ts';
 import LastUsed from './LastUsed.astro';
 import StoreName from './StoreName.astro';
+import Tick from './Tick.astro';
+import TickAll from './TickAll.astro';
+import TickList from './TickList.astro';
 
-/** Stores with a feature: why they have it, and when they last used it. */
+/** Stores with a feature: why they have it, and when they last used it. The ones that we gave it can be ticked. */
 interface Props {
+  feature: FeatureId;
   stores: readonly FeatureStore[];
+  /** The ones that aren't shown yet. */
+  more?: readonly FeatureStore[];
   use: Pick<FeatureDetail, 'used' | 'usedFrom'>;
 }
-const { stores, use } = Astro.props;
+const { feature, stores, more = [], use } = Astro.props;
+const ids = (some: readonly FeatureStore[]) => some.filter(({ given }) => given).map(({ id }) => id);
+const hidden = ids(more);
+const tickable = [...ids(stores), ...hidden];
+const ticks = tickable.length > 0;
+const all = tickable.length > 1;
 ---
 
-<table class="listing having">
-  <thead><tr><th scope="col">Store</th><th scope="col" class="computer">Why</th><th scope="col">Last used</th></tr></thead>
-  <tbody>
-    {
-      stores.map((store) => (
-        <tr>
-          <td title={shortDomain(store.domain)}><StoreName store={store} cover /><span class="quiet small phone">{whyText(store)}</span></td>
-          <td class="computer quiet">{whyText(store)}</td>
-          <td><LastUsed store={store} use={use} /></td>
-        </tr>
-      ))
-    }
-  </tbody>
-</table>
+<TickList total={tickable.length}>
+  <table class:list={['listing having', ticks && 'ticks']}>
+    <thead>
+      <tr>
+        {ticks && <td>{all && <TickAll stores={tickable} hidden={hidden} which={tickable.length < stores.length + more.length ? 'given by us' : ''} />}</td>}
+        <th scope="col"><span class={all ? 'sr-only' : undefined}>Store</span></th><th scope="col" class="computer">Why</th><th scope="col">Last used</th>
+      </tr>
+    </thead>
+    <tbody>
+      {
+        stores.map((store) => (
+          <tr>
+            {ticks && <td>{store.given && <Tick store={store.id} name={shortDomain(store.domain)} />}</td>}
+            <td title={shortDomain(store.domain)}><StoreName store={store} cover /><span class="quiet small phone">{whyText(store)}</span></td>
+            <td class="computer quiet">{whyText(store)}</td>
+            <td><LastUsed store={store} use={use} /></td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+  <slot />
+  <Fragment slot="act">
+    <input type="hidden" name="feature" value={feature} />
+    <button class="button" name="action" value="take-back">Take it back</button>
+    <button class="button" name="action" value="end-date">Change the end date</button>
+  </Fragment>
+</TickList>

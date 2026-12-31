@@ -96,7 +96,7 @@ const label = `${count(sum(days, 'now'), unit)} in ${count(days.length, 'day')}$
     lined.length > 0 && (
       <li>
         <details class="add" data-closes>
-          <summary class="tap">{screens.map(({ screen, texts }) => <i class:list={['mark', screen, !texts && 'tick']}></i>)}We changed a feature<Down class="icon" aria-hidden="true" /></summary>
+          <summary class="tap">{screens.map(({ screen, texts }) => <i class:list={['mark', screen, !texts && 'short']}></i>)}We changed a feature<Down class="icon" aria-hidden="true" /></summary>
           <div class="menu one"><ul>{lined.map(({ day, changes, texts }) => changes.map((change, at) => <li><a href={Astro.locals.inView(`/features/${change.feature}`)}><span class="text">{texts[at]}</span><span class="quiet small">{dayName(day)}</span></a></li>))}</ul></div>
         </details>
       </li>

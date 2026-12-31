@@ -10,6 +10,8 @@ import { FEATURES, type FeatureStore } from '../../data/types.ts';
 import Layout from '../../layouts/Layout.astro';
 import { fullDay, utcDay } from '../../lib/days.ts';
 import { count, formatDay, shortDomain } from '../../lib/format.ts';
+import { giveHref } from '../../lib/give.ts';
+import { storesHref } from '../../lib/stores.ts';
 import { featureNames, planList } from '../../lib/words.ts';
 
 /** One feature: who gets it, whether it helped, and the stores that have it. */
@@ -25,13 +27,16 @@ const to = (more: Record<string, string>, place = '') => `/features/${feature}?$
 
 const FEW = 7;
 const lastUse = ({ used }: FeatureStore) => used?.at(-1) ?? '';
-/** First what came from us, then who used it last. */
-const sorted = [...now].sort(
-  (a, b) =>
-    Number(a.why === 'plan') - Number(b.why === 'plan') ||
-    lastUse(b).localeCompare(lastUse(a)) ||
-    a.domain.localeCompare(b.domain),
-);
+/** First what we gave, because that can be ticked, then what else came from us, then who used it last. */
+const sort = (stores: readonly FeatureStore[]) =>
+  [...stores].sort(
+    (a, b) =>
+      Number(b.given) - Number(a.given) ||
+      Number(a.why === 'plan') - Number(b.why === 'plan') ||
+      lastUse(b).localeCompare(lastUse(a)) ||
+      a.domain.localeCompare(b.domain),
+  );
+const sorted = sort(now);
 const shown = input.get('list') === 'all' || sorted.length <= FEW + 2 ? sorted : sorted.slice(0, FEW);
 
 const since = (time: string) => `since ${fullDay(utcDay(new Date(time)))}`;
@@ -92,11 +97,9 @@ const choices = [
   ['everyone', 'Every store'],
   ['plan', `Only the ${plans} plan`],
 ] as const;
-const give = (group: (typeof groups)[number]) => {
-  const query = new URLSearchParams({ feature, group: group.id });
-  for (const id of group.storeIds) query.append('store', id);
-  return `/give?${query}`;
-};
+/** Only what we gave can be taken back or get another end date. */
+const hint = (stores: readonly FeatureStore[]) =>
+  stores.some((store) => store.given) && 'tick what we gave to take it back or change the end date';
 ---
 
 <Layout title={name} parent="/features">
@@ -106,9 +109,9 @@ const give = (group: (typeof groups)[number]) => {
       <details class="add" data-closes>
         <summary class:list={['button', !paused && 'primary']}>Give to stores<Down aria-hidden="true" /></summary>
         <div class="menu one">
-          {groups.some(({ storeIds }) => storeIds.length) && <ul aria-label="A group">{groups.filter(({ storeIds }) => storeIds.length).map((group) => <li><a data-opens="sheet" href={inView(give(group))}>{group.name}</a></li>)}</ul>}
+          {groups.some(({ storeIds }) => storeIds.length) && <ul aria-label="A group">{groups.filter(({ storeIds }) => storeIds.length).map((group) => <li><a data-opens="sheet" href={inView(giveHref({ action: 'give', feature, storeIds: group.storeIds, groupId: group.id }))}>{group.name}</a></li>)}</ul>}
           <ul aria-label="Other stores">
-            <li><a href={inView('/stores')}>Stores that I choose</a></li>
+            <li><a href={inView(storesHref({ give: feature }))}>Stores that I choose</a></li>
             {choices.map(([choice, says]) => <li><a data-opens="dialog" href={inView(who(choice))} aria-current={kind === choice ? 'true' : undefined}>{says}</a></li>)}
           </ul>
           <ul aria-label="Take it away"><li><a data-opens="dialog" href={inView(`/choose?${new URLSearchParams({ action: 'feature', feature })}`)}>Turn it off for one store</a></li></ul>
@@ -132,14 +135,13 @@ const give = (group: (typeof groups)[number]) => {
     <Heading id="helped" title="Did it help?" />
     <Helped detail={detail} whole={input.get('helped') === 'all'} all={to({ helped: 'all' }, '#helped')} />
 
-    <Heading id="list" title="Stores that have it" />
-    {shown.length ? <FeatureStores stores={shown} use={detail} /> : <p class="card row quiet">No store here has it now.</p>}
-    {shown.length < sorted.length && <a href={inView(to({ list: 'all' }, '#list'))} class="listing-foot">Show all {sorted.length.toLocaleString('en-GB')}</a>}
+    <Heading id="list" title="Stores that have it" hint={hint(sorted)} />
+    {shown.length ? <FeatureStores feature={feature} stores={shown} more={sorted.slice(shown.length)} use={detail}>{shown.length < sorted.length && <a href={inView(to({ list: 'all' }, '#list'))} class="listing-foot">Show all {sorted.length.toLocaleString('en-GB')}</a>}</FeatureStores> : <p class="card row quiet">No store here has it now.</p>}
 
     {pause && pause.stores.length > 0 && (
       <Fragment>
-        <Heading title="Have it again when you resume it" />
-        <FeatureStores stores={pause.stores} use={detail} />
+        <Heading title="Have it again when you resume it" hint={hint(pause.stores)} />
+        <FeatureStores feature={feature} stores={sort(pause.stores)} use={detail} />
       </Fragment>
     )}
   </Page>

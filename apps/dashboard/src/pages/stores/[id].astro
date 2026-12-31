@@ -15,6 +15,7 @@ import Layout from '../../layouts/Layout.astro';
 import { cameFrom } from '../../lib/back.ts';
 import { changeUrl } from '../../lib/change.ts';
 import { ago, DAY, formatDay, shortDay, shortDomain } from '../../lib/format.ts';
+import { giveHref } from '../../lib/give.ts';
 import { problemIssues } from '../../lib/issues.ts';
 import { readStores, storeHref } from '../../lib/stores.ts';
 import { viewPath } from '../../lib/view.ts';
@@ -99,7 +100,14 @@ const reach =
                 <Row title={feature}>
                   <span slot="tile" class={`dot ${item.on ? 'good' : ''}`} aria-hidden="true"></span>
                   <Fragment slot="about">{item.on === null ? 'Not known' : item.on ? 'On' : 'Off'} · {featureReason(item, store.plan)}{item.exception?.ended && item.exception.until && `. Was ${item.exception.on ? 'on' : 'off'} for this store until ${formatDay(item.exception.until)}`}</Fragment>
-                  <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'feature', storeId: store.id, feature: item.feature, to: own ? 'default' : item.on ? 'off' : 'on', until: null }))}>{own ? 'End' : 'Change'}<span class="sr-only"> {feature}</span></a>
+                  {own && item.exception?.on ? (
+                    <span class="flex gap-4">
+                      <a class="more" data-opens="sheet" href={inView(giveHref({ action: 'end-date', feature: item.feature, storeIds: [store.id] }))}>End date<span class="sr-only"> of {feature}</span></a>
+                      <a class="more" data-opens="sheet" href={inView(giveHref({ action: 'take-back', feature: item.feature, storeIds: [store.id] }))}>Take back<span class="sr-only"> {feature}</span></a>
+                    </span>
+                  ) : (
+                    <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'feature', storeId: store.id, feature: item.feature, to: own ? 'default' : item.on ? 'off' : 'on', until: null }))}>{own ? 'End' : 'Change'}<span class="sr-only"> {feature}</span></a>
+                  )}
                 </Row>
               );
             })}

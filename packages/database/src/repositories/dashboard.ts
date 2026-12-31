@@ -118,6 +118,8 @@ export type DashboardChange = {
     | 'order_problem_handled'
     | 'store_asked';
   about: string | null;
+  /** What it was before, and what it became. */
+  from: unknown;
   to: unknown;
   /** The order's name, for a problem of an order. */
   order: string | null;
@@ -378,28 +380,24 @@ export function createDashboardRepository(db: Kysely<Database>) {
      * what is about no store. */
     changes: ({
       shopId,
-      feature,
       ids,
       test,
       atMost,
     }: {
       shopId?: string;
-      feature?: string;
       ids?: readonly string[];
       test?: boolean;
       atMost: number;
     }) =>
       rows(sql<DashboardChange>`
         SELECT c.change_id::text AS id, ${iso('c.changed_at')} AS at, c.operator AS by, ${store} AS store, c.action,
-          c.subject AS about, c.new_value AS to, l.order_name AS order, g.name AS group, c.reason
+          c.subject AS about, c.old_value AS from, c.new_value AS to, l.order_name AS order, g.name AS group, c.reason
         FROM operator_changes c LEFT JOIN shops s ON s.shop_id=c.shop_id
         LEFT JOIN store_groups g ON g.group_id=c.group_id
         LEFT JOIN purchase_order_labels l ON l.shop_id=c.shop_id
           AND l.purchase_id=CASE WHEN c.subject ~ '^(order|email):' AND c.action IN ('order_problem_handled', 'store_asked')
             THEN split_part(c.subject, ':', 2)::uuid END
         WHERE (${shopId ?? null}::text IS NULL OR c.shop_id=${shopId ?? null})
-          AND (${feature ?? null}::text IS NULL
-            OR c.action IN ('feature_setting', 'feature_pause', 'store_exception') AND c.subject=${feature ?? null})
           AND (${ids ?? null}::bigint[] IS NULL OR c.change_id=ANY(${ids ?? null}::bigint[]))
           AND (${test ?? null}::boolean IS NULL OR CASE WHEN c.shop_id IS NULL
             THEN coalesce((c.new_value->>'test')::boolean, false) ELSE ${isTestStore} END=${test ?? null}::boolean)
