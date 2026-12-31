@@ -15,7 +15,7 @@ import type { StoreRow } from '../../data/numbers.ts';
 import Layout from '../../layouts/Layout.astro';
 import { fullDay } from '../../lib/days.ts';
 import { failureNames } from '../../lib/designer-words.ts';
-import { ago, count } from '../../lib/format.ts';
+import { ago, count, shortDomain } from '../../lib/format.ts';
 import { filterChips, lackText, readStores, type StoresView, storeHref, storesHref } from '../../lib/stores.ts';
 import { otherView, viewNames, viewPath } from '../../lib/view.ts';
 
@@ -53,6 +53,9 @@ const within = (time: string | null) =>
 const fresh = byAge.filter((store) => !store.uninstalledAt && within(store.firstInstalledAt)).reverse();
 const left = byAge.filter(({ uninstalledAt }) => within(uninstalledAt));
 const FEW = 5;
+const group = groups.find(({ id }) => id === filter.group);
+/** Of the chosen group, but not in the list: a group keeps a store that removed Insignia. */
+const goneOfGroup = every.stores.filter(({ id, uninstalledAt }) => uninstalledAt && group?.storeIds.includes(id));
 const cartNote =
   cart.state !== 'read'
     ? 'can’t be read now'
@@ -83,6 +86,7 @@ const listTitle = !installed
             <p class="flex justify-center gap-2">
               {elsewhere > 0 && asked && <a class="button" href={viewPath(other, storesHref({ filter: { stores: [asked] } }))}>{elsewhere} in {viewNames[other]}</a>}
               <a class="button" href={inView(to({ filter: {} }))}>Show all stores</a>
+              {group && <a class="button" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ delete: group.id })}`)}>Delete the group</a>}
             </p>
           </Empty>
         </div>
@@ -158,8 +162,18 @@ const listTitle = !installed
               )
             }
           </section>
-          <Heading id="list" title={listTitle} note={[installed && gone ? `and ${gone} removed` : '', planUnknown ? `${count(planUnknown, 'store')} left out: we don’t know ${planUnknown === 1 ? 'its' : 'their'} plan` : ''].filter(Boolean).join(' · ') || undefined} />
+          <Heading id="list" title={listTitle} note={[installed && gone ? `and ${gone} removed` : '', planUnknown ? `${count(planUnknown, 'store')} left out: we don’t know ${planUnknown === 1 ? 'its' : 'their'} plan` : ''].filter(Boolean).join(' · ') || undefined}>
+            {installed > 0 && !gone && !planUnknown && <span slot="beside" class="computer quiet small ml-2 font-normal">tick them to give a feature or make a group</span>}
+            {group && (
+              <p class="group">
+                <span class="quiet small truncate">{group.name}</span>
+                <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ rename: group.id })}`)}>Rename<span class="sr-only"> the group</span></a>
+                <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ delete: group.id })}`)}>Delete<span class="sr-only"> the group</span></a>
+              </p>
+            )}
+          </Heading>
           <StoreTable stores={stores} view={view} />
+          {group && goneOfGroup.length > 0 && <p class="note">Also in this group, but removed Insignia: {goneOfGroup.map(({ domain }) => shortDomain(domain)).join(', ')}. <a class="link tap" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ out: group.id, store: goneOfGroup.map(({ id }) => id).join(',') })}`)}>Take out</a></p>}
         </Fragment>
       )
     }

@@ -502,6 +502,10 @@ function build(sample: SampleName, now: number) {
     unsold.uninstalledAt = now - 9 * DAY;
     unsold.sales = null;
   }
+  if (sample === 'crashes') {
+    paused.add('m5.copy-setup');
+    logged(3 * DAY, 'shamil@example.com', null, { action: 'pause', feature: 'm5.copy-setup', to: 'on' }, 'Copies fail');
+  }
   if (launch) {
     for (const [index, one] of stores.entries()) {
       if (!one.id.startsWith('s')) continue;
@@ -770,7 +774,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       group.storeIds = [...new Set([...group.storeIds, ...add])].filter((one) => !remove.includes(one));
       return 'saved';
     },
-    async writeStores({ action, feature, until, groupId }, seen, seenAt, by, reason) {
+    async writeStores({ action, feature, until, groupId }, seen, seenAt, by) {
       const to = action === 'take-back' ? 'default' : 'on';
       const ids = seen
         .filter((one) => isChanged(storeOutcome(action, one, feature, seenAt)))
@@ -778,7 +782,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
           const made: Change = { action: 'feature', storeId, feature, to, until: to === 'on' ? until : null };
           change(made, by, false);
           const id = `c${state.log.length + 1}`;
-          const line = { id, at: iso(time()), by, storeId, change: made, reason, groupId };
+          const line = { id, at: iso(time()), by, storeId, change: made, reason: null, groupId };
           state.log.push({ ...line, subject: null, report: false, test: false });
           return id;
         });
@@ -845,7 +849,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
               : { count: 0, oldestAt: null },
         posthog: sample === 'busy' ? { waiting: 1, oldestAt: iso(started - 8 * DAY) } : { waiting: 0, oldestAt: null },
         monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
-        schema: { version: '20261231000900', pending: 0 },
+        schema: { version: '20261231001000', pending: 0 },
         commit: '818b47cca',
       };
     },

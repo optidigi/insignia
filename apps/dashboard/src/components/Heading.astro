@@ -8,4 +8,4 @@ interface Props {
 const { title, note, id } = Astro.props;
 ---
 
-<div class="heading"><h2 id={id}>{title}{note && <span class="quiet small ml-2 font-normal">{note}</span>}</h2><slot /></div>
+<div class="heading"><h2 id={id}>{title}{note && <span class="quiet small ml-2 font-normal">{note}</span>}<slot name="beside" /></h2><slot /></div>

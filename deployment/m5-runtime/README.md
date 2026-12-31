@@ -92,6 +92,7 @@ Every later rollback target has the first 108 migrations. Old images keep workin
 | 119 worker reads features per store | Keep working. Apply it before a newer worker image: without it the worker's usage events and error reports are lost (`usage_events_failed`). | First older images, for the same reason. |
 | 120 share of stores | Keep working. **Once a feature went to a share, go back only to an image that has 120**: older ones take the feature from every store that has it by the share or as our test store, and their dashboard fails on System, whose list names the share, and when that feature is changed. Apply it before newer images: without it no Designer opens and nothing can be bought or published. | First older images, for the same reason. Refuses while a feature has a share. |
 | 121 groups, giving to many stores, pause | Keep working, and leave groups alone. What was given to many stores are ordinary exceptions, so those stay. **They don't know a pause: while a feature is paused, an older image gives it back at once to every store that had it by us.** First [end the pause](#before-going-back-to-an-image-without-121). Once a feature was ever paused, an older dashboard also fails on System and on the handled problems of Live, whose lists name the pause. Apply it before newer images: without it no Designer opens and nothing can be bought or published. | First older images, for the same reason. Refuses while a feature is paused, while there is a group, and once the log names a pause. |
+| 122 no reason for many stores | Keep working, also an older dashboard. Apply it before a newer web image: without it giving a feature to chosen stores, changing its end date and taking it back there fail. | First an older web image. Refuses once such a line without a reason is on record. |
 
 #### Before going back to an image without 121
 
@@ -154,7 +155,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 
 **Turning it on:**
 
-1. Migrations up to 121, and a web image that has the dashboard.
+1. Migrations up to 122, and a web image that has the dashboard.
 2. Its role, as the schema owner. Run the file again whenever it changes; it keeps the password.
    ```sh
    ssh -o BatchMode=yes prod "docker exec -i insignia-prod-db-1 psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql
@@ -203,7 +204,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 1. The privacy texts are live, and the owner has checked again whether merchants need 30 days' notice.
 2. A PostHog project in the EU for production only, with **Discard client IP data** on; otherwise it stores our server's address with each event. Turn error tracking on there, with a monthly spending limit for it.
-3. Migrations 109 to 113, 116 and 119 to 121, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences, and without 112, 120 or 121 no Designer opens and nothing can be bought or published. Mark our own stores as test stores in the dashboard. 113 is only for the [monitor's signal about Shopify](../alerts/README.md#aggregate-sources), which works without PostHog.
+3. Migrations 109 to 113, 116 and 119 to 122, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences, and without 112, 120 or 121 no Designer opens and nothing can be bought or published. Mark our own stores as test stores in the dashboard. 113 is only for the [monitor's signal about Shopify](../alerts/README.md#aggregate-sources), which works without PostHog.
 4. The settings below. The API key goes into infra's encrypted secrets as `POSTHOG_API_KEY`, the rest into its `apps/insignia/prod.env`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
 5. With a test store of our own on the app version whose Designer reports use:
    - Open the Designer on a product page. Shopify's proxy must pass `X-Insignia-Usage: 1` on the configuration answer, and an empty 204 on `POST …/v1/usage`.

@@ -186,8 +186,8 @@ export function createLiveSource(from: {
     renameGroup: board.renameGroup,
     deleteGroup: board.deleteGroup,
     changeGroup: board.changeGroup,
-    async writeStores({ action, feature, until, groupId }, seen, seenAt, operator, reason) {
-      const by = { operator, reason };
+    async writeStores({ action, feature, until, groupId }, seen, seenAt, operator) {
+      const by = { operator, reason: null };
       const done = await board.changeStores(by, { action, feature, endsAt: until, groupId, seen, seenAt });
       return done === 'gone' ? 'changed-meanwhile' : done;
     },

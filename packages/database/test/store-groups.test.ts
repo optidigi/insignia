@@ -335,7 +335,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
     const give = { action: 'give', feature, storeIds, groupId, until: MAY } as const;
     const preview = await dashboard().previewStores(give);
     expect(preview).toMatchObject({ changes: 2, group: { name: 'Launch partners' }, paused: false });
-    const saved = await dashboard().applyStores(give, preview?.version ?? '', by.operator, by.reason);
+    const saved = await dashboard().applyStores(give, preview?.version ?? '', by.operator);
     const ids = typeof saved === 'object' ? (saved.saved?.split(',') ?? []) : [];
     expect(await dashboard().saved(ids)).toMatchObject(
       ids.map(() => ({ change: { action: 'feature', to: 'on' }, group: 'Launch partners' })),
@@ -362,7 +362,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
     expect(newest.map(({ change }) => change.action)).toEqual(['pause', 'pause', 'feature', 'feature']);
     const back = { ...give, action: 'take-back' } as const;
     const version = (await dashboard().previewStores(back))?.version ?? '';
-    expect(await dashboard().applyStores(back, version, by.operator, by.reason)).toMatchObject({
+    expect(await dashboard().applyStores(back, version, by.operator)).toMatchObject({
       saved: expect.stringContaining(','),
     });
     expect(await ends(shops)).toEqual([null, null]);

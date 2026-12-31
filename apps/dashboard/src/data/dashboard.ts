@@ -156,7 +156,6 @@ export interface Source {
     seen: readonly KnownStore[],
     seenAt: Date,
     by: string,
-    reason: string,
   ): Promise<{ ids: readonly string[] } | 'unchanged' | 'changed-meanwhile'>;
   /** Changes it and logs it in one transaction, which also checks that it is still as `seen`. */
   write(
@@ -587,10 +586,10 @@ export function createDashboard(source: Source, view: View): DashboardData {
     async previewStores(change) {
       return (await storesContext(change))?.preview ?? null;
     },
-    async applyStores(change, version, by, reason) {
+    async applyStores(change, version, by) {
       const before = await storesContext(change);
       if (before?.preview.version !== version) return 'changed-meanwhile';
-      const written = await thenForget(source.writeStores(change, before.seen, before.seenAt, by, reason));
+      const written = await thenForget(source.writeStores(change, before.seen, before.seenAt, by));
       if (written === 'changed-meanwhile') return written;
       return { saved: written === 'unchanged' ? null : written.ids.join(',') };
     },

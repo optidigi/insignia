@@ -295,7 +295,7 @@ export type LoggedChange = {
   report: boolean;
   /** The name that the group has now with which a store was given a feature. Null once the group is deleted. */
   group: string | null;
-  /** Null only where `needsReason` asks for none. */
+  /** Null where `needsReason` asks for none, and for a change of many stores at once. */
   reason: string | null;
 };
 export type ChangeContext = {
@@ -356,13 +356,12 @@ export interface DashboardData {
   ): Promise<{ saved: string | null } | 'changed-meanwhile'>;
   /** Null when a store or the group isn't there anymore, or a store isn't in the group. */
   previewStores(change: StoresChange): Promise<StoresPreview | null>;
-  /** As `apply`, with one line in the log per changed store. `saved` has their IDs with commas in between, as the pages
-   * take them. */
+  /** As `apply`, with one line in the log per changed store, and without a reason: the chosen stores or their group say
+   * enough. `saved` has their IDs with commas in between, as the pages take them. */
   applyStores(
     change: StoresChange,
     version: string,
     by: string,
-    reason: string,
   ): Promise<{ saved: string | null } | 'changed-meanwhile'>;
   /** By name, with their stores of this view, also ones that removed Insignia. `elsewhere`: how many more the other view
    * has; a group with only those isn't here. Groups change nothing for their stores, so they need no reason and aren't

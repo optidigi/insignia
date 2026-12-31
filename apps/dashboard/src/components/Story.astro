@@ -21,6 +21,7 @@ interface Props {
         <p class="text wrap-anywhere">
           <b>{personName(change.by)}</b> {changeText(change)}
           {change.store && change.store.id !== Astro.params.id && <span class="quiet small block"><StoreName store={change.store} /></span>}
+          {change.group && <span class="quiet small block">With the group “{change.group}”</span>}
           {change.reason && <span class="quiet small block">“{change.reason}”</span>}
         </p>
         <p class="quiet small"><Time at={change.at} /></p>

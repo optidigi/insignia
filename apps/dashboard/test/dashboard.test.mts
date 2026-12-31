@@ -145,7 +145,7 @@ test('the log tells a share, and what this dashboard doesn’t know in readable 
       subject: null,
       report: false,
     }),
-    'turned on “toString”',
+    'turned on “toString” without an end date',
   );
 });
 
@@ -741,7 +741,7 @@ test('giving a feature to a group says what it does to each store, and does just
     'oak-street-aprons': 'taken',
   });
   assert.deepEqual([preview.changes, preview.paused, preview.group?.name], [2, false, 'Launch partners']);
-  const saved = await data.applyStores(change('give', until), preview.version, 'a@example.com', 'Launch');
+  const saved = await data.applyStores(change('give', until), preview.version, 'a@example.com');
   assert.ok(saved !== 'changed-meanwhile' && saved.saved);
   const lines = await data.saved(saved.saved.split(','));
   assert.deepEqual(
@@ -758,13 +758,13 @@ test('giving a feature to a group says what it does to each store, and does just
     start: { since: now.toISOString(), group: 'Launch partners' },
   });
   assert.equal(
-    await data.applyStores(change('give'), preview.version, 'a@example.com', 'Again'),
+    await data.applyStores(change('give'), preview.version, 'a@example.com'),
     'changed-meanwhile',
     'the stores aren’t as that page showed them',
   );
   const back = await outcomes('take-back');
   assert.deepEqual([back.says['greenhouse-totes'], back.preview.changes], ['loses', 2]);
-  await data.applyStores(change('take-back'), back.preview.version, 'a@example.com', 'Over');
+  await data.applyStores(change('take-back'), back.preview.version, 'a@example.com');
   assert.partialDeepStrictEqual(await totes(), { on: false, exception: null, start: null });
 });
 

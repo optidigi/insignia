@@ -236,7 +236,7 @@ export function changeText({ change, subject, report }: Pick<LoggedChange, 'chan
     case 'feature': {
       const name = `“${featureName(change.feature)}”`;
       if (change.to === 'default') return `let the plan decide about ${name} again`;
-      return `turned ${change.to} ${name}${change.until ? ` until ${formatDay(change.until)}` : ''}`;
+      return `turned ${change.to} ${name}${change.until ? ` until ${formatDay(change.until)}` : change.to === 'on' ? ' without an end date' : ''}`;
     }
     case 'products':
       if (change.to === 'default') return 'let the plan decide the number of products again';

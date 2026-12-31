@@ -44,6 +44,8 @@ async function openPanel(href: string, look: string, instead?: HTMLDialogElement
     dialog.addEventListener('close', () => {
       opened.splice(opened.indexOf(dialog), 1);
       dialog.remove();
+      // The page under it is from before what was saved.
+      if (dialog.dataset.saved !== undefined) return location.reload();
       if (depth() >= mine) history.back();
     });
     // A press that starts inside and ends outside, such as selecting text, doesn't close it.
@@ -119,14 +121,19 @@ document.addEventListener('click', (event) => {
   }
   const link = event.target.closest<HTMLAnchorElement>('a[data-opens]');
   if (link && plain) {
-    event.preventDefault();
-    // The menu it was in closes, and has the focus again after the panel.
-    const menu = link.closest<HTMLDetailsElement>('details[data-closes]');
-    if (menu) {
-      menu.open = false;
-      one<HTMLElement>('summary', menu)?.focus();
+    // `here`: in the panel it stands in, if that is over a page.
+    const look = link.dataset.opens ?? '';
+    const instead = look === 'here' ? link.closest('dialog') : null;
+    if (look !== 'here' || instead) {
+      event.preventDefault();
+      // The menu it was in closes, and has the focus again after the panel.
+      const menu = link.closest<HTMLDetailsElement>('details[data-closes]');
+      if (menu) {
+        menu.open = false;
+        one<HTMLElement>('summary', menu)?.focus();
+      }
+      openPanel(link.href, look, instead);
     }
-    openPanel(link.href, link.dataset.opens ?? '');
   }
   const button = event.target.closest<HTMLElement>('[data-copy]');
   if (button) copy(button);
@@ -143,7 +150,7 @@ document.addEventListener('submit', async (event) => {
       event.preventDefault();
       // Not `form.action`: that is its hidden field with that name.
       openPanel(
-        `${form.getAttribute('action')}?${fields(form, submitter)}`,
+        `${submitter.getAttribute('formaction') ?? form.getAttribute('action')}?${fields(form, submitter)}`,
         form.dataset.opens,
         form.closest('dialog'),
       );
@@ -164,11 +171,18 @@ document.addEventListener('submit', async (event) => {
   try {
     const response = await fetch(form.getAttribute('action') ?? '', { method: 'POST', body: fields(form, submitter) });
     if (response.redirected) {
+      sessionStorage.setItem(PLACE, String(scrollY));
+      if (form.dataset.goes !== undefined) {
+        const next = readPanel(await response.text());
+        if (!next) return location.replace(response.url);
+        dialog.dataset.saved = '';
+        dialog.replaceChildren(next);
+        return one<HTMLElement>('h2', next)?.focus();
+      }
       // Back to where the dialog was opened, with the message that it is saved.
       const here = new URL(location.href);
       const saved = new URL(response.url).searchParams.get('saved');
       if (saved) here.searchParams.set('saved', saved);
-      sessionStorage.setItem(PLACE, String(scrollY));
       return location.replace(here);
     }
     const content = readPanel(await response.text());
@@ -182,7 +196,7 @@ document.addEventListener('submit', async (event) => {
   }
 });
 
-/* Who gets a feature: the names follow the choice. The server decides them, as it does when saving. */
+/* Who gets or loses a feature: the names follow the choice. The server decides them, as it does when saving. */
 let previewed = 0;
 async function showPreview(form: HTMLFormElement) {
   const mine = ++previewed;
@@ -192,10 +206,24 @@ async function showPreview(form: HTMLFormElement) {
   choice.delete('reason');
   const response = await fetch(`${form.getAttribute('action')}?${choice}`).catch(() => null);
   if (mine !== previewed || !response?.ok) return;
-  const [old, fresh] = [one('[data-shown]', form), one('[data-shown]', parse(await response.text()))];
-  if (mine === previewed && old && fresh) old.replaceChildren(...document.importNode(fresh, true).childNodes);
+  const [old, fresh] = [
+    one<HTMLElement>('[data-shown]', form),
+    one<HTMLElement>('[data-shown]', parse(await response.text())),
+  ];
+  if (mine === previewed && old && fresh) {
+    old.replaceChildren(...document.importNode(fresh, true).childNodes);
+    if (fresh.dataset.says) say(fresh.dataset.says);
+  }
 }
 document.addEventListener('input', ({ target }) => {
+  if (target instanceof HTMLSelectElement && target.form?.dataset.preview !== undefined)
+    return showPreview(target.form);
+  // A day that is chosen is meant.
+  if (target instanceof HTMLInputElement && target.name === 'until') {
+    const none = target.form && one<HTMLInputElement>('input[name="none"]', target.form);
+    if (none && target.value) none.checked = false;
+    return;
+  }
   if (!(target instanceof HTMLInputElement) || !['to', 'share'].includes(target.name)) return;
   const form = target.closest<HTMLFormElement>('form[data-preview]');
   if (!form) return;
@@ -211,6 +239,38 @@ document.addEventListener('click', (event) => {
   event.preventDefault();
   field.value = quick.dataset.share ?? '';
   field.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+/* Ticked stores: how many there are, also of those that "Tick all" took without showing them. */
+function countTicks(form: HTMLElement) {
+  const every = one<HTMLInputElement>('[data-all]', form);
+  // The rows send themselves here.
+  every?.removeAttribute('name');
+  const boxes = all<HTMLInputElement>('input[name="store"]', form);
+  const size = (some: HTMLInputElement[]) => some.reduce((sum, box) => sum + Number(box.dataset.count ?? 1), 0);
+  const on = boxes.filter(({ checked }) => checked);
+  if (every) {
+    every.checked = on.length === boxes.length;
+    every.indeterminate = on.length > 0 && !every.checked;
+  }
+  const place = one('[data-ticked]', form);
+  if (!place) return;
+  const number = document.createElement('b');
+  number.textContent = `${size(on).toLocaleString('en-GB')} ${size(on) === 1 ? 'store' : 'stores'}`;
+  const unseen = size(on.filter(({ hidden }) => hidden));
+  place.replaceChildren(number, ` ticked${unseen ? `, ${unseen.toLocaleString('en-GB')} of them not shown` : ''}`);
+}
+document.addEventListener('change', ({ target }) => {
+  const form = target instanceof HTMLInputElement && target.closest<HTMLElement>('[data-ticks]');
+  if (!form) return;
+  if (target.matches('[data-all]'))
+    for (const box of all<HTMLInputElement>('input[name="store"]', form)) box.checked = target.checked;
+  countTicks(form);
+  say(one('[data-ticked]', form)?.textContent ?? '');
+});
+// Going back to a page can bring its ticks back.
+addEventListener('pageshow', () => {
+  for (const form of all<HTMLElement>('[data-ticks]')) countTicks(form);
 });
 
 /** At once, and remembered by the server for the next page. */

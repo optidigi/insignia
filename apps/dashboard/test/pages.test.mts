@@ -519,3 +519,86 @@ test("a store's page links to its events in PostHog, in both views, but not with
   assert.match(html, /Shopify Partners/);
   assert.equal(await link('/stores/s1'), undefined);
 });
+
+const TOOLS = 'm5.production-tools';
+
+test('a feature is given to ticked stores only as it was shown, and leads back to the same filter', async () => {
+  const from = '/stores?group=g1&sort=name';
+  const address = (feature: string) =>
+    `/give?${new URLSearchParams({ feature, store: 's5,s17,s23,s34', group: 'g1', from })}`;
+  const { html } = await ask('busy', address(TOOLS));
+  const text = textOf(html);
+  assert.match(text, /2 stores get it/);
+  assert.match(text, /in its Pro plan/);
+  assert.match(text, /1 store is skipped[\s\S]*we turned it off on \d/);
+  assert.match(text, /Give it to 2 stores/);
+  const shown = {
+    feature: TOOLS,
+    store: 's5,s17,s23,s34',
+    group: 'g1',
+    from,
+    shown: TOOLS,
+    version: version(html),
+    until: '',
+  };
+  assert.equal((await ask('busy', '/give', { ...shown, feature: 'm5.logo-later' })).status, 422, 'another feature');
+  assert.equal((await ask('busy', '/give', { ...shown, until: '' })).status, 422, 'no day');
+  const saved = await ask('busy', '/give', { ...shown, until: '', none: 'yes' });
+  assert.match(saved.to ?? '', /^\/stores\?group=g1&sort=name&saved=/);
+  assert.match(
+    textOf((await ask('busy', saved.to ?? '')).html),
+    /turned on “Many orders at once” without an end date · 2 stores/,
+  );
+  const late = await ask('busy', '/give', { ...shown, none: 'yes' });
+  assert.equal(late.status, 409);
+  assert.match(textOf(late.html), /changed in the meantime[\s\S]*Nothing to give/);
+  assert.doesNotMatch(late.html, /Give it to/);
+  const paused = await ask('crashes', '/give?feature=m5.copy-setup&store=s5,s7,s9');
+  assert.match(textOf(paused.html), /This feature is paused[\s\S]*2 stores get it once it’s resumed/);
+});
+
+test('ticked stores that can’t be changed together say why', async () => {
+  const many = Array.from({ length: 101 }, (_, at) => `s${at}`).join(',');
+  const says = async (path: string) => textOf(mainOf((await ask('quiet', path)).html));
+  for (const page of ['/give', '/groups']) {
+    assert.match(await says(`${page}?store=${many}`), /at most 100 stores/);
+    assert.match(await says(page), /No store is ticked/);
+    assert.match(await says(`${page}?store=s2,t1`), /isn’t in this view/);
+  }
+  assert.equal((await ask('quiet', `/give?feature=${TOOLS}&store=t1`)).to, `/test/give?feature=${TOOLS}&store=t1`);
+});
+
+test('“Tick all” takes the stores that aren’t shown too, and never one that left', async () => {
+  const { html } = await ask('stopped', '/stores');
+  const all = /value="([^"]*)" data-all/.exec(html)?.[1]?.split(',') ?? [];
+  assert.equal(all.length, 9);
+  const busy = (await ask('busy', '/stores')).html;
+  const [every = '', hidden = ''] = [/value="([^"]*)" data-all/, /value="([^"]*)" data-count/].map(
+    (one) => one.exec(busy)?.[1],
+  );
+  const rows = [...busy.matchAll(/name="store" value="(s\d+)"/g)].map(([, id = '']) => id);
+  assert.deepEqual([...rows, ...hidden.split(',')].sort(), every.split(',').sort());
+  assert.ok(!every.split(',').includes('s52'), 'wharf-nine removed Insignia');
+});
+
+test('a group is made, offers its gifts to a store that joins, and leaves the filter when it is deleted', async () => {
+  const save = async (form: Record<string, string>) =>
+    ask('stopped', '/groups', { from: '/stores?plan=free', ...form });
+  assert.equal((await save({ store: 's7', to: 'new', name: ' ' })).status, 422);
+  const taken = await save({ store: 's7', to: 'new', name: 'launch partners' });
+  assert.equal(taken.status, 409);
+  assert.match(taken.html, /There is a group with this name already/);
+  const made = await save({ store: 's7', to: 'new', name: 'Try-out' });
+  const id = /saved=made%3A(\w+)/.exec(made.to ?? '')?.[1] ?? '';
+  assert.match(textOf((await ask('stopped', made.to ?? '')).html), /“Try-out” is a group now/);
+  // Canal Street Caps was given one feature.
+  const offer = await save({ store: 's4', to: id });
+  assert.match(offer.to ?? '', /^\/groups\?added=/);
+  assert.match(
+    textOf((await ask('stopped', offer.to ?? '')).html),
+    /Artwork after the order[\s\S]*Give it to the new one too/,
+  );
+  const gone = await save({ delete: id, from: `/stores?plan=free&group=${id}` });
+  assert.match(gone.to ?? '', /^\/stores\?plan=free&saved=deleted/);
+  assert.equal((await save({ delete: id })).to, '/stores?plan=free');
+});
