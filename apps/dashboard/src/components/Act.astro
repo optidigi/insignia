@@ -23,11 +23,11 @@ const look = `button${primary ? ' primary' : ''}`;
 
 {
   job === 'retry' ? (
-    <div class="act"><Press does="retry" problems={problems} back={back} look={look}><Again aria-hidden="true" />Try again</Press></div>
+    <div class="act"><Press does="retry" problems={problems} back={back} look={look}><Again aria-hidden="true" /><span>Try again</span></Press></div>
   ) : job === 'write' && message ? (
     <div class="act" data-copying={below ? undefined : ''}>
       {!below && <span class="copied done with-scripts"><Status kind="good">Copied</Status></span>}
-      <button type="button" data-copy={message} class={`${look} uncopied with-scripts`}><Copy aria-hidden="true" />Copy message</button>
+      <button type="button" data-copy={message} class={`${look} uncopied with-scripts`}><Copy aria-hidden="true" /><span>Copy message</span></button>
       <Press does="sent" problems={problems} back={back} class="copied" look={look}><Done aria-hidden="true" />I’ve sent it</Press>
       {below && <button type="button" data-copy={message} class="button copied with-scripts"><Copy aria-hidden="true" />Copy again</button>}
     </div>

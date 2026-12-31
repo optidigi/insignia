@@ -1,0 +1,28 @@
+---
+import Clock from '@lucide/astro/icons/clock';
+import type { Todo } from '../lib/todo.ts';
+import Row from './Row.astro';
+
+/** What can't be known now, so that a short list doesn't look like good news. */
+interface Props {
+  unread: Todo['unread'];
+}
+const { errors, checks } = Astro.props.unread;
+---
+
+{
+  errors && (
+    <Row title={errors === 'off' ? 'Errors in Insignia can’t be shown' : 'Errors in Insignia can’t be read now'}>
+      <span slot="tile" class="tile wait"><Clock class="icon" aria-hidden="true" /></span>
+      <Fragment slot="about">{errors === 'off' ? 'The dashboard has no key for PostHog, so there may be more to do.' : 'PostHog doesn’t answer, so there may be more to do. Try again in a few minutes.'}</Fragment>
+    </Row>
+  )
+}
+{
+  checks.length > 0 && (
+    <Row title={`Not known now: ${checks.join(' and ').toLowerCase()}`} href="/system">
+      <span slot="tile" class="tile wait"><Clock class="icon" aria-hidden="true" /></span>
+      <Fragment slot="about">The monitor on the server doesn’t say, so there may be more to do.</Fragment>
+    </Row>
+  )
+}

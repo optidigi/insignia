@@ -12,4 +12,4 @@ const names = error.storeRefs.slice(0, NAMES);
 const more = Math.max(stores, error.storeRefs.length) - names.length;
 ---
 
-{count(Math.max(stores, names.length), 'store')}{names.map((store, at) => <Fragment>{at ? ', ' : ': '}<StoreName store={store} /></Fragment>)}{names.length > 0 && more > 0 && ` and ${more} more`}
+{(names.length !== 1 || more > 0) && `${count(Math.max(stores, names.length), 'store')}${names.length ? ': ' : ''}`}{names.map((store, at) => <Fragment>{at > 0 && ', '}<StoreName store={store} /></Fragment>)}{names.length > 0 && more > 0 && ` and ${more} more`}

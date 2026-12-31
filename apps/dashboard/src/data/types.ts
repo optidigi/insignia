@@ -173,11 +173,7 @@ export type FeaturePreview = {
   chosen: number;
   mayBeChosen: number;
 };
-export type FeatureOverview = Counted & {
-  features: FeatureUse[];
-  /** The test stores that we marked. */
-  marked: ViewedStoreRef[];
-};
+export type FeatureOverview = Counted & { features: FeatureUse[] };
 
 export type DeletionRequest = {
   id: string;
@@ -233,8 +229,15 @@ export type CrashGroup = {
 /** `off`: no key for it. `failed`: no answer. */
 export type Crashes = { state: 'off' | 'failed' } | { state: 'read'; groups: CrashGroup[] };
 
+type Compared = { now: number; before: number };
 export type Overview = {
   problems: Problem[];
+  /** The last 30 days. `before` is null while orders aren't read further back. */
+  installed: number;
+  orders: { now: number; before: number | null };
+  selling: { now: number; before: number | null };
+  added: Compared;
+  removed: Compared;
   newStores: (StoreRef & { installedAt: string; stepsDone: number; next: SetupStep | null })[];
   /** `live`: with a live product. `left`: uninstalled, and not erased yet. */
   counts: {
