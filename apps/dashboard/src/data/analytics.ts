@@ -335,7 +335,7 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
   const freshHere = fresh.filter(({ row }) => isInstalled(row));
   const countNew = (): Parts['newStores'] => {
     const installed = numbers.added.now;
-    if (installed < 5) return early(5, 'new stores', installed);
+    if (!installed) return early(1, 'new stores', installed);
     return {
       state: 'read',
       installed,

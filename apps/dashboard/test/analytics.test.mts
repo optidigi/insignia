@@ -438,7 +438,7 @@ test('what is too early says what it needs, and one store shows its own steps', 
     [
       ['shoppers', 100, 14],
       ['failures', 20, 1],
-      ['newStores', 5, 0],
+      ['newStores', 1, 0],
       ['firstOrder', 10, 1],
       ['kept', 5, 1],
       ['staying', 10, 1],
