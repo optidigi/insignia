@@ -846,6 +846,34 @@ describe('acceptQuote', () => {
     expect(ports.authorization.issue).not.toHaveBeenCalled();
   });
 
+  it('tells the shopper to remove items when a cart has too much design data', async () => {
+    const { ports } = quoteFixture();
+    const tooMany = { name: 'BuyerRejectedError', code: 'CAPACITY_EXCEEDED', reason: 'CART_LINES' };
+    const designs = (count: number, artworks: number, id = '') =>
+      Array.from({ length: count }, (_, design) => ({
+        group: {
+          ...group,
+          design: {
+            ...group.design,
+            placements: Array.from({ length: artworks }, (_, place) => ({
+              ...group.design.placements[0]!,
+              placementId: `place-${place}`,
+              artwork: { kind: 'revision' as const, revisionId: `${id}${design}-${place}` },
+            })),
+          },
+          variants: [{ variantId: 'variant', quantity: 1 }],
+        },
+      }));
+    await expect(acceptQuote({ ...request, groups: designs(64, 5) }, ports)).rejects.toMatchObject(tooMany);
+    expect(ports.artwork.readUsability).not.toHaveBeenCalled();
+    // More than 128,000 bytes, and more than 8,192 values.
+    for (const groups of [designs(64, 4, 'x'.repeat(500)), designs(64, 32)]) {
+      vi.mocked(ports.tenant.getActive).mockClear();
+      await expect(acceptQuote({ ...request, groups }, ports)).rejects.toMatchObject(tooMany);
+      expect(ports.tenant.getActive).not.toHaveBeenCalled();
+    }
+  });
+
   it('bounds nested buyer JSON and Market text before provider reads', async () => {
     const { ports } = quoteFixture();
     const oversizedVariants = new Array(100_000);

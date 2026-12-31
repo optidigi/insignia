@@ -1,4 +1,5 @@
 import { createHash, createHmac } from 'node:crypto';
+import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import type { PurchaseMerchant } from './artwork.js';
 
 export type CustomerArtworkSlot = {
@@ -161,7 +162,7 @@ export function createCustomerArtworkLinks(input: {
         !uuid.test(command.assetId) ||
         !Number.isInteger(command.groupIndex) ||
         command.groupIndex < 0 ||
-        command.groupIndex > 31 ||
+        command.groupIndex >= BUYER_CART_CAPACITY.variants ||
         !command.placementId ||
         command.placementId.length > 128 ||
         !Number.isSafeInteger(command.expectedVersion) ||

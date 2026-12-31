@@ -96,19 +96,25 @@ test('a batched eligibility answer is one no-store hint per product asked, and o
 });
 test('buyer rejects oversized bodies before authentication and never copies an unlimited stream', async () => {
   let verified = 0;
-  const result = await handleBuyerRequest(
-    post({ capability: 'x', padding: 'x'.repeat(130000) }),
-    buyerFixture({
-      guest: {
-        verify: async () => {
-          verified++;
-          return null;
+  const send = (route: string) =>
+    handleBuyerRequest(
+      post({ capability: 'x', padding: 'x'.repeat(130000) }),
+      buyerFixture({
+        guest: {
+          verify: async () => {
+            verified++;
+            return null;
+          },
         },
-      },
-    }),
-    'quote-proposals',
-  );
-  assert.equal(result.status, 400);
+      }),
+      route,
+    );
+  assert.equal((await send('sessions')).status, 400);
+  // Only a cart with very many designs is this large, and the shopper can do something about that.
+  const proposal = await send('quote-proposals');
+  assert.equal(proposal.status, 422);
+  const answer = record(await proposal.json());
+  assert.deepEqual([answer.code, answer.details], ['CAPACITY_EXCEEDED', { reason: 'CART_LINES' }]);
   assert.equal(verified, 0);
 });
 test('an interrupted quote body releases its reader before buyer authentication', async () => {

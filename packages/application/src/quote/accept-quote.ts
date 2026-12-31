@@ -330,8 +330,8 @@ function boundedRequestBytes(value: unknown): number {
   while (stack.length > 0) {
     const entry = stack.pop();
     if (!entry) break;
-    if (++nodes > 8192 || entry.depth > 16)
-      throw new Error('candidate request complexity exceeded before provider reads');
+    if (entry.depth > 16) throw new Error('candidate request complexity exceeded before provider reads');
+    if (++nodes > 8192) throw capacityExceeded('in values', 'CART_LINES');
     const item = entry.value;
     if (typeof item === 'string') {
       if (item.length > 128_000) throw new Error('candidate request bytes exceeded before provider reads');
@@ -358,7 +358,7 @@ function boundedRequestBytes(value: unknown): number {
     } else {
       throw new Error('invalid candidate request value');
     }
-    if (bytes > 128_000) throw new Error('candidate request bytes exceeded before provider reads');
+    if (bytes > 128_000) throw capacityExceeded('in bytes', 'CART_LINES');
   }
   return bytes;
 }
@@ -390,7 +390,7 @@ function artworkChoices(groups: readonly CustomizationGroup[]): QuoteArtworkChoi
       const { artwork } = placement;
       const id = artwork.kind === 'revision' ? artwork.revisionId : artwork.intentId;
       choices.set(`${artwork.kind}:${id}`, { kind: artwork.kind, id });
-      if (choices.size > 256) throw new Error('artwork candidate capacity exceeded');
+      if (choices.size > 256) throw capacityExceeded('in artworks', 'CART_LINES');
     }
   }
   return [...choices.values()].sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`));
@@ -463,6 +463,7 @@ function validAuthorization(quote: AcceptedQuote, set: QuoteAuthorizationSet): v
     throw new Error('incomplete or invalid cart authorization');
 }
 
+/** `CART_LINES` tells the shopper to remove items, which also helps when the designs together are too much data. */
 function capacityExceeded(stage: string, exceeded: BuyerCartCapacityExceeded): BuyerRejectedError {
   return new BuyerRejectedError(
     'CAPACITY_EXCEEDED',
@@ -663,6 +664,7 @@ async function prepareValidatedQuote(
   requestDigest: string,
 ) {
   const groups = request.groups.map((entry) => entry.group);
+  const choices = artworkChoices(groups);
   const products = [...new Set(groups.map((group) => group.productId))];
   const effectiveRevisions = async () => {
     const revisions = await Promise.all(
@@ -774,7 +776,6 @@ async function prepareValidatedQuote(
   ports.authorization.admit({ economics, capacity: request.capacity });
   const acceptedInstant = ports.clock();
   const day = localDay(acceptedInstant, shop.timezone);
-  const choices = artworkChoices(groups);
   const artworkChecks = await usableArtwork(
     ports.artwork,
     request,

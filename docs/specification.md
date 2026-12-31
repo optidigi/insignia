@@ -624,7 +624,7 @@ Escape does exactly what Close does. An open dialog closes first. An edited desi
 
 **Sold out in Quantities.** A choice says **Sold out** only when Shopify reports the variant unavailable for the whole store. One that only the theme reports as unavailable may just not be offered in this Market: it shows a dash, or "Unavailable" in the short list. A combination that doesn't exist shows a dash.
 
-**Cart limit in Quantities.** A cart holds 64 customized lines ([32 with earlier Functions](architecture/CART-LINE-V3.md#limits)), and each option with a quantity is one. Over that, Quantities says how many options to remove and order separately, counting those of other designs in the cart. It never blocks a step. One option takes at most 500,000 pieces.
+**Cart limit in Quantities.** A cart holds 64 customized lines ([32 with earlier Functions](architecture/CART-LINE-V3.md#limits)), and each option with a quantity is one. Over that, Quantities says how many options to remove and order separately, counting those of other designs in the cart. It never blocks a step. One option takes at most 500,000 pieces, typed with or without the thousands separators of the page's language.
 
 **Printed size.** When the product was measured, the Designer shows the printed size of the buyer's artwork ("30 × 18 cm"), or "Up to 30 × 24 cm" without artwork. It is the same calculation as the production sheet (`@insignia/visualizer/fit`), rounded to half a centimetre; "Up to" rounds down. A size below half a centimetre and a product that wasn't measured show nothing.
 
@@ -723,7 +723,7 @@ Shopify's app proxy replaces every 5xx with a bare 500, while 4xx answers pass t
 | Product archived, deleted or taken out of Insignia; chosen variant deleted | 410 | `PRODUCT_UNAVAILABLE` |
 | Configuration without a country | 400 | `COUNTRY_REQUIRED` |
 | The plan doesn't allow it | 403 | `ENTITLEMENT_DENIED`; the configuration adds reason `NOT_IN_PLAN` when that is certain ([§8.1](#81-bootstrap-and-visual-reference)) |
-| More customized lines or pieces than [the limits](architecture/CART-LINE-V3.md#limits), or 200 cart lines in total | 422 | `CAPACITY_EXCEEDED`; reason `CART_LINES` for the last |
+| More customized lines or pieces than [the limits](architecture/CART-LINE-V3.md#limits), or 200 cart lines in total; or a cart with more than 256 different artworks or about 120 kB of design data | 422 | `CAPACITY_EXCEEDED`; reason `CART_LINES` except for the first |
 | Too many uploads by this owner | 429 + `Retry-After` | `RATE_LIMITED` |
 | More than 60 writes a minute in this session | 429 | `RATE_LIMITED` |
 | A lifetime limit of this session ([§8.2](#82-state-model)) | 429 | `RATE_LIMITED`, reason `SESSION_QUOTA` |
@@ -754,7 +754,7 @@ Only Retry repeats a request: after a failed review a new quote, after a failed 
 | Another tab is changing the cart | The cart is being updated elsewhere | Retry, without signing again unless the cart changed |
 | Shopify refused the cart change | Shopify's explanation, or that this quantity isn't available, or a neutral text | Retry, with a new quote |
 | Shopify refused and Insignia undid a part of the change, or couldn't confirm the change and undid it | Our own text: this quantity isn't available and nothing was added, or we couldn't confirm the update and undid it | Retry, with a new quote |
-| `CAPACITY_EXCEEDED` | How many options and pieces of each fit, and to order the rest separately; or too many cart lines | Edit quantities |
+| `CAPACITY_EXCEEDED` | How many options and pieces of each fit, and to order the rest separately; or too many cart lines, artworks or design data: remove items | Edit quantities |
 | `ARTWORK_EXPIRED` | The artwork has expired | Replace artwork |
 | `POSITION_INVALID` | The position is no longer allowed | Edit customization |
 | A product that this company can't buy | Its name, and to remove it | Close |

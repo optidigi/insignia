@@ -66,11 +66,16 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
   WHERE length(envelope_carrier) = 236
   GROUP BY 1;
   ```
-- **Sets of more than 32 lines or 10,000 customized items**, signed under a profile with `maxLines` 64. The same holds: first a profile with `maxLines` 32, then three days, and the worker only when no order used one. This counts them:
+- **More than 32 lines or 10,000 customized items.** An image from before migration 122 can't read such a set or order.
+  - **Sets** exist only under a profile with `maxLines` 64. To go back, first select a profile with `maxLines` 32 and wait three days, as above.
+  - **Orders of more than 10,000 items** can come under any profile once the [Functions that read 64 lines](../../docs/architecture/CART-LINE-V3.md#limits) are live: the quantity isn't signed, so a shopper can raise it in the cart. The same goes for more than 32 order lines, when a discount splits lines. So before that Shopify version is released, migration 122 and web and worker images that have it must run.
+  - Roll the worker back only after the previous Shopify version is live again, and when all of these are 0:
 
   ```sql
-  SELECT (SELECT count(*) FROM accepted_quotes WHERE customized_quantity > 10000) AS pieces,
-    (SELECT count(*) FROM quote_authorization_sets WHERE jsonb_array_length(member_carriers) > 32) AS lines;
+  SELECT (SELECT count(*) FROM accepted_quotes WHERE customized_quantity > 10000) AS quotes,
+    (SELECT count(*) FROM quote_authorization_sets WHERE jsonb_array_length(member_carriers) > 32) AS sets,
+    (SELECT count(*) FROM (SELECT FROM purchase_lines GROUP BY purchase_id
+      HAVING sum(quantity) > 10000 OR count(*) > 32) AS larger) AS orders;
   ```
 
 **The server can go back to `271df71e`** (release 43) or `69e1b28d` (release 42) without other steps. Unless a feature is paused (see migration 121 below), it can also go to `9b09cf0f` (release 41) or `0bb187d4` (release 40). Unless a feature ever went to a share of stores (see migration 120 below), it can also go to `bc25cc86` (release 38) or `c182c495` (release 37) without other steps, to `f2ab5c41` (release 36), and to `1136bc41` before it. The last two don't know the profile of release 37, so while production runs that one, first go [back to the previous Shopify version](#activate-a-production-shopify-version) with its profile. Once web and worker run it, [release](#release-channels) the older commit. The migrations stay.
@@ -98,7 +103,7 @@ Every later rollback target has the first 108 migrations. Old images keep workin
 | 119 worker reads features per store | Keep working. Apply it before a newer worker image: without it the worker's usage events and error reports are lost (`usage_events_failed`). | First older images, for the same reason. |
 | 120 share of stores | Keep working. **Once a feature went to a share, go back only to an image that has 120**: older ones take the feature from every store that has it by the share or as our test store, and their dashboard fails on System, whose list names the share, and when that feature is changed. Apply it before newer images: without it no Designer opens and nothing can be bought or published. | First older images, for the same reason. Refuses while a feature has a share. |
 | 121 groups, giving to many stores, pause | Keep working, and leave groups alone. What was given to many stores are ordinary exceptions, so those stay. **They don't know a pause: while a feature is paused, an older image gives it back at once to every store that had it by us.** First [end the pause](#before-going-back-to-an-image-without-121). Once a feature was ever paused, an older dashboard also fails on System and on the handled problems of Live, whose lists name the pause. Apply it before newer images: without it no Designer opens and nothing can be bought or published. | First older images, for the same reason. Refuses while a feature is paused, while there is a group, and once the log names a pause or has a change of chosen stores, which has no reason. |
-| 122 larger orders | Keep working while no set has more than 32 lines and no order more than 10,000 customized items. After that, see the sets above. Apply it before a newer web image runs a profile with `maxLines` 64. | First a profile with `maxLines` 32. Refuses once a larger order or set is stored. |
+| 122 larger orders | Keep working while no set or order has more than 32 lines or 10,000 customized items ([count them](#rollback-limits)). Apply it, and run web and worker images that have it, before the Shopify version whose Functions read 64 lines. | First a profile with `maxLines` 32 and the previous Shopify version. Refuses once a larger order or set is stored. |
 
 #### Before going back to an image without 121
 

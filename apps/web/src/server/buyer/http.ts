@@ -289,7 +289,12 @@ async function handleRequest(
       outcome = 'success';
       return respond(config);
     }
-    const body = await buyerJsonBody(request);
+    let tooLarge = false;
+    const body = await buyerJsonBody(request, () => {
+      tooLarge = true;
+    });
+    if (tooLarge && route === 'quote-proposals')
+      throw new BuyerRejectedError('CAPACITY_EXCEEDED', 'request size', 'CART_LINES');
     if (!body) throw new HttpError(400, 'INVALID_REQUEST');
     if (route === 'sessions' && request.method === 'POST') {
       if (Object.keys(body).length) throw new HttpError(400, 'INVALID_REQUEST');

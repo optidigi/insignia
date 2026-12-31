@@ -422,7 +422,7 @@ test('HTTP rejects forged capability, tenant injection, oversize and foreign dra
   const victimProposal = await proposalResponse.json();
   assert.equal((await f.http('quote-proposals', { ...f.body, capability: 'forged.token' })).status, 401);
   assert.equal((await f.http('quote-proposals', { ...f.body, shopId: randomUUID() })).status, 400);
-  assert.equal((await f.http('quote-proposals', 'x'.repeat(128001))).status, 400);
+  assert.equal((await f.http('quote-proposals', 'x'.repeat(128001))).status, 422);
   const designId = randomUUID();
   const body = { capability: f.session.capability, expectedVersion: 0, group: f.group };
   const saved = await f.http(`designs/${designId}`, body, 'PUT');

@@ -31,6 +31,7 @@ export async function withRequestBodyReader<T>(
 export async function readRequestJsonObject(
   request: Request,
   maxBytes: number,
+  onTooLarge?: () => void,
 ): Promise<Record<string, unknown> | null> {
   if (request.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json' || !request.body)
     return null;
@@ -42,7 +43,10 @@ export async function readRequestJsonObject(
         const chunk = await reader.read();
         if (chunk.done) break;
         size += chunk.value.byteLength;
-        if (size > maxBytes) return null;
+        if (size > maxBytes) {
+          onTooLarge?.();
+          return null;
+        }
         chunks.push(chunk.value);
       }
       const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
