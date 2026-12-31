@@ -30,6 +30,23 @@ test('pages offer localized navigation, support and legal information without Ja
     }
   }
 });
+test('the features list is closed on a phone, and open on a wide screen and without JavaScript', async (t) => {
+  const { origin, stop } = await startPreview();
+  t.after(stop);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const [width, javaScriptEnabled, open] of [
+    [1440, true, true],
+    [860, true, false],
+    [390, false, true],
+  ] as const) {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, javaScriptEnabled });
+    if (javaScriptEnabled) await visit(page, origin);
+    else await page.goto(origin);
+    assert.equal(await page.locator('.compare table').isVisible(), open, width + 'px');
+    await page.close();
+  }
+});
 test('Back restores the language after a section link and a language switch', async (t) => {
   const { origin, stop } = await startPreview();
   t.after(stop);

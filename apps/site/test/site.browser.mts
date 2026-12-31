@@ -110,7 +110,6 @@ for (const engine of [chromium, firefox]) {
       await frame.getByRole('button', { name: 'Close preview' }).click();
       await page.locator('#lang').click();
       await page.getByRole('button', { name: 'Donkere modus' }).click();
-      await page.locator('.compare summary').click();
       await page.locator('#faq summary').first().click();
       for (const width of [320, 360, 375, 390, 620, 730, 861, 1060, 1280, 1440]) {
         await page.setViewportSize({ width, height: 800 });

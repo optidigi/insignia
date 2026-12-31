@@ -947,6 +947,7 @@ dd {
   max-width: 620px;
   text-align: center;
   margin: 20px auto 0;
+  text-wrap: balance;
 }
 .plans {
   margin: 44px auto 20px;
@@ -1055,6 +1056,14 @@ td {
 td svg {
   color: var(--link);
   vertical-align: middle;
+}
+.compare tbody th {
+  font-weight: 460;
+}
+.compare th[scope="rowgroup"] {
+  font-size: 17px;
+  font-weight: 700;
+  padding-top: 28px;
 }
 #faq {
   display: grid;
@@ -1606,12 +1615,15 @@ td svg {
   table {
     font-size: 13px;
   }
-  th:first-child {
-    width: 35%;
-    padding-right: 7px;
+  :is(th, td) {
+    padding: 7px 4px;
   }
-  th {
-    padding: 9px 4px;
+  th:first-child {
+    padding-left: 0;
+  }
+  .compare th[scope="rowgroup"] {
+    font-size: 15px;
+    padding-top: 22px;
   }
   .plans .price {
     gap: 8px;

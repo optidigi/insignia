@@ -185,23 +185,88 @@ function Features({ data, t, open }: SectionProps) {
 }
 function Plans({ t }: { t: Translate }) {
   const tiers = ['Free', 'Standard', 'Pro'];
-  const one = t('One customizable product', 'Eén product personaliseren');
-  const labels = [
-    t('Live customizable products', 'Producten met personalisatie'),
-    t('Live preview and placement', 'Live voorbeeld en positie kiezen'),
-    t('Prices by method and size', 'Prijzen per methode en formaat'),
-    t('Original artwork downloads', 'Originele bestanden downloaden'),
-    t('Production sheets per order', 'Productiebladen per bestelling'),
-    t('Artwork after checkout', 'Ontwerp na het afrekenen'),
-    t('Copy product setups', 'Productinstellingen kopiëren'),
-    t('Batch production tools', 'Meerdere bestellingen tegelijk verwerken'),
+  const all = t('All', 'Alle');
+  const later = t('Artwork after checkout', 'Ontwerp na het afrekenen');
+  const everyPlan = [true, true, true];
+  const onlyPro = [false, false, true];
+  const groups: [heading: string, rows: [label: string, perPlan: (string | boolean)[]][]][] = [
+    [
+      t('For your shoppers', 'Voor je klanten'),
+      [
+        [t('Live preview on your own product photos', 'Live voorbeeld op je eigen productfoto’s'), everyPlan],
+        [t('Choice of position and size', 'Keuze uit posities en formaten'), everyPlan],
+        [t('Moving the artwork where you allow it', 'Ontwerp verschuiven waar jij dat toestaat'), everyPlan],
+        [t('SVG, PNG and JPEG uploads up to 20 MB', 'SVG-, PNG- en JPEG-bestanden tot 20 MB'), everyPlan],
+        [
+          t(
+            'Dimensions in cm and a low resolution warning on measured products',
+            'Bij opgemeten producten: afmetingen in cm en een waarschuwing bij lage resolutie',
+          ),
+          everyPlan,
+        ],
+        [t('Editing a design from the cart', 'Personalisatie aanpassen vanuit de winkelwagen'), everyPlan],
+      ],
+    ],
+    [
+      t('Setup and prices', 'Instellingen en prijzen'),
+      [
+        [t('Live customizable products', 'Producten met personalisatie'), ['1', all, all]],
+        [t('Copy a setup to up to 100 products', 'Instellingen naar max. 100 producten kopiëren'), onlyPro],
+        [t('Several print areas per product', 'Meerdere decoratieplekken per product'), everyPlan],
+        [t('Your own photo for each colour or variant', 'Een eigen foto per kleur of variant'), everyPlan],
+        [t('Your own decoration methods and sizes', 'Je eigen decoratiemethoden en formaten'), everyPlan],
+        [
+          t('A price for each print area, method and size', 'Een prijs per decoratieplek, methode en formaat'),
+          everyPlan,
+        ],
+        [t('Preview in store before you publish', 'Voorbeeld in je webshop voordat je publiceert'), everyPlan],
+      ],
+    ],
+    [
+      t('Selling', 'Verkopen'),
+      [
+        [later, onlyPro],
+        [t('Quantities by colour and size in one design', 'Aantallen per kleur en maat in één ontwerp'), everyPlan],
+        [
+          t('Shopify checkout, with your Shopify discounts', 'Afrekenen via Shopify, met je Shopify-kortingen'),
+          everyPlan,
+        ],
+        [t('Prices in the shopper’s currency', 'Prijzen in de valuta van je klant'), everyPlan],
+        [
+          t(
+            'Designer in English, Dutch, German, French, Spanish and Italian',
+            'Designer in het Nederlands, Engels, Duits, Frans, Spaans en Italiaans',
+          ),
+          everyPlan,
+        ],
+      ],
+    ],
+    [
+      t('Orders and production', 'Bestellingen en productie'),
+      [
+        [
+          t(
+            'Production sheets and artwork for up to 20 orders at once',
+            'Productiebladen en ontwerpen van max. 20 bestellingen tegelijk',
+          ),
+          onlyPro,
+        ],
+        [t('Original artwork files for each order', 'Originele ontwerpbestanden per bestelling'), everyPlan],
+        [t('A production sheet for each order', 'Een productieblad per bestelling'), everyPlan],
+        [t('The design on Shopify’s order page', 'Het ontwerp op de bestelpagina van Shopify'), everyPlan],
+        [
+          t('No order limit and no fee per order', 'Geen limiet aan bestellingen en geen kosten per bestelling'),
+          everyPlan,
+        ],
+      ],
+    ],
   ];
   const plans: [string, string, string[]][] = [
     [
       '0',
       t('Try personalization in your store.', 'Probeer personalisatie in je winkel.'),
       [
-        one,
+        t('One customizable product', 'Eén product personaliseren'),
         t('Live product preview', 'Live productvoorbeeld'),
         t('Original artwork and production sheets', 'Originele bestanden en productiebladen'),
       ],
@@ -218,19 +283,24 @@ function Plans({ t }: { t: Translate }) {
     [
       t('69.99', '69,99'),
       t('Process orders in batches.', 'Verwerk bestellingen in groepen.'),
-      [t('Everything in Standard', 'Alles van Standard'), ...labels.slice(5)],
+      [
+        t('Everything in Standard', 'Alles van Standard'),
+        later,
+        t('Copy a setup to many products', 'Instellingen naar veel producten kopiëren'),
+        t('Files for several orders at once', 'Bestanden van meerdere bestellingen tegelijk'),
+      ],
     ],
   ];
   return (
     <section id="pricing" class="block">
       <div class="wrap">
         <h2 class="headline">
-          {t('Simple plans.', 'Vaste prijzen.')} <em>{t('No order fees.', 'Geen orderkosten.')}</em>
+          {t('Simple plans.', 'Heldere prijzen.')} <em>{t('No order fees.', 'Geen orderkosten.')}</em>
         </h2>
         <p class="sub">
           {t(
-            'Process as many orders as you like on any plan. Shopify bills paid plans in USD every 30 days.',
-            'Insignia rekent niets per bestelling en stelt geen limiet aan het aantal bestellingen. Je betaalt via Shopify in Amerikaanse dollars per 30 dagen.',
+            'Start free with one product. Every plan includes the live preview, original artwork files and a production sheet for each order.',
+            'Begin gratis met één product. Bij elk abonnement krijg je het live voorbeeld, de originele ontwerpbestanden en een productieblad per bestelling.',
           )}
         </p>
         <div class="plans">
@@ -254,50 +324,54 @@ function Plans({ t }: { t: Translate }) {
             </article>
           ))}
         </div>
-        <details class="compare">
+        <details class="compare" open>
           <summary>
-            {t('Compare all plans', 'Vergelijk alle abonnementen')}
+            {t('Compare features', 'Vergelijk functies')}
             <I n="plus" />
           </summary>
           <table>
             <thead>
               <tr>
-                <th>{t('Included', 'Inbegrepen')}</th>
+                <th scope="col">{t('Included', 'Inbegrepen')}</th>
                 {tiers.map((tier) => (
-                  <th>{tier}</th>
+                  <th scope="col">{tier}</th>
                 ))}
               </tr>
             </thead>
-            <tbody>
-              {labels.map((row, i) => (
+            {groups.map(([heading, rows]) => (
+              <tbody>
                 <tr>
-                  <th scope="row">{row}</th>
-                  {tiers.map((_, j) => (
-                    <td>
-                      {i === 0 ? (
-                        j ? (
-                          t('All', 'Alle')
-                        ) : (
-                          1
-                        )
-                      ) : i < 5 || j === 2 ? (
-                        <>
-                          <I n="check" />
-                          <span class="sr">{t('Yes', 'Ja')}</span>
-                        </>
-                      ) : (
-                        <>
-                          <span aria-hidden="true">—</span>
-                          <span class="sr">{t('No', 'Nee')}</span>
-                        </>
-                      )}
-                    </td>
-                  ))}
+                  <th scope="rowgroup" colSpan={4}>
+                    {heading}
+                  </th>
                 </tr>
-              ))}
-            </tbody>
+                {rows.map(([label, perPlan]) => (
+                  <tr>
+                    <th scope="row">{label}</th>
+                    {perPlan.map((value) => (
+                      <td>
+                        {typeof value === 'string' ? (
+                          value
+                        ) : (
+                          <>
+                            {value ? <I n="check" /> : <span aria-hidden="true">—</span>}
+                            <span class="sr">{value ? t('Yes', 'Ja') : t('No', 'Nee')}</span>
+                          </>
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </details>
+        {/* Runs before the first paint, so that nothing moves. Without JavaScript the list stays open. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: "document.querySelector('.compare').open = matchMedia('(min-width: 861px)').matches",
+          }}
+        />
       </div>
     </section>
   );
@@ -330,36 +404,74 @@ export function Sections(props: SectionProps) {
     [
       t('How do I get Insignia?', 'Hoe krijg ik toegang tot Insignia?'),
       t(
-        'Insignia isn’t listed in the Shopify App Store yet. Choose Request access to email the team about your store.',
-        'Insignia staat nog niet in de Shopify App Store. Kies Toegang aanvragen om ons te mailen over je winkel.',
+        'Insignia isn’t in the Shopify App Store yet. Choose Request access to email us about your store. The Free plan covers one live customizable product, so you can try it before you pay.',
+        'Insignia staat nog niet in de Shopify App Store. Kies Toegang aanvragen om ons te mailen over je winkel. Met Free kunnen klanten één product personaliseren, zodat je Insignia eerst gratis kunt uitproberen.',
       ),
     ],
     [
-      t('Do I need to edit my theme?', 'Moet ik mijn thema aanpassen?'),
+      t('Can I use my own products and make them myself?', 'Kan ik mijn eigen producten gebruiken en zelf produceren?'),
       t(
-        'Enable the app embed in Shopify’s theme editor. It places the Customize button automatically on supported product pages. You can also add the block manually.',
-        'Activeer de app-embed in de Shopify-thema-editor. De knop Personaliseren verschijnt automatisch op ondersteunde productpagina’s. Je kunt het blok ook zelf plaatsen.',
+        'Yes. You choose which products in your store shoppers can customize, and you or your production partner make and ship the orders. Insignia gives you the artwork and a production sheet, but doesn’t print or ship.',
+        'Ja. Jij kiest welke producten klanten kunnen personaliseren, en jij of je productiepartner maakt en verstuurt de bestellingen. Insignia levert de ontwerpbestanden en een productieblad, maar produceert en verzendt niets.',
       ),
     ],
     [
-      t('Which files can shoppers use?', 'Welke bestanden kunnen klanten gebruiken?'),
+      t('What do I need to set up?', 'Wat moet ik instellen?'),
       t(
-        'Insignia accepts SVG, PNG and JPEG files up to 20 MiB, subject to file checks. The quick demo above uses PNG and JPEG files under 10 MB and keeps them in your browser.',
-        'Insignia accepteert SVG-, PNG- en JPEG-bestanden tot 20 MiB, na controle van het bestand. In de demo bovenaan kun je PNG- en JPEG-bestanden kleiner dan 10 MB gebruiken. Ze blijven in je browser.',
+        'Choose a product and its photos, then set the print areas, methods, sizes and prices. Use Preview in store to try the Designer before you publish. If you also measure the photos, shoppers see the dimensions of their design in centimetres.',
+        'Kies een product en foto’s, en stel de decoratieplekken, methoden, formaten en prijzen in. Met Voorbeeld in webshop probeer je de Designer uit voordat je publiceert. Als je de foto’s ook opmeet, zien klanten de afmetingen van hun ontwerp in centimeters.',
+      ),
+    ],
+    [
+      t('Does it work with my theme?', 'Werkt het met mijn thema?'),
+      t(
+        'You turn on Insignia in Shopify’s theme editor, without editing code. In Horizon and Dawn, the Customize button then appears automatically. With another theme, test your product pages first; you can also place the button yourself with the app block.',
+        'Je zet Insignia aan in de thema-editor van Shopify, zonder code aan te passen. In Horizon en Dawn verschijnt de knop Personaliseren dan vanzelf. Heb je een ander thema, test dan eerst je productpagina’s; je kunt de knop ook zelf plaatsen met het app-blok.',
+      ),
+    ],
+    [
+      t('Will it slow down my store?', 'Wordt mijn winkel er trager van?'),
+      t(
+        'Your product pages first load only a small Insignia script of at most 15 KB. The Designer itself loads when a shopper points at or presses Customize.',
+        'Je productpagina’s laden eerst alleen een klein script van Insignia, van maximaal 15 KB. De Designer zelf laadt pas als een klant de knop Personaliseren aanwijst of aanklikt.',
+      ),
+    ],
+    [
+      t('Which files can shoppers upload?', 'Welke bestanden kunnen klanten uploaden?'),
+      t(
+        'SVG, PNG and JPEG files up to 20 MB. If you’ve measured the product photo, shoppers see a warning when the resolution of a PNG or JPEG is low for the size they chose.',
+        'SVG-, PNG- en JPEG-bestanden tot 20 MB. Heb je de productfoto opgemeten, dan krijgen klanten een waarschuwing als de resolutie van een PNG of JPEG te laag is voor het gekozen formaat.',
+      ),
+    ],
+    [
+      t('What do I get for production?', 'Wat krijg ik voor de productie?'),
+      t(
+        'For each order you download the original files, exactly as the shopper uploaded them, and a PDF with positions, sizes, methods and quantities. Artwork is kept for up to six months after the upload. The order page shows until when.',
+        'Per bestelling download je de originele bestanden, precies zoals je klant ze heeft geüpload, en een pdf met posities, formaten, methoden en aantallen. Ontwerpen blijven maximaal zes maanden na het uploaden bewaard. Op de bestelpagina zie je tot wanneer.',
+      ),
+    ],
+    [
+      t(
+        'Can I charge more for a larger design or extra position?',
+        'Kan ik meer rekenen voor een groter ontwerp of een extra positie?',
+      ),
+      t(
+        'Yes. You set a price for each combination of print area, method and size, and shoppers see the total before they add to cart. Your Shopify discounts still apply.',
+        'Ja. Je bepaalt de prijs per combinatie van decoratieplek, methode en formaat, en klanten zien het totaal voordat ze iets in de winkelwagen leggen. Je Shopify-kortingen blijven werken.',
       ),
     ],
     [
       t('Can customers order before their artwork is ready?', 'Kunnen klanten bestellen voordat hun ontwerp klaar is?'),
       t(
-        'Yes, on Pro. You choose which positions allow it. Customers can add the missing artwork through a private link without changing the order.',
-        'Ja, met Pro. Jij bepaalt voor welke posities dit mag. Klanten kunnen het ontbrekende ontwerp via een privélink toevoegen zonder de bestelling te wijzigen.',
+        'Yes, on Pro, for the positions you choose. Once the order is paid, Insignia emails the customer a private link to add the missing file. You can also copy that link from the order and send it yourself.',
+        'Ja, met Pro, voor de posities die jij kiest. Zodra de bestelling is betaald, mailt Insignia je klant een privélink om het ontbrekende bestand toe te voegen. Je kunt die link ook uit de bestelling kopiëren en zelf versturen.',
       ),
     ],
     [
-      t('Can I test it on just one product?', 'Kan ik het met één product uitproberen?'),
+      t('How do I pay, and can I change plans or stop?', 'Hoe betaal ik, en kan ik wisselen of stoppen?'),
       t(
-        'Yes. Free covers one live customizable product, including the original artwork and production sheet. You can change plans through Shopify when you need more products.',
-        'Ja. Met Free kunnen klanten één actief product personaliseren. Je krijgt de originele bestanden en het productieblad. Voor meer producten kun je via Shopify van abonnement wisselen.',
+        'Shopify bills a paid plan every 30 days, without a fee per order. You change plans in Shopify, and existing orders and files stay available. Uninstalling ends your subscription and we then delete your store’s data, so download your artwork first.',
+        'Shopify brengt een betaald abonnement elke 30 dagen in rekening, zonder kosten per bestelling. Je wisselt van abonnement in Shopify, en je bestellingen en bestanden blijven beschikbaar. Verwijder je de app, dan stopt je abonnement en wissen we je winkelgegevens, dus download eerst je ontwerpen.',
       ),
     ],
   ];
