@@ -14,3 +14,7 @@ const { title, description } = pathsFor(lang);
   <Home language={lang} client:load />
   <script is:inline set:html={`(${opening})(${slide})`} />
 </Layout>
+<script>
+  // Reloaded on the entry that an open Designer had added (back-entry.ts): the first Back then leaves the page.
+  if (history.state?.insigniaDesigner) history.back();
+</script>

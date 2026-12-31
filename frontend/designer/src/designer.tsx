@@ -151,9 +151,15 @@ export interface DesignerProps {
   openArtworkFor?: PositionId | undefined;
   /** App-owned context supplied only by the post-order artwork page. */
   previewContextLabel?: string;
-  /** App-owned notice supplied by the merchant's draft preview or the post-order artwork page. */
+  /** App-owned notice supplied by the merchant's draft preview, the post-order artwork page or the marketing site. */
   previewNotice?: string;
   allowUnload?: boolean;
+  /** The host keeps the design, so neither closing nor leaving the page asks. */
+  allowClose?: boolean;
+  /** The colour a new design starts with, instead of the first one. */
+  initialColor?: ColorId;
+  /** The colour on screen, also the first one. */
+  onColor?: (color: ColorId) => void;
   renderClosed?: (props: ClosedDesignerProps) => ComponentChildren;
   /** Keep the selected view behind an external host confirmation, inert and paused. */
   retainViewForConfirmation?: boolean;
@@ -278,6 +284,9 @@ function DesignerSession({
   productChanged = false,
   previewOnly = false,
   allowUnload = false,
+  allowClose = false,
+  initialColor,
+  onColor,
   renderClosed,
   retainViewForConfirmation = false,
   ownsDocumentLanguage = false,
@@ -355,7 +364,7 @@ function DesignerSession({
     {
       rules,
       view: accordionExample ? firstPosition.view : firstView.id,
-      color: firstColor.id,
+      color: initialColor ?? firstColor.id,
       prints: initialPrints,
       active: firstPosition.id,
       expanded: accordionExample ? firstPosition.id : null,
@@ -550,6 +559,7 @@ function DesignerSession({
     [ports],
   );
   useEffect(() => onStep?.(step), [step]);
+  useEffect(() => onColor?.(color), [color]);
   // The host saves the unfinished design shortly after it changes, not only at Review (#366).
   useEffect(() => {
     runtime.reportDraft();
@@ -1219,7 +1229,7 @@ function DesignerSession({
     closeModal();
   }
   function requestReturnToProduct() {
-    const event: DesignerEvent = { type: artworkOnly ? 'product-return-requested' : 'close-requested' };
+    const event: DesignerEvent = { type: artworkOnly || allowClose ? 'product-return-requested' : 'close-requested' };
     const next = designerReducer(workflowRef.current, event);
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dispatch(event);
@@ -1350,14 +1360,14 @@ function DesignerSession({
   // Artwork sent after ordering is with the store already.
   const dirtyDraft = !artworkOnly && hasDraftChanges(workflow);
   useEffect(() => {
-    if ((!dirtyDraft && !uploading) || allowUnload || previewOnly) return;
+    if ((!dirtyDraft && !uploading) || allowUnload || allowClose || previewOnly) return;
     const handle = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', handle);
     return () => window.removeEventListener('beforeunload', handle);
-  }, [dirtyDraft, uploading, allowUnload, previewOnly]);
+  }, [dirtyDraft, uploading, allowUnload, allowClose, previewOnly]);
   const focused =
     step === 0 && expanded
       ? prints.find(
@@ -1443,7 +1453,7 @@ function DesignerSession({
           <div className="header-product">
             {artworkOnly && previewContextLabel && <p className="admin-preview-context">{previewContextLabel}</p>}
             <h1 title={config.productName}>{config.productName}</h1>
-            {artworkOnly && previewNotice && (
+            {previewNotice && (
               <p className="admin-preview-omitted" role="status">
                 {previewNotice}
               </p>

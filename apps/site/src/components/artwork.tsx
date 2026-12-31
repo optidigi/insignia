@@ -1,7 +1,6 @@
-import type { Artwork, Print } from '@insignia/designer';
+import type { Print } from '@insignia/designer';
 import type { lowResolution } from '@insignia/visualizer/fit';
-
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   clampArtworkCenter,
   printWidthPercentForArtwork,
@@ -9,51 +8,40 @@ import {
 } from '../../../../frontend/designer/src/position-geometry';
 // Vite builds these apart from the page, as two files with hashed names.
 import designerStyle from '../styles/designer-frame.css?url';
+import type { Host, Placed, Shown } from './designer';
 import designerScript from './designer?worker&url';
 import type { Translate } from './navigation';
 import { I } from './navigation';
+import { type Art, methods, position, positionOf, productName, samples, shirts } from './product';
 
-export type Art = Omit<Artwork, 'id'>;
 type Point = { x: number; y: number };
-type Mockup = { art: Art; print: Print; color: number };
-type DemoData = Mockup & { colorName: string; dimension: string; warn: ReturnType<typeof lowResolution> };
+/** The order on the page: the shown design, or what the Designer added to the cart. */
+type DemoOrder = { placed: Placed[]; color: number; lines: string[]; count: number; total?: string };
+type DemoData = Shown & {
+  colorName: string;
+  dimension: string;
+  warn: ReturnType<typeof lowResolution>;
+  order: DemoOrder;
+};
 export type Panel = 'designer' | 'sheet';
 export type SectionProps = { t: Translate; data: DemoData; open: (panel: Panel, event?: MouseEvent) => void };
 export type EditorProps = { t: Translate; moved: boolean; change: (next: Print, moved?: boolean) => void };
-type ModalProps = { data: DemoData; t: Translate; close: () => void };
-const sun = '/assets/sun.webp';
-const ridge = '/assets/ridge.svg';
-const flower = '/assets/flower.svg';
-export const samples: Art[] = [
-  { url: sun, name: 'Sun Club.png', width: 1024, height: 1024, pixels: { width: 1024, height: 1024 } },
-  { url: ridge, name: 'Ridgeline.svg', width: 240, height: 182 },
-  { url: flower, name: 'Good Days.svg', width: 240, height: 222 },
-];
-export const colors = ['#ffffff', '#bcdaf7', '#fee5b0', '#9fcab9'];
-/** Drawn beforehand: a mask and blend mode over one photo cost a phone too much on every redraw. */
-export const shirts = ['white', 'sky', 'butter', 'mint'].map((name) => '/assets/tee-' + name + '.webp');
-export const initial: Print = { id: 'front', artworkId: 'custom', size: 2, method: 'print' };
-export const position = {
-  id: 'front',
-  view: 'front',
-  x: 50,
-  y: 41,
-  width: 16,
-  maximumHeight: 16,
-  movementArea: { x: 50, y: 49, width: 49, height: 62 },
-  dimensions: [12, 20, 28],
-  printAreasMm: [120, 200, 280].map((mm) => ({ width: mm, height: mm })),
-  methodIds: ['print'],
-  methodSizePrices: { print: [0, 0, 0] },
-};
 export const photos = [{ position, imageAspectRatio: 1 }];
 export const ratio = (a: Art) => a.width / a.height;
 function mockup(art: Art, print: Print) {
-  const { x, y } = resolvePrintCenter(position, print);
-  const width = printWidthPercentForArtwork(position, print.size, ratio(art), 1);
+  const place = positionOf(print);
+  const { x, y } = resolvePrintCenter(place, print);
+  const width = printWidthPercentForArtwork(place, print.size, ratio(art), 1);
   return { left: x + '%', top: y + '%', width: width + '%', height: width / ratio(art) + '%' };
 }
-export function Shirt({ art, print, color, interactive, next }: Mockup & { interactive?: EditorProps; next?: Mockup }) {
+export function Shirt({
+  art,
+  print,
+  color,
+  placed = [{ art, print }],
+  interactive,
+  next,
+}: Shown & { placed?: Placed[]; interactive?: EditorProps; next?: Placed }) {
   const drag = useRef<{
     id: number;
     print: Print;
@@ -166,9 +154,11 @@ export function Shirt({ art, print, color, interactive, next }: Mockup & { inter
         </>
       ) : (
         <>
-          <div class="print" key={art.url} style={mockup(art, print)}>
-            {image}
-          </div>
+          {placed.map((entry) => (
+            <div class="print" key={entry.print.id + entry.art.url} style={mockup(entry.art, entry.print)}>
+              <img src={entry.art.url} alt="" draggable={false} />
+            </div>
+          ))}
           {next && (
             <div class="print arriving" key={next.art.url} style={mockup(next.art, next.print)}>
               <img src={next.art.url} alt="" draggable={false} />
@@ -179,130 +169,130 @@ export function Shirt({ art, print, color, interactive, next }: Mockup & { inter
     </div>
   );
 }
+/** Stays loaded behind the page, like in a store, so that a second visit finds what was entered. */
 export function Viewer({
-  data,
-  lang,
-  theme,
-  close,
-  t,
+  active,
   keyboard,
-}: ModalProps & { lang: string; theme: string; keyboard: boolean }) {
+  theme,
+  shown,
+  ...host
+}: Host & { active: boolean; keyboard: boolean; theme: string; shown: Shown }) {
+  const { t, close } = host;
   const [state, setState] = useState<'opening' | 'open' | 'failed'>('opening');
-  const { art, print, color, colorName } = data;
-  const notice = state !== 'open' && (
-    <div class="opening">
-      <p role={state === 'failed' ? 'alert' : 'status'}>
-        {state === 'failed'
-          ? t('Could not open the preview.', 'Het voorbeeld kan niet worden geopend.')
-          : t('Opening Designer…', 'Designer openen…')}
-      </p>
-      <button type="button" class="access" onClick={close}>
-        {t('Close', 'Sluiten')}
-      </button>
-    </div>
-  );
-  if (state === 'failed') return notice;
-  const name = t('Classic T-shirt', 'Klassiek T-shirt');
-  const config = {
-    id: 'shirt',
-    name,
-    description: name,
-    storeName: 'Insignia',
-    productName: name,
-    productDescription: name,
-    basePrice: 0,
-    currency: 'EUR',
-    locale: lang,
-    optionPresentation: {
-      rowOption: { label: t('Colour', 'Kleur'), display: 'swatch' },
-      columnOption: { label: t('Size', 'Maat') },
-    },
-    preview: 'photo',
-    artworkOnly: true,
-    maxQuantity: 1,
-    artworkLater: false,
-    sizes: [{ id: 'm', label: 'M' }],
-    colors: [
-      { id: 'shirt', name: colorName, hex: colors[color], availableSizeIds: ['m'], images: { front: shirts[color] } },
-    ],
-    views: [{ id: 'front', label: t('Front', 'Voorkant') }],
-    positions: [{ ...position, name: t('Centre front', 'Middenvoor') }],
-    methods: [{ id: 'print', label: t('Screen print', 'Zeefdruk') }],
-  };
+  const designer = useRef<ReturnType<Window['startDesigner']>>(undefined);
+  useEffect(() => {
+    if (active && state === 'open') designer.current?.show(keyboard);
+  }, [active, state]);
+  useEffect(() => {
+    if (!active) return;
+    const owner = {};
+    const backEntry = import('../../../../frontend/designer/src/back-entry');
+    let left = false;
+    void backEntry.then(({ holdBackEntry }) => {
+      if (!left) holdBackEntry(owner, () => (designer.current ? designer.current.requestClose() : close()));
+    });
+    return () => {
+      left = true;
+      void backEntry.then(({ releaseBackEntry }) => releaseBackEntry(owner));
+    };
+  }, [active]);
   return (
     <>
-      <iframe
-        title="Insignia Designer"
-        srcDoc={
-          '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="' +
-          designerStyle +
-          '"><div id="root"></div><script type="module" src="' +
-          designerScript +
-          '"></script>'
-        }
-        onLoad={(e) => {
-          try {
-            e.currentTarget.contentWindow!.startPreview({
-              config,
-              artwork: { ...art, id: 'custom' },
-              print,
-              lang,
-              theme,
-              close,
-              keyboard,
-            });
-            setState('open');
-          } catch (error) {
-            console.error(error);
-            setState('failed');
-          }
-        }}
-      />
-      {notice}
+      {state !== 'failed' && (
+        <iframe
+          title="Insignia Designer"
+          // Its own language and theme buttons work, but this site keeps only the choice made on the page.
+          srcDoc={`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><script>
+const kept = { 'insignia-theme': '${theme}' };
+Object.defineProperty(window, 'localStorage', { value: {
+  getItem: (key) => kept[key] ?? null,
+  setItem(key, value) { kept[key] = value },
+  removeItem(key) { delete kept[key] },
+} });
+</script><link rel="stylesheet" href="${designerStyle}"><div id="root"></div><script type="module" src="${designerScript}"></script>`}
+          onLoad={(e) => {
+            try {
+              designer.current = e.currentTarget.contentWindow!.startDesigner({ ...shown, ...host });
+              setState('open');
+            } catch (error) {
+              console.error(error);
+              setState('failed');
+            }
+          }}
+        />
+      )}
+      {state !== 'open' && (
+        <div class="opening">
+          <header>
+            <strong>{t(...productName)}</strong>
+            <button type="button" onClick={close}>
+              {t('Close', 'Sluiten')}
+            </button>
+          </header>
+          <p role={state === 'failed' ? 'alert' : 'status'}>
+            {state === 'failed'
+              ? t('Could not open the preview.', 'Het voorbeeld kan niet worden geopend.')
+              : t('Opening Designer…', 'Designer openen…')}
+          </p>
+        </div>
+      )}
     </>
   );
 }
-export function Sheet({ data, t, close }: ModalProps) {
-  const { art, print, colorName, dimension, warn } = data;
+export function Sheet({ data, t, close }: { data: DemoData; t: Translate; close: () => void }) {
+  const { dimension, warn, order } = data;
+  const files = order.placed.filter(({ art }, i) => order.placed.findIndex((other) => other.art.url === art.url) === i);
   return (
     <>
       <button type="button" class="dismiss" onClick={close} aria-label={t('Close', 'Sluiten')}>
         <I n="close" />
       </button>
       <div class="handoff">
-        <div class="original">
-          <div class="file">
-            <img src={art.url} alt="" />
-          </div>
-          <h3>{t('Original artwork', 'Origineel ontwerpbestand')}</h3>
-          <span>{art.name}</span>
-          <a class="access" download={art.name} href={art.url === sun ? '/assets/sun.png' : art.url}>
-            <I n="download" />
-            {t('Download original', 'Origineel downloaden')}
-          </a>
+        <div class="originals">
+          {files.map(({ art }) => (
+            <div class="original" key={art.url}>
+              <div class="file">
+                <img src={art.url} alt="" />
+              </div>
+              <h3>{t('Original artwork', 'Origineel ontwerpbestand')}</h3>
+              <span>{art.name}</span>
+              <a class="access" download={art.name} href={art.url === samples[0].url ? '/assets/sun.png' : art.url}>
+                <I n="download" />
+                {t('Download original', 'Origineel downloaden')}
+              </a>
+            </div>
+          ))}
         </div>
         <div class="paper">
           <div class="paperhead">
             <I n="files" />
             {t('Sample production sheet', 'Voorbeeld van een productieblad')}
           </div>
-          <h2>{t('Classic T-shirt', 'Klassiek T-shirt')}</h2>
+          <h2>{t(...productName)}</h2>
           <p>
-            {colorName} · M · {t('1 item', '1 artikel')}
+            {order.lines.join(' / ')} · {order.count}{' '}
+            {order.count === 1 ? t('item', 'artikel') : t('items', 'artikelen')}
           </p>
-          <Shirt {...data} />
+          <Shirt {...data} {...order} />
           <dl>
-            {[
-              [t('Position', 'Positie'), t('Centre front', 'Middenvoor')],
-              [t('Method', 'Methode'), t('Screen print', 'Zeefdruk')],
-              [t('Decoration size', 'Decoratieformaat'), position.dimensions[print.size] + ' cm'],
-              [t('Artwork size', 'Formaat ontwerp'), dimension],
-            ].map(([dt, dd]) => (
+            {order.placed.map(({ print }) => {
+              const place = positionOf(print);
+              const method = methods.find(({ id }) => id === print.method)!;
+              return (
+                <div>
+                  <dt>{t(...place.name)}</dt>
+                  <dd>
+                    {t(...method.label)} · {place.dimensions[print.size]} cm
+                  </dd>
+                </div>
+              );
+            })}
+            {order.placed.some(({ print }) => print.id === position.id) && (
               <div>
-                <dt>{dt}</dt>
-                <dd>{dd}</dd>
+                <dt>{t('Artwork size', 'Formaat ontwerp')}</dt>
+                <dd>{dimension}</dd>
               </div>
-            ))}
+            )}
           </dl>
           {warn && (
             <p class="warning">

@@ -43,7 +43,7 @@ after(async () => {
 
 async function withDesigner(
   run: (page: Page) => Promise<void>,
-  options: { expiresInMs?: number; missingPhotos?: string; frontUrl?: string } = {},
+  options: { expiresInMs?: number; missingPhotos?: string; frontUrl?: string; keepsDesign?: boolean } = {},
 ) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(5_000);
@@ -64,9 +64,9 @@ async function withDesigner(
         }
       };
     });
-    const { expiresInMs = 0, frontUrl = '' } = options;
+    const { expiresInMs = 0, frontUrl = '', keepsDesign } = options;
     await page.goto(
-      `${origin}/scripts/fixtures/artwork-previews.html?${new URLSearchParams({ expiresInMs: `${expiresInMs}`, frontUrl })}`,
+      `${origin}/scripts/fixtures/artwork-previews.html?${new URLSearchParams({ expiresInMs: `${expiresInMs}`, frontUrl, ...(keepsDesign && { keepsDesign: '' }) })}`,
     );
     await page.locator('.app').waitFor();
     await run(page);
@@ -305,5 +305,39 @@ test('the artwork dialog announces each phase of an upload and keeps the keyboar
     await page.evaluate(() => window.fixture.uploads.at(-1)?.resolve(window.fixture.artwork('crest')));
     await dialog.waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.activeElement?.classList.contains('artwork-choice'));
+  });
+});
+
+const unloadAsks = (page: Page) =>
+  page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+
+test('a host that keeps the design starts in its colour, follows it and is never asked about closing', async () => {
+  await withDesigner(
+    async (page) => {
+      await page.locator('.color-label', { hasText: 'Navy' }).waitFor();
+      await page.getByRole('status').filter({ hasText: 'Example prices' }).waitFor();
+      await page.getByRole('button', { name: 'Choose White', exact: true }).click();
+      await page.locator('.color-label', { hasText: 'White' }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.fixture.colors), ['navy', 'white']);
+      await page.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+      await page.locator('input[inputmode=numeric]').first().fill('4');
+      assert.equal(await unloadAsks(page), false);
+      await page.getByRole('button', { name: 'Close customizer', exact: true }).click();
+      await page.waitForFunction(() => window.fixture.closed === 1);
+    },
+    { keepsDesign: true },
+  );
+});
+
+test('without those settings the first colour shows, without a notice, and closing asks', async () => {
+  await withDesigner(async (page) => {
+    await page.locator('.color-label', { hasText: 'White' }).waitFor();
+    assert.equal(await page.locator('.admin-preview-omitted').count(), 0);
+    await page.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    await page.locator('input[inputmode=numeric]').first().fill('4');
+    assert.equal(await unloadAsks(page), true);
+    await page.getByRole('button', { name: 'Close customizer', exact: true }).click();
+    await page.getByRole('heading', { name: 'Close without adding to cart?', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.fixture.closed), 0);
   });
 });

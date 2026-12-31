@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { initial, type SectionProps, Shirt, samples } from './artwork';
+import { type SectionProps, Shirt } from './artwork';
 import { lessMotion, motion, slide } from './motion';
 import { Access, I, type Translate } from './navigation';
+import { initial, samples } from './product';
 
 function Features({ data, t, open }: SectionProps) {
   const [step, select] = useState(0);

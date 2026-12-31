@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { configSchema } from '../../src/config';
-import { Designer } from '../../src/designer';
+import { Designer, type DesignerProps } from '../../src/designer';
 import type { Artwork, Print } from '../../src/model';
 import type { DesignerPorts } from '../../src/runtime';
 import '../../src/style.css';
@@ -65,6 +65,8 @@ const fixture = {
   renewals: [] as ({ id: string } & Answer<Artwork>)[],
   uploads: [] as ({ name: string; progress?(phase: 'uploading' | 'processing'): void } & Answer<Artwork>)[],
   failures: [] as string[],
+  colors: [] as string[],
+  closed: 0,
   artwork,
   show: (_props: { suspended?: boolean; isOpen?: boolean }) => {},
 };
@@ -87,6 +89,14 @@ const initialArtworks = ['front-art', 'back-art', 'spare-art'].map(artwork);
 const frontUrl = search.get('frontUrl');
 if (frontUrl && initialArtworks[0]) initialArtworks[0].url = frontUrl;
 const initialPrints = [print('front', 'front-art'), print('back', 'back-art')];
+const ownSettings: Partial<DesignerProps> = search.has('keepsDesign')
+  ? {
+      initialColor: 'navy',
+      onColor: (color) => fixture.colors.push(color),
+      allowClose: true,
+      previewNotice: 'Example prices',
+    }
+  : {};
 const root = document.getElementById('root') as HTMLElement;
 fixture.show = ({ suspended = false, isOpen = true }) =>
   render(
@@ -95,11 +105,14 @@ fixture.show = ({ suspended = false, isOpen = true }) =>
       ports={ports}
       isOpen={isOpen}
       suspended={suspended}
-      onOpenChange={() => undefined}
+      onOpenChange={(open) => {
+        if (!open) fixture.closed++;
+      }}
       onPreviewFailure={(url) => fixture.failures.push(url)}
       initialPrints={initialPrints}
       initialArtworks={initialArtworks}
       locale="en-GB"
+      {...ownSettings}
     />,
     root,
   );

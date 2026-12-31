@@ -3,24 +3,22 @@ import { centimetres, fitSize, lowResolution } from '@insignia/visualizer/fit';
 import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { printAtSize, resolvePrintCenter } from '../../../../frontend/designer/src/position-geometry';
-import {
-  type Art,
-  colors,
-  type EditorProps,
-  initial,
-  type Panel,
-  photos,
-  position,
-  ratio,
-  type SectionProps,
-  Sheet,
-  Shirt,
-  samples,
-  shirts,
-  Viewer,
-} from './artwork';
+import { type EditorProps, type Panel, photos, ratio, type SectionProps, Sheet, Shirt, Viewer } from './artwork';
+import type { Order, Shown } from './designer';
 import { lessMotion, motion, slide } from './motion';
 import { Footer, Header, I, type Lang, pathsFor } from './navigation';
+import {
+  type Art,
+  colorNames,
+  colors,
+  currency,
+  initial,
+  position,
+  positionOf,
+  productName,
+  samples,
+  shirts,
+} from './product';
 import { Sections } from './sections';
 
 type StudioProps = SectionProps &
@@ -92,14 +90,16 @@ function Studio({
   // The order keeps the previous design until the new one has landed on the shirt.
   const order = useRef(data);
   if (landed === art) order.current = data;
+  const { order: ordered } = order.current;
   // A layout effect, so that the new design is never painted in place before it moves.
   useLayoutEffect(() => {
     if (landed === art) return;
     if (lessMotion()) return land(art);
     const logo = document.querySelector<HTMLElement>('.model .print img')!;
-    const [previous, arriving] = document.querySelectorAll<HTMLElement>('.mini .print img');
+    const previous = [...document.querySelectorAll<HTMLElement>('.mini .print img')];
+    const arriving = previous.pop()!;
     // A press can interrupt the opening.
-    for (const flight of [logo, previous].flatMap((moving) => moving.getAnimations())) flight.cancel();
+    for (const flight of [logo, ...previous].flatMap((moving) => moving.getAnimations())) flight.cancel();
     const tile = document.querySelector('.artworks [aria-pressed="true"]')?.getBoundingClientRect();
     const placed = logo.getBoundingClientRect();
     const target = arriving.getBoundingClientRect();
@@ -109,7 +109,7 @@ function Studio({
     if (target.top < innerHeight && target.bottom > 0) {
       const delay = tile ? handover : 0;
       slides.push(
-        previous.animate([{}, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { ...motion, delay }),
+        ...previous.map((old) => old.animate([{}, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { ...motion, delay })),
         slide(arriving, placed, { ...motion, delay }),
       );
     }
@@ -242,13 +242,24 @@ function Studio({
               {t('Order preview', 'Voorbeeldbestelling')}
             </div>
             <div class="mini" aria-live="polite">
-              <Shirt {...order.current} next={landed === art ? undefined : data} />
+              <Shirt {...order.current} {...ordered} next={landed === art ? undefined : data} />
               <div>
-                <strong>{t('Classic T-shirt', 'Klassiek T-shirt')}</strong>
-                <span>{order.current.colorName} · M</span>
-                <span>
-                  {t('Front', 'Voorkant')} · {order.current.dimension}
-                </span>
+                <strong>{t(...productName)}</strong>
+                {ordered.lines.length < 3 ? (
+                  ordered.lines.map((line) => <span>{line}</span>)
+                ) : (
+                  <span>
+                    {ordered.count} {t('items', 'artikelen')}
+                  </span>
+                )}
+                {ordered.placed.map(({ print }) => (
+                  <span>
+                    {print.id === position.id
+                      ? `${t('Front', 'Voorkant')} · ${order.current.dimension}`
+                      : t(...positionOf(print).name)}
+                  </span>
+                ))}
+                {ordered.total && <strong>{ordered.total}</strong>}
               </div>
             </div>
             <div class="includes">
@@ -303,7 +314,9 @@ export function Home({ language }: { language: Lang }) {
     input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState(false),
     [drop, showDrop] = useState(false);
-  const colorsText = t(['White', 'Sky blue', 'Butter', 'Mint'], ['Wit', 'Lichtblauw', 'Geel', 'Mintgroen']);
+  const colorsText = colorNames.map((name) => t(...name));
+  /** What the Designer added to the cart, until the design changes here. */
+  const [added, setAdded] = useState<Order>();
   const area = position.printAreasMm[print.size];
   const dimension = centimetres(fitSize(area, ratio(art)), lang);
   const data = {
@@ -313,6 +326,18 @@ export function Home({ language }: { language: Lang }) {
     colorName: colorsText[color],
     dimension: dimension ? dimension + ' cm' : t('Check size', 'Controleer formaat'),
     warn: lowResolution(art.pixels, area),
+    order: added
+      ? {
+          placed: added.placed,
+          color: added.items.some((item) => item.color === color) ? color : added.items[0].color,
+          lines: colorsText.flatMap((name, i) => {
+            const own = added.items.filter((item) => item.color === i);
+            return own.length ? [`${name} · ${own.map(({ size, amount }) => `${size} × ${amount}`).join(', ')}`] : [];
+          }),
+          count: added.items.reduce((sum, { amount }) => sum + amount, 0),
+          total: new Intl.NumberFormat(lang, { style: 'currency', currency }).format(added.total / 100),
+        }
+      : { placed: [{ art, print }], color, lines: [colorsText[color] + ' · M'], count: 1 },
   };
   useEffect(() => {
     if (panel) dialog.current?.showModal();
@@ -321,11 +346,23 @@ export function Home({ language }: { language: Lang }) {
   useEffect(() => {
     for (const src of shirts) new Image().src = src;
   }, []);
+  /** A change here ends the order and what was entered in the Designer. */
+  function edited() {
+    setAdded(undefined);
+    setViewer(0);
+  }
   function change(next: Print, moved = true) {
+    edited();
     setMoved(moved);
     setPrint(next);
   }
+  function chooseColor(i: number) {
+    if (i === color) return;
+    edited();
+    setColor(i);
+  }
   function choose(a: Art) {
+    edited();
     generation.current++;
     setError(false);
     setPrint((print) => printAtSize(print, print.size, photos, ratio(a)));
@@ -337,33 +374,66 @@ export function Home({ language }: { language: Lang }) {
     setMoved(false);
     setPrint(initial);
   }
+  async function read(file: File): Promise<Art> {
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const { naturalWidth: width, naturalHeight: height } = image;
+    if (width * height > 50000000 || Math.max(width, height) > 12000) throw new Error();
+    return {
+      name: file.name,
+      width,
+      height,
+      url,
+      ...(file.type === 'image/svg+xml' ? {} : { pixels: { width, height } }),
+    };
+  }
   async function load(file?: File) {
     if (!file) return;
     const id = ++generation.current;
     if (!['image/png', 'image/jpeg'].includes(file.type) || file.size >= 1e7) return setError(true);
-    const image = new Image();
     try {
-      const reader = new FileReader();
-      const url = await new Promise<string>((resolve, reject) => {
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-      image.src = url;
-      await image.decode();
+      const next = await read(file);
       if (id !== generation.current) return;
-      const { naturalWidth: width, naturalHeight: height } = image;
-      if (width * height > 50000000 || Math.max(width, height) > 12000) throw new Error();
-      choose({ name: file.name, width, height, url, pixels: { width, height } });
+      choose(next);
       document.querySelector<HTMLElement>('.model .print')?.focus();
     } catch {
       if (generation.current === id) setError(true);
     }
   }
   const keyboard = useRef(false);
+  /** The key of the loaded Designer, and what is in it. */
+  const [viewer, setViewer] = useState(0);
+  const session = useRef<{ lang: Lang; theme: string; shown?: Shown; order?: Order }>(null);
   function open(target: Panel, event?: MouseEvent) {
     keyboard.current = event?.detail === 0;
     setPanel(target);
+    if (target !== 'designer') return;
+    const { theme = 'light' } = document.documentElement.dataset;
+    if (viewer && session.current?.lang === lang && session.current.theme === theme) return;
+    session.current = { lang, theme };
+    setViewer(Date.now());
+  }
+  function closed() {
+    setPanel(null);
+    if (panel !== 'designer') return;
+    const { shown, order } = session.current!;
+    // An unfinished opening starts again.
+    if (!shown) return setViewer(0);
+    const samePrint = JSON.stringify(shown.print) === JSON.stringify(print);
+    if (order || shown.art.url !== art.url || !samePrint || shown.color !== color) setAdded(order);
+    // The page's own design keeps its tile pressed.
+    setArt([...samples, art].find(({ url }) => url === shown.art.url) ?? shown.art);
+    setPrint(shown.print);
+    setColor(shown.color);
+    setMoved(true);
+    if (order) setViewer(0);
   }
   function close() {
     dialog.current?.close();
@@ -394,7 +464,9 @@ export function Home({ language }: { language: Lang }) {
     <>
       <Header {...{ lang, translated, switchLanguage }} />
       <main id="main">
-        <Studio {...{ t, data, reset, change, setColor, colorsText, choose, moved, open, error, input, load }} />
+        <Studio
+          {...{ t, data, reset, change, setColor: chooseColor, colorsText, choose, moved, open, error, input, load }}
+        />
         <Sections {...{ t, data, open }} />
       </main>
       <Footer {...{ lang, translated, switchLanguage }} />
@@ -407,14 +479,24 @@ export function Home({ language }: { language: Lang }) {
       <dialog
         ref={dialog}
         class={panel || ''}
-        onClose={() => setPanel(null)}
+        onClose={closed}
         closedby="any"
         aria-label={panel === 'designer' ? 'Insignia Designer' : t('Sample order', 'Voorbeeldbestelling')}
       >
-        {panel === 'designer' && (
+        {viewer > 0 && (
           <Viewer
+            key={viewer}
+            active={panel === 'designer'}
             keyboard={keyboard.current}
-            {...{ data, lang, theme: document.documentElement.dataset.theme ?? 'light', close, t }}
+            theme={session.current!.theme}
+            shown={{ art, print, color }}
+            change={(shown) => {
+              session.current!.shown = { ...shown };
+            }}
+            order={(order) => {
+              session.current!.order = order;
+            }}
+            {...{ lang, read, close, t }}
           />
         )}
         {panel === 'sheet' && <Sheet {...{ data, t, close }} />}
