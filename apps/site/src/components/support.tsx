@@ -49,6 +49,19 @@ export function Support({ lang }: { lang: Lang }) {
       links.home + '#faq',
       t('Common questions', 'Veelgestelde vragen'),
     ],
+    [
+      'large-orders',
+      'files',
+      t('Large orders', 'Grote bestellingen'),
+      t(
+        'Shopify limits how many of one item a customer can add to the cart. In newer stores this is often 50. To change it, open Settings in Shopify and choose Checkout.',
+        'Shopify beperkt hoeveel stuks van één artikel een klant in de winkelwagen kan leggen. Bij nieuwere winkels is dat vaak 50. Wil je dit aanpassen? Open Instellingen in Shopify en kies Checkout.',
+      ),
+      t(
+        'With Insignia, one cart can hold 32 different colour and size combinations and 10,000 customized items in total. Customers who need more can place a second order.',
+        'Met Insignia passen er 32 verschillende combinaties van kleur en maat en in totaal 10.000 gepersonaliseerde artikelen in één winkelwagen. Heeft een klant meer nodig, dan kan die een tweede bestelling plaatsen.',
+      ),
+    ],
   ];
   return (
     <main class="document" id="main">
@@ -86,10 +99,12 @@ export function Support({ lang }: { lang: Lang }) {
               </h2>
               <p>{one}</p>
               <p>{two}</p>
-              <a class="guide-link" href={href}>
-                {label}
-                <I n="arrow" />
-              </a>
+              {href && (
+                <a class="guide-link" href={href}>
+                  {label}
+                  <I n="arrow" />
+                </a>
+              )}
             </section>
           ))}
           <section class="contact">
