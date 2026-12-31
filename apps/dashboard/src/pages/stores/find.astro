@@ -4,7 +4,7 @@ import File from '@lucide/astro/icons/file';
 import AreaIcon from '../../components/AreaIcon.astro';
 import { count, shortDomain } from '../../lib/format.ts';
 import { errorIssues, issueHref, issueTitle, problemIssues } from '../../lib/issues.ts';
-import { storeHref } from '../../lib/list.ts';
+import { storeHref, storesHref } from '../../lib/stores.ts';
 import { otherView, viewNames, viewPath } from '../../lib/view.ts';
 import { storeState } from '../../lib/words.ts';
 
@@ -12,20 +12,18 @@ import { storeState } from '../../lib/words.ts';
 export const partial = true;
 const search = (Astro.url.searchParams.get('search') ?? '').trim().slice(0, 100);
 const { data, view, inView } = Astro.locals;
-const found = search ? await data.find(search) : null;
-const stores =
-  found?.stores ?? (await data.stores({ search: '', filter: 'attention', sort: 'status' })).stores.slice(0, 4);
-const elsewhere = found?.elsewhere ?? 0;
+const { stores: every, elsewhere, problems } = await data.find(search);
+const stores = search ? every : every.slice(0, 4);
 const words = search.toLowerCase();
 const errors = search ? errorIssues(await data.knownCrashes(), data.now()) : [];
-const issues = [
-  ...errors.filter(({ title }) => title.toLowerCase().includes(words)),
-  ...problemIssues(found?.problems ?? []),
-].slice(0, 4);
+const issues = [...errors.filter(({ title }) => title.toLowerCase().includes(words)), ...problemIssues(problems)].slice(
+  0,
+  4,
+);
 const pages = [
   { href: '/', name: 'Home' },
   // Its numbers had a page of their own before.
-  { href: '/merchants', name: 'Stores', also: 'analytics numbers' },
+  { href: '/stores', name: 'Stores', also: 'analytics numbers' },
   { href: '/features', name: 'Features' },
   { href: '/errors', name: 'Errors' },
   { href: '/system', name: 'System' },
@@ -57,7 +55,7 @@ const other = otherView(view);
   elsewhere > 0 && stores.length === 0 && (
     <Fragment>
       <p class="label">Stores</p>
-      <a id="found-elsewhere" role="option" aria-selected="false" tabindex="-1" href={viewPath(other, `/merchants?${new URLSearchParams({ search, go: '1' })}`)}><Chevron class="icon" aria-hidden="true" /><span class="text">{elsewhere} in {viewNames[other]}</span></a>
+      <a id="found-elsewhere" role="option" aria-selected="false" tabindex="-1" href={viewPath(other, `${storesHref({ filter: { stores: [search] } })}&go=1`)}><Chevron class="icon" aria-hidden="true" /><span class="text">{elsewhere} in {viewNames[other]}</span></a>
     </Fragment>
   )
 }

@@ -1,0 +1,75 @@
+---
+import { PLAN_CHOICES } from '../data/filter.ts';
+import type { StoreRow } from '../data/numbers.ts';
+import { shortDay, shortDomain } from '../lib/format.ts';
+import { lackText, type Sort, type StoresView, sortStores, storesHref } from '../lib/stores.ts';
+import { planText } from '../lib/words.ts';
+import StoreName from './StoreName.astro';
+
+/** The stores of Stores, each with its orders next to those of the period before. */
+interface Props {
+  stores: readonly StoreRow[];
+  view: StoresView;
+}
+const { stores, view } = Astro.props;
+const { data, inView } = Astro.locals;
+const SHOWN = 12;
+const now = data.now();
+const sorted = sortStores(stores, view);
+// A few more are shown at once, or the last line would only ask for one more press.
+const shown = view.whole || sorted.length <= SHOWN + 3 ? sorted : sorted.slice(0, SHOWN);
+const kinds = Map.groupBy(await data.problems(), ({ store }) => store?.id ?? '');
+const heads: [Sort, string, string][] = [
+  ['name', 'Store', ''],
+  ['plan', 'Plan', 'computer'],
+  ['installed', 'Installed', 'computer'],
+  ['orders', 'Orders', 'n'],
+  ['change', 'Change', 'n'],
+];
+/** Text and dates start with the smallest or the newest, numbers with the most. */
+const direction = (sort: Sort) => ((sort === 'name' || sort === 'plan') !== view.turned ? 'ascending' : 'descending');
+const rises = (value: number) => (value ? `${value > 0 ? '+' : '−'}${Math.abs(value).toLocaleString('en-GB')}` : '0');
+const about = (store: StoreRow) =>
+  store.uninstalledAt
+    ? `Removed ${shortDay(store.uninstalledAt, now)}`
+    : store.orders.now
+      ? ''
+      : lackText(store, new Set(kinds.get(store.id)?.map(({ kind }) => kind)));
+---
+
+<table class="listing">
+  <thead>
+    <tr>
+      {
+        heads.map(([sort, name, extra]) => (
+          <th scope="col" aria-sort={sort === view.sort ? direction(sort) : undefined} class={extra}>
+            <a href={inView(`${storesHref({ ...view, sort, turned: sort === view.sort && !view.turned })}#list`)}>{name}</a>
+          </th>
+        ))
+      }
+    </tr>
+  </thead>
+  <tbody>
+    {
+      shown.map((store) => {
+        const plan = PLAN_CHOICES.find((one) => one === store.plan?.plan);
+        const name = planText(store.plan).name;
+        const installed = shortDay(store.installedAt, now);
+        return (
+          <tr>
+            <td title={shortDomain(store.domain)}>
+              <StoreName store={store} cover />
+              {about(store) && <span class="quiet small">{about(store)}</span>}
+              <span class="quiet small phone">{store.plan ? name : 'Plan not known'} · installed {installed}</span>
+            </td>
+            <td class="computer">{plan ? <a href={inView(storesHref({ ...view, filter: { ...view.filter, plan }, whole: false }))} class="tap">{name}</a> : <span class="quiet">{name}</span>}</td>
+            <td class="computer quiet">{installed}</td>
+            <td class="n">{store.orders.now.toLocaleString('en-GB')}</td>
+            <td class="n quiet">{rises(store.orders.now - store.orders.before)}</td>
+          </tr>
+        );
+      })
+    }
+  </tbody>
+</table>
+{shown.length < sorted.length && <a href={inView(`${storesHref({ ...view, whole: true })}#list`)} class="listing-foot">Show all {sorted.length.toLocaleString('en-GB')}</a>}

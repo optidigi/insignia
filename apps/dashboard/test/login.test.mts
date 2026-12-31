@@ -22,16 +22,7 @@ test('nobody gets into a page of Live or Test without a login, or changes someth
     assert.equal(response.headers.get('cache-control'), 'no-store');
   };
   const change = '/change?action=test-store&store=s1&to=on';
-  for (const path of [
-    '/',
-    '/errors',
-    '/merchants/s1',
-    '/merchants/find?search=a',
-    '/system',
-    '/data',
-    '/nothing',
-    change,
-  ])
+  for (const path of ['/', '/errors', '/stores/s1', '/stores/find?search=a', '/system', '/data', '/nothing', change])
     for (const prefix of ['', '/test']) await refused(prefix + path);
   for (const path of ['/test', '/test/live', '//test/errors', '/test//errors', '/%74est/errors', '/test/test/errors'])
     await refused(path);

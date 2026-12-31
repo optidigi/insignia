@@ -9,6 +9,7 @@ import Layout from '../layouts/Layout.astro';
 import { count, formatClock, greeting, personName } from '../lib/format.ts';
 import { issueHref, issueTitle } from '../lib/issues.ts';
 import { isPressing } from '../lib/problems.ts';
+import { storesHref } from '../lib/stores.ts';
 import { systemProblems } from '../lib/system.ts';
 import { todoOf } from '../lib/todo.ts';
 
@@ -16,11 +17,11 @@ const { data, view, inView, operator } = Astro.locals;
 const now = data.now();
 const [todo, numbers, system, { requests }] = await Promise.all([
   todoOf(Astro.locals, data.crashes()),
-  data.overview(),
+  data.stores({ filter: {}, period: 30 }),
   data.system(),
   data.data(),
 ]);
-const { installed, orders, selling, added, removed, paying } = numbers;
+const { all, installed, orders, selling, added, removed, paying } = numbers;
 const unread = todo.unread.errors !== null || todo.unread.checks.length > 0;
 // Passed on, but the days go on.
 const passed = todo.passed.filter(({ problems: [first] }) => first?.dueAt);
@@ -41,7 +42,7 @@ const says = [
   `Checked at ${formatClock(now)}.`,
 ];
 const { length: waiting } = todo.wait;
-const was = (before: number | null) => (before === null ? '' : `was ${before.toLocaleString('en-GB')}`);
+const was = (before: number) => `was ${before.toLocaleString('en-GB')}`;
 const pay = paying.pro + paying.standard;
 ---
 
@@ -68,15 +69,15 @@ const pay = paying.pro + paying.standard;
       </Fragment>
     )}
     {installed === 0 ? (
-      <div class="card"><NoMerchants left={numbers.counts.left > 0} /></div>
+      <div class="card"><NoMerchants left={all.ever} /></div>
     ) : (
       <Fragment>
-        <Heading title="Last 30 days" note={orders.before === null ? undefined : 'next to the 30 days before'} />
+        <Heading title="Last 30 days" note="next to the 30 days before" />
         <div class="card figures four">
-          <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={was(orders.before)} href="/merchants?sort=orders" />
-          <Figure value={selling.now} name={selling.now === 1 ? 'store sells' : 'stores sell'} note={was(selling.before)} href="/merchants?sort=orders" />
-          <Figure value={installed} name={installed === 1 ? 'store' : 'stores'} note={`${added.now || 'none'} new, ${removed.now || 'none'} removed`} href="/merchants" />
-          <Figure value={pay} name={pay === 1 ? 'pays' : 'pay'} note={pay ? [paying.pro && `${paying.pro} Pro`, paying.standard && `${paying.standard} Standard`].filter(Boolean).join(', ') : 'none on a paid plan'} href="/merchants?filter=paying&sort=plan" />
+          <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={was(orders.before)} href={storesHref()} />
+          <Figure value={selling.now} name={selling.now === 1 ? 'store sells' : 'stores sell'} note={was(selling.before)} href={storesHref({ show: 'selling' })} />
+          <Figure value={installed} name={installed === 1 ? 'store' : 'stores'} note={`${added.now || 'none'} new, ${removed?.now || 'none'} removed`} href={storesHref({ show: 'new' })} />
+          <Figure value={pay} name={pay === 1 ? 'pays' : 'pay'} note={pay ? [paying.pro && `${paying.pro} Pro`, paying.standard && `${paying.standard} Standard`].filter(Boolean).join(', ') : 'none on a paid plan'} href={storesHref({ filter: { pays: 'yes' } })} />
         </div>
       </Fragment>
     )}

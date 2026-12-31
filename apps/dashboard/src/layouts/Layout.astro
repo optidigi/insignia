@@ -24,7 +24,7 @@ import '../styles/dashboard.css';
 interface Props {
   title: string;
   /** The page that this one belongs to, when it isn't in the menu itself. */
-  parent?: '/' | '/merchants' | '/features' | '/errors' | '/privacy';
+  parent?: '/' | '/stores' | '/features' | '/errors' | '/privacy';
   /** Without anything from the database, for when that doesn't answer. */
   bare?: boolean;
 }
@@ -37,7 +37,7 @@ const errors = bare ? 0 : (await todoOf(Astro.locals, data.knownCrashes())).open
 type Screen = { href: string; name: string; icon: typeof Home; open?: number };
 const screens: Screen[] = [
   { href: '/', name: 'Home', icon: Home },
-  { href: '/merchants', name: 'Stores', icon: Store },
+  { href: '/stores', name: 'Stores', icon: Store },
   { href: '/features', name: 'Features', icon: Toggle },
   { href: '/errors', name: 'Errors', icon: Warning, open: errors },
 ];
@@ -49,9 +49,9 @@ const shared = ['/features', '/system'].some((href) => home.startsWith(href));
 const testing = view === 'test' && !shared;
 // The same page in the other view. What is about one store or problem isn't there, so that leads to its list.
 const kept = new URLSearchParams(Astro.url.searchParams);
-for (const name of ['search', 'go', 'saved', 'missed', 'sample', 'from']) kept.delete(name);
+for (const name of ['store', 'group', 'go', 'saved', 'missed', 'sample', 'from']) kept.delete(name);
 const twin =
-  shared || ['/', '/merchants', '/analytics', '/errors', '/privacy'].includes(path)
+  shared || ['/', '/stores', '/errors', '/privacy'].includes(path)
     ? `${path}${kept.size ? `?${kept}` : ''}`
     : (parent ?? '/');
 const clean = new URLSearchParams(Astro.url.searchParams);
@@ -112,7 +112,7 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
               ))
             }
           </nav>
-          <details class="who">
+          <details class="who" data-closes>
             <summary><span aria-hidden="true">{personName(operator).charAt(0)}</span><span class="text">{personName(operator)}</span><Both class="icon quiet" aria-hidden="true" /></summary>
             <div class="profile">
               <div><p class="strong">{personName(operator)}</p><p class="quiet small wrap-anywhere">{operator}</p></div>
@@ -144,9 +144,9 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
     {
       !bare && (
         <div id="find" popover role="dialog" aria-label="Search" class="pop">
-          <form action={inView('/merchants')} role="search">
+          <form action={inView('/stores')} role="search">
             <Search class="icon" aria-hidden="true" />
-            <input name="search" type="search" maxlength="100" autofocus placeholder="Store, problem or page" aria-label="Search" autocomplete="off" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="found" />
+            <input name="store" type="search" maxlength="100" autofocus placeholder="Store, problem or page" aria-label="Search" autocomplete="off" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="found" />
             <input type="hidden" name="go" value="1" />
           </form>
           <div id="found" role="listbox" aria-label="Found"></div>

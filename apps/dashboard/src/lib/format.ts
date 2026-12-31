@@ -46,3 +46,7 @@ export function personName(address: string): string {
 }
 /** Every store's address ends the same, so lists leave that part out. */
 export const shortDomain = (domain: string) => domain.replace(/\.myshopify\.com$/, '');
+const near = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, day: 'numeric', month: 'short' });
+/** "16 Oct", with its year when that isn't this one. */
+export const shortDay = (time: string, now: Date) =>
+  now.getTime() - Date.parse(time) < 300 * DAY ? near.format(new Date(time)) : formatDay(time);

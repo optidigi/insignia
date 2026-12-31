@@ -8,7 +8,3 @@ export const viewPath = (view: View, path: string) =>
   view === 'live' ? path : `/test${path.replace(/^\/(?=\?|$)/, '')}`;
 
 export const viewNames: Record<View, string> = { live: 'Live', test: 'Test' };
-export const viewWords = {
-  live: { list: 'Stores', one: 'store' },
-  test: { list: 'Stores', one: 'test store' },
-} as const satisfies Record<View, { list: string; one: string }>;

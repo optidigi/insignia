@@ -1,4 +1,5 @@
 import { type Audience, FEATURES, type OtherChange } from '../data/types.ts';
+import { storeHref } from './stores.ts';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -74,7 +75,7 @@ export function readReason(value: string | null): string | null {
 export function returnPath(change: OtherChange): string {
   if (change.action === 'asked') return '/';
   if (change.action === 'retry' || change.action === 'handled') return '/errors';
-  return `/merchants/${encodeURIComponent(change.storeId)}`;
+  return storeHref(change.storeId);
 }
 
 export function changeUrl(change: OtherChange): string {

@@ -189,9 +189,10 @@ test('the use of the Designer is kept for some minutes per period, and a failure
         [
           'a1',
           [
-            ['2026-12-27', 5, 1],
-            ['2026-12-28', 7, null],
+            ['2026-12-20', 1],
+            ['2026-12-28', null],
           ],
+          12,
           6,
           4,
           3,
@@ -208,15 +209,12 @@ test('the use of the Designer is kept for some minutes per period, and a failure
     return answer();
   }) as typeof fetch);
   const read = createDesignerReader(posthog, () => at);
-  const week = { from: '2026-12-22', until: '2026-12-29' };
+  const week = { before: '2026-12-15', from: '2026-12-22', until: '2026-12-29' };
   const use = await read(week);
   assert.ok(use.state === 'read');
   const [first, second] = use.stores;
-  assert.deepEqual(first?.days, [
-    { day: '2026-12-27', opened: 5, added: 1 },
-    { day: '2026-12-28', opened: 7, added: 0 },
-  ]);
-  assert.deepEqual([first.quantities, first.price, second?.quantities], [6, 4, 0]);
+  assert.deepEqual(first?.added, { '2026-12-20': 1, '2026-12-28': 0 });
+  assert.deepEqual([first.opened, first.quantities, first.price, second?.quantities], [12, 6, 4, 0]);
   assert.deepEqual(
     Object.entries(first.failures).filter(([, times]) => times),
     [
@@ -225,7 +223,10 @@ test('the use of the Designer is kept for some minutes per period, and a failure
     ],
   );
   assert.match(asked[0] ?? '', /GROUP BY uuid[\s\S]*LIMIT 50000/);
-  assert.match(asked[0] ?? '', /'2026-12-22 00:00:00'[\s\S]*< toDateTime\('2026-12-29 00:00:00'\)/);
+  assert.match(
+    asked[0] ?? '',
+    /sumIf\(opened, day >= '2026-12-22'\)[\s\S]*'2026-12-15 00:00:00'[\s\S]*< toDateTime\('2026-12-29 00:00:00'\)/,
+  );
 
   await read(week);
   assert.equal(asked.length, 1);
