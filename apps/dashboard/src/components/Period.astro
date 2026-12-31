@@ -1,0 +1,13 @@
+---
+import { PERIODS, type Period } from '../data/numbers.ts';
+
+interface Props {
+  period: Period;
+  link: (period: Period) => string;
+}
+const { period, link } = Astro.props;
+---
+
+<nav aria-label="Period" class="period">
+  {PERIODS.map((days) => <a href={Astro.locals.inView(link(days))} aria-current={days === period ? 'true' : undefined}>{days} days</a>)}
+</nav>

@@ -4,25 +4,22 @@ import File from '@lucide/astro/icons/file';
 import AreaIcon from '../../components/AreaIcon.astro';
 import { count, shortDomain } from '../../lib/format.ts';
 import { issueHref, problemIssues } from '../../lib/issues.ts';
-import { storeHref } from '../../lib/list.ts';
-import { otherView, viewNames, viewPath, viewWords } from '../../lib/view.ts';
+import { storeHref, storesHref } from '../../lib/stores.ts';
+import { otherView, viewNames, viewPath } from '../../lib/view.ts';
 import { storeState } from '../../lib/words.ts';
 
 /** What the search field finds, or who needs us while it is empty. `partial`: only this, without a page around it. */
 export const partial = true;
 const search = (Astro.url.searchParams.get('search') ?? '').trim().slice(0, 100);
 const { data, view, inView } = Astro.locals;
-const found = search ? await data.find(search) : null;
-const stores =
-  found?.stores ?? (await data.stores({ search: '', filter: 'attention', sort: 'status' })).stores.slice(0, 4);
-const elsewhere = found?.elsewhere ?? 0;
-const issues = problemIssues(found?.problems ?? []);
+const { stores: every, elsewhere, problems } = await data.find(search);
+const stores = search ? every : every.slice(0, 4);
+const issues = problemIssues(problems);
 const pages = [
   ['/', 'Home'],
-  ['/merchants', viewWords[view].list],
+  ['/stores', 'Stores'],
   ['/errors', 'Errors'],
   ['/privacy', 'Privacy requests'],
-  ['/analytics', 'Analytics'],
   ['/features', 'Features'],
   ['/system', 'System'],
 ].filter(([, name]) => name?.toLowerCase().includes(search.toLowerCase()));
@@ -32,7 +29,7 @@ const other = otherView(view);
 {
   stores.length > 0 && (
     <Fragment>
-      <p class="label">{search ? viewWords[view].list : 'Need you'}</p>
+      <p class="label">{search ? 'Stores' : 'Need you'}</p>
       {stores.map((store) => {
         const { kind, name } = storeState(store);
         return <a id={`found-${store.id}`} role="option" aria-selected="false" tabindex="-1" href={inView(storeHref(store.id))}><span class={`dot ${kind}`} aria-hidden="true"></span><span class="text truncate">{shortDomain(store.domain)}</span><span class="quiet small">{name}</span></a>;
@@ -52,7 +49,7 @@ const other = otherView(view);
   elsewhere > 0 && stores.length === 0 && (
     <Fragment>
       <p class="label">Stores</p>
-      <a id="found-elsewhere" role="option" aria-selected="false" tabindex="-1" href={viewPath(other, `/merchants?${new URLSearchParams({ search, go: '1' })}`)}><Chevron class="icon" aria-hidden="true" /><span class="text">{elsewhere} in {viewNames[other]}</span></a>
+      <a id="found-elsewhere" role="option" aria-selected="false" tabindex="-1" href={viewPath(other, `${storesHref({ filter: { stores: [search] } })}&go=1`)}><Chevron class="icon" aria-hidden="true" /><span class="text">{elsewhere} in {viewNames[other]}</span></a>
     </Fragment>
   )
 }

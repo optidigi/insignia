@@ -1,0 +1,73 @@
+---
+import type { DayCount, Period } from '../data/numbers.ts';
+import { dayName } from '../lib/days.ts';
+import { count } from '../lib/format.ts';
+
+/** A bar per day, ninety days per week, with the period before as a line. The text is beside the drawing, so it keeps its size. */
+interface Props {
+  days: readonly DayCount[];
+  period: Period;
+  /** "order" */
+  unit: string;
+  /** False when the period before isn't known. */
+  compared?: boolean;
+}
+const { days, period, unit, compared = true } = Astro.props;
+const HEIGHT = 150;
+const TOP = 20;
+const size = period === 90 ? 7 : 1;
+// The last week is whole, so the first one can be shorter.
+const parts: DayCount[][] = [];
+for (let end = days.length; end > 0; end -= size) parts.unshift(days.slice(Math.max(0, end - size), end));
+const sum = (some: readonly DayCount[], of: 'now' | 'before') => some.reduce((total, day) => total + day[of], 0);
+// A line through a few loose orders says nothing.
+const line = compared && sum(days, 'before') >= 10;
+const most = Math.max(...parts.flatMap((part) => [sum(part, 'now'), line ? sum(part, 'before') : 0]), 1);
+const unitStep = 10 ** Math.floor(Math.log10(Math.max(1, most / 2)));
+const step = Math.max(1, [1, 2, 5, 10].map((one) => one * unitStep).find((one) => most / one <= 3) ?? unitStep * 10);
+const top = Math.ceil(most / step) * step;
+const lines = Array.from({ length: Math.round(top / step) + 1 }, (_, at) => at * step);
+const y = (value: number) => TOP + HEIGHT - (value / top) * HEIGHT;
+const wide = 100 / Math.max(1, parts.length);
+const gap = wide * 0.18;
+const bars = parts.map((part, at) => {
+  const [first, last] = [part[0]?.day ?? '', part.at(-1)?.day ?? ''];
+  const [now, before] = [sum(part, 'now'), sum(part, 'before')];
+  return {
+    x: at * wide,
+    now,
+    before,
+    when: first === last ? dayName(first) : `${dayName(first)} to ${dayName(last)}`,
+    says: `${count(now, unit)}${compared ? `, was ${before.toLocaleString('en-GB')}` : ''}`,
+  };
+});
+const path = bars
+  .map(({ x, before }, at) => `${at ? 'L' : 'M'}${(x + wide / 2).toFixed(2)} ${y(before).toFixed(1)}`)
+  .join('');
+const label = `${count(sum(days, 'now'), unit)} in ${count(days.length, 'day')}${compared ? `, ${sum(days, 'before').toLocaleString('en-GB')} in the ${period} days before` : ''}`;
+---
+
+<ul class="legend">
+  <li><i></i>{line ? `These ${period} days` : `${unit.charAt(0).toUpperCase()}${unit.slice(1)}s per ${size > 1 ? 'week' : 'day'}`}</li>
+  {line && <li><i class="line"></i>The {period} days before</li>}
+</ul>
+<div class="chart quiet small">
+  <svg width={2 + 8 * top.toLocaleString('en-GB').length} height={TOP + HEIGHT} aria-hidden="true" class="overflow-visible fill-quiet tabular-nums">
+    {lines.map((value) => <text x="100%" y={y(value) + 4} text-anchor="end">{value.toLocaleString('en-GB')}</text>)}
+  </svg>
+  <div class="min-w-0">
+    <svg width="100%" height={TOP + HEIGHT} role="img" aria-label={label} class="block overflow-visible">
+      {lines.map((value) => <line x1="0" x2="100%" y1={y(value)} y2={y(value)} class="stroke-border" />)}
+      {bars.map(({ x, now }) => <rect x={`${(x + gap / 2).toFixed(2)}%`} width={`${(wide - gap).toFixed(2)}%`} y={y(now).toFixed(1)} height={(TOP + HEIGHT - y(now)).toFixed(1)} class="fill-ink" />)}
+      {
+        line && (
+          <svg width="100%" height={TOP + HEIGHT} viewBox={`0 0 100 ${TOP + HEIGHT}`} preserveAspectRatio="none" class="overflow-visible">
+            <path d={path} fill="none" class="stroke-soft" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+          </svg>
+        )
+      }
+      {bars.map(({ x, says, when }) => <rect x={`${x.toFixed(2)}%`} width={`${wide.toFixed(2)}%`} y="0" height={TOP + HEIGHT} fill="transparent" data-tip={says} data-tip-note={when} />)}
+    </svg>
+    <p class="mt-2 flex justify-between"><span>{days.length > 1 && dayName(days[0]?.day ?? '')}</span><span>{days.length > 0 && dayName(days.at(-1)?.day ?? '')}</span></p>
+  </div>
+</div>

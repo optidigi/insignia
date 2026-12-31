@@ -27,7 +27,7 @@ type Row = [feature: FeatureId, store: string, days: number, lastDay: string];
 
 /** Which stores used which features, from one UTC day until another. */
 export function createFeatureUseReader(posthog: PostHog, now = Date.now) {
-  async function read(from: string, until: string): Promise<FoundUse> {
+  async function read({ from, until }: { from: string; until: string }): Promise<FoundUse> {
     if (!posthog) return { state: 'off' };
     try {
       const query = { kind: 'HogQLQuery', query: question(from, until) };

@@ -1,13 +1,16 @@
 ---
 /** One number with what it means and something to compare it with. Goes in `.figures`. */
 interface Props {
-  value: number;
+  /** Null when it can't be known. */
+  value: number | null;
   name: string;
   note: string;
   href?: string;
+  /** Its chart is open below. */
+  chosen?: boolean | undefined;
 }
-const { value, name, note, href } = Astro.props;
+const { value, name, note, href, chosen } = Astro.props;
 const Tag = href ? 'a' : 'div';
 ---
 
-<Tag href={href && Astro.locals.inView(href)}><span class="font-medium"><b>{value.toLocaleString('en-GB')}</b> {name}</span><span class="quiet small">{note}</span></Tag>
+<Tag href={href && Astro.locals.inView(href)} aria-current={chosen ? 'true' : undefined}><span class="font-medium"><b>{value?.toLocaleString('en-GB') ?? '–'}</b> {name}</span><span class="quiet small">{note}</span></Tag>

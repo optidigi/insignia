@@ -1,0 +1,61 @@
+---
+import Filter from '@lucide/astro/icons/list-filter';
+import Plus from '@lucide/astro/icons/plus';
+import Close from '@lucide/astro/icons/x';
+import type { StoreGroup } from '../data/filter.ts';
+import type { StoreNumbers } from '../data/numbers.ts';
+import { count, shortDomain } from '../lib/format.ts';
+import { filterChips, filterChoices, type StoresView, storesHref, storesQuery } from '../lib/stores.ts';
+import Period from './Period.astro';
+
+/** Which stores Stores is about, and which period. */
+interface Props {
+  view: StoresView;
+  numbers: StoreNumbers;
+  groups: readonly StoreGroup[];
+  /** Every store of this view, for the names to choose from. */
+  names: readonly string[];
+}
+const { view, numbers, groups, names } = Astro.props;
+const { inView } = Astro.locals;
+const { filter, period } = view;
+const chips = filterChips(filter, groups);
+const to = (change: StoresView['filter']) => inView(storesHref({ ...view, filter: change, whole: false }));
+const isOn = (item: StoresView['filter']) =>
+  Object.entries(item).every(([name, value]) => filter[name as keyof typeof filter] === value);
+const { installed, stores, all } = numbers;
+const removed = stores.length - installed;
+---
+
+{chips.map(({ name, rest }) => <span class="chip"><span class="truncate">{name}</span><a href={to(rest)} aria-label={`Take off: ${name}`}><Close class="icon" aria-hidden="true" /></a></span>)}
+<details class="add" data-closes>
+  <summary class="button" aria-label={chips.length ? 'Add a filter' : undefined}>
+    {chips.length ? <Fragment><Plus aria-hidden="true" /><span class="computer">Add a filter</span></Fragment> : <Fragment><Filter aria-hidden="true" /><span>Filter stores</span></Fragment>}
+  </summary>
+  <div class="menu">
+    {
+      filterChoices(groups).filter(({ items }) => items.length).map(({ title, items }) => (
+        <div>
+          <h2 class="label">{title}</h2>
+          <ul>{items.map(([name, item]) => <li><a href={to({ ...filter, ...item })} aria-current={isOn(item) ? 'true' : undefined}>{name}</a></li>)}</ul>
+        </div>
+      ))
+    }
+    <form action={inView('/stores')} class="wide">
+      {[...storesQuery({ ...view, whole: false })].map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+      <label class="label" for="by-name">{filter.stores ? 'Or add a store by name' : 'Or choose stores by name'}</label>
+      <input id="by-name" class="field" name="store" list="names" maxlength="100" placeholder={`For example ${shortDomain(names[0] ?? 'ink-and-ivory')}`} autocomplete="off" />
+      <datalist id="names">{names.map((name) => <option value={shortDomain(name)} />)}</datalist>
+    </form>
+  </div>
+</details>
+<p class="count">
+  {
+    chips.length ? (
+      <Fragment><b>{installed.toLocaleString('en-GB')}</b> of {count(all.installed, 'store')}{removed > 0 && ` and ${removed} removed`} · <a href={to({})} class="link tap">Show all</a></Fragment>
+    ) : (
+      all.installed > 1 && `All ${count(all.installed, 'store')}`
+    )
+  }
+</p>
+<Period period={period} link={(days) => storesHref({ ...view, period: days })} />

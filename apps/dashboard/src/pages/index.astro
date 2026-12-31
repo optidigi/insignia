@@ -22,16 +22,15 @@ import Layout from '../layouts/Layout.astro';
 import { count, formatClock, greeting, personName } from '../lib/format.ts';
 import { type Issue, isError, issueHref, listedAt } from '../lib/issues.ts';
 import { daysLeft, isPressing, workDue } from '../lib/problems.ts';
+import { storesHref } from '../lib/stores.ts';
 import { checkReport } from '../lib/system.ts';
 import { readTodo } from '../lib/todo.ts';
-import { viewWords } from '../lib/view.ts';
-import { setupNames } from '../lib/words.ts';
 
 const { data, view, inView, operator } = Astro.locals;
-const { one } = viewWords[view];
 const now = data.now();
-const [{ problems, newStores, counts, paying, weeks }, system, crashes, { requests }] = await Promise.all([
-  data.overview(),
+const [problems, numbers, system, crashes, { requests }] = await Promise.all([
+  data.problems(),
+  data.stores({ filter: {}, period: 30 }),
   data.system(),
   data.crashes(),
   data.data(),
@@ -103,7 +102,8 @@ const meanwhile = [
     `${count(errors.wait.length, 'thing')} ${errors.wait.length === 1 ? 'is' : 'are'} being solved by ${errors.wait.length === 1 ? 'itself' : 'themselves'}.`,
   openRequests && `${count(openRequests, 'privacy request')} ${openRequests === 1 ? 'is' : 'are'} open.`,
 ].filter(Boolean);
-const notLive = counts.installed - counts.live;
+const { installed, all, orders, selling, added, removed, paying } = numbers;
+const paid = paying.pro + paying.standard;
 ---
 
 <Layout title="Home">
@@ -190,7 +190,7 @@ const notLive = counts.installed - counts.live;
       ))
     }
     {
-      todo.count === 0 && !unread && !pressing && counts.installed > 0 && (
+      todo.count === 0 && !unread && !pressing && installed > 0 && (
         <div class="card empty">
           <span class="tile good"><Done class="icon" aria-hidden="true" /></span>
           <p class="strong">You’re up to date</p>
@@ -199,36 +199,17 @@ const notLive = counts.installed - counts.live;
       )
     }
 
-    {counts.installed === 0 ? (
-      <div class="card"><NoMerchants left={counts.left > 0} /></div>
+    {installed === 0 ? (
+      <div class="card"><NoMerchants left={all.ever} /></div>
     ) : (
       <Fragment>
-        <Heading title="How is it going?" />
-        <div class="card figures">
-          <Figure value={counts.ordersLastDay} name={counts.ordersLastDay === 1 ? 'order' : 'orders'} note={`in the last 24 hours, ${counts.ordersDayBefore} the day before`} href="/analytics" />
-          <div>
-            <a href={inView('/merchants')} class="font-medium tap"><b>{counts.installed}</b> {one}{counts.installed === 1 ? '' : 's'}</a>
-            <span class="quiet small"><a href={inView('/merchants?filter=new')} class="tap">{newStores.length} new this week</a>, <a href={inView('/merchants?filter=no-product')} class="tap">{notLive} not live yet</a></span>
-          </div>
-          <Figure value={paying.pro + paying.standard} name={paying.pro + paying.standard === 1 ? 'pays' : 'pay'} note={`${paying.pro} on Pro, ${paying.standard} on Standard`} href="/merchants?filter=paying&sort=plan" />
+        <Heading title="Last 30 days" note="next to the 30 days before" />
+        <div class="card figures four">
+          <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={`was ${orders.before}`} href={storesHref()} />
+          <Figure value={selling.now} name={selling.now === 1 ? 'store sells' : 'stores sell'} note={`was ${selling.before}`} href={storesHref({ show: 'selling' })} />
+          <Figure value={installed} name={installed === 1 ? 'store' : 'stores'} note={`${added.now} new, ${removed?.now ?? 0} removed`} href={storesHref({ show: 'new' })} />
+          <Figure value={paid} name={paid === 1 ? 'pays' : 'pay'} note={`${paying.pro} Pro, ${paying.standard} Standard`} href={storesHref({ filter: { pays: 'yes' } })} />
         </div>
-        <Heading title="Last 7 days" />
-        <div class="card figures two">
-          <Figure value={weeks.orders.last} name={`${weeks.orders.last === 1 ? 'order' : 'orders'} with a design`} note={`${weeks.orders.before} in the 7 days before`} href="/analytics" />
-          <Figure value={weeks.stores.last} name={`${weeks.stores.last === 1 ? 'store' : 'stores'} that sold one`} note={`${weeks.stores.before} in the 7 days before`} href="/merchants?sort=last-order" />
-        </div>
-        <Heading title="New this week">{newStores.length > 0 && <a href={inView('/merchants?filter=new')} class="more">Show all</a>}</Heading>
-        <ul class="card">
-          {newStores.slice(0, 4).map((store) => (
-            <Row>
-              <StoreName slot="title" store={store} cover />
-              <Fragment slot="about">{store.next ? `Next step: ${setupNames[store.next].toLowerCase()}` : 'Set up'} · <Time at={store.installedAt} /></Fragment>
-              <span class="quiet small whitespace-nowrap">{store.stepsDone} of 4</span>
-              <span class:list={['steps', store.stepsDone === 4 && 'all']} aria-hidden="true">{[1, 2, 3, 4].map((step) => <i class:list={[step <= store.stepsDone && 'done']} />)}</span>
-            </Row>
-          ))}
-          {newStores.length === 0 && <li class="row quiet">No new {one}s this week.</li>}
-        </ul>
       </Fragment>
     )}
   </Page>

@@ -63,7 +63,7 @@ const notes = [
     <p class="note">{notes.filter(Boolean).join(' ')}{!unread && rows.some(({ onMoreDays }) => onMoreDays === null) && <span class="computer"> “–” is not known.</span>}</p>
     {leftOut && <p class="note">{leftOut}</p>}
     <Heading title="Marked by us" note="Test stores that get features early">
-      {marked.length > SHOWN && <a href={viewPath('test', '/merchants')} class="more">All test stores</a>}
+      {marked.length > SHOWN && <a href={viewPath('test', '/stores')} class="more">All test stores</a>}
     </Heading>
     <ul class="card">
       {marked.slice(0, SHOWN).map((store) => <Row><StoreName slot="title" store={store} cover /><Fragment slot="about">Marked as a test store</Fragment><Chevron class="icon quiet" aria-hidden="true" /></Row>)}

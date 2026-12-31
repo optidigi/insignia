@@ -11,15 +11,7 @@ import {
   type StoreFacts,
   type Switches,
 } from '../src/data/dashboard.ts';
-import type {
-  Audience,
-  Change,
-  KnownPlan,
-  Problem,
-  ProblemKind,
-  StoreFilter,
-  ViewedStoreRef,
-} from '../src/data/types.ts';
+import type { Audience, Change, KnownPlan, Problem, ProblemKind, ViewedStoreRef } from '../src/data/types.ts';
 import { ownPath } from '../src/lib/back.ts';
 import { errorIssues, problemAction, problemIssue, problemIssues } from '../src/lib/issues.ts';
 import { storeMessage, toldTo } from '../src/lib/messages.ts';
@@ -34,6 +26,8 @@ const sample = (change: (source: Source) => Partial<Source> = () => ({}), view: 
   const source = createSampleSource('busy', () => now);
   return createDashboard({ ...source, ...change(source) }, view);
 };
+
+const installed = async (view: View) => (await sample(undefined, view).stores({ filter: {}, period: 30 })).installed;
 
 test('the screens say how many products the application gives, for every plan and exception', async () => {
   const policy = JSON.parse(
@@ -145,27 +139,19 @@ test('every fact is in one view: merchants in Live, test stores in Test', async 
   const source = createSampleSource('busy', () => now);
   const facts = async (view: View) => {
     const dashboard = createDashboard(source, view);
-    const all = await Promise.all(
-      (['all', 'uninstalled'] as const).map(
-        async (filter) => (await dashboard.stores({ search: '', sort: 'name', filter })).stores.length,
-      ),
-    );
-    const { counts } = await dashboard.overview();
+    const { stores } = await dashboard.stores({ filter: {}, period: 90 });
     const { requests, problems: held, statisticsOff } = await dashboard.data();
-    const { stuck, shoppers, installed } = await dashboard.analytics(30);
-    assert.deepEqual([counts.installed + counts.left, counts.left, installed], [...all, counts.installed]);
     const named = [
       ...(await dashboard.problems()),
       ...held,
       ...requests,
       ...(await dashboard.handled()),
-      ...stuck,
-      ...(shoppers.state === 'read' ? shoppers.busiest : []),
+      ...stores.map((store) => ({ store })),
       ...statisticsOff.map((store) => ({ store })),
     ];
     for (const { store } of named) assert.ok(!store || store.id.startsWith(view === 'test' ? 't' : 's'), store?.id);
     return {
-      stores: all[0] ?? 0,
+      stores: stores.length,
       problems: (await dashboard.problems()).length,
       requests: requests.length,
       erased: requests.filter(({ store }) => !store).length,
@@ -195,9 +181,9 @@ test('Features and System say the same in both views', async () => {
   assert.deepEqual(await live.system(), await own.system());
   assert.deepEqual(await live.everyChange(), await own.everyChange());
   const { merchants, marked, features } = await live.features();
-  assert.equal(merchants, (await live.overview()).counts.installed);
+  assert.equal(merchants, await installed('live'));
   // The other company's store isn't ours to try a feature on.
-  assert.equal(marked.length, (await own.overview()).counts.installed - 1);
+  assert.equal(marked.length, (await installed('test')) - 1);
   for (const { by } of features)
     assert.equal(
       Object.values(by).reduce((sum, stores) => sum + stores),
@@ -241,8 +227,7 @@ test('a problem that the store was told about needs us no more, until that is ta
   const { id, store } = problem;
   const read = async () => {
     const { problems, waiting } = (await dashboard().store(store.id)) ?? {};
-    const query = { search: store.domain, filter: 'attention', sort: 'name' } as const;
-    const listed = (await dashboard().stores(query)).stores.length;
+    const listed = (await dashboard().find(store.domain)).stores[0]?.problems;
     const now = (await dashboard().problems()).find((one) => one.id === id);
     return [problems, waiting, listed, now && needsUsNow(now), now?.asked?.by];
   };
@@ -382,60 +367,12 @@ test('an error names only installed stores of its own view', async () => {
     return crashes.state === 'read' ? (crashes.groups[0]?.storeRefs ?? []) : [];
   };
   const own = await groups('test');
-  assert.equal(own.length, (await sample(undefined, 'test').overview()).counts.installed);
+  assert.equal(own.length, await installed('test'));
   assert.ok(own.every(({ id }) => id.startsWith('t')));
   const live = await groups('live');
   assert.equal(live.length, 10);
   assert.ok(live.every(({ id }) => id.startsWith('s')));
   assert.deepEqual(Object.keys(live[0] ?? {}), ['id', 'domain']);
-});
-
-test('the list of merchants starts with who needs us, and sorts by a number', async () => {
-  const list = async (sort: 'status' | 'orders') =>
-    (await sample().stores({ search: '', filter: 'all', sort })).stores.filter(({ uninstalledAt }) => !uninstalledAt);
-  const waiting = (await list('status')).map(({ problems }) => problems > 0);
-  assert.ok(waiting[0]);
-  assert.deepEqual(
-    waiting,
-    waiting.toSorted((a, b) => Number(b) - Number(a)),
-  );
-  const most = (await list('orders')).map((store) => store.ordersLast30Days);
-  assert.deepEqual(
-    most,
-    most.toSorted((a, b) => b - a),
-  );
-});
-
-test('a number on Home opens exactly the stores that it counts', async () => {
-  for (const view of ['live', 'test'] as const) {
-    const dashboard = sample(undefined, view);
-    const { counts, paying, newStores } = await dashboard.overview();
-    const listed = async (filter: StoreFilter) =>
-      (await dashboard.stores({ search: '', filter, sort: 'name' })).stores.length;
-    assert.deepEqual(await Promise.all((['new', 'no-product', 'paying', 'uninstalled'] as const).map(listed)), [
-      newStores.length,
-      counts.installed - counts.live,
-      paying.pro + paying.standard,
-      counts.left,
-    ]);
-  }
-});
-
-test('Home counts the last 7 days and the 7 before them, orders and the stores that had one', async () => {
-  const source = createSampleSource('busy', () => now);
-  const [one, two, ...others] = (await source.stores()).filter(({ id }) => id.startsWith('s'));
-  assert.ok(one && two);
-  const selling = (store: typeof one, ordered: Record<number, number>) => ({
-    ...store,
-    orders: { ...store.orders, days: Array.from({ length: 30 }, (_, day) => ordered[day] ?? 0) },
-  });
-  const stores = [
-    selling(one, { 15: 100, 16: 1, 22: 2, 23: 4, 29: 8 }),
-    selling(two, { 29: 1 }),
-    ...others.map((store) => selling(store, {})),
-  ];
-  const { weeks } = await createDashboard({ ...source, stores: async () => stores }, 'live').overview();
-  assert.deepEqual(weeks, { orders: { last: 13, before: 3 }, stores: { last: 2, before: 1 } });
 });
 
 test('every problem that needs us is one job on Home, and none once the store was told', async () => {
@@ -496,7 +433,7 @@ test('one request reads the background once', async () => {
 });
 
 test('a way back is always a path of ours', () => {
-  for (const path of ['/', '/merchants/s1?tab=products', '/test/errors?show=bug']) assert.equal(ownPath(path), path);
+  for (const path of ['/', '/stores/s1?days=7', '/test/errors?show=bug']) assert.equal(ownPath(path), path);
   for (const path of [null, '', '//', '//evil.example', '/.//evil.example', '/\\evil.example', 'https://evil.example/'])
     assert.equal(ownPath(path), null, String(path));
 });

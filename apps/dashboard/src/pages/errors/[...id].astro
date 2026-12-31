@@ -25,8 +25,8 @@ import {
   problemIssue,
   reported,
 } from '../../lib/issues.ts';
-import { storeHref } from '../../lib/list.ts';
 import { groupProblems, problemPlace } from '../../lib/problems.ts';
+import { storeHref } from '../../lib/stores.ts';
 import { viewPath } from '../../lib/view.ts';
 import { problemTitle, reportReturns } from '../../lib/words.ts';
 
@@ -53,7 +53,7 @@ const placed = inView(back.href);
 const where = known?.error.storeRefs ?? [];
 ---
 
-<Layout title={issue.title} parent={back.href.startsWith('/merchants') ? '/merchants' : back.href.startsWith('/privacy') ? '/privacy' : '/errors'}>
+<Layout title={issue.title} parent={back.href.startsWith('/stores') ? '/stores' : back.href.startsWith('/privacy') ? '/privacy' : '/errors'}>
   <Page title={issue.title} note={issueStates[state]} back={back}>
     <Panel title={issue.title} back={back.href}>
       <p slot="under"><Status kind={state === 'asked' || state === 'passed' ? 'wait' : state}>{issueStates[state]}</Status></p>

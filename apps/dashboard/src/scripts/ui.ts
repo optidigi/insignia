@@ -1,6 +1,6 @@
 /**
- * The pages work without this. It opens links to a detail or a change over the page, copies, searches while typing, keeps
- * the place in a list, shows what a choice changes, and the number behind a bar, and tells that something is loading.
+ * The pages work without this. It opens links to a detail or a change over the page, copies, searches while typing, shows
+ * what a choice changes, and the number behind a bar, and tells that something is loading.
  */
 const SLOW = 150;
 const all = <Found extends Element>(selector: string, inside: ParentNode = document) => [
@@ -294,76 +294,18 @@ document.addEventListener('pointerover', ({ target }) => {
   tip.style.top = `${Math.max(8, top - offsetHeight - 6)}px`;
 });
 
-/* The profile closes as a popup does. The menu and the search are popovers, so the browser does that. */
-const who = one<HTMLDetailsElement>('.who');
+/* The profile and the filter close as a popup does. The menu and the search are popovers, so the browser does that. */
 document.addEventListener('pointerdown', ({ target }) => {
-  if (who?.open && !(target instanceof Node && who.contains(target))) who.open = false;
+  for (const open of all<HTMLDetailsElement>('details[data-closes][open]'))
+    if (!(target instanceof Node && open.contains(target))) open.open = false;
 });
-who?.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || !who.open) return;
+document.addEventListener('keydown', (event) => {
+  const open = one<HTMLDetailsElement>('details[data-closes][open]');
+  if (event.key !== 'Escape' || !open || event.defaultPrevented) return;
   event.preventDefault();
-  who.open = false;
-  one<HTMLElement>('summary', who)?.focus();
+  open.open = false;
+  one<HTMLElement>('summary', open)?.focus();
 });
-
-/** The store beside the list gets the new addresses. When it is still the same one, what someone typed there stays. */
-function keepStore(page: Document) {
-  const beside = '.split > .page:not(.list)';
-  const [old, fresh] = [one(beside), one(beside, page)];
-  if (!old || !fresh) return;
-  const addresses = (inside: Element) => all<HTMLElement>('a[href], input[name="back"]', inside);
-  const [mine, theirs] = [addresses(old), addresses(fresh)];
-  if (one('.title', old)?.textContent !== one('.title', fresh)?.textContent || mine.length !== theirs.length) {
-    old.replaceWith(document.importNode(fresh, true));
-    return placeTabs();
-  }
-  for (const [at, element] of mine.entries())
-    for (const name of ['href', 'value']) {
-      const value = theirs[at]?.getAttribute(name);
-      if (value) element.setAttribute(name, value);
-    }
-}
-/* The list of stores: it searches while typing, sorts at once, and stays where it was when a store opens. */
-const stores = one<HTMLElement>('[data-stores]');
-const listed = one<HTMLFormElement>('[data-list]');
-if (stores && listed) {
-  const key = () => `list ${location.pathname.startsWith('/test') ? 'test' : 'live'} ${fields(listed)}`;
-  const saved = sessionStorage.getItem(key());
-  if (saved) stores.scrollTop = Number(saved);
-  const chosen = one<HTMLElement>('[aria-current]', stores);
-  if (
-    chosen &&
-    (chosen.offsetTop < stores.scrollTop ||
-      chosen.offsetTop + chosen.offsetHeight > stores.scrollTop + stores.clientHeight)
-  )
-    stores.scrollTop = chosen.offsetTop - stores.clientHeight / 2;
-  stores.addEventListener('scroll', () => sessionStorage.setItem(key(), String(stores.scrollTop)), { passive: true });
-  let asked = 0;
-  const show = async () => {
-    const mine = ++asked;
-    const address = new URL(location.href);
-    for (const [name, value] of fields(listed)) {
-      if (value && value !== 'status') address.searchParams.set(name, value);
-      else address.searchParams.delete(name);
-    }
-    const response = await fetch(address).catch(() => null);
-    if (mine !== asked || !response?.ok) return;
-    const page = parse(await response.text());
-    if (mine !== asked) return;
-    for (const part of ['[data-stores]', '.list .head', '.segment']) {
-      const [old, fresh] = [one(part), one(part, page)];
-      if (old && fresh) old.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
-    }
-    keepStore(page);
-    stores.scrollTop = 0;
-    history.replaceState(history.state, '', address);
-  };
-  let typing: ReturnType<typeof setTimeout>;
-  listed.addEventListener('input', ({ target }) => {
-    clearTimeout(typing);
-    typing = setTimeout(show, target instanceof HTMLSelectElement ? 0 : 120);
-  });
-}
 
 /* Finds a store, a problem or a page from anywhere: Ctrl K, type, Enter. */
 const panel = one<HTMLElement>('#find');

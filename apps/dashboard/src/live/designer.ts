@@ -1,38 +1,39 @@
-import type { DesignerFailure, DesignerUse } from '../data/analytics.ts';
-import { failureNames } from '../lib/analytics-words.ts';
+import type { DesignerFailure, DesignerUse, Span } from '../data/numbers.ts';
+import { failureNames } from '../lib/designer-words.ts';
 import { keepAnswers, logUnavailable, type PostHog } from './posthog.ts';
 
 const FAILURES = Object.keys(failureNames) as DesignerFailure[];
-const SUMS = ['reached_quantities', 'reached_review', ...FAILURES];
+const SUMS = ['opened', 'reached_quantities', 'reached_review', ...FAILURES];
 
 /** One row per store. The same event can arrive twice, always with the same `uuid`. Its time is noon of its UTC day. */
-const question = (from: string, until: string) => `
-  SELECT store, groupArray(tuple(day, opened, added)), ${SUMS.map((name) => `sum(${name})`).join(', ')}
+const question = ({ before, from, until }: Span) => `
+  SELECT store, groupArray(tuple(day, added)), ${SUMS.map((name) => `sumIf(${name}, day >= '${from}')`).join(', ')}
   FROM (
     SELECT uuid, any(properties.store) AS store, any(toString(toDate(timestamp))) AS day,
-      any(toInt(properties.opened)) AS opened, any(toInt(properties.added_to_cart)) AS added,
+      any(toInt(properties.added_to_cart)) AS added,
       ${SUMS.map((name) => `any(toInt(properties.${name})) AS ${name}`).join(', ')}
     FROM events
     WHERE event = 'designer_day_counted'
-      AND timestamp >= toDateTime('${from} 00:00:00') AND timestamp < toDateTime('${until} 00:00:00')
+      AND timestamp >= toDateTime('${before} 00:00:00') AND timestamp < toDateTime('${until} 00:00:00')
     GROUP BY uuid
   )
   GROUP BY store
   LIMIT 50000`;
-type Row = [store: string, days: [string, number | null, number | null][], ...sums: (number | null)[]];
+type Row = [store: string, days: [string, number | null][], ...sums: (number | null)[]];
 
-/** The use of the Designer per store, from one day until another. */
+/** The use of the Designer per store. */
 export function createDesignerReader(posthog: PostHog, now = Date.now) {
-  async function read(from: string, until: string): Promise<DesignerUse> {
+  async function read(span: Span): Promise<DesignerUse> {
     if (!posthog) return { state: 'off' };
     try {
-      const query = { kind: 'HogQLQuery', query: question(from, until) };
+      const query = { kind: 'HogQLQuery', query: question(span) };
       const { results } = (await posthog.ask('query/', { query })) as { results: Row[] };
       return {
         state: 'read',
-        stores: results.map(([analyticsId, days, quantities, price, ...failures]) => ({
+        stores: results.map(([analyticsId, days, opened, quantities, price, ...failures]) => ({
           analyticsId,
-          days: days.map(([day, opened, added]) => ({ day, opened: opened ?? 0, added: added ?? 0 })),
+          added: Object.fromEntries(days.map(([day, added]) => [day, added ?? 0])),
+          opened: opened ?? 0,
           quantities: quantities ?? 0,
           price: price ?? 0,
           failures: Object.fromEntries(FAILURES.map((name, at) => [name, failures[at] ?? 0])),
