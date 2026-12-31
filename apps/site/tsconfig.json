@@ -6,5 +6,5 @@
     "types": ["astro/client", "node"],
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "test", "astro.config.ts", ".astro/types.d.ts"]
+  "include": ["src", "scripts", "test", "astro.config.ts", ".astro/types.d.ts"]
 }
