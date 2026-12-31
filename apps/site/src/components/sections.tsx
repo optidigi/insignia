@@ -225,7 +225,10 @@ function Plans({ t }: { t: Translate }) {
       t('Setup and prices', 'Instellingen en prijzen'),
       [
         [t('Live customizable products', 'Producten met personalisatie'), ['1', all, all]],
-        [t('Copy a setup to up to 100 products', 'Instellingen naar max. 100 producten kopiëren'), onlyPro],
+        [
+          t('Copy a setup to other products', 'Instellingen naar andere producten kopiëren'),
+          [false, false, t('100 at once', '100 tegelijk')],
+        ],
         [t('Several print areas per product', 'Meerdere decoratieplekken per product'), everyPlan],
         [t('Your own photo for each colour or variant', 'Een eigen foto per kleur of variant'), everyPlan],
         [t('Your own decoration methods and sizes', 'Je eigen decoratiemethoden en formaten'), everyPlan],
@@ -260,10 +263,10 @@ function Plans({ t }: { t: Translate }) {
       [
         [
           t(
-            'Production sheets and artwork for up to 20 orders at once',
-            'Productiebladen en ontwerpen van max. 20 bestellingen tegelijk',
+            'Orders per download of production sheets and artwork',
+            'Bestellingen per download van productiebladen en ontwerpen',
           ),
-          onlyPro,
+          ['1', '1', '20'],
         ],
         [t('Original artwork files for each order', 'Originele ontwerpbestanden per bestelling'), everyPlan],
         [t('A production sheet for each order', 'Een productieblad per bestelling'), everyPlan],
@@ -338,7 +341,7 @@ function Plans({ t }: { t: Translate }) {
             </article>
           ))}
         </div>
-        <details class="compare" open>
+        <details class="compare">
           <summary>
             {t('Compare features', 'Vergelijk functies')}
             <I n="plus" />
@@ -380,12 +383,6 @@ function Plans({ t }: { t: Translate }) {
             ))}
           </table>
         </details>
-        {/* Runs before the first paint, so that nothing moves. Without JavaScript the list stays open. */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: "document.querySelector('.compare').open = matchMedia('(min-width: 861px)').matches",
-          }}
-        />
       </div>
     </section>
   );
