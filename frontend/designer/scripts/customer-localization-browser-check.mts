@@ -84,9 +84,9 @@ test('changing language while editing keeps focus, invalid input, and translated
     await setLocale(page, 'en-XA');
     assert.equal(await quantity.inputValue(), '1001');
     assert.equal(await quantity.evaluate((input) => input === document.activeElement), true);
-    assert.notEqual(
+    assert.doesNotMatch(
       await page.locator('.quantity-error').innerText(),
-      'Use whole numbers from 0 to 999.',
+      /Enter a whole number/,
       'validation text should render from the active catalog after the locale changes',
     );
   } finally {
