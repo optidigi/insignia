@@ -36,7 +36,7 @@ export const SAMPLES = {
   busy: 'Busy day',
   quiet: 'All fine',
   crashes: 'Fine, with bugs',
-  launch: 'No merchants yet',
+  launch: 'No stores yet',
   stopped: 'Work stopped',
   offline: 'No database',
 } as const;

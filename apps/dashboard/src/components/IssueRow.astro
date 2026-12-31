@@ -1,0 +1,66 @@
+---
+import { COPY_REPORT_SHORT } from '@insignia/observability/error-words';
+import Clock from '@lucide/astro/icons/clock';
+import { count } from '../lib/format.ts';
+import {
+  howOftenShort,
+  type Issue,
+  isError,
+  isGrowing,
+  issueHref,
+  issueStates,
+  issueTitle,
+  listedAt,
+} from '../lib/issues.ts';
+import { issueLook } from '../lib/todo.ts';
+import Act from './Act.astro';
+import AreaIcon from './AreaIcon.astro';
+import PassedOn from './PassedOn.astro';
+import PutBack from './PutBack.astro';
+import Row from './Row.astro';
+import SeenAt from './SeenAt.astro';
+import Status from './Status.astro';
+import StoreName from './StoreName.astro';
+import Time from './Time.astro';
+
+/** One problem in a list: what it is, where, and its one button. */
+interface Props {
+  issue: Issue;
+  back: string;
+  primary?: boolean;
+  /** Names the stores where an error was seen. */
+  names?: boolean;
+}
+const { issue, back, primary = false, names = false } = Astro.props;
+const now = Astro.locals.data.now();
+const due = issue.problems.some(({ dueAt }) => dueAt);
+const error = isError(issue) ? issue : null;
+const seen = error && error.stores > 0 && (names || error.stores === 1);
+const often = error && howOftenShort(error.error);
+const where = issue.store || seen ? '' : issue.stores ? count(issue.stores, 'store') : 'Insignia itself';
+const store = issue.store && (names || !due) ? issue.store : null;
+const says = [
+  !issue.store && (seen ? often : [where, often].filter(Boolean).join(', ')),
+  !issue.told && due
+    ? `Shopify gives us 30 days. ${issue.area === 'Deletion' ? 'Insignia stopped to be safe' : 'Insignia couldn’t handle the request'}`
+    : issue.job
+      ? issue.next !== COPY_REPORT_SHORT && issue.next
+      : issue.state === 'wait' && issue.detail,
+].filter(Boolean);
+/** The days, or that it grows, say more. */
+const timeless = !issue.told && (due || (error && issue.job && isGrowing(error.error)));
+---
+
+<Row title={issueTitle(issue, now)} href={issueHref(issue.id)} opens="sheet">
+  <span slot="tile" class:list={['tile', issueLook(issue, now)]}>{due ? <Clock class="icon" aria-hidden="true" /> : <AreaIcon area={issue.area} />}</span>
+  <div slot="about" class:list={[!names && 'clip']}>
+    {store && <StoreName store={store} />}{seen && <SeenAt issue={error} />}{(store || seen) && says.length > 0 && ' · '}{says.join(' · ')}
+    {!timeless && <Fragment>{' · '}{issue.state === 'passed' && issue.told ? <PassedOn told={issue.told} /> : <Time at={listedAt(issue)} />}</Fragment>}
+    {issue.job && issue.message && <p class="without-scripts mt-2 text-foreground">{issue.message}</p>}
+  </div>
+  {issue.told ? (
+    <div class="act"><Status kind="good">{issueStates[issue.state]}</Status><PutBack issue={issue} back={back} /></div>
+  ) : (
+    <Act issue={issue} back={back} primary={primary} />
+  )}
+</Row>

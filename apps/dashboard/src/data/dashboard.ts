@@ -503,9 +503,15 @@ export function createDashboard(source: Source, view: View): DashboardData {
         days.slice(from, until).reduce((total, day) => total + day, 0);
       const selling = (from: number, until: number) =>
         own.filter(({ orders }) => between(orders, from, until) > 0).length;
+      const month = countStores(await source.installations(), { now: now(), period: 30, test: view === 'test' });
       const added = installed.filter(filters.new).sort((a, b) => b.installedAt.localeCompare(a.installedAt));
       return {
         problems: await problems(),
+        installed: installed.length,
+        orders: { now: sum(({ last30Days }) => last30Days), before: null },
+        selling: { now: installed.filter(({ orders }) => orders.last30Days > 0).length, before: null },
+        added: month.added,
+        removed: month.removed,
         newStores: added.map((store) => ({
           ...reference(store),
           installedAt: store.installedAt,
@@ -566,7 +572,6 @@ export function createDashboard(source: Source, view: View): DashboardData {
       return {
         ...(await countedStores()),
         features: await Promise.all(FEATURES.map(use)),
-        marked: (await everyInstalled()).filter(({ markedTest }) => markedTest).map(withView),
       };
     },
     async productLimits() {
