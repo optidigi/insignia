@@ -9,7 +9,7 @@ import type { CartJsLine, signedLine } from './cart-review.ts';
 /** Signed record index of a v3 line carrier: the first tail byte after the shared prefix
  * (layout owner packages/cart-authorization/src/line-v3.ts). Presentation-side matching only. */
 function lineIndex(carrier: unknown): number | undefined {
-  if (typeof carrier !== 'string' || !/^[A-Za-z0-9_-]{259,483}$/.test(carrier)) return;
+  if (typeof carrier !== 'string' || !/^[A-Za-z0-9_-]{259,526}$/.test(carrier)) return;
   try {
     const start = carrier.slice(PREFIX_CHARS, PREFIX_CHARS + 4);
     return atob(start.replace(/-/g, '+').replace(/_/g, '/')).charCodeAt(0);

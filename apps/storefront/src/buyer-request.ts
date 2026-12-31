@@ -27,10 +27,13 @@ export async function requestBuyerConfig(
 ): Promise<Response> {
   if (!proxyBasePattern.test(proxyBase) || !/^[1-9][0-9]{0,19}$/.test(productId))
     throw new Error('Buyer configuration unavailable');
-  const params = new URLSearchParams({ productId });
-  if (country && /^[A-Z]{2}$/.test(country)) params.set('country', country);
-  if (marketId !== undefined) params.set('marketId', marketId);
-  if (companyLocationId) params.set('company', '1');
+  const params = new URLSearchParams({
+    productId,
+    limits: '1',
+    ...(country && /^[A-Z]{2}$/.test(country) && { country }),
+    ...(marketId !== undefined && { marketId }),
+    ...(companyLocationId && { company: '1' }),
+  });
   return fetchImpl(`${proxyBase}/v1/config?${params}`, buyerRequestOptions(signal));
 }
 

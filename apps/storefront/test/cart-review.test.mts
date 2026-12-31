@@ -103,7 +103,7 @@ test('only a customized line whose signed price is not shown needs review', () =
     ['unknown flags', 5, 2],
     ['no base price', 5, 0],
     ['no lines', 60, 0],
-    ['too many lines', 60, 33],
+    ['too many lines', 60, 65],
     ['another proof depth', 61, 2],
     ['a line outside its set', 177, 2],
   ] as const)

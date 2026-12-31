@@ -2143,6 +2143,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_cartCommitFailed': object;
   'settings:translations.fields.customer_recovery_cartLimit': object;
   'settings:translations.fields.customer_recovery_cartLineLimit': object;
+  'settings:translations.fields.customer_recovery_cartOptionLimit': object;
   'settings:translations.fields.customer_recovery_cartRejected': object;
   'settings:translations.fields.customer_recovery_cartRejectedStock': object;
   'settings:translations.fields.customer_recovery_cartUnconfirmed': object;
@@ -2526,7 +2527,7 @@ export interface CustomerMessageTable {
   'customer:quantities.unavailableForSelection': object;
   'customer:quantities.unavailableSelection': object;
   'customer:quantities.unavailableSelections': object;
-  'customer:quantities.useWholeNumbers': { maxQuantity: number };
+  'customer:quantities.useWholeNumbers': { maxQuantity: string };
   'customer:recovery.artworkExpired': object;
   'customer:recovery.artworkRemoved': object;
   'customer:recovery.artworkRestored': object;
@@ -2536,6 +2537,7 @@ export interface CustomerMessageTable {
   'customer:recovery.cartCommitFailed': object;
   'customer:recovery.cartLimit': { formattedMaxItems: string; formattedMaxLines: string };
   'customer:recovery.cartLineLimit': object;
+  'customer:recovery.cartOptionLimit': { formattedMaxItems: string; formattedMaxLines: string };
   'customer:recovery.cartRejected': object;
   'customer:recovery.cartRejectedStock': object;
   'customer:recovery.cartUnconfirmed': object;
@@ -2629,6 +2631,6 @@ export interface CustomerMessageTable {
   'customer:validation.chooseArtworkForPosition': { positionName: string };
   'customer:validation.enterQuantity': object;
   'customer:validation.issueCount': { count: number };
-  'customer:validation.quantityForSelection': { maxQuantity: number; rowName: string; sizeLabel: string };
+  'customer:validation.quantityForSelection': { maxQuantity: string; rowName: string; sizeLabel: string };
   'customer:validation.removeUnavailableSelections': object;
 }

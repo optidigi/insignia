@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
+import { BUYER_CART_CAPACITY, type BuyerCartCapacity, EARLIER_CART_CAPACITY } from '@insignia/contracts';
 import { chromium } from 'playwright';
 import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
@@ -13,17 +14,23 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
     locale: string,
     server: boolean,
     lines: boolean,
+    cartCapacity: BuyerCartCapacity,
   ) => `<!doctype html><html><body><p>Shopify product page</p><script type="module">
  import {createDesignerFrame} from '/host.js';
  window.preparations=0;
  const limit=()=>Object.assign(new Error(${server ? "'Your cart has reached the customization limit.'" : "'Cart customization limit reached'"}),${server ? "{status:422,code:'CAPACITY_EXCEEDED'" : "{code:'CAPACITY_EXCEEDED'"}${lines ? ',cartLines:true}' : '}'});
- createDesignerFrame({config:${JSON.stringify(designerProduct)},locale:'${locale}',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},review:{prepare:async()=>{window.preparations++;throw limit()}},cart:{commit:async(request)=>{request.onPreparing?.();throw limit()}}},onClose(){}});
+ createDesignerFrame({config:${JSON.stringify({ ...designerProduct, cartCapacity })},locale:'${locale}',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},review:{prepare:async()=>{window.preparations++;throw limit()}},cart:{commit:async(request)=>{request.onPreparing?.();throw limit()}}},onClose(){}});
  </script></body></html>`;
   const { browser, origin } = await openShop(
     t,
     chromium,
     (url) =>
-      html(url.searchParams.get('locale') ?? 'en', url.searchParams.has('server'), url.searchParams.has('lines')),
+      html(
+        url.searchParams.get('locale') ?? 'en',
+        url.searchParams.has('server'),
+        url.searchParams.has('lines'),
+        url.searchParams.has('larger') ? BUYER_CART_CAPACITY : EARLIER_CART_CAPACITY,
+      ),
     await designerScripts(),
   );
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -59,17 +66,25 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
       'Ihr Warenkorb hat Platz für 32 verschiedene Optionen und 10.000 personalisierte Artikel. Entfernen Sie einige, um fortzufahren.',
     action: 'Mengen bearbeiten',
   });
-  // Over 200 cart lines in total: generic copy, since 32 / 10,000 is not what the buyer exceeded.
+  assert.deepEqual(await review('locale=en&server&larger'), {
+    message:
+      'Your cart can hold 64 different options, with up to 500,000 items of each. Remove some and order them separately.',
+    action: 'Edit quantities',
+  });
+  // Over 200 cart lines in total: generic copy, since the buyer didn't exceed the customized ones.
   assert.deepEqual(await review('locale=en&server&lines'), {
     message: 'Your cart has too many items to add this customization. Remove items from your cart to continue.',
     action: 'Edit quantities',
   });
 });
 
-test('Quantities says how many options to remove once the cart can’t hold them, with what the cart already has', async (t) => {
+async function quantitiesFollow(t: TestContext, cartCapacity: BuyerCartCapacity) {
+  const { variants: lines, quantity: pieces } = cartCapacity;
   const sizes = Array.from({ length: 8 }, (_, index) => ({ id: `s${index}`, label: `Size ${index + 1}` }));
   const config = {
     ...designerProduct,
+    maxQuantity: pieces,
+    cartCapacity,
     sizes,
     colors: [{ ...designerProduct.colors[0], availableSizeIds: sizes.map(({ id }) => id) }],
     variantMatrix: sizes.map(({ id }, index) => ({
@@ -81,23 +96,58 @@ test('Quantities says how many options to remove once the cart can’t hold them
   };
   const html = `<!doctype html><html><body><script type="module">
  import {createDesignerFrame} from '/host.js';
- createDesignerFrame({config:${JSON.stringify(config)},locale:'en',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{}),otherLines:async()=>26}},onClose(){}});
+ globalThis.insigniaUsage='/apps/insignia';
+ createDesignerFrame({config:${JSON.stringify(config)},locale:'en',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{}),otherLines:async()=>${lines - 6}}},onClose(){}});
  </script></body></html>`;
   const { browser, origin } = await openShop(t, chromium, html, await designerScripts());
   const page = await browser.newPage({ viewport: { width: 360, height: 740 } });
   page.setDefaultTimeout(10000);
+  const usage: unknown[] = [];
+  await page.route('**/v1/usage', async (route) => {
+    usage.push(route.request().postDataJSON());
+    await route.fulfill({ status: 204 });
+  });
   await page.goto(origin);
   const ui = page.frameLocator('dialog > iframe');
   await ui.locator('.steps button').nth(1).click();
   const limit = ui.locator('.quantity-cart-limit');
   const fill = (index: number) => ui.locator(`#quantity-white-s${index}`).fill('2');
   for (const index of [0, 1, 2, 3, 4, 5]) await fill(index);
-  assert.equal(await limit.count(), 0, '32 of 32 fits');
+  assert.equal(await limit.count(), 0, `${lines} of ${lines} fits`);
   await fill(6);
-  await limit.getByText('Your cart can hold 32 different options. Remove 1 to continue.', { exact: true }).waitFor();
+  await limit
+    .getByText(`Your cart can hold ${lines} different options. Remove 1 and order the rest separately.`, {
+      exact: true,
+    })
+    .waitFor();
   await fill(7);
-  await limit.getByText(/Remove 2 to continue\.$/).waitFor();
+  await limit.getByText(/Remove 2 and order the rest separately\.$/).waitFor();
   await ui.locator('#quantity-white-s6').fill('0');
   await ui.locator('#quantity-white-s7').fill('0');
   await limit.waitFor({ state: 'detached' });
-});
+  await fill(6);
+  await fill(7);
+  await limit.waitFor();
+  // Only the code, and once per opening.
+  assert.deepEqual(usage, [{ code: 'opened' }, { code: 'error_capacity' }]);
+  await ui.locator('#quantity-white-s6').fill('0');
+  await ui.locator('#quantity-white-s7').fill('0');
+
+  const field = ui.locator('#quantity-white-s0');
+  const error = ui.locator('#quantity-white-s0-error');
+  await field.fill(String(pieces));
+  assert.equal(await error.count(), 0);
+  // These and 5 times 2, at 10 dollars.
+  const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+  await ui
+    .locator('.panel-footer')
+    .getByText(dollars.format((pieces + 10) * 10))
+    .first()
+    .waitFor();
+  await field.fill(String(pieces + 1));
+  await error.getByText(`Use whole numbers from 0 to ${pieces.toLocaleString('en-US')}.`, { exact: true }).waitFor();
+}
+test('Quantities says how many options to remove once the cart can’t hold them, with what the cart already has', (t) =>
+  quantitiesFollow(t, EARLIER_CART_CAPACITY));
+test('Quantities takes 64 options of 500,000 pieces when the store’s release does', (t) =>
+  quantitiesFollow(t, BUYER_CART_CAPACITY));

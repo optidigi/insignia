@@ -1,4 +1,4 @@
-import { BUYER_CART_CAPACITY } from '@insignia/contracts';
+import { type BuyerCartCapacity, EARLIER_CART_CAPACITY } from '@insignia/contracts';
 import { type CustomerMessage, customerMessage } from '@insignia/ui-localization/customer';
 import type { PortFailure } from './port-failure';
 
@@ -94,6 +94,7 @@ const minutes = (seconds: number) => Math.ceil(seconds / 60);
 export function commitFailureView(
   failure: CommitFailure,
   formatLocale: string,
+  capacity: BuyerCartCapacity = EARLIER_CART_CAPACITY,
 ): { message: CustomerMessage; detail?: string; action: CommitFailureAction; waiting: boolean } {
   const retry = failure.preparation ? 'retry-review' : 'retry-add';
   const view = (message: CustomerMessage, action: CommitFailureAction = retry) => ({ message, action, waiting: false });
@@ -139,9 +140,9 @@ export function commitFailureView(
       };
     case 'capacity':
       return view(
-        customerMessage('customer:recovery.cartLimit', {
-          formattedMaxLines: new Intl.NumberFormat(formatLocale).format(BUYER_CART_CAPACITY.variants),
-          formattedMaxItems: new Intl.NumberFormat(formatLocale).format(BUYER_CART_CAPACITY.quantity),
+        customerMessage(capacity.cartQuantity ? 'customer:recovery.cartLimit' : 'customer:recovery.cartOptionLimit', {
+          formattedMaxLines: new Intl.NumberFormat(formatLocale).format(capacity.variants),
+          formattedMaxItems: new Intl.NumberFormat(formatLocale).format(capacity.cartQuantity ?? capacity.quantity),
         }),
         'edit-quantities',
       );

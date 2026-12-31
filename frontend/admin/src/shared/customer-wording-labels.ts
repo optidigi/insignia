@@ -284,6 +284,7 @@ export const customerWordingLabels = {
   'customer:recovery.cartUndoneStock': 'settings:translations.fields.customer_recovery_cartUndoneStock',
   'customer:recovery.cartUnconfirmed': 'settings:translations.fields.customer_recovery_cartUnconfirmed',
   'customer:recovery.cartLimit': 'settings:translations.fields.customer_recovery_cartLimit',
+  'customer:recovery.cartOptionLimit': 'settings:translations.fields.customer_recovery_cartOptionLimit',
   'customer:recovery.cartLineLimit': 'settings:translations.fields.customer_recovery_cartLineLimit',
   'customer:recovery.reviewRequired': 'settings:translations.fields.customer_recovery_reviewRequired',
   'customer:recovery.artworkExpired': 'settings:translations.fields.customer_recovery_artworkExpired',

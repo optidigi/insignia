@@ -254,7 +254,7 @@ test('already-applied vector succeeds without duplicate addition and empty vecto
 test('oversized vectors are rejected before dispatch', async () => {
   const remote = provider();
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl });
-  const many = lineCarriers(Array.from({ length: 32 }, (_, i) => ({ variantId: String(42 + i), unitMinor: '1' })));
+  const many = lineCarriers(Array.from({ length: 64 }, (_, i) => ({ variantId: String(42 + i), unitMinor: '1' })));
   const bucket = (index: number) => ({
     variantId: String(42 + index),
     quantity: 1,
@@ -263,17 +263,7 @@ test('oversized vectors are rejected before dispatch', async () => {
   const buckets = many.carriers.map((_, i) => bucket(i));
   const extra = { ...bucket(0), properties: { [LINE]: alterLastChar(required(many.carriers[0])) } };
   await assert.rejects(cart.apply([...buckets, extra], { expectedFingerprint: '' }), /vector/);
-  await assert.rejects(
-    cart.apply(
-      [
-        { ...bucket(0), quantity: 6000 },
-        { ...bucket(1), quantity: 4001 },
-      ],
-      { expectedFingerprint: '' },
-    ),
-    /vector/,
-  );
-  await assert.rejects(cart.apply([{ ...bucket(0), quantity: 10001 }], { expectedFingerprint: '' }), /vector/);
+  await assert.rejects(cart.apply([{ ...bucket(0), quantity: 500_001 }], { expectedFingerprint: '' }), /vector/);
   await assert.rejects(
     cart.apply([{ ...bucket(0), properties: { [LINE]: `${carrier}${'A'.repeat(70000)}` } }], {
       expectedFingerprint: '',

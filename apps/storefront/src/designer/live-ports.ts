@@ -1,9 +1,11 @@
 import {
   BUYER_CART_CAPACITY,
   BUYER_CART_ITEMS_QUERY,
+  type BuyerCartCapacity,
   type BuyerCartItems,
   buyerCartCapacityExceeded,
   currencyExponent,
+  EARLIER_CART_CAPACITY,
 } from '@insignia/contracts';
 import type { Design } from '../../../../frontend/designer/src/model';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
@@ -86,8 +88,12 @@ const capacityError = (cartLines = false) =>
     ...(cartLines ? { cartLines } : {}),
   });
 /** Retained and edited groups share one signed set. The Designer names the limit for this code, as for the 422 (#335). */
-function assertCartCapacity(groups: readonly DesiredGroup[], ordinaryLineCount: number) {
-  const exceeded = buyerCartCapacityExceeded(groups, ordinaryLineCount);
+function assertCartCapacity(
+  capacity: BuyerCartCapacity | undefined,
+  groups: readonly DesiredGroup[],
+  ordinaryLineCount: number,
+) {
+  const exceeded = buyerCartCapacityExceeded(capacity ?? EARLIER_CART_CAPACITY, groups, ordinaryLineCount);
   if (exceeded) throw capacityError(exceeded === 'CART_LINES');
 }
 /** The cart and what the server said about it. No answer throws: it never counts as an item that can't stay. */
@@ -457,7 +463,7 @@ export function createLiveDesignerPorts(input: {
       const saving = custody.save(request.design.id, group, original, signal).catch(() => {});
       const proposing = refreshGroups(pendingGroups, [group], signal).then(async ({ labels, groups, left }) => {
         signal.throwIfAborted();
-        assertCartCapacity(groups, observed.cart.ordinary.length);
+        assertCartCapacity(source.cartCapacity, groups, observed.cart.ordinary.length);
         const proposal = await propose(groups, observed.cart, signal);
         return { labels, proposal, left };
       });

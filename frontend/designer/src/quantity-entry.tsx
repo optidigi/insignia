@@ -129,7 +129,7 @@ export function QuantityEntry({
     const invalid = !isValidQuantity(value, config.maxQuantity);
     const issue = validationIssues.find((issue) => issue.target === target);
     const error = invalid
-      ? t('customer:quantities.useWholeNumbers', { maxQuantity: config.maxQuantity })
+      ? t('customer:quantities.useWholeNumbers', { maxQuantity: formatCount(config.maxQuantity) })
       : issue?.message;
     // A quantity changed elsewhere (stepper, restore) replaces the typed text.
     const text = typed[key];

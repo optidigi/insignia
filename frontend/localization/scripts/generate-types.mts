@@ -71,6 +71,8 @@ function collectMessages(value: unknown, namespace: string, prefix: string, mess
 
 function typeForParameter(name: string): 'number' | 'string' {
   if (name.startsWith('formatted') || name.includes('Formatted')) return 'string';
+  // Comes in formatted. A new name would drop the wording that merchants saved with this one.
+  if (name === 'maxQuantity') return 'string';
   if (numericParameterNames.has(name) || /(?:Count|Quantity)$/.test(name)) return 'number';
   return 'string';
 }

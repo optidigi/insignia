@@ -118,10 +118,11 @@ export function createProductModel(config: ProductConfig, moneyLocale = config.l
 
   // The model is reused between edits. Index the matrix when a priced quantity first needs it.
   let variantsByQuantityKey: Map<string, VariantMatrixCell> | undefined;
-  function totalPrice(prints: Print[], quantities: Quantities): number {
-    if (!config.variantBasePrices) return unitPrice(prints) * totalQuantity(quantities);
+  /** Exact, also where a large order passes the safe integers. */
+  function totalPrice(prints: Print[], quantities: Quantities): bigint {
+    if (!config.variantBasePrices) return BigInt(unitPrice(prints)) * BigInt(totalQuantity(quantities));
     const decoration = prints.reduce((sum, print) => sum + printPrice(print), 0);
-    let total = 0;
+    let total = 0n;
     for (const [key, quantity] of Object.entries(quantities)) {
       if (!quantity) continue;
       variantsByQuantityKey ??= new Map(config.variantMatrix?.map((cell) => [`${cell.rowId}:${cell.columnId}`, cell]));
@@ -129,8 +130,7 @@ export function createProductModel(config: ProductConfig, moneyLocale = config.l
       const base = cell ? config.variantBasePrices[cell.variantId] : undefined;
       if (!cell?.available || base === undefined || !isValidQuantity(quantity, config.maxQuantity))
         throw new Error('Invalid priced variant quantity');
-      total += (base + decoration) * quantity;
-      if (!Number.isSafeInteger(total)) throw new Error('Display amount exceeds safe integer range');
+      total += BigInt(base + decoration) * BigInt(quantity);
     }
     return total;
   }

@@ -2160,6 +2160,7 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_recovery_cartCommitFailed': {},
   'settings:translations.fields.customer_recovery_cartLimit': {},
   'settings:translations.fields.customer_recovery_cartLineLimit': {},
+  'settings:translations.fields.customer_recovery_cartOptionLimit': {},
   'settings:translations.fields.customer_recovery_cartRejected': {},
   'settings:translations.fields.customer_recovery_cartRejectedStock': {},
   'settings:translations.fields.customer_recovery_cartUnconfirmed': {},

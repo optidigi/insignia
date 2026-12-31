@@ -133,7 +133,7 @@
     "soldOut": "Ausverkauft",
     "noMatchingOptions": "Keine passenden Optionen",
     "addOption": "+ Option hinzufügen",
-    "cartOptionLimit": "Ihr Warenkorb hat Platz für {{formattedMax}} verschiedene Optionen. Entfernen Sie {{formattedCount}}, um fortzufahren.",
+    "cartOptionLimit": "Ihr Warenkorb hat Platz für {{formattedMax}} verschiedene Optionen. Entfernen Sie {{formattedCount}} und bestellen Sie diese separat.",
     "noOptionsAvailable": "Derzeit sind keine Optionen verfügbar."
   },
   "options": {
@@ -255,10 +255,11 @@
     "productChanged": "Dieses Produkt hat sich geändert. Prüfen Sie Ihre Personalisierung und den Preis.",
     "cartCommitFailed": "Ihr Warenkorb konnte nicht aktualisiert werden. Ihre Personalisierung ist weiterhin vorhanden. Versuchen Sie es erneut.",
     "cartRejected": "Shopify konnte Ihren Warenkorb nicht aktualisieren. Wir haben Ihren Warenkorb nicht geändert und Ihre Personalisierung ist weiterhin vorhanden. Versuchen Sie es später erneut.",
-    "cartRejectedStock": "Für diesen Artikel ist nicht genug Bestand vorhanden. Wir haben Ihren Warenkorb nicht geändert und Ihre Personalisierung ist weiterhin vorhanden. Verringern Sie die Menge oder versuchen Sie es später erneut.",
-    "cartUndoneStock": "Für diese Menge ist nicht genug Bestand vorhanden. Es wurde nichts in Ihren Warenkorb gelegt und Ihre Personalisierung ist weiterhin vorhanden. Verringern Sie die Menge oder versuchen Sie es später erneut.",
+    "cartRejectedStock": "Diese Menge ist nicht verfügbar. Wir haben Ihren Warenkorb nicht geändert und Ihre Personalisierung ist weiterhin vorhanden. Verringern Sie die Menge oder versuchen Sie es später erneut.",
+    "cartUndoneStock": "Diese Menge ist nicht verfügbar. Es wurde nichts in Ihren Warenkorb gelegt und Ihre Personalisierung ist weiterhin vorhanden. Verringern Sie die Menge oder versuchen Sie es später erneut.",
     "cartUnconfirmed": "Wir konnten die Aktualisierung Ihres Warenkorbs nicht bestätigen und haben sie rückgängig gemacht. Ihre Personalisierung ist weiterhin vorhanden. Bitte versuchen Sie es erneut.",
     "cartLimit": "Ihr Warenkorb hat Platz für {{formattedMaxLines}} verschiedene Optionen und {{formattedMaxItems}} personalisierte Artikel. Entfernen Sie einige, um fortzufahren.",
+    "cartOptionLimit": "Ihr Warenkorb hat Platz für {{formattedMaxLines}} verschiedene Optionen mit jeweils bis zu {{formattedMaxItems}} Artikeln. Entfernen Sie einige und bestellen Sie diese separat.",
     "cartLineLimit": "Ihr Warenkorb enthält zu viele Artikel, um diese Personalisierung hinzuzufügen. Entfernen Sie Artikel aus Ihrem Warenkorb, um fortzufahren.",
     "reviewRequired": "Dieses Produkt hat sich seit dem Öffnen geändert, zum Beispiel beim Preis oder Bestand. Prüfen Sie Ihre Auswahl und versuchen Sie es erneut.",
     "artworkExpired": "Ihr Motiv ist abgelaufen. Ersetzen Sie es, um fortzufahren.",

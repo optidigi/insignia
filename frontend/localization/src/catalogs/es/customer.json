@@ -136,7 +136,7 @@
     "soldOut": "Agotado",
     "noMatchingOptions": "No hay opciones que coincidan",
     "addOption": "+ Añadir opción",
-    "cartOptionLimit": "Tu carrito admite {{formattedMax}} opciones diferentes. Elimina {{formattedCount}} para continuar.",
+    "cartOptionLimit": "Tu carrito admite {{formattedMax}} opciones diferentes. Elimina {{formattedCount}} y pide el resto por separado.",
     "noOptionsAvailable": "No hay opciones disponibles en este momento."
   },
   "options": {
@@ -261,10 +261,11 @@
     "productChanged": "Este producto ha cambiado. Revisa tu personalización y el precio.",
     "cartCommitFailed": "No se pudo actualizar tu carrito. Tu personalización sigue aquí. Vuelve a intentarlo.",
     "cartRejected": "Shopify no pudo actualizar tu carrito. No hemos cambiado tu carrito y tu personalización sigue aquí. Vuelve a intentarlo más tarde.",
-    "cartRejectedStock": "No hay suficiente stock para añadir esto a tu carrito. No hemos cambiado tu carrito y tu personalización sigue aquí. Reduce la cantidad o vuelve a intentarlo más tarde.",
-    "cartUndoneStock": "No hay suficiente stock para esta cantidad. No se ha añadido nada a tu carrito y tu personalización sigue aquí. Reduce la cantidad o vuelve a intentarlo más tarde.",
+    "cartRejectedStock": "Esta cantidad no está disponible. No hemos cambiado tu carrito y tu personalización sigue aquí. Reduce la cantidad o vuelve a intentarlo más tarde.",
+    "cartUndoneStock": "Esta cantidad no está disponible. No se ha añadido nada a tu carrito y tu personalización sigue aquí. Reduce la cantidad o vuelve a intentarlo más tarde.",
     "cartUnconfirmed": "No pudimos confirmar la actualización de tu carrito, así que la deshicimos. Tu personalización sigue aquí. Vuelve a intentarlo.",
     "cartLimit": "Tu carrito admite {{formattedMaxLines}} opciones diferentes y {{formattedMaxItems}} artículos personalizados. Elimina algunos para continuar.",
+    "cartOptionLimit": "Tu carrito admite {{formattedMaxLines}} opciones diferentes, con un máximo de {{formattedMaxItems}} artículos por opción. Elimina algunos y pídelos por separado.",
     "cartLineLimit": "Tu carrito tiene demasiados artículos para añadir esta personalización. Elimina artículos de tu carrito para continuar.",
     "reviewRequired": "Este producto ha cambiado desde que lo abriste, por ejemplo su precio o su stock. Revisa tus opciones y vuelve a intentarlo.",
     "artworkExpired": "Tu archivo de diseño ha caducado. Sustitúyelo para continuar.",

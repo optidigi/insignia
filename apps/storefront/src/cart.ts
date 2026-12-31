@@ -1,3 +1,4 @@
+import { BUYER_CART_CAPACITY, buyerCartCapacityExceeded } from '@insignia/contracts';
 import { keptLabel, withLabel } from './cart-label.ts';
 import { isCustomized, LABEL, LINE, PREFIX_CHARS } from './cart-line.ts';
 
@@ -416,18 +417,16 @@ export function createAjaxCartAdapter({
     });
     const written = <T extends CartProperty>(signed: Record<string, T>) => withLabel(signed, labels.get(signed[LINE]));
     if (
-      desired.length > 32 ||
+      buyerCartCapacityExceeded(BUYER_CART_CAPACITY, [{ variants: desired }]) ||
       desired.some(
         (bucket) =>
           !Number.isSafeInteger(bucket.quantity) ||
           bucket.quantity < 1 ||
-          bucket.quantity > 10000 ||
           Object.keys(bucket.properties).join() !== LINE ||
           (bucket.properties[LINE]?.length ?? 0) <= PREFIX_CHARS,
       ) ||
       new Set(desired.map((bucket) => bucket.properties[LINE])).size !== desired.length ||
-      new Set(desired.map((bucket) => prefixOf(bucket.properties[LINE]))).size > 1 ||
-      desired.reduce((sum, bucket) => sum + bucket.quantity, 0) > 10000
+      new Set(desired.map((bucket) => prefixOf(bucket.properties[LINE]))).size > 1
     )
       throw new Error('Invalid accepted cart vector');
     if (new TextEncoder().encode(JSON.stringify(desired)).byteLength > 65536)

@@ -1,4 +1,4 @@
-import { ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_MEGAPIXELS, ARTWORK_MAX_MIB, BUYER_CART_CAPACITY } from '@insignia/contracts';
+import { ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_MEGAPIXELS, ARTWORK_MAX_MIB } from '@insignia/contracts';
 import type { SupportedLanguage } from '@insignia/ui-localization/core';
 import { selectedLanguagePreference } from '@insignia/ui-localization/core';
 import { type CustomerWordingOverlay, customerMessage } from '@insignia/ui-localization/customer';
@@ -96,7 +96,7 @@ export interface DesignerProps {
   onPreviewFailure?: (url: string) => void;
   /** The step on screen, also the first one. */
   onStep?: (step: number) => void;
-  /** A file was refused, or an upload, price or cart update failed. Only its reason. The first function given stays. */
+  /** A file was refused, an upload, price or cart update failed, or the cart limit showed. Only its reason. The first function given stays. */
   onFailure?: (reason: DesignerFailure) => void;
   quoteReview?: DesignerQuoteReview;
   onCartCompletion?: (receipt: CartReceipt, automatic: boolean) => void;
@@ -735,6 +735,7 @@ function DesignerSession({
   const hasUnavailableQuantities = Object.entries(quantities).some(
     ([key, value]) => (value ?? 0) !== 0 && !availableQuantityKeys.has(key),
   );
+  const maxQuantity = new Intl.NumberFormat(formatLocale).format(config.maxQuantity);
   const hasQuantityErrors =
     hasUnavailableQuantities ||
     Object.values(quantities).some((value) => !isValidQuantity(value ?? 0, config.maxQuantity));
@@ -757,14 +758,18 @@ function DesignerSession({
   }, [step, designerOpen, suspended, editing, ports]);
   /** Every option with a quantity becomes one line in the cart. */
   const cartLines = otherCartLines + Object.values(quantities).filter((value) => (value ?? 0) > 0).length;
-  const cartLinesOver = cartLines - BUYER_CART_CAPACITY.variants;
+  const cartLinesOver = cartLines - config.cartCapacity.variants;
   const cartLimitText =
     step === 1 && cartLinesOver > 0
       ? t('customer:quantities.cartOptionLimit', {
           formattedCount: new Intl.NumberFormat(formatLocale).format(cartLinesOver),
-          formattedMax: new Intl.NumberFormat(formatLocale).format(BUYER_CART_CAPACITY.variants),
+          formattedMax: new Intl.NumberFormat(formatLocale).format(config.cartCapacity.variants),
         })
       : '';
+  const cartLimitShown = !!cartLimitText;
+  useEffect(() => {
+    if (cartLimitShown) onFailure?.('capacity');
+  }, [cartLimitShown]);
   function colorQuantity(id: ColorId): number {
     return sizes.reduce((sum, size) => {
       const value = quantities[`${id}:${size.id}`] ?? 0;
@@ -888,11 +893,11 @@ function DesignerSession({
                     target: `quantity-${c}-${size.id}`,
                     message:
                       firstColor.nameSource === 'default-variant'
-                        ? t('customer:quantities.useWholeNumbers', { maxQuantity: config.maxQuantity })
+                        ? t('customer:quantities.useWholeNumbers', { maxQuantity })
                         : t('customer:validation.quantityForSelection', {
                             rowName: colorName(colors.find((color) => color.id === c)),
                             sizeLabel: size.label,
-                            maxQuantity: config.maxQuantity,
+                            maxQuantity,
                           }),
                   })),
               )
@@ -1309,7 +1314,7 @@ function DesignerSession({
           waiting: false,
         }
       : workflow.commit.kind === 'failed'
-        ? commitFailureView(workflow.commit, formatLocale)
+        ? commitFailureView(workflow.commit, formatLocale, config.cartCapacity)
         : undefined;
   const quoteStatus =
     ports.review && (!editing || unappliedDraft) && (!runtime.priced || quoteReview?.totalMinor === undefined)
@@ -2331,7 +2336,13 @@ function DesignerSession({
                         ? designReview.totalMinor !== undefined
                           ? reviewMoney(designReview, designReview.totalMinor, moneyLocale)
                           : t('common:summary.unavailable')
-                        : money(qty ? (hasQuantityErrors ? unit * qty : totalPrice(prints, quantities)) : unit)}
+                        : money(
+                            qty
+                              ? hasQuantityErrors
+                                ? BigInt(unit) * BigInt(qty)
+                                : totalPrice(prints, quantities)
+                              : unit,
+                          )}
                   </strong>
                 </div>
                 {quoteReview && quoteBreakdown && (
