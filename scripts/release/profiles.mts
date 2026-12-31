@@ -2,11 +2,11 @@
 export const CURRENT_FUNCTION_BUILD = {
   apiVersion: '2026-10' as const,
   transform: {
-    inputQuerySha256: 'ea82c73f6d7471e7f509774786e06ce5eda11b6448ea3a8d6fdf77070e6e9471',
-    wasmSha256: '2143c6f891fb4894aa995192a958c8fd1e8f1c90cb57cf596de692668ea5a076',
+    inputQuerySha256: '184dc3b7a97710870e8ef997e3081d9ea4c87e53ef072b01dc95b821d8d5637b',
+    wasmSha256: 'c7139e3d90e303621fd743a2656493d197b524ad846252c4cbf91e2d1e353d52',
   },
   validation: {
-    inputQuerySha256: 'ea207f0d01972648defc43053150516e455a46653f1f5df005c9821f6baf7c74',
-    wasmSha256: 'c389d755c9206d3e36e04af370140ad5739174a2fb79159aa2bb8c0d949fc934',
+    inputQuerySha256: '97c24e927f28dd71985958d52c834c23745c2ad30d4915eb213ee7a723b7e475',
+    wasmSha256: 'e40e405a57024695592677e3ff5f8ba00f52cd5835fb70d2beb220ad7fbe0bfc',
   },
 };

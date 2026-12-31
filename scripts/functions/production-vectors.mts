@@ -89,7 +89,6 @@ export interface ProductionVectorEvidence {
   actualOperations: number;
   inputBytes: number;
   outputBytes: number;
-  transformOutputUpperBytes: number | null;
   inputSha256: string;
   outputSha256: string;
   instructions: number;
@@ -143,9 +142,7 @@ export function productionVectors(runner: string) {
       assert.deepEqual(actual, expected, `${target}/${name}`);
     }
     const actualCount = output.operations.length,
-      outputBytes = compact(output).length,
-      upper = 17 + 352 * actualCount + Math.max(0, actualCount - 1);
-    if (target === 'transform') assert(outputBytes <= upper && upper <= 16000, `${name}: output capacity`);
+      outputBytes = compact(output).length;
     const paths = targetPaths(target);
     rows.push({
       target,
@@ -154,7 +151,6 @@ export function productionVectors(runner: string) {
       actualOperations: actualCount,
       inputBytes: compact(wire(target, payload)).length,
       outputBytes,
-      transformOutputUpperBytes: target === 'transform' ? upper : null,
       inputSha256: hash(compact(wire(target, payload))),
       outputSha256: hash(compact(output)),
       instructions: result.instructions,

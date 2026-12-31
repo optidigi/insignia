@@ -4,7 +4,6 @@ query Input {
   cart {
     buyerIdentity { purchasingCompany { location { id } } }
     lines {
-      id
       quantity
       line: attribute(key: "_insignia_line_v3") { value }
       cost { sum: subtotalAmount { amount code: currencyCode } }

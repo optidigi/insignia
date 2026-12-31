@@ -21,7 +21,7 @@ export function calculatedQueryCost(document: string, schemaSource: string): num
   assert.equal(ast.definitions.length, 1, 'One query required');
   const definition = ast.definitions[0];
   assert(definition?.kind === Kind.OPERATION_DEFINITION && definition.operation === 'query');
-  assert(['CartTransformRunInput', 'Input'].includes(definition.name?.value ?? ''), 'Pinned query operation required');
+  assert.equal(definition.name?.value, 'Input', 'Pinned query operation required');
   assert.equal(definition.variableDefinitions?.length ?? 0, 0, 'Variable query cost needs qualification');
   assert.equal(definition.directives?.length ?? 0, 0, 'Directive cost needs qualification');
   function selection(set: SelectionSetNode, parent: GraphQLCompositeType): number {

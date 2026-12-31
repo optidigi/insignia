@@ -1,21 +1,29 @@
-// Candidate local Function bounds. The backend admission helper must use the same widths.
-pub const MAX_BUCKETS: u16 = 32;
+use crate::MAX_LINES_V3;
+
+// The shared vectors hold the shopper's limits from packages/contracts, and a test compares them with these.
+/// Most pieces of one customized line, over all its split parts.
+pub const MAX_LINE_QUANTITY: u32 = 500_000;
 pub const MAX_CONFIG_BYTES: usize = 1_024;
+/// Most cart lines of any kind in a cart with a customized line.
 pub const MAX_CART_LINES: usize = 200;
-pub const MAX_PHYSICAL_QUANTITY: u32 = 10_000;
 pub const MAX_CART_LINE_ID_BYTES: usize = 59;
 pub const MAX_VARIANT_ID_BYTES: usize = 49;
 /// Transform child attribute: `_insignia_ref_v3` = base64url(set UUID || line index).
 pub const REF_ATTRIBUTE: &str = "_insignia_ref_v3";
 pub const MAX_REF_BYTES: usize = crate::REF_V3_CHARS;
-/// Longest unsigned label (`Customized: Front`) that Transform copies, as UTF-8 inside a JSON string. 32 of them still
-/// fit `MAX_OUTPUT_BYTES`, and it is far below Shopify's 255 characters for an attribute value.
+/// Longest unsigned label (`Customized: Front`) that Transform copies, as UTF-8 inside a JSON string. It is far below
+/// Shopify's 255 characters for an attribute value.
 pub const MAX_LABEL_JSON_BYTES: usize = 120;
-/// Most customized lines that still get a label. Reading and writing one costs up to 10,000 instructions, and only a
-/// cart near `MAX_BUCKETS` comes close to Shopify's limit of 11 million.
-pub const MAX_LABELLED_LINES: usize = 24;
+/// A cart with more customized lines gets no labels. Lower this when the largest cart takes too much of Shopify's
+/// limits for output or instructions.
+pub const MAX_LABELLED_LINES: usize = 64;
 pub const MAX_AMOUNT_BYTES: usize = 21;
-pub const MAX_OUTPUT_BYTES: usize = 16_000;
+/// Shopify allows 40,000 bytes of MessagePack; as JSON it is always more. The build fails when a full cart could write more.
+pub const MAX_OUTPUT_BYTES: usize = 32_000;
+const _: () = assert!(
+    output_upper_bound(MAX_LINES_V3 as usize, false) <= MAX_OUTPUT_BYTES
+        && output_upper_bound(MAX_LABELLED_LINES, true) <= MAX_OUTPUT_BYTES
+);
 
 pub fn cart_line_id_ok(value: &str) -> bool {
     let Some(suffix) = value.strip_prefix("gid://shopify/CartLine/") else {
@@ -43,16 +51,19 @@ pub fn cart_line_id_ok(value: &str) -> bool {
 // operation, and the four unescaped ASCII values. The
 // Transform crate checks this against the real serializer, and production-vectors
 // checks it for every runner row.
-pub fn output_upper_bound(buckets: usize) -> Option<usize> {
-    let per_operation = 200usize
-        .checked_add(MAX_CART_LINE_ID_BYTES)?
-        .checked_add(MAX_VARIANT_ID_BYTES)?
-        .checked_add(MAX_REF_BYTES)?
-        .checked_add(22 - 2 + MAX_LABEL_JSON_BYTES)?
-        .checked_add(MAX_AMOUNT_BYTES)?;
-    17usize
-        .checked_add(buckets.checked_mul(per_operation)?)?
-        .checked_add(buckets.saturating_sub(1))
+pub const fn output_upper_bound(lines: usize, labelled: bool) -> usize {
+    let label = if labelled {
+        22 - 2 + MAX_LABEL_JSON_BYTES
+    } else {
+        0
+    };
+    let per_operation = 200
+        + MAX_CART_LINE_ID_BYTES
+        + MAX_VARIANT_ID_BYTES
+        + MAX_REF_BYTES
+        + label
+        + MAX_AMOUNT_BYTES;
+    17 + lines * per_operation + lines.saturating_sub(1)
 }
 
 #[cfg(test)]
@@ -79,9 +90,8 @@ mod tests {
         ));
     }
     #[test]
-    fn exact_output_bound_has_headroom() {
-        assert_eq!(output_upper_bound(32), Some(15_792));
-        assert!(output_upper_bound(32).unwrap() <= MAX_OUTPUT_BYTES);
-        assert!(output_upper_bound(64).unwrap() > MAX_OUTPUT_BYTES);
+    fn exact_output_bound() {
+        assert_eq!(output_upper_bound(64, true), 31_568);
+        assert_eq!(output_upper_bound(64, false), 22_608);
     }
 }

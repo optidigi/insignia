@@ -22,10 +22,17 @@ import {
 
 /** Shopify's instruction limit for a cart of up to 200 lines. */
 const MAX_INSTRUCTIONS = 11_000_000;
-/** Shopify's input limit for the same cart: 128 kB. Over it, the Function doesn't run. */
+/** Shopify's input limit for the same cart. Shopify counts MessagePack, for input and output; the JSON measured here is
+ * always larger (5 to 16% on a store), and that difference is the margin. */
 const MAX_INPUT_BYTES = 128_000;
-/** `MAX_LABELLED_LINES` in crates/cart-authorization/src/capacity.rs. */
-const MAX_LABELLED_LINES = 24;
+const rustLimit = (name: string) =>
+  Number(
+    new RegExp(`pub const ${name}: usize = ([0-9_]+);`)
+      .exec(readFileSync(join(ROOT, 'crates/cart-authorization/src/capacity.rs'), 'utf8'))?.[1]
+      ?.replaceAll('_', ''),
+  );
+const MAX_LABELLED_LINES = rustLimit('MAX_LABELLED_LINES'),
+  MAX_OUTPUT_BYTES = rustLimit('MAX_OUTPUT_BYTES');
 export type SemanticCase = {
   case: string;
   operations: number;
@@ -68,7 +75,9 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
           return label ? `${text(label.key)}: ${text(label.value)}` : null;
         })
       : [];
-    assert.deepEqual(actualLabels, labels ?? actualLabels.map(() => null));
+    const signed = payload.cart.lines.filter((line) => line.line),
+      usual = signed.map((line) => (signed.length <= MAX_LABELLED_LINES ? (line.label?.value ?? null) : null));
+    if (actualLabels.length) assert.deepEqual(actualLabels, labels ?? usual, `${target}/${name}`);
     if (prices) {
       const actual = operations.map((value) => {
         const expanded = record(record(value).lineExpand),
@@ -78,17 +87,19 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
       assert.deepEqual(actual, prices, `${target}/${name}`);
     }
     assert(result.instructions <= MAX_INSTRUCTIONS, `${target}/${name} takes ${result.instructions} instructions`);
+    const outputJsonBytes = compact(result.output).length;
+    assert(outputJsonBytes <= MAX_OUTPUT_BYTES, `${target}/${name} writes ${outputJsonBytes} bytes`);
     records.push({
       case: name,
       operations: operations.length,
       inputBytes,
-      outputJsonBytes: compact(result.output).length,
+      outputJsonBytes,
       instructions: result.instructions,
       memoryUsage: result.memoryUsage,
     });
   }
   const base = fixture(target),
-    other = fixture(target, '33-signed-0-ordinary'),
+    other = fixture(target, '65-signed-0-ordinary'),
     rejected = transform ? 0 : 1;
   const carrierOf = (input: FunctionInput, index: number) => required(required(input.cart.lines[index]).line).value;
   for (const step of transform ? [undefined] : ['CHECKOUT_INTERACTION', 'CHECKOUT_COMPLETION']) {
@@ -134,7 +145,7 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     required(sameIndex.cart.lines[1]).line = { value: copied.toString() };
     check(`different-carrier-same-index-${label}`, sameIndex, rejected);
     const mixed = structuredClone(valid);
-    required(mixed.cart.lines[1]).line = { value: carrierOf(other, 32) };
+    required(mixed.cart.lines[1]).line = { value: carrierOf(other, 64) };
     check(`two-sets-${label}`, mixed, rejected);
     const forged = structuredClone(valid),
       bytes = Buffer.from(carrierOf(valid, 1));
@@ -173,8 +184,8 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     check('cart-repair', repair, 0);
   }
   check('10-plus-190', fixture(target, '10-signed-190-ordinary'), transform ? 10 : 0);
-  check('32-plus-168', fixture(target, '32-signed-168-ordinary'), transform ? 32 : 0);
-  check('33-over-cap-rejected', other, rejected);
+  check('64-plus-136', fixture(target, '64-signed-136-ordinary'), transform ? 64 : 0);
+  check('65-over-cap-rejected', other, rejected);
   const elsewhere = fixture(target, 'other-country');
   check('other-country', elsewhere, transform ? 2 : 0, transform ? ['30.33', '30.34'] : undefined);
   const otherPrice = structuredClone(elsewhere),
@@ -182,63 +193,59 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   if (transform) cost.amountPerQuantity.amount = '25.01';
   else required(cost.subtotalAmount).amount = '25.01';
   check('other-country-other-garment-price', otherPrice, rejected);
-  // Not covered: subscriptions on its 168 other lines and a third key, from two rotations within three days.
-  const managed = fixture(target, '32-signed-168-managed');
-  check('32-plus-168-managed', managed, transform ? 32 : 0);
-  const plainRequired = structuredClone(managed);
-  for (const [index, line] of plainRequired.cart.lines.entries()) {
-    if (!transform) line.merchandise.product.title = String(index).padStart(120, 'x');
-    if (line.line) continue;
-    line.merchandise.product.policy = { value: `${'1'.repeat(32)}:1:required` };
-    line.sellingPlanAllocation = { sellingPlan: { id: 'gid://shopify/SellingPlan/12345678901' } };
-  }
-  check('32-plus-168-required', plainRequired, transform ? 32 : 1);
-  plainRequired.cart.lines.reverse();
-  check('168-required-plus-32', plainRequired, transform ? 32 : 1);
-  for (const count of [1, 32]) {
-    const off = structuredClone(plainRequired);
-    off.cart.lines.reverse();
-    for (const line of off.cart.lines.slice(0, count)) {
-      line.merchandise.product.registration = { value: `${'1'.repeat(32)}:2:ready` };
-      line.merchandise.product.policy = { value: `${'1'.repeat(32)}:2:optional` };
+  for (const signed of [32, 64]) {
+    const plain = 200 - signed,
+      accepted = transform ? signed : 0,
+      refused = transform ? signed : 1;
+    const managed = fixture(target, `${signed}-signed-${plain}-managed`);
+    check(`${signed}-plus-${plain}-managed`, managed, accepted);
+    // The heaviest cart that is refused: long titles, and subscriptions on the plain lines.
+    const plainRequired = structuredClone(managed);
+    for (const [index, line] of plainRequired.cart.lines.entries()) {
+      if (!transform) line.merchandise.product.title = String(index).padStart(120, 'x');
+      if (line.line) continue;
+      line.merchandise.product.policy = { value: `${'1'.repeat(32)}:1:required` };
+      line.sellingPlanAllocation = { sellingPlan: { id: 'gid://shopify/SellingPlan/12345678901' } };
     }
-    check(`32-with-${count}-off-plus-168-required`, off, transform ? 32 : 1);
-    const beside = structuredClone(managed);
-    for (const [index, line] of beside.cart.lines.slice(0, count).entries())
-      Object.assign(line.merchandise.product, structuredClone(required(off.cart.lines[index]).merchandise.product));
-    check(`32-with-${count}-off-plus-168-managed`, beside, transform ? 32 : 1);
+    check(`${signed}-plus-${plain}-required`, plainRequired, refused);
+    plainRequired.cart.lines.reverse();
+    check(`${plain}-required-plus-${signed}`, plainRequired, refused);
+    for (const count of [1, signed]) {
+      const off = structuredClone(plainRequired);
+      off.cart.lines.reverse();
+      for (const line of off.cart.lines.slice(0, count)) {
+        line.merchandise.product.registration = { value: `${'1'.repeat(32)}:2:ready` };
+        line.merchandise.product.policy = { value: `${'1'.repeat(32)}:2:optional` };
+      }
+      check(`${signed}-with-${count}-off-plus-${plain}-required`, off, refused);
+      const beside = structuredClone(managed);
+      for (const [index, line] of beside.cart.lines.slice(0, count).entries())
+        Object.assign(line.merchandise.product, structuredClone(required(off.cart.lines[index]).merchandise.product));
+      check(`${signed}-with-${count}-off-plus-${plain}-managed`, beside, refused);
+    }
+    const otherLocation = structuredClone(managed);
+    otherLocation.cart.buyerIdentity = buyerOf('1');
+    check(`${signed}-plus-${plain}-managed-other-company-location`, otherLocation, rejected);
   }
-  const otherLocation = structuredClone(managed);
-  otherLocation.cart.buyerIdentity = buyerOf('1');
-  check('32-plus-168-managed-other-company-location', otherLocation, rejected);
-  const labelled = structuredClone(managed),
-    ordinary = required(labelled.cart.lines[199]);
-  for (const line of labelled.cart.lines.slice(MAX_LABELLED_LINES, 32))
-    Object.assign(line, structuredClone({ ...ordinary, id: line.id }));
-  check(
-    '24-plus-176-managed-labelled',
-    labelled,
-    transform ? MAX_LABELLED_LINES : 0,
-    undefined,
-    transform ? labelled.cart.lines.slice(0, MAX_LABELLED_LINES).map((line) => required(line.label).value) : undefined,
-  );
+  if (!transform) {
+    // Above 200 lines Shopify raises its limits with the number of lines.
+    const large = fixture(target, '64-signed-136-managed');
+    large.cart.lines.splice(0, 64);
+    while (large.cart.lines.length < 201) large.cart.lines.push(structuredClone(required(large.cart.lines[0])));
+    check('0-plus-201-managed', large, 0);
+  }
   if (transform) {
     const named = structuredClone(base);
     required(named.cart.lines[0]).label = { value: 'Gepersonaliseerd: Voorkant, "Linkerborst"' };
     required(named.cart.lines[1]).label = { value: '_insignia_ref_v3: x' };
     check('labels', named, 2, ['30.33', '30.34'], ['Gepersonaliseerd: Voorkant, "Linkerborst"', null]);
   }
-  check(
-    '10000-physical-units',
-    fixture(target, '10k-physical'),
-    transform ? 2 : 0,
-    transform ? ['30.33', '30.33'] : undefined,
-  );
-  const over = fixture(target, '10k-physical'),
-    overLine = required(over.cart.lines[0]);
-  overLine.quantity = 5001;
-  if (!transform) required(overLine.cost.subtotalAmount).amount = '151680.33';
-  check('10001-physical-units-rejected', over, rejected);
+  const full = fixture(target, 'full-lines');
+  check('500000-pieces-in-each-line', full, transform ? 2 : 0, transform ? ['30.33', '30.33'] : undefined);
+  const overLine = required(full.cart.lines[0]);
+  overLine.quantity = 500_001;
+  if (!transform) required(overLine.cost.subtotalAmount).amount = '15165030.33';
+  check('500001-pieces-in-one-line-rejected', full, rejected);
   const sourceFiles = [join(ROOT, 'crates/cart-authorization/src'), join(ROOT, `crates/cart-${target}/src`)].flatMap(
     (directory) =>
       readdirSync(directory)

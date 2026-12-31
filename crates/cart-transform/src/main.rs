@@ -1,7 +1,7 @@
 use cart_authorization::{
     format_decimal_minor, parse_decimal_minor, parse_gid_suffix, parse_public_config,
     parse_shop_local_day, ref_v3, verify_lines_v3, CartLineV3, ExpectedContext, Stage,
-    MAX_LINE_V3_CHARS,
+    MAX_LINES_V3, MAX_LINE_V3_CHARS,
 };
 use shopify_function::prelude::*;
 use shopify_function::Result;
@@ -13,7 +13,7 @@ use cart_authorization::capacity;
 #[typegen("../../extensions/insignia-cart-transform/schema.graphql")]
 mod schema {
     #[query("../../extensions/insignia-cart-transform/src/cart_transform_run.graphql", custom_scalar_overrides = {
-        "CartTransformRunInput.cart.lines.cost.amountPerQuantity.amount" => ::std::string::String,
+        "Input.cart.lines.cost.unit.amount" => ::std::string::String,
     })]
     pub mod run {}
 }
@@ -114,7 +114,7 @@ fn readable_label(label: &str) -> Option<(String, String)> {
 /// All-or-nothing: any invalid customized line, mixed set or over-cap cart emits no price operation.
 /// A line without a carrier is skipped: Validation alone decides whether its product may be bought plain.
 #[shopify_function]
-fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Output> {
+fn cart_transform_run(input: schema::run::Input) -> Result<Output> {
     if !input
         .cart()
         .lines()
@@ -132,12 +132,7 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
     let Ok(config) = parse_public_config(raw_config) else {
         return Ok(empty());
     };
-    if config.max_buckets > capacity::MAX_BUCKETS
-        || config.max_physical_quantity > capacity::MAX_PHYSICAL_QUANTITY
-        || input.cart().lines().len() > capacity::MAX_CART_LINES
-        || capacity::output_upper_bound(config.max_buckets as usize)
-            .is_none_or(|n| n > capacity::MAX_OUTPUT_BYTES)
-    {
+    if input.cart().lines().len() > capacity::MAX_CART_LINES {
         return Ok(empty());
     }
     let Ok(today) = parse_shop_local_day(input.shop().local_time().date()) else {
@@ -157,17 +152,14 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
         return Ok(empty());
     };
 
-    let signed_capacity = input.cart().lines().len().min(config.max_buckets as usize);
+    let signed_capacity = input.cart().lines().len().min(MAX_LINES_V3.into());
     let mut lines = Vec::with_capacity(signed_capacity);
     let mut line_ids = Vec::with_capacity(signed_capacity);
     let mut variant_ids = Vec::with_capacity(signed_capacity);
     let mut sources = Vec::with_capacity(signed_capacity);
     let mut currency: Option<([u8; 3], u8)> = None;
     for line in input.cart().lines() {
-        let schema::run::cart_transform_run_input::cart::lines::Merchandise::ProductVariant(
-            variant,
-        ) = line.merchandise()
-        else {
+        let schema::run::input::cart::lines::Item::ProductVariant(variant) = line.item() else {
             if line.line().is_some() {
                 return Ok(empty());
             }
@@ -193,18 +185,18 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
             continue;
         };
         let decision = product_policy::classify(
-            variant.product().registration().map(|m| m.value().as_str()),
-            variant.product().policy().map(|m| m.value().as_str()),
+            variant.p().r().map(|m| m.v().as_str()),
+            variant.p().s().map(|m| m.v().as_str()),
             config.generation,
         );
         if !decision.signed_allowed {
             return Ok(empty());
         }
-        if lines.len() >= usize::from(config.max_buckets) {
+        if lines.len() >= usize::from(MAX_LINES_V3) {
             return Ok(empty());
         }
-        let garment = line.cost().amount_per_quantity();
-        let code = garment.currency_code().to_string();
+        let garment = line.cost().unit();
+        let code = garment.code().to_string();
         let Ok(code) = <[u8; 3]>::try_from(code.as_bytes()) else {
             return Ok(empty());
         };
@@ -221,7 +213,7 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
             quantity,
             // Compared only in another country: a price that is no exact amount must not refuse the signed one.
             observed_unit_minor: parse_decimal_minor(garment.amount(), exponent).ok(),
-            selling_plan: line.selling_plan_allocation().is_some(),
+            selling_plan: line.plan().is_some(),
         });
         line_ids.push(line.id());
         variant_ids.push(variant.id());
@@ -237,8 +229,6 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
         country,
         company_location,
         current_day: today,
-        max_buckets: config.max_buckets,
-        max_physical_quantity: config.max_physical_quantity,
         keys: &config.keys,
     };
     let Ok(verified) = verify_lines_v3(&lines, &expected, Stage::Transform) else {
@@ -296,10 +286,43 @@ mod tests {
         named("valid")
     }
 
+    /// The fixtures have the field names that both Functions share; this one asks for shorter names.
+    fn wire(mut input: Value) -> Value {
+        for line in input["cart"]["lines"].as_array_mut().unwrap() {
+            let unit = &line["cost"]["amountPerQuantity"];
+            line["cost"] =
+                json!({"unit": {"amount": unit["amount"], "code": unit["currencyCode"]}});
+            let line = line.as_object_mut().unwrap();
+            let plan = line.remove("sellingPlanAllocation").unwrap_or_default();
+            line.insert(
+                "plan".into(),
+                if plan.is_null() {
+                    Value::Null
+                } else {
+                    json!({"p": plan["sellingPlan"]})
+                },
+            );
+            let item = line.remove("merchandise").unwrap();
+            let field = |name: &str| match &item["product"][name] {
+                Value::Null => Value::Null,
+                found => json!({"v": found["value"]}),
+            };
+            line.insert(
+                "item".into(),
+                json!({
+                    "__typename": item["__typename"],
+                    "id": item["id"],
+                    "p": {"r": field("registration"), "s": field("policy")}
+                }),
+            );
+        }
+        input
+    }
+
     fn run(input: Value) -> Value {
-        let mut context = Context::new_with_input(input);
+        let mut context = Context::new_with_input(wire(input));
         let root = context.input_get().unwrap();
-        let generated = schema::run::CartTransformRunInput::deserialize(&root).unwrap();
+        let generated = schema::run::Input::deserialize(&root).unwrap();
         let output = cart_transform_run(generated).unwrap();
         output.serialize(&mut context).unwrap();
         context.finalize_output_and_return().unwrap()
@@ -432,7 +455,7 @@ mod tests {
         changed["cart"]["lines"][1]["line"]["value"] = "bad".into();
         let mut second_set = fixture();
         second_set["cart"]["lines"][1]["line"]["value"] =
-            carrier(&named("33-signed-0-ordinary"), 32).into();
+            carrier(&named("65-signed-0-ordinary"), 64).into();
         let mut expired = fixture();
         expired["shop"]["localTime"]["date"] = "2026-12-18".into();
         let mut company = fixture();
@@ -459,14 +482,14 @@ mod tests {
 
     #[test]
     fn a_company_gets_only_the_prices_signed_for_its_location() {
-        let company = named("32-signed-168-managed");
+        let company = named("64-signed-136-managed");
         let own = company["cart"]["buyerIdentity"].clone();
         let mut other = own.clone();
         other["purchasingCompany"]["location"]["id"] = "gid://shopify/CompanyLocation/1".into();
         let mut unreadable = own.clone();
         unreadable["purchasingCompany"]["location"]["id"] = "gid://shopify/Company/1".into();
         for (buyer, for_company, for_others) in [
-            (own, 32, 0),
+            (own, 64, 0),
             (other, 0, 0),
             (unreadable, 0, 0),
             (json!({"purchasingCompany": null}), 0, 2),
@@ -572,12 +595,9 @@ mod tests {
     }
 
     #[test]
-    fn a_cart_near_the_line_cap_is_priced_without_labels() {
-        for signed in [
-            capacity::MAX_LABELLED_LINES,
-            capacity::MAX_LABELLED_LINES + 1,
-        ] {
-            let mut input = named("32-signed-168-managed");
+    fn every_line_has_a_label_up_to_the_cap_and_none_above_it() {
+        for signed in [1, 32, capacity::MAX_LABELLED_LINES, 64] {
+            let mut input = named("64-signed-136-managed");
             input["cart"]["lines"]
                 .as_array_mut()
                 .unwrap()
@@ -585,14 +605,10 @@ mod tests {
             let output = run(input);
             let operations = output["operations"].as_array().unwrap();
             assert_eq!(operations.len(), signed);
-            let expected = if signed == capacity::MAX_LABELLED_LINES {
-                2
-            } else {
-                1
-            };
+            let attributes = 1 + usize::from(signed <= capacity::MAX_LABELLED_LINES);
             for operation in operations {
                 let child = &operation["lineExpand"]["expandedCartItems"][0];
-                assert_eq!(child["attributes"].as_array().unwrap().len(), expected);
+                assert_eq!(child["attributes"].as_array().unwrap().len(), attributes);
             }
         }
     }
@@ -665,16 +681,16 @@ mod tests {
             json!({"sellingPlan":{"id":"gid://shopify/SellingPlan/1"}});
         assert_eq!(count(plan), 0);
         let mut over = base;
-        over["cart"]["lines"][0]["quantity"] = 5000.into();
-        over["cart"]["lines"][2]["quantity"] = 5000.into();
+        over["cart"]["lines"][0]["quantity"] = 250_001.into();
+        over["cart"]["lines"][2]["quantity"] = 250_001.into();
         assert_eq!(count(over), 0, "parts are summed against the unit bound");
     }
 
     #[test]
     fn mixed_forged_and_oversized_carriers_emit_no_partial_operation() {
-        let other = named("33-signed-0-ordinary");
+        let other = named("65-signed-0-ordinary");
         let mut mixed = fixture();
-        mixed["cart"]["lines"][1]["line"]["value"] = carrier(&other, 32).into();
+        mixed["cart"]["lines"][1]["line"]["value"] = carrier(&other, 64).into();
         assert_eq!(count(mixed), 0);
         let mut forged = fixture();
         let mut bytes = carrier(&forged, 1).into_bytes();
@@ -717,22 +733,23 @@ mod tests {
     fn capacity_fixtures_are_bounded_and_the_over_cap_cart_emits_nothing() {
         for (name, signed) in [
             ("10-signed-190-ordinary", 10),
-            ("32-signed-168-ordinary", 32),
-            ("33-signed-0-ordinary", 0),
             ("32-signed-168-managed", 32),
+            ("64-signed-136-ordinary", 64),
+            ("65-signed-0-ordinary", 0),
+            ("64-signed-136-managed", 64),
         ] {
             let output = run(named(name));
             let bytes = serde_json::to_vec(&output).unwrap();
             std::eprintln!("transform {name}: {} output bytes", bytes.len());
             assert_eq!(output["operations"].as_array().unwrap().len(), signed);
-            assert!(bytes.len() <= capacity::output_upper_bound(signed).unwrap());
+            assert!(bytes.len() <= capacity::MAX_OUTPUT_BYTES);
         }
     }
 
     /// The cap is on customized cart lines, not signed indices: a split part is one more operation.
     #[test]
-    fn a_split_part_beyond_32_customized_cart_lines_emits_nothing() {
-        let full = named("32-signed-168-ordinary");
+    fn a_split_part_beyond_the_customized_line_cap_emits_nothing() {
+        let full = named("64-signed-136-ordinary");
         let with_part = |replaced: usize| {
             let mut input = full.clone();
             let lines = input["cart"]["lines"].as_array_mut().unwrap();
@@ -742,8 +759,8 @@ mod tests {
             input
         };
         assert_eq!(
-            run(with_part(31))["operations"].as_array().unwrap().len(),
-            32
+            run(with_part(63))["operations"].as_array().unwrap().len(),
+            64
         );
         assert_eq!(
             run(with_part(199))["operations"].as_array().unwrap().len(),
@@ -761,14 +778,14 @@ mod tests {
             "KK: {}é",
             "\"".repeat((capacity::MAX_LABEL_JSON_BYTES - 6) / 2)
         );
-        for n in [0usize, 1, 32] {
+        for (n, labelled) in [(0, true), (1, true), (64, true), (64, false)] {
             let output = Output {
                 operations: (0..n)
                     .map(|_| TransformOperation {
                         line_id: line_id.clone(),
                         variant_id: variant_id.clone(),
                         reference: "A".repeat(capacity::MAX_REF_BYTES),
-                        label: readable_label(&widest_label),
+                        label: labelled.then(|| readable_label(&widest_label)).flatten(),
                         amount: "9".repeat(capacity::MAX_AMOUNT_BYTES),
                     })
                     .collect(),
@@ -778,31 +795,33 @@ mod tests {
             let value = context.finalize_output_and_return().unwrap();
             assert_eq!(
                 serde_json::to_vec(&value).unwrap().len(),
-                capacity::output_upper_bound(n).unwrap(),
-                "{n}"
+                capacity::output_upper_bound(n, labelled),
+                "{n} {labelled}"
             );
         }
     }
 
+    /// Shops keep the limits that older Functions know in their published settings.
     #[test]
-    fn untrusted_config_cannot_raise_experiment_ceiling() {
-        for (field, value) in [("maxBuckets", 33), ("maxPhysicalQuantity", 10_001)] {
-            let mut input = fixture();
+    fn the_published_limits_are_not_read() {
+        for (lines, pieces) in [(32, 10_000), (1, 1), (999, 99_999_999)] {
+            let mut input = named("full-lines");
             let mut config: Value =
                 serde_json::from_str(input["shop"]["publicConfig"]["value"].as_str().unwrap())
                     .unwrap();
-            config[field] = value.into();
+            config["maxBuckets"] = lines.into();
+            config["maxPhysicalQuantity"] = pieces.into();
             input["shop"]["publicConfig"]["value"] = config.to_string().into();
-            assert_eq!(count(input), 0, "{field}");
+            assert_eq!(count(input), 2, "{lines} / {pieces}");
         }
     }
 
     #[test]
-    fn ten_thousand_customized_units_pass_and_ten_thousand_one_reject() {
-        let input = named("10k-physical");
+    fn every_customized_line_takes_500_000_pieces_and_no_more() {
+        let input = named("full-lines");
         assert_eq!(amounts(&run(input.clone())), ["30.33", "30.33"]);
         let mut over = input;
-        over["cart"]["lines"][0]["quantity"] = 5001.into();
+        over["cart"]["lines"][0]["quantity"] = 500_001.into();
         assert_eq!(count(over), 0);
     }
 
@@ -836,7 +855,7 @@ mod tests {
         }
         assert_eq!(count(currency), 0);
         // Two sets never mix, whichever comes first.
-        let second = named("10k-physical");
+        let second = named("full-lines");
         for (cart, other) in [(&input, &second), (&second, &input)] {
             let mut mixed = cart.clone();
             mixed["cart"]["lines"][1]["line"]["value"] = carrier(other, 1).into();

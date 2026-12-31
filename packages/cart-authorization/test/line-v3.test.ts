@@ -82,9 +82,9 @@ test('every shared negative vector is rejected by the TypeScript set verifier', 
 });
 
 test('the signed flag fixes the carrier length; both kinds of record have their own lengths at every depth', () => {
-  const lengths = (flags: number) => [0, 1, 2, 3, 4, 5].map((depth) => carrierChars(depth, flags));
-  assert.deepEqual(lengths(0), [259, 302, 344, 387, 430, 472]);
-  assert.deepEqual(lengths(1), [270, 312, 355, 398, 440, 483]);
+  const lengths = (flags: number) => [0, 1, 2, 3, 4, 5, 6].map((depth) => carrierChars(depth, flags));
+  assert.deepEqual(lengths(0), [259, 302, 344, 387, 430, 472, 515]);
+  assert.deepEqual(lengths(1), [270, 312, 355, 398, 440, 483, 526]);
   assert.deepEqual(lengths(3), lengths(1));
   assert.equal(carrierBytes(0, 1) - carrierBytes(0, 0), 8);
   assert.throws(() => carrierBytes(0, 2), /flags/);
@@ -151,9 +151,11 @@ test('proofs are bound to the signed line count, index path and hash domains', (
     [16, 4],
     [17, 5],
     [32, 5],
+    [33, 6],
+    [64, 6],
   ] as const)
     assert.equal(depthForCount(count), depth);
-  for (const count of [0, 33, 1.5, -1]) assert.throws(() => depthForCount(count));
+  for (const count of [0, 65, 1.5, -1]) assert.throws(() => depthForCount(count));
 });
 
 test('issuer signs domain-separated header bytes once and refuses incomplete or unbounded sets', async () => {

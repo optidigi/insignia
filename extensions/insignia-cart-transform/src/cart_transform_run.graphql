@@ -1,19 +1,20 @@
-query CartTransformRunInput {
+# Shopify allows 128 kB of input for 200 lines. The short names leave room for the carriers (CART-LINE-V3.md).
+query Input {
   cart {
     buyerIdentity { purchasingCompany { location { id } } }
     lines {
       id
       quantity
       line: attribute(key: "_insignia_line_v3") { value }
-      cost { amountPerQuantity { amount currencyCode } }
-      sellingPlanAllocation { sellingPlan { id } }
-      merchandise {
+      cost { unit: amountPerQuantity { amount code: currencyCode } }
+      plan: sellingPlanAllocation { p: sellingPlan { id } }
+      item: merchandise {
         __typename
         ... on ProductVariant {
           id
-          product {
-            registration: metafield(key: "insignia_registration_v2") { value }
-            policy: metafield(key: "insignia_policy_v2") { value }
+          p: product {
+            r: metafield(key: "insignia_registration_v2") { v: value }
+            s: metafield(key: "insignia_policy_v2") { v: value }
           }
         }
       }

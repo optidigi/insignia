@@ -10,7 +10,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use ed25519_dalek::Signature;
 use sha2::{Digest, Sha512_256};
 
-use crate::{currency_exponent, Error, VerificationKey};
+use crate::{capacity::MAX_LINE_QUANTITY, currency_exponent, Error, VerificationKey};
 
 pub const DOMAIN_V3: &[u8] = b"Insignia\0CartLineAuthorization\0v3\0";
 pub const LEAF_LABEL_V3: &[u8] = b"Insignia\0CartLine\0v3\0";
@@ -20,8 +20,9 @@ pub const PREFIX_V3_LEN: usize = HEADER_V3_LEN + 64;
 pub const PREFIX_V3_CHARS: usize = 236;
 pub const RECORD_V3_LEN: usize = 25;
 pub const HASH_LEN: usize = 32;
-pub const MAX_LINES_V3: u8 = 32;
-pub const MAX_DEPTH_V3: u8 = 5;
+/// Most signed lines in one set, and most customized cart lines in one cart.
+pub const MAX_LINES_V3: u8 = 64;
+pub const MAX_DEPTH_V3: u8 = depth_for_count(MAX_LINES_V3);
 pub const MAX_TAIL_V3_LEN: usize = RECORD_V3_LEN + HASH_LEN * MAX_DEPTH_V3 as usize;
 pub const MAX_LINE_V3_CHARS: usize = PREFIX_V3_CHARS + tail_chars(MAX_DEPTH_V3);
 pub const REF_V3_LEN: usize = 17;
@@ -94,13 +95,21 @@ impl LineTailV3 {
     }
 }
 
-/// Strict canonical unpadded base64url: exact length, alphabet, decoded size and re-encoding.
-fn canonical_into(value: &[u8], out: &mut [u8]) -> Result<(), Error> {
-    if value.len() != base64_chars(out.len())
-        || !value
+/// Equality eight bytes at a time. In the Functions, `==` on slices compares one byte at a time.
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    let ((a_words, a_rest), (b_words, b_rest)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    a.len() == b.len()
+        && a_rest == b_rest
+        && a_words
             .iter()
-            .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
-    {
+            .zip(b_words)
+            .all(|(x, y)| u64::from_ne_bytes(*x) == u64::from_ne_bytes(*y))
+}
+
+/// Strict canonical unpadded base64url of exactly `out.len()` bytes. The decoder itself refuses another alphabet,
+/// padding and unused bits that are not zero.
+fn canonical_into(value: &[u8], out: &mut [u8]) -> Result<(), Error> {
+    if value.len() != base64_chars(out.len()) {
         return Err(Error::Encoding);
     }
     let mut decoded = [0u8; MAX_TAIL_V3_LEN]; // The longest part of a carrier.
@@ -108,13 +117,6 @@ fn canonical_into(value: &[u8], out: &mut [u8]) -> Result<(), Error> {
         .decode_slice(value, &mut decoded)
         .map_err(|_| Error::Encoding)?;
     if n != out.len() {
-        return Err(Error::Encoding);
-    }
-    let mut encoded = [0u8; base64_chars(MAX_TAIL_V3_LEN)];
-    let m = URL_SAFE_NO_PAD
-        .encode_slice(&decoded[..n], &mut encoded)
-        .map_err(|_| Error::Encoding)?;
-    if &encoded[..m] != value {
         return Err(Error::Encoding);
     }
     out.copy_from_slice(&decoded[..n]);
@@ -233,19 +235,31 @@ pub fn proof_root_v3(tail: &LineTailV3) -> [u8; HASH_LEN] {
 /// siblings must still equal the proven node at that position (byte comparison). Under collision
 /// resistance a tree has one value per position, so the accepted carriers are exactly those full
 /// verification accepts; this only removes repeated hashing (design fallback 2).
-#[derive(Default)]
 struct VerifiedNodes {
     nodes: [[Option<[u8; HASH_LEN]>; MAX_LINES_V3 as usize]; MAX_DEPTH_V3 as usize],
 }
 
 impl VerifiedNodes {
+    fn new() -> Self {
+        Self {
+            nodes: [[None; MAX_LINES_V3 as usize]; MAX_DEPTH_V3 as usize],
+        }
+    }
+
+    fn proven(&self, level: usize, position: usize) -> Option<&[u8; HASH_LEN]> {
+        self.nodes[level][position].as_ref()
+    }
+
     fn includes(&mut self, tail: &LineTailV3, root: &[u8; HASH_LEN]) -> bool {
         let depth = usize::from(tail.depth);
         let index = usize::from(tail.index);
         let proof = &tail.proof[..depth];
         // Every sibling at an already proven position must be exactly that node.
         for (level, sibling) in proof.iter().enumerate() {
-            if self.nodes[level][(index >> level) ^ 1].is_some_and(|known| known != *sibling) {
+            if self
+                .proven(level, (index >> level) ^ 1)
+                .is_some_and(|known| !same_bytes(known, sibling))
+            {
                 return false;
             }
         }
@@ -253,16 +267,12 @@ impl VerifiedNodes {
         let mut node = leaf_hash_v3(tail.record());
         let mut proven_from = depth;
         for (level, sibling) in proof.iter().enumerate() {
-            if let Some(known) = self.nodes[level][index >> level] {
-                if known != node {
+            if let Some(known) = self.proven(level, index >> level) {
+                if !same_bytes(known, &node) {
                     return false;
                 }
-                // Proven node: its whole upward path and siblings were checked above.
-                if proof[level..]
-                    .iter()
-                    .enumerate()
-                    .any(|(k, s)| self.nodes[level + k][(index >> (level + k)) ^ 1] != Some(*s))
-                {
+                // Its siblings up to the root were proven with it, and compared above.
+                if (level..depth).any(|k| self.proven(k, (index >> k) ^ 1).is_none()) {
                     return false;
                 }
                 proven_from = level;
@@ -303,8 +313,6 @@ pub struct ExpectedContext<'a> {
     /// The Shopify B2B location the buyer buys for.
     pub company_location: Option<u64>,
     pub current_day: u32,
-    pub max_buckets: u16,
-    pub max_physical_quantity: u32,
     pub keys: &'a [VerificationKey],
 }
 
@@ -356,7 +364,7 @@ pub struct VerifiedLinesV3 {
 /// A split signed line repeats its index: every
 /// part must carry the byte-identical carrier (so the same signed variant) and pass every per-line
 /// check; distinct indices are bounded by the signed count. Quantities are only bounded, summed over
-/// all parts, never compared with any signed value.
+/// the parts of each signed line, never compared with any signed value.
 pub fn verify_lines_v3(
     lines: &[CartLineV3<'_>],
     expected: &ExpectedContext<'_>,
@@ -375,9 +383,6 @@ pub fn verify_lines_v3(
     let prefix_chars = &first[..PREFIX_V3_CHARS];
     let prefix = decode_prefix_v3(prefix_chars)?;
     let h = &prefix.header;
-    if u16::from(h.count) > expected.max_buckets {
-        return Err(Error::Incomplete);
-    }
     let other_country = h.country != expected.country;
     if h.generation != expected.generation
         || h.epoch != expected.epoch
@@ -391,14 +396,14 @@ pub fn verify_lines_v3(
         return Err(Error::Expired);
     }
     let line_chars = PREFIX_V3_CHARS + tail_chars(h.depth);
-    let mut carriers: [Option<&[u8]>; MAX_LINES_V3 as usize] = [None; MAX_LINES_V3 as usize];
-    let mut quantity = 0u32;
+    // The carrier and the quantity so far of each signed line.
+    let mut signed: [Option<(&[u8], u32)>; MAX_LINES_V3 as usize] = [None; MAX_LINES_V3 as usize];
     let mut total = 0u64;
     let mut claims = Vec::with_capacity(lines.len());
-    let mut verified = VerifiedNodes::default();
+    let mut verified = VerifiedNodes::new();
     for line in lines {
         let carrier = line.carrier.as_bytes();
-        if carrier.len() != line_chars || &carrier[..PREFIX_V3_CHARS] != prefix_chars {
+        if carrier.len() != line_chars || !same_bytes(&carrier[..PREFIX_V3_CHARS], prefix_chars) {
             return Err(Error::MixedSet);
         }
         if line.selling_plan || line.quantity == 0 {
@@ -409,10 +414,12 @@ pub fn verify_lines_v3(
             return Err(Error::Line);
         }
         // A repeated index is a split part of one signed line: only the identical carrier may repeat.
-        let first = carriers[usize::from(tail.index)].get_or_insert(carrier);
-        if *first != carrier {
-            return Err(Error::Duplicate);
-        }
+        let parts = &mut signed[usize::from(tail.index)];
+        let earlier = match *parts {
+            Some((first, _)) if !same_bytes(first, carrier) => return Err(Error::Duplicate),
+            Some((_, quantity)) => quantity,
+            None => 0,
+        };
         let required_price = match stage {
             Stage::Validation => Some(tail.unit_minor),
             Stage::Transform if other_country => Some(tail.base_minor),
@@ -424,10 +431,11 @@ pub fn verify_lines_v3(
             }
         }
         // Plain engineering bounds and overflow defence only; quantity is not a signed claim.
-        quantity = quantity.checked_add(line.quantity).ok_or(Error::Overflow)?;
-        if quantity > expected.max_physical_quantity {
+        let quantity = earlier.checked_add(line.quantity).ok_or(Error::Overflow)?;
+        if quantity > MAX_LINE_QUANTITY {
             return Err(Error::Line);
         }
+        *parts = Some((carrier, quantity));
         total = total
             .checked_add(
                 tail.unit_minor
@@ -466,13 +474,73 @@ mod tests {
         let widths: Vec<usize> = (0..=MAX_DEPTH_V3)
             .map(|d| PREFIX_V3_CHARS + tail_chars(d))
             .collect();
-        assert_eq!(widths, [270, 312, 355, 398, 440, 483]);
-        assert_eq!(MAX_LINE_V3_CHARS, 483);
+        assert_eq!(widths, [270, 312, 355, 398, 440, 483, 526]);
+        assert_eq!(MAX_LINE_V3_CHARS, 526);
         assert_eq!(
-            [1, 2, 3, 4, 5, 8, 9, 16, 17, 32].map(depth_for_count),
-            [0, 1, 2, 2, 3, 3, 4, 4, 5, 5]
+            [1, 2, 3, 4, 5, 8, 9, 16, 17, 32, 33, 64].map(depth_for_count),
+            [0, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]
         );
         assert_eq!(ref_v3(&[0; 16], 0).len(), REF_V3_CHARS);
+    }
+
+    #[test]
+    fn same_bytes_is_equality() {
+        let a: Vec<u8> = (0..=255).collect();
+        for len in 0..=a.len() {
+            assert!(same_bytes(&a[..len], &a.clone()[..len]));
+            for at in 0..len {
+                let mut b = a[..len].to_vec();
+                b[at] ^= 1 << (at % 8);
+                assert!(!same_bytes(&a[..len], &b), "{len}/{at}");
+            }
+        }
+        assert!(!same_bytes(&a, &a[..255]) && !same_bytes(&a[..8], &a[..9]));
+    }
+
+    /// The decoder alone accepts and refuses exactly what an alphabet check and a second encoding do.
+    #[test]
+    fn decoding_accepts_only_the_canonical_text() {
+        fn strict(value: &[u8], bytes: usize) -> Option<Vec<u8>> {
+            let known = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+            if value.len() != base64_chars(bytes) || !value.iter().all(known) {
+                return None;
+            }
+            let decoded = URL_SAFE_NO_PAD.decode(value).ok()?;
+            (decoded.len() == bytes && URL_SAFE_NO_PAD.encode(&decoded).as_bytes() == value)
+                .then_some(decoded)
+        }
+        // The prefix has no unused bits; tails end on two or four of them, or on none.
+        let tails = (0..=MAX_DEPTH_V3).map(|d| RECORD_V3_LEN + HASH_LEN * usize::from(d));
+        for bytes in tails.chain([PREFIX_V3_LEN]) {
+            let raw: Vec<u8> = (0..bytes).map(|i| (i * 37 + bytes) as u8).collect();
+            let text = URL_SAFE_NO_PAD.encode(&raw).into_bytes();
+            let check = |value: &[u8]| {
+                let mut out = vec![0; bytes];
+                let accepted = canonical_into(value, &mut out).ok().map(|()| out);
+                assert_eq!(accepted, strict(value, bytes), "{bytes}: {value:?}");
+                accepted
+            };
+            assert_eq!(check(&text), Some(raw));
+            assert_eq!(check(&text[1..]), None);
+            assert_eq!(check(&[&text[..], b"A"].concat()), None);
+            assert_eq!(check(&[&text[..text.len() - 1], b"="].concat()), None);
+            // Every byte value at the first and last places and where the decoder's blocks meet.
+            let ends = [0, 1, 2, 3, 7, 8, 31, 32];
+            for at in ends.into_iter().chain(text.len() - 9..text.len()) {
+                for byte in 0..=u8::MAX {
+                    let mut changed = text.clone();
+                    changed[at] = byte;
+                    check(&changed);
+                }
+            }
+            for at in 0..text.len() {
+                for byte in *b"=+/ \n\0\xff" {
+                    let mut changed = text.clone();
+                    changed[at] = byte;
+                    assert_eq!(check(&changed), None, "{at}");
+                }
+            }
+        }
     }
 
     /// Cached verification accepts exactly what full per-line verification accepts.
@@ -496,7 +564,7 @@ mod tests {
                 .map(|c| decode_tail_v3(&c.as_bytes()[PREFIX_V3_CHARS..], h.depth).unwrap())
                 .collect();
             for order in [false, true] {
-                let mut cache = VerifiedNodes::default();
+                let mut cache = VerifiedNodes::new();
                 let mut indices: Vec<usize> = (0..tails.len()).collect();
                 if order {
                     indices.reverse();
@@ -505,10 +573,24 @@ mod tests {
                     assert!(cache.includes(&tails[i], &h.root));
                     // Any single flipped proof byte or record byte must still reject afterwards.
                     for level in 0..usize::from(h.depth) {
+                        for byte in 0..HASH_LEN {
+                            let mut forged = tails[i];
+                            forged.proof[level][byte] ^= 1;
+                            assert!(!cache.includes(&forged, &h.root), "{level}/{byte}");
+                        }
                         let mut forged = tails[i];
-                        forged.proof[level][31] ^= 1;
-                        assert!(!cache.includes(&forged, &h.root), "proof level {level}");
-                        assert_ne!(proof_root_v3(&forged), h.root);
+                        forged.proof[level] = forged.proof[(level + 1) % usize::from(h.depth)];
+                        assert_eq!(
+                            cache.includes(&forged, &h.root),
+                            proof_root_v3(&forged) == h.root,
+                            "duplicated at {level}"
+                        );
+                        forged.proof[(level + 1) % usize::from(h.depth)] = tails[i].proof[level];
+                        assert_eq!(
+                            cache.includes(&forged, &h.root),
+                            proof_root_v3(&forged) == h.root,
+                            "swapped at {level}"
+                        );
                     }
                     let mut forged = tails[i];
                     let last = forged.record().len() - 1;

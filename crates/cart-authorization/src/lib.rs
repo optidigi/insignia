@@ -17,7 +17,6 @@ pub enum Error {
     Signature,
     Context,
     Expired,
-    Incomplete,
     Duplicate,
     Line,
     MissingPrice,
@@ -153,9 +152,12 @@ pub fn parse_hex<const N: usize>(value: &str) -> Result<[u8; N], Error> {
 struct PublicConfigJson {
     generation_hex: String,
     epoch: u32,
-    max_buckets: u16,
-    max_physical_quantity: u32,
-    /// Not read. The server still writes it, because Functions from before 26 December 2026 require it.
+    /// These three are not read: the limits are built in. The server still writes them, with the limits of 2026,
+    /// because older Functions require them and refuse higher ones.
+    #[serde(default, rename = "maxBuckets")]
+    _max_buckets: serde::de::IgnoredAny,
+    #[serde(default, rename = "maxPhysicalQuantity")]
+    _max_physical_quantity: serde::de::IgnoredAny,
     #[serde(default, rename = "allowNoMarket")]
     _allow_no_market: serde::de::IgnoredAny,
     keys: Vec<PublicKeyJson>,
@@ -175,19 +177,12 @@ struct PublicKeyJson {
 pub struct PublicConfig {
     pub generation: [u8; 16],
     pub epoch: u32,
-    pub max_buckets: u16,
-    pub max_physical_quantity: u32,
     pub keys: Vec<VerificationKey>,
 }
 
 pub fn parse_public_config(value: &str) -> Result<PublicConfig, Error> {
     let parsed: PublicConfigJson = serde_json::from_str(value).map_err(|_| Error::Encoding)?;
-    if parsed.max_buckets == 0
-        || parsed.max_buckets > 200
-        || parsed.max_physical_quantity == 0
-        || parsed.keys.is_empty()
-        || parsed.keys.len() > 4
-    {
+    if parsed.keys.is_empty() || parsed.keys.len() > 4 {
         return Err(Error::Context);
     }
     let generation = parse_hex(&parsed.generation_hex)?;
@@ -210,8 +205,6 @@ pub fn parse_public_config(value: &str) -> Result<PublicConfig, Error> {
     Ok(PublicConfig {
         generation,
         epoch: parsed.epoch,
-        max_buckets: parsed.max_buckets,
-        max_physical_quantity: parsed.max_physical_quantity,
         keys,
     })
 }
