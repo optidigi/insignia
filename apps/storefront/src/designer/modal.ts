@@ -1,5 +1,6 @@
 import type { MerchantCustomerWordingView } from '@insignia/contracts';
 import { createCustomerTranslator } from '@insignia/ui-localization/customer';
+import { holdBackEntry, releaseBackEntry } from '../../../../frontend/designer/src/back-entry.ts';
 import {
   customerBrowserLanguages,
   resolveCustomerHostLocale,
@@ -8,7 +9,6 @@ import { readCustomerLanguagePreference } from '../../../../frontend/designer/sr
 import primitives from '../../../../frontend/designer/src/primitives.css?inline';
 import theme from '../../../../frontend/designer/src/theme.css?inline';
 import { readThemePreference, resolveThemePreference } from '../../../../frontend/designer/src/theme-preference.ts';
-import { holdBackEntry, releaseBackEntry } from './back-entry.ts';
 import { prepareLanguageWithin } from './language-wait.ts';
 import { designerUsage } from './usage.ts';
 
