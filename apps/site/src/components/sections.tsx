@@ -1,9 +1,29 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { initial, type SectionProps, Shirt, samples } from './artwork';
+import { lessMotion, motion, slide } from './motion';
 import { Access, I, type Translate } from './navigation';
 
 function Features({ data, t, open }: SectionProps) {
   const [step, select] = useState(0);
+  const scene = useRef<HTMLDivElement>(null);
+  /** Where the design was in the previous step, measured from the corner of the scene. */
+  const previous = useRef<DOMRect | null>(null);
+  function go(next: number) {
+    const box = scene.current!.getBoundingClientRect();
+    const logo = scene
+      .current!.querySelector(':is(.blueprint, .lineup > :nth-child(2), .paper) .print img')!
+      .getBoundingClientRect();
+    previous.current = new DOMRect(logo.x - box.x, logo.y - box.y, logo.width, logo.height);
+    select(next);
+  }
+  useLayoutEffect(() => {
+    const from = previous.current;
+    if (!from || lessMotion()) return;
+    const box = scene.current!.getBoundingClientRect();
+    from.x += box.x;
+    from.y += box.y;
+    for (const logo of scene.current!.querySelectorAll<HTMLElement>('.print img, .file img')) slide(logo, from, motion);
+  }, [step]);
   const pages = [
     [
       'frame',
@@ -42,12 +62,7 @@ function Features({ data, t, open }: SectionProps) {
           {pages.map(([icon, title, body], i) => (
             <div class={step === i ? 'current' : ''}>
               <h3>
-                <button
-                  type="button"
-                  aria-expanded={step === i}
-                  aria-controls={'details' + i}
-                  onClick={() => select(i)}
-                >
+                <button type="button" aria-expanded={step === i} aria-controls={'details' + i} onClick={() => go(i)}>
                   <I n={icon} />
                   {title}
                   <I n="arrow" />
@@ -65,7 +80,7 @@ function Features({ data, t, open }: SectionProps) {
             </div>
           ))}
         </div>
-        <div class={'scene scene' + step} key={step}>
+        <div class={'scene scene' + step} key={step} ref={scene}>
           {step === 0 ? (
             <>
               <div class="blueprint">
@@ -289,6 +304,28 @@ function Plans({ t }: { t: Translate }) {
 }
 export function Sections(props: SectionProps) {
   const { t } = props;
+  // These two pictures play once, when they come into view: at 30%, just before the empty place on the shirt would show.
+  // The script marks them, so that they are complete without it.
+  useEffect(() => {
+    if (lessMotion()) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { isIntersecting, target } of entries) {
+          if (!isIntersecting) continue;
+          target.removeAttribute('data-waiting');
+          observer.unobserve(target);
+        }
+      },
+      // The margin counts pictures that a jump down the page has passed.
+      { rootMargin: '99999px 0px 0px', threshold: 0.3 },
+    );
+    for (const picture of document.querySelectorAll('.scene, .collection')) {
+      if (picture.getBoundingClientRect().top < innerHeight) continue;
+      picture.setAttribute('data-waiting', '');
+      observer.observe(picture);
+    }
+    return () => observer.disconnect();
+  }, []);
   const questions = [
     [
       t('How do I get Insignia?', 'Hoe krijg ik toegang tot Insignia?'),

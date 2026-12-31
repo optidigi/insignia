@@ -19,6 +19,7 @@ import {
   shirts,
   Viewer,
 } from './artwork';
+import { lessMotion, motion, slide } from './motion';
 import { Footer, Header, I, type Lang, pathsFor } from './navigation';
 import { Sections } from './sections';
 
@@ -70,24 +71,8 @@ function Orbits() {
     </svg>
   );
 }
-/** The easing is --out in the stylesheet. */
-const motion = { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' } as const;
 /** The logo is all but in place on the shirt by now, so that the slide to the order can start. */
 const handover = 300;
-/** Slides a logo from another spot to its own place. */
-function slide(logo: Element, from: DOMRect, turn = 0, delay = 0) {
-  const to = logo.getBoundingClientRect();
-  const x = from.left + from.width / 2 - to.left - to.width / 2;
-  const y = from.top + from.height / 2 - to.top - to.height / 2;
-  const transform = `translate(${x}px,${y}px) scale(${from.width / to.width}) rotate(${turn}deg)`;
-  return logo.animate(
-    [
-      { opacity: 1, transform },
-      { opacity: 1, transform: 'none' },
-    ],
-    { ...motion, delay },
-  );
-}
 function Studio({
   t,
   data,
@@ -110,20 +95,22 @@ function Studio({
   // A layout effect, so that the new design is never painted in place before it moves.
   useLayoutEffect(() => {
     if (landed === art) return;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return land(art);
-    const logo = document.querySelector('.model .print img')!;
-    const [previous, arriving] = document.querySelectorAll('.mini .print img');
+    if (lessMotion()) return land(art);
+    const logo = document.querySelector<HTMLElement>('.model .print img')!;
+    const [previous, arriving] = document.querySelectorAll<HTMLElement>('.mini .print img');
+    // A press can interrupt the opening.
+    for (const flight of [logo, previous].flatMap((moving) => moving.getAnimations())) flight.cancel();
     const tile = document.querySelector('.artworks [aria-pressed="true"]')?.getBoundingClientRect();
     const placed = logo.getBoundingClientRect();
     const target = arriving.getBoundingClientRect();
     const slides: Animation[] = [];
-    if (tile) slides.push(slide(logo, tile, -12));
+    if (tile) slides.push(slide(logo, tile, motion, -12));
     // On a phone the order can be below the screen: it then changes once the design is on the shirt.
     if (target.top < innerHeight && target.bottom > 0) {
       const delay = tile ? handover : 0;
       slides.push(
         previous.animate([{}, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { ...motion, delay }),
-        slide(arriving, placed, 0, delay),
+        slide(arriving, placed, { ...motion, delay }),
       );
     }
     const last = slides.at(-1);
