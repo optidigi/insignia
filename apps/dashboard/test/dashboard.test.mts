@@ -18,6 +18,7 @@ import type {
   Problem,
   ProblemKind,
   StoreFilter,
+  StoresChange,
   ViewedStoreRef,
 } from '../src/data/types.ts';
 import { ownPath } from '../src/lib/back.ts';
@@ -26,7 +27,7 @@ import { storeMessage, toldTo } from '../src/lib/messages.ts';
 import { isPressing, needsUsNow } from '../src/lib/problems.ts';
 import { readTodo } from '../src/lib/todo.ts';
 import type { View } from '../src/lib/view.ts';
-import { changeText, featureReason, leftOutText, lostText, reportReturns } from '../src/lib/words.ts';
+import { changeText, featureNames, featureReason, leftOutText, lostText, reportReturns } from '../src/lib/words.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
 const now = new Date('2026-12-28T12:00:00Z');
@@ -626,7 +627,7 @@ function few({ audience = 'plan', exceptions = [] }: Few = {}, more: Partial<Sou
 }
 
 test('who gets a feature is previewed by name, with the decision that the application makes', async () => {
-  const none = { gain: '', lose: '', mayGain: '', mayLose: '', unknown: 0, chosen: 0, mayBeChosen: 0 };
+  const none = { paused: false, gain: '', lose: '', mayGain: '', mayLose: '', unknown: 0, chosen: 0, mayBeChosen: 0 };
   assert.deepEqual(await few().preview('plan'), { ...none, now: 'plan', unknown: 1 });
   assert.deepEqual(await few().preview(10), {
     ...none,
@@ -755,4 +756,108 @@ test('what we don’t know about a store is never shown as no use or no feature'
     'We don’t know the plan of 1 store. 5 stores have statistics off, so their use isn’t counted.',
   );
   assert.equal(leftOutText({ plansUnknown: 0, statisticsOff: 0 }), '');
+});
+
+const LATER = 'm5.logo-later';
+const partners = async (view: View = 'live') => {
+  const data = sample(undefined, view);
+  const group = (await data.groups()).find(({ name }) => name === 'Launch partners');
+  assert.ok(group);
+  const change = (action: StoresChange['action'], until: string | null = null): StoresChange => ({
+    action,
+    feature: TOOLS,
+    storeIds: group.stores.map(({ id }) => id),
+    groupId: group.id,
+    until,
+  });
+  const outcomes = async (action: StoresChange['action']) => {
+    const preview = await data.previewStores(change(action));
+    assert.ok(preview);
+    return {
+      preview,
+      says: Object.fromEntries(preview.stores.map(({ domain, outcome }) => [domain.split('-sample')[0], outcome])),
+    };
+  };
+  return { data, group, change, outcomes };
+};
+
+test('giving a feature to a group says what it does to each store, and does just that', async () => {
+  const { data, group, change, outcomes } = await partners();
+  const until = '2027-02-28T21:59:59.999Z';
+  const { preview, says } = await outcomes('give');
+  assert.deepEqual(says, {
+    'boomgaard-shirts': 'in-plan',
+    'copperline-goods': 'left',
+    'greenhouse-totes': 'gets',
+    'kaap-noord': 'gets',
+    'oak-street-aprons': 'taken',
+  });
+  assert.deepEqual([preview.changes, preview.paused, preview.group?.name], [2, false, 'Launch partners']);
+  const saved = await data.applyStores(change('give', until), preview.version, 'a@example.com', 'Launch');
+  assert.ok(saved !== 'changed-meanwhile' && saved.saved);
+  const lines = await data.saved(saved.saved.split(','));
+  assert.deepEqual(
+    lines.map(({ group }) => group),
+    ['Launch partners', 'Launch partners'],
+  );
+  const totes = async () => {
+    const id = group.stores.find(({ domain }) => domain.startsWith('greenhouse'))?.id ?? '';
+    return (await data.store(id))?.features.find(({ feature }) => feature === TOOLS);
+  };
+  assert.partialDeepStrictEqual(await totes(), {
+    why: 'given',
+    exception: { until },
+    start: { since: now.toISOString(), group: 'Launch partners' },
+  });
+  assert.equal(
+    await data.applyStores(change('give'), preview.version, 'a@example.com', 'Again'),
+    'changed-meanwhile',
+    'the stores aren’t as that page showed them',
+  );
+  const back = await outcomes('take-back');
+  assert.deepEqual([back.says['greenhouse-totes'], back.preview.changes], ['loses', 2]);
+  await data.applyStores(change('take-back'), back.preview.version, 'a@example.com', 'Over');
+  assert.partialDeepStrictEqual(await totes(), { on: false, exception: null, start: null });
+});
+
+test('only stores of the group go by group, and a group shows the stores of one view', async () => {
+  const { data, group, change } = await partners();
+  assert.equal(await data.previewStores({ ...change('give'), storeIds: ['s1'] }), null);
+  assert.equal(await data.previewStores({ ...change('give'), storeIds: ['nobody'], groupId: null }), null);
+  assert.equal(await data.changeGroup(group.id, { add: ['t1'], remove: [group.stores[0]?.id ?? ''] }), 'saved');
+  const [after] = await data.groups();
+  assert.deepEqual([after?.stores.length, after?.elsewhere], [4, 1]);
+});
+
+test('a pause names who loses the feature, keeps who had it, and gives it back to them', async () => {
+  const data = sample();
+  const run = async (to: 'on' | 'off') => {
+    const change = { action: 'pause', feature: LATER, to } as const;
+    const context = await data.changeContext(change);
+    assert.ok(context?.preview);
+    const done = await data.apply(change, context.version, 'a@example.com', 'Uploads fail');
+    assert.ok(done !== 'changed-meanwhile' && done.saved);
+    return context.preview;
+  };
+  const before = await data.feature(LATER);
+  assert.equal(before.pause, null);
+  const lost = await run('on');
+  assert.deepEqual(
+    [lost.paused, lost.lose.map(({ domain }) => domain), lost.gain],
+    [false, ['canal-street-caps-sample.myshopify.com'], []],
+  );
+  const paused = await data.feature(LATER);
+  assert.deepEqual(
+    [paused.paused, paused.has, paused.by.paused, paused.pause?.since, paused.pause?.stores.map(({ id }) => id)],
+    [true, before.has - 1, 1, now.toISOString(), lost.lose.map(({ id }) => id)],
+  );
+  assert.equal(paused.pause?.stores[0]?.start?.since, before.now.find(({ why }) => why === 'given')?.start?.since);
+  const back = await run('off');
+  assert.deepEqual([back.paused, back.gain, back.lose], [true, lost.lose, []]);
+  const after = await data.feature(LATER);
+  assert.deepEqual([after.has, after.by, after.pause], [before.has, before.by, null]);
+  assert.deepEqual(
+    after.changes.map(changeText).slice(0, 2),
+    ['paused', 'resumed'].map((what) => `${what} “${featureNames[LATER].name}”`),
+  );
 });

@@ -311,15 +311,32 @@ rehearse('a feature that was given and taken back since the copy does not come b
        RETURNING change_id`,
       [state.sale.shopId],
     );
+  const group = (name: string) =>
+    value(
+      saved,
+      `WITH made AS (INSERT INTO store_groups(name) VALUES($2) RETURNING group_id)
+       INSERT INTO store_group_members SELECT group_id,$1 FROM made`,
+      [state.sale.shopId, name],
+    );
   try {
     await give('m5.logo-later');
+    await group('Partners');
     await log(saved);
     await admin.query(`CREATE DATABASE ${other} TEMPLATE ${saved}`);
     await value(saved, 'DELETE FROM store_exceptions');
     await give('m5.copy-setup');
+    await value(saved, "INSERT INTO feature_settings(feature,audience,paused) VALUES('m5.copy-setup','everyone',true)");
+    await value(saved, 'DELETE FROM store_groups');
+    await group('Friends');
     const last = Number(await log(saved));
     file(other, 'carry-forward.sql');
     expect(await value(other, 'SELECT string_agg(name, $1) FROM store_exceptions', [','])).toBe('m5.copy-setup');
+    expect(await value(other, 'SELECT feature FROM feature_settings WHERE paused')).toBe('m5.copy-setup');
+    expect(
+      await value(other, 'SELECT string_agg(name, $1) FROM store_groups JOIN store_group_members USING(group_id)', [
+        ',',
+      ]),
+    ).toBe('Friends');
     expect(await value(other, 'SELECT count(*) FROM operator_changes')).toBe('2');
     expect(Number(await log(other))).toBe(last + 1);
   } finally {
@@ -330,6 +347,7 @@ rehearse('a feature that was given and taken back since the copy does not come b
 rehearse('the carry also works on databases from before migration 109', async () => {
   const [oldSaved, oldCopy] = [`${saved}_108`, `${copy}_108`];
   const downs = [
+    'CREATE TABLE public.store_groups',
     'CREATE TABLE public.store_exceptions',
     'CREATE TABLE public.designer_days',
     'ADD COLUMN usage_statistics',
@@ -339,7 +357,7 @@ rehearse('the carry also works on databases from before migration 109', async ()
     await admin.query(`CREATE DATABASE ${oldSaved} TEMPLATE ${saved}`);
     await on(oldSaved, async (pool) => {
       await pool.query(`DELETE FROM analytics_deletions; DELETE FROM store_analytics;
-        DELETE FROM store_exceptions; DELETE FROM operator_changes;
+        DELETE FROM store_exceptions; DELETE FROM operator_changes; DELETE FROM feature_settings; DELETE FROM store_groups;
         UPDATE merchant_preferences SET usage_statistics=true`);
       for (const { source, version } of downs) {
         await pool.query(source.split('-- migrate:down')[1]!);

@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import type { Kysely } from 'kysely';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { countStarted, countStores } from '../../../apps/dashboard/src/data/analytics.ts';
-import { createDatabase, type Database, withTransaction } from '../src/client/database.js';
-import { createDashboardFacts, createSwitchboard, type DashboardFacts, type Switchboard } from '../src/index.js';
+import { type Database, withTransaction } from '../src/client/database.js';
+import type { DashboardFacts, Switchboard } from '../src/index.js';
 import { CONFIG_DRAFT_STORAGE_VERSION, createConfigRepositoryInternal } from '../src/repositories/config.js';
 import { listConfiguredProducts } from '../src/repositories/config-summary.js';
 import { markShopifyProductDeleted } from '../src/repositories/product-presence.js';
 import { createPublicationRepository } from '../src/repositories/publication.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
+import { type DashboardDatabase, openDashboardDatabase } from './support/dashboard-database.js';
 import {
   createErasableShop,
   type ErasableShop,
@@ -18,7 +18,7 @@ import {
   reinstallShop,
   uninstallShop,
 } from './support/erasable-shop.js';
-import { migrate, migrations } from './support/migrated-database.js';
+import { migrations } from './support/migrated-database.js';
 
 const by = { operator: 'owner@example.com', reason: 'Asked for it' };
 /** Of two at the same moment, one is written. */
@@ -28,8 +28,7 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
 /** A database of its own, because the facts are about every store, and the role as it is in production. */
 describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30_000 }, () => {
-  const name = `dashboard_${randomUUID().replaceAll('-', '')}`;
-  let admin: Pool;
+  let database: DashboardDatabase;
   let owner: Pool;
   let db: Kysely<Database>;
   let pool: Pool;
@@ -93,36 +92,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
   }
 
   beforeAll(async () => {
-    const address = new URL(process.env.DATABASE_URL!);
-    address.pathname = `/${name}`;
-    admin = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
-    await admin.query(`CREATE DATABASE ${name}`);
-    owner = new Pool({ connectionString: address.href, max: 4 });
-    await migrate(owner, address.href);
-    db = createDatabase(owner);
-    const role = await readFile(
-      new URL('../../../scripts/database/dashboard-role.sql', import.meta.url).pathname,
-      'utf8',
-    );
-    // Twice: it is run again after each change of the file.
-    await owner.query(role);
-    await owner.query(role);
-    const password = randomUUID();
-    await owner.query(`ALTER ROLE insignia_dashboard PASSWORD '${password}'`);
-    address.username = 'insignia_dashboard';
-    address.password = password;
-    pool = new Pool({ connectionString: address.href, max: 3 });
-    facts = createDashboardFacts(pool);
-    board = createSwitchboard(pool);
+    database = await openDashboardDatabase();
+    ({ owner, db, pool, facts, board } = database);
     shop = await createErasableShop(db);
   }, 120_000);
-  afterAll(async () => {
-    await pool?.end();
-    await db?.destroy();
-    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
-    await admin.query('DROP ROLE IF EXISTS insignia_dashboard');
-    await admin.end();
-  });
+  afterAll(() => database?.close());
 
   it('may read what the screens show and nothing private, and may write only its own changes', async () => {
     const { rows } = await pool.query<{ privilege: string; at: string }>(

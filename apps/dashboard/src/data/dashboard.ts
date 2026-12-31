@@ -455,7 +455,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
       });
     const because = (reason: FeatureStore['why']) =>
       stores.flatMap(({ shown }) => (shown.why === reason && shown.uninstalledAt === null ? [shown] : []));
-    const lastPause = events.findLast((event) => event.kind === 'paused' && event.feature === feature);
+    const lastPause = events.filter((event) => event.kind === 'paused' && event.feature === feature).at(-1);
     return {
       ...(await use(feature)),
       ...(await countedStores()),
@@ -603,12 +603,10 @@ export function createDashboard(source: Source, view: View): DashboardData {
     };
     return { preview, seen, seenAt };
   }
-  const forgetAll = () => {
-    for (const each of forget) each();
-  };
+  /** After a change, also a refused one, the page shows what it is now. */
   const thenForget = async <Answer>(change: Promise<Answer>) => {
     const answer = await change;
-    forgetAll();
+    for (const each of forget) each();
     return answer;
   };
   return {
@@ -787,12 +785,8 @@ export function createDashboard(source: Source, view: View): DashboardData {
     async apply(change, version, by, reason) {
       const before = await changeContext(change);
       if (before?.version !== version) return 'changed-meanwhile';
-      const written = await source.write(change, before.seen, by, reason);
-      if (written === 'changed-meanwhile') {
-        // The page shows what it is now.
-        forgetAll();
-        return written;
-      }
+      const written = await thenForget(source.write(change, before.seen, by, reason));
+      if (written === 'changed-meanwhile') return written;
       return { saved: written === 'unchanged' ? null : written.id };
     },
     saved: (ids) => source.changes({ ids, atMost: ids.length }),
