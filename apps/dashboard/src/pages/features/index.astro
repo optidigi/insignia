@@ -6,15 +6,15 @@ import Row from '../../components/Row.astro';
 import Layout from '../../layouts/Layout.astro';
 import { fullDay } from '../../lib/days.ts';
 import { count } from '../../lib/format.ts';
-import { featureNames, whoText } from '../../lib/words.ts';
+import { featureNames, nowText } from '../../lib/words.ts';
 
-const { data } = Astro.locals;
+const { data, view } = Astro.locals;
 const [overview, limits] = await Promise.all([data.features(), data.productLimits()]);
 const own = limits.filter(({ exception }) => !exception.ended).length;
-const rows = overview.features.map(({ feature, audience, has, used }) => ({
+const rows = overview.features.map(({ feature, audience, paused, has, used }) => ({
   href: `/features/${feature}`,
   ...featureNames[feature],
-  who: whoText(feature, audience),
+  who: nowText(feature, { audience, paused }),
   has,
   used: used.state === 'read' ? used.stores : null,
 }));
@@ -22,7 +22,7 @@ const unread = overview.features.map(({ used }) => used.state).find((state) => s
 ---
 
 <Layout title="Features">
-  <Page title="Features" note="Who gets what. The same for live and test.">
+  <Page title="Features" note="Who gets what.">
     <ul class="card counted">
       <li class="row computer" aria-hidden="true">
         <span class="text"></span>
@@ -46,6 +46,6 @@ const unread = overview.features.map(({ used }) => used.state).find((state) => s
       </Row>
     </ul>
     {unread && <div class="note"><NotRead state={unread} /></div>}
-    {!unread && overview.usedSince && <p class="note">Use is counted since {fullDay(overview.usedSince)}.</p>}
+    {!unread && (view === 'test' ? <p class="note">What test stores use isn’t counted.</p> : overview.usedShort && <p class="note">Use is counted since {fullDay(overview.usedFrom)}.</p>)}
   </Page>
 </Layout>

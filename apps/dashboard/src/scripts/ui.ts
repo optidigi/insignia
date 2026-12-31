@@ -120,6 +120,12 @@ document.addEventListener('click', (event) => {
   const link = event.target.closest<HTMLAnchorElement>('a[data-opens]');
   if (link && plain) {
     event.preventDefault();
+    // The menu it was in closes, and has the focus again after the panel.
+    const menu = link.closest<HTMLDetailsElement>('details[data-closes]');
+    if (menu) {
+      menu.open = false;
+      one<HTMLElement>('summary', menu)?.focus();
+    }
     openPanel(link.href, link.dataset.opens ?? '');
   }
   const button = event.target.closest<HTMLElement>('[data-copy]');

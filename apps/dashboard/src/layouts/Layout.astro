@@ -46,7 +46,9 @@ const home = parent ?? path;
 /** Privacy requests open from Home. */
 const chosen = home === '/privacy' ? '/' : home;
 const shared = ['/features', '/system'].some((href) => home.startsWith(href));
-const testing = view === 'test' && !shared;
+/** These are about the stores of both views. */
+const both = home === '/system' || ['/features/who', '/features/pause'].includes(path);
+const testing = view === 'test' && !both;
 // The same page in the other view. What is about one store or problem isn't there, so that leads to its list.
 const kept = new URLSearchParams(Astro.url.searchParams);
 for (const name of ['store', 'group', 'go', 'saved', 'missed', 'sample', 'from']) kept.delete(name);

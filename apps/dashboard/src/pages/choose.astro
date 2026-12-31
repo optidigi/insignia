@@ -16,7 +16,7 @@ const questions: Record<
   { title: string; parent: string; back: '/privacy' | `/features/${string}` } | undefined
 > = {
   feature: feature && {
-    title: `“${featureNames[feature].name}” for one store`,
+    title: `Turn off “${featureNames[feature].name}” for one store`,
     parent: 'Features',
     back: `/features/${feature}`,
   },
@@ -36,15 +36,15 @@ if (domain) {
     .toLowerCase()
     .replace(/^https?:\/\//, '')
     .replace(/\/.*$/, '');
-  // Features is one page for both views. Privacy is about one.
-  const answer = await data.named(name, action !== 'statistics');
+  const answer = await data.named(name);
   const [found, ...more] = answer.stores;
   if (!found) elsewhere = answer.elsewhere;
   if (found && !more.length) {
     const next = new URLSearchParams({ action, store: found.id });
-    if (feature) next.set('feature', feature);
-    const to = input.get('to');
-    if (to) next.set('to', to);
+    if (feature) {
+      next.set('feature', feature);
+      next.set('to', 'off');
+    }
     return Astro.redirect(inView(`/change?${next}`));
   }
   missing = found
@@ -66,17 +66,8 @@ if (domain) {
             <label for="domain">Store</label>
             <input id="domain" name="domain" required maxlength="100" placeholder="name.myshopify.com" value={domain} autocomplete="off" autocapitalize="off" spellcheck="false" class="field" aria-invalid={missing ? 'true' : undefined} aria-describedby={missing ? 'missing' : undefined} />
             {missing && <p id="missing" role="alert" tabindex="-1" class="wrong outline-none">{missing}</p>}
-            {elsewhere > 0 && <a href={viewPath(other, `/choose?${new URLSearchParams({ action, domain })}`)} class="small inline-flex items-center gap-1 font-medium tap">{elsewhere} in {viewNames[other]}<Chevron class="icon" aria-hidden="true" /></a>}
+            {elsewhere > 0 && <a href={viewPath(other, `/choose?${new URLSearchParams({ action, ...(feature && { feature }), domain })}`)} class="small inline-flex items-center gap-1 font-medium tap">{elsewhere} in {viewNames[other]}<Chevron class="icon" aria-hidden="true" /></a>}
           </div>
-          {feature && (
-            <fieldset class="ask">
-              <legend class="mb-2 font-medium">For this store</legend>
-              <div class="boxed">
-                <label><input type="radio" name="to" value="on" checked={input.get('to') !== 'off'} /> Turn it on</label>
-                <label><input type="radio" name="to" value="off" checked={input.get('to') === 'off'} /> Turn it off</label>
-              </div>
-            </fieldset>
-          )}
         </div>
         <div class="end justify-end"><a class="button" data-close href={inView(question.back)}>Cancel</a><button class="button primary">Continue</button></div>
       </form>

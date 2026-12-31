@@ -252,9 +252,9 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
   let answer = () =>
     Response.json({
       results: [
-        ['m5.copy-setup', 'a1', 3, '2026-12-28'],
-        ['m5.copy-setup', 'a2', 1, '2026-12-02'],
-        ['m5.logo-later', 'a1', 1, '2026-12-05'],
+        ['m5.copy-setup', 'a1', ['2026-12-05', '2026-12-28']],
+        ['m5.copy-setup', 'a2', ['2026-12-02']],
+        ['m5.logo-later', 'a1', ['2026-12-05']],
       ],
     });
   let asked = '';
@@ -267,10 +267,10 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
     state: 'read',
     features: {
       'm5.copy-setup': [
-        { analyticsId: 'a1', days: 3, lastDay: '2026-12-28' },
-        { analyticsId: 'a2', days: 1, lastDay: '2026-12-02' },
+        { analyticsId: 'a1', days: ['2026-12-05', '2026-12-28'] },
+        { analyticsId: 'a2', days: ['2026-12-02'] },
       ],
-      'm5.logo-later': [{ analyticsId: 'a1', days: 1, lastDay: '2026-12-05' }],
+      'm5.logo-later': [{ analyticsId: 'a1', days: ['2026-12-05'] }],
     },
   });
   // Exactly what counts as use, and a day in UTC: a mistake here gives wrong numbers without any error.
@@ -282,8 +282,7 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
     [
       `SELECT multiIf(${later}, 'm5.logo-later', ${copied}, 'm5.copy-setup', ${many}, 'm5.production-tools', '') AS feature,`,
       'toString(properties.store) AS store,',
-      `count(DISTINCT toDate(toTimeZone(timestamp, 'UTC'))) AS days,`,
-      `toString(max(toDate(toTimeZone(timestamp, 'UTC')))) AS last_day`,
+      `arraySort(groupUniqArray(toString(toDate(toTimeZone(timestamp, 'UTC'))))) AS days`,
       `FROM events WHERE timestamp >= toDateTime('2026-11-29 00:00:00', 'UTC')`,
       `AND timestamp < toDateTime('2026-12-29 00:00:00', 'UTC')`,
       `AND toString(properties.is_test_store) = 'false'`,

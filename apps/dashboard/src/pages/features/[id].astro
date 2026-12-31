@@ -1,163 +1,145 @@
 ---
+import Down from '@lucide/astro/icons/chevron-down';
+import Pause from '@lucide/astro/icons/pause';
+import Play from '@lucide/astro/icons/play';
+import FeatureStores from '../../components/FeatureStores.astro';
 import Heading from '../../components/Heading.astro';
-import LastUsed from '../../components/LastUsed.astro';
-import NotRead from '../../components/NotRead.astro';
+import Helped from '../../components/Helped.astro';
 import Page from '../../components/Page.astro';
-import Row from '../../components/Row.astro';
-import Status from '../../components/Status.astro';
-import StoreName from '../../components/StoreName.astro';
-import Story from '../../components/Story.astro';
-import { FEATURES } from '../../data/types.ts';
+import { FEATURES, type FeatureStore } from '../../data/types.ts';
 import Layout from '../../layouts/Layout.astro';
-import { changeUrl } from '../../lib/change.ts';
-import { fullDay } from '../../lib/days.ts';
-import { count, formatDay } from '../../lib/format.ts';
-import { viewPath } from '../../lib/view.ts';
-import { featureNames, leftOutText, limitText, lostText, planList, reasonNames, whoText } from '../../lib/words.ts';
+import { fullDay, utcDay } from '../../lib/days.ts';
+import { count, formatDay, shortDomain } from '../../lib/format.ts';
+import { featureNames, planList } from '../../lib/words.ts';
 
+/** One feature: who gets it, whether it helped, and the stores that have it. */
 const { data, inView } = Astro.locals;
 const feature = FEATURES.find((one) => one === Astro.params.id);
-if (!feature && Astro.params.id !== 'products') return Astro.rewrite('/404');
-const use = feature && (await data.feature(feature));
-const about = feature
-  ? featureNames[feature]
-  : { name: 'Number of products', explains: 'How many products a store can have live.' };
-const onPlan = feature && `on ${planList(feature)}`;
-const share = typeof use?.audience === 'number' ? use.audience : null;
-const reasons = use
-  ? [
-      { name: reasonNames.plan, about: `On ${planList(use.feature)}`, stores: use.by.plan },
-      use.audience === 'everyone' && {
-        name: reasonNames.everyone,
-        about: 'Also on the other plans',
-        stores: use.by.everyone,
-      },
-      share && {
-        name: reasonNames.share,
-        about: `${share}% of the stores that don’t have it in their plan`,
-        stores: use.by.share,
-      },
-      { name: reasonNames.given, about: 'Each for one store', stores: use.by.given },
-    ].filter((one) => !!one)
-  : [];
-const others = use
-  ? [
-      { name: reasonNames.taken, about: 'They don’t have it', stores: use.by.taken },
-      {
-        name: reasonNames['plan-unknown'],
-        about: `They have it if they ${use.audience === 'everyone' ? 'have a plan' : `are ${onPlan}`}${share ? ', or if the percentage chooses them' : ''}`,
-        stores: use.by['plan-unknown'],
-      },
-    ].filter(({ stores }) => stores > 0)
-  : [];
-const leftOut = use && leftOutText(use);
-const testStores = use?.testStores
-  ? ` ${count(use.testStores, 'test store')} ${use.testStores === 1 ? 'has' : 'have'} it too, not counted below.`
-  : '';
-const plans = [
-  ['Free', '1 product'],
-  ['Standard', 'No limit'],
-  ['Pro', 'No limit'],
-];
-const exceptions = use
-  ? use.exceptions.map(({ store, exception }) => ({
-      store,
-      ...exception,
-      state: exception.on ? 'On' : 'Off',
-      end: changeUrl({ action: 'feature', storeId: store.id, feature: use.feature, to: 'default', until: null }),
-    }))
-  : (await data.productLimits()).map(({ store, exception }) => ({
-      store,
-      ...exception,
-      on: true,
-      state: limitText(exception.limit),
-      end: changeUrl({ action: 'products', storeId: store.id, to: 'default', until: null }),
-    }));
-exceptions.sort((a, b) => Number(a.ended) - Number(b.ended));
+if (!feature) return Astro.rewrite('/404');
+const [detail, groups] = await Promise.all([data.feature(feature), data.groups()]);
+const { audience, paused, pause, by, now, taken, has } = detail;
+const { name, explains } = featureNames[feature];
+const plans = planList(feature);
+const input = Astro.url.searchParams;
+const to = (more: Record<string, string>, place = '') => `/features/${feature}?${new URLSearchParams(more)}${place}`;
+
+const FEW = 7;
+const lastUse = ({ used }: FeatureStore) => used?.at(-1) ?? '';
+/** First what came from us, then who used it last. */
+const sorted = [...now].sort(
+  (a, b) =>
+    Number(a.why === 'plan') - Number(b.why === 'plan') ||
+    lastUse(b).localeCompare(lastUse(a)) ||
+    a.domain.localeCompare(b.domain),
+);
+const shown = input.get('list') === 'all' || sorted.length <= FEW + 2 ? sorted : sorted.slice(0, FEW);
+
+const since = (time: string) => `since ${fullDay(utcDay(new Date(time)))}`;
+/** Who they are: their group, or the first two by name. */
+function names(stores: readonly FeatureStore[]) {
+  const known = [...new Set(stores.flatMap(({ start }) => start?.group ?? []))];
+  const loose = stores.filter(({ start }) => !start?.group).map(({ domain }) => shortDomain(domain));
+  const all = [...known, ...loose];
+  return all.length > 3 ? `${all.slice(0, 2).join(', ')} and ${all.length - 2} more` : all.join(', ');
+}
+function ends(stores: readonly FeatureStore[]) {
+  const [first, ...more] = [...new Set(stores.flatMap(({ until }) => (until ? [formatDay(until)] : [])))];
+  if (!first) return 'no end date';
+  return more.length || stores.some(({ until }) => !until) ? 'with different end dates' : `until ${first}`;
+}
+const given = now.filter(({ why }) => why === 'given');
+const [off] = taken;
+/** Only what isn't zero, but what is set for every store is always said: a new store can still get it. */
+const facts = [
+  by.plan > 0 && {
+    stores: by.plan,
+    says: `${by.plan === 1 ? 'store' : 'stores'} on ${plans}`,
+    about: 'it is in their plan',
+  },
+  given.length > 0 && { stores: given.length, says: 'given by us', about: `${names(given)}, ${ends(given)}` },
+  !paused &&
+    typeof audience === 'number' && {
+      stores: by.share,
+      says: `in a share of ${audience}%`,
+      about: 'of the stores without it in their plan',
+    },
+  !paused &&
+    audience === 'everyone' && {
+      stores: by.everyone,
+      says: 'because every store gets it',
+      about: 'also on the other plans',
+    },
+  taken.length > 0 && {
+    stores: taken.length,
+    says: 'turned off by us',
+    about: `${names(taken)}${taken.length === 1 && off?.start ? `, ${since(off.start.since)}` : ''}`,
+  },
+].filter((one) => !!one);
+const unknown = by['plan-unknown'];
+const asides = [
+  by.test_stores > 0 &&
+    `${count(by.test_stores, 'store')} ${by.test_stores === 1 ? 'has it because we marked it as a test store' : 'have it because we marked them as test stores'}.`,
+  detail.testStores > 0 &&
+    `${detail.testStores} of our test stores ${detail.testStores === 1 ? 'has' : 'have'} it too.`,
+  unknown > 0 &&
+    `We don’t know the plan of ${count(unknown, 'store')}: ${unknown === 1 ? 'it has' : 'they have'} it if that is ${plans}.`,
+].filter((one) => !!one);
+
+const who = (choice: string) => `/features/who?${new URLSearchParams({ feature, to: choice })}`;
+const kind = typeof audience === 'number' ? 'share' : audience;
+const choices = [
+  ['share', 'A share of all stores'],
+  ['everyone', 'Every store'],
+  ['plan', `Only the ${plans} plan`],
+] as const;
+const give = (group: (typeof groups)[number]) => {
+  const query = new URLSearchParams({ feature, group: group.id });
+  for (const id of group.storeIds) query.append('store', id);
+  return `/give?${query}`;
+};
 ---
 
-<Layout title={about.name} parent="/features">
-  <Page title={about.name} note={about.explains} back={{ href: '/features', name: 'Features' }}>
-    {use ? (
-      <Fragment>
-        <div class="card">
-          <div class="row">
-            <div class="text"><p class="font-medium">{whoText(use.feature, use.audience)}</p><p class="quiet small">For all stores, live and test.{testStores}</p></div>
-            <a class="button" data-opens="dialog" href={inView(`/features/who?feature=${use.feature}`)}>Change</a>
-          </div>
-        </div>
-        <Heading title="Has it today" note={`${use.has} of ${count(use.merchants, 'merchant')}`} />
-        <ul class="card">
-          {reasons.map(({ name, about, stores }) => <li class="row"><div class="text"><p class="font-medium">{name}</p><p class="quiet small">{about}</p></div><b class="number">{stores}</b></li>)}
-        </ul>
-        {others.length > 0 && (
-          <Fragment>
-            <Heading title="Not counted above" />
-            <ul class="card">
-              {others.map(({ name, about, stores }) => <li class="row"><div class="text"><p class="font-medium">{name}</p><p class="quiet small">{about}</p></div><b class="number">{stores}</b></li>)}
-            </ul>
-          </Fragment>
-        )}
-        <Heading title="Used it" note={`${use.usedSince ? `Since ${fullDay(use.usedSince)}` : 'In the last 30 days'}, also stores that don’t have it today`} />
-        {use.used.state === 'read' ? (
-          <div class="card figures two">
-            <div><span class="font-medium"><b>{use.used.stores ?? '–'}</b> {use.used.stores === 1 ? 'store' : 'stores'} used it</span><span class="quiet small">{use.used.stores === null ? 'not known: there is no store whose use is counted' : 'counted up to yesterday'}</span></div>
-            <div><span class="font-medium"><b>{use.used.onMoreDays ?? '–'}</b> on more than one day</span><span class="quiet small">{use.used.stores === null ? 'not known' : use.used.onMoreDays === null ? 'not known: a changed order counts again' : `part of the same ${count(use.used.stores, 'store')}`}</span></div>
-          </div>
-        ) : (
-          <div class="card row"><NotRead state={use.used.state} /></div>
-        )}
-        {leftOut && <p class="note">{leftOut}</p>}
-        <Heading title="Stores that have it today" note={String(use.now.length)} />
-        {use.now.length ? (
-          <ul class="card">
-            {use.now.map((store) => (
-              <Row>
-                <StoreName slot="title" store={store} cover />
-                <Fragment slot="about">{reasonNames[store.why]}<LastUsed store={store} read={use.used.state === 'read'} class="phone" /></Fragment>
-                <LastUsed store={store} read={use.used.state === 'read'} class="computer text-right" />
-              </Row>
-            ))}
+<Layout title={name} parent="/features">
+  <Page title={name} note={explains} back={{ href: '/features', name: 'Features' }}>
+    <div slot="act" class="acts">
+      <a class:list={['button', paused && 'primary']} data-opens="dialog" href={inView(`/features/pause?feature=${feature}&to=${paused ? 'off' : 'on'}`)}>{paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}{paused ? 'Resume' : 'Pause'}</a>
+      <details class="add" data-closes>
+        <summary class:list={['button', !paused && 'primary']}>Give to stores<Down aria-hidden="true" /></summary>
+        <div class="menu one">
+          {groups.some(({ storeIds }) => storeIds.length) && <ul aria-label="A group">{groups.filter(({ storeIds }) => storeIds.length).map((group) => <li><a data-opens="sheet" href={inView(give(group))}>{group.name}</a></li>)}</ul>}
+          <ul aria-label="Other stores">
+            <li><a href={inView('/stores')}>Stores that I choose</a></li>
+            {choices.map(([choice, says]) => <li><a data-opens="dialog" href={inView(who(choice))} aria-current={kind === choice ? 'true' : undefined}>{says}</a></li>)}
           </ul>
-        ) : (
-          <p class="card row quiet">{use.by['plan-unknown'] ? 'No merchant that we know of has it today.' : 'No merchant has it today.'}</p>
-        )}
-        {use.before.length > 0 && (
-          <Fragment>
-            <Heading title="Used it, but don’t have it today" note={String(use.before.length)} />
-            <ul class="card">
-              {use.before.map((store) => (
-                <Row>
-                  <StoreName slot="title" store={store} cover />
-                  <Fragment slot="about">{lostText(store)}<LastUsed store={store} read class="phone" /></Fragment>
-                  <LastUsed store={store} read class="computer text-right" />
-                </Row>
-              ))}
-            </ul>
-          </Fragment>
-        )}
-      </Fragment>
-    ) : (
-      <Fragment>
-        <Heading title="By plan" />
-        <ul class="card">{plans.map(([plan, limit]) => <li class="row"><p class="text font-medium">{plan}</p><p>{limit}</p></li>)}</ul>
-      </Fragment>
+          <ul aria-label="Take it away"><li><a data-opens="dialog" href={inView(`/choose?${new URLSearchParams({ action: 'feature', feature })}`)}>Turn it off for one store</a></li></ul>
+        </div>
+      </details>
+    </div>
+
+    {pause && (
+      <section class="card mb-6">
+        <div class="verdict">
+          <span class="tile wait"><Pause class="icon" aria-hidden="true" /></span>
+          <div class="text"><p class="big">Paused{pause.since && ` ${since(pause.since)}`}</p><p class="quiet small">Only stores with it in their plan have it now. {pause.stores.length ? `${count(pause.stores.length, 'store')} ${pause.stores.length === 1 ? 'has' : 'have'} it again when you resume it.` : 'No store here lost it.'}</p></div>
+        </div>
+      </section>
     )}
-    <Heading title="Exceptions" note={feature ? 'Given or taken by hand' : exceptions.length ? String(exceptions.length) : undefined} />
-    <ul class="card">
-      {exceptions.map(({ store, state, on, ended, until, end }) => (
-        <li class="row">
-          <div class="text"><p class="font-medium"><StoreName store={store} /></p><p class="quiet small">{ended ? 'Ended' : feature ? '' : state}{ended || !feature ? ' · ' : ''}{until ? `until ${formatDay(until)}` : 'no end date'}</p></div>
-          {!ended && feature && <Status kind={on ? 'good' : 'none'}>{state}</Status>}
-          {!ended && <a class="button" data-opens="dialog" href={viewPath(store.test ? 'test' : 'live', end)}>End<span class="sr-only"> the exception for {store.domain}</span></a>}
-        </li>
-      ))}
-      <li class="row"><p class="text quiet">{exceptions.length ? 'An exception always wins.' : 'None. Give it to one store, or take it away there. That always wins.'}</p><a class="button" data-opens="dialog" href={inView(feature ? `/choose?action=feature&feature=${feature}` : '/choose?action=products')}>Add an exception</a></li>
-    </ul>
-    {use && (
+
+    <Heading title="Who gets it" note={count(has, 'store')} />
+    {facts.length ? <div class="card figures facts">{facts.map(({ stores, says, about }) => <div><span class="font-medium"><b>{stores.toLocaleString('en-GB')}</b> {says}</span><span class="quiet small wrap-anywhere">{about}</span></div>)}</div> : !has && <p class="card row quiet">No store here gets it now. It is in the {plans} plan.</p>}
+    {asides.length > 0 && <p class="note">{asides.join(' ')}</p>}
+
+    <Heading id="helped" title="Did it help?" />
+    <Helped detail={detail} whole={input.get('helped') === 'all'} all={to({ helped: 'all' }, '#helped')} />
+
+    <Heading id="list" title="Stores that have it" />
+    {shown.length ? <FeatureStores stores={shown} use={detail} /> : <p class="card row quiet">No store here has it now.</p>}
+    {shown.length < sorted.length && <a href={inView(to({ list: 'all' }, '#list'))} class="listing-foot">Show all {sorted.length.toLocaleString('en-GB')}</a>}
+
+    {pause && pause.stores.length > 0 && (
       <Fragment>
-        <Heading title="Changes by us" note={use.changes.length ? String(use.changes.length) : undefined} />
-        {use.changes.length ? <Story changes={use.changes} /> : <p class="card row quiet">Nobody changed anything yet.</p>}
+        <Heading title="Have it again when you resume it" />
+        <FeatureStores stores={pause.stores} use={detail} />
       </Fragment>
     )}
   </Page>

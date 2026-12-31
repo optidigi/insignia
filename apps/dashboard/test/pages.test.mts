@@ -71,20 +71,46 @@ test('who gets a feature is saved from both views, and only as it was shown', as
   assert.equal((await ask('busy', '/change?action=audience&feature=m5.copy-setup&to=plan')).status, 404);
 });
 
-test('a feature says which stores its numbers leave out', async () => {
-  assert.match(
-    mainOf((await ask('busy', '/features/m5.copy-setup')).html),
-    /We don’t know the plan of 7 stores\. 1 store has statistics off, so its use isn’t counted\./,
-  );
-  assert.match(mainOf((await ask('launch', '/features/m5.copy-setup')).html), /<b>–<\/b> stores used it/);
+test('a feature’s page says who gets it, whether it helped, and what can’t be known', async () => {
+  const read = async (sample: string, path: string) => textOf(mainOf((await ask(sample, `/features/${path}`)).html));
+  const tools = await read('quiet', 'm5.production-tools');
+  assert.match(tools, /3 given by us Asked for bulk downloads, until /);
+  assert.match(tools, /Too early to say more\. We gave it on .* there are 28 days to compare/);
+  assert.match(tools, /21 days before 21 days since/);
+  const copy = await read('busy', 'm5.copy-setup');
+  assert.match(copy, /28 days before 28 days since/);
+  assert.match(copy, /It was paused in between, until /);
+  assert.doesNotMatch(copy, /Too early/);
+  assert.match(await read('busy', 'm5.logo-later'), /Paused since .* 1 store has it again when you resume it/);
+  const unread = await read('stopped', 'm5.production-tools');
+  assert.match(unread, /Who uses it can’t be read now\..*PostHog doesn’t answer now/);
+  assert.doesNotMatch(unread, /Nobody used it|not yet|not since/);
+  assert.match(textOf(mainOf((await ask('stopped', '/features')).html)), /PostHog doesn’t answer now/);
 });
 
-test('Features shows no zero for use that can’t be read', async () => {
-  for (const path of ['/features', '/features/m5.copy-setup']) {
-    const { html } = await ask('stopped', path);
-    assert.match(html, /PostHog doesn’t answer now/, path);
-    assert.doesNotMatch(mainOf(html), /0 stores used it|<b>0<\/b> stores used it/, path);
-  }
+test('a feature is paused and resumed after saying who loses it, and only once', async () => {
+  const pause = (to: string) => `/features/pause?feature=m5.production-tools&to=${to}`;
+  const page = '/features/m5.production-tools';
+  const save = async (to: string, reason = 'Downloads fail') =>
+    ask('quiet', pause(to), { version: version((await ask('quiet', pause(to))).html), reason });
+  const { html } = await ask('quiet', pause('on'));
+  assert.match(textOf(mainOf(html)), /3 stores lose it bergkamp-teamwear-sample canal-street-caps-sample/);
+  assert.equal((await save('on', '')).status, 422);
+  assert.match((await save('on')).to ?? '', /^\/features\/m5\.production-tools\?saved=/);
+  const paused = textOf(mainOf((await ask('quiet', page)).html));
+  assert.match(paused, /Resume .*Paused since .*3 stores have it again when you resume it/);
+  assert.match(textOf(mainOf((await ask('quiet', '/features')).html)), /Paused\. Only the Pro plan has it/);
+  // It is paused already.
+  assert.deepEqual(await ask('quiet', pause('on')).then(({ status, to }) => [status, to]), [303, page]);
+  assert.match(textOf(mainOf((await ask('quiet', pause('off'))).html)), /3 stores get it/);
+  await save('off', 'Solved');
+  assert.doesNotMatch(textOf(mainOf((await ask('quiet', page)).html)), /Paused since/);
+});
+
+test('the chart of Stores and of one store name what we changed, also without scripts', async () => {
+  const chart = async (path: string) => textOf(mainOf((await ask('busy', path)).html));
+  assert.match(await chart('/stores?group=g2'), /We changed a feature Many orders at once: Asked for bulk downloads/);
+  assert.match(await chart('/stores/s34'), /We changed a feature Many orders at once: off for this store/);
 });
 
 test('made-up data never looks like production', async () => {
@@ -214,6 +240,9 @@ test('the words that were replaced are on none of these pages', async () => {
     '/system',
     '/privacy',
     '/features',
+    '/features/m5.production-tools',
+    '/features/m5.logo-later',
+    '/features/products',
   ])
     for (const view of ['', '/test']) {
       const text = textOf(mainOf((await ask('busy', path === '/' && view ? view : view + path)).html));
@@ -236,16 +265,17 @@ async function walk(start: string) {
     );
     if (to) links.push(to);
     // Sorting shows the same stores in another order, and one filter at a time is enough.
-    waiting.push(...links.filter((link) => !/[?&](?:sort|days|list)=|\/stores\?.*&/.test(link)));
+    // `/give` comes with the ticking of stores.
+    waiting.push(...links.filter((link) => !/[?&](?:sort|days|list)=|\/stores\?.*&|\/give\?/.test(link)));
   }
   return pages;
 }
 const inTest = (path: string) => /^\/test(?=[/?]|$)/.test(path);
-const isShared = (path: string) => /^(?:\/test)?\/(?:features|system|choose|change)/.test(path);
+const isShared = (path: string) => /^(?:\/test)?\/(?:features\/(?:who|pause)|system|change)/.test(path);
 
 test('no page shows a store of the other view, and its links stay in its own', async () => {
   const pages = await walk('/');
-  // System lists the changes of both views. Such a store's address leads to its own view.
+  // System, and what a setting of a feature changes, name stores of both views. Their address leads to their own view.
   const separate = [...pages].filter(([path, html]) => !isShared(path) && html.includes('<main'));
   assert.ok(separate.filter(([path]) => inTest(path)).length > 15);
   assert.ok(separate.filter(([path]) => !inTest(path)).length > 60);

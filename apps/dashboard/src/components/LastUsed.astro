@@ -1,17 +1,16 @@
 ---
-import type { FeatureStore } from '../data/types.ts';
+import type { FeatureDetail, FeatureStore } from '../data/types.ts';
 import { fullDay } from '../lib/days.ts';
 import { ago } from '../lib/format.ts';
+import { unusedText } from '../lib/helped.ts';
 
 /** When a store last used a feature, as far as that is counted. */
 interface Props {
   store: FeatureStore;
-  /** False when PostHog can't be read. */
-  read: boolean;
-  class: string;
+  use: Pick<FeatureDetail, 'used' | 'usedFrom'>;
 }
-const { store, read, class: extra } = Astro.props;
-const { lastUsed } = store;
+const { store, use } = Astro.props;
+const last = store.used?.at(-1);
 ---
 
-<p class:list={['quiet small', extra]}>{lastUsed ? <Fragment>Last used <time datetime={lastUsed} title={fullDay(lastUsed)} class="whitespace-nowrap">{ago(lastUsed, Astro.locals.data.now())}</time></Fragment> : !read ? 'Use not known' : store.statistics ? 'No use counted in 30 days' : 'Statistics off, so use isn’t counted'}</p>
+{last ? <time datetime={last} title={fullDay(last)}>{ago(last, Astro.locals.data.now())}</time> : <span class="quiet">{store.used ? unusedText(store.start?.since ?? null, use) : use.used.state === 'read' ? 'not counted' : 'not known'}</span>}
