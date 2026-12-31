@@ -22,6 +22,12 @@ const designer = (page: Page) => page.frameLocator('iframe');
 const amount = (page: Page, size: string) => designer(page).locator(`#quantity-3-${size}`);
 const card = async (page: Page) => (await page.locator('.mini').innerText()).split(/\s*\n\s*/).filter(Boolean);
 const closed = (page: Page) => page.locator('dialog').waitFor({ state: 'hidden' });
+/** Adds to the cart, and waits until the page takes presses again after a possible double one. */
+async function addToCart(page: Page) {
+  await designer(page).locator('.cart-button').click();
+  await closed(page);
+  await page.waitForTimeout(600);
+}
 const next = (page: Page) => designer(page).locator('.panel-footer .primary-button').click();
 async function open(page: Page) {
   await page.locator('.launch').click();
@@ -46,14 +52,14 @@ test('Add to cart shows the order on the page, with every original, until the de
   await amount(page, 'M').fill('12');
   await amount(page, 'L').fill('3');
   await next(page);
-  await ui.locator('.cart-button').click();
-  await closed(page);
+  await addToCart(page);
   const order = ['Classic T-shirt', 'Mint · M × 12, L × 3', 'Front · 28 × 28 cm', 'Left sleeve', '€501.75'];
   assert.deepEqual(await card(page), order);
   assert.equal(await page.locator('.color[aria-pressed=true]').getAttribute('aria-label'), 'Mint');
 
   await page.locator('#sheet').click();
   const downloads = page.getByRole('dialog').getByRole('link', { name: 'Download original' });
+  await downloads.last().waitFor();
   assert.deepEqual(
     await downloads.evaluateAll((links) =>
       links.map((link) => [link.getAttribute('download'), link.getAttribute('href')]),
@@ -78,10 +84,136 @@ test('Add to cart shows the order on the page, with every original, until the de
   ]);
   await page.locator('#lang').click();
 
+  await page.locator('.size[aria-pressed=true]').click();
+  assert.deepEqual(await card(page), order, 'pressing the size it has keeps the order');
   await page.locator('.color').first().click();
   await page.locator('.color').last().click();
   assert.deepEqual(await card(page), ['Classic T-shirt', 'Mint · M', 'Front · 28 × 28 cm']);
 });
+
+/** 90 × 60 pixels, too few for any size here. */
+const small = {
+  name: 'small.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAFoAAAA8CAAAAADDbvKZAAAAL0lEQVR42u3MQREAAAwCIEvav4op9tlBANIzUavVarVarVar1Wq1Wq1Wq9Xqb/UAypABYkM2zbkAAAAASUVORK5CYII=',
+    'base64',
+  ),
+};
+async function addSleeve(page: Page) {
+  const dialog = designer(page).getByRole('dialog');
+  await designer(page).getByRole('button', { name: 'Add artwork', exact: true }).click();
+  await dialog.getByRole('button', { name: /^Left sleeve/ }).click();
+  return dialog;
+}
+async function orderTwo(page: Page) {
+  await next(page);
+  await designer(page).locator('#quantity-0-M').fill('2');
+  await next(page);
+  await addToCart(page);
+  assert.match(await page.locator('.mini').innerText(), /M × 2/);
+}
+
+test('the order warns about its own artwork, each at its own size, and not about artwork that is not in it', async (t) => {
+  const page = await openSite(t, chromium);
+  const warning = page.locator('.receipt .warning');
+  await page.locator('input[type=file]').setInputFiles(small);
+  await warning.waitFor();
+  await open(page);
+  const dialog = await addSleeve(page);
+  await dialog.getByRole('button', { name: /Ridgeline/ }).click();
+  await designer(page).locator('.print-card-heading', { hasText: 'Centre front' }).click();
+  await designer(page).locator('.print-card.active').getByRole('button', { name: 'Remove artwork' }).click();
+  await orderTwo(page);
+  assert.equal(await warning.count(), 0);
+  await page.locator('#sheet').click();
+  await page.locator('.handoff').waitFor();
+  assert.equal(await page.locator('.handoff .warning').count(), 0);
+  await page.keyboard.press('Escape');
+  await closed(page);
+
+  await page.getByRole('button', { name: 'Sun Club', exact: true }).click();
+  await open(page);
+  await (await addSleeve(page)).locator('input[type=file]').setInputFiles(small);
+  await designer(page).locator('.print-card', { hasText: 'small.png' }).waitFor();
+  await orderTwo(page);
+  await warning.waitFor();
+  await page.locator('#sheet').click();
+  assert.match(
+    await page.locator('.handoff .warning').innerText(),
+    /^Left sleeve: Low resolution\. For a sharp print, use at least \d+ × \d+ px\.$/,
+  );
+});
+
+test('before an order the files show the design of the page', async (t) => {
+  const page = await openSite(t, chromium);
+  await page.locator('#sheet').click();
+  await page.locator('.handoff').waitFor();
+  assert.deepEqual(await page.locator('.handoff dt').allInnerTexts(), [
+    'Position',
+    'Method',
+    'Decoration size',
+    'Artwork size',
+  ]);
+});
+
+test('the second press of a double press on Add to cart does nothing on the page', async (t) => {
+  const page = await openSite(t, chromium, { width: 390, height: 780 });
+  await open(page);
+  await next(page);
+  await designer(page).locator('#quantity-0-M').fill('2');
+  await next(page);
+  const button = await designer(page).locator('.cart-button').boundingBox();
+  assert.ok(button);
+  const [x, y] = [button.x + button.width / 2, button.y + button.height / 2];
+  await page.mouse.click(x, y);
+  await closed(page);
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(600);
+  assert.equal(await page.locator('dialog').isVisible(), false);
+  assert.match(await page.locator('.mini').innerText(), /M × 2/);
+  await open(page);
+});
+
+test('a look without a change keeps “Drag me”', async (t) => {
+  const page = await openSite(t, chromium);
+  await open(page);
+  await page.keyboard.press('Escape');
+  await closed(page);
+  assert.equal(await page.locator('.cursor').isVisible(), true);
+  await open(page);
+  await designer(page).getByRole('button', { name: 'Choose Mint', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await closed(page);
+  assert.equal(await page.locator('.cursor').count(), 0);
+});
+
+for (const way of ['requestClose', 'close'] as const)
+  test(`a system Back (${way}) during an upload asks first, and page and window keep the same artwork`, async (t) => {
+    const page = await openSite(t, chromium, { width: 390, height: 780 });
+    // An upload that waits until the test lets it finish.
+    await page.evaluate(() => {
+      const { decode } = HTMLImageElement.prototype;
+      HTMLImageElement.prototype.decode = async function () {
+        await new Promise<void>((resolve) => addEventListener('finish-upload', () => resolve(), { once: true }));
+        return decode.call(this);
+      };
+    });
+    const back = () => page.locator('dialog').evaluate((dialog: HTMLDialogElement, name) => dialog[name](), way);
+    await open(page);
+    const ui = designer(page);
+    await ui.locator('.artwork-choice').first().click();
+    await ui.getByRole('dialog').locator('input[type=file]').setInputFiles(small);
+    await ui.getByRole('dialog').getByRole('button', { name: 'Cancel upload' }).waitFor();
+    await back();
+    await ui.getByRole('dialog').getByRole('button', { name: 'Keep uploading' }).click();
+    await page.evaluate(() => dispatchEvent(new Event('finish-upload')));
+    await ui.getByRole('dialog').waitFor({ state: 'detached' });
+    await ui.getByText('small.png').first().waitFor();
+    await back();
+    await closed(page);
+    assert.match((await page.locator('.model .print img').getAttribute('src')) ?? '', /^data:image\/png/);
+  });
 
 test('closing halfway asks nothing, shows the design on the page and keeps the quantities until it changes there', async (t) => {
   const page = await openSite(t, chromium);
@@ -169,6 +301,10 @@ for (const engine of [chromium, firefox])
     await page.locator('.launch').click();
     await held();
     await page.reload();
+    await released();
+    // Forward to the entry that is still there: it steps back by itself.
+    await go(1);
+    await page.waitForTimeout(500);
     await released();
     await page.goBack();
     await page.waitForURL(/privacy/);

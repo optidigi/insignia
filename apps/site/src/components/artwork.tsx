@@ -16,13 +16,14 @@ import { type Art, methods, position, positionOf, productName, samples, shirts }
 
 type Point = { x: number; y: number };
 /** The order on the page: the shown design, or what the Designer added to the cart. */
-type DemoOrder = { placed: Placed[]; color: number; lines: string[]; count: number; total?: string };
-type DemoData = Shown & {
-  colorName: string;
-  dimension: string;
-  warn: ReturnType<typeof lowResolution>;
-  order: DemoOrder;
+type DemoOrder = {
+  placed: (Placed & { warn: ReturnType<typeof lowResolution> })[];
+  color: number;
+  lines: string[];
+  count: number;
+  total?: string;
 };
+type DemoData = Shown & { colorName: string; dimension: string; order: DemoOrder };
 export type Panel = 'designer' | 'sheet';
 export type SectionProps = { t: Translate; data: DemoData; open: (panel: Panel, event?: MouseEvent) => void };
 export type EditorProps = { t: Translate; moved: boolean; change: (next: Print, moved?: boolean) => void };
@@ -175,8 +176,15 @@ export function Viewer({
   keyboard,
   theme,
   shown,
+  requestClose,
   ...host
-}: Host & { active: boolean; keyboard: boolean; theme: string; shown: Shown }) {
+}: Host & {
+  active: boolean;
+  keyboard: boolean;
+  theme: string;
+  shown: Shown;
+  requestClose: { current: () => void };
+}) {
   const { t, close } = host;
   const [state, setState] = useState<'opening' | 'open' | 'failed'>('opening');
   const designer = useRef<ReturnType<Window['startDesigner']>>(undefined);
@@ -189,7 +197,7 @@ export function Viewer({
     const backEntry = import('../../../../frontend/designer/src/back-entry');
     let left = false;
     void backEntry.then(({ holdBackEntry }) => {
-      if (!left) holdBackEntry(owner, () => (designer.current ? designer.current.requestClose() : close()));
+      if (!left) holdBackEntry(owner, () => requestClose.current());
     });
     return () => {
       left = true;
@@ -213,6 +221,7 @@ Object.defineProperty(window, 'localStorage', { value: {
           onLoad={(e) => {
             try {
               designer.current = e.currentTarget.contentWindow!.startDesigner({ ...shown, ...host });
+              requestClose.current = designer.current.requestClose;
               setState('open');
             } catch (error) {
               console.error(error);
@@ -240,7 +249,22 @@ Object.defineProperty(window, 'localStorage', { value: {
   );
 }
 export function Sheet({ data, t, close }: { data: DemoData; t: Translate; close: () => void }) {
-  const { dimension, warn, order } = data;
+  const { dimension, order } = data;
+  const rows = order.placed.flatMap(({ print }) => {
+    const place = positionOf(print);
+    const name = t(...place.name);
+    const method = t(...methods.find(({ id }) => id === print.method)!.label);
+    const size = place.dimensions[print.size] + ' cm';
+    return order.total
+      ? [[name, `${method} · ${size}`]]
+      : [
+          [t('Position', 'Positie'), name],
+          [t('Method', 'Methode'), method],
+          [t('Decoration size', 'Decoratieformaat'), size],
+        ];
+  });
+  if (order.placed.some(({ print }) => print.id === position.id))
+    rows.push([t('Artwork size', 'Formaat ontwerp'), dimension]);
   const files = order.placed.filter(({ art }, i) => order.placed.findIndex((other) => other.art.url === art.url) === i);
   return (
     <>
@@ -275,33 +299,25 @@ export function Sheet({ data, t, close }: { data: DemoData; t: Translate; close:
           </p>
           <Shirt {...data} {...order} />
           <dl>
-            {order.placed.map(({ print }) => {
-              const place = positionOf(print);
-              const method = methods.find(({ id }) => id === print.method)!;
-              return (
-                <div>
-                  <dt>{t(...place.name)}</dt>
-                  <dd>
-                    {t(...method.label)} · {place.dimensions[print.size]} cm
-                  </dd>
-                </div>
-              );
-            })}
-            {order.placed.some(({ print }) => print.id === position.id) && (
+            {rows.map(([dt, dd]) => (
               <div>
-                <dt>{t('Artwork size', 'Formaat ontwerp')}</dt>
-                <dd>{dimension}</dd>
+                <dt>{dt}</dt>
+                <dd>{dd}</dd>
               </div>
-            )}
+            ))}
           </dl>
-          {warn && (
-            <p class="warning">
-              {t(
-                'Low resolution. For a sharp print, use at least ',
-                'Lage resolutie. Gebruik voor een scherp resultaat minimaal ',
-              )}
-              {warn.width} × {warn.height} px.
-            </p>
+          {order.placed.map(
+            ({ print, warn }) =>
+              warn && (
+                <p class="warning">
+                  {order.placed.length > 1 && t(...positionOf(print).name) + ': '}
+                  {t(
+                    'Low resolution. For a sharp print, use at least ',
+                    'Lage resolutie. Gebruik voor een scherp resultaat minimaal ',
+                  )}
+                  {warn.width} × {warn.height} px.
+                </p>
+              ),
           )}
         </div>
       </div>

@@ -616,7 +616,7 @@ Escape does exactly what Close does. An open dialog closes first. An edited desi
 - A browser may skip an entry that was added without a click in between, so repeated Back can still leave the page. If Safari refuses the entry, Back leaves the page.
 - Closing goes through `history.back()`, so the theme's `popstate` listeners may run, with the state from when the Designer opened. A theme that reloads on every `popstate` does so. The saved draft is then offered again.
 
-**On the marketing site** the same Designer opens with an example product and example prices, and says so. Closing never asks: the page shows the design, and the window keeps the quantities until the design changes on the page. Add to cart shows the order on the page. Nothing is sent, and no choice made in the window is stored.
+**On the marketing site** the same Designer opens with an example product and example prices, and says so. Closing never asks: the page shows the design, and the window keeps the quantities until the design, the language or light and dark changes on the page. Add to cart shows the order on the page. Nothing is sent, and no choice made in the window is stored.
 
 #### In the Designer
 

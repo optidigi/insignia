@@ -315,10 +315,22 @@ test('a host that keeps the design starts in its colour, follows it and is never
   await withDesigner(
     async (page) => {
       await page.locator('.color-label', { hasText: 'Navy' }).waitFor();
-      await page.getByRole('status').filter({ hasText: 'Example prices' }).waitFor();
+      const notice = page.getByRole('status').filter({ hasText: 'Example prices' });
+      await page.setViewportSize({ width: 320, height: 700 });
+      await notice.evaluate((element) => {
+        element.textContent = 'Example prices of a shop that does not exist';
+      });
+      const [name, header] = await Promise.all([
+        page.getByRole('heading', { level: 1 }).boundingBox(),
+        page.locator('.app-header').boundingBox(),
+      ]);
+      const [below, steps] = await Promise.all([notice.boundingBox(), page.locator('.steps').boundingBox()]);
+      assert.ok(name && header && below && steps);
+      assert.ok(name.y >= header.y + 4 && below.y + below.height <= steps.y, 'the notice fits between name and steps');
+      await page.setViewportSize({ width: 1280, height: 900 });
       await page.getByRole('button', { name: 'Choose White', exact: true }).click();
       await page.locator('.color-label', { hasText: 'White' }).waitFor();
-      assert.deepEqual(await page.evaluate(() => window.fixture.colors), ['navy', 'white']);
+      await page.waitForFunction(() => window.fixture.colors.join() === 'navy,white');
       await page.getByRole('button', { name: 'Choose quantities', exact: true }).click();
       await page.locator('input[inputmode=numeric]').first().fill('4');
       assert.equal(await unloadAsks(page), false);

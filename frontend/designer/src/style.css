@@ -2200,6 +2200,13 @@ button svg {
     grid-template-rows: minmax(0, 1fr);
     min-height: 72px;
   }
+  /* A notice above the steps can take two lines. */
+  .app:not(.admin-preview) .app-header:has(.admin-preview-omitted) {
+    grid-template-rows: auto auto;
+  }
+  .app:not(.admin-preview) .header-product:has(.admin-preview-omitted) {
+    padding-block: 8px 4px;
+  }
 }
 
 /* Post-order artwork page: what the store received. */

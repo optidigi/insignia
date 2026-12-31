@@ -4,7 +4,7 @@ import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { printAtSize, resolvePrintCenter } from '../../../../frontend/designer/src/position-geometry';
 import { type EditorProps, type Panel, photos, ratio, type SectionProps, Sheet, Shirt, Viewer } from './artwork';
-import type { Order, Shown } from './designer';
+import type { Order, Placed, Shown } from './designer';
 import { lessMotion, motion, slide } from './motion';
 import { Footer, Header, I, type Lang, pathsFor } from './navigation';
 import {
@@ -214,7 +214,7 @@ function Studio({
                   type="button"
                   class="size"
                   aria-pressed={i === print.size}
-                  onClick={() => change(printAtSize(print, i, photos, ratio(art)))}
+                  onClick={() => i !== print.size && change(printAtSize(print, i, photos, ratio(art)))}
                 >
                   {dim} cm
                 </button>
@@ -270,7 +270,9 @@ function Studio({
               <I n="check" />
               {t('Production sheet', 'Productieblad')}
             </div>
-            {order.current.warn && <span class="warning">{t('Low resolution', 'Lage resolutie')}</span>}
+            {ordered.placed.some(({ warn }) => warn) && (
+              <span class="warning">{t('Low resolution', 'Lage resolutie')}</span>
+            )}
             <button type="button" id="sheet" onClick={() => open('sheet')}>
               {t('View order files', 'Bekijk bestanden')}
               <I n="arrow" />
@@ -280,6 +282,18 @@ function Studio({
       </div>
     </section>
   );
+}
+/** The second press of a double press on Add to cart would land on the page behind it. */
+function ignorePresses() {
+  const ignore = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const presses = ['pointerdown', 'pointerup', 'click'];
+  for (const press of presses) window.addEventListener(press, ignore, true);
+  setTimeout(() => {
+    for (const press of presses) window.removeEventListener(press, ignore, true);
+  }, 500);
 }
 export function Home({ language }: { language: Lang }) {
   const [lang, setLang] = useState(language);
@@ -317,18 +331,21 @@ export function Home({ language }: { language: Lang }) {
   const colorsText = colorNames.map((name) => t(...name));
   /** What the Designer added to the cart, until the design changes here. */
   const [added, setAdded] = useState<Order>();
-  const area = position.printAreasMm[print.size];
-  const dimension = centimetres(fitSize(area, ratio(art)), lang);
+  const dimension = centimetres(fitSize(position.printAreasMm[print.size], ratio(art)), lang);
+  const judged = (placed: Placed[]) =>
+    placed.map((entry) => ({
+      ...entry,
+      warn: lowResolution(entry.art.pixels, positionOf(entry.print).printAreasMm[entry.print.size]),
+    }));
   const data = {
     print,
     art,
     color,
     colorName: colorsText[color],
     dimension: dimension ? dimension + ' cm' : t('Check size', 'Controleer formaat'),
-    warn: lowResolution(art.pixels, area),
     order: added
       ? {
-          placed: added.placed,
+          placed: judged(added.placed),
           color: added.items.some((item) => item.color === color) ? color : added.items[0].color,
           lines: colorsText.flatMap((name, i) => {
             const own = added.items.filter((item) => item.color === i);
@@ -337,7 +354,7 @@ export function Home({ language }: { language: Lang }) {
           count: added.items.reduce((sum, { amount }) => sum + amount, 0),
           total: new Intl.NumberFormat(lang, { style: 'currency', currency }).format(added.total / 100),
         }
-      : { placed: [{ art, print }], color, lines: [colorsText[color] + ' · M'], count: 1 },
+      : { placed: judged([{ art, print }]), color, lines: [colorsText[color] + ' · M'], count: 1 },
   };
   useEffect(() => {
     if (panel) dialog.current?.showModal();
@@ -362,13 +379,14 @@ export function Home({ language }: { language: Lang }) {
     setColor(i);
   }
   function choose(a: Art) {
-    edited();
+    if (a !== art) edited();
     generation.current++;
     setError(false);
     setPrint((print) => printAtSize(print, print.size, photos, ratio(a)));
     setArt(a);
   }
   function reset() {
+    edited();
     choose(samples[0]);
     setColor(0);
     setMoved(false);
@@ -411,6 +429,8 @@ export function Home({ language }: { language: Lang }) {
   /** The key of the loaded Designer, and what is in it. */
   const [viewer, setViewer] = useState(0);
   const session = useRef<{ lang: Lang; theme: string; shown?: Shown; order?: Order }>(null);
+  const requestClose = useRef(close);
+  const closing = useRef(false);
   function open(target: Panel, event?: MouseEvent) {
     keyboard.current = event?.detail === 0;
     setPanel(target);
@@ -418,24 +438,36 @@ export function Home({ language }: { language: Lang }) {
     const { theme = 'light' } = document.documentElement.dataset;
     if (viewer && session.current?.lang === lang && session.current.theme === theme) return;
     session.current = { lang, theme };
+    requestClose.current = close;
     setViewer(Date.now());
   }
   function closed() {
+    // A browser can close the dialog by itself, without asking: the Designer decides here too.
+    if (panel === 'designer' && !closing.current) {
+      dialog.current?.showModal();
+      requestClose.current();
+      return;
+    }
+    closing.current = false;
     setPanel(null);
     if (panel !== 'designer') return;
     const { shown, order } = session.current!;
     // An unfinished opening starts again.
     if (!shown) return setViewer(0);
     const samePrint = JSON.stringify(shown.print) === JSON.stringify(print);
-    if (order || shown.art.url !== art.url || !samePrint || shown.color !== color) setAdded(order);
+    const changed = shown.art.url !== art.url || !samePrint || shown.color !== color;
+    if (order || changed) setAdded(order);
+    if (changed) setMoved(true);
     // The page's own design keeps its tile pressed.
     setArt([...samples, art].find(({ url }) => url === shown.art.url) ?? shown.art);
     setPrint(shown.print);
     setColor(shown.color);
-    setMoved(true);
-    if (order) setViewer(0);
+    if (!order) return;
+    setViewer(0);
+    ignorePresses();
   }
   function close() {
+    closing.current = true;
     dialog.current?.close();
   }
   useEffect(() => {
@@ -480,6 +512,11 @@ export function Home({ language }: { language: Lang }) {
         ref={dialog}
         class={panel || ''}
         onClose={closed}
+        onCancel={(event) => {
+          if (panel !== 'designer' || !event.cancelable) return;
+          event.preventDefault();
+          requestClose.current();
+        }}
         closedby="any"
         aria-label={panel === 'designer' ? 'Insignia Designer' : t('Sample order', 'Voorbeeldbestelling')}
       >
@@ -496,7 +533,7 @@ export function Home({ language }: { language: Lang }) {
             order={(order) => {
               session.current!.order = order;
             }}
-            {...{ lang, read, close, t }}
+            {...{ lang, read, close, requestClose, t }}
           />
         )}
         {panel === 'sheet' && <Sheet {...{ data, t, close }} />}
