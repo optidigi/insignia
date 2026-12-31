@@ -1,11 +1,10 @@
 -- The database role of the owners' dashboard. The schema owner runs this once, after migration
--- 20261231000400, and again whenever this file changes: it takes back every grant first. The password is set apart.
+-- 20261231000900, and again whenever this file changes: it takes back every grant first. The password is set apart.
 -- Only columns that the screens show. Never a token, envelope, ciphertext, payload, design, or a shopper's data.
 BEGIN;
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.installation_generations'::regclass
-      AND attname = 'development_store' AND NOT attisdropped) THEN
-    RAISE EXCEPTION 'migration 20261231000400 first';
+  IF to_regclass('public.store_groups') IS NULL THEN
+    RAISE EXCEPTION 'migration 20261231000900 first';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_dashboard') THEN
     CREATE ROLE insignia_dashboard LOGIN;
@@ -61,8 +60,11 @@ GRANT SELECT (version) ON public.schema_migrations TO insignia_dashboard;
 -- The changes. The change log is only added to, with the database's own time.
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.feature_settings, public.store_exceptions, public.test_stores
   TO insignia_dashboard;
-GRANT SELECT, INSERT (operator, shop_id, action, subject, old_value, new_value, reason) ON public.operator_changes
-  TO insignia_dashboard;
+GRANT SELECT, INSERT (operator, shop_id, action, subject, old_value, new_value, reason, group_name)
+  ON public.operator_changes TO insignia_dashboard;
+-- Groups of stores, which no other role may read.
+GRANT SELECT, INSERT (name), UPDATE (name), DELETE ON public.store_groups TO insignia_dashboard;
+GRANT SELECT, INSERT, DELETE ON public.store_group_members TO insignia_dashboard;
 GRANT EXECUTE ON FUNCTION public.turn_statistics_off(text, boolean) TO insignia_dashboard;
 -- Trying again: an order that couldn't be read, and files that couldn't be deleted.
 GRANT SELECT (shop_id, installation_generation, order_id, order_updated_at, failure_kind, skipped_at, last_attempt_at,

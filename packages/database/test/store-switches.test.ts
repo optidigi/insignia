@@ -23,6 +23,7 @@ const none = ({ shopId }: { shopId: string }) => ({
   testStore: false,
   developmentStore: false,
   audiences: {},
+  paused: [],
   exceptions: {},
 });
 

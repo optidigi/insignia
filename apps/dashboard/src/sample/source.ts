@@ -1,3 +1,4 @@
+import { isChanged, type SwitchEvent, storeOutcome } from '@insignia/application';
 import {
   browserErrorReport,
   type ErrorReport,
@@ -176,6 +177,8 @@ function build(sample: SampleName, now: number) {
   stores.push(...[...names, 'studio-north-dev'].map(testStore));
   const problems: StoredProblem[] = [];
   const audiences: { [feature in FeatureId]?: Audience } = {};
+  const paused = new Set<FeatureId>();
+  const groups: { id: string; name: string; storeIds: string[] }[] = [];
   const passedOn: (Reported & { test: boolean })[] = [];
   const log: (Omit<LoggedChange, 'store'> & { storeId: string | null; test: boolean })[] = [];
   /** Installations that ended, of a store that came back or is erased. */
@@ -215,6 +218,7 @@ function build(sample: SampleName, now: number) {
       change,
       subject,
       report,
+      group: null,
       reason,
       test: false,
     });
@@ -278,6 +282,13 @@ function build(sample: SampleName, now: number) {
     quarry.plan = null;
     const ended = store('gouden-draad');
     ended.plan = seen('none', now - 5 * HOUR);
+    groups.push({
+      id: 'g1',
+      name: 'Launch partners',
+      storeIds: ['boomgaard-shirts', 'copperline-goods', 'greenhouse-totes', 'kaap-noord', 'oak-street-aprons'].map(
+        (name) => store(name).id,
+      ),
+    });
     audiences['m5.copy-setup'] = 'test_stores';
     audiences['m5.production-tools'] = 10;
     const [given, taken] = [store('slow-sunday'), store('oak-street-aprons')];
@@ -457,7 +468,7 @@ function build(sample: SampleName, now: number) {
     }
     problem('connection-lost', 't4', 26 * HOUR, { code: 'reauth-required' });
   }
-  return { stores, problems, passedOn, audiences, log, requests, earlier };
+  return { stores, problems, passedOn, audiences, paused, groups, log, requests, earlier };
 }
 
 /** As web, worker and the Designer report them. */
@@ -634,6 +645,9 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       case 'audience':
         state.audiences[change.feature] = change.to;
         return;
+      case 'pause':
+        state.paused[change.to === 'on' ? 'add' : 'delete'](change.feature);
+        return;
       case 'retry':
       case 'handled':
         state.problems = state.problems.filter(({ id }) => id !== change.problemId);
@@ -648,10 +662,69 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
   };
   const switches = () => ({
     audiences: { ...state.audiences },
+    paused: [...state.paused],
     exceptions: state.stores.flatMap(({ id, exceptions }) => exceptions.map((one) => ({ ...one, storeId: id }))),
   });
+  const isTaken = (name: string, id?: string) =>
+    state.groups.some((group) => group.id !== id && group.name.toLowerCase() === name.toLowerCase());
   return {
     now: clock,
+    async history() {
+      return [...state.log]
+        .sort((a, b) => a.at.localeCompare(b.at))
+        .flatMap(({ at, change, group }): SwitchEvent[] => {
+          if (change.action === 'audience') return [{ at, kind: 'audience', feature: change.feature, to: change.to }];
+          if (change.action === 'pause')
+            return [{ at, kind: 'paused', feature: change.feature, to: change.to === 'on' }];
+          if (change.action === 'test-store')
+            return [{ at, kind: 'test-store', storeId: change.storeId, to: change.to === 'on' }];
+          if (change.action !== 'feature') return [];
+          const { feature, storeId, to, until } = change;
+          const exception = to === 'default' ? null : { allowed: to === 'on', endsAt: until };
+          return [{ at, kind: 'exception', feature, storeId, to: exception, group }];
+        });
+    },
+    groups: async () => state.groups.map((group) => ({ ...group, storeIds: [...group.storeIds] })),
+    async makeGroup(name, storeIds) {
+      if (isTaken(name)) return 'name-taken';
+      const id = `g${Math.max(0, ...state.groups.map((group) => Number(group.id.slice(1)))) + 1}`;
+      state.groups.push({ id, name, storeIds: [...storeIds] });
+      return { id };
+    },
+    async renameGroup(id, name) {
+      const group = state.groups.find((one) => one.id === id);
+      if (!group) return 'gone';
+      if (isTaken(name, id)) return 'name-taken';
+      group.name = name;
+      return 'saved';
+    },
+    async deleteGroup(id) {
+      const left = state.groups.filter((group) => group.id !== id);
+      if (left.length === state.groups.length) return 'gone';
+      state.groups = left;
+      return 'saved';
+    },
+    async changeGroup(id, { add, remove }) {
+      const group = state.groups.find((one) => one.id === id);
+      if (!group) return 'gone';
+      group.storeIds = [...new Set([...group.storeIds, ...add])].filter((one) => !remove.includes(one));
+      return 'saved';
+    },
+    async writeStores({ action, feature, until, groupId }, seen, seenAt, by, reason) {
+      const to = action === 'take-back' ? 'default' : 'on';
+      const group = state.groups.find(({ id }) => id === groupId)?.name ?? null;
+      const ids = seen
+        .filter((one) => isChanged(storeOutcome(action, one, feature, seenAt)))
+        .map(({ shopId: storeId }) => {
+          const made: Change = { action: 'feature', storeId, feature, to, until: to === 'on' ? until : null };
+          change(made, by, false);
+          const id = `c${state.log.length + 1}`;
+          const line = { id, at: iso(time()), by, storeId, change: made, reason, group };
+          state.log.push({ ...line, subject: null, report: false, test: false });
+          return id;
+        });
+      return ids.length ? { ids } : 'unchanged';
+    },
     async stores() {
       return state.stores.map(facts);
     },
@@ -720,7 +793,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
               : { count: 0, oldestAt: null },
         posthog: sample === 'busy' ? { waiting: 1, oldestAt: iso(started - 8 * DAY) } : { waiting: 0, oldestAt: null },
         monitor: { backupAt: iso(sample === 'stopped' ? started - 31 * HOUR : started - 7 * HOUR), overdue: 0 },
-        schema: { version: '20261231000800', pending: 0 },
+        schema: { version: '20261231000900', pending: 0 },
         commit: '818b47cca',
       };
     },
@@ -741,7 +814,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
       const subject = seen.error ? `“${seen.error.title}”` : (about?.subject ?? null);
       const report = made.action === 'asked' && (!about || toldTo(about.kind) === 'report');
       const storeId = 'storeId' in made ? made.storeId : (about?.storeId ?? null);
-      state.log.push({ id, at: iso(time()), by, storeId, change: made, subject, report, reason, test });
+      state.log.push({ id, at: iso(time()), by, storeId, change: made, subject, report, group: null, reason, test });
       return { id };
     },
   };

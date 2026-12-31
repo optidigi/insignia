@@ -54,6 +54,7 @@ test('the screens say how many products the application gives, for every plan an
           })),
         switches: async () => ({
           audiences: {},
+          paused: [],
           exceptions: exception ? [{ ...exception, storeId: 's1', name: PRODUCTS, allowed: true }] : [],
         }),
       }));
@@ -74,6 +75,7 @@ test('the screens say how many products the application gives, for every plan an
             testStore: false,
             developmentStore: false,
             audiences: {},
+            paused: [],
             exceptions: one ? { [PRODUCTS]: { ...one, allowed: true } } : {},
           },
           now,
@@ -86,7 +88,7 @@ test('a store says what it may use and why, and an unknown plan is never shown a
   const facts = (over: Partial<StoreFacts>, switches: Partial<Switches> = {}) =>
     sample((source) => ({
       stores: async () => (await source.stores()).map((store) => (store.id === 's1' ? { ...store, ...over } : store)),
-      switches: async () => ({ audiences: { 'm5.copy-setup': 'everyone' }, exceptions: [], ...switches }),
+      switches: async () => ({ audiences: { 'm5.copy-setup': 'everyone' }, paused: [], exceptions: [], ...switches }),
     }));
   const said = async (dashboard: ReturnType<typeof facts>) => {
     const store = await dashboard.store('s1');
@@ -111,7 +113,7 @@ test('a store says what it may use and why, and an unknown plan is never shown a
   const uses = async (plan: KnownPlan | null) => {
     const dashboard = sample((source) => ({
       stores: async () => (await source.stores()).map((store) => ({ ...store, plan })),
-      switches: async () => ({ audiences: { 'm5.copy-setup': 'everyone' }, exceptions: [] }),
+      switches: async () => ({ audiences: { 'm5.copy-setup': 'everyone' }, paused: [], exceptions: [] }),
     }));
     const { features, merchants } = await dashboard.features();
     const { has, by } = features.find(({ feature }) => feature === 'm5.copy-setup') ?? {};
@@ -602,6 +604,7 @@ function few({ audience = 'plan', exceptions = [] }: Few = {}, more: Partial<Sou
       },
       switches: async () => ({
         audiences: { [TOOLS]: state.audience },
+        paused: [],
         exceptions: exceptions.map((one) => ({ ...one, name: TOOLS, places: null })),
       }),
       write: async (change, seen) => {

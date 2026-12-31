@@ -58,6 +58,7 @@ const byPlan: StoreSwitches = {
   testStore: false,
   developmentStore: false,
   audiences: {},
+  paused: [],
   exceptions: {},
 };
 const context = (now: Date, switches = byPlan) => ({

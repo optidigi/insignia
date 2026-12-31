@@ -131,7 +131,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
        WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','m','f') AND a.attnum>0 AND NOT a.attisdropped
          AND has_column_privilege(c.oid, a.attnum, p.privilege) ORDER BY 1, 2`,
     );
-    const may = (privilege: string, skip = /^(feature_settings|store_exceptions|test_stores)\./) =>
+    const may = (privilege: string, skip = /^(feature_settings|store_exceptions|test_stores|store_group_members)\./) =>
       rows.filter((row) => row.privilege === privilege && !skip.test(row.at)).map(({ at }) => at);
     expect(
       may('SELECT').filter((at) => /envelope|secret|token|payload|hash|digest|key|draft|email|manifest/.test(at)),
@@ -150,18 +150,27 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       'purchase_discovery_skips.last_attempt_at',
       'purchase_discovery_skips.skipped_at',
       'shops.updated_at',
+      'store_groups.name',
     ]);
-    expect(may('INSERT')).toEqual(
-      ['action', 'new_value', 'old_value', 'operator', 'reason', 'shop_id', 'subject'].map(
+    expect(may('INSERT')).toEqual([
+      ...['action', 'group_name', 'new_value', 'old_value', 'operator', 'reason', 'shop_id', 'subject'].map(
         (column) => `operator_changes.${column}`,
       ),
-    );
+      'store_groups.name',
+    ]);
+    expect(may('UPDATE', /^$/).filter((at) => at.startsWith('store_group_members.'))).toEqual([]);
     expect(may('REFERENCES', /^$/)).toEqual([]);
     const { rows: tables } = await pool.query(
       `SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p','v')
          AND has_table_privilege(oid, 'DELETE,TRUNCATE,TRIGGER') ORDER BY 1`,
     );
-    expect(tables.map(({ relname }) => relname)).toEqual(['feature_settings', 'store_exceptions', 'test_stores']);
+    expect(tables.map(({ relname }) => relname)).toEqual([
+      'feature_settings',
+      'store_exceptions',
+      'store_group_members',
+      'store_groups',
+      'test_stores',
+    ]);
     const { rows: functions } = await pool.query(
       `SELECT proname FROM pg_proc WHERE pronamespace='public'::regnamespace AND prosecdef
          AND prorettype NOT IN ('trigger'::regtype,'event_trigger'::regtype) AND has_function_privilege(oid, 'EXECUTE')`,

@@ -1,5 +1,6 @@
 export * from './artwork/artwork.js';
 export * from './delivery/outbox.js';
+export * from './entitlement/feature-stores.js';
 export * from './entitlement/provider-policy.js';
 export * from './idempotency/command.js';
 export * from './keys/crypto.js';

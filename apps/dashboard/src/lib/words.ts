@@ -85,6 +85,7 @@ export const reasonNames: Record<FeatureReason, string> = {
   everyone: 'Every store has it',
   given: 'Given by hand',
   taken: 'Taken by hand',
+  paused: 'Paused',
   'plan-unknown': 'Plan not known',
   none: 'Not in their plan',
 };
@@ -108,6 +109,7 @@ export function featureReason({ why, on, exception }: StoreFeature, plan: KnownP
   if (why === 'test_stores') return 'because it is a test store';
   if (why === 'everyone') return 'on for every store';
   if (why === 'share') return 'chosen by the percentage';
+  if (why === 'paused') return 'we paused it, except for a plan that has it';
   if (why === 'plan-unknown')
     return `${exception && !exception.ended ? 'extra for this store, but it ' : ''}depends on the plan, which we don’t know`;
   return `${on ? 'part of' : 'not in'} ${plan ? planNames[plan.plan] : 'the plan'}`;
@@ -260,6 +262,8 @@ export function changeText({ change, subject, report }: Pick<LoggedChange, 'chan
       return change.erase ? 'turned off statistics and had the old ones deleted' : 'turned off statistics';
     case 'audience':
       return `set “${featureName(change.feature)}” to: ${whoText(change.feature, change.to)}`;
+    case 'pause':
+      return `${change.to === 'on' ? 'paused' : 'resumed'} “${featureName(change.feature)}”`;
     case 'retry':
       return `tried again${subject ? `: ${subject}` : ''}`;
     case 'handled':
