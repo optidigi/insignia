@@ -5,6 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { printAtSize, resolvePrintCenter } from '../../../../frontend/designer/src/position-geometry';
 import { type EditorProps, type Panel, photos, ratio, type SectionProps, Sheet, Shirt, Viewer } from './artwork';
 import type { Order, Placed, Shown } from './designer';
+import { MerchantDemo } from './merchant/demo';
+import type { Store } from './merchant/model';
 import { lessMotion, motion, slide } from './motion';
 import { Footer, Header, I, type Lang, pathsFor } from './navigation';
 import {
@@ -430,7 +432,13 @@ export function Home({ language }: { language: Lang }) {
   /** The key of the loaded Designer, and what is in it. */
   const [viewer, setViewer] = useState(0);
   const session = useRef<{ lang: Lang; theme: string; shown?: Shown; order?: Order }>(null);
+  /** The merchant's settings, for a Designer of their own: the page keeps its Designer and design. */
+  const [store, setStore] = useState<Store>();
+  /** Undefined until its first opening. */
+  const [merchant, showMerchant] = useState<boolean>();
   const requestClose = useRef(close);
+  const requestPreviewClose = useRef(close);
+  const askToClose = () => (store ? requestPreviewClose : requestClose).current();
   const closing = useRef(false);
   function open(target: Panel, event?: MouseEvent) {
     keyboard.current = event?.detail === 0;
@@ -439,9 +447,15 @@ export function Home({ language }: { language: Lang }) {
     const { theme = 'light' } = document.documentElement.dataset;
     if (session.current?.lang !== lang || session.current.theme !== theme) setViewer(0);
   }
+  function preview(chosen: Store, event: MouseEvent) {
+    keyboard.current = event.detail === 0;
+    requestPreviewClose.current = close;
+    setStore(chosen);
+    setPanel('designer');
+  }
   // An upload on the page can finish while the window is open: the Designer then starts again with that artwork.
   useLayoutEffect(() => {
-    if (panel !== 'designer' || viewer) return;
+    if (panel !== 'designer' || viewer || store) return;
     session.current = { lang, theme: document.documentElement.dataset.theme ?? 'light' };
     requestClose.current = close;
     setViewer(Date.now());
@@ -450,12 +464,13 @@ export function Home({ language }: { language: Lang }) {
     // A browser can close the dialog by itself, without asking: the Designer decides here too.
     if (panel === 'designer' && !closing.current) {
       dialog.current?.showModal();
-      requestClose.current();
+      askToClose();
       return;
     }
     closing.current = false;
     setPanel(null);
     if (panel !== 'designer') return;
+    if (store) return setStore(undefined);
     const { shown, order } = session.current!;
     // An unfinished opening starts again.
     if (!shown) return setViewer(0);
@@ -478,7 +493,7 @@ export function Home({ language }: { language: Lang }) {
   useEffect(() => {
     const over = (e: DragEvent) => {
       e.preventDefault();
-      if (!dialog.current?.open && e.dataTransfer?.types.includes('Files')) showDrop(true);
+      if (!document.querySelector('dialog[open]') && e.dataTransfer?.types.includes('Files')) showDrop(true);
     };
     const leave = (e: DragEvent) => {
       if (!e.relatedTarget) showDrop(false);
@@ -486,7 +501,7 @@ export function Home({ language }: { language: Lang }) {
     const receive = (e: DragEvent) => {
       e.preventDefault();
       showDrop(false);
-      if (!dialog.current?.open) load(e.dataTransfer?.files[0]);
+      if (!document.querySelector('dialog[open]')) load(e.dataTransfer?.files[0]);
     };
     document.addEventListener('dragover', over);
     document.addEventListener('dragleave', leave);
@@ -504,7 +519,7 @@ export function Home({ language }: { language: Lang }) {
         <Studio
           {...{ t, data, reset, change, setColor: chooseColor, colorsText, choose, moved, open, error, input, load }}
         />
-        <Sections {...{ t, data, open }} />
+        <Sections {...{ t, data, open }} openMerchant={() => showMerchant(true)} />
       </main>
       <Footer {...{ lang, translated, switchLanguage }} />
       {drop && (
@@ -513,6 +528,9 @@ export function Home({ language }: { language: Lang }) {
           {t('Drop your logo here', 'Sleep je logo hierheen')}
         </div>
       )}
+      {merchant !== undefined && (
+        <MerchantDemo key={lang} active={merchant} close={() => showMerchant(false)} {...{ t, data, preview }} />
+      )}
       <dialog
         ref={dialog}
         class={panel || ''}
@@ -520,7 +538,7 @@ export function Home({ language }: { language: Lang }) {
         onCancel={(event) => {
           if (panel !== 'designer' || !event.cancelable) return;
           event.preventDefault();
-          requestClose.current();
+          askToClose();
         }}
         closedby="any"
         aria-label={panel === 'designer' ? 'Insignia Designer' : t('Sample order', 'Voorbeeldbestelling')}
@@ -528,7 +546,7 @@ export function Home({ language }: { language: Lang }) {
         {viewer > 0 && (
           <Viewer
             key={viewer}
-            active={panel === 'designer'}
+            active={panel === 'designer' && !store}
             keyboard={keyboard.current}
             theme={session.current!.theme}
             shown={{ art, print, color }}
@@ -539,6 +557,18 @@ export function Home({ language }: { language: Lang }) {
               session.current!.order = order;
             }}
             {...{ lang, read, close, requestClose, t }}
+          />
+        )}
+        {store && (
+          <Viewer
+            active
+            keyboard={keyboard.current}
+            theme={document.documentElement.dataset.theme ?? 'light'}
+            shown={{ art, ...store.shown }}
+            change={() => {}}
+            order={ignorePresses}
+            requestClose={requestPreviewClose}
+            {...{ store, lang, read, close, t }}
           />
         )}
         {panel === 'sheet' && <Sheet {...{ data, t, close }} />}

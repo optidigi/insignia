@@ -7,6 +7,7 @@ import {
   type Print,
 } from '@insignia/designer';
 import { render } from 'preact';
+import type { Store } from './merchant/model';
 import type { Translate } from './navigation';
 import {
   type Art,
@@ -29,6 +30,8 @@ export type Order = { placed: Placed[]; items: { color: number; size: string; am
 export type Host = {
   lang: string;
   t: Translate;
+  /** The merchant's settings from the page, in place of the example's own. */
+  store?: Store;
   read: (file: File) => Promise<Art>;
   change: (shown: Shown) => void;
   order: (order: Order) => void;
@@ -39,8 +42,9 @@ declare global {
     startDesigner: (start: Shown & Host) => { show: (keyboard: boolean) => void; requestClose: () => void };
   }
 }
-window.startDesigner = ({ lang, t, art, print, color, read, change, order, close }) => {
+window.startDesigner = ({ lang, t, store, art, print, color, read, change, order, close }) => {
   const name = t(...productName);
+  const places = store?.places ?? positions.map((place) => ({ ...place, name: t(...place.name) }));
   const config = configSchema.parse({
     id: 'shirt',
     name,
@@ -68,9 +72,11 @@ window.startDesigner = ({ lang, t, art, print, color, read, change, order, close
       // Without the photo's shape the next step waits until the photo has loaded.
       imageAspects: { front: 1 },
     })),
-    views: [{ id: 'front', label: t('Front', 'Voorkant') }],
-    positions: positions.map((place) => ({ ...place, name: t(...place.name) })),
-    methods: methods.map(({ id, label }) => ({ id, label: t(...label) })),
+    views: [{ id: 'front', label: store?.view ?? t('Front', 'Voorkant') }],
+    positions: places,
+    methods: methods
+      .filter(({ id }) => places.some((place) => place.methodIds.includes(id)))
+      .map(({ id, label }) => ({ id, label: t(...label) })),
   });
   const shown = { art, print, color };
   const artworks = new Map([
@@ -157,7 +163,7 @@ window.startDesigner = ({ lang, t, art, print, color, read, change, order, close
         initialPrints={[print]}
         initialColor={String(color)}
         onColor={(id) => change(Object.assign(shown, { color: Number(id) }))}
-        previewNotice={t('Example shop, example prices', 'Voorbeeldwinkel, voorbeeldprijzen')}
+        previewNotice={store?.notice ?? t('Example shop, example prices', 'Voorbeeldwinkel, voorbeeldprijzen')}
         locale={lang}
         entryFocusSignal={entryFocusSignal}
         requestCloseSignal={requestCloseSignal}
