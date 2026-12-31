@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
 export type Lang = 'en' | 'nl';
@@ -43,11 +44,11 @@ export function I({ n }: { n: string }) {
     </svg>
   );
 }
-function Brand({ home }: { home: string }) {
+function Brand({ home, children }: { home: string; children?: ComponentChildren }) {
   return (
     <a class="brand" aria-label="Insignia" href={home}>
       <img src="/assets/logo.webp" width="35" height="35" alt="" />
-      Insignia
+      {children}
     </a>
   );
 }
@@ -188,7 +189,7 @@ export function Footer({ lang, translated, switchLanguage }: Navigation) {
       <div class="wrap">
         <div class="footgrid">
           <div>
-            <Brand home={routes.home} />
+            <Brand home={routes.home}>Insignia</Brand>
             <p>
               {t(
                 'Product customization for Shopify, made in the Netherlands by Optidigi.',

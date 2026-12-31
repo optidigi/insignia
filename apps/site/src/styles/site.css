@@ -152,9 +152,13 @@ header .wrap {
   width: 35px;
   height: 35px;
 }
+header .brand img {
+  width: 44px;
+  height: 44px;
+}
 header nav {
   gap: 34px;
-  margin-left: 8%;
+  margin-left: calc(8% + 86px);
   font-weight: 600;
   font-size: 15px;
 }
@@ -1130,7 +1134,7 @@ td svg {
     width: 93%;
   }
   header nav {
-    margin-left: 0;
+    margin-left: 86px;
     gap: 20px;
   }
   .studio {
@@ -1188,6 +1192,7 @@ td svg {
     display: inline-flex;
   }
   header nav {
+    margin-left: 0;
     position: absolute;
     top: 66px;
     left: 0;
@@ -1409,6 +1414,10 @@ td svg {
   .brand img {
     width: 28px;
     height: 28px;
+  }
+  header .brand img {
+    width: 38px;
+    height: 38px;
   }
   #site .actions .access {
     font-size: 13px;
@@ -1647,10 +1656,6 @@ td svg {
   }
 }
 @media (max-width: 350px) {
-  #site header .brand {
-    font-size: 0;
-    gap: 0;
-  }
   #site .actions {
     gap: 8px;
   }
