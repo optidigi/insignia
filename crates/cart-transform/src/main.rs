@@ -746,6 +746,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_customized_cart_of_more_than_200_lines_emits_nothing() {
+        let mut input = fixture();
+        let lines = input["cart"]["lines"].as_array_mut().unwrap();
+        lines.truncate(1);
+        let mut plain = lines[0].clone();
+        plain["line"] = Value::Null;
+        for n in 1..capacity::MAX_CART_LINES {
+            plain["id"] = format!("gid://shopify/CartLine/plain-{n}").into();
+            lines.push(plain.clone());
+        }
+        assert_eq!(count(input.clone()), 1, "200 lines");
+        let lines = input["cart"]["lines"].as_array_mut().unwrap();
+        plain["id"] = "gid://shopify/CartLine/plain-200".into();
+        lines.push(plain);
+        assert_eq!(count(input), 0, "201 lines");
+    }
+
     /// The cap is on customized cart lines, not signed indices: a split part is one more operation.
     #[test]
     fn a_split_part_beyond_the_customized_line_cap_emits_nothing() {

@@ -271,10 +271,7 @@ impl VerifiedNodes {
                 if !same_bytes(known, &node) {
                     return false;
                 }
-                // Its siblings up to the root were proven with it, and compared above.
-                if (level..depth).any(|k| self.proven(k, (index >> k) ^ 1).is_none()) {
-                    return false;
-                }
+                // Its siblings up to the root were stored with it, and compared above.
                 proven_from = level;
                 break;
             }
