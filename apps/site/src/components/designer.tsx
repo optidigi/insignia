@@ -163,7 +163,7 @@ window.startDesigner = ({ lang, t, store, art, print, color, read, change, order
         initialPrints={[print]}
         initialColor={String(color)}
         onColor={(id) => change(Object.assign(shown, { color: Number(id) }))}
-        previewNotice={t('Example shop, example prices', 'Voorbeeldwinkel, voorbeeldprijzen')}
+        previewNotice={store?.notice ?? t('Example shop, example prices', 'Voorbeeldwinkel, voorbeeldprijzen')}
         locale={lang}
         entryFocusSignal={entryFocusSignal}
         requestCloseSignal={requestCloseSignal}

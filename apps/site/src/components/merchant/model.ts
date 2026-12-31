@@ -69,9 +69,18 @@ export function placeOf(placement: Placement) {
 const offered = ({ methods, sizes }: Placement) =>
   methods.filter((id) => sizes.some(({ prices }) => prices[id] != null));
 export const complete = (placement: Placement) => offered(placement).length > 0;
-export function storeOf({ view, placements }: Setup, selected: string | undefined, color: number, unnamed: string) {
-  const ready = placements.filter(complete);
-  const first = ready.find(({ id }) => id === selected) ?? ready[0];
+/** Like in the app, only these placements are in the preview. */
+export function ready(placement: Placement) {
+  const { name, sizes } = placement;
+  const names = sizes.map((size) => size.name.trim().toLowerCase());
+  const each = (values: unknown[]) => new Set(values).size === sizes.length;
+  return (
+    complete(placement) && !!name.trim() && names.every(Boolean) && each(names) && each(sizes.map((s) => s.percent))
+  );
+}
+export function storeOf({ view, placements }: Setup, selected: string | undefined, color: number, t: Translate) {
+  const shown = placements.filter(ready);
+  const first = shown.find(({ id }) => id === selected) ?? shown[0];
   const [method] = offered(first);
   const size = first.sizes.reduce(
     (best, { percent, prices }, i) =>
@@ -79,16 +88,23 @@ export function storeOf({ view, placements }: Setup, selected: string | undefine
     -1,
   );
   return {
-    view: view || unnamed,
-    places: ready.map((placement) => {
+    view,
+    notice:
+      shown.length < placements.length
+        ? t(
+            `Showing ${shown.length} of ${placements.length} placements; unfinished ones are left out.`,
+            `Je ziet ${shown.length} van de ${placements.length} decoratieplekken; wat niet af is, ontbreekt.`,
+          )
+        : undefined,
+    places: shown.map((placement) => {
       const { id, name, sizes, later } = placement;
       const methodIds = offered(placement);
       return {
         id,
-        name: name || unnamed,
+        name,
         view: 'front',
         ...placeOf(placement),
-        sizeLabels: sizes.map((entry) => entry.name || unnamed),
+        sizeLabels: sizes.map((entry) => entry.name),
         methodIds,
         methodSizePrices: Object.fromEntries(
           methodIds.map((method) => [method, sizes.map(({ prices }) => prices[method] ?? null)]),
@@ -98,6 +114,12 @@ export function storeOf({ view, placements }: Setup, selected: string | undefine
     }),
     shown: { color, print: { id: first.id, artworkId: 'custom', size, method } satisfies Print },
   };
+}
+/** `Size 1`, or the first number that is free. */
+export function nextName(base: string, used: { name: string }[]) {
+  let number = 1;
+  while (used.some(({ name }) => name === `${base} ${number}`)) number++;
+  return `${base} ${number}`;
 }
 export function startOf(t: Translate): Setup {
   const size = (name: string, percent: number, print: number, embroidery: number): Size => ({

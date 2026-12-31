@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { Translate } from '../navigation';
-import { complete, type Placement, type Setup, startOf, storeOf } from './model';
+import { type Placement, ready, type Setup, startOf, storeOf } from './model';
 
 export type Editor = ReturnType<typeof useEditor>;
 
@@ -10,7 +10,7 @@ export function useEditor(t: Translate) {
   const now = history[index];
   const [saved, setSaved] = useState(now);
   const [published, setPublished] = useState<Setup>();
-  const [selected, select] = useState<string | undefined>(now.placements[0].id);
+  const [selected, select] = useState<string | undefined>(() => now.placements[0].id);
   /** The size with sample artwork in it. */
   const [sample, setSample] = useState<number>();
   const [color, setColor] = useState(0);
@@ -21,6 +21,11 @@ export function useEditor(t: Translate) {
   const set = (setup: Setup, step = '') => {
     const kept = history.slice(0, step && step === last ? index : index + 1);
     change({ history: [...kept, setup], index: kept.length, step });
+  };
+  const endStep = () => change((state) => (state.step ? { ...state, step: '' } : state));
+  const save = () => {
+    setSaved(now);
+    endStep();
   };
   const go = (to: number) => {
     change({ history, index: to, step: '' });
@@ -47,7 +52,8 @@ export function useEditor(t: Translate) {
     undo: index > 0 ? () => go(index - 1) : undefined,
     redo: index < history.length - 1 ? () => go(index + 1) : undefined,
     dirty: !same(saved),
-    save: () => setSaved(now),
+    save,
+    endStep,
     discard: () => {
       set(saved);
       setSample(undefined);
@@ -60,10 +66,22 @@ export function useEditor(t: Translate) {
     publish: same(published)
       ? undefined
       : () => {
-          setSaved(now);
+          save();
           setPublished(now);
         },
-    store: now.placements.some(complete) ? () => storeOf(now, selected, color, t('Unnamed', 'Naamloos')) : undefined,
+    /** Why there is nothing to preview, in the app's words. */
+    refusal: !now.view.trim()
+      ? t(
+          'Name each product view before you preview.',
+          'Geef elk productaanzicht een naam voordat je het voorbeeld opent.',
+        )
+      : !now.placements.some(ready)
+        ? t(
+            'Complete at least one artwork placement with a valid price before you preview.',
+            'Configureer ten minste één decoratieplek met een geldige prijs voordat je het voorbeeld opent.',
+          )
+        : undefined,
+    store: () => storeOf(now, selected, color, t),
   };
 }
 export type Part = { t: Translate; editor: Editor };

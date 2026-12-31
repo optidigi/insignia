@@ -1,6 +1,6 @@
 import { colorNames, methods, shirts } from '../product';
 import { Decimal, Icon, Switch, Text } from './fields';
-import { at, cm, complete, inside, type Rect, type Size, smallest } from './model';
+import { at, cm, complete, inside, nextName, type Rect, type Size, smallest } from './model';
 import type { Part, Selected } from './state';
 
 function ArtworkArea({ t, placement, editor }: Selected) {
@@ -110,7 +110,9 @@ function Sizes({ t, placement, editor }: Selected) {
         onClick={() => {
           let percent = Math.max(1, Math.floor(Math.min(...sizes.map((size) => size.percent)) / 2));
           while (sizes.some((size) => size.percent === percent)) percent++;
-          editor.patch({ sizes: [...sizes, { name: t('Size', 'Decoratieformaat'), percent, prices: {} }] });
+          editor.patch({
+            sizes: [...sizes, { name: nextName(t('Size', 'Decoratieformaat'), sizes), percent, prices: {} }],
+          });
         }}
       >
         <Icon n="plus" />

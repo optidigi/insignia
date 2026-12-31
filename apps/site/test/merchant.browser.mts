@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
+import { readFile } from 'node:fs/promises';
 import test, { type TestContext } from 'node:test';
-import { type BrowserContextOptions, chromium } from 'playwright';
+import { type BrowserContextOptions, chromium, type Locator } from 'playwright';
 import { startPreview, visit } from './preview.mts';
 
 async function start(t: TestContext, options: BrowserContextOptions = {}) {
@@ -92,6 +93,125 @@ test('what a visitor sets up arrives in Preview in store, and nothing is sent', 
     requests.filter((request) => !request.startsWith(`GET ${origin}/`) && !/^GET (data|blob|about):/.test(request)),
     [],
   );
+});
+
+test('undo stops at a saved setup, and the demo goes on without placements', async (t) => {
+  const { page, origin, button, demo, value } = await start(t);
+  await visit(page, origin);
+  await button.click();
+  const press = (name: string) => demo.getByRole('button', { name, exact: true }).press('Enter');
+  const area = demo.getByRole('button', { name: 'Move artwork area: Centre front' });
+  const focused = (locator: Locator) => locator.evaluate((element) => element === document.activeElement);
+  const width = demo.getByRole('textbox', { name: 'Width', exact: true });
+  await width.fill('24');
+  await press('Save');
+  await width.fill('30');
+  await width.blur();
+  await width.fill('32');
+  const widths = [];
+  for (let i = 0; i < 3; i++) {
+    await press('Undo');
+    widths.push(await value('Width'));
+  }
+  assert.deepEqual(widths, ['30', '24', '36']);
+  for (let i = 0; i < 3; i++) await press('Redo');
+  assert.ok(await focused(area));
+
+  await press('Remove placement');
+  assert.ok(await focused(demo.locator('.board')));
+  await demo
+    .getByRole('button', { name: /^Left sleeve/ })
+    .first()
+    .click();
+  await press('Remove placement');
+  await demo.getByText('0 placements').waitFor();
+  await press('Preview in store');
+  await demo.getByRole('alert').getByText('Complete at least one artwork placement').waitFor();
+  await press('Undo');
+  await demo.getByText('1 placement').waitFor();
+});
+
+test('Preview in store leaves out what is not finished, and says so', async (t) => {
+  const { page, origin, button, demo } = await start(t);
+  await visit(page, origin);
+  await button.click();
+  const field = (name: string) => demo.getByRole('textbox', { name, exact: true });
+  const preview = demo.getByRole('button', { name: 'Preview in store' });
+  const designer = page.frameLocator('iframe');
+  const leftOut = designer.getByText('Showing 1 of 2 placements; unfinished ones are left out.');
+  const unfinished = [
+    [field('Scale (%): Small'), '100', '50'],
+    [field('Placement name'), '  ', 'Chest'],
+    [field('Size name').first(), '  ', 'Small'],
+    [field('Size name').first(), 'large', 'Small'],
+  ] as const;
+  for (const [input, wrong, right] of unfinished) {
+    await input.fill(wrong);
+    await preview.click();
+    await leftOut.waitFor();
+    await page.goBack();
+    await page.locator('iframe').waitFor({ state: 'detached' });
+    await input.fill(right);
+  }
+  await demo.getByRole('button', { name: 'Show all placements in Front' }).click();
+  await field('View name').fill('  ');
+  await preview.click();
+  await demo.getByRole('alert').getByText('Name each product view before you preview.').waitFor();
+  await field('View name').fill('Front');
+  assert.equal(await demo.getByRole('alert').count(), 0);
+  await preview.click();
+  await designer.getByRole('button', { name: /Chest/ }).first().waitFor();
+  assert.equal(await leftOut.count(), 0);
+});
+
+test('the demo leaves the design of the page and what was entered in the Designer alone', async (t) => {
+  const { page, origin, button, demo } = await start(t);
+  await visit(page, origin);
+  const designer = page.locator('iframe').first().contentFrame();
+  const open = page.getByRole('button', { name: 'Open Designer' });
+  const quantity = designer.locator('#quantity-0-M');
+  await open.click();
+  await designer.getByRole('button', { name: 'Add artwork', exact: true }).click();
+  await designer
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Left sleeve/ })
+    .click();
+  await designer
+    .getByRole('dialog')
+    .getByRole('button', { name: /Ridgeline/ })
+    .click();
+  await designer.locator('.panel-footer .primary-button').click();
+  await quantity.fill('12');
+  await page.goBack();
+  await page.locator('dialog.designer').waitFor({ state: 'hidden' });
+
+  await button.click();
+  await demo.getByRole('button', { name: 'Preview in store' }).click();
+  await page.locator('iframe:visible').contentFrame().getByRole('button', { name: /Large/ }).first().waitFor();
+  await page.goBack();
+  await page.locator('dialog.designer').waitFor({ state: 'hidden' });
+  const design = page.locator('.model .print img');
+  const before = await design.getAttribute('src');
+  const file = await readFile(new URL('../public/logo.png', import.meta.url), 'base64');
+  const over = await page.evaluate(async (file) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(file), (c) => c.charCodeAt(0))], 'logo.png', { type: 'image/png' }));
+    const send = (type: string) =>
+      document.querySelector('dialog[open]')!.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true }));
+    send('dragover');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const shown = document.querySelectorAll('.drop').length;
+    send('drop');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return shown;
+  }, file);
+  assert.equal(over, 0);
+  assert.equal(await design.getAttribute('src'), before);
+
+  await page.keyboard.press('Escape');
+  await open.click();
+  assert.equal(await quantity.inputValue(), '12');
+  await designer.getByText('Left sleeve').first().waitFor();
 });
 
 test('the picture straightens on scrolling, but not with less movement', async (t) => {

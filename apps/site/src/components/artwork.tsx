@@ -229,6 +229,7 @@ export function Viewer({
       {state !== 'failed' && (
         <iframe
           title="Insignia Designer"
+          hidden={!active}
           // Its own language and theme buttons work, but this site keeps only the choice made on the page.
           srcDoc={`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><script>
 const kept = { 'insignia-theme': '${theme}' };

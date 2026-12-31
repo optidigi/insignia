@@ -1,9 +1,9 @@
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { SectionProps } from '../artwork';
 import { productName, shirts } from '../product';
 import { Canvas, colors } from './canvas';
 import { Icon } from './fields';
-import { cm, complete, type Store } from './model';
+import { cm, nextName, ready, type Setup, type Store } from './model';
 import { PlacementSettings, ViewSettings } from './settings';
 import { type Part, useEditor } from './state';
 
@@ -11,7 +11,8 @@ export type MerchantProps = Pick<SectionProps, 't' | 'data'> & { preview: (store
 
 /** Shopify's bar above the app. What has no use here is greyed out and cannot be pressed. */
 function Bar({ t, editor, preview }: Part & Pick<MerchantProps, 'preview'>) {
-  const { publish, store } = editor;
+  const { publish, refusal, store, setup } = editor;
+  const [refused, refuse] = useState<Setup>();
   return (
     <div class="bar">
       <span class="off" aria-hidden="true">
@@ -24,13 +25,14 @@ function Bar({ t, editor, preview }: Part & Pick<MerchantProps, 'preview'>) {
         {t('More actions', 'Meer acties')}
         <Icon n="down" />
       </span>
-      <button type="button" class="outlined" disabled={!store} onClick={(e) => store && preview(store(), e)}>
+      <button type="button" class="outlined" onClick={(e) => (refusal ? refuse(setup) : preview(store(), e))}>
         <Icon n="store" />
         {t('Preview in store', 'Voorbeeld in webshop')}
       </button>
       <button type="button" class="dark" disabled={!publish} onClick={publish}>
         {t('Publish', 'Publiceren')}
       </button>
+      {refused === setup && <p role="alert">{refusal}</p>}
     </div>
   );
 }
@@ -82,7 +84,7 @@ function Outline({ t, editor, add, open }: Part & { add: () => void; open: (id?:
           <img src={shirts[color]} width="20" height="20" alt="" />
           <span>{setup.view || t('Unnamed view', 'Naamloos aanzicht')}</span>
           <small>{length}</small>
-          {!setup.placements.every(complete) && problem}
+          {!setup.placements.every(ready) && problem}
         </button>
         {setup.placements.map((entry, i) => (
           <button
@@ -94,7 +96,7 @@ function Outline({ t, editor, add, open }: Part & { add: () => void; open: (id?:
           >
             <i style={{ background: colors[i % colors.length] }} />
             <span>{entry.name || t('Unnamed placement', 'Naamloze decoratieplek')}</span>
-            {complete(entry) ? <small>≈ {cm(t, entry.area)}</small> : problem}
+            {ready(entry) ? <small>≈ {cm(t, entry.area)}</small> : problem}
           </button>
         ))}
         <button type="button" class="row place add" onClick={add}>
@@ -115,15 +117,21 @@ export function MerchantEditor({ t, data, preview }: MerchantProps) {
   const { setup, placement } = editor;
   const [panel, show] = useState<'outline' | 'settings'>('outline');
   const [hidden, hide] = useState(false);
+  const app = useRef<HTMLDivElement>(null);
+  // A pressed button can be gone or disabled after its press.
+  useLayoutEffect(() => {
+    const { activeElement, body } = document;
+    if (activeElement !== body && !activeElement?.matches(':disabled')) return;
+    const { current } = app;
+    (current?.querySelector<HTMLElement>('.grip') ?? current?.querySelector<HTMLElement>('.board'))?.focus({
+      preventScroll: true,
+    });
+  });
   const open = (id?: string) => {
     editor.select(id);
     show('settings');
   };
   function add() {
-    const name = t('Placement', 'Decoratieplek');
-    const names = setup.placements.map((entry) => entry.name);
-    let number = 1;
-    while (names.includes(`${name} ${number}`)) number++;
     const id = crypto.randomUUID();
     editor.set({
       ...setup,
@@ -131,7 +139,7 @@ export function MerchantEditor({ t, data, preview }: MerchantProps) {
         ...setup.placements,
         {
           id,
-          name: `${name} ${number}`,
+          name: nextName(t('Placement', 'Decoratieplek'), setup.placements),
           area: { x: 50, y: 40, width: 24, height: 28 },
           movable: false,
           sizes: [{ name: t('Standard', 'Standaard'), percent: 100, prices: {} }],
@@ -149,7 +157,7 @@ export function MerchantEditor({ t, data, preview }: MerchantProps) {
   );
   const views = t('Views & placements', 'Aanzichten & plekken');
   return (
-    <div class={hidden ? 'app alone' : 'app'}>
+    <div class={hidden ? 'app alone' : 'app'} ref={app} onFocusOut={editor.endStep}>
       <Bar {...{ t, editor, preview }} />
       <div class="panels" data-panel={panel}>
         <div class="tabs">

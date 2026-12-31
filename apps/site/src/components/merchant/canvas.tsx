@@ -204,7 +204,7 @@ export function Canvas({
           )}
         </div>
       </div>
-      <div class="board">
+      <div class="board" tabIndex={-1}>
         {placement ? (
           <Shirt
             {...shown}

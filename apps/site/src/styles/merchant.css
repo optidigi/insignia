@@ -143,6 +143,18 @@
   white-space: nowrap;
   translate: -50%;
 }
+.app .bar p {
+  position: absolute;
+  z-index: 5;
+  top: 58px;
+  right: 12px;
+  max-width: calc(100% - 24px);
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #ffd6a4;
+  color: #4f2f00;
+  box-shadow: 0 3px 12px #0003;
+}
 .unsaved span {
   margin-right: 14px;
 }
@@ -262,6 +274,9 @@
   container-type: size;
   background: radial-gradient(circle at 1px 1px, #616a7738 0.75px, #0000 1px) 0 0 / 24px 24px #f1f2f4;
 }
+#site .app .board:focus-visible {
+  outline-offset: -3px;
+}
 /* The photo has a white background and fits the board. */
 .board .tee {
   width: min(100cqw, 100cqh);
@@ -358,7 +373,7 @@
 .box small {
   font-size: 1em;
 }
-#site .box input {
+#site .app .box input {
   flex: 1;
   width: 100%;
   min-width: 0;
@@ -651,6 +666,13 @@
     display: none;
   }
 }
+@media (max-width: 960px) {
+  .unsaved > div {
+    top: auto;
+    bottom: 14px;
+    left: calc(50% + 140px);
+  }
+}
 @media (max-width: 800px), (pointer: coarse) {
   #site .app :is(.panels button, .bar button):not(.grip, .all) {
     min-height: 44px;
@@ -729,8 +751,8 @@
     overflow: visible;
   }
   .unsaved > div {
-    top: auto;
     bottom: 10px;
+    left: 50%;
     max-width: calc(100% - 12px);
     height: 50px;
     font-size: 13px;
