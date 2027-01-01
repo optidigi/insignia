@@ -373,6 +373,8 @@ test('crashes, errors and outages use up only their own mails', async () => {
     return f.messages.length - before;
   };
   const crash = { name: 'TypeError', description: 'page_crashed' };
+  const site = { name: 'TypeError', description: 'page_crashed site at start.js 1' };
+  assert.equal(await mails('site', site), 2);
   assert.equal(await mails('crash', crash), 3);
   assert.equal(await mails('error', {}), 10);
   const before = f.messages.length;
@@ -380,6 +382,65 @@ test('crashes, errors and outages use up only their own mails', async () => {
   assert.equal(f.messages.length, before + 1);
   f.advance(24 * 60 * 60_000);
   assert.equal(await mails('next-day', crash), 3);
+  assert.equal(await mails('next-day-site', site), 2);
+});
+const HOUR = 60 * 60_000;
+const pulse = (state = 'on') => ({ event: 'statistics_pulse', state });
+const subjects = (f: ReturnType<typeof fixture>) =>
+  f.messages
+    .splice(0)
+    .map(({ subject }) => subject.replace('[Insignia production] Statistics and error reports: ', ''));
+test('6 hours without a pulse give a mail, a reminder and one when it is solved', async () => {
+  const f = fixture();
+  f.advance(100 * HOUR);
+  await f.tick();
+  assert.deepEqual(subjects(f), [], 'no pulse was ever heard');
+  assert.equal((await f.request('/v1/pulse', pulse(), issuesSecret)).status, 200);
+  f.advance(6 * HOUR - 1);
+  await f.tick();
+  assert.deepEqual(subjects(f), []);
+  f.advance(1);
+  await Promise.all([f.tick(), f.tick()]);
+  assert.match(messageAt(f.messages, 0).text, /^Statistics and error reports: problem\n\nDashboard/);
+  assert.deepEqual(subjects(f), ['problem']);
+  f.restart();
+  f.advance(6 * HOUR);
+  await f.tick();
+  assert.deepEqual(subjects(f), ['still a problem']);
+  await f.request('/v1/pulse', pulse(), issuesSecret);
+  await f.tick();
+  await f.tick();
+  assert.deepEqual(subjects(f), ['solved']);
+  f.advance(6 * HOUR);
+  await f.tick();
+  assert.deepEqual(subjects(f), ['problem'], 'it warns again the next time');
+});
+test('the watch for pulses can be ended by hand, also during a problem, and starts again with the next pulse', async () => {
+  const f = fixture();
+  await f.request('/v1/pulse', pulse(), issuesSecret);
+  f.advance(6 * HOUR);
+  await f.tick();
+  assert.deepEqual(subjects(f), ['problem']);
+  await f.request('/v1/pulse', pulse('off'), issuesSecret);
+  f.advance(100 * HOUR);
+  await f.tick();
+  assert.deepEqual(subjects(f), []);
+  await f.request('/v1/pulse', pulse(), issuesSecret);
+  await f.tick();
+  assert.deepEqual(subjects(f), []);
+  f.advance(6 * HOUR);
+  await f.tick();
+  assert.deepEqual(subjects(f), ['problem']);
+});
+test('a pulse takes PostHog’s key and nothing but its two fields', async () => {
+  const f = fixture();
+  assert.equal((await f.request('/v1/pulse', pulse(), secret)).status, 401);
+  for (const wrong of [issue(), { ...pulse(), store: 'a' }, pulse('maybe'), { ...pulse(), event: 'setup_created' }])
+    assert.equal((await f.request('/v1/pulse', wrong, issuesSecret)).status, 400);
+  assert.equal((await f.request('/v1/issues', pulse(), issuesSecret)).status, 400);
+  f.advance(7 * HOUR);
+  await f.tick();
+  assert.equal(f.messages.length, 0);
 });
 test('a server with the Shopify signal gets its own incident, and one without it still counts', async () => {
   const f = fixture();

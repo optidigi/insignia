@@ -145,6 +145,25 @@ test('an event of the marketing site belongs to no visitor and no store, and nee
   assert.deepEqual(logged, []);
 });
 
+test('a pulse belongs to nobody, needs no database and is not sent without a project key or after a stop', async () => {
+  const store = { identity: () => assert.fail() };
+  const { usage, sent } = setup({ store });
+  usage.pulse();
+  await usage.stop(2000);
+  usage.pulse();
+  assert.equal(sent.length, 1);
+  const [pulse] = sent;
+  assert.deepEqual([pulse?.event, pulse?.distinct_id], ['statistics_pulse', 'insignia:worker']);
+  assert.equal(pulse?.properties.environment, 'production');
+  assert.ok(!('store' in (pulse?.properties ?? {})));
+  assert.equal(pulse?.options?.process_person_profile, false);
+
+  const off = setup({ store, env: { POSTHOG_PROJECT_KEY: '' } });
+  off.usage.pulse();
+  await off.usage.stop(100);
+  assert.deepEqual(off.sent, []);
+});
+
 test('does nothing without a project key', async () => {
   const { usage, sent } = setup({ env: { POSTHOG_PROJECT_KEY: '' }, store: { identity: () => assert.fail() } });
   usage.track({ shopId }, 'setup_created', {});

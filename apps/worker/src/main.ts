@@ -29,6 +29,7 @@ import { createSchemaLedgerCheck } from './schema-ledger.js';
 import { createAutomaticUninstallEnrollment, createUninstallEnrollmentReconciliation } from './uninstall-enrollment.js';
 
 const USAGE_STOP_MS = 1000;
+const PULSE_MS = 60 * 60_000;
 
 function required(name: string): string {
   const value = process.env[name];
@@ -146,7 +147,11 @@ if (process.argv.includes('--diagnostic')) {
       env: process.env,
       logger: queue.observability.logger,
     }),
-    designerDays: createDesignerDays({ store: core.storeAnalytics, track: usage.track }),
+    designerDays: createDesignerDays({
+      store: core.storeAnalytics,
+      track: usage.track,
+      logger: queue.observability.logger,
+    }),
   });
   const checkSchemaLedger = createSchemaLedgerCheck({ database: pool, logger: queue.observability.logger });
   const recoveryTimer = setInterval(() => {
@@ -154,8 +159,12 @@ if (process.argv.includes('--diagnostic')) {
     void checkSchemaLedger();
   }, 30_000);
   recoveryTimer.unref();
+  usage.pulse();
+  const pulseTimer = setInterval(usage.pulse, PULSE_MS);
+  pulseTimer.unref();
   resources.attachPasses(async () => {
     clearInterval(recoveryTimer);
+    clearInterval(pulseTimer);
     await reconciliation.stop();
   });
   void reconciliation.runOnce();

@@ -8,14 +8,15 @@ An "ok" here never means that the app or a merchant's shop works: it means that 
 
 [`wrangler.toml`](wrangler.toml) is a template to bundle from a whole checkout, because the Worker takes its words from `packages/observability`: one SQLite Durable Object and a cron every minute. The deployed configuration is private and adds `account_id` and the HTTPS route. The sender and recipient are fixed.
 
-Every request needs `Authorization: Bearer <RELAY_SECRET>`: 32–128 printable ASCII characters, the same in the Worker and on the server. To change it, replace both; requests fail in between. Only `/v1/issues` has its own, `ISSUES_SECRET`.
+Every request needs `Authorization: Bearer <RELAY_SECRET>`: 32–128 printable ASCII characters, the same in the Worker and on the server. To change it, replace both; requests fail in between. Only `/v1/issues` and `/v1/pulse` have their own, `ISSUES_SECRET`.
 
 | Endpoint | Does |
 | --- | --- |
 | `POST /v1/heartbeat` | Records the signals. Sends no mail itself |
 | `POST /v1/alerts` | Opens or closes one incident of a component |
 | `POST /v1/issues` | Mails a new or returned [error from PostHog](#errors-from-posthog). Closed without `ISSUES_SECRET` |
-| `GET /v1/status` | Shows the last signals, counters and the last mail's provider ID (for 7 days). `readiness` is always `unqualified` |
+| `POST /v1/pulse` | Hears that events still [pass through PostHog](#a-pulse-through-posthog). Closed without `ISSUES_SECRET` |
+| `GET /v1/status` | Shows the last signals, the last pulse, counters and the last mail's provider ID (for 7 days). `readiness` is always `unqualified` |
 
 JSON is at most 4,096 bytes and has exactly these fields:
 
@@ -27,7 +28,8 @@ JSON is at most 4,096 bytes and has exactly these fields:
 
 - 5 minutes without a heartbeat: one mail, a reminder every 6 hours, and one when it returns. Before the first heartbeat ever, this watch is off.
 - A signal that is `problem` or `unknown`: the same rhythm per component. `unknown` never counts as recovered.
-- At most 20 mails per UTC day about signals. Apart from those, at most 10 about errors and 3 about crashed pages, because anyone can forge a crash of a shopper's page. What goes over is recorded, not sent later.
+- 6 hours without a pulse: the same rhythm. Before the first pulse ever, this watch is off.
+- At most 20 mails per UTC day about signals, heartbeats and pulses. Apart from those, at most 10 about errors, 3 about crashed pages of the app and 2 about crashed pages of our website, because anyone can forge such a crash. What goes over is recorded, not sent later.
 
 **It never sends the same mail twice.** The decision is stored before the mail goes out. If the provider gives no clear answer, the result is `unknown`: check the provider's log before you act. A later reminder can repeat such a mail. "Submitted" means that the provider took it, not that it arrived.
 
@@ -53,6 +55,21 @@ PostHog's own alerts about [errors](../../docs/specification.md#133-usage-events
   ```
 
 `environment` is always `production`. The Worker refuses any other value or field and any text that isn't one of our codes. The mail has the same plain words as the [dashboard](../../docs/specification.md#134-the-owners-dashboard), links to both, and the codes. The words come from [`error-words.ts`](../../packages/observability/src/error-words.ts), so new words reach the mails only after the Worker is deployed again.
+
+### A pulse through PostHog
+
+Error mails need PostHog. So that silence doesn't look like "all is well", the app's worker sends the event `statistics_pulse` at its start and every hour, and PostHog passes it on. In production's project, add a destination of the type HTTP Webhook:
+
+- **Filter:** the event `statistics_pulse`, with the property `environment` equal to `production`.
+- **URL:** the Worker's origin with `/v1/pulse`, method `POST`.
+- **Header:** `Authorization` with `Bearer <ISSUES_SECRET>`, the same as above, and `Content-Type` with `application/json`.
+- **Body:** exactly `{"event": "statistics_pulse", "state": "on"}`.
+
+That is about 720 calls a month; PostHog gives 10,000 for free. To see that it works, restart the worker or wait an hour: `lastPulseAt` in `/v1/status` gets a time.
+
+When statistics stop on purpose, first turn that destination off, then send the same request yourself with `"state": "off"`. That ends the watch and an open warning. The next pulse starts it again.
+
+**Only fix forward.** While a warning about the pulse is open, a Worker from before it can't read the stored state and mails nothing any more.
 
 ## VPS producer and aggregate sources
 

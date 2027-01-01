@@ -200,6 +200,13 @@ const EVENTS = {
     title: 'New access to a store wasn’t saved',
     what: 'The connection with this store may get lost.',
   },
+  designer_day_stuck: {
+    title: 'Shoppers get stuck in the Designer',
+    what: 'At one store, many shoppers opened the Designer in one day and nothing reached the cart, or it didn’t open.',
+    state: 'bad',
+    todo: 'Open a product of that store and add a design to the cart. If that fails: copy the report and send it to the developer.',
+    next: 'Try the Designer at that store',
+  },
   web_listen_failed: start,
   public_config_drift: keys,
 } satisfies Partial<Record<RuntimeEvent, Story>>;

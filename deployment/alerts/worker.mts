@@ -4,6 +4,9 @@ const REQUIRED = ['availability', 'backup', 'processing', 'deletion'] as const;
 /** `shopify`: optional, because a server from before it doesn't send it. */
 const COMPONENTS = [...REQUIRED, 'shopify'] as const;
 type Component = (typeof COMPONENTS)[number];
+/** What this Worker notices itself: no heartbeat, or no pulse from PostHog. */
+const OWN = ['watchdog', 'statistics'] as const;
+type Watched = Component | (typeof OWN)[number];
 export type Signal = { status: 'ok' | 'problem' | 'unknown'; count: number };
 export type Signals = Record<(typeof REQUIRED)[number], Signal> & { shopify?: Signal };
 export type Heartbeat = { version: 1; eventId: string; timestamp: number; signals: Signals };
@@ -32,11 +35,13 @@ type EventState = 'claimed' | 'capped' | 'suppressed' | 'recorded' | 'unknown' |
 type EventRecord = { at: number; digest: string | null; state: EventState; messageId?: string };
 type MonitorState = {
   heartbeat: Pick<Heartbeat, 'timestamp' | 'signals'> | null;
+  /** The last pulse through PostHog. Without one, that watch is off. */
+  pulse?: number;
   eventCount: number;
-  incidents: Partial<Record<Component | 'watchdog', { id: string; lastNotice: number }>>;
+  incidents: Partial<Record<Watched, { id: string; lastNotice: number }>>;
   day: string;
   sent: number;
-  /** Mails about errors, apart from `sent`, with crashed pages counted on their own. */
+  /** Mails about errors, apart from `sent`, with crashed pages of the app and of the website counted on their own. */
   issuesSent?: Record<string, number>;
   suppressed: number;
   duplicates: number;
@@ -54,13 +59,13 @@ export interface MonitorStorage extends StorageTransaction {
 export type EmailMessage = { from: { email: string; name: string }; to: string; subject: string; text: string };
 export interface Environment {
   RELAY_SECRET: string;
-  /** Only for `/v1/issues`. Without it that endpoint is closed. */
+  /** Only for what PostHog calls: `/v1/issues` and `/v1/pulse`. Without it those are closed. */
   ISSUES_SECRET?: string;
   MONITOR: { getByName(name: string): { fetch(request: Request): Promise<Response> } };
   ALERT_EMAIL: { send(message: EmailMessage): Promise<unknown> };
 }
 type Details = {
-  component: Component | 'watchdog';
+  component: Watched;
   event: 'problem' | 'reminder' | 'recovery';
   severity: Alert['severity'];
   count: number;
@@ -79,6 +84,8 @@ const MAILS_A_DAY = 20;
 const ISSUE_MAILS_A_DAY = 10;
 /** Anyone can forge a crash of a shopper's page, so these can't use up the mails about other errors. */
 const CRASH_MAILS_A_DAY = 3;
+/** The same for our website, where nobody even has to find a store. */
+const SITE_CRASH_MAILS_A_DAY = 2;
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { 'cache-control': 'no-store' } });
 const keys = (object: unknown, expected: readonly string[]): object is Record<string, unknown> =>
@@ -113,11 +120,12 @@ function isState(value: unknown): value is MonitorState {
     isRecord(value) &&
     (value.heartbeat === null ||
       (isRecord(value.heartbeat) && finite(value.heartbeat.timestamp) && validSignals(value.heartbeat.signals))) &&
+    (value.pulse === undefined || finite(value.pulse)) &&
     finite(value.eventCount) &&
     isRecord(value.incidents) &&
     Object.entries(value.incidents).every(
       ([key, incident]) =>
-        member(key, [...COMPONENTS, 'watchdog']) &&
+        member(key, [...COMPONENTS, ...OWN]) &&
         isRecord(incident) &&
         typeof incident.id === 'string' &&
         finite(incident.lastNotice),
@@ -165,6 +173,9 @@ function validIssue(value: unknown): value is Issue {
     [value.name, value.description].every((text) => typeof text === 'string' && /^[\w. -]{1,255}$/.test(text))
   );
 }
+/** PostHog passes our hourly event on. `off` is sent by hand, when statistics stop on purpose. */
+const validPulse = (value: unknown): value is { event: string; state: 'on' | 'off' } =>
+  keys(value, ['event', 'state']) && value.event === 'statistics_pulse' && member(value.state, ['on', 'off']);
 const issueMail = (issue: Issue): Mail => {
   const state = ISSUE_EVENTS[issue.event as keyof typeof ISSUE_EVENTS];
   const { title, what, todo } = explainError(issue.name, issue.description);
@@ -180,6 +191,7 @@ const COMPONENT_NAMES: Record<Details['component'], string> = {
   deletion: 'Deleting old data',
   shopify: 'Shopify',
   watchdog: 'Server monitor',
+  statistics: 'Statistics and error reports',
 };
 /** What the number counts. The other components only say yes or no. */
 const COUNT_NAMES: Partial<typeof COMPONENT_NAMES> = {
@@ -265,19 +277,19 @@ const monitor = (env: Environment) => env.MONITOR.getByName('insignia-production
 export default {
   async fetch(request: Request, env: Environment) {
     try {
-      if (new URL(request.url).pathname === '/v1/issues') {
+      const path = new URL(request.url).pathname;
+      if (path === '/v1/issues' || path === '/v1/pulse') {
         if (!validSecret(env.ISSUES_SECRET)) return json({ error: 'issues_unconfigured' }, 503);
         if (!(await authenticated(request, env.ISSUES_SECRET))) return json({ error: 'unauthorized' }, 401);
         if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
-        const issue = await boundedJson(request);
-        if (!validIssue(issue)) return json({ error: 'invalid_payload' }, 400);
+        const message = await boundedJson(request);
+        if (!(path === '/v1/pulse' ? validPulse : validIssue)(message)) return json({ error: 'invalid_payload' }, 400);
         return await monitor(env).fetch(
-          new Request('https://internal/issues', { method: 'POST', body: JSON.stringify(issue) }),
+          new Request(`https://internal${path.slice(3)}`, { method: 'POST', body: JSON.stringify(message) }),
         );
       }
       if (!validSecret(env.RELAY_SECRET)) return json({ error: 'relay_unconfigured' }, 503);
       if (!(await authenticated(request, env.RELAY_SECRET))) return json({ error: 'unauthorized' }, 401);
-      const path = new URL(request.url).pathname;
       if (path === '/v1/status' && request.method === 'GET')
         return monitor(env).fetch(new Request('https://internal/status'));
       if (!['/v1/heartbeat', '/v1/alerts'].includes(path)) return json({ error: 'not_found' }, 404);
@@ -314,7 +326,8 @@ export class AlertMonitor {
   async fetch(request: Request) {
     const now = this.clock();
     const path = new URL(request.url).pathname;
-    const raw: unknown = path.startsWith('/v1/') || path === '/issues' ? await request.json() : null;
+    const raw: unknown =
+      path.startsWith('/v1/') || path === '/issues' || path === '/pulse' ? await request.json() : null;
     if (path.startsWith('/v1/') && !validPayload(raw, path === '/v1/heartbeat'))
       return json({ error: 'invalid_payload' }, 400);
     const payload = validPayload(raw, path === '/v1/heartbeat') ? raw : null;
@@ -402,7 +415,7 @@ export class AlertMonitor {
         return record.state;
       };
       const transition = async (
-        component: Component | 'watchdog',
+        component: Watched,
         problem: boolean,
         incidentId: string,
         count: number,
@@ -438,14 +451,26 @@ export class AlertMonitor {
       if (path === '/issues') {
         if (!validIssue(raw)) return persist({ error: 'invalid_payload' }, 400);
         if (state.eventCount >= MAX_EVENTS - 32) return persist({ error: 'dedup_capacity' }, 429);
-        const crash = raw.description.startsWith('page_crashed');
-        const budget = crash ? 'crashes' : 'errors';
+        const [budget, limit] = /^page_crashed site\b/.test(raw.description)
+          ? (['siteCrashes', SITE_CRASH_MAILS_A_DAY] as const)
+          : raw.description.startsWith('page_crashed')
+            ? (['crashes', CRASH_MAILS_A_DAY] as const)
+            : (['errors', ISSUE_MAILS_A_DAY] as const);
         const sent = state.issuesSent?.[budget] ?? 0;
-        const allowed = sent < (crash ? CRASH_MAILS_A_DAY : ISSUE_MAILS_A_DAY);
+        const allowed = sent < limit;
         const outcome = await claim(`issue:${raw.eventId}`, issueMail(raw), allowed, () => {
           state.issuesSent = { ...state.issuesSent, [budget]: sent + 1 };
         });
         return persist({ state: outcome === 'claimed' ? 'recorded' : outcome });
+      }
+      if (path === '/pulse') {
+        if (!validPulse(raw)) return persist({ error: 'invalid_payload' }, 400);
+        if (raw.state === 'on') state.pulse = now;
+        else {
+          delete state.pulse;
+          delete state.incidents.statistics;
+        }
+        return persist({ state: 'recorded' });
       }
       if (path === '/status')
         return persist({
@@ -458,6 +483,7 @@ export class AlertMonitor {
           readiness: 'unqualified',
           lastHeartbeatAt: state.heartbeat?.timestamp ?? null,
           signals: state.heartbeat?.signals ?? null,
+          lastPulseAt: state.pulse ?? null,
           mailAttemptsToday: state.sent,
           capped: state.suppressed,
           duplicates: state.duplicates,
@@ -484,6 +510,17 @@ export class AlertMonitor {
         return persist({ state: outcome });
       }
       if (path !== '/tick') return persist({ error: 'not_found' }, 404);
+      if (state.pulse !== undefined) {
+        const quiet = now - state.pulse >= SIX_HOURS;
+        await transition(
+          'statistics',
+          quiet,
+          state.incidents.statistics?.id ?? `quiet-${state.pulse}`,
+          0,
+          quiet ? 'warning' : 'info',
+          `$statistics:${quiet ? 'problem' : 'recovery'}:${now}`,
+        );
+      }
       if (state.heartbeat) {
         const down = now - state.heartbeat.timestamp >= FIVE_MINUTES;
         const active = state.incidents.watchdog;
