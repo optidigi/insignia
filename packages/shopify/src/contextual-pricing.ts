@@ -3,6 +3,7 @@ import {
   BuyerRejectedError,
   type CatalogCountryContext,
   CREDENTIAL_MARGIN_MS,
+  type CredentialUnavailableCause,
   type CurrencyConversion,
   hasControlCharacters,
   isAcceptedShopifyApiVersion,
@@ -129,7 +130,8 @@ export interface AdminGraphqlReadTransport {
 
 export type AdminCredentialAcquire =
   | { kind: 'usable'; shopDomain: string; accessToken: string; accessExpiresAt: Date }
-  | { kind: 'missing' | 'inactive' | 'reauth_required' | 'temporarily_unavailable' };
+  | { kind: 'missing' | 'inactive' | 'reauth_required' }
+  | { kind: 'temporarily_unavailable'; cause?: CredentialUnavailableCause };
 
 export interface AdminCredentialSource {
   acquire(input: { shopId: string; installationGeneration: string }): Promise<AdminCredentialAcquire>;

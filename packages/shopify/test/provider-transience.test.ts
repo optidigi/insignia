@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createActiveSubscriptionClient, createPartnerGraphqlTransport } from '../src/active-subscription.js';
 import { ShopifyAdminUnavailableError } from '../src/admin-deadline.js';
 import { CatalogReadError, createCatalogReader, createCatalogTransport } from '../src/catalog.js';
-import { resolveVariantContext } from '../src/contextual-pricing.js';
+import { type AdminCredentialSource, resolveVariantContext } from '../src/contextual-pricing.js';
 import { readShopContext } from '../src/shop-context.js';
 import { readVariantAvailability } from '../src/storefront/variant-availability.js';
 
@@ -31,12 +31,12 @@ const transient = { 429: status(429), 500: status(500), 503: status(503), networ
 const permanent = { 401: status(401), 403: status(403), 404: status(404) };
 
 const readers = {
-  'shop context': (fetchImpl: typeof fetch) =>
+  'shop context': (fetchImpl: typeof fetch, source: AdminCredentialSource = credentials) =>
     readShopContext(
       { shopId: 'tenant-1', installationGeneration: '7', shopifyShopId: '105501393179' },
-      { credentials, fetchImpl, now },
+      { credentials: source, fetchImpl, now },
     ),
-  'variant availability': (fetchImpl: typeof fetch) =>
+  'variant availability': (fetchImpl: typeof fetch, source: AdminCredentialSource = credentials) =>
     readVariantAvailability(
       {
         shopId: 'tenant-1',
@@ -44,7 +44,7 @@ const readers = {
         productId: 'gid://shopify/Product/111',
         variantIds: ['gid://shopify/ProductVariant/222'],
       },
-      { credentials, fetchImpl, clock: now },
+      { credentials: source, fetchImpl, clock: now },
     ),
 };
 const failure = (read: Promise<unknown>) =>
@@ -67,6 +67,20 @@ describe.each(Object.entries(readers))('%s read', (_name, read) => {
   });
   it.each(Object.entries(permanent))('%s is not transient', async (_case, fetchImpl) => {
     expect((await failure(read(fetchImpl))).transient).toBe(false);
+  });
+  it('a credential that is being refreshed is transient, any other credential failure is not', async () => {
+    const thrown = async (error: Error) =>
+      (
+        await failure(
+          read(network, {
+            acquire: async () => {
+              throw error;
+            },
+          }),
+        )
+      ).transient;
+    expect(await thrown(new ShopifyAdminUnavailableError('synthetic'))).toBe(true);
+    expect(await thrown(new Error('synthetic'))).toBe(false);
   });
   // Shopify reports its own failure as HTTP 200 with INTERNAL_SERVER_ERROR; a retry seconds later succeeds.
   it('an INTERNAL_SERVER_ERROR GraphQL error is transient', async () => {

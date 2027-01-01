@@ -1,5 +1,10 @@
 import { isUsableCredential, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
-import { graphqlTransient, transientStatus, withAdminDeadline } from '../admin-deadline.js';
+import {
+  graphqlTransient,
+  ShopifyAdminUnavailableError,
+  transientStatus,
+  withAdminDeadline,
+} from '../admin-deadline.js';
 import { createBoundedJsonReader } from '../bounded-json.js';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
 import { jsonObject } from '../json-object.js';
@@ -71,7 +76,8 @@ export async function readVariantAvailability(
       async (signal) => {
         const credential = await dependencies.credentials
           .acquire({ shopId: target.shopId, installationGeneration: target.installationGeneration })
-          .catch(() => {
+          .catch((error: unknown) => {
+            if (error instanceof ShopifyAdminUnavailableError) throw error;
             throw new VariantAvailabilityError('credential_unavailable');
           });
         if (!Number.isFinite(+clock()) || !isUsableCredential(credential, +clock()))

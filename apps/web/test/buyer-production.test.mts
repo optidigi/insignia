@@ -13,7 +13,13 @@ import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { buildPublicConfig, materialHash, publicKeyFingerprint, publicKeyFromSeed } from '@insignia/application';
+import {
+  buildPublicConfig,
+  createAdminReadCredentialSource,
+  materialHash,
+  publicKeyFingerprint,
+  publicKeyFromSeed,
+} from '@insignia/application';
 import { decodeLineCarrierV3, issueLineSetV3 } from '@insignia/cart-authorization';
 import { STORE_INSTALLATION_ID, storeBody } from '../../../packages/shopify/test/store-body.ts';
 import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
@@ -2039,6 +2045,101 @@ function marketProposalFixture(
   };
   return { input, scope, desired, adminStock, adminProducts };
 }
+
+test('a token being refreshed is retryable for the Designer and a quote; one that needs a merchant is not', async () => {
+  type Lifecycle = Parameters<typeof createAdminReadCredentialSource>[0]['credentials'];
+  const claimed = {
+    kind: 'claimed',
+    shopDomain: 'buyer.myshopify.com',
+    claimId: 'claim',
+    credentialVersion: '1',
+    refreshToken: 'synthetic-refresh',
+    refreshExpiresAt: new Date(Date.now() + 86400000),
+  } as const;
+  const unexpected = async (): Promise<never> => {
+    throw new Error('unexpected credential write');
+  };
+  const sourceFor = (
+    input: Input,
+    acquired: Awaited<ReturnType<Lifecycle['acquire']>>,
+    refusal: string,
+    replaced: 'replaced' | 'stale' = 'replaced',
+  ) =>
+    createAdminReadCredentialSource({
+      tenants: input.core.tenants,
+      credentials: {
+        install: unexpected,
+        acquire: async () => acquired,
+        replaceClaim: async () => replaced,
+        releaseClaim: async () => {},
+        markReauthRequired: unexpected,
+        markRefusedReauthRequired: async () => 'marked',
+        markAccessRejected: unexpected,
+      },
+      refresh: {
+        refresh: async () => {
+          if (refusal) throw Object.assign(new Error('refused'), { kind: refusal });
+          return {
+            schemaVersion: 'm3-offline-credential-v1',
+            accessToken: 'synthetic-access',
+            refreshToken: 'synthetic-refresh-new',
+            accessExpiresAt: new Date(Date.now() + 3600000),
+            refreshExpiresAt: new Date(Date.now() + 86400000),
+            scopes: null,
+          };
+        },
+      },
+    });
+  const busy = { status: 409, code: 'BUSY', retryable: true, retryAfter: '2', level: 'warn' };
+  const unavailable = { status: 503, code: 'UNAVAILABLE', retryable: undefined, retryAfter: null, level: 'error' };
+  for (const [name, expected, acquired, refusal, replaced] of [
+    ['another process refreshes', busy, { kind: 'busy' }, ''],
+    ['another process took the claim', busy, claimed, '', 'stale'],
+    ['no answer', busy, claimed, 'network_or_timeout'],
+    ['throttled', busy, claimed, 'rate_limited'],
+    ['Shopify 5xx', busy, claimed, 'server_failure'],
+    ['an answer without a clear cause', unavailable, claimed, 'unexpected_status'],
+    ['a refused token', unavailable, claimed, 'terminal_refused'],
+    ['a new login needed', unavailable, { kind: 'reauth_required' }, ''],
+    ['no token', unavailable, { kind: 'missing' }, ''],
+  ] as const) {
+    const { input, scope, desired } = marketProposalFixture();
+    input.credentials = sourceFor(input, acquired, refusal, replaced);
+    input.core.buyers.getSession = async () => ({ sessionId: 'session', expiresAt: new Date(+input.clock() + 60000) });
+    input.core.buyers.admitRequest = async () => {};
+    const services = createProductionBuyerServices(input);
+    const answer = async (route: string, request: Request, served = services) => {
+      const levels: string[] = [];
+      const response = await handleBuyerRequest(
+        request,
+        served,
+        route,
+        (_value, level) => levels.push(level),
+        () => {},
+      );
+      const body = record(await response.json());
+      return {
+        status: response.status,
+        code: body.code,
+        retryable: body.retryable,
+        retryAfter: response.headers.get('Retry-After'),
+        level: levels.join(),
+      };
+    };
+    assert.deepEqual(await answer('config', new Request(signed())), expected, `${name}: config`);
+    const quote = () =>
+      new Request('https://app.invalid', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...desired, capability: 'synthetic.test' }),
+      });
+    const verified = {
+      ...services,
+      guest: { ...services.guest, verify: async () => ({ ...scope, kind: 'guest' as const, productId: '111' }) },
+    };
+    assert.deepEqual(await answer('quote-proposals', quote(), verified), expected, `${name}: quote`);
+  }
+});
 
 test('a hanging Storefront API costs a cart of several products one Market budget, then the Admin check decides each', async (t) => {
   const productIds = ['111', '112', '113', '114', '115'];

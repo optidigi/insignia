@@ -1,5 +1,5 @@
 import { type AcceptedShopifyApiVersion, isUsableCredential, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
-import { graphqlTransient, transientStatus } from './admin-deadline.js';
+import { graphqlTransient, ShopifyAdminUnavailableError, transientStatus } from './admin-deadline.js';
 import type { AdminCredentialSource } from './contextual-pricing.js';
 import { jsonObject } from './json-object.js';
 
@@ -60,7 +60,8 @@ export async function readShopContext(
       shopId: target.shopId,
       installationGeneration: target.installationGeneration,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ShopifyAdminUnavailableError) throw error;
     throw new ShopContextError('credential_unavailable');
   }
   const now = dependencies.now ?? (() => new Date());
