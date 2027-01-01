@@ -111,7 +111,7 @@ Every later rollback target has the first 108 migrations. Old images keep workin
 Who withdrew has to be deleted in PostHog within 30 days, whatever we run.
 
 - **Off:** remove the repository variable `PUBLIC_STATISTICS_KEY` and release the site. Keep the worker, `POSTHOG_SITE_PROJECT_ID` and `POSTHOG_SITE_KEY`. The Cookies panel is gone then, so nobody can withdraw there. If it stays off, delete everyone: `UPDATE site_visitors SET delete_at=now() WHERE deleted_at IS NULL`. Remove the two settings once `SELECT count(*) FROM site_visitors WHERE deleted_at IS NULL` is 0.
-- **Older web image:** remove the variable too. A page that can't reach our server keeps the answer and tells it on a later visit, if that is within 6 months.
+- **Older web image:** it can't store a withdrawal, so remove the variable and release the site too. Nobody is followed then. An answer that was missed in between stays in the visitor's browser, and arrives on their first visit after both are back. If that takes more than three weeks, delete everyone as above.
 - **Older worker:** nothing is lost, the rows wait. If a newer one isn't back within three weeks, delete by hand: in PostHog, Persons, search each `visitor_id` of `SELECT visitor_id FROM site_visitors WHERE deleted_at IS NULL AND delete_at < now()`, and delete the person with events and recordings. Then `UPDATE site_visitors SET deleted_at=now() WHERE visitor_id='<number>'`.
 
 #### Before going back to an image without 121
