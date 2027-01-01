@@ -2,6 +2,7 @@ import {
   type ArtworkScope,
   BuyerRejectedError,
   CREDENTIAL_MARGIN_MS,
+  type CredentialUnavailableCause,
   type CurrencyConversion,
   createArtworkUsabilityPort,
   type EntitlementPolicyConfig,
@@ -31,6 +32,7 @@ import {
   readMarketVariantAvailability,
   resolveStoreConversions,
   resolveVariantContext,
+  ShopifyAdminUnavailableError,
 } from '@insignia/shopify';
 import { loadArtworkStorageProfile } from '@insignia/storage';
 import { createArtworkGuestAuthority } from '../artwork/guest.ts';
@@ -51,6 +53,14 @@ import { createVisitorKey } from './visitor-address.ts';
 type Scope = { shopId: string; installationGeneration: string };
 const STORE_CONVERSIONS_MS = 60_000;
 const MAX_STORE_CONVERSIONS = 1024;
+/** The other causes are faults: a retry in a few seconds meets them again, so they stay reported as errors. */
+const PASSING_CREDENTIAL_CAUSES: ReadonlySet<CredentialUnavailableCause | undefined> = new Set([
+  'busy',
+  'stale',
+  'refresh_network_or_timeout',
+  'refresh_rate_limited',
+  'refresh_server_failure',
+] as const);
 
 type BuyerVariantAvailability = Scope & {
   productId: string;
@@ -158,6 +168,8 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         shopId: scope.shopId,
         installationGeneration: scope.installationGeneration,
       });
+      if (credential.kind === 'temporarily_unavailable' && PASSING_CREDENTIAL_CAUSES.has(credential.cause))
+        throw new ShopifyAdminUnavailableError('Shop credential is being refreshed');
       if (credential.kind !== 'usable') return credential;
       const after = await active(scope);
       if (

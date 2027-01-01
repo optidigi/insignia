@@ -301,11 +301,11 @@ A request that reuses a check of at least 20 seconds old also starts one new che
 
 #### The shop's offline token
 
-The offline token expires and is refreshed. Access and refresh token are stored encrypted, and one claim per shop makes sure that only one process refreshes. A new pair is stored before anyone uses it, also when the claim's lease has run out, because Shopify has already retired the old refresh token.
+The offline token expires and is refreshed. Access and refresh token are stored encrypted, and one claim per shop makes sure that only one process refreshes. A new pair is stored before anyone uses it, also when the claim's lease has run out. Shopify keeps the old refresh token usable until the new one is used, for at most 30 days after its first use and never past its own expiry.
 
 - **Getting one.** When any staff member who can use the app opens it, a missing token is exchanged, once per shop at a time. It carries the app's scopes, not that person's permissions.
 - **An exchange with an unknown result** blocks a new one until five minutes after its lease. After that a new exchange is safe, because it makes Shopify retire the app's other refresh tokens for the store.
-- **A final refusal** marks the credential `reauth-required`: the next admin visit exchanges a new one. Final are Shopify's documented `401 invalid_request` and any other 400, 401 or 403 with a readable OAuth error code that isn't about the app's own credentials. An empty or unreadable answer isn't final, because a proxy answers like that for every shop.
+- **A final refusal** marks the credential `reauth-required`: the next admin visit exchanges a new one. Final are Shopify's documented `401 invalid_grant` and any other 400, 401 or 403 with a readable OAuth error code that isn't about the app's own credentials. An empty or unreadable answer isn't final, because a proxy answers like that for every shop.
 - **The fleet guard** prevents a wrong deploy from marking every shop. When at least three shops are refused within 15 minutes, further refusals are held for 15 minutes and then tried again. A shop is held for at most six hours in total; after that its next refusal marks it. An admin visit can always replace a held credential.
 - **Other failures.** An answer without a clear cause keeps the claim for 60 seconds, so that Shopify isn't called again at once. Network errors, 429 and 5xx release it immediately.
 - **A 401 on a token that should still work** forces one refresh. If the new token is refused as well within an hour, more refreshes can't help, and the credential is treated as refused, through the same guard. A 401 in the last five minutes of that hour doesn't count, because the clocks may differ. So a broken shop costs at most about two forced refreshes, not one per pass of the worker.
@@ -731,7 +731,7 @@ Shopify's app proxy replaces every 5xx with a bare 500, while 4xx answers pass t
 | More than 60 writes a minute in this session | 429 | `RATE_LIMITED` |
 | A lifetime limit of this session ([§8.2](#82-state-model)) | 429 | `RATE_LIMITED`, reason `SESSION_QUOTA` |
 | Too many sessions for this visitor | 429 + `Retry-After` | `SESSION_RATE_LIMITED` |
-| Temporary: a lock wait of 2 seconds, the shop's day changed while signing, a look at the store that got too old before signing, Shopify throttling, 5xx, timeout or network failure, or prices that show different rates | 409 + `Retry-After` | `BUSY` with `retryable: true` |
+| Temporary: a lock wait of 2 seconds, the shop's day changed while signing, a look at the store that got too old before signing, Shopify throttling, 5xx, timeout or network failure, the shop's token being refreshed, or prices that show different rates | 409 + `Retry-After` | `BUSY` with `retryable: true` |
 | The store check doesn't match, for example because the merchant switched off the checkout option in Shopify | 409 | `UNAVAILABLE` |
 | Anything else: missing Shopify permission, malformed answer, database time limit, shop-wide artwork ceiling | 503 | `UNAVAILABLE` |
 
