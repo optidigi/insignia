@@ -104,6 +104,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       forget: unexpected,
     },
     storePlans: { see: async () => null, claimLook: async () => null },
+    uninstallReasons: { claim: async () => null, keep: unexpected },
     storeSwitches: {
       read: async () => ({
         shopId: 'shop',
