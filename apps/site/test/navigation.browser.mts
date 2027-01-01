@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import test, { type TestContext } from 'node:test';
 import { type BrowserContextOptions, chromium } from 'playwright';
-import { startPreview, visit } from './preview.mts';
+import { back, startPreview, visit } from './preview.mts';
 
 async function start(t: TestContext, path: string, options: BrowserContextOptions = {}) {
   const { origin, stop } = await startPreview();
@@ -19,11 +19,7 @@ async function start(t: TestContext, path: string, options: BrowserContextOption
     owner: page.getByRole('link', { name: 'Try as a store owner' }),
     designer: page.getByRole('dialog', { name: 'Insignia Designer' }),
     editor: page.getByRole('dialog', { name: 'Demo of the merchant editor' }),
-    /** A demo is open for the Back button a moment after it shows. */
-    back: async () => {
-      await page.waitForFunction(() => history.state?.insigniaDesigner);
-      await page.goBack();
-    },
+    back: () => back(page),
     focused: () => page.evaluate(() => document.activeElement?.id || document.activeElement?.textContent),
   };
 }
@@ -59,7 +55,7 @@ test('Demo works by keyboard: Escape returns to it, and leaving closes it, also 
   // In one go, so that the focus is gone before the page hears that the choice opened.
   await summary.evaluate((element: HTMLElement) => {
     element.click();
-    document.querySelector<HTMLElement>('header .access')!.focus();
+    document.querySelector<HTMLElement>('header .button')!.focus();
   });
   await page.waitForTimeout(100);
   assert.equal(await shopper.isVisible(), false);

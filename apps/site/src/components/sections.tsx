@@ -2,6 +2,7 @@ import type { SiteProperties } from '@insignia/contracts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { report } from '../statistics/report';
 import { type SectionProps, Shirt } from './artwork';
+import { Button } from './button';
 import { lessMotion, motion, slide } from './motion';
 import { Access, I, type Translate } from './navigation';
 import { initial, samples } from './product';
@@ -129,10 +130,10 @@ function Features({ data, t, open }: SectionProps) {
                   </div>
                 ))}
               </div>
-              <button type="button" class="access" onClick={(e) => open('designer', e)}>
+              <Button onClick={(e) => open('designer', e)}>
                 {t('Try the Designer', 'Probeer de Designer')}
                 <I n="up" />
-              </button>
+              </Button>
             </>
           ) : (
             <>

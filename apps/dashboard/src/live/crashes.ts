@@ -20,11 +20,10 @@ const STORES = `
   GROUP BY issue, store
   ORDER BY max(timestamp) DESC
   LIMIT 10000`;
-async function readStores({ ask }: NonNullable<PostHog>): Promise<Map<string, string[]>> {
+async function readStores(posthog: NonNullable<PostHog>): Promise<Map<string, string[]>> {
   const stores = new Map<string, string[]>();
   try {
-    const query = { kind: 'HogQLQuery', query: STORES };
-    const { results } = (await ask('query/', { query })) as { results: [issue: string, store: string][] };
+    const results = await posthog.query<[issue: string, store: string]>('crash_stores', STORES);
     for (const [issue, store] of results) stores.set(issue, [...(stores.get(issue) ?? []), store]);
   } catch (error) {
     logUnavailable('dashboard_crash_stores_unavailable', error);

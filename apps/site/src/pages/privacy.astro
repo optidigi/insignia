@@ -1,4 +1,5 @@
 ---
+import { Button } from '../components/button';
 import Document from '../layouts/Document.astro';
 import { key } from '../statistics/report';
 
@@ -126,7 +127,7 @@ const moved = key ? 1 : 0;
 <p><strong>PostHog, Inc.</strong> processes this data for us under a data processing agreement and stores it in Frankfurt, Germany. Limited access from outside the European Economic Area is possible; see <a href="#transfers">International transfers</a>. The data reaches PostHog through an address of our own, which runs on <strong>Cloudflare</strong>'s network. Our own server, which makes the counts and remembers your choice, runs at <strong>Hetzner</strong> in Finland. Nobody else receives it.</p>
 <h3>Withdraw your consent</h3>
 <p>Open <strong>Cookies</strong> at the bottom of any page and choose “Only necessary”, or switch off what you no longer want. That is as easy as allowing it. We stop at once and remove what was stored for it. After you switch off Statistics, we also have PostHog delete your profile, what you did here and your recordings, within 30 days. The same happens when you switch Marketing on or off; if Statistics stays on, you go on with a new visitor number. Points on click maps can't be deleted per person; they disappear after 90 days. What we did before you withdrew stays lawful.</p>
-<p><button type="button" data-cookies>Cookie settings</button></p>
+<p><Button white data-cookies>Cookie settings</Button></p>
 <p>You can also ask us for access, a copy, correction or deletion at <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a>. Include your visitor number; without it we can't find your data, because we don't know your name. Your visitor number: <code id="visitor-number"></code>. You can complain to the Autoriteit Persoonsgegevens, or to the authority in your own country.</p>
 </Fragment>)}
 
