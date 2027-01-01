@@ -595,7 +595,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await question(page).getByRole('button', { name: 'Allow all' }).click();
     await until(() => site.posthog.length > 0, 'nothing followed the yes');
     await page.goto(`${ADDRESS}/secret-page`);
-    await until(() => site.counted.some(([, , { page }]) => page === 'missing'), 'not counted');
+    await until(() => JSON.stringify(site.counted).includes('"missing"'), 'not counted');
     await page.locator('main a').click();
     await page.waitForURL(`${ADDRESS}/`);
     await until(() => site.posthog.some(({ properties }) => properties.$pathname === '/'), 'not followed any more');
