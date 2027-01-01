@@ -427,6 +427,30 @@ test('a change in Test is saved there, and a store that is marked moves to it', 
   assert.doesNotMatch(known, /Moves from/);
 });
 
+test('a store that removed Insignia is marked and unmarked on its page, and moves between Live and Test', async () => {
+  const page = async (path: string) => {
+    const { html } = await ask('busy', path);
+    const row = /<li[^>]*>(?:(?!<\/li>)[\s\S])*>Test store<[\s\S]*?<\/li>/.exec(mainOf(html))?.[0] ?? '';
+    return { text: textOf(mainOf(html)), link: hrefs(row)[0] ?? '' };
+  };
+  const press = async (link: string, says: RegExp) => {
+    const { html } = await ask('busy', link);
+    assert.match(textOf(html), says);
+    assert.doesNotMatch(html, /the features for test stores/);
+    return (await ask('busy', link, { version: version(html), reason: 'Ours' })).to ?? '';
+  };
+  const live = await page('/stores/s51');
+  assert.match(live.text, /Removed Insignia on .*More Test store, links, changes by us Test store No Mark/);
+  assert.doesNotMatch(live.text, /Number of products|Turn off statistics/);
+  const marked = await press(live.link, /Moves from Live to Test/);
+  assert.equal((await ask('busy', marked)).to, `/test${marked}`);
+  const own = await page('/test/stores/s51');
+  assert.match(own.text, /Test store Marked by us Unmark/);
+  const unmarked = await press(own.link, /Moves from Test to Live/);
+  assert.equal((await ask('busy', unmarked)).to, unmarked.replace('/test', ''));
+  assert.match((await page('/stores/s51')).text, /Test store No Mark/);
+});
+
 test('turning statistics off finds only a store of the view, and says where the other is', async () => {
   const choose = (path: string) => ask('busy', path);
   const { status, html } = await choose('/test/choose?action=statistics&domain=canal-street-caps');

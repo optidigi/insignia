@@ -348,6 +348,8 @@ function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext, 
 /** What the confirmation says. `context` comes from the same read as the version that is saved over. */
 export function explainChange(change: OtherChange, context: ChangeContext, now: Date): Explained {
   const store = context.store ? shortDomain(context.store.domain) : '';
+  // A store that left has no features and counts nothing new, so it only moves.
+  const left = Boolean(context.store?.uninstalledAt);
   const storeKind = (markedTest = context.store?.markedTest) =>
     markedTest
       ? 'Test store'
@@ -403,9 +405,13 @@ export function explainChange(change: OtherChange, context: ChangeContext, now: 
             after: storeKind(true),
             happens: [
               ...(context.store?.test ? [] : ['Moves from Live to Test.']),
-              'Gets the features for test stores.',
-              'Counts as a test in the statistics.',
-              'The store and shoppers notice nothing.',
+              ...(left
+                ? []
+                : [
+                    'Gets the features for test stores.',
+                    'Counts as a test in the statistics.',
+                    'The store and shoppers notice nothing.',
+                  ]),
             ],
             button: 'Mark as a test store',
           }
@@ -414,11 +420,11 @@ export function explainChange(change: OtherChange, context: ChangeContext, now: 
             now: storeKind(),
             after: storeKind(false),
             happens: [
-              'Loses the features for test stores.',
+              ...(left ? [] : ['Loses the features for test stores.']),
               ...(context.store?.developmentStore
                 ? ['Stays in Test.']
                 : context.store?.test
-                  ? ['Moves from Test to Live.', 'Counts in the statistics from now on.']
+                  ? ['Moves from Test to Live.', ...(left ? [] : ['Counts in the statistics from now on.'])]
                   : []),
             ],
             button: 'Unmark',

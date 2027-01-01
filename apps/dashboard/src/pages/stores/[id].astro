@@ -142,7 +142,7 @@ const reach = products.total > products.newest.length ? `${products.newest.lengt
 
     <details class="card job mt-6!">
       <Row as="summary" title="More">
-        <Fragment slot="about">{left ? 'Links and changes by us' : 'Number of products, statistics, test store, changes by us'}</Fragment>
+        <Fragment slot="about">{left ? 'Test store, links, changes by us' : 'Number of products, statistics, test store, changes by us'}</Fragment>
         <Chevron class="icon turn" aria-hidden="true" />
       </Row>
       <ul>
@@ -159,12 +159,12 @@ const reach = products.total > products.newest.length ? `${products.newest.lengt
               <Fragment slot="about">{store.statistics ? 'On' : 'Off. Only the store can turn it on'}</Fragment>
               {store.statistics && <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'statistics', storeId: store.id, to: 'off', erase: false }))}>Turn off<span class="sr-only"> statistics</span></a>}
             </Row>
-            <Row title="Test store">
-              <Fragment slot="about">{testStoreText(store)}</Fragment>
-              <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'test-store', storeId: store.id, to: store.markedTest ? 'off' : 'on' }))}>{store.markedTest ? 'Unmark' : 'Mark'}<span class="sr-only"> as a test store</span></a>
-            </Row>
           </Fragment>
         )}
+        <Row title="Test store">
+          <Fragment slot="about">{testStoreText(store)}</Fragment>
+          <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'test-store', storeId: store.id, to: store.markedTest ? 'off' : 'on' }))}>{store.markedTest ? 'Unmark' : 'Mark'}<span class="sr-only"> as a test store</span></a>
+        </Row>
         <Row title="Open in">
           <Fragment slot="about">{store.plan && `Plan checked on ${formatDay(store.plan.at)}`}</Fragment>
           <span class="flex gap-4">
