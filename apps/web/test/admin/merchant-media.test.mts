@@ -19,6 +19,7 @@ function fixture() {
   let now = start;
   let generation = '1';
   let inspections = 0;
+  const tracked: string[] = [];
   const actor = adminActor({
     tenantShopId: 'media-shop',
     shop: 'media.myshopify.com',
@@ -97,6 +98,7 @@ function fixture() {
     store,
     storage: async () => storage,
     now: () => new Date(now),
+    track: (_subject, name) => void tracked.push(name),
     current: async (a) => {
       if (a.installationGeneration !== generation || !a.canRead) throw new Error('Authorization changed');
     },
@@ -122,6 +124,7 @@ function fixture() {
     rows,
     objects,
     referenced,
+    tracked,
     inspections: () => inspections,
     advance: (days: number) => {
       now = new Date(+now + days * 86400000);
@@ -159,6 +162,7 @@ test('private garment uploads use inspected dimensions, stable metadata and exac
   assert.equal(f.inspections(), 1);
   assert.equal(f.objects.size, 2);
   await assert.rejects(f.service.upload(f.actor, product, id, Uint8Array.from([...png, 0])), /CONFLICT/);
+  assert.deepEqual(f.tracked, ['preview_photo_uploaded']);
   assert.equal(f.inspections(), 1);
   assert.deepEqual(await f.service.readOriginal(f.actor, product, result.image.id), png);
   const row = f.rows.get(id);

@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { BrowserErrorReportSchema, SITE_PHONE, SiteChoiceSchema, SiteReportSchema } from '@insignia/contracts';
+import {
+  BrowserErrorReportSchema,
+  listedName,
+  SITE_PHONE,
+  SiteChoiceSchema,
+  SiteEventSchema,
+  SiteReportSchema,
+} from '@insignia/contracts';
 import type { SiteVisitorsRepository } from '@insignia/database';
 import { browserErrorReport, type UsageTracking } from '@insignia/observability';
 import { connectingAddress, createVisitorKey } from '../buyer/visitor-address.ts';
@@ -38,7 +45,7 @@ const answer = (status: number, cookies: string[] = []) => {
 
 /** What the pages of insigniacustomizer.com send (specification §13.3). */
 export function createSiteStatistics(input: {
-  usage: Pick<UsageTracking, 'enabled' | 'trackSite' | 'reportError'>;
+  usage: Pick<UsageTracking, 'enabled' | 'trackSite' | 'refused' | 'reportError'>;
   visitors: () => Promise<Pick<SiteVisitorsRepository, 'agree' | 'holds' | 'withdraw'>>;
   recordSystemFailure?: SystemFailureRecorder;
   now?: () => number;
@@ -59,6 +66,9 @@ export function createSiteStatistics(input: {
     const sent = await readRequestJsonObject(request, MAX_BYTES);
     const body = SiteReportSchema.safeParse(sent);
     const crash = BrowserErrorReportSchema.safeParse(sent);
+    // Anyone can send this, so the log gets one of our own names at most, and each only once an hour.
+    const refused = body.success ? undefined : listedName(SiteEventSchema, sent?.event);
+    if (refused) usage.refused(refused);
     if (
       !(body.success || crash.success) ||
       !visitorMinute(request) ||

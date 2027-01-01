@@ -1,4 +1,4 @@
-import { BrowserErrorReportSchema, BrowserUsageEventSchema } from '@insignia/contracts';
+import { BrowserErrorReportSchema, BrowserUsageEventSchema, listedName } from '@insignia/contracts';
 import { browserErrorReport, type UsageTracking } from '@insignia/observability';
 import type { AdminServices } from './contracts.js';
 import { bodyObject, mutationOrigin, validActor } from './http.ts';
@@ -6,16 +6,18 @@ import { adminSourcePlace } from './source-place.ts';
 
 const MAX_BYTES = 1024;
 
-type Usage = Pick<UsageTracking, 'enabled' | 'track' | 'reportError'>;
+type Usage = Pick<UsageTracking, 'enabled' | 'track' | 'refused' | 'reportError'>;
 
 async function report(request: Request, services: AdminServices, usage: Usage): Promise<void> {
   if (!usage.enabled || !mutationOrigin(request, services.appOrigin)) return;
   const body = await bodyObject(request, MAX_BYTES);
   const event = BrowserUsageEventSchema.safeParse(body);
   const crash = BrowserErrorReportSchema.safeParse(body);
-  if (!event.success && !crash.success) return;
+  const refused = event.success ? undefined : listedName(BrowserUsageEventSchema, body);
+  if (!event.success && !crash.success && !refused) return;
   const actor = await services.authenticate(request);
   if (!validActor(actor, Date.now())) return;
+  if (refused) usage.refused(refused);
   if (crash.success) {
     const { error } = crash.data;
     const store = { shopId: actor.tenantShopId };

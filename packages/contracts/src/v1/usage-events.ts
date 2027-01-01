@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { BROWSER_ERROR_TYPES } from './browser-error.js';
 import { CONFIG_REJECTION_CODES } from './config-rejection.js';
 import { event } from './event-schema.js';
-import { GUIDANCE_STEPS } from './merchant-preferences.js';
 
 /** `none`: Shopify answered that the store has no active subscription. */
 export const USAGE_PLANS = ['none', 'free', 'standard', 'pro'] as const;
@@ -239,8 +238,8 @@ const DESIGNER_DEVICE_STEPS = DESIGNER_DEVICES.flatMap((device) =>
   DESIGNER_STEPS.map((step) => `${device}_${step}` as const),
 );
 
-/** What only an admin page knows. A browser may report these and nothing else (`POST /api/admin/events`). */
-export const BrowserUsageEventSchema = z.discriminatedUnion('name', [
+/** What only an admin page knows. */
+const browserEvents = [
   /** Which screens do stores use, and which do they never find? */
   event('screen_opened', { screen: z.enum(USAGE_SCREENS) }),
   /** Is turning Insignia on in the theme what holds a new store up? */
@@ -271,6 +270,12 @@ export const BrowserUsageEventSchema = z.discriminatedUnion('name', [
   }),
   /** Is the list of products used outside Insignia, and for how many at once? */
   event('product_list_downloaded', { products: count }),
+] as const;
+/** A browser may report these and nothing else (`POST /api/admin/events`). */
+export const BrowserUsageEventSchema = z.discriminatedUnion('name', [
+  ...browserEvents,
+  /** The page already knew that the plan is full and kept Publish off, so the server had nothing to refuse. */
+  event('publish_refused', { code: z.literal('FREE_PRODUCT_TAKEN') }),
 ]);
 export type BrowserUsageEvent = z.infer<typeof BrowserUsageEventSchema>;
 
@@ -279,13 +284,13 @@ export type BrowserUsageEvent = z.infer<typeof BrowserUsageEventSchema>;
  * text a person typed, nor anything that identifies a store, a person, a product or an order.
  */
 export const UsageEventSchema = z.discriminatedUnion('name', [
-  ...BrowserUsageEventSchema.options,
+  ...browserEvents,
   /** How many stores start, leave and come back? */
   event('store_installed', {}),
   event('store_reinstalled', {}),
   event('store_uninstalled', {}),
-  /** Where do new stores stop during setup? */
-  event('onboarding_step_completed', { step: z.enum(GUIDANCE_STEPS) }),
+  /** Do stores put the steps on Home away? The steps themselves are `product_published`, `theme_status_seen` (`active`),
+   * `order_recorded` and `order_card_opened`. */
   event('onboarding_dismissed', {}),
   /** How far does a store get between a first setup and a live product? */
   event('setup_created', {}),
@@ -307,7 +312,8 @@ export const UsageEventSchema = z.discriminatedUnion('name', [
     artwork_later: z.boolean().optional(),
   }),
   event('product_taken_off', {}),
-  /** What stops a store from publishing, and how often is that its plan? */
+  /** What stops a store from publishing, and how often is that its plan? Not that a setup isn't finished: that has no
+   * Publish button. */
   event('publish_refused', { code: z.enum(CONFIG_REJECTION_CODES) }),
   /** Do stores on a limited plan choose their products themselves? */
   event('included_products_chosen', { products: count, places: count }),

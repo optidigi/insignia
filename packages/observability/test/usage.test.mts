@@ -254,6 +254,19 @@ test('counts the same fact once', async () => {
   assert.equal(other.sent[0]?.uuid, sent[0]?.uuid);
 });
 
+test('names an event that a page sent wrong, each at most once an hour', async () => {
+  const { usage, logged, pass } = setup();
+  for (let i = 0; i < 3; i++) usage.refused('screen_opened');
+  usage.refused('site_demo_opened');
+  pass(60 * 60_000);
+  usage.refused('screen_opened');
+  await usage.stop(100);
+  assert.deepEqual(
+    logged,
+    ['screen_opened', 'site_demo_opened', 'screen_opened'].map((usageEvent) => ['usage_event_refused', { usageEvent }]),
+  );
+});
+
 test('a failing PostHog or database is only counted, in at most one line an hour', async () => {
   const { usage, sent, logged, pass } = setup({ store: { identity: () => Promise.reject(new Error(shopDomain)) } });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));

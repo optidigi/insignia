@@ -57,7 +57,10 @@ function StorefrontSetup() {
           reportUsageOnce('theme_status_seen', { status: seen });
         }
       } catch {
-        if (!disposed) setPhase('failed');
+        if (!disposed) {
+          setPhase('failed');
+          reportUsageOnce('theme_status_seen', { status: 'unknown' });
+        }
       } finally {
         clearTimeout(timer);
         inFlight = false;

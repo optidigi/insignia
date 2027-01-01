@@ -109,6 +109,7 @@ export async function openSite(
   const statistics = createSiteStatistics({
     usage: {
       enabled: true,
+      refused: () => {},
       trackSite: ({ name, properties }, more) => site.counted.push([name, properties, more]),
       reportError: ({ value }) => site.crashes.push(value),
     },

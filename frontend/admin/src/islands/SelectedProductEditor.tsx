@@ -166,6 +166,8 @@ export interface ProductEditorAdapter {
   recheckPublication?(): void;
   planFull?: {
     places: number | undefined;
+    /** The server refused a publish for it since the page opened, and counted that. */
+    refused: boolean;
     recheck(): void;
     choose?(): void;
   };

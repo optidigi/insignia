@@ -6,5 +6,5 @@
     "allowImportingTsExtensions": true,
     "paths": { "#source": ["./src/live/enter.ts"] }
   },
-  "include": ["src", "test", "astro.config.ts", "astro.sample.config.ts", ".astro/types.d.ts"]
+  "include": ["src", "scripts", "test", "astro.config.ts", "astro.sample.config.ts", ".astro/types.d.ts"]
 }

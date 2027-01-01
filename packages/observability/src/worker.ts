@@ -193,6 +193,8 @@ export function safeDetails(input: RuntimeLogDetails): RuntimeLogDetails {
   if (typeof input.credentialAccessExpired === 'boolean')
     result.credentialAccessExpired = input.credentialAccessExpired;
   if (Number.isSafeInteger(input.count) && (input.count ?? -1) >= 0) result.count = input.count;
+  if (typeof input.usageEvent === 'string' && /^[a-z_]{1,40}$/.test(input.usageEvent))
+    result.usageEvent = input.usageEvent;
   if (Number.isInteger(input.attempt) && (input.attempt ?? -1) >= 0 && (input.attempt ?? 0) <= 1000)
     result.attempt = input.attempt;
   return result;

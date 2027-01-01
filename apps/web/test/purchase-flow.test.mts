@@ -196,7 +196,9 @@ async function purchase(t: TestContext, options: { deferred?: boolean } = {}) {
   };
   let currentActor = actor;
   const presigns: Parameters<ArtworkStorage['presignRead']>[0][] = [];
+  const tracked: unknown[] = [];
   const services = createPurchaseServices({
+    track: (_subject, name, properties) => void tracked.push([name, properties]),
     core: f.core,
     appOrigin: 'https://app.example.test',
     authenticate: async () => currentActor,
@@ -233,6 +235,7 @@ async function purchase(t: TestContext, options: { deferred?: boolean } = {}) {
     services,
     http,
     presigns,
+    tracked,
     asActor: (value: typeof actor) => {
       currentActor = value;
     },
@@ -478,6 +481,7 @@ test('merchant HTTP rejects forged tenant/body/origin and foreign asset; verifie
     required(f.group.design.placements[0]).artwork.revisionId,
   );
   assert.equal((await f.http(`${result.purchaseId}/artwork`, command)).status, 409);
+  assert.deepEqual(f.tracked, [], 'this artwork was not missing');
   await f.pool.query(
     "INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind) VALUES(gen_random_uuid(),$1,1,$2::uuid,2,'LOCK')",
     [f.shopId, result.purchaseId],
@@ -762,6 +766,21 @@ test('an order first read after a reinstall stays without its design (spec §5.5
   assert.equal(view.erasedByUninstall, undefined);
 });
 
+test('missing artwork that staff add counts once', { skip: !database }, async (t) => {
+  const f = await purchase(t, { deferred: true });
+  const { purchaseId } = await reconcilePurchase(
+    { shopId: f.shopId, installationGeneration: '1', orderId: f.order.orderId },
+    f.ports,
+  );
+  for (const expectedVersion of [0, 1]) {
+    const scope = { shopId: f.shopId, installationGeneration: '1', kind: 'merchant' } as const;
+    const assetId = await usableArtwork(f.core, scope, 'a'.repeat(64));
+    const command = { expectedVersion, groupIndex: 0, placementId: 'front', assetId };
+    assert.equal((await f.http(`${purchaseId}/artwork`, command)).status, 200);
+  }
+  assert.deepEqual(f.tracked, [['missing_artwork_received', { source: 'merchant' }]]);
+});
+
 test('real old Lean purchase issues a working customer link before payment and uses new upload-only frozen read projection', {
   skip: !database,
 }, async (t) => {
@@ -820,13 +839,18 @@ test('real old Lean purchase issues a working customer link before payment and u
   assert.equal(view.received, undefined, 'pages from before this field refuse an answer that has it');
   const place = { groupIndex: 0, placementId: 'front' };
   const owner = createHash('sha256').update(capability).digest('hex');
+  const countedFor: string[] = [];
   const send = async (expectedVersion: number) => {
     const assetId = await usableArtwork(
       f.core,
       { shopId: f.shopId, installationGeneration: '1', kind: 'guest', ownerHash: owner },
       owner,
     );
-    const answer = await links.attach(capability, { ...place, assetId, expectedVersion, requestId: randomUUID() });
+    const answer = await links.attach(
+      capability,
+      { ...place, assetId, expectedVersion, requestId: randomUUID() },
+      (shopId) => void countedFor.push(shopId),
+    );
     assert.ok(!('received' in answer));
     return assetId;
   };
@@ -853,6 +877,7 @@ test('real old Lean purchase issues a working customer link before payment and u
   );
   assert.equal(first.preview.url, `https://private.example/${encodeURIComponent(`previews/${wrong}`)}`);
   const right = await send(1);
+  assert.deepEqual(countedFor, [f.shopId], 'a file that replaces one is not counted again');
   const order = PurchaseViewSchema.parse(await (await f.http(persisted.purchaseId)).json());
   assert.equal(required(required(order.groups[0]).placements[0]).currentAssetId, right);
   assert.deepEqual(

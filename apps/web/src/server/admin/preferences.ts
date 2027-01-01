@@ -46,11 +46,8 @@ export function createMerchantPreferences(core: DurableCore, track?: TrackUsage)
       const { customerArtworkEmail: enabled } = command.notifications;
       if (enabled !== before.notifications.customerArtworkEmail)
         track?.(subject, 'artwork_email_setting_changed', { enabled });
-    } else if (command.action === 'guidance') {
-      for (const step of command.guidance.completedSteps)
-        if (!before.guidance.completedSteps.includes(step)) track?.(subject, 'onboarding_step_completed', { step });
-      if (command.guidance.dismissed && !before.guidance.dismissed) track?.(subject, 'onboarding_dismissed', {});
-    }
+    } else if (command.action === 'guidance' && command.guidance.dismissed && !before.guidance.dismissed)
+      track?.(subject, 'onboarding_dismissed', {});
   }
   return {
     read: (actor) =>

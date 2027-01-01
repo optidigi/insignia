@@ -37,7 +37,11 @@ test('the method library isolates tenants, replays commands, caps, keeps copied 
   }
   const a = actor(),
     b = actor();
-  const service = createMethodLibrary(core, { currency: async () => 'USD' });
+  const deleted: unknown[] = [];
+  const service = createMethodLibrary(core, {
+    currency: async () => 'USD',
+    track: ({ shopId }, name) => void (name === 'method_deleted' && deleted.push(shopId)),
+  });
   assert.ok(service.saveConfiguration);
   assert.ok(service.catalog);
   const { saveConfiguration, catalog } = service;
@@ -104,6 +108,7 @@ test('the method library isolates tenants, replays commands, caps, keeps copied 
     assert.equal((await service.delete(a, embroidery.id, '1', 'delete-stale')).kind, 'conflict');
     assert.deepEqual(await service.delete(a, embroidery.id, '2', 'delete-method-1'), { kind: 'deleted' });
     assert.deepEqual(await service.delete(a, embroidery.id, '2', 'delete-method-1'), { kind: 'deleted' });
+    assert.deepEqual(deleted, [a.tenantShopId], 'counted once, and not when it was refused');
     assert.deepEqual(await methods(a), []);
     assert.deepEqual(required(await core.configs.getConfig(a.tenantShopId, configId)).draftValue, draft);
     await core.transactions.run((tx) => core.tenants.deactivateCurrent(tx, a.tenantShopId, '1'));

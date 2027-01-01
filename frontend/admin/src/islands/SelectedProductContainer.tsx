@@ -604,6 +604,8 @@ function SelectedProductContainer({
   const eligibility = view?.config?.publishEligibility;
   /** FREE_PRODUCT_TAKEN also covers a publish the saved view made ineligible. */
   const planFull = rejected?.code === 'FREE_PRODUCT_TAKEN';
+  const planRefused = useRef(false);
+  if (planFull) planRefused.current = true;
   const detail = eligibility && !eligibility.allowed ? publishBlockedText(eligibility.refusalCode, t) : null;
   const place = usePlanPlace({
     productId,
@@ -812,6 +814,7 @@ function SelectedProductContainer({
             ? {
                 planFull: {
                   places: place.places,
+                  refused: planRefused.current,
                   recheck: () => {
                     billing.refresh();
                     requestStatusCheck((count) => count + 1);

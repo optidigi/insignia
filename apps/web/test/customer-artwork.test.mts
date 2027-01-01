@@ -24,6 +24,7 @@ function fixture() {
     },
     async issue(scope, input) {
       saved = {
+        ...(!saved && { first: true }),
         ...input,
         shopId: scope.shopId,
         installationGeneration: scope.installationGeneration,
@@ -109,6 +110,8 @@ test('merchant link issuance requires real merchant authentication instead of tr
 test('merchant copy preflights the retained customer view and never returns an unusable portal link', async () => {
   const { services } = fixture();
   let previews = 0;
+  const tracked: string[] = [];
+  services.track = (_subject, name) => void tracked.push(name);
   services.authenticate = async () =>
     actorFixture({
       tenantShopId: 'shop-one',
@@ -144,6 +147,7 @@ test('merchant copy preflights the retained customer view and never returns an u
   assert.equal(issued.status, 201);
   assert.match((await issued.json()).url, /\/artwork-upload#capability=/);
   assert.match(issued.headers.get('Cache-Control') ?? '', /no-store/);
+  assert.deepEqual(tracked, ['artwork_link_created']);
 });
 
 const linkRequest = (body: unknown = { requestId }) =>
