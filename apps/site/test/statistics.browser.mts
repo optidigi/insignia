@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test, { after, before, describe } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { BrowserErrorReportSchema } from '@insignia/contracts';
-import type { Browser, Page, Route } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import { ADDRESS, buildSite, launch, openPostHog, openSite, POSTHOG } from './own-address.mts';
 
 type Site = Awaited<ReturnType<typeof openSite>>;
@@ -571,6 +571,37 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.deepEqual(errors, []);
   });
 
+  test('counts an address that does not exist, without the address', async () => {
+    for (const [address, language, home] of [
+      ['/secret-page', 'en', '/'],
+      ['/nl/secret-page', 'nl', '/nl'],
+    ] as const) {
+      const { site, page } = await open({}, address);
+      await until(() => site.counted.length > 0, 'not counted');
+      assert.deepEqual(site.counted, [
+        [
+          'site_page_opened',
+          {},
+          { page: 'missing', language, source: 'own', consent: 'open', device: 'computer', country: null },
+        ],
+      ]);
+      await page.locator('main a').click();
+      await page.waitForURL(ADDRESS + home);
+    }
+  });
+
+  test('keeps the address of a missing page from PostHog after a yes', async () => {
+    const { site, page } = await open({}, '/support');
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
+    await until(() => site.posthog.length > 0, 'nothing followed the yes');
+    await page.goto(`${ADDRESS}/secret-page`);
+    await until(() => JSON.stringify(site.counted).includes('"missing"'), 'not counted');
+    await page.locator('main a').click();
+    await page.waitForURL(`${ADDRESS}/`);
+    await until(() => site.posthog.some(({ properties }) => properties.$pathname === '/'), 'not followed any more');
+    assert.doesNotMatch(JSON.stringify(site.posthog), /secret-page/);
+  });
+
   test('counts a demo that does not open', async () => {
     const { site, page } = await open();
     await page.route(/\/_astro\/(editor\.|designer-)[\w-]+\.js$/, (route) => route.abort());
@@ -594,21 +625,16 @@ describe('statistics of the website', { concurrency: 3 }, () => {
       [],
     );
     const { site, page } = await open({}, '/privacy');
-    const breakPage = async () => {
-      const spoil = async (route: Route) => {
-        const script = await readFile(join(built.files, new URL(route.request().url()).pathname), 'utf8');
-        const body = `${script}\nsetTimeout(() => { throw new TypeError('secret') }, 500);`;
-        await route.fulfill({ body, contentType: 'text/javascript' });
-      };
-      await page.route(/\/navigation\.[\w-]+\.js$/, spoil, { times: 1 });
-      await page.reload();
-    };
-    await breakPage();
+    const navigation = scripts.find((file) => file.startsWith('navigation.'))!;
+    const broken = await readFile(join(built.files, '_astro', navigation), 'utf8');
+    const body = `${broken}\nsetTimeout(() => { throw new TypeError('secret') }, 500);`;
+    await page.route(`**/${navigation}`, (route) => route.fulfill({ body, contentType: 'text/javascript' }));
+    await page.reload();
     await until(() => site.crashes.length > 0, 'the crash was not told');
     assert.match(site.crashes.join(), /^page_crashed site at navigation\.js \d+$/);
     await page.getByRole('switch', { name: 'Count my visits' }).click();
     const crashed = page.waitForEvent('pageerror');
-    await breakPage();
+    await page.reload();
     await crashed;
     await page.waitForTimeout(500);
     assert.equal(site.crashes.length, 1);

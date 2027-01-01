@@ -9,12 +9,14 @@ export interface Props {
   description: string;
   /** Where this page is in each language. */
   addresses: Record<Lang, string>;
+  /** What the statistics call this page, when its address doesn't tell. */
+  page?: 'missing';
 }
-const { lang, title, description, addresses } = Astro.props;
+const { lang, title, description, addresses, page } = Astro.props;
 const site = 'https://insigniacustomizer.com';
 ---
 <!doctype html>
-<html lang={lang}>
+<html lang={lang} data-page={page}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

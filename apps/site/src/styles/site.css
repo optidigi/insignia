@@ -2269,6 +2269,14 @@ footer {
   font-weight: 470;
   font-size: 17px;
 }
+.missing .page-title {
+  display: grid;
+  align-items: center;
+  min-height: 60svh;
+}
+.missing .button {
+  margin-top: 28px;
+}
 .reading {
   display: grid;
   grid-template-columns: minmax(210px, 28%) minmax(0, 735px);

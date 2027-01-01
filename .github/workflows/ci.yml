@@ -557,6 +557,9 @@ jobs:
           ls "$served" | grep -q '^designer-[^.]*\.js$'
           ls "$served" | grep -q '^designer-frame\..*\.css$'
           [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/nl/)" = 307 ]
+          missing() { [ "$(curl -s -o "$served/missing" -w '%{http_code}' "http://127.0.0.1:8080$1")" = 404 ] && grep -q "$2" "$served/missing"; }
+          for p in /nowhere /a/nowhere /nlx /404 /404.html /_astro/nowhere.js; do missing "$p" '<html lang="en" data-page="missing"'; done
+          for p in /nl/nowhere /nl/a/nowhere; do missing "$p" '<html lang="nl" data-page="missing"'; done
           [ "$(curl -s -r 0-0 -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/demo.mp4)" = 206 ]
           docker rm -f site >/dev/null
           docker save --platform=linux/amd64 --output "$out/site-image.tar" "$image_id"

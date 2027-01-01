@@ -1,0 +1,13 @@
+---
+import { Missing } from '../components/missing';
+import Document from '../layouts/Document.astro';
+---
+<Document
+  lang="en"
+  title="This page doesn't exist · Insignia"
+  description="The link may be old or mistyped."
+  addresses={{ en: '/', nl: '/nl' }}
+  page="missing"
+>
+  <Missing lang="en" />
+</Document>

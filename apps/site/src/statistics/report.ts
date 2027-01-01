@@ -59,7 +59,10 @@ function findSource(): SiteReport['source'] {
   const name = new URLSearchParams(location.search).get('utm_source') || (from && from.hostname);
   return name ? siteSource(name) : 'unknown';
 }
-const page = active ? pages[location.pathname.replace(/^\/nl(?=\/|$)/, '') || '/'] : undefined;
+const page = active
+  ? ((document.documentElement.dataset.page as 'missing' | undefined) ??
+    pages[location.pathname.replace(/^\/nl(?=\/|$)/, '') || '/'])
+  : undefined;
 const source = active ? findSource() : 'unknown';
 
 export const context = () => ({ page, language: document.documentElement.lang, source });
