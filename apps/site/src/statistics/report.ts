@@ -65,16 +65,20 @@ export const context = () => ({ page, language: document.documentElement.lang, s
 
 export type Report = <Name extends SiteEventName>(name: Name, properties: SiteProperties<Name>) => void;
 let followed: Report | undefined;
+/** What happened after a yes while PostHog was still loading, such as a demo that opens on arrival. */
+const early: Parameters<Report>[] = [];
 /** The statistics after a yes get the same events. */
 export function follow(next: Report | undefined) {
   followed = next;
+  for (const event of early.splice(0)) next?.(...event);
 }
 const sent = new Set<string>();
 /** Counts something without cookies, once until the page is reloaded (specification §13.3). */
 export const report: Report = (name, properties) => {
   if (!page) return;
-  followed?.(name, properties);
   const { made, statistics, counting } = choice();
+  if (followed) followed(name, properties);
+  else if (statistics) early.push([name, properties]);
   const event = { name, properties };
   const code = JSON.stringify(event);
   if (!counting || sent.has(code)) return;

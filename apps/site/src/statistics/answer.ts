@@ -1,5 +1,5 @@
 import type { SiteProperties } from '@insignia/contracts';
-import { type Answer, choice, keep, report, stands, untold, version, visitorNumber } from './report';
+import { type Answer, choice, follow, keep, report, stands, untold, version, visitorNumber } from './report';
 
 /** What PostHog kept, apart from that of this number. Our own cookies go through the server. */
 function clear(number?: string) {
@@ -36,7 +36,10 @@ function stopIfEnded() {
       })
       .catch(() => {});
   }
-  if (!choice().statistics) clear();
+  if (!choice().statistics) {
+    clear();
+    follow(undefined);
+  }
 }
 
 const WAITS = [2, 10, 60];

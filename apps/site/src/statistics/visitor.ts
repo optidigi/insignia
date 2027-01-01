@@ -1,6 +1,7 @@
 import 'posthog-js/dist/dead-clicks-autocapture';
 import 'posthog-js/dist/posthog-recorder';
 import 'posthog-js/dist/web-vitals';
+import '../components/arrival';
 import { AnalyticsExtensions, SessionReplayExtensions } from 'posthog-js/dist/extension-bundles';
 import posthog from 'posthog-js/dist/module.slim.no-external';
 import { follow, key, type Report, context as reportContext, stands } from './report';

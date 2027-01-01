@@ -368,6 +368,87 @@ describe('statistics of the website', { concurrency: 3 }, () => {
       }
     });
 
+  test('the question, the bar with its menu and the contents never cover each other', async () => {
+    const { page } = await open({}, '/support');
+    const box = async (place: string) => (await page.locator(place).boundingBox())!;
+    for (const [width, height, path] of [
+      [320, 400, '/support'],
+      [390, 568, '/support'],
+      [390, 844, '/support'],
+      [640, 320, '/support'],
+      [900, 401, '/support'],
+      [1280, 320, '/support'],
+      [1280, 480, '/privacy'],
+    ] as const) {
+      const size = `at ${width} × ${height}`;
+      await page.setViewportSize({ width, height });
+      await page.goto(ADDRESS + path);
+      if (height < 400) await page.mouse.wheel(0, 300);
+      await question(page).waitFor();
+      const { y: top } = await box('.question');
+      const bar = await box('header');
+      assert.ok(bar.y + bar.height <= top, `the question covers the bar ${size}`);
+      if (path === '/privacy') {
+        await page.mouse.wheel(0, 600);
+        await page.waitForTimeout(300);
+        const contents = await box('.toc');
+        assert.ok(contents.y >= bar.height && contents.y + contents.height <= top, `the contents are covered ${size}`);
+      }
+      await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+      await page.locator(width > 860 ? 'header summary' : '#menu').click();
+      const list = await box(width > 860 ? '.demos' : 'header nav');
+      const shown = await question(page).isVisible();
+      assert.ok(!shown || list.y + list.height <= top, `the menu and the question cover each other ${size}`);
+      await page.keyboard.press('Escape');
+      await question(page).waitFor();
+    }
+  });
+
+  for (const slow of ['visitor', 'home'])
+    test(`counts a demo from the menu, also on arrival from another page with ${slow} loading last`, async () => {
+      const { site, page, errors } = await open({}, '/support');
+      await question(page).getByRole('button', { name: 'Customise' }).click();
+      await choose(page, 'Statistics');
+      await until(() => site.posthog.length > 0, 'nothing followed the yes');
+      let held = 0;
+      await page.route(new RegExp(`/${slow}\\.[^/]+\\.js$`), async (route) => {
+        held++;
+        // The address from before PostHog came is then underneath the open demo.
+        if (slow === 'visitor') await page.waitForFunction(() => history.state?.insigniaDesigner);
+        else await page.waitForTimeout(1500);
+        await route.fallback();
+      });
+      const followed = (demo: string) =>
+        site.posthog.filter(({ event, properties }) => event === 'web_demo_opened' && properties.demo === demo).length;
+      const counted = (demo: string) =>
+        site.counted.filter(
+          ([name, properties]) => name === 'site_demo_opened' && (properties as { demo: string }).demo === demo,
+        ).length;
+      await page.goto(`${ADDRESS}/?utm_source=pigeon&demo=store#setup`, { referer: 'https://example.com/' });
+      const editor = page.getByRole('dialog', { name: 'Demo of the merchant editor' });
+      await editor.getByRole('button', { name: 'Publish' }).waitFor();
+      await until(() => followed('editor') > 0, 'PostHog missed the demo that opened on arrival');
+      await page.waitForFunction(() => history.state?.insigniaDesigner);
+      await page.goBack();
+      await editor.waitFor({ state: 'hidden' });
+      assert.equal(page.url(), `${ADDRESS}/#setup`);
+
+      await page.locator('header summary').click();
+      await page.getByRole('link', { name: 'Try as a shopper' }).click();
+      await until(() => followed('designer') > 0, 'PostHog missed the demo from the menu');
+      await page.waitForTimeout(3500);
+      assert.deepEqual(
+        [held, followed('editor'), followed('designer'), counted('editor'), counted('designer')],
+        [1, 1, 1, 1, 1],
+      );
+      // Without the links on the page: those of the menu have the demo in them.
+      const sent = JSON.stringify(site.posthog, (name, value) =>
+        /^(attributes|attr__href|\$elements.*|\$external_click_url)$/.test(name) ? undefined : value,
+      );
+      assert.doesNotMatch(sent, /pigeon|example\.com|demo=/);
+      assert.deepEqual(errors, []);
+    });
+
   test('takes Global Privacy Control as a no', async () => {
     const { site, page } = await open({ privacyControl: true });
     await page.locator('#pricing').scrollIntoViewIfNeeded();

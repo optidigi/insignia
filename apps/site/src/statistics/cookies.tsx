@@ -18,10 +18,10 @@ function useLanguage() {
   return { t, privacy: pathsFor(lang).privacy + '#cookies' };
 }
 
-/** Whether a button at the top of the page is behind the question. */
+/** Whether a button at the top of the page is behind the question. The menu is a list that someone opened. */
 function covers(question: Element) {
   const own = question.getBoundingClientRect();
-  return [...document.querySelectorAll('#demo :is(button, a), header :is(button, a)')].some((button) => {
+  return [...document.querySelectorAll('#demo :is(button, a), header :is(button, a):not(nav *)')].some((button) => {
     const { left, right, top, bottom, width } = button.getBoundingClientRect();
     return width > 0 && left < own.right && right > own.left && top < own.bottom && bottom > own.top;
   });

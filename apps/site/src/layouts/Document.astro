@@ -6,7 +6,7 @@ const { lang, addresses } = Astro.props;
 const translated = addresses[lang === 'en' ? 'nl' : 'en'];
 ---
 <Layout {...Astro.props}>
-  <div id="top"><Header {lang} {translated} client:load /></div>
+  <Header {lang} {translated} client:load />
   <slot />
   <Footer {lang} {translated} />
 </Layout>

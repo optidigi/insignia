@@ -4,12 +4,13 @@ import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { printAtSize, resolvePrintCenter } from '../../../../frontend/designer/src/position-geometry';
 import { report } from '../statistics/report';
+import { askedDemo } from './arrival';
 import { type EditorProps, type Panel, photos, ratio, type SectionProps, Sheet, Shirt, Viewer } from './artwork';
 import type { Order, Placed, Shown } from './designer';
 import { MerchantDemo } from './merchant/demo';
 import type { Store } from './merchant/model';
 import { lessMotion, motion, slide } from './motion';
-import { Footer, Header, I, type Lang, pathsFor } from './navigation';
+import { Footer, Header, I, type Lang, type OpenDemo, pathsFor } from './navigation';
 import {
   type Art,
   colorNames,
@@ -463,6 +464,10 @@ export function Home({ language }: { language: Lang }) {
     showMerchant(true);
     report('site_demo_opened', { demo: 'editor' });
   }
+  const openDemo: OpenDemo = { shopper: (event) => open('designer', event), store: openMerchant };
+  useEffect(() => {
+    if (askedDemo === 'shopper' || askedDemo === 'store') openDemo[askedDemo]();
+  }, []);
   function preview(chosen: Store, event: MouseEvent) {
     keyboard.current = event.detail === 0;
     requestPreviewClose.current = close;
@@ -531,7 +536,7 @@ export function Home({ language }: { language: Lang }) {
   }, []);
   return (
     <>
-      <Header {...{ lang, translated, switchLanguage }} />
+      <Header {...{ lang, translated, switchLanguage, openDemo }} />
       <main id="main">
         <Studio
           {...{ t, data, reset, change, setColor: chooseColor, colorsText, choose, moved, open, error, input, load }}
