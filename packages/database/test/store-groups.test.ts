@@ -8,8 +8,15 @@ import type { StoreFilter } from '../../../apps/dashboard/src/data/filter.ts';
 import { createLiveSource } from '../../../apps/dashboard/src/live/source.ts';
 import type { Database } from '../src/client/database.js';
 import type { Switchboard } from '../src/index.js';
+import { createStorePlanRepository } from '../src/repositories/store-plans.js';
 import { type DashboardDatabase, openDashboardDatabase } from './support/dashboard-database.js';
-import { createErasableShop, type ErasableShop, eraseShop, uninstallShop } from './support/erasable-shop.js';
+import {
+  createErasableShop,
+  type ErasableShop,
+  eraseShop,
+  reinstallShop,
+  uninstallShop,
+} from './support/erasable-shop.js';
 import { migrations } from './support/migrated-database.js';
 
 const by = { operator: 'owner@example.com', reason: 'Launch' };
@@ -311,25 +318,27 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
     ]);
   });
 
+  /** The dashboard itself, without PostHog. */
+  const off = async () => ({ state: 'off' }) as const;
+  const dashboard = () =>
+    createDashboard(
+      createLiveSource({
+        facts: database.facts,
+        board,
+        crashes: off,
+        knownCrashes: () => ({ state: 'off' }),
+        designerUse: off,
+        featureUse: off,
+        refusals: off,
+        website: off,
+        eventsUrl: () => null,
+        monitor: null,
+        release: { commit: 'a'.repeat(40), migrations: [] },
+      }),
+      'live',
+    );
+
   it('does all of it as the dashboard, with its own role and its own reading of the stores', async () => {
-    const off = async () => ({ state: 'off' }) as const;
-    const dashboard = () =>
-      createDashboard(
-        createLiveSource({
-          facts: database.facts,
-          board,
-          crashes: off,
-          knownCrashes: () => ({ state: 'off' }),
-          designerUse: off,
-          featureUse: off,
-          refusals: off,
-          website: off,
-          eventsUrl: () => null,
-          monitor: null,
-          release: { commit: 'a'.repeat(40), migrations: [] },
-        }),
-        'live',
-      );
     const shops = await makeStores(2);
     const storeIds = shops.map(({ shopId }) => shopId);
     const made = await dashboard().makeGroup('Launch partners', storeIds);
@@ -390,6 +399,56 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
     await sql`DELETE FROM operator_changes WHERE action='feature_pause'`.execute(db);
     await expect(database.owner.query(down), 'these lines have no reason').rejects.toThrow('asks a reason');
     expect(await ends(shops)).toEqual([null, null]);
+  });
+
+  it('does not know the plan of a store that came back until Shopify answers, in the income and when giving', async () => {
+    await sql`DELETE FROM plan_changes`.execute(db);
+    await sql`DELETE FROM store_plans`.execute(db);
+    const plans = createStorePlanRepository(db);
+    const minutes = (count: number) => new Date(Date.now() + count * 60_000).toISOString();
+    const pro = { plan: 'pro', paid: true, stopsAt: minutes(9999) } as const;
+    const [stays, back] = (await makeStores(2, null)) as [ErasableShop, ErasableShop];
+    await plans.see(stays.shopId, { plan: 'standard', paid: true, stopsAt: null }, minutes(-30));
+    await plans.see(back.shopId, pro, minutes(-30));
+    const names = [stays, back].map(({ shopDomain }) => shopDomain.replace('.myshopify.com', ''));
+    const both = { filter: { stores: names }, period: 30 } as const;
+    const says = async () => {
+      const { income } = await dashboard().analytics(both);
+      const onPro = await dashboard().stores({ ...both, filter: { ...both.filter, plan: 'pro' } });
+      return {
+        now: income.total,
+        chart: income.history.state === 'read' && income.history.days.at(-1)?.total,
+        stopping: income.stopping.map(({ store }) => store.id),
+        unknown: income.unknown.map(({ id }) => id),
+        onPro: [onPro.stores.map(({ id }) => id), onPro.planUnknown.map(({ id }) => id)],
+        itself: (await dashboard().store(back.shopId))?.plan?.plan ?? null,
+      };
+    };
+    const { shopId } = back;
+    const known = { now: 119.98, chart: 119.98, stopping: [shopId], unknown: [], onPro: [[shopId], []], itself: 'pro' };
+    expect(await says()).toEqual(known);
+    await uninstallShop(db, back);
+    await reinstallShop(db, back);
+    expect(await says()).toEqual({
+      now: 49.99,
+      chart: 49.99,
+      stopping: [],
+      unknown: [shopId],
+      onPro: [[], [shopId]],
+      itself: null,
+    });
+
+    // The panel and the change read the plan apart from each other.
+    const give = { action: 'give', feature, storeIds: [stays.shopId, shopId], groupId: null, until: null } as const;
+    const preview = await dashboard().previewStores(give);
+    expect(preview?.stores.find(({ id }) => id === shopId)?.outcome).toBe('plan-unknown');
+    expect(await dashboard().applyStores(give, preview?.version ?? '', by.operator)).toEqual({
+      saved: expect.any(String),
+    });
+    expect(await ends([stays, back])).toEqual([true, null]);
+
+    await plans.see(back.shopId, pro, minutes(1));
+    expect(await says()).toEqual(known);
   });
 
   it('keeps groups by name, and takes an erased store out of them', async () => {

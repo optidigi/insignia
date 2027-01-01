@@ -3,6 +3,7 @@ import { type Kysely, sql } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
 import { cancelledAt, RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
+import { joinStorePlan } from './store-plans.js';
 import { changeLiveStore, type OperatorChange, recordChange } from './store-switches.js';
 import { isDevelopmentStore, isMarkedTest, isTestStore } from './test-store.js';
 
@@ -324,7 +325,7 @@ export function createDashboardRepository(db: Kysely<Database>) {
             AS ticked,
           coalesce(m.usage_statistics, true) AS statistics, a.analytics_id::text AS "analyticsId"
         FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
-          LEFT JOIN store_plans p ON p.shop_id=s.shop_id LEFT JOIN merchant_preferences m ON m.shop_id=s.shop_id
+          ${joinStorePlan} LEFT JOIN merchant_preferences m ON m.shop_id=s.shop_id
           LEFT JOIN orders o ON o.shop_id=s.shop_id LEFT JOIN days ON days.shop_id=s.shop_id
           LEFT JOIN products r ON r.shop_id=s.shop_id LEFT JOIN store_analytics a ON a.shop_id=s.shop_id
         WHERE NOT ${isErased}`),

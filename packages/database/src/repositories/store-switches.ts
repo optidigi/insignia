@@ -20,6 +20,7 @@ import {
 import { type Kysely, type RawBuilder, sql } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
 import { holdLiveShops } from './live-shop.js';
+import { joinStorePlan } from './store-plans.js';
 import { isDevelopmentStore } from './test-store.js';
 
 /** A share is a number, any other audience its name. */
@@ -139,7 +140,7 @@ async function readKnownStores(tx: DatabaseExecutor, shopIds: readonly string[])
   const { rows } = await sql<KnownStore>`
     SELECT ${storeSwitchColumns(sql.ref('c.shop_id'))}, p.plan, i.deactivated_at IS NOT NULL AS uninstalled
     FROM shops c JOIN installation_generations i ON i.shop_id=c.shop_id AND i.generation=c.current_generation
-      LEFT JOIN store_plans p ON p.shop_id=c.shop_id
+      ${joinStorePlan}
     WHERE c.shop_id=ANY(${shopIds}::text[])`.execute(tx);
   return rows;
 }
