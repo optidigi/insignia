@@ -272,7 +272,7 @@ test('Analytics says what it can’t know, and what is too early to say', async 
   );
   assert.match(
     await read('one', '/analytics?part=growth'),
-    /This store Installed .* What stops publishing None known in these 30 days\. Counted since \d+ \w+\. Not enough data yet New stores 0 new stores/,
+    /This store Installed .* What stops publishing None known in these 30 days\. Counted since \d+ \w+\. Not enough data yet New stores 0 new stores Why stores left 0 removed stores/,
   );
   assert.doesNotMatch(one, /Change per store/);
   assert.match(await read('busy', '/analytics?plan=pro&pays=no&orders=none'), /No stores found .*Show all stores/);
@@ -284,12 +284,30 @@ test('Analytics says what it can’t know, and what is too early to say', async 
   assert.match(await read('busy', '/analytics?plan=pro'), /stores? left out ?: plan unknown/);
   assert.match(
     await read('busy', '/analytics?part=income'),
-    /Income \$1,480 per 30 days\. 7 plans unknown\. .* Changed plan 4 went up, 1 went down/,
+    /\$1,480 per 30 days was \$1,\d+ List price, before discounts and Shopify’s share .* Change Started paying \d+ \+\$\d+ Upgraded 2 \+\$40 Downgraded \$0 Stopped paying \d −\$\d+ Total \+\$\d+ Plans 24 of 50 stores pay\. 7 plans unknown\. .* Stops paying soon 2 stores cancelled\. oak-street-aprons-sample −\$70 Pro until \d+ \w+ /,
   );
   assert.match(
     await read('busy', '/analytics?store=quarry-climbing-sample&part=income'),
-    /Income \$0 per 30 days\. 1 plan unknown\. Plan Unknown Changed plan/,
+    /\$0 per 30 days was \$0 List price.* Plan Unknown Stops paying soon None/,
   );
+  assert.match(
+    await read('one', '/analytics?part=income'),
+    /\$0 per 30 days List price, before discounts and Shopify’s share Counted since \d+ \w+ \d+\. The chart appears after 7 days\. Change Started paying \$0 .* Total \$0 Plan Free Stops paying soon None/,
+  );
+  assert.match(
+    await read('busy', '/analytics?part=income&plan=pro'),
+    /\$980 per 30 days List price.* Change Unknown with this filter\. Stops paying soon 1 store cancelled/,
+  );
+  assert.match(
+    await read('busy', '/analytics?part=growth'),
+    /Why stores left 4 stores left\. .* Deleted store Reason not known after 14 days/,
+  );
+  assert.match(
+    await read('many', '/analytics?part=growth'),
+    /Why stores left \d+ stores left\. .* Reason not known \d+, .*Show removed stores/,
+  );
+  assert.match(await read('busy', '/analytics'), /\$1,480 per 30 days was \$1,\d+ · 24 stores pay/);
+  assert.match(await read('one', '/analytics'), /\$0 per 30 days 0 stores pay, list price/);
 });
 
 test('each part of Analytics keeps the choice, and the links to it open the right one', async () => {

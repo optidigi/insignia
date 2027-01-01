@@ -1,5 +1,6 @@
 ---
 import type { Analytics } from '../../data/analytics.ts';
+import { MIN_DAYS } from '../../data/income.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
 import { fullDay } from '../../lib/days.ts';
 import type { StoresView } from '../../lib/stores.ts';
@@ -18,8 +19,6 @@ interface Props {
 const { query, show, found } = Astro.props;
 const { period } = query;
 const { one, orders, selling, added, cart, marks } = found;
-/** Fewer days make no chart. */
-const DAYS = 7;
 const moved = added.now + (added.removed?.now ?? 0) > 0;
 const stayed = `No new${added.removed ? ' or removed' : ''} stores in these ${period} days.`;
 const chart = { period, height: 200, words: false };
@@ -44,8 +43,8 @@ const chart = { period, height: 200, words: false };
       <NotRead state={cart.state} />
     ) : !cart.added ? (
       <p class="quiet">Not counted: statistics are off.</p>
-    ) : cart.days.length < DAYS ? (
-      <p class="quiet">Counted since {fullDay(cart.since ?? '')}. The chart appears after {DAYS} days.</p>
+    ) : cart.days.length < MIN_DAYS ? (
+      <p class="quiet">Counted since {fullDay(cart.since ?? '')}. The chart appears after {MIN_DAYS} days.</p>
     ) : (
       <DayChart {...chart} days={cart.days} unit="design" compared={cart.added.before !== null} />
     ))}

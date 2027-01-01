@@ -6,6 +6,11 @@ import { holdLiveShop } from './live-shop.js';
 /** `paid`: the plan costs money, also during a trial. `stopsAt`: when it ends, if the store doesn't go on paying. */
 export type SeenPlan = { plan: UsagePlan; paid: boolean; stopsAt: string | null };
 
+/** The last known plan `p` of a store in its installation `i`. An uninstall before that ended it, as in `plan_changes`. */
+export const joinStorePlan = sql`LEFT JOIN store_plans p ON p.shop_id=i.shop_id AND NOT EXISTS (
+  SELECT 1 FROM installation_generations e
+  WHERE e.shop_id=i.shop_id AND e.generation<i.generation AND e.deactivated_at>=p.seen_at)`;
+
 export function createStorePlanRepository(db: Kysely<Database>) {
   return {
     /**

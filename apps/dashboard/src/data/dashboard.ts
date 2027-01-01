@@ -10,6 +10,7 @@ import {
   type SwitchEvent,
   storeOutcome,
 } from '@insignia/application';
+import type { UninstallReason } from '@insignia/contracts';
 import { DAY, shortDomain } from '../lib/format.ts';
 import { errorIssue } from '../lib/issues.ts';
 import { toldTo } from '../lib/messages.ts';
@@ -55,8 +56,9 @@ import {
   type KnownPlan,
   type LoggedChange,
   type Plan,
-  type PlanUse,
+  type PlanChange,
   type Problem,
+  type Refusals,
   type StoreDetail,
   type StoreFeature,
   type StoreRef,
@@ -77,6 +79,10 @@ export type StoreFacts = StoreRef & {
   installedAt: string;
   uninstalledAt: string | null;
   plan: KnownPlan | null;
+  /** When it stops paying, because it cancelled. */
+  stopsAt: string | null;
+  /** Why it left, when Shopify told. */
+  uninstallReason: UninstallReason | null;
   /** Products with a setup, live or not. */
   setUpProducts: number;
   liveProducts: number;
@@ -143,8 +149,10 @@ export interface Source {
   designerUse(span: Span): Promise<DesignerUse>;
   /** What stores used, from one UTC day until another. */
   featureUse(period: { from: string; until: string }): Promise<FoundUse>;
-  /** What happened to plans, from one UTC day until another. */
-  planUse(period: { from: string; until: string }): Promise<PlanUse>;
+  /** What stopped stores from publishing, from one UTC day until another. */
+  refusals(period: { from: string; until: string }): Promise<Refusals>;
+  /** Of the stores of both views, oldest first. */
+  planChanges(): Promise<readonly PlanChange[]>;
   /** What visitors did on our own website. */
   website(span: Span): Promise<WebsiteUse>;
   /** Newest first. `view`: what isn't about a store, such as a feature's setting, is in Live. */
@@ -675,12 +683,13 @@ export function createDashboard(source: Source, view: View): DashboardData {
     },
     async analytics(query): Promise<Analytics> {
       const span = useSpan(query);
-      const [{ matched, erased, numbers }, use, plans, problems] = await Promise.all([
+      const [{ matched, erased, numbers }, use, refusals, planChanges, problems] = await Promise.all([
         countMatched(query),
         designerUse(span),
         span.from < span.until
-          ? source.planUse({ from: span.from, until: span.until })
-          : ({ state: 'read', moves: [], refused: [] } as const),
+          ? source.refusals({ from: span.from, until: span.until })
+          : ({ state: 'read', stores: [] } as const),
+        source.planChanges(),
         everyProblem(),
       ]);
       return countAnalytics({
@@ -692,14 +701,19 @@ export function createDashboard(source: Source, view: View): DashboardData {
           firstOrderAt: store.orders.firstAt,
           analyticsId: store.analyticsId,
           statistics: store.statistics,
+          stopsAt: store.stopsAt,
+          uninstallReason: store.uninstallReason,
         })),
         erased,
         cart: cartOf(matched, use, span),
         use,
         useSpan: span,
-        plans,
+        refusals,
+        planChanges: planChanges.filter(here),
+        planChangesSince: planChanges[0]?.at.slice(0, 10) ?? numbers.span.until,
         problems,
         marks: await marksOf({ matched, span: numbers.span }),
+        now: now(),
       });
     },
     groups,

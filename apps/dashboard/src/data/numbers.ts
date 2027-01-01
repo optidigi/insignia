@@ -1,4 +1,4 @@
-import type { UsageProperties } from '@insignia/contracts';
+import type { UninstallReason, UsageProperties } from '@insignia/contracts';
 import { addDays, daysBetween, daysFrom, utcDay } from '../lib/days.ts';
 import type { StoreFilter } from './filter.ts';
 import type { StoreRef, StoreSummary } from './types.ts';
@@ -43,6 +43,7 @@ export type ErasedStore = {
   firstInstalledAt: string;
   installedAt: string;
   uninstalledAt: string | null;
+  uninstallReason: UninstallReason | null;
   test: boolean;
 };
 /** A line of the list. */

@@ -232,7 +232,7 @@ test('an erased store still counts as new and removed, as a merchant or as a tes
     [false, 'live', 'test'],
   ] as const) {
     const read = async (view: View, filter: StoreFilter = {}) => {
-      const gone = async () => [{ ...at, uninstalledAt: '2026-12-15T12:00:00Z', test }];
+      const gone = async () => [{ ...at, uninstalledAt: '2026-12-15T12:00:00Z', uninstallReason: null, test }];
       const empty = dashboard('launch', () => ({ stores: async () => [], erased: gone }), view);
       const { all, added, removed, erased } = await empty.stores({ filter, period: 30 });
       return [all.ever, added.now, removed?.now, erased];

@@ -12,6 +12,8 @@ import Plans from '../components/analytics/Plans.astro';
 import Refused from '../components/analytics/Refused.astro';
 import Shoppers from '../components/analytics/Shoppers.astro';
 import Staying from '../components/analytics/Staying.astro';
+import StopsSoon from '../components/analytics/StopsSoon.astro';
+import WhyLeft from '../components/analytics/WhyLeft.astro';
 import CountLink from '../components/CountLink.astro';
 import FilterBar from '../components/FilterBar.astro';
 import Heading from '../components/Heading.astro';
@@ -81,15 +83,15 @@ const names = { overview: 'Overview', growth: 'Growth', shoppers: 'Shoppers', in
               </Fragment>
             )
           }
+          {part === 'income' && <Income query={view} found={found} />}
           <div class="questions">
             {
               part === 'growth' && (
                 <Fragment>
                   {one && <section class="card question"><OneStore query={view} one={one} /></section>}
                   {panels.newStores && <NewStores query={view} found={found} />}
+                  {parts.left.state === 'read' && <WhyLeft query={view} stores={parts.left.stores} />}
                   <Refused query={view} found={found} />
-                  {panels.staying && <Staying query={view} found={found} />}
-                  {parts.liveProducts.state === 'read' && <LiveProducts query={view} installed={installed} groups={parts.liveProducts.groups} biggest={parts.biggest} />}
                   {
                     parts.firstOrder.state === 'read' && parts.firstOrder.median !== null && (
                       <Panel title="Days to the first order">
@@ -98,14 +100,16 @@ const names = { overview: 'Overview', growth: 'Growth', shoppers: 'Shoppers', in
                       </Panel>
                     )
                   }
+                  {panels.staying && <Staying query={view} found={found} />}
+                  {parts.liveProducts.state === 'read' && <LiveProducts query={view} installed={installed} groups={parts.liveProducts.groups} biggest={parts.biggest} />}
                 </Fragment>
               )
             }
             {part === 'shoppers' && uncounted && <Panel title="Where shoppers stop"><Fragment slot="answer">Not counted: statistics are off.</Fragment></Panel>}
             {part === 'shoppers' && parts.shoppers.state !== 'early' && <Shoppers query={view} found={found} />}
             {part === 'shoppers' && !uncounted && parts.failures.state === 'read' && <Failures query={view} failures={parts.failures} />}
-            {part === 'income' && <Income query={view} found={found} />}
             {part === 'income' && !filter.plan && <Plans query={view} found={found} />}
+            {part === 'income' && <StopsSoon query={view} stores={found.income.stopping} />}
           </div>
           {
             early.length > 0 && (

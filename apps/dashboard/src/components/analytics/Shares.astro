@@ -5,9 +5,8 @@ interface Props {
   height?: number;
   /** What the whole width stands for, when that isn't all of them together. */
   of?: number;
-  class?: string;
 }
-const { parts, height = 12, class: extra, of = parts.reduce((total, { value }) => total + value, 0) } = Astro.props;
+const { parts, height = 12, of = parts.reduce((total, { value }) => total + value, 0) } = Astro.props;
 let end = 0;
 const drawn = parts
   .filter(({ value }) => value)
@@ -25,7 +24,7 @@ const drawn = parts
   });
 ---
 
-<svg width="100%" height={height} class:list={['block', extra]} aria-hidden="true">
+<svg width="100%" height={height} class="block" aria-hidden="true">
   {drawn.map(({ x, width, shade, tip }) => <rect x={x} width={width} height={height} class={`shade-${shade}`} data-tip={tip} />)}
   {drawn.slice(1).filter(({ thin }, before) => !thin && !drawn[before]?.thin).map(({ x }) => <line x1={x} x2={x} y1="0" y2={height} class="stroke-card" stroke-width="2" />)}
 </svg>

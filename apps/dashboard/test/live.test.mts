@@ -12,8 +12,8 @@ import { createDesignerReader } from '../src/live/designer.ts';
 import { createDoor } from '../src/live/door.ts';
 import { createFeatureUseReader } from '../src/live/feature-use.ts';
 import { readMonitor } from '../src/live/monitor.ts';
-import { createPlanUseReader } from '../src/live/plan-use.ts';
 import { createPostHog, storeEventsUrl } from '../src/live/posthog.ts';
+import { createRefusalReader } from '../src/live/refusals.ts';
 import { readSettings } from '../src/live/settings.ts';
 
 const production = 'a'.repeat(64);
@@ -337,14 +337,13 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
   assert.deepEqual(await createFeatureUseReader(null)(month), { state: 'off' });
 });
 
-test('who changed plan and what stopped a store from publishing is asked in one question', async (t) => {
+test('what stopped a store from publishing comes from PostHog', async (t) => {
   t.mock.method(console, 'error', () => {});
   let answer = () =>
     Response.json({
       results: [
-        ['up', 'free', 'pro', []],
-        ['back', 'free', 'free', ['FREE_PRODUCT_TAKEN']],
-        ['wanted', '', null, ['FREE_PRODUCT_TAKEN', 'DRAFT_INVALID']],
+        ['one', ['FREE_PRODUCT_TAKEN']],
+        ['two', ['FREE_PRODUCT_TAKEN', 'DRAFT_INVALID']],
       ],
     });
   let asked = '';
@@ -353,30 +352,26 @@ test('who changed plan and what stopped a store from publishing is asked in one 
     return answer();
   }) as typeof fetch);
   const month = { from: '2026-11-29', until: '2026-12-29' };
-  assert.deepEqual(await createPlanUseReader(posthog)(month), {
+  assert.deepEqual(await createRefusalReader(posthog)(month), {
     state: 'read',
-    moves: [{ analyticsId: 'up', from: 'free', to: 'pro' }],
-    refused: [
-      { analyticsId: 'back', codes: ['FREE_PRODUCT_TAKEN'] },
-      { analyticsId: 'wanted', codes: ['FREE_PRODUCT_TAKEN', 'DRAFT_INVALID'] },
+    stores: [
+      { analyticsId: 'one', codes: ['FREE_PRODUCT_TAKEN'] },
+      { analyticsId: 'two', codes: ['FREE_PRODUCT_TAKEN', 'DRAFT_INVALID'] },
     ],
   });
   assert.match(asked, /'2026-11-29 00:00:00', 'UTC'\) AND timestamp < toDateTime\('2026-12-29 00:00:00', 'UTC'\)/);
-  assert.match(asked, /groupUniqArrayIf\(toString\(properties\.code\), event = 'publish_refused'\) AS refused/);
-  for (const event of [
-    { name: 'plan_changed', properties: { from: 'free', to: 'pro' } },
-    { name: 'publish_refused', properties: { code: 'FREE_PRODUCT_TAKEN' } },
-  ])
-    assert.ok(UsageEventSchema.safeParse(event).success, event.name);
+  assert.match(asked, /event = 'publish_refused'/);
+  const event = { name: 'publish_refused', properties: { code: 'FREE_PRODUCT_TAKEN' } };
+  assert.ok(UsageEventSchema.safeParse(event).success);
   for (const broken of [
     () => new Response('', { status: 500 }),
-    () => Response.json({ results: [['up', 'free', 'pro']] }),
-    () => Response.json({ results: [['up', 'free', 'pro', 1]] }),
+    () => Response.json({ results: [['one']] }),
+    () => Response.json({ results: [['one', 1]] }),
   ]) {
     answer = broken;
-    assert.deepEqual(await createPlanUseReader(posthog)(month), { state: 'failed' });
+    assert.deepEqual(await createRefusalReader(posthog)(month), { state: 'failed' });
   }
-  assert.deepEqual(await createPlanUseReader(null)(month), { state: 'off' });
+  assert.deepEqual(await createRefusalReader(null)(month), { state: 'off' });
 });
 
 test('the monitor files are optional, and an old count is no count', async () => {

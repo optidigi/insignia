@@ -1,4 +1,4 @@
-import { LIST_PRICES } from '@insignia/contracts';
+import type { UninstallReason } from '@insignia/contracts';
 import { addDays, daysBetween, utcDay } from '../lib/days.ts';
 import { needsUsNow } from '../lib/problems.ts';
 import { knowsRemoved, pays, type StoreFilter } from './filter.ts';
@@ -14,6 +14,7 @@ import {
   type WaitingStore,
   withNothingLive,
 } from './findings.ts';
+import { countIncomeHistory, type IncomeHistory, priceOf } from './income.ts';
 import type { Mark } from './marks.ts';
 import {
   type Cart,
@@ -37,7 +38,7 @@ import {
   sum,
 } from './numbers.ts';
 import { OTHER, refusalName } from './refusals.ts';
-import type { Plan, PlanUse, Problem, StoreRef } from './types.ts';
+import type { Plan, PlanChange, Problem, Refusals, StoreRef } from './types.ts';
 
 /** `more`: the stores after the first three, and their change together. */
 export type Movers = { first: StoreChange[]; more: { stores: StoreRef[]; change: number } };
@@ -55,12 +56,16 @@ export type ShopperNumbers = {
 };
 /** `stores`: where it came up, the most often first. */
 export type FailureCount = { failure: DesignerFailure; now: number; before: number | null; stores: StoreRef[] };
-export type PlanMove = StoreRef & { from: Plan; to: Plan };
+/** `plan` ends at `at`. `price`: in USD per 30 days. */
+export type Stopping = { store: StoreRef; plan: Plan; at: string; price: number };
+/** `store`: null when its data is erased. `reason`: null when Shopify didn't tell. `days`: since it installed. */
+export type Left = { store: StoreRef | null; reason: UninstallReason | null; days: number };
 
 /** What a number needs before it says something, by what is counted for it. */
 export type Need =
   | 'openings'
   | 'new stores'
+  | 'removed stores'
   | 'stores installed over 30 days ago'
   | 'stores that sold before'
   | 'stores of one month, 90 days later'
@@ -106,8 +111,8 @@ export type Parts = {
   biggest: Part<{ five: Share; stores: (StoreRef & { orders: number })[] }>;
   /** How many installed stores have that many products live. */
   liveProducts: Part<{ groups: { name: string; stores: StoreRef[] }[] }>;
-  /** Stores that pay more or less than before, or stopped or began paying. */
-  moves: Part<{ up: PlanMove[]; down: PlanMove[] }>;
+  /** The stores that `added.removed` counts, the last one first. */
+  left: Part<{ stores: Left[] }>;
 };
 /** `gone`: how many of the stores that fit left. */
 export type Analytics = Pick<StoreNumbers, 'span' | 'installed' | 'all' | 'planUnknown' | 'erased'> & {
@@ -115,7 +120,7 @@ export type Analytics = Pick<StoreNumbers, 'span' | 'installed' | 'all' | 'planU
   /** At most three. */
   findings: Finding[];
   /** What PostHog didn't tell, so the findings say nothing about it. */
-  missing: ('shoppers' | 'plans')[];
+  missing: ('shoppers' | 'refusals')[];
   marks: Mark[];
   /** The only store that fits. `days`: from its first installation to that order, unless it went away in between. */
   one: { store: StoreRow; firstOrder: { at: string; days: number | null } | null } | null;
@@ -127,8 +132,8 @@ export type Analytics = Pick<StoreNumbers, 'span' | 'installed' | 'all' | 'planU
   added: Compared & { removed: Compared | null; days: StoreDay[]; here: StoreRow[]; left: StoreRow[] };
   cart: Exclude<Cart, { state: 'read' }> | ({ state: 'read'; movement: Movement | null } & CartNumbers);
   /** In USD per 30 days, at list price. It is "at most" only without `unknown`: installed stores of which we don't know
-   * whether they pay. */
-  income: { total: number; paying: Share; unknown: StoreRef[]; plans: { plan: Paid; stores: number; total: number }[] };
+   * whether they pay. `stopping`: they cancelled, the first to stop first. */
+  income: { total: number; paying: Share; unknown: StoreRef[]; stopping: Stopping[]; history: IncomeHistory };
   /** Of the installed stores, also the empty ones. `free`: on a paid plan without paying. */
   plans: { stores: { plan: Plan | 'unknown'; stores: StoreRef[] }[]; free: StoreRef[] };
   /** See `withNothingLive`. */
@@ -137,7 +142,6 @@ export type Analytics = Pick<StoreNumbers, 'span' | 'installed' | 'all' | 'planU
   /** The parts that are too early, in the order of `parts`. */
   early: ({ part: keyof Parts } & Early)[];
 };
-type Paid = keyof typeof LIST_PRICES;
 
 export type AnalyticsFacts = {
   filter: StoreFilter;
@@ -149,15 +153,21 @@ export type AnalyticsFacts = {
     firstOrderAt: string | null;
     analyticsId: string | null;
     statistics: boolean;
+    stopsAt: string | null;
+    uninstallReason: UninstallReason | null;
   }[];
   erased: readonly ErasedStore[];
   cart: Cart;
   use: DesignerUse;
   useSpan: ReturnType<typeof countedSpan>;
-  plans: PlanUse;
+  refusals: Refusals;
+  /** Of every store of this view, also the erased ones. */
+  planChanges: readonly PlanChange[];
+  planChangesSince: string;
   /** Of every store. */
   problems: readonly Problem[];
   marks: Mark[];
+  now: Date;
 };
 
 const PLANS = ['pro', 'standard', 'free', 'none', 'unknown'] as const;
@@ -241,9 +251,9 @@ function shopperParts(
   };
 }
 
-function countRefused(plans: PlanUse, known: ReadonlyMap<string | null, StoreRow>): Parts['refused'] {
-  if (plans.state !== 'read') return { state: plans.state };
-  const refused = plans.refused.flatMap(({ analyticsId, codes }) => {
+function countRefused(refusals: Refusals, known: ReadonlyMap<string | null, StoreRow>): Parts['refused'] {
+  if (refusals.state !== 'read') return { state: refusals.state };
+  const refused = refusals.stores.flatMap(({ analyticsId, codes }) => {
     const store = known.get(analyticsId);
     return store ? [{ store: reference(store), reasons: new Set(codes.map(refusalName)) }] : [];
   });
@@ -297,37 +307,16 @@ function countStaying(all: readonly Dated[], filter: StoreFilter, until: string)
   };
 }
 
-const LEVEL: Record<Plan, number> = { none: 0, free: 0, standard: 1, pro: 2 };
-function countMoves(plans: PlanUse, filter: StoreFilter, known: ReadonlyMap<string | null, StoreRow>): Parts['moves'] {
-  // The filter asks for the plan of now, so it would leave out who went somewhere else.
-  if (filter.plan || filter.pays || filter.feature) return { state: 'filter' };
-  if (plans.state !== 'read') return { state: plans.state };
-  const moves = plans.moves.flatMap(({ analyticsId, from, to }) => {
-    const store = known.get(analyticsId);
-    return store ? [{ ...reference(store), from, to }] : [];
-  });
-  return {
-    state: 'read',
-    up: moves.filter(({ from, to }) => LEVEL[to] > LEVEL[from]),
-    down: moves.filter(({ from, to }) => LEVEL[to] < LEVEL[from]),
-  };
-}
-
-function countIncome(here: readonly StoreRow[], paying: StoreNumbers['paying']): Pick<Analytics, 'income' | 'plans'> {
+const countIncome = (here: readonly StoreRow[], paying: StoreNumbers['paying']) => ({
+  total: Math.round(100 * (paying.pro * priceOf('pro') + paying.standard * priceOf('standard'))) / 100,
+  paying: share(paying.pro + paying.standard, here.length),
+  unknown: here.filter(({ plan }) => pays(plan) === null).map(reference),
+});
+function countPlans(here: readonly StoreRow[]): Analytics['plans'] {
   const on = (plan: Plan | 'unknown') => here.filter((store) => (store.plan?.plan ?? 'unknown') === plan);
-  const cents = (plan: Paid) => paying[plan] * Math.round(100 * Number(LIST_PRICES[plan]));
-  const all = { pro: cents('pro'), standard: cents('standard') };
   return {
-    income: {
-      total: (all.pro + all.standard) / 100,
-      paying: share(paying.pro + paying.standard, here.length),
-      unknown: here.filter(({ plan }) => pays(plan) === null).map(reference),
-      plans: (['pro', 'standard'] as const).map((plan) => ({ plan, stores: paying[plan], total: all[plan] / 100 })),
-    },
-    plans: {
-      stores: PLANS.map((plan) => ({ plan, stores: on(plan).map(reference) })),
-      free: [...on('pro'), ...on('standard')].filter(({ plan }) => pays(plan) === false).map(reference),
-    },
+    stores: PLANS.map((plan) => ({ plan, stores: on(plan).map(reference) })),
+    free: [...on('pro'), ...on('standard')].filter(({ plan }) => pays(plan) === false).map(reference),
   };
 }
 
@@ -350,7 +339,7 @@ function storeDays(all: readonly (Dated & { installedAt: string })[], { from, un
 
 /** The one place that counts for Analytics. What Stores shows too comes from `countStores` and `countCart`. */
 export function countAnalytics(facts: AnalyticsFacts): Analytics {
-  const { filter, numbers, stores, erased, cart, use, useSpan, plans, problems, marks } = facts;
+  const { filter, numbers, stores, erased, cart, use, useSpan, refusals, problems, marks, now } = facts;
   const { span, orders, selling, stores: rows } = numbers;
   const here = rows.filter(isInstalled);
   const all = [
@@ -448,6 +437,23 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
     };
   };
 
+  const countLeft = (): Parts['left'] => {
+    if (!numbers.removed) return { state: 'filter' };
+    const left = [
+      ...stores.map(({ row, uninstallReason }) => ({ ...row, uninstallReason, store: reference(row) })),
+      ...erased.map((one) => ({ ...one, store: null })),
+    ].flatMap(({ store, installedAt, uninstalledAt, uninstallReason: reason }) =>
+      uninstalledAt && within(uninstalledAt)
+        ? [{ store, reason, at: uninstalledAt, days: daysBetween(dayOf(installedAt), dayOf(uninstalledAt)) }]
+        : [],
+    );
+    if (!left.length) return early(1, 'removed stores', 0);
+    return {
+      state: 'read',
+      stores: left.sort((a, b) => b.at.localeCompare(a.at)).map(({ at: _, ...one }) => one),
+    };
+  };
+
   const countBiggest = (): Parts['biggest'] => {
     if (selling.now < 5) return early(5, 'stores that sell', selling.now);
     if (orders.now < 50) return early(50, 'orders', orders.now);
@@ -466,9 +472,9 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
 
   const nothingLive = withNothingLive(rows, span.until);
   const wanted =
-    plans.state === 'read'
+    refusals.state === 'read'
       ? new Set(
-          plans.refused.flatMap(({ analyticsId, codes }) =>
+          refusals.stores.flatMap(({ analyticsId, codes }) =>
             codes.includes('FREE_PRODUCT_TAKEN') ? (byAnalyticsId.get(analyticsId)?.id ?? []) : [],
           ),
         )
@@ -476,13 +482,13 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
   const parts: Parts = {
     ...shopperParts(cart, shoppers, ordered, complete),
     newStores: countNew(),
-    refused: countRefused(plans, byAnalyticsId),
+    left: countLeft(),
+    refused: countRefused(refusals, byAnalyticsId),
     firstOrder: countFirstOrder(),
     kept: countKept(),
     staying: countStaying(all, filter, span.until),
     biggest: countBiggest(),
     liveProducts: countLive(here),
-    moves: countMoves(plans, filter, byAnalyticsId),
   };
   const [only] = stores;
   return {
@@ -504,7 +510,7 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
     }),
     missing: [
       ...(cart.state === 'read' ? [] : (['shoppers'] as const)),
-      ...(plans.state === 'read' ? [] : (['plans'] as const)),
+      ...(refusals.state === 'read' ? [] : (['refusals'] as const)),
     ],
     marks,
     one:
@@ -548,7 +554,23 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
             movement: complete ? movementOf(shoppers.map(({ store, added }) => changeOf(store, added))) : null,
           }
         : cart,
-    ...countIncome(here, numbers.paying),
+    income: {
+      ...countIncome(here, numbers.paying),
+      stopping: stores
+        .flatMap(({ row, stopsAt }) =>
+          isInstalled(row) && row.plan && pays(row.plan) && stopsAt && Date.parse(stopsAt) > now.getTime()
+            ? [{ store: reference(row), plan: row.plan.plan, at: stopsAt, price: priceOf(row.plan.plan) }]
+            : [],
+        )
+        .sort((a, b) => a.at.localeCompare(b.at)),
+      history: countIncomeHistory(facts.planChanges, {
+        filter,
+        span,
+        stores: new Map(rows.map((store) => [store.id, reference(store)])),
+        countedSince: facts.planChangesSince,
+      }),
+    },
+    plans: countPlans(here),
     nothingLive,
     parts,
     early: Object.entries(parts).flatMap(([part, { state, ...found }]) =>

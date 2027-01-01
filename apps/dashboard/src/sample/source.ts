@@ -1,5 +1,5 @@
 import { isChanged, type SwitchEvent, storeOutcome } from '@insignia/application';
-import type { ConfigRejectionCode } from '@insignia/contracts';
+import { type ConfigRejectionCode, UNINSTALL_REASONS, type UninstallReason } from '@insignia/contracts';
 import {
   browserErrorReport,
   type ErrorReport,
@@ -24,9 +24,10 @@ import type {
   KnownPlan,
   LoggedChange,
   Plan,
-  PlanUse,
+  PlanChange,
   Problem,
   ProblemKind,
+  Refusals,
   StoreProduct,
   StoreRef,
 } from '../data/types.ts';
@@ -62,6 +63,8 @@ type Store = StoreRef & {
   installedAt: number;
   uninstalledAt: number | null;
   plan: KnownPlan | null;
+  stopsAt: number | null;
+  reason: UninstallReason | null;
   steps: { theme: boolean; card: boolean };
   products: StoreProduct[];
   /** Null: it never sold. */
@@ -174,6 +177,8 @@ function makeStores(now: number, count: number): Store[] {
       installedAt: now - age,
       uninstalledAt: gone === null ? null : now - gone,
       plan: plan && seen(plan, now - (index % 9) * 7 * HOUR - HOUR),
+      stopsAt: null,
+      reason: gone === null ? null : (UNINSTALL_REASONS[index % 10] ?? null),
       steps: { theme: live > 0 && index % 7 !== 2, card: index % 3 === 0 && live > 0 },
       products: products(live + (index % 9 === 0 && index > 3 ? 0 : index % 3), index, now).map((product, at) => ({
         ...product,
@@ -359,12 +364,13 @@ function build(sample: SampleName, now: number) {
     given.exceptions.push(only('m5.production-tools', true, now + 40 * DAY));
     taken.exceptions.push(only('m5.production-tools', false, null));
 
-    for (const [name, days] of [
-      ['urban-allotment', 1],
-      ['velvet-hour', 12],
-      ['wharf-nine', 60],
+    for (const [name, days, reason] of [
+      ['urban-allotment', 1, 'features'],
+      ['velvet-hour', 12, 'not_using'],
+      ['wharf-nine', 60, null],
     ] as const) {
       const gone = store(name);
+      gone.reason = reason;
       gone.uninstalledAt = now - days * DAY;
       gone.products = gone.products.map((product) => ({
         ...product,
@@ -505,20 +511,24 @@ function build(sample: SampleName, now: number) {
       'Checking that nothing is measured',
     );
     logged(8 * DAY, shamil, 't1', { action: 'handled', problemId: 'p00' }, null, '#1003');
-    const over = (installed: number, left: number, test: boolean) =>
+    const over = (installed: number, left: number, test: boolean, uninstallReason: UninstallReason | null) =>
       erased.push({
         firstInstalledAt: iso(now - installed),
         installedAt: iso(now - installed),
         uninstalledAt: iso(now - left),
+        uninstallReason,
         test,
       });
-    over(24 * DAY, 10 * DAY, false);
-    over(28 * DAY, 22 * DAY, true);
+    over(24 * DAY, 10 * DAY, false, null);
+    over(28 * DAY, 22 * DAY, true, 'testing_apps');
+    store('oak-street-aprons').stopsAt = now + 5 * DAY;
+    store('river-bend-breweries').stopsAt = now + 14 * DAY;
     const returned = store('lakeside-uniforms');
     returned.firstInstalledAt = now - 150 * DAY;
     returned.installedAt = now - 16 * DAY;
     const unsold = store('copperline-goods');
     unsold.uninstalledAt = now - 9 * DAY;
+    unsold.reason = 'too_expensive';
     unsold.sales = null;
   }
   if (launch) {
@@ -565,12 +575,52 @@ function build(sample: SampleName, now: number) {
 
 /** Who changed plan, how many days ago. Each is on the last one now. */
 const MOVES: [name: string, days: number, from: Plan, to: Plan][] = [
-  ['slow-sunday', 4, 'free', 'standard'],
-  ['ember-workshop', 11, 'free', 'standard'],
-  ['lumen-events', 16, 'standard', 'pro'],
+  ['greenhouse-totes', 48, 'free', 'standard'],
+  ['summit-crew', 41, 'free', 'standard'],
   ['summit-crew', 23, 'standard', 'pro'],
+  ['lumen-events', 16, 'standard', 'pro'],
+  ['ember-workshop', 11, 'free', 'standard'],
   ['greenhouse-totes', 6, 'standard', 'free'],
+  ['slow-sunday', 4, 'free', 'standard'],
 ];
+/** Every change since counting began, so that they add up to what the stores have now. */
+function planChanges(
+  stores: readonly StoreFacts[],
+  erased: readonly ErasedStore[],
+  now: number,
+  since: number,
+): PlanChange[] {
+  const isPaid = (plan: Plan) => plan === 'standard' || plan === 'pro';
+  const change = (at: number, test: boolean, storeId: string | null, from: Plan | null, to: Plan): PlanChange => ({
+    at: iso(at),
+    storeId,
+    from,
+    fromPaid: from && isPaid(from),
+    to,
+    toPaid: isPaid(to),
+    test,
+  });
+  const some = stores.flatMap(({ id, domain, plan, installedAt, uninstalledAt, test }): PlanChange[] => {
+    if (!plan || plan.plan === 'none') return [];
+    const came = Date.parse(installedAt);
+    const left = uninstalledAt === null ? null : Date.parse(uninstalledAt);
+    if (left !== null && left < since) return [];
+    const moves = MOVES.filter(([name]) => domain === `${name}-sample.myshopify.com`);
+    const first = moves[0]?.[2] ?? plan.plan;
+    const last = (made: PlanChange): PlanChange => ({ ...made, toPaid: plan.paid === true });
+    return [
+      came < since ? change(since, test, id, null, first) : change(came + HOUR, test, id, 'none', first),
+      ...moves.map(([, days, from, to]) => change(now - days * DAY, test, id, from, to)),
+    ]
+      .map((made) => (made.to === plan.plan ? last(made) : made))
+      .concat(left !== null && plan.paid ? [change(left, test, id, plan.plan, 'none')] : []);
+  });
+  const gone = erased.flatMap(({ installedAt, uninstalledAt, test }) => [
+    change(Date.parse(installedAt.slice(0, 10)), test, null, 'none', 'standard'),
+    change(Date.parse(uninstalledAt?.slice(0, 10) ?? ''), test, null, 'standard', 'none'),
+  ]);
+  return [...some, ...gone].sort((a, b) => a.at.localeCompare(b.at));
+}
 /** On Free and wanted a second product, or something else that stopped them. */
 const REFUSED: [name: string, days: number, code: ConfigRejectionCode][] = [
   ['fabrik-nord', 3, 'FREE_PRODUCT_TAKEN'],
@@ -693,6 +743,8 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     const found = state.stores.find((store) => store.id === id);
     return found ? { id: found.id, domain: found.domain } : null;
   };
+  /** One store is how it looks on the first day. */
+  const countedDays = { one: 1, many: 180 }[sample as string] ?? 60;
   const isTest = (store: Store) => store.markedTest || store.developmentStore;
   /** `erased`: what is left of a store whose data is gone. */
   const about = (id: string | null, erased = false) => {
@@ -709,6 +761,8 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     installedAt: iso(store.installedAt),
     uninstalledAt: store.uninstalledAt === null ? null : iso(store.uninstalledAt),
     plan: store.plan,
+    stopsAt: store.stopsAt === null ? null : iso(store.stopsAt),
+    uninstallReason: store.reason,
     setUpProducts: store.products.length,
     liveProducts: store.products.filter(({ state: at }) => at === 'live').length,
     orders: state.orders.get(store.id) ?? { total: 0, firstAt: null, lastAt: null, perDay: {} },
@@ -857,7 +911,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     },
     erased: async () => state.erased,
     eventsUrl: (analyticsId) => storeEventsUrl('0', analyticsId),
-    countedSince: iso(started - ({ one: 1, many: 180 }[sample as string] ?? 60) * DAY).slice(0, 10),
+    countedSince: iso(started - countedDays * DAY).slice(0, 10),
     async featureUse(period) {
       const givenOn = (storeId: string, feature: FeatureId) =>
         state.log
@@ -867,26 +921,19 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         ? { state: 'failed' }
         : sampleFeatureUse(state.stores.map(facts), switches(), period, givenOn);
     },
-    async planUse({ from, until }): Promise<PlanUse> {
+    planChanges: async () => planChanges(state.stores.map(facts), state.erased, started, started - countedDays * DAY),
+    async refusals({ from, until }): Promise<Refusals> {
       if (sample === 'stopped') return { state: 'failed' };
-      const inPeriod = (days: number) => {
+      const some = REFUSED.filter(([, days]) => {
         const day = utcDay(new Date(started - days * DAY));
         return day >= from && day < until;
-      };
-      const id = (name: string) =>
-        state.stores.filter(({ domain }) => domain === `${name}-sample.myshopify.com`).map((store) => store.id);
+      });
       return {
         state: 'read',
-        moves: MOVES.flatMap(([name, days, before, to]) =>
-          inPeriod(days) ? id(name).map((analyticsId) => ({ analyticsId, from: before, to })) : [],
-        ),
-        refused: [
-          ...Map.groupBy(
-            REFUSED.filter(([, days]) => inPeriod(days)),
-            ([name]) => name,
-          ),
-        ].flatMap(([name, some]) =>
-          id(name).map((analyticsId) => ({ analyticsId, codes: some.map(([, , code]) => code) })),
+        stores: [...Map.groupBy(some, ([name]) => name)].flatMap(([name, codes]) =>
+          state.stores
+            .filter(({ domain }) => domain === `${name}-sample.myshopify.com`)
+            .map(({ id }) => ({ analyticsId: id, codes: codes.map(([, , code]) => code) })),
         ),
       };
     },

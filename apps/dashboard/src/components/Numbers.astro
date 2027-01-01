@@ -1,12 +1,11 @@
 ---
 import type { Analytics } from '../data/analytics.ts';
+import { MIN_DAYS } from '../data/income.ts';
 import type { Cart, Compared, StoreQuery } from '../data/numbers.ts';
-import { dollars, paysText, wasText } from '../lib/analytics.ts';
+import { dollars, incomeNote, wasText } from '../lib/analytics.ts';
 import { dayName } from '../lib/days.ts';
 import { count } from '../lib/format.ts';
 import { analyticsHref, type StoresView } from '../lib/stores.ts';
-import { planNames } from '../lib/words.ts';
-import Shares from './analytics/Shares.astro';
 import Spark from './analytics/Spark.astro';
 import Figure from './Figure.astro';
 
@@ -38,6 +37,7 @@ const cartNote =
         ? `counted since ${dayName(cart.since ?? '')}`
         : wasText(cart.added.before);
 const found = open?.found;
+const incomes = found?.income.history.state === 'read' ? found.income.history.days.map(({ total }) => total) : [];
 /** A line through a few orders says nothing. */
 const lines = found && orders.now + orders.before >= 30;
 const moved = added.now + (removed?.now ?? 0) > 0;
@@ -58,8 +58,8 @@ const moved = added.now + (removed?.now ?? 0) > 0;
   </Figure>
   {
     found && (
-      <Figure value={dollars(found.income.total)} name="per 30 days" note={paysText(found.income)} href={analyticsHref({ filter, period, part: 'income' })} goes>
-        {found.income.total > 0 && <Shares class="spark" height={8} parts={found.income.plans.map(({ plan, stores }) => ({ name: planNames[plan], value: stores, shade: plan === 'pro' ? 1 : 3 }))} />}
+      <Figure value={dollars(found.income.total)} name="per 30 days" note={incomeNote(found.income)} href={analyticsHref({ filter, period, part: 'income' })} goes>
+        {incomes.length >= MIN_DAYS && incomes.some(Boolean) && <Spark levels={incomes} />}
       </Figure>
     )
   }
