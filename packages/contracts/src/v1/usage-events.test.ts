@@ -48,8 +48,10 @@ describe('usage events', () => {
 
   it('names strings only from fixed lists, so no text can pass', () => {
     for (const { shape } of UsageEventSchema.options)
-      for (const field of Object.values(shape.properties.shape as Record<string, z.ZodType>))
-        expect(['enum', 'number', 'boolean']).toContain((field instanceof z.ZodOptional ? field.unwrap() : field).type);
+      for (const field of Object.values(shape.properties.shape as Record<string, z.ZodType>)) {
+        const inner = field instanceof z.ZodOptional ? (field.unwrap() as z.ZodType) : field;
+        expect(['enum', 'number', 'boolean']).toContain(inner.type);
+      }
   });
 
   it('takes one listed code from a shopper’s page and nothing beside it', () => {
