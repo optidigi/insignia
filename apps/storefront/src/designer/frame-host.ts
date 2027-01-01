@@ -427,7 +427,8 @@ export function createDesignerFrame(input: {
         value = await input.ports.cart.otherLines({ ...data.request, signal: controller.signal });
       else throw new Error('Unsupported designer operation');
       if (data.action === 'commit' && matchesCartReceipt(value, data.request)) {
-        const prints: Print[] = data.request.design.prints;
+        // Counting never turns what is in the cart into an error.
+        const prints: Print[] = data.request.design.prints ?? [];
         if (prints.length > 1) designerUsage.used('several_placements');
         if (prints.some(({ artworkId }) => artworkId === 'later')) designerUsage.used('artwork_later');
         designerUsage.written(true);
