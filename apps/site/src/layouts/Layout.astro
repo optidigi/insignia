@@ -27,7 +27,7 @@ const site = 'https://insigniacustomizer.com';
 <link rel="preload" href="/assets/dm.woff2" as="font" type="font/woff2" crossorigin>
 <script is:inline>
 let preference;
-try {preference=localStorage.getItem('site-theme')} catch {}
+try {preference=document.cookie.match(/site-theme=(\w+)/)?.[1] || localStorage.getItem('site-theme')} catch {}
 document.documentElement.dataset.theme=preference || (matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')
 </script>
 {/* Astro would add an imported stylesheet after the noscript rules, which have to win. */}

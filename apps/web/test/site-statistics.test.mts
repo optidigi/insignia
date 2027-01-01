@@ -11,26 +11,27 @@ const opened = {
   source: 'search',
   consent: 'open',
 };
-const yes = { version: 1, language: 'nl', statistics: true, counting: true };
-const no = { ...yes, statistics: false };
+const yes = { version: 1, language: 'nl', statistics: true, marketing: true, counting: true };
+const no = { ...yes, statistics: false, marketing: false };
 
 function setup({ enabled = true, broken = false } = {}) {
   const sent: unknown[] = [];
   const calls: string[] = [];
-  const held = new Set<string>();
+  const held = new Map<string, boolean>();
+  let given = 0;
   let time = Date.parse('2027-01-01T12:00:00Z');
   const site = createSiteStatistics({
     usage: { enabled, trackSite: (event, context) => void sent.push({ ...event, ...context }) },
     visitors: async () => {
       if (broken) throw new Error('no database');
       return {
-        agree: async () => {
-          const id = `00000000-0000-4000-8000-${String(held.size + 1).padStart(12, '0')}`;
-          held.add(id);
+        agree: async ({ marketing }) => {
+          const id = `00000000-0000-4000-8000-${String(++given).padStart(12, '0')}`;
+          held.set(id, marketing);
           calls.push('agree');
           return id;
         },
-        holds: async (id) => held.has(id),
+        holds: async (id, { marketing }) => held.get(id) === marketing,
         withdraw: async (id) => {
           held.delete(id);
           calls.push(`withdraw ${id.slice(-1)}`);
@@ -144,11 +145,11 @@ test('unusable reports take no place in the list of addresses', async () => {
 test('a yes gives a number for six months, and a no only keeps the answer', async () => {
   const { choose, calls } = setup();
   const rules = '; Path=/; Max-Age=15552000; Secure; SameSite=Lax';
-  assert.deepEqual(await choose(no), { status: 204, cookies: [`insignia_choice=1.01${rules}`] });
+  assert.deepEqual(await choose(no), { status: 204, cookies: [`insignia_choice=1.001${rules}`] });
   assert.deepEqual(calls, []);
   assert.deepEqual(await choose(yes), {
     status: 204,
-    cookies: [`insignia_visitor=00000000-0000-4000-8000-000000000001${rules}`, `insignia_choice=1.11${rules}`],
+    cookies: [`insignia_visitor=00000000-0000-4000-8000-000000000001${rules}`, `insignia_choice=1.111${rules}`],
   });
 });
 
@@ -159,18 +160,27 @@ test('withdrawing ends the number; an objection to counting alone keeps it', asy
   const objected = await choose({ ...yes, counting: false }, id(1));
   assert.deepEqual(
     objected.cookies.map((cookie) => cookie.split(';')[0]),
-    ['insignia_choice=1.10'],
+    ['insignia_choice=1.110'],
     'six months count from the yes',
   );
   assert.deepEqual(calls.splice(0), ['agree']);
-  const withdrawn = await choose(no, id(1));
+  const other = await choose({ ...yes, marketing: false }, id(1));
+  assert.match(other.cookies.join(), new RegExp(`insignia_visitor=${id(2)}.*insignia_choice=1.101;`));
+  assert.deepEqual(calls.splice(0), ['withdraw 1', 'agree'], 'marketing needs a number of its own');
+  const withdrawn = await choose(no, id(2));
   assert.deepEqual(withdrawn.cookies[0], 'insignia_visitor=; Path=/; Max-Age=0; Secure; SameSite=Lax');
-  assert.deepEqual(calls, ['withdraw 1']);
+  assert.deepEqual(calls, ['withdraw 2']);
 });
 
 test('an unknown answer, too many yeses and a database that is away store nothing', async () => {
   const { choose, calls } = setup();
-  for (const body of [{ ...yes, version: 2 }, { ...yes, recordings: true }, { ...yes, name: 'Jan' }, {}])
+  for (const body of [
+    { ...yes, version: 2 },
+    { ...yes, recordings: true },
+    { ...yes, name: 'Jan' },
+    { ...no, marketing: true },
+    {},
+  ])
     assert.deepEqual(await choose(body), { status: 400, cookies: [] });
   for (let index = 0; index < 50; index++) assert.equal((await choose(yes)).status, 204);
   assert.deepEqual(await choose(yes), { status: 429, cookies: [] });

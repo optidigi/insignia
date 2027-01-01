@@ -73,52 +73,59 @@ const moved = key ? 1 : 0;
 {key && (<Fragment>
 <h2 id="cookies">3. Visitors of this website</h2>
 <p>This part is about insigniacustomizer.com. Optidigi V.O.F. is the controller.</p>
-<p><strong>In short:</strong> we count visits without cookies. Only if you accept do we use cookies, recognise you on a later visit and record how you use this website. You can change your choice any time under <strong>Cookies</strong> at the bottom of the page.</p>
-<h3>If you accept</h3>
+<p><strong>In short:</strong> we count visits without cookies. Remembering your preferences, statistics with recordings, and marketing happen only if you allow them. You can change your choice any time under <strong>Cookies</strong> at the bottom of the page.</p>
+<h3>What you can allow</h3>
+<ul>
+<li><strong>Necessary</strong> is always on. It remembers what you chose here, and light or dark during your visit.</li>
+<li><strong>Preferences:</strong> we also remember light or dark for your next visit. That stays in your browser; we don't receive it.</li>
+<li><strong>Statistics:</strong> we recognise you on a later visit and record how you use this website, as described below.</li>
+<li><strong>Marketing:</strong> with your statistics we also keep which website, ad or campaign brought you here, not the full address. It needs Statistics, so switching it on switches that on too.</li>
+</ul>
+<h3>If you allow statistics</h3>
 <p>We want to know what works on this website, where people get stuck and whether they come back, so that we can improve it. With your consent, we collect the following.</p>
 <ul>
 <li><strong>A random visitor number</strong> in a cookie. With it we recognise your browser on a later visit. It contains no name or email address.</li>
 <li><strong>What you do here:</strong> the pages and sections you view and for how long, how far you scroll, what you click, and what you try in the demos.</li>
 <li><strong>Recordings of your visits:</strong> a replay of what this website showed you, and how you moved, clicked and scrolled. The Designer demo isn't in it. We can't see other tabs, other programs or your camera. What you type is hidden, and so is a logo you upload in a demo. Both are hidden in your browser, before anything is sent.</li>
-<li><strong>How you got here:</strong> the website or campaign that you came from, not the full address.</li>
 <li><strong>Your device:</strong> browser, operating system, screen size and language.</li>
 <li><strong>Roughly where you are:</strong> country, region and city, worked out from your network address. We don't store the address itself with your data.</li>
 <li><strong>Technical measurements:</strong> how fast pages load.</li>
 </ul>
-<p>We use this only to understand and improve this website and Insignia. We don't use it for advertising and don't sell it. Accepting is your choice: the website and the app work the same if you don't.</p>
-<p><strong>Legal basis:</strong> your consent (Art. 6(1)(a) GDPR and Art. 11.7a of the Dutch Telecommunications Act).</p>
-<h3>If you reject, or don't choose</h3>
-<p>Then we set no cookies for statistics, don't recognise you and make no recordings. We do count visits: the page, its language, the kind of website you came from, your country, phone or computer, whether you tried the example, including with your own logo (not the logo itself), whether a demo was opened and how far it got, whether the plans were compared or a question was opened, which parts of the homepage were seen, and clicks on the main buttons. We also count how many people accept and reject.</p>
-<p>These counts carry no visitor number, so we can't tell whether two visits were yours. Our own server receives them and passes them on to PostHog without your network address. Our server uses that address only to handle the request and prevent abuse, for at most a day. We make the same counts for people who accept, so that our totals are right.</p>
+<p>We use this to understand and improve this website and Insignia and, with Marketing on, to see which websites, ads and campaigns bring visitors. We don't show you personalised ads, and don't sell your data or give it to advertising companies. Allowing it is your choice: the website and the app work the same if you don't.</p>
+<p><strong>Legal basis</strong> for preferences, statistics and marketing: your consent (Art. 6(1)(a) GDPR and Art. 11.7a of the Dutch Telecommunications Act).</p>
+<h3>If you don't allow statistics</h3>
+<p>Then we set no cookies for statistics, don't recognise you and make no recordings. We do count visits: the page, its language, the kind of website you came from, your country, phone or computer, whether you tried the example, including with your own logo (not the logo itself), whether a demo was opened and how far it got, whether the plans were compared or a question was opened, which parts of the homepage were seen, and clicks on the main buttons. We also count how many people allow statistics and how many don't.</p>
+<p>These counts carry no visitor number, so we can't tell whether two visits were yours. Our own server receives them and passes them on to PostHog without your network address. Our server uses that address only to handle the request and prevent abuse, for at most a day. We make the same counts for people who allow statistics, so that our totals are right.</p>
 <p><strong>Legal basis:</strong> our legitimate interest in knowing whether this website works (Art. 6(1)(f) GDPR).</p>
 <p><strong>You can object:</strong> switch off “Count my visits”. From then on we don't count your visits from this browser. We can't look up earlier ones, because nothing in them points to you.</p>
 <div id="counting"></div>
-<p>If your browser sends the Global Privacy Control signal, we treat that as a rejection of cookies, and don't show the question.</p>
+<p>If your browser sends the Global Privacy Control signal, Statistics and Marketing stay off, and we don't show the question.</p>
 <h3>What is stored in your browser</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Name</th><th>Set by</th><th>What for</th><th>When</th><th>How long</th></tr></thead>
 <tbody>
-<tr><td><code>insignia_choice</code></td><td>Us, cookie</td><td>Remembers your choice, and the version of the question</td><td>When you choose or object</td><td>6 months</td></tr>
-<tr><td><code>site-theme</code></td><td>Us, browser storage</td><td>Remembers light or dark</td><td>When you choose one</td><td>Until you clear it</td></tr>
-<tr><td><code>insignia_visitor</code></td><td>Us, cookie</td><td>Your random visitor number</td><td>Only after you accept</td><td>6 months</td></tr>
-<tr><td><code>ph_…_posthog</code>, <code>ph_…_posthog_cpm</code></td><td>PostHog, cookie and browser storage</td><td>Visitor number, current visit and settings for the statistics</td><td>Only after you accept</td><td>Cookie 6 months; browser storage until you withdraw, or until we ask again after 6 months</td></tr>
-<tr><td><code>ph_…_window_id</code>, <code>ph_…_primary_<wbr>window_exists</code>, <code>ph_…_session_<wbr>registered_<wbr>properties</code></td><td>PostHog, browser storage of the tab</td><td>Keeps tabs apart within a visit</td><td>Only after you accept</td><td>Until you close the tab</td></tr>
+<tr><td><code>insignia_choice</code></td><td>Us, cookie</td><td>Remembers your choice about statistics, marketing and counting, and the version of the question</td><td>When you choose or object</td><td>6 months</td></tr>
+<tr><td><code>site-theme</code></td><td>Us, cookie</td><td>Light or dark during this visit</td><td>When you choose one</td><td>Until you close the browser</td></tr>
+<tr><td><code>site-theme</code></td><td>Us, browser storage</td><td>Light or dark for your next visit, and that Preferences is on</td><td>Only with Preferences</td><td>Until you switch it off, or until we ask again after 6 months</td></tr>
+<tr><td><code>insignia_visitor</code></td><td>Us, cookie</td><td>Your random visitor number</td><td>Only with Statistics</td><td>6 months</td></tr>
+<tr><td><code>ph_…_posthog</code>, <code>ph_…_posthog_cpm</code></td><td>PostHog, cookie and browser storage</td><td>Visitor number, current visit and settings for the statistics</td><td>Only with Statistics</td><td>Cookie 6 months; browser storage until you withdraw, or until we ask again after 6 months</td></tr>
+<tr><td><code>ph_…_window_id</code>, <code>ph_…_primary_<wbr>window_exists</code>, <code>ph_…_session_<wbr>registered_<wbr>properties</code></td><td>PostHog, browser storage of the tab</td><td>Keeps tabs apart within a visit</td><td>Only with Statistics</td><td>Until you close the tab</td></tr>
 </tbody></table></div>
 <p>The dots stand for a code that belongs to our account. All cookies are set for this website only. The first two are needed to remember what you chose, so we don't ask consent for them.</p>
 <h3>How long we keep it</h3>
 <ul>
 <li><strong>Your choice:</strong> 6 months. Then we ask again.</li>
-<li><strong>What you did on this website, and your visitor profile:</strong> until you withdraw, and at most 13 months after you accepted.</li>
+<li><strong>What you did on this website, and your visitor profile:</strong> until you withdraw, and at most 13 months after you allowed it.</li>
 <li><strong>Recordings:</strong> 30 days.</li>
 <li><strong>Points on click maps:</strong> 90 days.</li>
 <li><strong>Counts without a visitor number:</strong> about two years.</li>
-<li><strong>Proof of your consent</strong> (time, the text we showed and the visitor number): as long as we use the consent, and 1 year after that.</li>
+<li><strong>Proof of your consent</strong> (time, the text we showed, whether you allowed marketing and the visitor number): as long as we use the consent, and 1 year after that.</li>
 </ul>
 <p>Deleted data can remain in PostHog's backups for a limited time: about two weeks for events, and up to about 12 months for other data.</p>
 <h3>Who receives it</h3>
 <p><strong>PostHog, Inc.</strong> processes this data for us under a data processing agreement and stores it in Frankfurt, Germany. Limited access from outside the European Economic Area is possible; see <a href="#transfers">International transfers</a>. The data reaches PostHog through an address of our own, which runs on <strong>Cloudflare</strong>'s network. Our own server, which makes the counts and remembers your choice, runs at <strong>Hetzner</strong> in Finland. Nobody else receives it.</p>
 <h3>Withdraw your consent</h3>
-<p>Open <strong>Cookies</strong> at the bottom of any page and switch off “Statistics”. That is as easy as accepting. We stop at once and remove the cookies. We also have PostHog delete your profile, what you did here and your recordings, within 30 days. Points on click maps can't be deleted per person; they disappear after 90 days. What we did before you withdrew stays lawful.</p>
+<p>Open <strong>Cookies</strong> at the bottom of any page and choose “Only necessary”, or switch off what you no longer want. That is as easy as allowing it. We stop at once and remove what was stored for it. After you switch off Statistics, we also have PostHog delete your profile, what you did here and your recordings, within 30 days. The same happens when you switch Marketing on or off; if Statistics stays on, you go on with a new visitor number. Points on click maps can't be deleted per person; they disappear after 90 days. What we did before you withdrew stays lawful.</p>
 <p>You can also ask us for access, a copy, correction or deletion at <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a>. Include your visitor number; without it we can't find your data, because we don't know your name. Your visitor number: <code id="visitor-number"></code>. You can complain to the Autoriteit Persoonsgegevens, or to the authority in your own country.</p>
 </Fragment>)}
 
@@ -135,9 +142,10 @@ const moved = key ? 1 : 0;
 <tr><td>Daily totals per store of designer use, and error reports from the designer, for the same purpose</td><td>As processor, on the merchant's instructions, limited to these totals and reports</td></tr>
 <tr><td>Billing, accounting and legal obligations</td><td>Contract (Art. 6(1)(b)); legal obligation (Art. 6(1)(c))</td></tr>
 {key && (<Fragment><tr><td>Recognising visitors of this website, statistics and recordings, to improve it</td><td>Consent (Art. 6(1)(a))</td></tr>
+<tr><td>Seeing which websites, ads and campaigns bring visitors to this website, and remembering their preferences</td><td>Consent (Art. 6(1)(a))</td></tr>
 <tr><td>Counting visits to this website without cookies</td><td>Legitimate interest (Art. 6(1)(f))</td></tr></Fragment>)}
 </tbody></table></div>
-<p>We don't sell personal data, use it for advertising, or make automated decisions with legal or similarly significant effects about anyone.</p>
+<p>We don't sell personal data, use it for {key && 'personalised '}advertising, or make automated decisions with legal or similarly significant effects about anyone.</p>
 
 <h2 id="retention">{4 + moved}. How long we keep it</h2>
 <ul>

@@ -1,20 +1,22 @@
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 
+type Consent = { version: number; language: 'en' | 'nl'; marketing: boolean };
+
 export function createSiteVisitorsRepository(db: Kysely<Database>) {
   return {
     /** Gives a visitor who says yes a random number. */
-    async agree(consent: { version: number; language: 'en' | 'nl' }): Promise<string> {
+    async agree(consent: Consent): Promise<string> {
       const made = await sql<{ visitor_id: string }>`
-        INSERT INTO site_visitors (question_version, language)
-        VALUES (${consent.version}, ${consent.language}) RETURNING visitor_id::text`.execute(db);
+        INSERT INTO site_visitors (question_version, language, marketing)
+        VALUES (${consent.version}, ${consent.language}, ${consent.marketing}) RETURNING visitor_id::text`.execute(db);
       return made.rows[0]!.visitor_id;
     },
-    /** Whether this visitor's yes to this version of the question still stands. */
-    async holds(visitorId: string, version: number): Promise<boolean> {
+    /** Whether this visitor's yes to the same still stands. */
+    async holds(visitorId: string, { version, marketing }: Omit<Consent, 'language'>): Promise<boolean> {
       const found = await sql`SELECT 1 FROM site_visitors WHERE visitor_id=${visitorId}::uuid
         AND withdrawn_at IS NULL AND deleted_at IS NULL
-        AND question_version=${version}`.execute(db);
+        AND question_version=${version} AND marketing=${marketing}`.execute(db);
       return found.rows.length > 0;
     },
     async withdraw(visitorId: string): Promise<void> {

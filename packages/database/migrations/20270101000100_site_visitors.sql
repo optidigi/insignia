@@ -1,5 +1,5 @@
 -- migrate:up
--- Visitors of insigniacustomizer.com who said yes to cookies (specification §13.3). The row proves the yes, and says
+-- Visitors of insigniacustomizer.com who said yes to statistics, and maybe to marketing (specification §13.3). The row proves the yes, and says
 -- when PostHog has to delete the visitor. It holds no name, address or other trace of who it is.
 --   * delete_at: a day after the withdrawal, so that no late event follows the deletion.
 --   * deleted_at: PostHog took the request. The proof stays for a year after it.
@@ -8,6 +8,7 @@ CREATE TABLE public.site_visitors (
   visitor_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   question_version smallint NOT NULL CHECK (question_version > 0),
   language text NOT NULL CHECK (language IN ('en', 'nl')),
+  marketing boolean NOT NULL,
   agreed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   withdrawn_at timestamptz,
   delete_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '12 months',
@@ -18,7 +19,7 @@ REVOKE ALL ON public.site_visitors FROM PUBLIC;
 DO $$ BEGIN
   -- Same grants as deployment/m8-journey/web-runtime-grants.sql and scripts/worker/queue-roles.sql.
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_runtime') THEN
-    GRANT SELECT, INSERT(question_version, language), UPDATE(withdrawn_at, delete_at)
+    GRANT SELECT, INSERT(question_version, language, marketing), UPDATE(withdrawn_at, delete_at)
       ON public.site_visitors TO insignia_runtime;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_queue_consume') THEN

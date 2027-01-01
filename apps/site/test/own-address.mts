@@ -67,6 +67,8 @@ export async function openSite(
     requests: [] as string[],
     counted: [] as [name: string, properties: unknown, context: unknown][],
     agreed: [] as string[],
+    /** The numbers that were given with marketing. */
+    marketing: [] as string[],
     withdrawn: [] as string[],
     posthog: [] as Sent[],
   };
@@ -78,12 +80,16 @@ export async function openSite(
     visitors: async () => {
       if (site.down) throw new Error();
       return {
-        agree: async () => {
+        agree: async ({ marketing }) => {
           const number = crypto.randomUUID();
           site.agreed.push(number);
+          if (marketing) site.marketing.push(number);
           return number;
         },
-        holds: async (number) => site.agreed.includes(number) && !site.withdrawn.includes(number),
+        holds: async (number, { marketing }) =>
+          site.agreed.includes(number) &&
+          !site.withdrawn.includes(number) &&
+          site.marketing.includes(number) === marketing,
         withdraw: async (number) => void site.withdrawn.push(number),
       };
     },

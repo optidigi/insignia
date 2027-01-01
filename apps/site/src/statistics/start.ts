@@ -1,5 +1,6 @@
 import type { SiteProperties } from '@insignia/contracts';
 import { resume } from './answer';
+import { keepPreferences, preferences } from './preferences';
 import { active, choice, report } from './report';
 import { watchSections } from './sections';
 
@@ -12,8 +13,10 @@ if (active) {
     if (!(target instanceof Element)) return;
     const mail = target.closest<HTMLElement>('a[href^="mailto:"]');
     if (mail) report('site_button_pressed', { button: (mail.dataset.button as Button | undefined) ?? 'email' });
-    if (target.closest('[data-cookies]')) void import('./cookies').then(({ openPanel }) => openPanel());
+    if (target.closest('[data-cookies]')) void import('./cookies').then(({ reopen }) => reopen());
   });
+  // Before the question existed, everyone's theme was kept for a next visit.
+  if (!preferences()) keepPreferences(false);
   resume();
   addEventListener('pageshow', ({ persisted }) => persisted && resume());
   document.addEventListener('visibilitychange', () => document.hidden || resume());

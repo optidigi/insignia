@@ -303,7 +303,7 @@ rehearse('a day of Designer use that was sent since the copy is not sent again',
 rehearse('a visitor of the site who withdrew since the copy is still deleted', async () => {
   const other = `${copy}_visitors`;
   try {
-    await value(saved, "INSERT INTO site_visitors(question_version,language) VALUES(1,'en')");
+    await value(saved, "INSERT INTO site_visitors(question_version,language,marketing) VALUES(1,'en',false)");
     await admin.query(`CREATE DATABASE ${other} TEMPLATE ${saved}`);
     await value(saved, 'UPDATE site_visitors SET withdrawn_at=now()');
     file(other, 'carry-forward.sql');

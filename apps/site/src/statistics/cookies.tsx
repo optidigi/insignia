@@ -1,7 +1,8 @@
-import { render } from 'preact';
+import { type ComponentChildren, render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { I, type Lang, pathsFor, type Translate } from '../components/navigation';
 import { answer, late, onChange } from './answer';
+import { keepPreferences, preferences } from './preferences';
 import { choice, refused, untold, visitorNumber } from './report';
 
 /** A change in the meaning of these texts needs a new version of the question in `packages/contracts`. */
@@ -25,10 +26,36 @@ function covers(question: Element) {
     return width > 0 && left < own.right && right > own.left && top < own.bottom && bottom > own.top;
   });
 }
-function Question() {
+function Switch(props: { on: boolean; change?: (on: boolean) => void; children: ComponentChildren }) {
+  return (
+    <label class="switch">
+      <input
+        type="checkbox"
+        // biome-ignore lint/a11y/useAriaPropsForRole: a native checkbox says itself whether it is checked.
+        role="switch"
+        checked={props.on}
+        disabled={!props.change}
+        onChange={(e) => props.change?.(e.currentTarget.checked)}
+      />
+      {props.children}
+    </label>
+  );
+}
+
+/** `again`: opened from the bottom of the page. */
+function Question({ again }: { again: boolean }) {
   const { t, privacy } = useLanguage();
   const box = useRef<HTMLElement>(null);
   const [waiting, wait] = useState(true);
+  const [customising, customise] = useState(false);
+  const open = again || customising;
+  const [wanted, want] = useState(() => {
+    const { statistics, marketing } = choice();
+    return { preferences: preferences(), statistics, marketing };
+  });
+  const [linked, link] = useState('');
+  /** A no that has to reach our server before this closes. */
+  const [ending, end] = useState<boolean>();
   useEffect(() => {
     const own = box.current!;
     const observer = new ResizeObserver(() =>
@@ -48,141 +75,138 @@ function Question() {
       removeEventListener('resize', look);
     };
   }, [waiting]);
-  const choose = (yes: boolean) => () => {
-    answer({ ...choice(), statistics: yes }, 'banner');
+  useEffect(() => {
+    if (customising) box.current!.querySelector<HTMLElement>('input:enabled')!.focus();
+  }, [customising]);
+  const unfinished = untold() && visitorNumber() !== undefined && (ending ?? !choice().statistics);
+  useEffect(() => {
+    if (ending !== undefined && !unfinished) close();
+  });
+
+  function allow(next: typeof wanted) {
+    const before = choice();
+    const statistics = next.statistics && !refused();
+    const marketing = next.marketing && !refused();
+    want({ preferences: next.preferences, statistics, marketing });
+    end(!statistics || (before.marketing && !marketing));
+    keepPreferences(next.preferences);
+    answer({ statistics, marketing, counting: before.counting }, again ? 'panel' : 'banner');
     show();
-  };
+  }
+  const every = (on: boolean) => () => allow({ preferences: on, statistics: on, marketing: on });
   return (
-    <section ref={box} class={waiting ? 'question waiting' : 'question'} aria-label="Cookies">
+    <section
+      ref={box}
+      class={waiting && !again ? 'question waiting' : 'question'}
+      aria-label="Cookies"
+      tabIndex={-1}
+      onKeyDown={(e) => e.key === 'Escape' && again && close()}
+    >
       <p>
-        <b>
-          <img src="/assets/logo.webp" width="24" height="24" alt="" />
-          {t('We use cookies', 'We gebruiken cookies')}
-        </b>{' '}
         {t(
-          'We use necessary cookies to make the website work. With your consent, we also collect statistics and record your visit. You can change this any time at the bottom of the page.',
-          'We gebruiken noodzakelijke cookies om de website goed te laten werken. Met je toestemming verzamelen we ook statistieken en nemen we je bezoek op. Aanpassen kan altijd onderaan de pagina.',
+          'We always use necessary cookies. Preferences, statistics with recordings of your visit, and marketing only with your consent. You can change this any time at the bottom of the page.',
+          'Noodzakelijke cookies gebruiken we altijd. Voorkeuren, statistieken met opnames van je bezoek en marketing alleen met je toestemming. Aanpassen kan altijd onderaan de pagina.',
         )}{' '}
         <a href={privacy}>Privacy</a>
       </p>
-      <div>
-        <button type="button" onClick={choose(true)}>
-          {t('Accept', 'Accepteren')}
+      {open && (
+        <div class="switches">
+          <Switch on>{t('Necessary', 'Noodzakelijk')}</Switch>
+          <Switch on={wanted.preferences} change={(on) => want({ ...wanted, preferences: on })}>
+            {t('Preferences', 'Voorkeuren')}
+          </Switch>
+          <Switch
+            on={wanted.statistics}
+            change={
+              refused()
+                ? undefined
+                : (statistics) => {
+                    want({ ...wanted, statistics, marketing: statistics && wanted.marketing });
+                    link(
+                      !statistics && wanted.marketing ? t('Marketing is off too', 'Marketing staat nu ook uit') : '',
+                    );
+                  }
+            }
+          >
+            {t('Statistics', 'Statistieken')}
+          </Switch>
+          <Switch
+            on={wanted.marketing}
+            change={
+              refused()
+                ? undefined
+                : (marketing) => {
+                    want({ ...wanted, marketing, statistics: marketing || wanted.statistics });
+                    link(
+                      marketing && !wanted.statistics ? t('Statistics is on too', 'Statistieken staat nu ook aan') : '',
+                    );
+                  }
+            }
+          >
+            Marketing
+          </Switch>
+        </div>
+      )}
+      <p role="status" class="unseen">
+        {linked}
+      </p>
+      {open && refused() && (
+        <p>
+          {t(
+            'Your browser asks sites not to follow you, so statistics and marketing stay off.',
+            'Je browser vraagt sites om je niet te volgen. Daarom blijven statistieken en marketing uit.',
+          )}
+        </p>
+      )}
+      <p role="status">
+        {unfinished &&
+          late &&
+          t(
+            "It's off, but your choice hasn't reached us yet. We'll try again, also on your next visit. Then we'll delete your data.",
+            'Het staat uit, maar je keuze is nog niet bij ons binnen. We proberen het opnieuw, ook bij je volgende bezoek. Daarna verwijderen we je gegevens.',
+          )}
+      </p>
+      <div class="answers">
+        <button type="button" class="all" onClick={every(true)}>
+          {t('Allow all', 'Alles toestaan')}
         </button>
-        <button type="button" onClick={choose(false)}>
-          {t('Reject', 'Weigeren')}
+        {open ? (
+          <button key="selection" type="button" onClick={() => allow(wanted)}>
+            {t('Allow selection', 'Selectie toestaan')}
+          </button>
+        ) : (
+          <button key="customise" type="button" onClick={() => customise(true)}>
+            {t('Customise', 'Aanpassen')}
+          </button>
+        )}
+        <button type="button" onClick={every(false)}>
+          {t('Only necessary', 'Alleen noodzakelijk')}
         </button>
       </div>
-      <button type="button" class="own" onClick={openPanel}>
-        {t('Settings', 'Instellingen')}
-      </button>
-    </section>
-  );
-}
-
-function Switch(props: { title: string; text?: string; on: boolean; change?: (on: boolean) => void }) {
-  const { t } = useLanguage();
-  const { title, text, on, change } = props;
-  return (
-    <label class="switch">
-      <span>
-        <b>{title}</b> {text}
-      </span>
-      <input
-        type="checkbox"
-        // biome-ignore lint/a11y/useAriaPropsForRole: a native checkbox says itself whether it is checked.
-        role="switch"
-        checked={on}
-        disabled={!change}
-        onChange={(e) => change?.(e.currentTarget.checked)}
-      />
-      <span aria-hidden="true">{on ? t('On', 'Aan') : t('Off', 'Uit')}</span>
-    </label>
-  );
-}
-
-function Panel() {
-  const { t, privacy } = useLanguage();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [statistics, choose] = useState(choice().statistics);
-  const [saved, save] = useState(false);
-  useEffect(() => dialog.current!.showModal(), []);
-  const unfinished = untold() && visitorNumber() !== undefined && !choice().statistics;
-  useEffect(() => {
-    if (saved && !unfinished) dialog.current!.close();
-  });
-  return (
-    <dialog
-      ref={dialog}
-      class="cookies"
-      aria-labelledby="cookies-title"
-      closedby="any"
-      onClose={() => show({ choosing: false })}
-    >
-      <button type="button" class="dismiss" onClick={() => dialog.current!.close()} aria-label={t('Close', 'Sluiten')}>
-        <I n="close" />
-      </button>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          answer({ ...choice(), statistics }, 'panel');
-          save(true);
-          show();
-        }}
-      >
-        <h2 id="cookies-title">Cookies</h2>
-        <Switch
-          title={t('Necessary.', 'Noodzakelijk.')}
-          text={t('Remembers your choices on this site.', 'Onthoudt je keuzes op deze site.')}
-          on
-        />
-        <Switch
-          title={t('Statistics.', 'Statistieken.')}
-          text={
-            refused()
-              ? t(
-                  'Your browser asks sites not to follow you, so this stays off.',
-                  'Je browser vraagt sites om je niet te volgen. Daarom blijft dit uit.',
-                )
-              : t(
-                  'We see how you use this site, record your visit and recognise you when you come back. What you type is hidden.',
-                  'We zien hoe je deze site gebruikt, nemen je bezoek op en herkennen je als je terugkomt. Wat je typt is verborgen.',
-                )
-          }
-          on={statistics}
-          change={refused() ? undefined : choose}
-        />
-        <p>
-          <a href={privacy}>{t('Read more', 'Lees meer')}</a>
-        </p>
-        <p role="status">
-          {unfinished &&
-            late &&
-            t(
-              "It's off, but your choice hasn't reached us yet. We'll try again, also on your next visit. Then we'll delete your data.",
-              'Het staat uit, maar je keuze is nog niet bij ons binnen. We proberen het opnieuw, ook bij je volgende bezoek. Daarna verwijderen we je gegevens.',
-            )}
-        </p>
-        <button type="submit" class="save">
-          {t('Save', 'Opslaan')}
+      {again && (
+        <button type="button" class="dismiss" onClick={close} aria-label={t('Close', 'Sluiten')}>
+          <I n="close" />
         </button>
-      </form>
-    </dialog>
+      )}
+    </section>
   );
 }
 
 /** On the privacy page, where a visitor can object to the counts. */
 function Counting() {
   const { t } = useLanguage();
+  const now = choice();
   return (
     <Switch
-      title={t('Count my visits', 'Mijn bezoeken tellen')}
-      on={choice().counting}
+      on={now.counting}
       change={(counting) => {
-        answer({ ...choice(), counting }, 'panel');
+        answer({ ...now, counting }, 'panel');
         show();
       }}
-    />
+    >
+      <b>{t('Count my visits', 'Mijn bezoeken tellen')}</b>
+      <span aria-hidden="true">{now.counting ? t('On', 'Aan') : t('Off', 'Uit')}</span>
+    </Switch>
   );
 }
 function VisitorNumber() {
@@ -193,19 +217,21 @@ const counting = document.querySelector('#counting');
 const number = document.querySelector('#visitor-number');
 
 const root = document.createElement('div');
-let shown = { asking: false, choosing: false };
+let shown = { asking: false, again: false };
 export function show(change: Partial<typeof shown> = {}) {
   shown = { ...shown, ...change };
   if (!root.isConnected) document.querySelector('#site')!.prepend(root);
-  render(
-    <>
-      {shown.asking && !choice().made && <Question />}
-      {shown.choosing && <Panel />}
-    </>,
-    root,
-  );
+  render(((shown.asking && !choice().made) || shown.again) && <Question again={shown.again} />, root);
   if (counting) render(<Counting />, counting);
   if (number) render(<VisitorNumber />, number);
 }
 onChange(show);
-export const openPanel = () => show({ choosing: true });
+export function reopen() {
+  show({ again: true });
+  root.querySelector<HTMLElement>('.question')!.focus();
+}
+function close() {
+  const focused = root.contains(document.activeElement);
+  show({ again: false });
+  if (focused) document.querySelector<HTMLElement>('[data-cookies]')!.focus({ preventScroll: true });
+}

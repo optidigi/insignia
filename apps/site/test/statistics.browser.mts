@@ -35,9 +35,13 @@ const delayCookies = (page: Page) =>
       },
     });
   });
-async function openPanel(page: Page) {
+async function reopen(page: Page) {
   await page.locator('footer').getByRole('button', { name: 'Cookies' }).click();
-  return page.getByRole('dialog', { name: 'Cookies' });
+  return question(page);
+}
+async function choose(page: Page, ...switches: string[]) {
+  for (const name of switches) await question(page).getByRole('switch', { name }).click();
+  await question(page).getByRole('button', { name: 'Allow selection' }).click();
 }
 async function until(done: () => boolean, what: string) {
   for (let tries = 0; !done(); tries++) {
@@ -103,7 +107,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     const contexts = () => new Set(site.counted.map(([, , context]) => (context as { consent: string }).consent));
     assert.deepEqual([...contexts()], ['open']);
 
-    await question(page).getByRole('button', { name: 'Reject' }).click();
+    await question(page).getByRole('button', { name: 'Only necessary' }).click();
     await question(page).waitFor({ state: 'detached' });
     await until(() => site.requests.includes(ours[1]!), 'the choice was not told');
     await page.locator('footer').getByRole('link', { name: 'Privacy policy' }).click();
@@ -127,7 +131,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     const address = '/?name=secret-name&utm_source=letter&gclid=secret-click';
     const { site, page, errors } = await open({}, address, 'https://example.com/?q=secret-search');
     await toQuestion(page);
-    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
     const events = () => site.posthog.map(({ event }) => event);
     await until(() => events().includes('$pageview'), 'nothing followed the yes');
 
@@ -195,12 +199,12 @@ describe('statistics of the website', { concurrency: 3 }, () => {
       'ph_…_primary_window_exists',
       'ph_…_session_registered_properties',
       'ph_…_window_id',
+      'site-theme',
     ]);
 
-    const panel = await openPanel(page);
-    assert.equal(await panel.getByRole('switch', { name: /Necessary/ }).isDisabled(), true);
-    await panel.getByRole('switch', { name: /Statistics/ }).click();
-    await panel.getByRole('button', { name: 'Save' }).click();
+    const panel = await reopen(page);
+    assert.equal(await panel.getByRole('switch', { name: 'Necessary' }).isDisabled(), true);
+    await choose(page, 'Statistics');
     await until(() => site.withdrawn.includes(number!), 'the number was not withdrawn');
     const before = site.posthog.length;
     const sent = site.requests.length;
@@ -211,7 +215,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await page.waitForTimeout(1000);
     assert.equal(site.posthog.length, before);
     assert.ok(site.requests.slice(sent).every((address) => ours.includes(address)));
-    assert.deepEqual(await stored(page), ['insignia_choice']);
+    assert.deepEqual(await stored(page), ['insignia_choice', 'site-theme']);
     assert.ok(site.counted.some(([, properties]) => (properties as { choice?: string }).choice === 'withdrawn'));
     assert.deepEqual(errors, []);
   });
@@ -222,7 +226,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await other.goto(ADDRESS);
     await toQuestion(other);
     await delayCookies(other);
-    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
     await until(() => site.posthog.length > 0, 'nothing followed the yes');
     await question(other).waitFor({ state: 'detached' });
     await other.goto(`${ADDRESS}/terms`);
@@ -230,9 +234,8 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await until(() => from('/terms') > 0, 'the other tab was not followed');
 
     await delayCookies(page);
-    const panel = await openPanel(other);
-    await panel.getByRole('switch', { name: /Statistics/ }).click();
-    await panel.getByRole('button', { name: 'Save' }).click();
+    const panel = await reopen(other);
+    await choose(other, 'Statistics');
     await panel.waitFor({ state: 'detached' });
     assert.deepEqual(site.withdrawn, site.agreed);
     await page.waitForTimeout(1000);
@@ -241,11 +244,10 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await page.locator('h1').click();
     await page.waitForTimeout(5000);
     assert.equal(site.posthog.length, before);
-    assert.deepEqual(await stored(page), ['insignia_choice']);
+    assert.deepEqual(await stored(page), ['insignia_choice', 'site-theme']);
 
-    await openPanel(page);
-    await page.getByRole('switch', { name: /Statistics/ }).click();
-    await page.getByRole('button', { name: 'Save' }).click();
+    await reopen(page);
+    await choose(page, 'Statistics');
     await until(() => site.agreed.length === 2, 'the second yes was not told');
     await page.goto(ADDRESS + '/terms');
     await until(() => site.posthog.length > before, 'nothing followed the second yes');
@@ -263,16 +265,15 @@ describe('statistics of the website', { concurrency: 3 }, () => {
 
   test('keeps telling a withdrawal and an objection that the server missed', async () => {
     const { site, page } = await open({}, '/support');
-    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
     await until(() => site.posthog.length > 0, 'nothing followed the yes');
     site.down = true;
-    const panel = await openPanel(page);
-    await panel.getByRole('switch', { name: /Statistics/ }).click();
-    await panel.getByRole('button', { name: 'Save' }).click();
+    const panel = await reopen(page);
+    await choose(page, 'Statistics');
     await panel.getByText("your choice hasn't reached us yet").waitFor();
     await page.goto(ADDRESS + '/privacy');
     await page.getByRole('switch', { name: 'Count my visits' }).click();
-    await openPanel(page);
+    await reopen(page);
     await panel.getByText("your choice hasn't reached us yet").waitFor();
     assert.deepEqual(site.withdrawn, []);
     site.down = false;
@@ -280,7 +281,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await until(() => site.withdrawn.length === 1, 'the withdrawal was not told again');
     await panel.getByText("your choice hasn't reached us yet").waitFor({ state: 'detached' });
     assert.deepEqual(site.withdrawn, site.agreed);
-    assert.match(await page.evaluate(() => document.cookie), /^insignia_choice=1\.00$/);
+    assert.match(await page.evaluate(() => document.cookie), /^insignia_choice=1\.000$/);
     assert.equal(site.counted.length, counted);
   });
 
@@ -290,23 +291,22 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     site.slow = new Promise((resolve) => {
       arrive = resolve;
     });
-    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
     await until(() => site.agreed.length === 1, 'the yes was not told');
     site.slow = undefined;
     await page.goto(ADDRESS + '/terms');
     await until(() => site.posthog.length > 0, 'nothing followed the yes');
-    const panel = await openPanel(page);
-    await panel.getByRole('switch', { name: /Statistics/ }).click();
-    await panel.getByRole('button', { name: 'Save' }).click();
+    const panel = await reopen(page);
+    await choose(page, 'Statistics');
     await panel.waitFor({ state: 'detached' });
     arrive();
     await page.waitForTimeout(1000);
-    assert.equal(await page.evaluate(() => document.cookie), 'insignia_choice=1.01');
+    assert.equal(await page.evaluate(() => document.cookie), 'insignia_choice=1.001');
   });
 
   test('makes one number when two tabs tell a missed yes', async () => {
     const { site, page } = await open({ serverDown: true }, '/support');
-    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
     const other = await site.context.newPage();
     await other.goto(ADDRESS + '/terms');
     const told = () => site.requests.filter((address) => address === ours[1]).length;
@@ -323,15 +323,13 @@ describe('statistics of the website', { concurrency: 3 }, () => {
 
   test('says after 10 seconds that a withdrawal is not finished, and nothing after a new yes', async () => {
     const { site, page } = await open({}, '/support');
-    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
     await until(() => site.posthog.length > 0, 'nothing followed the yes');
     site.slow = new Promise(() => {});
-    const panel = await openPanel(page);
-    await panel.getByRole('switch', { name: /Statistics/ }).click();
-    await panel.getByRole('button', { name: 'Save' }).click();
+    const panel = await reopen(page);
+    await choose(page, 'Statistics');
     await panel.getByText("your choice hasn't reached us yet").waitFor({ timeout: 15_000 });
-    await panel.getByRole('switch', { name: /Statistics/ }).click();
-    await panel.getByRole('button', { name: 'Save' }).click();
+    await choose(page, 'Statistics');
     await panel.waitFor({ state: 'detached' });
   });
 
@@ -360,16 +358,20 @@ describe('statistics of the website', { concurrency: 3 }, () => {
         const box = (await last.boundingBox())!;
         assert.ok(box.y + box.height <= top, `${last} is behind the question`);
       }
-      await page.locator('footer').getByRole('button', { name: 'Cookies' }).click();
-      await page.getByRole('dialog', { name: 'Cookies' }).waitFor();
+      await reopen(page);
+      for (const button of await question(page).getByRole('button').all()) {
+        const { y, height: tall } = (await button.boundingBox())!;
+        assert.ok(y >= 0 && y + tall <= height && tall >= 40, `${button} is not in view`);
+      }
     });
 
   test('takes Global Privacy Control as a no', async () => {
     const { site, page } = await open({ privacyControl: true });
     await page.locator('#pricing').scrollIntoViewIfNeeded();
-    const panel = await openPanel(page);
     assert.equal(await question(page).count(), 0);
-    assert.equal(await panel.getByRole('switch', { name: /Statistics/ }).isDisabled(), true);
+    const panel = await reopen(page);
+    assert.equal(await panel.getByRole('switch', { name: 'Statistics' }).isDisabled(), true);
+    assert.equal(await panel.getByRole('switch', { name: 'Marketing' }).isDisabled(), true);
     await panel.getByText('Your browser asks sites not to follow you').waitFor();
     assert.deepEqual(new Set(site.requests), new Set([ours[0]]));
     assert.ok(site.counted.every(([, , context]) => (context as { consent: string }).consent === 'no'));
@@ -380,20 +382,20 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     const { site, page } = await open({}, '/privacy');
     const number = page.locator('#visitor-number');
     await number.getByText('none').waitFor();
-    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
     await until(() => site.posthog.length > 0, 'nothing followed the yes');
     await number.getByText(site.agreed[0]!).waitFor();
     const counting = page.getByRole('switch', { name: 'Count my visits' });
     assert.equal(await counting.isChecked(), true);
     await counting.click();
-    await page.waitForFunction(() => /insignia_choice=1\.10(;|$)/.test(document.cookie));
+    await page.waitForFunction(() => /insignia_choice=1\.110(;|$)/.test(document.cookie));
     const counted = site.counted.length;
     await page.goto(ADDRESS);
     await page.locator('#faq').scrollIntoViewIfNeeded();
     await page.waitForTimeout(1000);
     assert.deepEqual([site.counted.length, site.withdrawn], [counted, []]);
     await page.goto(ADDRESS + '/privacy');
-    await page.locator('#counting').getByText('Off').waitFor();
+    assert.equal(await counting.isChecked(), false);
     await counting.click();
     await page.goto(ADDRESS);
     await until(() => site.counted.length > counted, 'not counted again');
@@ -401,7 +403,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
 
   test('tells a yes again when the server could not be reached', async () => {
     const { site, page } = await open({ serverDown: true }, '/support');
-    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
     await until(() => site.requests.includes(ours[1]!), 'the choice was not told');
     await page.waitForTimeout(500);
     assert.deepEqual([site.agreed, site.posthog], [[], []]);
@@ -414,7 +416,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
   test('measures how long each part was looked at', async () => {
     const { site, page } = await open();
     await toQuestion(page);
-    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
     await until(() => site.posthog.length > 0, 'nothing followed the yes');
     await page.locator('#pricing h2').hover();
     await page.waitForTimeout(2500);
@@ -432,20 +434,134 @@ describe('statistics of the website', { concurrency: 3 }, () => {
   test('can be used with a keyboard, in both languages', async () => {
     const { site, page } = await open({}, '/nl/privacy');
     await question(page).waitFor();
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Accepteren');
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Enter');
-    const panel = page.getByRole('dialog', { name: 'Cookies' });
-    const statistics = panel.getByRole('switch', { name: /Statistieken/ });
-    await statistics.focus();
-    await page.keyboard.press('Space');
-    assert.equal(await statistics.isChecked(), true);
+    const focused = () => page.evaluate(() => document.activeElement?.textContent);
     await page.keyboard.press('Escape');
+    for (const name of ['Privacy', 'Alles toestaan', 'Aanpassen']) {
+      await page.keyboard.press('Tab');
+      assert.equal(await focused(), name);
+    }
+    await page.keyboard.press('Enter');
+    const on = (name: string) => question(page).getByRole('switch', { name }).isChecked();
+    assert.equal(await page.evaluate(() => document.activeElement?.parentElement?.textContent), 'Voorkeuren');
+    assert.deepEqual(
+      [await on('Noodzakelijk'), await on('Voorkeuren'), await on('Statistieken')],
+      [true, false, false],
+    );
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Space');
+    assert.deepEqual([await on('Marketing'), await on('Statistieken')], [true, true]);
+    await question(page).getByText('Statistieken staat nu ook aan').waitFor();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Space');
+    assert.deepEqual([await on('Marketing'), await on('Statistieken')], [false, false]);
+    await page.keyboard.press('Escape');
+    assert.equal(await question(page).count(), 1, 'the first question needs an answer');
+    await question(page).getByRole('button', { name: 'Alleen noodzakelijk' }).click();
+    await question(page).waitFor({ state: 'detached' });
+
+    await page.locator('footer').getByRole('button', { name: 'Cookies' }).focus();
+    await page.keyboard.press('Enter');
+    assert.deepEqual([await on('Voorkeuren'), await on('Statistieken'), await on('Marketing')], [false, false, false]);
+    await page.keyboard.press('Escape');
+    await question(page).waitFor({ state: 'detached' });
+    assert.equal(await focused(), 'Cookies');
+    assert.deepEqual(site.agreed, []);
+  });
+
+  test('opens the switches on a double click, and refuses nothing with it', async () => {
+    const { site, page } = await open({}, '/support');
+    await question(page).getByRole('button', { name: 'Customise' }).dblclick();
+    await question(page).getByRole('switch', { name: 'Statistics' }).waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(site.requests.includes(ours[1]!), false);
+  });
+
+  test('without marketing keeps and sends nothing about where a visitor came from', async () => {
+    const from = 'https://example.com/';
+    const { site, page } = await open({}, '/?utm_source=pigeon&utm_campaign=pigeon', from);
+    const kept = () =>
+      page.evaluate(() => JSON.stringify([document.cookie, { ...localStorage }, { ...sessionStorage }, location.href]));
+    await toQuestion(page);
+    await question(page).getByRole('button', { name: 'Customise' }).click();
+    await choose(page, 'Statistics');
+    const got = (event: string, path: string) =>
+      site.posthog.some((sent) => sent.event === event && sent.properties.$pathname === path);
+    await until(() => got('$pageview', '/'), 'nothing followed the yes');
+    await page.locator('#faq summary').first().click();
+    await until(() => site.posthog.some(({ event }) => event === '$snapshot'), 'no recording');
+    await until(() => got('web_question_opened', '/'), 'no event of ours');
+    assert.doesNotMatch(await kept(), /pigeon|example\.com/);
+    await page.goto(`${ADDRESS}/terms`);
+    await until(() => got('$pageview', '/terms'), 'the next page was not followed');
+    await page.waitForTimeout(3500);
+    const everything = JSON.stringify(site.posthog);
+    assert.doesNotMatch(everything, /pigeon|example\.com|"source":"/);
+    assert.match(everything, /\$session_entry_/);
+    assert.doesNotMatch(await kept(), /pigeon|example\.com/);
+    assert.deepEqual([site.agreed.length, site.marketing], [1, []]);
+  });
+
+  test('ends the number with its campaign when only marketing goes off', async () => {
+    const { site, page } = await open({}, '/support?utm_source=pigeon', 'https://example.com/');
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
+    await until(() => JSON.stringify(site.posthog).includes('pigeon'), 'no campaign');
+    await page.waitForTimeout(3500);
+    const before = site.posthog.length;
+    const panel = await reopen(page);
+    await choose(page, 'Marketing');
     await panel.waitFor({ state: 'detached' });
-    assert.equal(await question(page).count(), 1);
-    assert.deepEqual(site.requests.includes(ours[1]!), false);
+    assert.deepEqual(site.withdrawn, [site.agreed[0]]);
+    await page.locator('h1').click();
+    await page.waitForTimeout(3500);
+    assert.equal(site.posthog.length, before, 'sent after the withdrawal');
+    await page.goto(`${ADDRESS}/terms`);
+    await until(() => site.posthog.length > before, 'the statistics did not go on');
+    await page.waitForTimeout(3500);
+    const after = site.posthog.slice(before);
+    assert.ok(after.every(({ properties }) => properties.distinct_id === site.agreed[1]));
+    assert.doesNotMatch(JSON.stringify(after), /pigeon|example\.com/);
+    assert.equal(site.marketing.length, 1);
+  });
+
+  test('keeps light or dark for this visit, and only with Preferences for the next', async () => {
+    const { site, page } = await open({ colorScheme: 'light' }, '/support');
+    const theme = (tab: Page) => tab.evaluate(() => document.documentElement.dataset.theme);
+    const nextVisit = async () => {
+      await site.context.clearCookies({ name: 'site-theme' });
+      await page.goto(ADDRESS + '/support');
+      return theme(page);
+    };
+    await page.locator('header .theme').click();
+    assert.equal(await theme(page), 'dark');
+    const other = await site.context.newPage();
+    await other.goto(ADDRESS + '/terms');
+    assert.equal(await theme(other), 'dark', 'not in another tab of the same visit');
+    await other.close();
+    assert.equal(await nextVisit(), 'light', 'kept without an answer');
+
+    await page.locator('header .theme').click();
+    await question(page).getByRole('button', { name: 'Customise' }).click();
+    await choose(page, 'Preferences');
+    assert.equal(await nextVisit(), 'dark', 'not kept with Preferences on');
+    assert.equal(await question(page).count(), 0);
+    const panel = await reopen(page);
+    assert.equal(await panel.getByRole('switch', { name: 'Preferences' }).isChecked(), true);
+    await panel.getByRole('button', { name: 'Only necessary' }).click();
+    await page.goto(ADDRESS + '/terms');
+    assert.equal(await theme(page), 'dark', 'lost during the visit');
+    assert.equal(await nextVisit(), 'light', 'kept after the withdrawal');
+    assert.deepEqual([site.agreed, await stored(page)], [[], ['insignia_choice']]);
+  });
+
+  test('forgets a theme that was kept before the question existed after this visit', async () => {
+    const { page } = await open({ colorScheme: 'light' }, '/support');
+    await page.evaluate(() => localStorage.setItem('site-theme', 'dark'));
+    await page.reload();
+    await question(page).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+    assert.equal(await page.evaluate(() => localStorage.getItem('site-theme')), null);
+    await page.goto(ADDRESS + '/terms');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
   });
 });

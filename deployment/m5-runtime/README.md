@@ -110,7 +110,7 @@ Every later rollback target has the first 108 migrations. Old images keep workin
 
 Who withdrew has to be deleted in PostHog within 30 days, whatever we run.
 
-- **Off:** remove the repository variable `PUBLIC_STATISTICS_KEY` and release the site. Keep the worker, `POSTHOG_SITE_PROJECT_ID` and `POSTHOG_SITE_KEY`. The Cookies panel is gone then, so nobody can withdraw there. If it stays off, delete everyone: `UPDATE site_visitors SET delete_at=now() WHERE deleted_at IS NULL`. Remove the two settings once `SELECT count(*) FROM site_visitors WHERE deleted_at IS NULL` is 0.
+- **Off:** remove the repository variable `PUBLIC_STATISTICS_KEY` and release the site. Keep the worker, `POSTHOG_SITE_PROJECT_ID` and `POSTHOG_SITE_KEY`. The cookie question is gone then, so nobody can withdraw there. If it stays off, delete everyone: `UPDATE site_visitors SET delete_at=now() WHERE deleted_at IS NULL`. Remove the two settings once `SELECT count(*) FROM site_visitors WHERE deleted_at IS NULL` is 0.
 - **Older web image:** it can't store a withdrawal, so remove the variable and release the site too. Nobody is followed then. An answer that was missed in between stays in the visitor's browser, and arrives on their first visit after both are back. If that takes more than three weeks, delete everyone as above.
 - **Older worker:** nothing is lost, the rows wait. If a newer one isn't back within three weeks, delete by hand: in PostHog, Persons, search each `visitor_id` of `SELECT visitor_id FROM site_visitors WHERE deleted_at IS NULL AND delete_at < now()`, and delete the person with events and recordings. Then `UPDATE site_visitors SET deleted_at=now() WHERE visitor_id='<number>'`.
 
@@ -232,12 +232,12 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 | Setting | Where | Value |
 | --- | --- | --- |
-| `POSTHOG_PROJECT_KEY` | web, worker | The project's key for sending events. It can't read, so it is no secret |
+| `POSTHOG_PROJECT_KEY` | web, worker | The project's key for sending events. It can't read, but keep it private: whoever has it can put errors and events among the stores'. That is why the website, whose key is public, has a project of its own |
 | `POSTHOG_HOST` | web, worker | Only when it isn't `https://eu.i.posthog.com` |
 | `INSIGNIA_COMMIT` | web, worker | Don't set it: each image carries its own commit, which events report as the app version. `unknown` means it was built without one |
 | `POSTHOG_PROJECT_ID` | worker | The project's number |
 | `POSTHOG_DELETION_KEY` | worker | The API key of PostHog's service account "Insignia production", for this one project, with all permissions, so that later uses need no new key (owner, 29 December). It needs at least `person:read`, `person:write`, `error_tracking:read` and `query:read`; the dashboard reads the errors and the Designer's daily totals with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
-| `POSTHOG_SITE_PROJECT_ID` | worker | The number of the website's own project, in a PostHog organization of its own: limits count per organization, and anyone can send with the public key below |
+| `POSTHOG_SITE_PROJECT_ID` | worker | The number of the website's own project, in the same PostHog organization. Anyone can send with its public key below, and the limits are shared: a flood can stop the counting and the error reports, not the app |
 | `POSTHOG_SITE_KEY` | worker | The API key for that project, a secret like `POSTHOG_DELETION_KEY`. It needs `person:write`, `session_recording:write` and, for the dashboard, `query:read` |
 | `PUBLIC_STATISTICS_KEY` | GitHub repository variable | The key of the website's own project for sending. It is built into the site, so a change needs a release. Without it the [website](../../docs/specification.md#the-website) asks and sends nothing |
 

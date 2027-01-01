@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { keepTheme, theme } from '../statistics/preferences';
 import { key } from '../statistics/report';
 
 export type Lang = 'en' | 'nl';
@@ -96,10 +97,7 @@ export function Header({ lang, translated, switchLanguage }: Navigation) {
     setDark(document.documentElement.dataset.theme === 'dark');
     const system = matchMedia('(prefers-color-scheme: dark)');
     function follow(e: MediaQueryListEvent) {
-      try {
-        if (localStorage.getItem('site-theme')) return;
-      } catch {}
-      apply(e.matches);
+      if (!theme()) apply(e.matches);
     }
     system.addEventListener('change', follow);
     return () => system.removeEventListener('change', follow);
@@ -110,9 +108,7 @@ export function Header({ lang, translated, switchLanguage }: Navigation) {
   }
   function changeTheme() {
     apply(!dark);
-    try {
-      localStorage.setItem('site-theme', dark ? 'light' : 'dark');
-    } catch {}
+    keepTheme(dark ? 'light' : 'dark');
   }
   useEffect(() => {
     if (!menu) return;

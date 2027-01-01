@@ -3,7 +3,7 @@ import 'posthog-js/dist/posthog-recorder';
 import 'posthog-js/dist/web-vitals';
 import { AnalyticsExtensions, SessionReplayExtensions } from 'posthog-js/dist/extension-bundles';
 import posthog from 'posthog-js/dist/module.slim.no-external';
-import { context, follow, key, type Report, stands } from './report';
+import { follow, key, type Report, context as reportContext, stands } from './report';
 import { type Section, watchSections } from './sections';
 
 /** The visitor's own logo, with its file name. */
@@ -15,6 +15,11 @@ const demos = [
   ['order_files_demo', 'dialog.sheet[open]'],
   ['editor_demo', 'dialog.merchant[open]'],
 ];
+/** The kind of website they came from belongs to marketing, and PostHog gets the website itself then. */
+function context() {
+  const { page, language } = reportContext();
+  return { page, language };
+}
 const IDLE_MS = 30_000;
 const MOST_SECONDS = 300;
 
@@ -54,19 +59,21 @@ function measureTime(section: () => Section | undefined) {
   };
 }
 
-/** Of an address PostHog gets only the campaign, and of where the visitor came from only the website. */
-function cleanAddresses() {
+/** With marketing PostHog gets the campaign in the address, and the website that the visitor came from. Nothing else of both. */
+function cleanAddresses(marketing: boolean) {
   const { pathname, search, hash } = location;
-  const campaign = new URLSearchParams([...new URLSearchParams(search)].filter(([name]) => name.startsWith('utm_')));
+  const campaign = new URLSearchParams(
+    [...new URLSearchParams(search)].filter(([name]) => marketing && name.startsWith('utm_')),
+  );
   history.replaceState(history.state, '', pathname + (`${campaign}` && `?${campaign}`) + hash);
-  const from = document.referrer && `${new URL(document.referrer).origin}/`;
-  Object.defineProperty(document, 'referrer', { value: from });
+  const from = marketing && document.referrer && `${new URL(document.referrer).origin}/`;
+  Object.defineProperty(document, 'referrer', { value: from || '' });
 }
 
 const ends: ((() => void) | undefined)[] = [];
 /** The statistics of a visitor who said yes (specification §13.3). */
-export function start(number: string) {
-  cleanAddresses();
+export function start(number: string, marketing: boolean) {
+  cleanAddresses(marketing);
   posthog.init(key, {
     api_host: 'https://e.insigniacustomizer.com',
     ui_host: 'https://eu.posthog.com',
@@ -77,7 +84,7 @@ export function start(number: string) {
     person_profiles: 'always',
     cross_subdomain_cookie: false,
     cookie_expiration: 180,
-    before_send: (event) => (stands(number) ? event : null),
+    before_send: (event) => (stands(number, marketing) ? event : null),
     autocapture: { css_selector_ignorelist: [ownLogo, editor] },
     capture_dead_clicks: { css_selector_ignorelist: [ownLogo, editor] },
     capture_heatmaps: true,

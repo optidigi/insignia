@@ -41,7 +41,7 @@ export const SiteEventSchema = z.discriminatedUnion('name', [
   event('site_question_opened', { question: z.enum(SITE_QUESTIONS) }),
   /** Does the page lead to a request? Pressing it doesn't prove that an email was sent. */
   event('site_button_pressed', { button: z.enum(['request_access', 'ask_free', 'ask_standard', 'ask_pro', 'email']) }),
-  /** How many say yes to cookies? `withdrawn`: no, after a yes. */
+  /** How many say yes to statistics? `withdrawn`: no, after a yes. */
   event('site_consent_chosen', {
     choice: z.enum(['statistics', 'none', 'withdrawn']),
     place: z.enum(['banner', 'panel']),
@@ -52,7 +52,7 @@ export type SiteEvent = z.infer<typeof SiteEventSchema>;
 export type SiteEventName = SiteEvent['name'];
 export type SiteProperties<Name extends SiteEventName> = Extract<SiteEvent, { name: Name }>['properties'];
 
-/** What comes with each event. `consent`: whether this visitor said yes to cookies; `open` is no answer yet. */
+/** What comes with each event. `consent`: whether this visitor said yes to statistics; `open` is no answer yet. */
 const context = {
   page: z.enum(SITE_PAGES),
   language: z.enum(['en', 'nl']),
@@ -64,11 +64,17 @@ export type SiteReport = z.infer<typeof SiteReportSchema>;
 /** Our server adds these. `country`: two letters, null when it isn't known. */
 export type SiteEventContext = Omit<SiteReport, 'event'> & { device: 'phone' | 'computer'; country: string | null };
 
-/** The answer to the cookie question (`POST /api/site/choice`). `counting`: no objection to the events above. */
-export const SiteChoiceSchema = z.strictObject({
-  version: z.literal(SITE_QUESTION_VERSION),
-  language: z.enum(['en', 'nl']),
-  statistics: z.boolean(),
-  counting: z.boolean(),
-});
+/**
+ * The answer to the cookie question (`POST /api/site/choice`). `marketing`: keep which campaign or website brought them,
+ * only together with `statistics`. `counting`: no objection to the events above.
+ */
+export const SiteChoiceSchema = z
+  .strictObject({
+    version: z.literal(SITE_QUESTION_VERSION),
+    language: z.enum(['en', 'nl']),
+    statistics: z.boolean(),
+    marketing: z.boolean(),
+    counting: z.boolean(),
+  })
+  .refine(({ statistics, marketing }) => statistics || !marketing);
 export type SiteChoice = z.infer<typeof SiteChoiceSchema>;
