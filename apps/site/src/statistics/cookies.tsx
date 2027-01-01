@@ -43,11 +43,11 @@ function Answers(props: { allow: (wanted: Wanted) => void; children: ComponentCh
   const every = (on: boolean) => () => props.allow({ preferences: on, statistics: on, marketing: on });
   return (
     <div class="answers">
-      <button type="button" class="all" onClick={every(true)}>
+      <button type="button" class="access" onClick={every(true)}>
         {t('Allow all', 'Alles toestaan')}
       </button>
       {props.children}
-      <button type="button" onClick={every(false)}>
+      <button type="button" class="launch" onClick={every(false)}>
         {t('Only necessary', 'Alleen noodzakelijk')}
       </button>
     </div>
@@ -90,7 +90,7 @@ function Question() {
         </p>
       </div>
       <Answers allow={allow}>
-        <button type="button" onClick={openSettings}>
+        <button type="button" class="launch" onClick={openSettings}>
           {t('Customise', 'Aanpassen')}
         </button>
       </Answers>
@@ -194,7 +194,7 @@ function Settings() {
             )}
         </p>
         <Answers allow={save}>
-          <button type="button" onClick={() => save(wanted)}>
+          <button type="button" class="launch" onClick={() => save(wanted)}>
             {t('Allow selection', 'Selectie toestaan')}
           </button>
         </Answers>
