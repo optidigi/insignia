@@ -585,6 +585,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
           throw new DOMException('', 'SecurityError');
         },
       });
+      LockManager.prototype.request = () => Promise.reject(new DOMException('', 'SecurityError'));
     });
     await page.reload();
     await question(page).getByRole('button', { name: 'Allow all' }).click();
@@ -621,6 +622,59 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.match(everything, /\$session_entry_/);
     assert.doesNotMatch(await kept(), /pigeon|example\.com/);
     assert.deepEqual([site.agreed.length, site.marketing], [1, []]);
+  });
+
+  for (const marketing of [false, true])
+    test(`cleans the address that Back returns to, ${marketing ? 'with' : 'without'} marketing`, async () => {
+      const from = 'https://example.com/?q=secret';
+      const { site, page } = await open({}, '/privacy?utm_source=pigeon&gclid=secret', from);
+      await page.getByRole('navigation', { name: 'Contents' }).getByRole('link').nth(3).click();
+      await question(page).getByRole('button', { name: 'Customise' }).click();
+      await choose(page, marketing ? 'Marketing' : 'Statistics');
+      await until(() => site.posthog.length > 0, 'nothing followed the yes');
+      await page.goBack();
+      await page.waitForFunction(() => !location.hash);
+      assert.equal(page.url(), `${ADDRESS}/privacy${marketing ? '?utm_source=pigeon' : ''}`);
+      await page.locator('h1').click();
+      const got = (event: string, path: string) =>
+        site.posthog.some((sent) => sent.event === event && sent.properties.$pathname === path);
+      await until(() => got('$dead_click', '/privacy') && got('$web_vitals', '/privacy'), 'not all events after Back');
+      await page.goto(`${ADDRESS}/terms`);
+      await until(() => got('$pageview', '/terms'), 'the next page was not followed');
+      await page.waitForTimeout(3500);
+      const everything = JSON.stringify([
+        site.posthog,
+        await page.evaluate(() => [document.cookie, { ...localStorage }, { ...sessionStorage }]),
+      ]);
+      assert.doesNotMatch(everything, marketing ? /secret/ : /secret|pigeon|example\.com/);
+      if (marketing) assert.match(everything, /privacy\?utm_source=pigeon"/);
+    });
+
+  test('a tab that wakes up after a change of marketing leaves the new number alone', async () => {
+    const { site, page } = await open({}, '/support');
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
+    await until(() => site.posthog.length > 0, 'nothing followed the yes');
+    const asleep = await site.context.newPage();
+    await asleep.addInitScript(() => Object.defineProperty(BroadcastChannel.prototype, 'onmessage', { set: () => {} }));
+    await asleep.goto(`${ADDRESS}/terms`);
+    const from = (number: string, path: string) =>
+      site.posthog.some(({ properties }) => properties.distinct_id === number && properties.$pathname === path);
+    await until(() => from(site.agreed[0]!, '/terms'), 'the other tab was not followed');
+    await reopen(page);
+    await choose(page, 'Marketing');
+    await until(() => site.agreed.length === 2, 'no new number');
+    await page.goto(`${ADDRESS}/support`);
+    await until(() => from(site.agreed[1]!, '/support'), 'the new number was not followed');
+    // PostHog writes it again soon, as a new visit.
+    await page.evaluate((number) => {
+      Object.assign(window, { wiped: [] });
+      addEventListener('storage', ({ key, newValue }) => {
+        if (key?.includes(number) && newValue === null) (window as unknown as { wiped: string[] }).wiped.push(key);
+      });
+    }, site.agreed[1]!);
+    await asleep.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(700);
+    assert.deepEqual(await page.evaluate(() => (window as unknown as { wiped: string[] }).wiped), []);
   });
 
   test('ends the number with its campaign when only marketing goes off', async () => {

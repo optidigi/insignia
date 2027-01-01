@@ -60,21 +60,34 @@ function measureTime(section: () => Section | undefined) {
   };
 }
 
+const ends: ((() => void) | undefined)[] = [];
 /** With marketing PostHog gets the campaign in the address, and the website that the visitor came from. Nothing else of both. */
 function cleanAddresses(marketing: boolean) {
-  const { pathname, search, hash } = location;
-  const campaign = new URLSearchParams(
-    [...new URLSearchParams(search)].filter(([name]) => marketing && name.startsWith('utm_')),
-  );
-  history.replaceState(history.state, '', pathname + (`${campaign}` && `?${campaign}`) + hash);
+  function clean(address: string) {
+    const url = new URL(address);
+    for (const name of [...url.searchParams.keys()])
+      if (!marketing || !name.startsWith('utm_')) url.searchParams.delete(name);
+    return url.href;
+  }
+  /** Back can return to an entry from before the yes: this hears of it before PostHog does. */
+  function cleanEntry() {
+    const address = clean(location.href);
+    if (address !== location.href) history.replaceState(history.state, '', address);
+  }
+  cleanEntry();
+  for (const name of ['popstate', 'pageshow']) {
+    addEventListener(name, cleanEntry, true);
+    ends.push(() => removeEventListener(name, cleanEntry, true));
+  }
   const from = marketing && document.referrer && `${new URL(document.referrer).origin}/`;
   Object.defineProperty(document, 'referrer', { value: from || '' });
+  return clean;
 }
 
-const ends: ((() => void) | undefined)[] = [];
 /** The statistics of a visitor who said yes (specification §13.3). */
 export function start(number: string, marketing: boolean) {
-  cleanAddresses(marketing);
+  const clean = cleanAddresses(marketing);
+  const ownAddress = new RegExp(`${location.origin}/[^\\s"\\\\]*`, 'g');
   posthog.init(key, {
     api_host: 'https://e.insigniacustomizer.com',
     ui_host: 'https://eu.posthog.com',
@@ -87,13 +100,15 @@ export function start(number: string, marketing: boolean) {
     person_profiles: 'always',
     cross_subdomain_cookie: false,
     cookie_expiration: 180,
+    save_campaign_params: marketing,
+    save_referrer: marketing,
     before_send(event) {
       if (!event || !stands(number, marketing)) return null;
+      // A recording is large, and has its own way below.
+      if (event.event === '$snapshot') return event;
       // The browser measures loading times under the address from before it was cleaned.
-      if (event.event === '$web_vitals')
-        for (const part of [event.properties, ...Object.values(event.properties)])
-          for (const name of ['$current_url', 'navigationURL']) if (part?.[name]) part[name] = location.href;
-      return event;
+      const { timestamp, ...rest } = event;
+      return { ...JSON.parse(JSON.stringify(rest).replace(ownAddress, clean)), timestamp };
     },
     autocapture: { css_selector_ignorelist: [ownLogo, editor] },
     capture_dead_clicks: { css_selector_ignorelist: [ownLogo, editor] },
@@ -108,6 +123,7 @@ export function start(number: string, marketing: boolean) {
       maskAttributeFn: (name, value, element) =>
         /^(aria-label|title|value|placeholder)$/.test(name) && element?.closest(editor) ? '*' : value,
       captureJsonLd: false,
+      maskCapturedNetworkRequestFn: (request) => ({ ...request, name: request.name && clean(request.name) }),
     },
   });
   const seen = new Set<string>();
