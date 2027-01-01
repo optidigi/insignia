@@ -25,13 +25,16 @@ export class BuyerStateError extends Error {
 const fail = (code: BuyerStateError['code'], retryAfterSeconds?: number): never => {
   throw new BuyerStateError(code, retryAfterSeconds);
 };
+const tooManyItems = (): never => {
+  throw new BuyerRejectedError('CAPACITY_EXCEEDED', 'proposal size', 'CART_LINES');
+};
 const quotaExhausted = (): never => {
   throw new BuyerRejectedError('RATE_LIMITED', 'buyer session quota exhausted', 'SESSION_QUOTA');
 };
 const active = sql`EXISTS(SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=b.shop_id AND s.current_generation=b.installation_generation AND i.deactivated_at IS NULL)`;
-function bounded(value: unknown, bytes: number) {
+function bounded(value: unknown, bytes: number, refuse = () => fail('INVALID')) {
   const encoded = JSON.stringify(value);
-  if (!encoded || Buffer.byteLength(encoded) > bytes) fail('INVALID');
+  if (!encoded || Buffer.byteLength(encoded) > bytes) return refuse();
   return encoded;
 }
 /** Shop-wide ceilings sit far above legitimate traffic; visitors are limited by short-lived unused sessions and
@@ -425,8 +428,8 @@ export function createBuyerRepository(db: Kysely<Database>) {
         now: Date;
       },
     ): Promise<BuyerProposal> {
-      const request = bounded(input.request, 120000),
-        candidate = bounded(input.candidate, 240000);
+      const request = bounded(input.request, 120000, tooManyItems),
+        candidate = bounded(input.candidate, 480000, tooManyItems);
       return write(scope, input.now, async (tx, live) => {
         const row = await retain(tx, live);
         const retainPrivateUntil = input.retainPrivateUntil ?? row.expires_at;

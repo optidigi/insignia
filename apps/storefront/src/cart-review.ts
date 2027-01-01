@@ -30,14 +30,14 @@ type SignedLine = {
 };
 export function signedLine(line: CartJsLine): SignedLine | undefined {
   const carrier = line.properties?.[LINE];
-  if (typeof carrier !== 'string' || !/^[A-Za-z0-9_-]{270,483}$/.test(carrier)) return;
+  if (typeof carrier !== 'string' || !/^[A-Za-z0-9_-]{270,526}$/.test(carrier)) return;
   try {
     const bytes = Uint8Array.from(atob(carrier.replace(/-/g, '+').replace(/_/g, '/')), (char) => char.charCodeAt(0));
     const ascii = (start: number, end: number) => String.fromCharCode(...bytes.subarray(start, end));
     const count = bytes[60] ?? 0;
     const depth = bytes[61] ?? 0;
     const flags = bytes[5] ?? 0;
-    if (ascii(0, 4) !== 'ISG3' || bytes[4] !== 3 || ![1, 3].includes(flags) || count < 1 || count > 32 || depth > 5)
+    if (ascii(0, 4) !== 'ISG3' || bytes[4] !== 3 || ![1, 3].includes(flags) || count < 1 || count > 64 || depth > 6)
       return;
     if (bytes.length !== 202 + 32 * depth || (bytes[177] ?? 255) >= count) return;
     const view = new DataView(bytes.buffer);

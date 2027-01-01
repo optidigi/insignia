@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomUUID, sign } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { ArtworkError, createArtworkUsabilityPort, createMerchantPreviewCapture } from '@insignia/application';
 import type { BuyerDesired } from '@insignia/contracts';
+import { releaseCartCapacity } from '@insignia/contracts';
 import { verifyShopifyWebhook } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { expect, it } from 'vitest';
@@ -113,6 +114,7 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
   const services = (pool: Pool) => {
     const core = createWebDurableCore(pool);
     return createBuyerServices({
+      cartCapacity: releaseCartCapacity(32),
       core,
       clock,
       guest: createArtworkGuestAuthority({ core, verifyProxy: unusedProvider, secret: 'synthetic' }),
@@ -121,6 +123,7 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
       ports(authority) {
         const ports = createQuoteAuthorityPorts({
           maxLineFlags: 1,
+          cartCapacity: releaseCartCapacity(32),
           core,
           clock,
           appId: 'gid://shopify/App/7',
@@ -316,8 +319,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(121);
-      expect(names.slice(-62)).toEqual([
+      expect(names).toHaveLength(122);
+      expect(names.slice(-63)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -380,6 +383,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261231000700_worker_store_switches.sql',
         '20261231000800_feature_share.sql',
         '20261231000900_store_groups.sql',
+        '20261231001000_larger_orders.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');

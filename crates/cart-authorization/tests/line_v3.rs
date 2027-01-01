@@ -1,7 +1,7 @@
 use cart_authorization::{
-    decode_prefix_v3, decode_tail_v3, empty_slot_v3, leaf_hash_v3, node_hash_v3, parse_hex,
-    proof_root_v3, ref_v3, verify_lines_v3, CartLineV3, Error, ExpectedContext, Stage,
-    VerificationKey, DOMAIN_V3, LEAF_LABEL_V3, PREFIX_V3_CHARS,
+    capacity, decode_prefix_v3, decode_tail_v3, empty_slot_v3, leaf_hash_v3, node_hash_v3,
+    parse_hex, proof_root_v3, ref_v3, verify_lines_v3, CartLineV3, Error, ExpectedContext, Stage,
+    VerificationKey, DOMAIN_V3, LEAF_LABEL_V3, MAX_LINES_V3, PREFIX_V3_CHARS,
 };
 use serde_json::Value;
 
@@ -48,8 +48,6 @@ fn expected<'a>(c: &'a Context, day: u32) -> ExpectedContext<'a> {
         country: *b"DE",
         company_location: None,
         current_day: day,
-        max_buckets: 32,
-        max_physical_quantity: 10_000,
         keys: &c.keys,
     }
 }
@@ -83,6 +81,44 @@ fn typescript_hash_domains_and_constants_match_rust() {
     assert_eq!(hex(&v["domainHex"]), DOMAIN_V3);
     assert_eq!(hex(&v["leafLabelHex"]), LEAF_LABEL_V3);
     assert_eq!(hex(&v["emptySlotHex"]), empty_slot_v3());
+}
+
+/// The storefront and the server refuse a cart with the numbers in packages/contracts; these Functions with their own.
+#[test]
+fn typescript_limits_match_rust() {
+    let limits = &vectors()["limits"];
+    assert_eq!(limits["variants"], MAX_LINES_V3);
+    assert_eq!(limits["quantity"], capacity::MAX_LINE_QUANTITY);
+    assert_eq!(limits["cartLines"], capacity::MAX_CART_LINES);
+    assert_eq!(limits["cartQuantity"], Value::Null);
+}
+
+/// The prefix is compared eight characters at a time: a difference anywhere in it is another set.
+#[test]
+fn a_different_character_anywhere_in_the_second_prefix_rejects() {
+    let v = vectors();
+    let c = context(&v);
+    let case = &v["cases"][3];
+    let carrier = case["carriers"][1].as_str().unwrap();
+    for at in 0..PREFIX_V3_CHARS {
+        let mut changed = carrier.as_bytes().to_vec();
+        changed[at] = if changed[at] == b'A' { b'B' } else { b'A' };
+        let changed = String::from_utf8(changed).unwrap();
+        let second = CartLineV3 {
+            carrier: &changed,
+            ..line(case, 1, 1)
+        };
+        assert_eq!(
+            verify_lines_v3(
+                &[line(case, 0, 1), second],
+                &expected(&c, 20800),
+                Stage::Validation
+            )
+            .err(),
+            Some(Error::MixedSet),
+            "{at}"
+        );
+    }
 }
 
 #[test]
@@ -197,12 +233,6 @@ fn context_window_and_bounds_reject() {
             Some(Error::Context)
         );
     }
-    let mut lower = expected(&c, 20800);
-    lower.max_buckets = 4;
-    assert_eq!(
-        verify_lines_v3(&one, &lower, Stage::Validation).err(),
-        Some(Error::Incomplete)
-    );
     let mut no_price = line(case, 0, 1);
     no_price.observed_unit_minor = None;
     assert_eq!(
@@ -225,19 +255,17 @@ fn context_window_and_bounds_reject() {
         verify_lines_v3(&[line(case, 0, 0)], &expected(&c, 20800), Stage::Validation).err(),
         Some(Error::Line)
     );
-    // Plain unit bound: 10,000 passes, 10,001 rejects; quantity is never compared with a signed value.
-    let ten_k = [line(case, 0, 4_000), line(case, 1, 6_000)];
-    assert!(verify_lines_v3(&ten_k, &expected(&c, 20800), Stage::Validation).is_ok());
-    let over = [line(case, 0, 4_001), line(case, 1, 6_000)];
+    // Plain unit bound for each line; quantity is never compared with a signed value.
+    let most = [line(case, 0, 500_000), line(case, 1, 500_000)];
+    assert!(verify_lines_v3(&most, &expected(&c, 20800), Stage::Validation).is_ok());
+    let over = [line(case, 0, 1), line(case, 1, 500_001)];
     assert_eq!(
         verify_lines_v3(&over, &expected(&c, 20800), Stage::Validation).err(),
         Some(Error::Line)
     );
     // An i64::MAX unit times three overflows the checked u64 line total.
-    let mut huge = expected(&c, 20800);
-    huge.max_physical_quantity = u32::MAX;
     assert_eq!(
-        verify_lines_v3(&[line(case, 4, 3)], &huge, Stage::Validation).err(),
+        verify_lines_v3(&[line(case, 4, 3)], &expected(&c, 20800), Stage::Validation).err(),
         Some(Error::Overflow)
     );
 }
@@ -249,18 +277,32 @@ fn noncanonical_revoked_and_out_of_window_keys_reject() {
     let mut noncanonical = [0xff; 32];
     noncanonical[0] = 0xf0;
     noncanonical[31] = 0x7f;
-    assert_eq!(
-        VerificationKey::new(7, noncanonical).err(),
-        Some(Error::Signature)
-    );
-
     let v = vectors();
     let public = parse_hex::<32>(v["publicHex"].as_str().unwrap()).unwrap();
+    let key = |id, bytes| {
+        VerificationKey::new_with_admission(id, bytes, false, 20800, NON_EXPIRING_LAST_DAY).unwrap()
+    };
+    let one = [line(&v["cases"][3], 0, 1)];
+    let mut identity = [0; 32]; // A weak key.
+    identity[0] = 1;
+    for bad in [noncanonical, identity, [2; 32]] {
+        for (keys, result) in [
+            ([key(7, bad), key(8, public)], Some(Error::Signature)),
+            // Only the key that the set names is used.
+            ([key(8, bad), key(7, public)], None),
+        ] {
+            let c = context(&v);
+            let e = ExpectedContext {
+                keys: &keys,
+                ..expected(&c, 20800)
+            };
+            assert_eq!(verify_lines_v3(&one, &e, Stage::Validation).err(), result);
+        }
+    }
     assert_eq!(
         VerificationKey::new_with_admission(7, public, false, 2, 1).err(),
         Some(Error::Context)
     );
-    let one = [line(&v["cases"][3], 0, 1)];
     for (revoked, first_day, last_day, admitted) in [
         (true, 0, u32::MAX, false),
         (false, 20802, 20810, false),
@@ -473,12 +515,13 @@ fn leaf_node_and_padding_hashes_are_domain_separated() {
     assert_eq!(node_hash_v3(&internal, &tail.proof[0]), prefix.header.root);
 }
 
+const NON_EXPIRING_LAST_DAY: u32 = 0x7fff_ffff;
+
 /// Owner decision, 11 November 2026: keys do not expire routinely. The TypeScript sentinel
 /// NON_EXPIRING_LAST_DAY (0x7fffffff, the largest PostgreSQL integer) must admit every realistic
 /// day, and a retirement-shortened window must stop at its last day.
 #[test]
 fn non_expiring_and_retirement_shortened_key_windows() {
-    const NON_EXPIRING_LAST_DAY: u32 = 0x7fff_ffff;
     let v = vectors();
     let public = parse_hex::<32>(v["publicHex"].as_str().unwrap()).unwrap();
     let open_ended =
@@ -506,8 +549,13 @@ fn public_config_admits_the_non_expiring_sentinel() {
         "11".repeat(16),
         v["publicHex"].as_str().unwrap()
     );
-    // `allowNoMarket` is not read any more, so a later server may leave it out.
-    for config in [config.replace("\"allowNoMarket\":false,", ""), config] {
+    // The limits are not read any more, so other ones change nothing and a later server may leave them out.
+    let without = config.replace(
+        "\"maxBuckets\":32,\"maxPhysicalQuantity\":10000,\"allowNoMarket\":false,",
+        "",
+    );
+    assert!(without.len() < config.len());
+    for config in [config.replace(":32,", ":64,"), without, config] {
         let parsed = cart_authorization::parse_public_config(&config).unwrap();
         assert!(parsed.keys[0].admitted(1_000_000));
     }

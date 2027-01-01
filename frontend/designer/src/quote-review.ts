@@ -54,7 +54,7 @@ export function quoteReviewBreakdown(review: DesignerQuoteReview | undefined) {
 export function pricedQuantity(review: DesignerQuoteReview | undefined, quantity: number, printMinors: number[]) {
   const customization = quoteReviewBreakdown(review)?.customization;
   return review?.customizedQuantity === quantity &&
-    customization === String(quantity * printMinors.reduce((sum, minor) => sum + minor, 0))
+    customization === String(BigInt(quantity) * BigInt(printMinors.reduce((sum, minor) => sum + minor, 0)))
     ? quantity
     : undefined;
 }

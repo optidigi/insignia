@@ -1,3 +1,4 @@
+import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import { vi } from 'vitest';
 import type { QuoteAuthorityPorts } from '../src/quote/accept-quote.js';
 
@@ -142,6 +143,7 @@ export function quoteFixture() {
         return value;
       }),
     },
+    cartCapacity: BUYER_CART_CAPACITY,
     ids: { quoteId: () => '33333333-3333-4333-8333-333333333333' },
   };
   return { ports, saved };

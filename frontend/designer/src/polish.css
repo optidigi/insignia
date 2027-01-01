@@ -93,6 +93,13 @@
   border-color: var(--border-control-hover);
   font-size: 16px;
 }
+/* Five or six digits, in a sixth of the panel. Phones have three wider fields, and zoom in on text below 16px. */
+@media (min-width: 781px) {
+  .quantity-grid input.long-quantity {
+    padding: 0;
+    font-size: 13px;
+  }
+}
 .quantity-grid input::placeholder {
   opacity: 1;
   color: var(--text-muted);
@@ -317,6 +324,12 @@
 .compact-quantity-row > .quantity-field {
   flex: 0 0 142px;
   min-width: 0;
+}
+.compact-quantity-row > .quantity-field:has(.long-quantity) {
+  flex-basis: 154px;
+}
+.quantity-stepper:has(.long-quantity) {
+  grid-template-columns: 44px 64px 44px;
 }
 .quantity-entry .quantity-error {
   margin: 8px 0 0;

@@ -98,4 +98,20 @@ describe('customer missing-artwork link authority', () => {
     expect((await links.attach(token, input)).slots).toEqual([]);
     await expect(links.attach(token, { ...input, assetId: purchaseId, requestId: purchaseId })).rejects.toThrow();
   });
+  it('takes artwork for every design that an order can have', async () => {
+    const { links, store } = fixture();
+    const issued = await links.issue(merchant, { purchaseId, requestId });
+    const token = issued.url.split('capability=')[1]!;
+    const attached: number[] = [];
+    store.attach = async (hash, input) => {
+      attached.push(input.groupIndex);
+      return (await store.resolve(hash))!;
+    };
+    const attach = (groupIndex: number) =>
+      links.attach(token, { groupIndex, placementId: 'front', expectedVersion: 0, assetId: requestId, requestId });
+    for (const index of [0, 31, 32, 63]) await attach(index);
+    expect(attached).toEqual([0, 31, 32, 63]);
+    for (const index of [-1, 0.5, 64]) await expect(attach(index)).rejects.toThrow('CUSTOMER_ARTWORK_UNAVAILABLE');
+    expect(attached).toHaveLength(4);
+  });
 });

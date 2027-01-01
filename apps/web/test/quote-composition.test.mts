@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import type { AcceptedQuoteResult, EntitlementPolicyConfig, QuoteRequest } from '@insignia/application';
 import { acceptQuote, BuyerRejectedError, EntitlementObservationUnavailableError } from '@insignia/application';
 import { verifyLineSetV3 } from '@insignia/cart-authorization';
+import { releaseCartCapacity } from '@insignia/contracts';
 import type { CustomizationGroup, PublishedConfig } from '@insignia/domain';
 import { createQuoteAuthorityPorts } from '../src/server/quote-composition.ts';
 import { artworkManifest, artworkRow, coreFixture, required } from './http-fixtures.mts';
@@ -210,6 +211,7 @@ test('production quote composition rejects unsupported prices and signs complete
     },
     readiness: { assertReady: async () => {} },
     maxLineFlags: 1,
+    cartCapacity: releaseCartCapacity(32),
   };
   const ports = createQuoteAuthorityPorts(composition);
   const request: QuoteRequest = {
@@ -367,6 +369,7 @@ test('default artwork composition binds verified guest authority and denies unsc
   const input: Parameters<typeof createQuoteAuthorityPorts>[0] = {
     core: coreFixture({ artwork: { readUsability: async () => [row] } }),
     maxLineFlags: 1,
+    cartCapacity: releaseCartCapacity(32),
     clock: () => now,
     appId: 'gid://shopify/App/1',
     entitlementPolicy: { policyVersion: 'test', maxAgeMs: 1000, plans: [] },

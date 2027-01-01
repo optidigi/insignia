@@ -11,7 +11,6 @@ import {
   StoreReleaseError,
 } from '@insignia/application';
 import {
-  BUYER_CART_CAPACITY,
   BuyerAcceptanceSchema,
   BuyerCapabilitySchema,
   BuyerCartStateSchema,
@@ -98,7 +97,8 @@ const REJECTIONS: Record<
   CAPACITY_EXCEEDED: {
     status: 422,
     errorClass: 'CapacityExceeded',
-    message: `Your cart has reached the customization limit of ${BUYER_CART_CAPACITY.variants} customized cart lines and ${BUYER_CART_CAPACITY.quantity.toLocaleString('en-US')} customized items. Remove items from your cart or lower quantities to continue.`,
+    message:
+      'Your cart has reached the customization limit. Remove items from your cart or lower quantities to continue.',
   },
   RATE_LIMITED: {
     status: 429,
@@ -289,7 +289,12 @@ async function handleRequest(
       outcome = 'success';
       return respond(config);
     }
-    const body = await buyerJsonBody(request);
+    let tooLarge = false;
+    const body = await buyerJsonBody(request, () => {
+      tooLarge = true;
+    });
+    if (tooLarge && route === 'quote-proposals')
+      throw new BuyerRejectedError('CAPACITY_EXCEEDED', 'request size', 'CART_LINES');
     if (!body) throw new HttpError(400, 'INVALID_REQUEST');
     if (route === 'sessions' && request.method === 'POST') {
       if (Object.keys(body).length) throw new HttpError(400, 'INVALID_REQUEST');

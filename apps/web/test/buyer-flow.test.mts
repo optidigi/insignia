@@ -422,7 +422,7 @@ test('HTTP rejects forged capability, tenant injection, oversize and foreign dra
   const victimProposal = await proposalResponse.json();
   assert.equal((await f.http('quote-proposals', { ...f.body, capability: 'forged.token' })).status, 401);
   assert.equal((await f.http('quote-proposals', { ...f.body, shopId: randomUUID() })).status, 400);
-  assert.equal((await f.http('quote-proposals', 'x'.repeat(128001))).status, 400);
+  assert.equal((await f.http('quote-proposals', 'x'.repeat(128001))).status, 422);
   const designId = randomUUID();
   const body = { capability: f.session.capability, expectedVersion: 0, group: f.group };
   const saved = await f.http(`designs/${designId}`, body, 'PUT');
@@ -971,4 +971,66 @@ test('earlier-session lines expired in the shop time zone are removal only befor
   assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED');
   f.advance(86400000);
   assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED_EXPIRED');
+});
+
+test("the release decides how large a cart is signed, and a store that goes back refuses what its Functions don't read", {
+  skip: !connectionString,
+}, async (t) => {
+  const f = await fixture(t);
+  const design = (index: number, quantity: number) => ({
+    ...f.group,
+    design: {
+      placements: [
+        {
+          placementId: 'front',
+          methodId: 'print',
+          stepId: 'small',
+          artwork: { kind: 'deferred' as const, intentId: `later-${index}`.padEnd(120, 'x') },
+        },
+      ],
+      options: [],
+    },
+    variants: [{ variantId: '222', quantity }],
+  });
+  const designs = (count: number, quantity = 1) => Array.from({ length: count }, (_, index) => design(index, quantity));
+  const propose = (groups: unknown[]) => f.http('quote-proposals', { ...f.body, groups });
+  const refused = async (groups: unknown[]) => {
+    const response = await propose(groups);
+    assert.deepEqual([response.status, (await response.json()).code], [422, 'CAPACITY_EXCEEDED']);
+  };
+  await refused(designs(33));
+  await refused(designs(2, 5001));
+  assert.equal((await propose(designs(32, 312))).status, 200);
+
+  f.release(64);
+  await refused(designs(65));
+  await refused(designs(1, 500_001));
+  const response = await propose(designs(64, 500_000));
+  assert.equal(response.status, 200, await response.clone().text());
+  const proposal = await response.json();
+  assert.equal(proposal.totalMinor, String(1100n * 64n * 500_000n));
+  const { rows } = await f.pool.query(
+    'SELECT octet_length(desired_request::text) AS request, octet_length(candidate::text) AS candidate FROM quote_proposals WHERE proposal_id=$1',
+    [proposal.proposalId],
+  );
+  t.diagnostic(JSON.stringify(rows[0]));
+  const accepted = BuyerAcceptedCartSchema.parse(
+    await (
+      await f.http(`quote-proposals/${proposal.proposalId}/accept`, {
+        capability: f.session.capability,
+        hash: proposal.hash,
+        idempotencyKey: randomUUID(),
+      })
+    ).json(),
+  );
+  assert.equal(accepted.buckets.length, 64);
+  const lines = accepted.buckets.map((bucket, index) => ({ ...bucket, key: `line-${index}`, sellingPlan: null }));
+  const read = () => f.http('cart-state', { capability: f.session.capability, lines });
+  const state = await (await read()).json();
+  assert.equal(state.groups.length, 64);
+
+  f.release(32);
+  assert.equal((await read()).status, 409);
+  const renewal = { ...f.body, groups: designs(64, 500_000), idempotencyKey: randomUUID() };
+  assert.equal((await f.http(`quotes/${accepted.quoteId}/renew`, renewal)).status, 422);
 });

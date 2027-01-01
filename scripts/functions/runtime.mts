@@ -215,25 +215,28 @@ export function targetPaths(target: Target) {
   };
 }
 const field = (attribute: Attribute) => attribute && { v: attribute.value };
-/** Fixtures keep the field names both Functions share. Validation's query asks for shorter ones, to leave room for
- * the titles, and for no `amountPerQuantity`. */
+/** Fixtures keep one set of field names. The queries ask for shorter ones, and each for its own prices. */
 export function wire(target: Target, payload: FunctionInput): Record<string, unknown> {
-  if (target === 'transform') return payload;
-  const lines = payload.cart.lines.map(({ id, quantity, line, cost, sellingPlanAllocation, merchandise }) => ({
-    id,
+  const transform = target === 'transform';
+  const lines = payload.cart.lines.map(({ id, quantity, line, label, cost, sellingPlanAllocation, merchandise }) => ({
+    ...(transform && { id }),
     quantity,
     line,
-    cost: { sum: { amount: cost.subtotalAmount?.amount, code: cost.subtotalAmount?.currencyCode } },
+    cost: transform
+      ? { unit: { amount: cost.amountPerQuantity.amount, code: cost.amountPerQuantity.currencyCode } }
+      : { sum: { amount: cost.subtotalAmount?.amount, code: cost.subtotalAmount?.currencyCode } },
     plan: sellingPlanAllocation && { p: sellingPlanAllocation.sellingPlan },
     item: {
       __typename: merchandise.__typename,
       id: merchandise.id,
       p: {
-        t: merchandise.product.title ?? 'Mug',
+        ...(!transform && { t: merchandise.product.title ?? 'Mug' }),
         r: field(merchandise.product.registration),
         s: field(merchandise.product.policy),
       },
     },
+    // Last, as in the query: the order of an object's fields changes what reading them costs.
+    ...(transform && { label: label ?? null }),
   }));
   return { ...payload, cart: { ...payload.cart, lines } };
 }

@@ -56,6 +56,21 @@ export interface ProductPageSelection {
   quantity: number;
 }
 
+/** A number input rewrites or drops typed separators ("1,5" becomes 15), so the field is text. Thousands may be grouped
+ * as the page's language does it. */
+export function enteredQuantity(text: string, locale: string): number {
+  const trimmed = text.trim();
+  if (trimmed === '') return 0;
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  if (!/^[1-9]\d{0,2}(?:([^\d])\d{3})(?:\1\d{3})*$/.test(trimmed)) return Number.NaN;
+  // French groups with a narrow space, which no keyboard has.
+  const plainSpace = (value: string | undefined) => value?.replace(/[\u00a0\u202f]/, ' ');
+  const separator = new Intl.NumberFormat(locale).formatToParts(1_000_000).find(({ type }) => type === 'group')?.value;
+  return plainSpace(trimmed.match(/\D/)?.[0]) === plainSpace(separator)
+    ? Number(trimmed.replace(/\D/g, ''))
+    : Number.NaN;
+}
+
 export function isValidQuantity(quantity: number, maximum: number): boolean {
   return Number.isSafeInteger(quantity) && quantity >= 0 && quantity <= maximum;
 }
@@ -118,10 +133,11 @@ export function createProductModel(config: ProductConfig, moneyLocale = config.l
 
   // The model is reused between edits. Index the matrix when a priced quantity first needs it.
   let variantsByQuantityKey: Map<string, VariantMatrixCell> | undefined;
-  function totalPrice(prints: Print[], quantities: Quantities): number {
-    if (!config.variantBasePrices) return unitPrice(prints) * totalQuantity(quantities);
+  /** Exact, also where a large order passes the safe integers. */
+  function totalPrice(prints: Print[], quantities: Quantities): bigint {
+    if (!config.variantBasePrices) return BigInt(unitPrice(prints)) * BigInt(totalQuantity(quantities));
     const decoration = prints.reduce((sum, print) => sum + printPrice(print), 0);
-    let total = 0;
+    let total = 0n;
     for (const [key, quantity] of Object.entries(quantities)) {
       if (!quantity) continue;
       variantsByQuantityKey ??= new Map(config.variantMatrix?.map((cell) => [`${cell.rowId}:${cell.columnId}`, cell]));
@@ -129,8 +145,7 @@ export function createProductModel(config: ProductConfig, moneyLocale = config.l
       const base = cell ? config.variantBasePrices[cell.variantId] : undefined;
       if (!cell?.available || base === undefined || !isValidQuantity(quantity, config.maxQuantity))
         throw new Error('Invalid priced variant quantity');
-      total += (base + decoration) * quantity;
-      if (!Number.isSafeInteger(total)) throw new Error('Display amount exceeds safe integer range');
+      total += BigInt(base + decoration) * BigInt(quantity);
     }
     return total;
   }

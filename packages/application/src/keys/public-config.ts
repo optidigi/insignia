@@ -74,6 +74,7 @@ export function buildPublicConfig(input: {
   const value = JSON.stringify({
     generationHex: scope.authorizationGeneration.replaceAll('-', ''),
     epoch: scope.authorizationEpoch,
+    // Never higher: Functions from before 2027 then refuse every customized cart. Later ones don't read these three.
     maxBuckets: 32,
     maxPhysicalQuantity: 10000,
     allowNoMarket: false,

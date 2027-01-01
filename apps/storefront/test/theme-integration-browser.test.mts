@@ -838,7 +838,7 @@ test('a sold-out product keeps a disabled Customise across variant changes and e
   assert.equal(await page.locator('dialog[open], iframe').count(), 0);
   assert.deepEqual(
     configReads.map((url) => new URL(url).search),
-    ['?productId=111&country=US&marketId=42'],
+    ['?productId=111&limits=1&country=US&marketId=42'],
   );
   await page.evaluate(() => document.querySelector('#configured insignia-buyer')?.removeAttribute('sold-out'));
   assert.equal(await trigger.getAttribute('aria-disabled'), null);

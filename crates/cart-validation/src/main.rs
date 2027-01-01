@@ -1,6 +1,6 @@
 use cart_authorization::{
     parse_decimal_minor, parse_gid_suffix, parse_public_config, parse_shop_local_day,
-    verify_lines_v3, CartLineV3, ExpectedContext, Stage, MAX_LINE_V3_CHARS,
+    verify_lines_v3, CartLineV3, ExpectedContext, Stage, MAX_LINES_V3, MAX_LINE_V3_CHARS,
 };
 use shopify_function::prelude::*;
 use shopify_function::Result;
@@ -141,15 +141,18 @@ fn cart_validations_generate_run(
     }
     let language = input.localization().language().iso_code();
     let reject = || reject_with(review_message(language));
-    let relevant = input.cart().lines().iter().any(|line| {
-        line.line().is_some()
-            || match line.item() {
-                schema::run::input::cart::lines::Item::ProductVariant(variant) => {
-                    variant.p().r().is_some() || variant.p().s().is_some()
-                }
-                _ => false,
+    let customized = input
+        .cart()
+        .lines()
+        .iter()
+        .any(|line| line.line().is_some());
+    let relevant = customized
+        || input.cart().lines().iter().any(|line| match line.item() {
+            schema::run::input::cart::lines::Item::ProductVariant(variant) => {
+                variant.p().r().is_some() || variant.p().s().is_some()
             }
-    });
+            _ => false,
+        });
     if !relevant {
         return Ok(empty());
     }
@@ -162,12 +165,7 @@ fn cart_validations_generate_run(
     let Ok(config) = parse_public_config(raw_config) else {
         return Ok(reject());
     };
-    if config.max_buckets > capacity::MAX_BUCKETS
-        || config.max_physical_quantity > capacity::MAX_PHYSICAL_QUANTITY
-        || input.cart().lines().len() > capacity::MAX_CART_LINES
-        || capacity::output_upper_bound(config.max_buckets as usize)
-            .is_none_or(|n| n > capacity::MAX_OUTPUT_BYTES)
-    {
+    if customized && input.cart().lines().len() > capacity::MAX_CART_LINES {
         return Ok(reject());
     }
     let Ok(today) = parse_shop_local_day(input.shop().local_time().date()) else {
@@ -187,7 +185,7 @@ fn cart_validations_generate_run(
         return Ok(reject());
     };
 
-    let mut lines = Vec::with_capacity(input.cart().lines().len().min(config.max_buckets as usize));
+    let mut lines = Vec::with_capacity(input.cart().lines().len().min(MAX_LINES_V3.into()));
     let mut currency: Option<[u8; 3]> = None;
     // Customized lines of a product whose customization was taken off, and plain lines of a product that must be
     // customized. Any other refusal comes first, so every line is read.
@@ -216,9 +214,7 @@ fn cart_validations_generate_run(
         }
         let carrier = line.line().map(|a| a.value().map(String::as_str));
         if let Some(carrier) = carrier {
-            if !capacity::cart_line_id_ok(line.id())
-                || line.id().len() > capacity::MAX_CART_LINE_ID_BYTES
-                || variant.id().len() > capacity::MAX_VARIANT_ID_BYTES
+            if variant.id().len() > capacity::MAX_VARIANT_ID_BYTES
                 || carrier.is_none_or(|c| c.len() > MAX_LINE_V3_CHARS)
             {
                 return Ok(reject());
@@ -236,7 +232,7 @@ fn cart_validations_generate_run(
                 }
             }
         };
-        if lines.len() + off.len() >= usize::from(config.max_buckets) {
+        if lines.len() + off.len() >= usize::from(MAX_LINES_V3) {
             return Ok(reject());
         }
         // Both product fields are complete and say so. While a publish runs, or with a field missing or unreadable, the
@@ -289,8 +285,6 @@ fn cart_validations_generate_run(
             country,
             company_location,
             current_day: today,
-            max_buckets: config.max_buckets,
-            max_physical_quantity: config.max_physical_quantity,
             keys: &config.keys,
         };
         if verify_lines_v3(&lines, &expected, Stage::Validation).is_err() {
@@ -341,6 +335,7 @@ mod tests {
                 "sum": {"amount": subtotal["amount"], "code": subtotal["currencyCode"]}
             });
             let line = line.as_object_mut().unwrap();
+            line.remove("id");
             let plan = line.remove("sellingPlanAllocation").unwrap_or_default();
             line.insert(
                 "plan".into(),
@@ -393,47 +388,26 @@ mod tests {
             .to_string()
     }
 
-    fn zero_based_fixture(step: &str) -> Value {
+    fn at_step(step: &str) -> Value {
         let mut input = fixture();
         input["buyerJourney"]["step"] = step.into();
-        input["cart"]["lines"][0]["id"] = "gid://shopify/CartLine/0".into();
-        input["cart"]["lines"][1]["id"] = "gid://shopify/CartLine/1".into();
         input
     }
 
     #[test]
-    fn zero_based_cartline_preserves_signed_checkout_at_both_steps() {
+    fn signed_lines_check_out_in_any_order_at_both_steps() {
         for step in checkout_steps() {
-            let input = zero_based_fixture(step);
-            assert!(accepted(input.clone()), "signed /0 at {step}");
-            let mut reordered = input.clone();
-            reordered["cart"]["lines"].as_array_mut().unwrap().reverse();
-            assert!(accepted(reordered), "line order is not authority at {step}");
-            for suffix in ["9007199254740991", "00000000-0000-4000-8000-000000000001"] {
-                let mut control = input.clone();
-                control["cart"]["lines"][0]["id"] =
-                    format!("gid://shopify/CartLine/{suffix}").into();
-                assert!(accepted(control), "{suffix} at {step}");
-            }
-            for bad_id in [
-                "gid://shopify/CartLine/00",
-                "gid://shopify/CartLine/01",
-                "gid://shopify/CartLine/",
-                "gid://shopify/ProductVariant/0",
-                "gid://shopify/CartLine/184467440737095516150",
-                "gid://shopify/CartLine/00000000-0000-4000-8000-000000000001X",
-            ] {
-                let mut bad = input.clone();
-                bad["cart"]["lines"][0]["id"] = bad_id.into();
-                assert!(!accepted(bad), "malformed {bad_id} at {step}");
-            }
+            let mut input = at_step(step);
+            assert!(accepted(input.clone()), "{step}");
+            input["cart"]["lines"].as_array_mut().unwrap().reverse();
+            assert!(accepted(input), "reordered at {step}");
         }
     }
 
     #[test]
     fn native_quantity_change_and_removed_line_check_out_at_signed_units() {
         for step in checkout_steps() {
-            let mut changed = zero_based_fixture(step);
+            let mut changed = at_step(step);
             changed["cart"]["lines"][0]["quantity"] = 5.into();
             changed["cart"]["lines"][0]["cost"]["subtotalAmount"]["amount"] = "151.65".into();
             assert!(accepted(changed.clone()), "quantity change at {step}");
@@ -442,7 +416,7 @@ mod tests {
                 !accepted(changed),
                 "observed unit must stay the signed unit"
             );
-            let mut subset = zero_based_fixture(step);
+            let mut subset = at_step(step);
             subset["cart"]["lines"].as_array_mut().unwrap().pop();
             assert!(accepted(subset), "subset at {step}");
         }
@@ -450,9 +424,9 @@ mod tests {
 
     #[test]
     fn economics_and_trust_failures_reject_at_checkout() {
-        let other = named("33-signed-0-ordinary");
+        let other = named("65-signed-0-ordinary");
         for step in checkout_steps() {
-            let input = zero_based_fixture(step);
+            let input = at_step(step);
             let mut cases = Vec::new();
             let mut bad = input.clone();
             bad["cart"]["lines"][0]["cost"]["subtotalAmount"]["amount"] = "60.68".into();
@@ -548,11 +522,10 @@ mod tests {
 
     /// Checkout may split one signed line into parts with the identical carrier, e.g. a "Buy X get Y"
     /// discount (owner decision, 21 December 2026). Each part's pre-discount unit must be the signed unit.
-    fn split(input: &Value, id: &str) -> Value {
+    fn split(input: &Value) -> Value {
         let mut out = input.clone();
         let lines = out["cart"]["lines"].as_array_mut().unwrap();
         let mut part = lines[0].clone();
-        part["id"] = id.into();
         part["quantity"] = 1.into();
         part["cost"]["subtotalAmount"]["amount"] = "30.33".into();
         lines[0]["quantity"] = 2.into();
@@ -564,9 +537,9 @@ mod tests {
     #[test]
     fn split_signed_line_checks_out_when_every_part_passes() {
         for step in checkout_steps() {
-            let input = split(&zero_based_fixture(step), "gid://shopify/CartLine/2");
+            let input = split(&at_step(step));
             assert!(accepted(input.clone()), "split 2 + 1 at {step}");
-            let mut copied = zero_based_fixture(step);
+            let mut copied = at_step(step);
             copied["cart"]["lines"][1]["line"]["value"] = carrier(&copied, 0).into();
             copied["cart"]["lines"][1]["cost"]["subtotalAmount"]["amount"] = "30.33".into();
             assert!(accepted(copied), "identical carrier on two lines at {step}");
@@ -576,7 +549,7 @@ mod tests {
     #[test]
     fn split_part_failing_any_check_rejects_checkout() {
         for step in checkout_steps() {
-            let base = split(&zero_based_fixture(step), "gid://shopify/CartLine/2");
+            let base = split(&at_step(step));
             let mut cases = Vec::new();
             let mut bad = base.clone();
             bad["cart"]["lines"][2]["cost"]["subtotalAmount"]["amount"] = "0.00".into();
@@ -596,10 +569,10 @@ mod tests {
                 json!({"sellingPlan":{"id":"gid://shopify/SellingPlan/1"}});
             cases.push(("selling plan on one part", bad));
             let mut bad = base;
-            bad["cart"]["lines"][0]["quantity"] = 5000.into();
-            bad["cart"]["lines"][0]["cost"]["subtotalAmount"]["amount"] = "151650.00".into();
-            bad["cart"]["lines"][2]["quantity"] = 5000.into();
-            bad["cart"]["lines"][2]["cost"]["subtotalAmount"]["amount"] = "151650.00".into();
+            bad["cart"]["lines"][0]["quantity"] = 250_001.into();
+            bad["cart"]["lines"][0]["cost"]["subtotalAmount"]["amount"] = "7582530.33".into();
+            bad["cart"]["lines"][2]["quantity"] = 250_001.into();
+            bad["cart"]["lines"][2]["cost"]["subtotalAmount"]["amount"] = "7582530.33".into();
             cases.push(("parts summed over the unit bound", bad));
             for (label, bad) in cases {
                 assert!(!accepted(bad), "{label} at {step}");
@@ -879,7 +852,7 @@ mod tests {
     #[test]
     fn a_company_checks_out_only_the_prices_signed_for_its_location() {
         for step in checkout_steps() {
-            let mut company = named("32-signed-168-managed");
+            let mut company = named("64-signed-136-managed");
             company["buyerJourney"]["step"] = step.into();
             let mut other = fixture();
             other["buyerJourney"]["step"] = step.into();
@@ -1000,7 +973,7 @@ mod tests {
     }
     /// Signed lines at their own prices, one per title. `off` names the ones whose customization was taken off.
     fn signed(titles: &[&str], off: &[&str]) -> Value {
-        let mut input = named("32-signed-168-ordinary");
+        let mut input = named("64-signed-136-ordinary");
         let lines = input["cart"]["lines"].as_array_mut().unwrap();
         lines.truncate(titles.len());
         for (line, title) in lines.iter_mut().zip(titles) {
@@ -1182,7 +1155,7 @@ mod tests {
             message(signed(&titles, &titles)),
             several("Mug, Bag, Cap +1")
         );
-        for (lines, expected) in [(25, "Mug +1"), (32, "Mug +8")] {
+        for (lines, expected) in [(25, "Mug +1"), (64, "Mug +40")] {
             assert_eq!(
                 message(signed(&vec!["Mug"; lines], &["Mug"])),
                 several(expected)
@@ -1196,9 +1169,9 @@ mod tests {
             message(crowded),
             "Mug can't be ordered with customization anymore. Return to your cart and remove it."
         );
-        // More than 32 customized lines need review, as before, wherever the ones that are off stand.
-        for off in [0..1, 32..33, 0..33] {
-            let mut full = named("33-signed-0-ordinary");
+        // More than 64 customized lines need review, wherever the ones that are off stand.
+        for off in [0..1, 64..65, 0..65] {
+            let mut full = named("65-signed-0-ordinary");
             for line in full["cart"]["lines"].as_array_mut().unwrap()[off].iter_mut() {
                 take_off(line, "Mug");
             }
@@ -1228,19 +1201,20 @@ mod tests {
     fn capacity_fixtures_validate_and_the_over_cap_cart_rejects() {
         for (name, should_accept) in [
             ("10-signed-190-ordinary", true),
-            ("32-signed-168-ordinary", true),
-            ("33-signed-0-ordinary", false),
             ("32-signed-168-managed", true),
+            ("64-signed-136-ordinary", true),
+            ("65-signed-0-ordinary", false),
+            ("64-signed-136-managed", true),
         ] {
             assert_eq!(accepted(named(name)), should_accept, "{name}");
         }
     }
 
-    /// The cap is on customized cart lines, not signed indices: a split part is one more line (owner decision,
-    /// 21 December 2026: the cap stays 32, as each line is one more Function operation).
+    /// The cap is on customized cart lines, not signed indices: a split part is one more line and one more operation
+    /// (owner decision, 21 December 2026).
     #[test]
-    fn a_split_part_beyond_32_customized_cart_lines_rejects() {
-        let full = named("32-signed-168-ordinary");
+    fn a_split_part_beyond_the_customized_line_cap_rejects() {
+        let full = named("64-signed-136-ordinary");
         let with_part = |replaced: usize| {
             let mut input = full.clone();
             let lines = input["cart"]["lines"].as_array_mut().unwrap();
@@ -1249,9 +1223,9 @@ mod tests {
             lines[replaced] = part;
             input
         };
-        // 31 signed lines and a part of line 0 are 32 customized lines.
-        assert!(accepted(with_part(31)));
-        // 32 signed lines and a part of line 0, in place of an ordinary line, are 33.
+        // 63 signed lines and a part of line 0 are 64 customized lines.
+        assert!(accepted(with_part(63)));
+        // 64 signed lines and a part of line 0, in place of an ordinary line, are 65.
         assert!(!accepted(with_part(199)));
     }
 
@@ -1269,30 +1243,60 @@ mod tests {
         assert!(accepted(input), "ordinary lines remain usable alone");
     }
 
+    /// Shops keep the limits that older Functions know in their published settings.
     #[test]
-    fn untrusted_config_cannot_raise_experiment_ceiling() {
-        for (field, value) in [("maxBuckets", 33), ("maxPhysicalQuantity", 10_001)] {
-            let mut input = fixture();
+    fn the_published_limits_are_not_read() {
+        for (lines, pieces) in [(32, 10_000), (1, 1), (999, 99_999_999)] {
+            let mut input = named("full-lines");
             let mut config: Value =
                 serde_json::from_str(input["shop"]["publicConfig"]["value"].as_str().unwrap())
                     .unwrap();
-            config[field] = value.into();
+            config["maxBuckets"] = lines.into();
+            config["maxPhysicalQuantity"] = pieces.into();
             input["shop"]["publicConfig"]["value"] = config.to_string().into();
-            assert!(!accepted(input), "{field}");
+            assert!(accepted(input), "{lines} / {pieces}");
         }
     }
 
     #[test]
-    fn ten_thousand_customized_units_pass_and_ten_thousand_one_reject() {
-        let input = named("10k-physical");
+    fn every_customized_line_takes_500_000_pieces_and_no_more() {
+        let input = named("full-lines");
         assert!(accepted(input.clone()));
         let mut underpriced = input.clone();
-        underpriced["cart"]["lines"][0]["cost"]["subtotalAmount"]["amount"] = "151649.99".into();
+        underpriced["cart"]["lines"][0]["cost"]["subtotalAmount"]["amount"] = "15164999.99".into();
         assert!(!accepted(underpriced));
         let mut over = input;
-        over["cart"]["lines"][0]["quantity"] = 5001.into();
-        over["cart"]["lines"][0]["cost"]["subtotalAmount"]["amount"] = "151680.33".into();
+        over["cart"]["lines"][0]["quantity"] = 500_001.into();
+        over["cart"]["lines"][0]["cost"]["subtotalAmount"]["amount"] = "15165030.33".into();
         assert!(!accepted(over));
+    }
+
+    /// Only a cart with a customized line is held to 200 lines. Without one, every line follows its own product.
+    #[test]
+    fn a_plain_cart_of_more_than_200_lines_passes() {
+        let mut full = plain(named("64-signed-136-managed"));
+        let lines = full["cart"]["lines"].as_array_mut().unwrap();
+        lines.drain(..64);
+        while lines.len() < 201 {
+            lines.push(lines[0].clone());
+        }
+        assert!(accepted(full.clone()));
+        let mut required = full.clone();
+        set_product(
+            &mut required["cart"]["lines"][200],
+            "Mug",
+            Some("1:ready"),
+            Some("1:required"),
+        );
+        assert_eq!(
+            message(required),
+            "Mug must be customized first. Return to your cart, remove it, and customize it on its product page."
+        );
+        let customized = named("64-signed-136-managed")["cart"]["lines"][0].clone();
+        full["cart"]["lines"][200] = customized;
+        assert_eq!(message(full.clone()), REVIEW);
+        full["cart"]["lines"].as_array_mut().unwrap().remove(0);
+        assert!(accepted(full), "200 lines with a customized one");
     }
 
     #[test]

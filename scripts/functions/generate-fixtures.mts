@@ -83,7 +83,7 @@ function cartLine(target: Target, id: string, quantity: number, unitMinor: bigin
     },
   };
   if (target === 'transform') {
-    line.label = null; // Last, as in the query: the order of an object's fields changes what reading them costs.
+    line.label = null;
     line.cost.amountPerQuantity.amount = money(GARMENT_MINOR);
   } else line.cost.subtotalAmount = { amount: money(unitMinor * BigInt(quantity)), currencyCode: 'EUR' };
   return line;
@@ -92,7 +92,6 @@ function cartLine(target: Target, id: string, quantity: number, unitMinor: bigin
 function input(
   target: Target,
   lines: FunctionLine[],
-  maxBuckets: number,
   country: string,
   otherKeys: object[],
   companyLocationId?: string,
@@ -100,7 +99,8 @@ function input(
   const config = {
     generationHex: GENERATION,
     epoch: 4,
-    maxBuckets,
+    // Every shop has these numbers, for older Functions. The current ones don't read them.
+    maxBuckets: 32,
     maxPhysicalQuantity: 10000,
     allowNoMarket: false,
     keys: [...otherKeys, { id: 7, publicHex: FIXTURE_PUBLIC_HEX, revoked: false, firstDay: 20800, lastDay: 20804 }],
@@ -116,8 +116,8 @@ function input(
   };
 }
 
-/** `managed` is a very heavy real cart. A store normally has one key; after a rotation the outgoing one stays for
- * its last three days. */
+/** `managed` is the heaviest real cart: every line of a customizable product, the longest labels and all four keys
+ * that the settings can hold. A store normally has one key, and two for the three days after a rotation. */
 export async function generatedFixture(
   target: Target,
   count: number,
@@ -128,7 +128,6 @@ export async function generatedFixture(
     quantities?: number[];
     lineIds?: string[];
     extraSet?: boolean;
-    maxBuckets?: number;
     country?: string;
     managed?: boolean;
   } = {},
@@ -172,13 +171,18 @@ export async function generatedFixture(
     }
     lines.push(line);
   }
-  const outgoing = { id: 6, publicHex: publicHex(syntheticKey(2)), revoked: false, firstDay: 20700, lastDay: 20804 };
+  const others = [4, 5, 6].map((id) => ({
+    id,
+    publicHex: publicHex(syntheticKey(id)),
+    revoked: false,
+    firstDay: 20700,
+    lastDay: 20804,
+  }));
   return input(
     target,
     lines,
-    options.maxBuckets ?? Math.max(count, 2),
     options.country ?? 'DE',
-    options.managed ? [outgoing] : [],
+    options.managed ? others : [],
     options.managed ? COMPANY_LOCATION : undefined,
   );
 }
@@ -189,15 +193,15 @@ export const FIXTURES = {
       units: [3033n, 3034n],
       quantities: [2, 1],
       lineIds: ['9007199254740991', '9007199254740992'],
-      maxBuckets: 10,
     }),
   '10-signed-190-ordinary': (target: Target) => generatedFixture(target, 10, 190),
-  '32-signed-168-ordinary': (target: Target) => generatedFixture(target, 32, 168),
-  '33-signed-0-ordinary': (target: Target) => generatedFixture(target, 32, 0, 1, { extraSet: true, maxBuckets: 32 }),
-  '10k-physical': (target: Target) => generatedFixture(target, 2, 0, 5000),
+  '64-signed-136-ordinary': (target: Target) => generatedFixture(target, 64, 136),
+  '65-signed-0-ordinary': (target: Target) => generatedFixture(target, 64, 0, 1, { extraSet: true }),
+  'full-lines': (target: Target) => generatedFixture(target, 2, 0, 500_000),
   'other-country': (target: Target) =>
     generatedFixture(target, 2, 0, 1, { units: [3033n, 3034n], quantities: [2, 1], country: 'FR' }),
   '32-signed-168-managed': (target: Target) => generatedFixture(target, 32, 168, 1, { country: 'FR', managed: true }),
+  '64-signed-136-managed': (target: Target) => generatedFixture(target, 64, 136, 1, { country: 'FR', managed: true }),
 } as const;
 
 export async function generateFixtures(checkOnly = false): Promise<void> {

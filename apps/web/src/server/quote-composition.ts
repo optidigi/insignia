@@ -17,6 +17,7 @@ import {
   type LineRecordV3,
   linearLineRecordsV3,
 } from '@insignia/cart-authorization';
+import type { BuyerCartCapacity } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import {
   type ActiveSubscriptionSnapshot,
@@ -74,6 +75,7 @@ export function createQuoteAuthorityPorts(input: {
   artworkAuthority?: ArtworkScope;
   signing: { keyId: number; signer: AuthorizationSigner };
   maxLineFlags: RuntimeReleaseProfile['maxLineFlags'];
+  cartCapacity: BuyerCartCapacity;
   readiness: QuoteAuthorityPorts['readiness'];
   clock?: () => Date;
   ids?: { quoteId(): string; setId(): string };
@@ -86,6 +88,7 @@ export function createQuoteAuthorityPorts(input: {
   return {
     clock,
     ids: { quoteId: ids.quoteId },
+    cartCapacity: input.cartCapacity,
     tenant: {
       async getActive(shopId, installationGeneration) {
         const scope = await input.core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration });
@@ -169,6 +172,7 @@ export function createQuoteAuthorityPorts(input: {
       admit({ economics, capacity }) {
         lineRecordsFor(economics);
         const result = admitCandidate(
+          input.cartCapacity,
           economics.lines.map((line) => ({ index: line.lineIndex, quantity: line.quantity })),
           { ordinaryLineHint: capacity.ordinaryLineCount },
         );

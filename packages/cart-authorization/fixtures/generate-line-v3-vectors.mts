@@ -1,6 +1,7 @@
 /** Reproducible synthetic cart-line v3 vectors from the production TypeScript issuer. Shared with Rust. */
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import {
   type AuthorizationSigner,
   DOMAIN_V3,
@@ -98,6 +99,20 @@ const specs: {
     units: Array.from({ length: 32 }, (_, i) => String(2000 + i)),
     bases: Array.from({ length: 32 }, (_, i) => String(1500 + i)),
   },
+  {
+    name: 'thirty_three_lines',
+    ordinaryLines: 0,
+    variants: Array.from({ length: 33 }, (_, i) => String(700 + i)),
+    units: Array.from({ length: 33 }, (_, i) => String(3000 + i)),
+    bases: Array.from({ length: 33 }, (_, i) => String(2500 + i)),
+  },
+  {
+    name: 'sixty_four_plus_136',
+    ordinaryLines: 136,
+    variants: Array.from({ length: 64 }, (_, i) => String(300 + i)),
+    units: Array.from({ length: 64 }, (_, i) => String(4000 + i)),
+    bases: Array.from({ length: 64 }, (_, i) => String(3500 + i)),
+  },
   // flags = 3: a company's own prices, for one Shopify B2B location.
   {
     name: 'company_two_lines',
@@ -179,6 +194,7 @@ const five = must(cases.find((c) => c.name === 'five_lines'));
 const two = must(cases.find((c) => c.name === 'two_lines'));
 const seventeen = must(cases.find((c) => c.name === 'seventeen_lines'));
 const thirtyTwo = must(cases.find((c) => c.name === 'thirty_two_plus_168'));
+const sixtyFour = must(cases.find((c) => c.name === 'sixty_four_plus_136'));
 type SignedSet = Pick<VectorCase, 'records' | 'carriers'>;
 const line = (c: SignedSet, index: number, carrier = must(c.carriers[index])) => ({
   carrier,
@@ -209,6 +225,10 @@ paddingClaim[tailStart] = 5; // n=5 has padding slots 5..7.
 const otherSet = must(cases.find((c) => c.name === 'three_lines_shared_variant'));
 const one = must(cases.find((c) => c.name === 'one_line'));
 const company = must(cases.find((c) => c.name === 'company_two_lines'));
+function withProof(c: VectorCase, index: number, pick: (proof: string[]) => (string | undefined)[]): string {
+  const proof = pick(must(c.proofHex[index])).map((hash) => Buffer.from(must(hash), 'hex'));
+  return enc(Buffer.concat([raw(must(c.carriers[index])).subarray(0, tailStart + 25), ...proof]));
+}
 function reflagged(c: SignedSet, index: number, flags: number): string {
   const b = raw(resigned(c, index, (h) => (h[5] = flags)));
   const recordEnd = tailStart + encodeRecordV3(must(c.records[index])).length;
@@ -225,6 +245,58 @@ const negatives = [
     name: 'forged_last_proof_byte',
     rust: 'Proof',
     lines: [line(five, 3, mutate(must(five.carriers[3]), tailStart + 25 + 95))],
+  },
+  ...[five, sixtyFour].flatMap((c) => [
+    {
+      name: `swapped_proof_hashes_of_${c.records.length}`,
+      rust: 'Proof',
+      lines: [
+        line(
+          c,
+          3,
+          withProof(c, 3, ([a, b, ...rest]) => [b, a, ...rest]),
+        ),
+      ],
+    },
+    {
+      name: `duplicated_proof_hash_of_${c.records.length}`,
+      rust: 'Proof',
+      lines: [
+        line(
+          c,
+          3,
+          withProof(c, 3, ([a, _, ...rest]) => [a, a, ...rest]),
+        ),
+      ],
+    },
+    {
+      name: `proof_of_another_line_of_${c.records.length}`,
+      rust: 'Proof',
+      lines: [
+        line(c, 0),
+        line(
+          c,
+          3,
+          withProof(c, 3, () => must(c.proofHex[0])),
+        ),
+      ],
+    },
+  ]),
+  {
+    name: 'forged_last_proof_hash_beside_proven_lines',
+    rust: 'Proof',
+    lines: [line(sixtyFour, 0), line(sixtyFour, 1, mutate(must(sixtyFour.carriers[1]), tailStart + 25 + 191))],
+  },
+  {
+    name: 'proof_one_hash_short_of_depth_six',
+    rust: 'MixedSet',
+    lines: [
+      line(
+        sixtyFour,
+        63,
+        withProof(sixtyFour, 63, (proof) => proof.slice(0, 5)),
+      ),
+    ],
   },
   {
     name: 'swapped_record_keeps_other_proof',
@@ -442,6 +514,21 @@ const negatives = [
     ],
   },
   {
+    // With the depth that 65 lines would have, so only the line limit rejects it.
+    name: 'resigned_count_65',
+    rust: 'Header',
+    lines: [
+      line(
+        sixtyFour,
+        0,
+        resigned(sixtyFour, 0, (h) => {
+          h[60] = 65;
+          h[61] = 7;
+        }),
+      ),
+    ],
+  },
+  {
     // Same depth (17..32 all use five proof levels), so only the index bound rejects it.
     name: 'resigned_count_shrunk_below_index',
     rust: 'Line',
@@ -569,6 +656,15 @@ const splits = [
     lines: [part(five, 0, 1), part(five, 1, 2), part(five, 2, 3), part(five, 3, 4)],
   },
   {
+    name: 'every_line_has_its_own_unit_bound',
+    accept: [
+      [0, 500_000],
+      [1, 500_000],
+    ],
+    typescript: 'accept',
+    lines: [part(two, 0, 250_000), part(two, 1, 500_000), part(two, 0, 250_000)],
+  },
+  {
     name: 'split_index_different_carrier',
     rust: 'Duplicate',
     typescript: 'reject',
@@ -604,7 +700,7 @@ const splits = [
     name: 'split_parts_over_unit_bound',
     rust: 'Line',
     typescript: 'accept',
-    lines: [part(five, 0, 5000), part(five, 0, 5001)],
+    lines: [part(five, 0, 250_000), part(five, 0, 250_001)],
   },
 ];
 
@@ -720,6 +816,8 @@ const vector = {
   provenance: 'Derived synthetic fixture; deterministic key material is constructed only in generator memory',
   context: { ...context, currentDay: 20800, keyFirstDay: 20800, keyLastDay: 20802 },
   publicHex,
+  /** Rust has its own constants, and compares them with these. */
+  limits: BUYER_CART_CAPACITY,
   ...hashes,
   cases,
   negatives,

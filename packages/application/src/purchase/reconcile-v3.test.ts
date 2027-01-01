@@ -375,10 +375,10 @@ describe('cart-line v3 purchase reconciliation', () => {
       },
     ],
     [
-      'split parts over 32 customized order lines',
+      'split parts over 64 customized order lines',
       'ORDER_LINE_MISMATCH',
       ({ order, orderLine }) => {
-        order.lines = Array.from({ length: 33 }, (_, i) => ({
+        order.lines = Array.from({ length: 65 }, (_, i) => ({
           ...orderLine(0, 1),
           lineId: `gid://shopify/LineItem/${100 + i}`,
         }));
@@ -402,10 +402,10 @@ describe('cart-line v3 purchase reconciliation', () => {
       },
     ],
     [
-      'split parts summed over 10,000 customized units',
+      'split parts of one line summed over 500,000 pieces',
       'ORDER_LINE_MISMATCH',
       ({ order, orderLine }) => {
-        order.lines = [orderLine(0, 5000), { ...orderLine(0, 5001), lineId: split }];
+        order.lines = [orderLine(0, 250_000), { ...orderLine(0, 250_001), lineId: split }];
       },
     ],
     [
@@ -455,10 +455,10 @@ describe('cart-line v3 purchase reconciliation', () => {
       },
     ],
     [
-      'more than 10,000 customized units',
+      'more than 500,000 pieces of one line',
       'ORDER_LINE_MISMATCH',
       ({ order, orderLine }) => {
-        order.lines = [orderLine(0, 6000), orderLine(1, 4001)];
+        order.lines = [orderLine(0, 1), orderLine(1, 500_001)];
       },
     ],
     [
@@ -527,7 +527,7 @@ describe('cart-line v3 purchase reconciliation', () => {
     expect((await run(ports)).bindings).toEqual(observation.bindings);
   });
 
-  it('binds a split part without a reference, and up to 32 customized order lines', async () => {
+  it('binds a split part without a reference, and up to 64 customized order lines', async () => {
     const { ports, order, orderLine } = await fixture();
     const part = orderLine(0, 2);
     order.lines = [
@@ -535,18 +535,18 @@ describe('cart-line v3 purchase reconciliation', () => {
       { ...part, lineId: split, attributes: part.attributes.filter((a) => a.key !== REF_ATTRIBUTE) },
     ];
     expect((await run(ports)).exception).toBeNull();
-    order.lines = Array.from({ length: 32 }, (_, i) => ({
+    order.lines = Array.from({ length: 64 }, (_, i) => ({
       ...orderLine(0, 1),
       lineId: `gid://shopify/LineItem/${100 + i}`,
     }));
     const observation = await run(ports);
     expect(observation.exception).toBeNull();
-    expect(must(observation.bindings[0]).lines).toHaveLength(32);
+    expect(must(observation.bindings[0]).lines).toHaveLength(64);
   });
 
-  it('allows exactly 10,000 customized units across ordered lines', async () => {
+  it('allows 500,000 pieces of every line', async () => {
     const { ports, order, orderLine } = await fixture();
-    order.lines = [orderLine(0, 6000), orderLine(1, 4000)];
+    order.lines = [orderLine(0, 500_000), orderLine(1, 500_000)];
     expect((await run(ports)).exception).toBeNull();
   });
 });

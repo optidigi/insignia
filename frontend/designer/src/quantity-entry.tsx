@@ -4,7 +4,7 @@ import { useLocale } from './customer-locale';
 import { itemCount } from './item-count';
 import { IconX } from './legacy-icons';
 import { LiveMessage } from './live-message';
-import { isValidQuantity, type Quantities } from './model';
+import { enteredQuantity, isValidQuantity, type Quantities } from './model';
 import { type QuantityCell, quantityLayout } from './quantity-layout';
 import type { ValidationIssue } from './validation-summary';
 
@@ -18,13 +18,6 @@ interface QuantityEntryProps {
   onRemoveRow: (row: string, name: string, nameSource?: 'generic-selection') => void;
   onRemoveQuantity: (key: string) => void;
   onAddRow: () => void;
-}
-
-/** A number input rewrites or drops typed separators ("1,5" becomes 15), so the field is text. */
-function enteredQuantity(text: string): number {
-  const trimmed = text.trim();
-  if (trimmed === '') return 0;
-  return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
 }
 
 /** A keyboard that only shrinks the visual viewport hides the focused field again, so this repeats on each resize. */
@@ -129,13 +122,13 @@ export function QuantityEntry({
     const invalid = !isValidQuantity(value, config.maxQuantity);
     const issue = validationIssues.find((issue) => issue.target === target);
     const error = invalid
-      ? t('customer:quantities.useWholeNumbers', { maxQuantity: config.maxQuantity })
+      ? t('customer:quantities.useWholeNumbers', { maxQuantity: formatCount(config.maxQuantity) })
       : issue?.message;
     // A quantity changed elsewhere (stepper, restore) replaces the typed text.
     const text = typed[key];
     const shown = !cell.available
       ? ''
-      : text !== undefined && Object.is(enteredQuantity(text), value)
+      : text !== undefined && Object.is(enteredQuantity(text, formatLocale), value)
         ? text
         : Number.isFinite(value)
           ? `${value || (stepper ? 0 : '')}`
@@ -152,6 +145,7 @@ export function QuantityEntry({
       <input
         id={target}
         type="text"
+        className={shown.length > 4 ? 'long-quantity' : undefined}
         inputMode="numeric"
         name={`${rowId}-${sizeId}-quantity`}
         disabled={!cell.available}
@@ -172,7 +166,7 @@ export function QuantityEntry({
           setFocusedSize(null);
           setTyped((current) => {
             const text = current[key];
-            if (text === undefined || !Number.isFinite(enteredQuantity(text))) return current;
+            if (text === undefined || !Number.isFinite(enteredQuantity(text, formatLocale))) return current;
             const next = { ...current };
             delete next[key];
             return next;
@@ -182,7 +176,7 @@ export function QuantityEntry({
           const text = event.currentTarget.value;
           setTyped((current) => ({ ...current, [key]: text }));
           setStepped(null);
-          onChange(rowId, sizeId, enteredQuantity(text));
+          onChange(rowId, sizeId, enteredQuantity(text, formatLocale));
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter') return;

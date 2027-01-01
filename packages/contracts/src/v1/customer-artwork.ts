@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BUYER_CART_CAPACITY } from './buyer-cart-capacity.js';
 import { CurrencyCodeSchema } from './currency.js';
 import { SelectedProductSetupSchema } from './merchant-draft.js';
 import { MerchantCustomerWordingViewSchema } from './merchant-preferences.js';
@@ -44,7 +45,11 @@ export const CustomerCanonicalProductSchema = z.strictObject({
 });
 export type CustomerCanonicalProduct = z.infer<typeof CustomerCanonicalProductSchema>;
 export const CustomerArtworkSlotSchema = z.strictObject({
-  groupIndex: z.number().int().min(0).max(31),
+  groupIndex: z
+    .number()
+    .int()
+    .min(0)
+    .max(BUYER_CART_CAPACITY.variants - 1),
   placementId: z.string().min(1).max(128),
   productId: z.string().min(1).max(128),
   revisionId: z.string().min(1).max(128),
@@ -79,7 +84,11 @@ export const CustomerArtworkPublicViewSchema = z.strictObject({
     .array(
       z
         .strictObject({
-          groupIndex: z.number().int().min(0).max(31),
+          groupIndex: z
+            .number()
+            .int()
+            .min(0)
+            .max(BUYER_CART_CAPACITY.variants - 1),
           productId: z.string().min(1).max(128),
           revisionId: z.string().min(1).max(128),
           selectedSetup: CustomerSelectedSetupSchema.optional(),
@@ -99,7 +108,7 @@ export const CustomerArtworkPublicViewSchema = z.strictObject({
           variantIds: z
             .array(z.string().regex(/^[1-9][0-9]{0,19}$/))
             .min(1)
-            .max(32),
+            .max(BUYER_CART_CAPACITY.variants),
           positions: z
             .array(
               z.strictObject({
@@ -118,6 +127,6 @@ export const CustomerArtworkPublicViewSchema = z.strictObject({
           'Provide exactly one frozen customer presentation.',
         ),
     )
-    .max(32),
+    .max(BUYER_CART_CAPACITY.variants),
 });
 export type CustomerArtworkPublicViewDto = z.infer<typeof CustomerArtworkPublicViewSchema>;

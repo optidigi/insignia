@@ -182,7 +182,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
           },
           credentials,
           maxObservationAgeMs: 30000,
-          releaseProfile: { functions, maxLineFlags: 1 },
+          releaseProfile: { functions, maxLineFlags: 1, maxLines: 32 },
           clock: () => new Date(Date.now() + elapsedMs),
           readSubscription: async () => {
             noteRead('subscription');

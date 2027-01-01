@@ -7,7 +7,7 @@ const root = new URL('../', import.meta.url).pathname;
 const bundle = await build({
   stdin: {
     contents:
-      'export * from "./src/quantity-layout"; export * from "./src/designer-state"; export * from "./src/config"; export * from "./src/shopify-variant-matrix";',
+      'export * from "./src/quantity-layout"; export * from "./src/designer-state"; export * from "./src/config"; export * from "./src/shopify-variant-matrix"; export { enteredQuantity } from "./src/model";',
     resolveDir: root,
   },
   bundle: true,
@@ -23,12 +23,14 @@ const {
   buildCommitDesign,
   configSchema,
   buildShopifyVariantMatrix,
+  enteredQuantity,
 } = (await import(
   `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0]!.text).toString('base64')}`
 )) as typeof import('../src/quantity-layout') &
   typeof import('../src/designer-state') &
   typeof import('../src/config') &
-  typeof import('../src/shopify-variant-matrix');
+  typeof import('../src/shopify-variant-matrix') &
+  Pick<typeof import('../src/model'), 'enteredQuantity'>;
 async function fixture(id: string) {
   return configSchema.parse(
     JSON.parse(await readFile(new URL(`../src/scenarios/${id}.json`, import.meta.url), 'utf8')),
@@ -291,4 +293,61 @@ test('a cart line observed under the open Designer moves untouched quantities an
   assert.equal(hasDraftChanges(state), true);
   const other = open();
   assert.equal(designerReducer(other, { type: 'cart-line-observed', design: { ...moved, id: 'other' } }), other);
+});
+
+test('a quantity may have the thousands separators of the page’s language, and no others', () => {
+  const accepted: [string, string, number][] = [
+    ['en', '500,000', 500000],
+    ['en', ' 10,000 ', 10000],
+    ['en', '1,234,567', 1234567],
+    ['nl', '500.000', 500000],
+    ['de', '10.000', 10000],
+    ['it', '10.000', 10000],
+    // Spanish writes 1000 without a separator itself.
+    ['es', '1.000', 1000],
+    ['fr', '500 000', 500000],
+    ['fr', '500\u00a0000', 500000],
+    ['fr', '500\u202f000', 500000],
+    ['en', '500000', 500000],
+    ['en', '007', 7],
+    ['en', '', 0],
+  ];
+  for (const [locale, text, quantity] of accepted)
+    assert.equal(enteredQuantity(text, locale), quantity, `${locale} ${text}`);
+  const refused: [string, string][] = [
+    ...['en', 'nl', 'de', 'es', 'fr', 'it'].flatMap((locale): [string, string][] =>
+      [
+        '1.5',
+        '1,5',
+        '10.00',
+        '10,00',
+        '1.0000',
+        '1,0000',
+        '1000.000',
+        '1000,000',
+        '0.500',
+        '0,500',
+        '1.000,000',
+        '1,000.000',
+        '1 5',
+        '1 000 00',
+        ',000',
+        '.000',
+        '500,',
+        '500.',
+        '-1',
+        '1e3',
+        '1..000',
+        '1,,000',
+      ].map((text) => [locale, text]),
+    ),
+    ['en', '500.000'],
+    ['en', '500 000'],
+    ['nl', '500,000'],
+    ['nl', '500 000'],
+    ['fr', '500.000'],
+    ['fr', '500,000'],
+    ['fr', '500\n000'],
+  ];
+  for (const [locale, text] of refused) assert.ok(Number.isNaN(enteredQuantity(text, locale)), `${locale} ${text}`);
 });

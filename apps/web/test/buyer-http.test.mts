@@ -96,19 +96,25 @@ test('a batched eligibility answer is one no-store hint per product asked, and o
 });
 test('buyer rejects oversized bodies before authentication and never copies an unlimited stream', async () => {
   let verified = 0;
-  const result = await handleBuyerRequest(
-    post({ capability: 'x', padding: 'x'.repeat(130000) }),
-    buyerFixture({
-      guest: {
-        verify: async () => {
-          verified++;
-          return null;
+  const send = (route: string) =>
+    handleBuyerRequest(
+      post({ capability: 'x', padding: 'x'.repeat(130000) }),
+      buyerFixture({
+        guest: {
+          verify: async () => {
+            verified++;
+            return null;
+          },
         },
-      },
-    }),
-    'quote-proposals',
-  );
-  assert.equal(result.status, 400);
+      }),
+      route,
+    );
+  assert.equal((await send('sessions')).status, 400);
+  // Only a cart with very many designs is this large, and the shopper can do something about that.
+  const proposal = await send('quote-proposals');
+  assert.equal(proposal.status, 422);
+  const answer = record(await proposal.json());
+  assert.deepEqual([answer.code, answer.details], ['CAPACITY_EXCEEDED', { reason: 'CART_LINES' }]);
   assert.equal(verified, 0);
 });
 test('an interrupted quote body releases its reader before buyer authentication', async () => {
@@ -466,8 +472,7 @@ test('proposal and renewal report signed-set capacity only for otherwise valid c
     assert.equal(response.status, 422);
     const error = record(await response.json());
     assert.equal(error.code, 'CAPACITY_EXCEEDED');
-    assert.match(String(error.message), /32\b/);
-    assert.match(String(error.message), /10,000/);
+    assert.match(String(error.message), /customization limit/);
     assert.equal(error.details, undefined);
     assert.ok(error.requestId);
     assert.equal(error.retryable, undefined);
@@ -484,10 +489,10 @@ test('proposal and renewal report signed-set capacity only for otherwise valid c
   );
   reached = 0;
   for (const groups of [
-    [group(variants(16)), group(variants(17))],
-    [group(variants(33))],
-    Array.from({ length: 33 }, () => group(variants(1))),
-    [group(variants(2, 6000))],
+    [group(variants(32)), group(variants(33))],
+    [group(variants(65))],
+    Array.from({ length: 65 }, () => group(variants(1))),
+    [group(variants(1, 500_001))],
   ]) {
     for (const route of ['proposal', 'renewal'] as const)
       await expectCapacity(await requestDesired(route, body(groups)));
@@ -499,7 +504,7 @@ test('proposal and renewal report signed-set capacity only for otherwise valid c
     const error = record(await response.json());
     assert.equal(error.code, 'CAPACITY_EXCEEDED');
     assert.deepEqual(error.details, { reason: 'CART_LINES' });
-    assert.doesNotMatch(String(error.message), /\b32\b|10,000/);
+    assert.doesNotMatch(String(error.message), /customization limit/);
     assert.match(String(error.message), /too many/);
   };
   for (const [groups, ordinaryLineCount] of [
@@ -530,10 +535,10 @@ test('proposal and renewal report signed-set capacity only for otherwise valid c
   );
 
   for (const malformed of [
-    { ...body([group(variants(33))]), country: 'us' },
-    { ...body([group(variants(2, 6000))]), marketId: 'x' },
-    body([group([...variants(32), { variantId: '', quantity: 1 }])]),
-    body([...Array.from({ length: 32 }, () => group(variants(1))), group([])]),
+    { ...body([group(variants(65))]), country: 'us' },
+    { ...body([group(variants(1, 500_001))]), marketId: 'x' },
+    body([group([...variants(64), { variantId: '', quantity: 1 }])]),
+    body([...Array.from({ length: 64 }, () => group(variants(1))), group([])]),
   ]) {
     for (const route of ['proposal', 'renewal'] as const) {
       const response = await requestDesired(route, malformed);

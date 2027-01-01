@@ -313,16 +313,20 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable buyer state', () => {
     const repo = createBuyerRepository(db),
       limit = BUYER_SESSION_POLICY.sessionProposals;
     await repo.issueSession({ scope, sessionId: randomUUID(), now, expiresAt: new Date(+now + 604800000) });
-    const propose = (at: Date) =>
+    const propose = (at: Date, input: { request?: unknown; candidate?: unknown } = {}) =>
       repo.putProposal(scope, {
         id: randomUUID(),
         requestDigest: 'd'.repeat(64),
         materialHash: 'e'.repeat(64),
         request: { groups: [] },
         candidate: { totalMinor: '5000' },
+        ...input,
         now: at,
         expiresAt: new Date(+at + 300000),
       });
+    const large = (bytes: number) => ({ text: 'x'.repeat(bytes) });
+    for (const oversized of [{ request: large(120_000) }, { candidate: large(480_000) }])
+      await expect(propose(now, oversized)).rejects.toMatchObject({ code: 'CAPACITY_EXCEEDED', reason: 'CART_LINES' });
     for (let i = 0; i < limit; i++) await propose(paced(now, i));
     await expect(propose(freshMinute(now, limit))).rejects.toMatchObject({
       code: 'RATE_LIMITED',

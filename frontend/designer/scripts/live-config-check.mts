@@ -157,7 +157,17 @@ test('differing variant base prices produce the actual total while old demo conf
   const quantities = Object.fromEntries(
     mapped.config.variantMatrix!.map((cell, index) => [`${cell.rowId}:${cell.columnId}`, index + 1]),
   );
-  assert.equal(model.totalPrice(prints, quantities), 2350 + 2850 * 2);
+  assert.equal(model.totalPrice(prints, quantities), 2350n + 2850n * 2n);
+  // The largest cart of the dearest item is far above the safe integers.
+  const largest = structuredClone(mapped.config);
+  largest.maxQuantity = 500_000;
+  const [first] = largest.variantMatrix!;
+  assert(first);
+  largest.variantBasePrices![first.variantId] = 99_999_999_999;
+  assert.equal(
+    models.createProductModel(largest).totalPrice([], { [`${first.rowId}:${first.columnId}`]: 500_000 }),
+    49_999_999_999_500_000n,
+  );
   assert.deepEqual(model.basePriceRange(quantities), [2000, 2500]);
   const malformed = fixture();
   malformed.variants[0]!.baseUnitMinor = '9007199254740992';

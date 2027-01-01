@@ -163,7 +163,7 @@ for (const engine of [chromium, firefox]) {
     await focused(ui, ui.locator('.panel-footer .primary-button'), 'the button that was disabled while adding');
     await ui
       .locator('.panel-footer .primary-button')
-      .and(ui.getByRole('button', { description: /enough stock/ }))
+      .and(ui.getByRole('button', { description: /quantity isn't available/ }))
       .waitFor();
   });
 

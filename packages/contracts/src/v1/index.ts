@@ -3,6 +3,7 @@ export * from './artwork-file.js';
 export * from './billing-view.js';
 export * from './browser-error.js';
 export * from './buyer.js';
+export * from './buyer-cart-capacity.js';
 export * from './config-rejection.js';
 export * from './currency.js';
 export * from './customer-artwork.js';

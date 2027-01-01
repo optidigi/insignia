@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { BUYER_CART_CAPACITY } from './buyer-cart-capacity.js';
 import {
   CURRENCY_EXPONENTS,
   CurrencyCodeSchema,
@@ -32,7 +33,8 @@ it('reads and writes a price exactly in minor units', () => {
     expect(parsePriceMinor(text, currency)).toBe(minor);
     expect(priceText(minor, currencyExponent(currency) ?? 0)).toBe(written);
   }
-  expect(Number.isSafeInteger(Number(MAX_PRICE_MINOR) * 10_000)).toBe(true);
+  const { variants, quantity } = BUYER_CART_CAPACITY;
+  expect(MAX_PRICE_MINOR * BigInt(variants * quantity)).toBeLessThan(2n ** 64n);
 });
 
 it('refuses a price it would have to round or guess', () => {

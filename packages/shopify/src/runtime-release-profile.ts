@@ -55,6 +55,9 @@ interface ReleaseProfileEntry {
   readonly app: ShopifyAppIdentity;
   /** Highest header flags its Functions read, so the server may sign them; older Functions refuse such a cart. */
   readonly maxLineFlags: 1 | 3;
+  /** Most customized lines that its Functions read. The server refuses a larger cart, and shows shoppers this limit and
+   * the limit on pieces that belongs to it (`releaseCartCapacity`). */
+  readonly maxLines: 32 | 64;
 }
 /** Production's running release, its next one and its rollback if this server can sign for it, and the test app's
  * newest. To add one, follow deployment/m5-runtime/README.md, "Adding a release profile". */
@@ -65,6 +68,7 @@ const entries = [
     functions: NO_MARKET_BUILD,
     app: SHOPIFY_APPS.production,
     maxLineFlags: 3,
+    maxLines: 32,
   },
   {
     name: 'prod-release32-9895060d-20261229',
@@ -72,6 +76,7 @@ const entries = [
     functions: NO_MARKET_BUILD,
     app: SHOPIFY_APPS.production,
     maxLineFlags: 3,
+    maxLines: 32,
   },
   {
     name: 'prod-release31-1e5940e4-20261229',
@@ -79,6 +84,7 @@ const entries = [
     functions: NO_MARKET_BUILD,
     app: SHOPIFY_APPS.production,
     maxLineFlags: 3,
+    maxLines: 32,
   },
   {
     name: 'staging-insignia-staging-30-ad59f28f',
@@ -86,6 +92,7 @@ const entries = [
     functions: NO_MARKET_BUILD,
     app: SHOPIFY_APPS.staging,
     maxLineFlags: 3,
+    maxLines: 32,
   },
 ] as const satisfies readonly ReleaseProfileEntry[];
 export type RuntimeReleaseProfileName = (typeof entries)[number]['name'];

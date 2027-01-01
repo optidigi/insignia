@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  BUYER_CART_CAPACITY,
+  type BuyerCartCapacityExceeded,
+  BuyerCartCapacitySchema,
+  buyerCartCapacityExceeded,
+} from './buyer-cart-capacity.js';
 import { CurrencyCodeSchema } from './currency.js';
 import { CustomerSelectedSetupSchema } from './customer-artwork.js';
 import { MerchantCustomerWordingViewSchema } from './merchant-preferences.js';
@@ -18,30 +24,13 @@ const DesiredGroupSchema = CustomizationGroupSchema.omit({ shopId: true, version
   }),
 });
 export const BuyerDesiredGroupSchema = DesiredGroupSchema.extend({
-  variants: DesiredGroupSchema.shape.variants.max(32),
+  variants: DesiredGroupSchema.shape.variants.max(BUYER_CART_CAPACITY.variants),
 });
-export const BuyerDesiredGroupsSchema = z.array(BuyerDesiredGroupSchema).min(1).max(32);
+export const BuyerDesiredGroupsSchema = z.array(BuyerDesiredGroupSchema).min(1).max(BUYER_CART_CAPACITY.variants);
 /** A saved draft may have no sizes or colours yet; quotes, acceptance and renewal require at least one variant. */
 export const BuyerDraftGroupSchema = BuyerDesiredGroupSchema.extend({
-  variants: z.array(CustomizationGroupSchema.shape.variants.element).max(32),
+  variants: z.array(CustomizationGroupSchema.shape.variants.element).max(BUYER_CART_CAPACITY.variants),
 });
-/** One signed set covers all customized lines of a cart (CART-LINE-V3). The published Function config and
- * candidate admission enforce the same numbers. */
-export const BUYER_CART_CAPACITY = { variants: 32, quantity: 10000, cartLines: 200 } as const;
-export type BuyerCartCapacityExceeded = 'SIGNED_SET' | 'CART_LINES';
-export function buyerCartCapacityExceeded(
-  groups: readonly { variants: readonly { quantity: number }[] }[],
-  ordinaryLineCount = 0,
-): BuyerCartCapacityExceeded | undefined {
-  let variants = 0;
-  let quantity = 0;
-  for (const group of groups) {
-    variants += group.variants.length;
-    for (const variant of group.variants) quantity += variant.quantity;
-  }
-  if (variants > BUYER_CART_CAPACITY.variants || quantity > BUYER_CART_CAPACITY.quantity) return 'SIGNED_SET';
-  return variants + ordinaryLineCount > BUYER_CART_CAPACITY.cartLines ? 'CART_LINES' : undefined;
-}
 const CART_CAPACITY_ISSUE = 'BUYER_CART_CAPACITY_EXCEEDED';
 type Issue = { code: string; path?: readonly PropertyKey[]; params?: unknown };
 function capacityKind(issue: Issue): BuyerCartCapacityExceeded | undefined {
@@ -73,12 +62,12 @@ export const BuyerDesiredSchema = z
     marketId: z.string().regex(/^(?:gid:\/\/shopify\/Market\/)?[1-9][0-9]{0,19}$/),
     groups: z.array(DesiredGroupSchema).min(1),
     capacity: z.strictObject({
-      ordinaryLineCount: z.number().int().min(0).max(200),
+      ordinaryLineCount: z.number().int().min(0).max(BUYER_CART_CAPACITY.cartLines),
       inputBytes: z.number().int().min(0).max(128000),
     }),
   })
   .superRefine((value, context) => {
-    const kind = buyerCartCapacityExceeded(value.groups, value.capacity.ordinaryLineCount);
+    const kind = buyerCartCapacityExceeded(BUYER_CART_CAPACITY, value.groups, value.capacity.ordinaryLineCount);
     if (kind)
       context.addIssue({
         code: 'custom',
@@ -114,13 +103,13 @@ export const BuyerDesignSchema = z.strictObject({
 });
 export const BuyerCartBucketSchema = z.strictObject({
   variantId: z.string().regex(/^[1-9][0-9]{0,19}$/),
-  quantity: z.number().int().min(1).max(10000),
+  quantity: z.number().int().min(1).max(BUYER_CART_CAPACITY.quantity),
   properties: z.record(z.string().max(128), z.string().max(2048)),
 });
 export const BuyerConfirmationSchema = z.strictObject({
   capability: BuyerCapabilitySchema,
   fingerprint: z.string().max(2048),
-  vector: z.array(BuyerCartBucketSchema).max(32),
+  vector: z.array(BuyerCartBucketSchema).max(BUYER_CART_CAPACITY.variants),
 });
 export const BuyerCartStateSchema = z.strictObject({
   capability: BuyerCapabilitySchema,
@@ -129,7 +118,7 @@ export const BuyerCartStateSchema = z.strictObject({
       z.strictObject({
         key: z.string().max(256),
         variantId: z.string().regex(/^[1-9][0-9]{0,19}$/),
-        quantity: z.number().int().min(1).max(10000),
+        quantity: z.number().int().min(1).max(BUYER_CART_CAPACITY.quantity),
         properties: z.record(
           z.string().max(128),
           z.union([z.string().max(2048), z.number().finite(), z.boolean(), z.null()]),
@@ -137,7 +126,7 @@ export const BuyerCartStateSchema = z.strictObject({
         sellingPlan: z.string().nullable(),
       }),
     )
-    .max(32),
+    .max(BUYER_CART_CAPACITY.variants),
 });
 export type BuyerDesired = z.infer<typeof BuyerDesiredSchema>;
 export type BuyerProposalRequest = z.infer<typeof BuyerProposalRequestSchema>;
@@ -216,6 +205,8 @@ export const BuyerConfigSchema = z.strictObject({
     .optional(),
   geometry: z.unknown(),
   imageUrls: z.record(z.string().max(128), z.url().max(4096)),
+  /** Only with `limits=1`: what this store's checkout takes now. */
+  cartCapacity: BuyerCartCapacitySchema.optional(),
   ready: z.boolean(),
 });
 export const BuyerSessionSchema = z.strictObject({
@@ -223,13 +214,18 @@ export const BuyerSessionSchema = z.strictObject({
   sessionId: BuyerIdSchema,
   expiresAt: z.iso.datetime(),
 });
+const customizedQuantity = z
+  .number()
+  .int()
+  .min(1)
+  .max(BUYER_CART_CAPACITY.variants * BUYER_CART_CAPACITY.quantity);
 export const BuyerProposalSchema = z.strictObject({
   proposalId: BuyerIdSchema,
   hash: BuyerHashSchema,
   expiresAt: z.iso.datetime(),
   currency: z.string().regex(/^[A-Z]{3}$/),
   exponent: z.number().int().min(0).max(3),
-  customizedQuantity: z.number().int().min(1).max(10000),
+  customizedQuantity,
   totalMinor: minor,
   groups: z
     .array(
@@ -237,7 +233,7 @@ export const BuyerProposalSchema = z.strictObject({
         productId: z.string().max(128),
         canonicalIdentitySha256: BuyerHashSchema.optional(),
         selection: BuyerDesiredGroupSchema.optional(),
-        quantity: z.number().int().min(1).max(10000),
+        quantity: customizedQuantity,
         setupMinor: minor,
         customizationUnitMinor: z
           .string()
@@ -248,19 +244,19 @@ export const BuyerProposalSchema = z.strictObject({
       }),
     )
     .min(1)
-    .max(32),
-  changedGroups: z.array(BuyerHashSchema).max(32),
+    .max(BUYER_CART_CAPACITY.variants),
+  changedGroups: z.array(BuyerHashSchema).max(BUYER_CART_CAPACITY.variants),
 });
 export const BuyerAcceptedCartSchema = z.strictObject({
   quoteId: BuyerIdSchema,
   setId: BuyerIdSchema,
   validThroughDay: z.number().int(),
   applicationId: BuyerIdSchema,
-  buckets: z.array(BuyerCartBucketSchema).min(1).max(32),
+  buckets: z.array(BuyerCartBucketSchema).min(1).max(BUYER_CART_CAPACITY.variants),
   desired: BuyerDesiredGroupsSchema,
 });
 export const BuyerCartRestorationSchema = z.strictObject({
-  groups: z.array(BuyerDesiredGroupSchema).max(32),
+  groups: z.array(BuyerDesiredGroupSchema).max(BUYER_CART_CAPACITY.variants),
   quoteId: BuyerIdSchema.optional(),
   repairRequired: z.boolean(),
   /** Unchanged but past its valid-through day: renewal may restore it. */
@@ -278,11 +274,16 @@ export const BuyerCartItemsSchema = z.strictObject({
         key: z.string().max(256),
         state: z.enum(BUYER_CART_ITEM_STATES),
         /** Only for this session's own newest set. */
-        group: z.number().int().min(0).max(31).optional(),
+        group: z
+          .number()
+          .int()
+          .min(0)
+          .max(BUYER_CART_CAPACITY.variants - 1)
+          .optional(),
       }),
     )
-    .max(32),
-  groups: z.array(BuyerDesiredGroupSchema).max(32),
+    .max(BUYER_CART_CAPACITY.variants),
+  groups: z.array(BuyerDesiredGroupSchema).max(BUYER_CART_CAPACITY.variants),
   labels: z.record(z.string().max(128), label).optional(),
   quoteId: BuyerIdSchema.optional(),
   /** Only the validity of the whole cart lapsed, and its artwork lasts as long as new prices would. */

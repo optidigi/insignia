@@ -248,6 +248,28 @@ describe('merchant-authored customer wording overlays', () => {
     expect(Object.keys(result.overlay.messages)).toEqual(['customer:steps.review']);
   });
 
+  it('shows our text for saved wording with a retired placeholder and keeps the rest', () => {
+    const { t } = createCustomerTranslator('en', {
+      wordingOverlay: validOverlay({
+        locale: 'en',
+        messages: {
+          'customer:recovery.cartLimit': {
+            message: 'Only {{formattedMaxLines}} kinds and {{formattedMaxItems}} pieces.',
+          },
+          'customer:recovery.cartUndoneStock': { message: 'Sold out' },
+          'customer:quantities.cartOptionLimit': { message: '{{formattedMax}} fit, take {{formattedCount}} out.' },
+          'customer:steps.review': { message: 'Check it' },
+        },
+      }),
+    });
+    const ours = createCustomerTranslator('en').t;
+    expect(t('customer:recovery.cartLimit')).toBe(ours('customer:recovery.cartLimit'));
+    expect(t('customer:quantities.cartOptionLimit', { formattedCount: '2' })).toBe(
+      ours('customer:quantities.cartOptionLimit', { formattedCount: '2' }),
+    );
+    expect(t('customer:steps.review')).toBe('Check it');
+  });
+
   it('keeps a shop’s own wording of the pixels under the new low resolution label', () => {
     const { t } = createCustomerTranslator('en', {
       wordingOverlay: validOverlay({

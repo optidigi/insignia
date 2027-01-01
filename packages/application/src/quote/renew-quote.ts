@@ -40,7 +40,7 @@ export interface QuoteRenewalStore {
 export type QuoteRenewalPorts = QuoteAuthorityPorts & { renewalStore: QuoteRenewalStore };
 
 function canonical(value: unknown, depth = 0, budget = { nodes: 0, bytes: 0 }): string {
-  if (depth > 16 || ++budget.nodes > 4096) throw new Error('invalid renewal request');
+  if (depth > 16 || ++budget.nodes > 8192) throw new Error('invalid renewal request');
   budget.bytes += 2;
   if (budget.bytes > 128000) throw new Error('invalid renewal request');
   if (Array.isArray(value)) {

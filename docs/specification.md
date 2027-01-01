@@ -200,7 +200,7 @@ Both Functions check every customized line:
 3. **One set per cart.** Every customized line carries the same header.
 4. **The line:** exact encoding, an index within the set and proof of membership. An index repeats only when checkout [split one line](architecture/CART-LINE-V3.md#split-lines).
 5. **The variant** must be the signed one, without a selling plan.
-6. **Bounds:** at most 32 customized lines, 10,000 customized units and 200 cart lines, with checked arithmetic.
+6. **Bounds:** at most 64 customized lines, 500,000 units of each, and 200 cart lines once one is customized, with checked arithmetic. While the live Functions are earlier ones, the [earlier limits](architecture/CART-LINE-V3.md#limits) hold.
 7. **The price.** Validation also compares the price that actually resulted, before discounts, with the signed price.
 
 Quantity isn't signed: any part of the set, at any quantity within the bounds, is valid at the signed unit prices. A buyer who removes the marker from an optional product simply buys it plain. A required product can't be bought without a signature.
@@ -624,7 +624,7 @@ Escape does exactly what Close does. An open dialog closes first. An edited desi
 
 **Sold out in Quantities.** A choice says **Sold out** only when Shopify reports the variant unavailable for the whole store. One that only the theme reports as unavailable may just not be offered in this Market: it shows a dash, or "Unavailable" in the short list. A combination that doesn't exist shows a dash.
 
-**Cart limit in Quantities.** A cart holds 32 customized lines, and each option with a quantity is one. Over that, Quantities says how many options to remove, counting those of other designs in the cart. It never blocks a step.
+**Cart limit in Quantities.** A cart holds 64 customized lines ([32 with earlier Functions](architecture/CART-LINE-V3.md#limits)), and each option with a quantity is one. Over that, Quantities says how many options to remove and order separately, counting those of other designs in the cart. It never blocks a step. One option takes at most 500,000 pieces, typed with or without the thousands separators of the page's language.
 
 **Printed size.** When the product was measured, the Designer shows the printed size of the buyer's artwork ("30 × 18 cm"), or "Up to 30 × 24 cm" without artwork. It is the same calculation as the production sheet (`@insignia/visualizer/fit`), rounded to half a centimetre; "Up to" rounds down. A size below half a centimetre and a product that wasn't measured show nothing.
 
@@ -723,7 +723,7 @@ Shopify's app proxy replaces every 5xx with a bare 500, while 4xx answers pass t
 | Product archived, deleted or taken out of Insignia; chosen variant deleted | 410 | `PRODUCT_UNAVAILABLE` |
 | Configuration without a country | 400 | `COUNTRY_REQUIRED` |
 | The plan doesn't allow it | 403 | `ENTITLEMENT_DENIED`; the configuration adds reason `NOT_IN_PLAN` when that is certain ([§8.1](#81-bootstrap-and-visual-reference)) |
-| More than 32 customized lines or 10,000 garments, or 200 cart lines in total | 422 | `CAPACITY_EXCEEDED`; reason `CART_LINES` for the last |
+| More customized lines or pieces than [the limits](architecture/CART-LINE-V3.md#limits), or 200 cart lines in total; or a cart with more than 256 different artworks or about 120 kB of design data | 422 | `CAPACITY_EXCEEDED`; reason `CART_LINES` except for the first |
 | Too many uploads by this owner | 429 + `Retry-After` | `RATE_LIMITED` |
 | More than 60 writes a minute in this session | 429 | `RATE_LIMITED` |
 | A lifetime limit of this session ([§8.2](#82-state-model)) | 429 | `RATE_LIMITED`, reason `SESSION_QUOTA` |
@@ -752,9 +752,9 @@ Only Retry repeats a request: after a failed review a new quote, after a failed 
 | `SESSION_RATE_LIMITED` | The session limit and the wait | Close |
 | `REVIEW_REQUIRED` | The product changed, check your choices | Retry prepares the quote again. At Add to cart nothing was stored, and the new terms are shown at once. With a sold-out variant: Edit quantities. A new publication is followed in place ([above](#product-changed)) |
 | Another tab is changing the cart | The cart is being updated elsewhere | Retry, without signing again unless the cart changed |
-| Shopify refused the cart change | Shopify's explanation, or a text about stock or a neutral one | Retry, with a new quote |
-| Shopify refused and Insignia undid a part of the change, or couldn't confirm the change and undid it | Our own text: not enough stock and nothing was added, or we couldn't confirm the update and undid it | Retry, with a new quote |
-| `CAPACITY_EXCEEDED` | 32 lines or 10,000 items, or too many cart lines | Edit quantities |
+| Shopify refused the cart change | Shopify's explanation, or that this quantity isn't available, or a neutral text | Retry, with a new quote |
+| Shopify refused and Insignia undid a part of the change, or couldn't confirm the change and undid it | Our own text: this quantity isn't available and nothing was added, or we couldn't confirm the update and undid it | Retry, with a new quote |
+| `CAPACITY_EXCEEDED` | The maximum is reached: remove items to order them separately; or too many cart lines, artworks or design data: remove items | Edit quantities |
 | `ARTWORK_EXPIRED` | The artwork has expired | Replace artwork |
 | `POSITION_INVALID` | The position is no longer allowed | Edit customization |
 | A product that this company can't buy | Its name, and to remove it | Close |
@@ -858,7 +858,7 @@ The storefront changes only customized lines, one application at a time across t
 **Refused.** A 4xx means that Shopify refused. The storefront compares the cart with how it was and undoes what Shopify kept of the write. It reports a refusal only when the customized lines are back as they were. What Shopify does, as measured:
 - `cart/change.js` above the stock answers 422 and still writes: the line gets the new properties and what stock is left, and older lines of the variant can leave the cart, ordinary ones too. It can also answer 200 while other lines of the variant left.
 - `cart/update.js` doesn't look at the stock, and brings such a line back by its key.
-- `cart/add.js` checks the stock and leaves other lines alone. It can add a part and still answer 422.
+- `cart/add.js` checks the stock and leaves other lines alone. It can add a part and still answer 422. A store's own "Add-to-cart limit" gives exactly the same answer, so our texts never say that stock ran out.
 - A variant taken off the Online Store stays in the cart until any line of its product changes, and can't be added again. The undo then doesn't finish, and the buyer goes on without it.
 
 **The undo has a fixed order:** old properties and labels back at no more than the quantity they hold; then one update that takes out the new lines whose old line is back, and restores quantities and lines that left; then an add of what is still missing. A new line is never taken out while the old line it replaced is missing. An ordinary line is brought back only for a variant whose customized line was being replaced.
