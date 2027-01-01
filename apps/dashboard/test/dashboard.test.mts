@@ -242,6 +242,13 @@ test('the search finds stores of its own view, and counts those of the other', a
   assert.deepEqual([await live.elsewhere({ store: 't3' }), await own.elsewhere({ store: 't3' })], ['test', null]);
   assert.deepEqual([await live.elsewhere({ problem: 'x2' }), await own.elsewhere({ problem: 'e2' })], ['test', 'live']);
   assert.equal(await live.elsewhere({ problem: 'nothing' }), null);
+  const asked: View[] = [];
+  const crashes = async (view: View) => {
+    asked.push(view);
+    return { state: 'failed' } as const;
+  };
+  assert.equal(await sample(() => ({ crashes })).elsewhere({ problem: 'nothing' }), null);
+  assert.deepEqual(asked, ['live'], 'waits twice while PostHog hangs');
 });
 
 test('the search finds open problems by title, subject and store', async () => {

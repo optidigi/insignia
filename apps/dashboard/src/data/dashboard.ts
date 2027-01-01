@@ -726,7 +726,9 @@ export function createDashboard(source: Source, view: View): DashboardData {
       const every = store ? await everyStore() : await everyProblem();
       const found = every.find(({ id }) => id === (store ?? problem));
       if (found) return here(found) ? null : other;
-      const crashes = problem ? await source.crashes(other) : null;
+      // When PostHog just failed for this view, a second question only makes the page wait twice.
+      const asks = problem && (await source.crashes(view)).state !== 'failed';
+      const crashes = asks ? await source.crashes(other) : null;
       return crashes?.state === 'read' && crashes.groups.some(({ id }) => id === problem) ? other : null;
     },
     async features() {

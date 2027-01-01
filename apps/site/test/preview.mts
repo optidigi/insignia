@@ -12,3 +12,8 @@ export async function visit(page: Page, address: string) {
   await page.goto(address);
   await page.locator('astro-island:not([ssr])').waitFor({ state: 'attached' });
 }
+/** Goes back from an open demo, which is there for the Back button a moment after it shows. */
+export async function back(page: Page) {
+  await page.waitForFunction(() => history.state?.insigniaDesigner);
+  await page.goBack();
+}

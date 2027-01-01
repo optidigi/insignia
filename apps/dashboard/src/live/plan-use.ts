@@ -21,8 +21,7 @@ export function createPlanUseReader(posthog: PostHog, now = Date.now) {
   async function read({ from, until }: { from: string; until: string }): Promise<PlanUse> {
     if (!posthog) return { state: 'off' };
     try {
-      const query = { kind: 'HogQLQuery', query: question(from, until) };
-      const { results } = (await posthog.ask('query/', { query })) as { results: Row[] };
+      const results = await posthog.query<Row>('plan_use', question(from, until));
       const rows = checkRows(results, isRow);
       return {
         state: 'read',
