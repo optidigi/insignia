@@ -3,8 +3,8 @@ import type { BrowserError } from '@insignia/contracts';
 import type { ErrorEvent } from './error-words.js';
 import { describeUnexpectedError, type ErrorStore } from './errors.js';
 
-/** `designer`: a shopper's page. */
-type Surface = 'server' | 'worker' | 'admin' | 'designer';
+/** `designer`: a shopper's page. `site`: our website. */
+type Surface = 'server' | 'worker' | 'admin' | 'designer' | 'site';
 export type ErrorPlace = {
   file: string;
   line: number;

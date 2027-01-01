@@ -10,6 +10,8 @@ import { type Compared, countedSpan, type Period, sum } from './numbers.ts';
 /** A part of Home, from top to bottom. */
 export type Part = (typeof SITE_SECTIONS)[number];
 export type Source = Exclude<(typeof SITE_SOURCES)[number], 'own'>;
+/** Pressing or copying our plain email address. */
+export const NO_REQUEST = ['email', 'email_copied'] as const;
 /** With its code as name, or null when it isn't known. */
 export type Named<Name = string> = { name: Name; value: number };
 
@@ -151,8 +153,7 @@ export function countWebsite(use: WebsiteUse, newStores: Compared, now: Date, pe
       ({ code }) => code,
       (one) => one.now,
     );
-  // The other button is our plain email address.
-  const buttons = of('site_button_pressed').filter(({ code }) => code !== 'email');
+  const buttons = of('site_button_pressed').filter(({ code }) => !(NO_REQUEST as readonly string[]).includes(code));
   const designer = (step: string) => count('site_designer_reached', step);
   const editor = (step: string) => count('site_editor_reached', step);
   const yes = count('site_consent_chosen', 'statistics');

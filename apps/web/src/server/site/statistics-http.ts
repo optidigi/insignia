@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { SITE_PHONE, SiteChoiceSchema, SiteReportSchema } from '@insignia/contracts';
+import { BrowserErrorReportSchema, SITE_PHONE, SiteChoiceSchema, SiteReportSchema } from '@insignia/contracts';
 import type { SiteVisitorsRepository } from '@insignia/database';
-import type { UsageTracking } from '@insignia/observability';
+import { browserErrorReport, type UsageTracking } from '@insignia/observability';
 import { connectingAddress, createVisitorKey } from '../buyer/visitor-address.ts';
 import { readRequestJsonObject } from '../request-body.ts';
 import { createRequestLimit, createVisitorLimit } from '../request-limit.ts';
@@ -37,7 +37,7 @@ const answer = (status: number, cookies: string[] = []) => {
 
 /** What the pages of insigniacustomizer.com send (specification §13.3). */
 export function createSiteStatistics(input: {
-  usage: Pick<UsageTracking, 'enabled' | 'trackSite'>;
+  usage: Pick<UsageTracking, 'enabled' | 'trackSite' | 'reportError'>;
   visitors: () => Promise<Pick<SiteVisitorsRepository, 'agree' | 'holds' | 'withdraw'>>;
   now?: () => number;
 }) {
@@ -54,8 +54,19 @@ export function createSiteStatistics(input: {
   async function count(request: Request): Promise<void> {
     const agent = request.headers.get('user-agent') ?? '';
     if (!usage.enabled || request.method !== 'POST' || BOT.test(agent)) return;
-    const body = SiteReportSchema.safeParse(await readRequestJsonObject(request, MAX_BYTES));
-    if (!body.success || !visitorMinute(request) || !visitorDay(request) || !siteMinute('') || !siteDay('')) return;
+    const sent = await readRequestJsonObject(request, MAX_BYTES);
+    const body = SiteReportSchema.safeParse(sent);
+    const crash = BrowserErrorReportSchema.safeParse(sent);
+    if (
+      !(body.success || crash.success) ||
+      !visitorMinute(request) ||
+      !visitorDay(request) ||
+      !siteMinute('') ||
+      !siteDay('')
+    )
+      return;
+    if (crash.success) usage.reportError(browserErrorReport('site', crash.data.error, {}));
+    if (!body.success) return;
     const { event, ...context } = body.data;
     const country = request.headers.get('cf-ipcountry') ?? '';
     usage.trackSite(event, {

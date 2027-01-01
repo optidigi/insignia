@@ -1,7 +1,16 @@
 import { SITE_PHONE, SITE_SECTIONS, type SiteEventName, type SiteProperties } from '@insignia/contracts';
 import { siteSource } from '@insignia/contracts/site-source';
 import type { Span } from '../data/numbers.ts';
-import type { AllowedUse, EventCount, Source, Stay, VisitGroup, Visitor, WebsiteUse } from '../data/website.ts';
+import {
+  type AllowedUse,
+  type EventCount,
+  NO_REQUEST,
+  type Source,
+  type Stay,
+  type VisitGroup,
+  type Visitor,
+  type WebsiteUse,
+} from '../data/website.ts';
 import { addDays } from '../lib/days.ts';
 import { checkRows, isCount, keepAnswers, logUnavailable, type PostHog, websiteUrls } from './posthog.ts';
 
@@ -82,7 +91,7 @@ const visitorsQuestion = ({ from, until }: Span) => `
     argMaxIf(if(match(${AGENT}, '${SITE_PHONE.source}'), 'phone', 'computer'), timestamp, notEmpty(${AGENT})),
     argMinIf(ifNull(${FROM}, ''), timestamp, event = '$pageview'),
     uniqIf(properties.$session_id, event = '$pageview'), toUnixTimestamp(max(timestamp)) AS newest,
-    countIf(event = 'web_button_pressed' AND toString(properties.button) != 'email' AND timestamp >= ${moment(from)}),
+    countIf(event = 'web_button_pressed' AND toString(properties.button) NOT IN (${NO_REQUEST.map((button) => `'${button}'`).join(', ')}) AND timestamp >= ${moment(from)}),
     countIf(event = 'web_section_seen' AND toString(properties.section) = 'pricing' AND timestamp >= ${moment(from)}),
     countIf(event = 'web_demo_opened' AND timestamp >= ${moment(from)})
   FROM events

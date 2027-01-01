@@ -42,7 +42,7 @@ const job = (errorClass: string, more: object = {}) =>
   loggedErrorReport('worker', 'queue_job_rejected', { errorClass, ...more });
 const buyer = (more: object) =>
   loggedErrorReport('server', 'buyer_request_failed', { errorClass: 'ProviderReadUnavailable', ...more });
-const page = (surface: 'admin' | 'designer', source?: Parameters<typeof browserErrorReport>[3]) =>
+const page = (surface: 'admin' | 'designer' | 'site', source?: Parameters<typeof browserErrorReport>[3]) =>
   browserErrorReport(surface, { type: 'TypeError', file: 'a.js', line: 3, column: 9 }, {}, source);
 
 test('every real report has plain words here and is accepted by the alert Worker', async () => {
@@ -62,6 +62,7 @@ test('every real report has plain words here and is accepted by the alert Worker
     ),
     loggedErrorReport('server', 'web_listen_failed', {}),
     page('designer'),
+    page('site'),
     page('admin', { file: 'src/a.tsx', line: 4, function: 'const x = "jan@example.com, x";' }),
     processCrashReport('worker', new TypeError('jan@example.com')),
   ];
@@ -108,6 +109,7 @@ test('only our own faults are called a bug', () => {
   };
   const shopify = ['wait', 'Shopify didn’t answer'];
   assert.deepEqual(says(page('designer')), ['bug', 'Crash in the Designer']);
+  assert.deepEqual(says(page('site')), ['bug', 'Crash on our website']);
   assert.deepEqual(says(processCrashReport('worker', new Error())), ['bug', 'Crash in the background']);
   assert.deepEqual(says(job('PURCHASE_DISCOVERY_UNAVAILABLE', { failureKind: 'unexpected.error' })), [
     'bug',

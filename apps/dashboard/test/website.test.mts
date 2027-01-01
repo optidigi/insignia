@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SiteEventSchema } from '@insignia/contracts';
 import { createDashboard } from '../src/data/dashboard.ts';
-import { countWebsite, type EventCount, type Stay, type Visitor, type WebsiteUse } from '../src/data/website.ts';
+import {
+  countWebsite,
+  type EventCount,
+  NO_REQUEST,
+  type Stay,
+  type Visitor,
+  type WebsiteUse,
+} from '../src/data/website.ts';
 import { amountText, countryName, nameOf, sourceNames } from '../src/lib/website.ts';
 import { createPostHog } from '../src/live/posthog.ts';
 import { createWebsiteReader } from '../src/live/website.ts';
@@ -38,6 +45,7 @@ const use = (more: Partial<Extract<WebsiteUse, { state: 'read' }>> = {}): Websit
     event('site_button_pressed', 'request_access', 2, 1),
     event('site_button_pressed', 'ask_pro', 1),
     event('site_button_pressed', 'email', 9, 9),
+    event('site_button_pressed', 'email_copied', 9, 9),
     event('site_section_seen', 'top', 7),
     event('site_section_seen', 'pricing', 5, 2),
     event('site_demo_opened', 'designer', 4, 1),
@@ -235,13 +243,14 @@ test('everyone’s events and those of visitors with statistics allowed are aske
   // The source is that of the first page opened, also when it is none.
   assert.match(asked[3]?.question ?? '', /argMinIf\(ifNull\(.*, ''\), timestamp, event = '\$pageview'\)/);
   assert.match(asked[3]?.question ?? '', /'Mobi\|Android'\), 'phone', 'computer'/);
+  assert.match(asked[3]?.question ?? '', /properties\.button\) NOT IN \('email', 'email_copied'\)/);
   // Only these events are read, so the trial event of the setup isn't.
   for (const { question } of asked) assert.match(question, /WHERE \(?event (?:=|IN) /);
   // The events as they are sent, so that a new name or code there fails here.
   for (const one of [
     { name: 'site_page_opened', properties: {} },
     { name: 'site_section_seen', properties: { section: 'pricing' } },
-    { name: 'site_button_pressed', properties: { button: 'email' } },
+    ...NO_REQUEST.map((button) => ({ name: 'site_button_pressed', properties: { button } })),
     { name: 'site_consent_chosen', properties: { choice: 'statistics', place: 'banner', version: 1 } },
     ...['designer', 'order_files', 'editor'].map((demo) => ({ name: 'site_demo_opened', properties: { demo } })),
   ])
