@@ -1,34 +1,29 @@
 ---
 import type { Analytics } from '../../data/analytics.ts';
 import type { Share, StoreQuery } from '../../data/numbers.ts';
+import { partText } from '../../lib/analytics.ts';
 import NotRead from '../NotRead.astro';
 import Ranks from '../Ranks.astro';
-import Failures from './Failures.astro';
 import Panel from './Panel.astro';
 
 interface Props {
   query: StoreQuery;
   found: Analytics;
-  /** Another panel has what gets in their way. */
-  apart: boolean;
 }
-const { query, found, apart } = Astro.props;
-const { shoppers, failures } = found.parts;
-const [now, before] = shoppers.state === 'read' ? [shoppers.now, shoppers.before] : [null, null];
+const { query, found } = Astro.props;
+const { shoppers } = found.parts;
+const read = shoppers.state === 'read' ? shoppers : null;
+const now = read?.now;
 const leaves = ({ part, percent }: Share) =>
   `${percent === null ? part.toLocaleString('en-GB') : `${percent}%`} left here`;
-const was = before?.ended.percent ?? null;
+const was = read?.before?.ended.percent ?? null;
 ---
 
 <Panel title="Where shoppers stop">
-  {(now || shoppers.state === 'early') && <Fragment slot="answer">
-    {now ? (
-      <Fragment><b>{now.ended.percent}% end in the cart.</b>{was !== null && (was === now.ended.percent ? ' Same as before.' : ` Was ${was}%.`)}</Fragment>
-    ) : 'Not enough data yet.'}
-  </Fragment>}
+  {now && <Fragment slot="answer"><b>{partText(now.ended)} {now.ended.part === 1 && now.ended.percent === null ? 'ends' : 'end'} in the cart.</b>{was !== null && now.ended.percent !== null && (was === now.ended.percent ? ' Same as before.' : ` Was ${was}%.`)}</Fragment>}
   {(shoppers.state === 'off' || shoppers.state === 'failed') && <NotRead state={shoppers.state} />}
   {
-    now && (
+    read && now && (
       <Ranks
         label="How far shoppers got"
         query={query}
@@ -37,10 +32,10 @@ const was = before?.ended.percent ?? null;
           { name: 'Quantities reached', value: now.steps.quantities, note: leaves(now.left.quantities) },
           { name: 'Review reached', value: now.steps.price, note: leaves(now.left.review) },
           { name: 'In the cart', value: now.steps.added },
+          { name: 'Orders', value: read.orders },
         ]}
       />
     )
   }
-  {!apart && failures.state === 'read' && <Fragment><h3 class="sub">Problems for shoppers</h3><Failures query={query} failures={failures} /></Fragment>}
-  {now && now.left.known > 0 && now.left.unknown > 0 && <p class="note mt-4!">Percentages are of {now.left.known.toLocaleString('en-GB')} known exits. Unknown how it ended: {now.left.unknown.toLocaleString('en-GB')}.</p>}
+  {now && now.left.known > 0 && now.left.unknown > 0 && <p class="note mt-4!">{now.left.artwork.percent !== null && `Percentages are of ${now.left.known.toLocaleString('en-GB')} known exits. `}Unknown how it ended: {now.left.unknown.toLocaleString('en-GB')}.</p>}
 </Panel>

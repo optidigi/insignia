@@ -319,8 +319,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(123);
-      expect(names.slice(-64)).toEqual([
+      expect(names).toHaveLength(124);
+      expect(names.slice(-65)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -385,6 +385,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261231000900_store_groups.sql',
         '20261231001000_larger_orders.sql',
         '20270101000100_site_visitors.sql',
+        '20270101000200_plan_history.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -482,9 +483,23 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await web.query('SELECT order_name FROM purchase_order_labels LIMIT 0');
       await web.query('UPDATE purchase_order_labels SET observed_at=observed_at WHERE false');
       expect(await core.storeAnalytics.identity(shopId)).toMatchObject({ plan: null });
-      expect(await core.storePlans.see(shopId, { plan: 'free', paid: false }, '2026-12-28T10:00:00.000Z')).toBeNull();
-      expect(await core.storePlans.see(shopId, { plan: 'pro', paid: true }, '2026-12-28T11:00:00.000Z')).toBe('free');
+      expect(
+        await core.storePlans.see(shopId, { plan: 'free', paid: false, stopsAt: null }, '2026-12-28T10:00:00.000Z'),
+      ).toBeNull();
+      expect(
+        await core.storePlans.see(
+          shopId,
+          { plan: 'pro', paid: true, stopsAt: '2027-01-28T11:00:00.000Z' },
+          '2026-12-28T11:00:00.000Z',
+        ),
+      ).toBe('free');
       expect(await core.storePlans.claimLook()).toMatchObject({ shopId });
+      expect((await owner.query('SELECT to_plan FROM plan_changes ORDER BY changed_at')).rows).toEqual([
+        { to_plan: 'free' },
+        { to_plan: 'pro' },
+      ]);
+      expect(await core.uninstallReasons.claim()).toBeNull();
+      await core.uninstallReasons.keep({ shopId, generation }, 'other');
       const [{ shop_domain: shopDomain }] = (
         await owner.query('SELECT shop_domain FROM shops WHERE shop_id=$1', [shopId])
       ).rows;
@@ -517,6 +532,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         'DELETE FROM store_exceptions',
         'SELECT 1 FROM operator_changes',
         'SELECT 1 FROM store_groups',
+        'SELECT 1 FROM plan_changes',
+        "INSERT INTO plan_changes(changed_at,to_plan,to_paid,test_store) VALUES(now(),'pro',true,false)",
         'SELECT 1 FROM store_group_members',
       ])
         await expect(web.query(refused)).rejects.toMatchObject({ code: '42501' });

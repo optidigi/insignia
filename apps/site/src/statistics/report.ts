@@ -1,4 +1,11 @@
-import type { SITE_QUESTION_VERSION, SiteChoice, SiteEventName, SiteProperties, SiteReport } from '@insignia/contracts';
+import type {
+  BrowserError,
+  SITE_QUESTION_VERSION,
+  SiteChoice,
+  SiteEventName,
+  SiteProperties,
+  SiteReport,
+} from '@insignia/contracts';
 import { siteSource } from '@insignia/contracts/site-source';
 
 /** PostHog's public key. Without it the site asks nothing, stores nothing and sends nothing. */
@@ -67,6 +74,13 @@ export function follow(next: Report | undefined) {
   for (const event of early.values()) next?.(...event);
   early.clear();
 }
+const send = (body: object) =>
+  void fetch('/api/site/events', {
+    method: 'POST',
+    keepalive: true,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => {});
 const sent = new Set<string>();
 /** Counts something without cookies, once until the page is reloaded (specification §13.3). */
 export const report: Report = (name, properties) => {
@@ -78,10 +92,6 @@ export const report: Report = (name, properties) => {
   else if (statistics) early.set(code, [name, properties]);
   if (!counting || sent.has(code)) return;
   sent.add(code);
-  void fetch('/api/site/events', {
-    method: 'POST',
-    keepalive: true,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ event, ...context(), consent: statistics ? 'yes' : made ? 'no' : 'open' }),
-  }).catch(() => {});
+  send({ event, ...context(), consent: statistics ? 'yes' : made ? 'no' : 'open' });
 };
+export const reportCrash = (error: BrowserError) => choice().counting && send({ error });

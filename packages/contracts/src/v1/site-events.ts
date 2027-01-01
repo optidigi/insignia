@@ -32,6 +32,8 @@ export const SiteEventSchema = z.discriminatedUnion('name', [
   event('site_example_used', { action: z.enum(['design', 'own_logo', 'own_logo_refused', 'placed', 'color']) }),
   /** Do people try the product? */
   event('site_demo_opened', { demo: z.enum(['designer', 'order_files', 'editor']) }),
+  /** Which demo doesn't open? */
+  event('site_demo_failed', { demo: z.enum(['designer', 'editor']) }),
   /** Where do they stop in the Designer? */
   event('site_designer_reached', { step: z.enum(['quantities', 'review', 'cart']) }),
   /** Where do they stop in the editor? */
@@ -39,8 +41,26 @@ export const SiteEventSchema = z.discriminatedUnion('name', [
   /** What do they want to know before they decide? */
   event('site_plans_compared', {}),
   event('site_question_opened', { question: z.enum(SITE_QUESTIONS) }),
-  /** Does the page lead to a request? Pressing it doesn't prove that an email was sent. */
-  event('site_button_pressed', { button: z.enum(['request_access', 'ask_free', 'ask_standard', 'ask_pro', 'email']) }),
+  /** Does the page lead to a request? Pressing it doesn't prove that an email was sent. `email_copied`: our address. */
+  event('site_button_pressed', {
+    button: z.enum(['request_access', 'ask_free', 'ask_standard', 'ask_pro', 'email', 'email_copied']),
+  }),
+  /** What stays in the menu and on the help page? `menu_opened`: on a phone. */
+  event('site_link_pressed', {
+    link: z.enum([
+      'menu_opened',
+      'menu_demo_shopper',
+      'menu_demo_store',
+      'menu_features',
+      'menu_pricing',
+      'menu_faq',
+      'language',
+      'theme',
+      'help_start',
+      'help_artwork',
+      'help_orders',
+    ]),
+  }),
   /** How many say yes to statistics? `withdrawn`: no, after a yes. */
   event('site_consent_chosen', {
     choice: z.enum(['statistics', 'none', 'withdrawn']),

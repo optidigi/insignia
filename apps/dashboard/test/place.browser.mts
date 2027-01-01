@@ -11,7 +11,7 @@ before(async () => {
 });
 after(() => Promise.all([app?.stop(), browser?.close()]));
 
-const computer = { viewport: { width: 1440, height: 900 } };
+const computer = { viewport: { width: 1440, height: 600 } };
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true };
 async function open(options: BrowserContextOptions, sample = 'busy') {
   const page = await (await browser.newContext(options)).newPage();
@@ -35,7 +35,7 @@ for (const [name, options] of Object.entries({ computer, phone }))
   test(`each number of Analytics opens on the spot, on a ${name}`, async () => {
     const page = await open(options);
     for (const from of [0, 150])
-      for (const at of [1, 2, 3, 4, 0]) {
+      for (const at of [1, 2, 3, 0]) {
         await page.goto(`${app.base}/analytics${at ? '' : '?show=new'}`);
         await scrollPage(page, from);
         const number = figures(page).nth(at);
@@ -50,22 +50,29 @@ for (const [name, options] of Object.entries({ computer, phone }))
 
 test('a period, filter, tab and order leave the page where it is', async () => {
   const page = await open(phone);
-  for (const [path, selector] of [
+  for (const [path, selector, from = 120] of [
     ['/analytics', '.bar .period a:last-child'],
     ['/stores', '.bar .period a:last-child'],
     ['/stores', 'th.named a'],
+    ['/analytics?part=growth', '.bar .period a:last-child'],
+    // Further down it is under the head.
+    ['/analytics', '.tabs a:last-child', 60],
     ['/website', '.bar .period a:last-child'],
     ['/website', '.tabs a:last-child'],
     ['/website/visitors', '.heading .period a:last-child'],
     ['/errors', '.tabs a:last-child'],
-  ] as const) {
+  ] as [path: string, selector: string, from?: number][]) {
     await page.goto(app.base + path);
-    await scrollPage(page, 120);
+    await scrollPage(page, from);
     const link = page.locator(selector);
     const { top } = await placeOf(page, link);
     await press(page, link);
     assert.equal((await placeOf(page, link)).top, top, `${path} ${selector}`);
   }
+  await page.goto(`${app.base}/analytics`);
+  await scrollPage(page, 120);
+  await press(page, figures(page).last());
+  assert.equal(await page.evaluate(() => scrollY), 0, 'the income opens its own part at the top');
   await page.goto(`${app.base}/stores`);
   await page.locator('.listing-foot').scrollIntoViewIfNeeded();
   const scroll = await page.evaluate(() => scrollY);
@@ -80,7 +87,7 @@ test('a number stays when there is less below it', async () => {
   const page = await open(phone, 'one');
   await page.goto(`${app.base}/analytics`);
   await scrollPage(page, 10_000);
-  const last = figures(page).last();
+  const last = figures(page).nth(3);
   await last.evaluate((link) => scrollBy(0, link.getBoundingClientRect().top - 100));
   const was = await placeOf(page, last);
   await press(page, last);

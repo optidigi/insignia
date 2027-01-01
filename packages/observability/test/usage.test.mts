@@ -455,6 +455,13 @@ test('one fault keeps its fingerprint when the build moves it, and another fault
   assert.notEqual(await prints({ errorSite }), await prints({ errorSite, systemRoute: 'internal-metrics' }));
 });
 
+test('made-up crashes of the website are one error per kind', () => {
+  const print = (type: 'Error' | 'TypeError', file: string, line: number) =>
+    browserErrorReport('site', { type, file, line, column: 1 }, {}).fingerprint;
+  assert.equal(print('Error', 'a.js', 1), print('Error', 'b.js', 2));
+  assert.notEqual(print('Error', 'a.js', 1), print('TypeError', 'a.js', 1));
+});
+
 test('the work for a report is done only for one that is sent, one at a time', async () => {
   let [running, most, done] = [0, 0, 0];
   const crash = (line: number) =>

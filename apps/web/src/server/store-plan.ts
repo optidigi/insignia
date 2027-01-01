@@ -5,10 +5,12 @@ import {
   type ActiveSubscriptionSnapshot,
   createActiveSubscriptionClient,
   createPartnerGraphqlTransport,
+  readUninstallReason,
   type SubscriptionItem,
 } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { webObservability } from './observability.ts';
+import { askUninstallReason } from './uninstall-reason.ts';
 import { webUsage } from './usage.ts';
 
 const plans: ReadonlyMap<string, UsagePlan> = new Map([
@@ -33,19 +35,32 @@ export function costsMoney({ price, discount }: Pick<SubscriptionItem, 'price' |
   return !(all || (price.kind === 'flat' && Number(discount.amount ?? 0) >= Number(price.amount)));
 }
 
+/** When a store that pays stops doing so: it cancelled, or chose Free for its next period. */
+export function stopsPayingAt(
+  answer: Pick<
+    ActiveSubscriptionSnapshot,
+    'cancelAtEndOfCycle' | 'currentBillingCycle' | 'pendingUpdate' | 'trialEndsAt'
+  >,
+): string | null {
+  const ends =
+    answer.cancelAtEndOfCycle || answer.pendingUpdate?.itemHandles.every((handle) => plans.get(handle) === 'free');
+  return ends ? (answer.currentBillingCycle?.endTime ?? answer.trialEndsAt) : null;
+}
+
 /** Keeps the plan of a new answer from Shopify, unless it names none of ours. The caller doesn't wait for it. */
 export async function keepStorePlan(
   core: { storePlans: Pick<DurableCore['storePlans'], 'see'> },
   track: TrackUsage | undefined,
   shopId: string,
-  answer: Pick<ActiveSubscriptionSnapshot, 'active' | 'items' | 'observedAt'>,
+  answer: Pick<ActiveSubscriptionSnapshot, 'active' | 'items' | 'observedAt'> & Parameters<typeof stopsPayingAt>[0],
 ): Promise<void> {
   try {
     const item = answer.items.length === 1 ? answer.items[0] : undefined;
     const plan = answer.active ? plans.get(item?.handle ?? '') : 'none';
     if (!plan) return;
     const paid = answer.active && item !== undefined && costsMoney(item);
-    const from = await core.storePlans.see(shopId, { plan, paid }, answer.observedAt);
+    const stopsAt = paid ? stopsPayingAt(answer) : null;
+    const from = await core.storePlans.see(shopId, { plan, paid, stopsAt }, answer.observedAt);
     if (from) track?.({ shopId }, 'plan_changed', { from, to: plan });
   } catch {
     webObservability.logger.warn('store_plan_not_saved', { shopId });
@@ -70,21 +85,19 @@ export async function lookAtStorePlan(
 }
 
 /**
- * One store every 30 seconds, so Shopify's limit of 4 requests a second stays free for shoppers. It has its own single
- * connection and only refreshes what the dashboard shows.
+ * One store every 30 seconds, and one that left, so Shopify's limit of 4 requests a second stays free for shoppers. It has
+ * its own single connection and only refreshes what the dashboard shows.
  */
 export function startStorePlanLooks(env: NodeJS.ProcessEnv): void {
   const { DATABASE_URL, INSIGNIA_SHOPIFY_APP_ID, INSIGNIA_PARTNER_ORGANIZATION_ID, INSIGNIA_PARTNER_ACCESS_TOKEN } =
     env;
   if (!DATABASE_URL || !INSIGNIA_SHOPIFY_APP_ID || !INSIGNIA_PARTNER_ORGANIZATION_ID || !INSIGNIA_PARTNER_ACCESS_TOKEN)
     return;
-  let partner: ReturnType<typeof createActiveSubscriptionClient>;
+  let transport: ReturnType<typeof createPartnerGraphqlTransport>;
   try {
-    partner = createActiveSubscriptionClient({
-      transport: createPartnerGraphqlTransport({
-        organizationId: INSIGNIA_PARTNER_ORGANIZATION_ID,
-        accessToken: INSIGNIA_PARTNER_ACCESS_TOKEN,
-      }),
+    transport = createPartnerGraphqlTransport({
+      organizationId: INSIGNIA_PARTNER_ORGANIZATION_ID,
+      accessToken: INSIGNIA_PARTNER_ACCESS_TOKEN,
     });
   } catch {
     // A malformed setting must not stop web.
@@ -98,9 +111,13 @@ export function startStorePlanLooks(env: NodeJS.ProcessEnv): void {
     ),
   );
   const appId = `gid://shopify/App/${INSIGNIA_SHOPIFY_APP_ID}`;
-  const read = (shopId: string) => partner.read({ appId, shopId });
-  setInterval(
-    () => void lookAtStorePlan(core, read, webUsage.enabled ? webUsage.track : undefined),
-    LOOK_EVERY_MS,
-  ).unref();
+  const partner = createActiveSubscriptionClient({ transport });
+  setInterval(async () => {
+    await lookAtStorePlan(
+      core,
+      (shopId) => partner.read({ appId, shopId }),
+      webUsage.enabled ? webUsage.track : undefined,
+    );
+    await askUninstallReason(core, (shopId, since) => readUninstallReason(transport, { appId, shopId, since }));
+  }, LOOK_EVERY_MS).unref();
 }

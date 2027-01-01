@@ -1,6 +1,6 @@
 import type { SITE_QUESTIONS, SiteEventContext, SiteProperties } from '@insignia/contracts';
 import type { Period } from '../data/numbers.ts';
-import { cameBack, type Part, type Source, type Visitor, type Website } from '../data/website.ts';
+import { cameBack, type NO_REQUEST, type Part, type Source, type Visitor, type Website } from '../data/website.ts';
 import { fullDay } from './days.ts';
 
 /** What the main button of our website says. */
@@ -30,7 +30,10 @@ export const oneSourceNames: Record<Source, string> = {
   ai: 'AI assistant',
   other: 'Other website',
 };
-export const buttonNames: Record<Exclude<SiteProperties<'site_button_pressed'>['button'], 'email'>, string> = {
+export const buttonNames: Record<
+  Exclude<SiteProperties<'site_button_pressed'>['button'], (typeof NO_REQUEST)[number]>,
+  string
+> = {
   request_access: GOAL,
   ask_free: 'Ask about Free',
   ask_standard: 'Ask about Standard',

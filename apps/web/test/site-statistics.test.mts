@@ -21,7 +21,11 @@ function setup({ enabled = true, broken = false } = {}) {
   let given = 0;
   let time = Date.parse('2027-01-01T12:00:00Z');
   const site = createSiteStatistics({
-    usage: { enabled, trackSite: (event, context) => void sent.push({ ...event, ...context }) },
+    usage: {
+      enabled,
+      trackSite: (event, context) => void sent.push({ ...event, ...context }),
+      reportError: ({ surface, value, shopId, shopDomain }) => void sent.push({ surface, value, shopId, shopDomain }),
+    },
     visitors: async () => {
       if (broken) throw new Error('no database');
       return {
@@ -89,7 +93,7 @@ test('a listed event goes on with the country and the kind of device, and nothin
   assert.deepEqual([unknown?.country, unknown?.device], [null, 'computer']);
 });
 
-test('errors, events of stores, other fields, large bodies, bots and other methods count nothing', async () => {
+test('made-up errors, events of stores, other fields, large bodies, bots and other methods count nothing', async () => {
   const { send } = setup();
   for (const body of [
     { ...opened, event: { name: '$exception', properties: {} } },
@@ -106,6 +110,24 @@ test('errors, events of stores, other fields, large bodies, bots and other metho
   assert.deepEqual(await send(opened, { 'Content-Type': 'text/plain' }), []);
   assert.deepEqual(await send(opened, { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' }), []);
   assert.deepEqual(await setup({ enabled: false }).send(opened), []);
+});
+
+test('a crash of the page goes on with its place, without a store, and within the same limits', async () => {
+  const { send } = setup();
+  const crash = { error: { type: 'TypeError', file: 'home.BX-m_w1a.js', line: 3, column: 9 } };
+  assert.deepEqual(await send(crash), [
+    { surface: 'site', value: 'page_crashed site at home.js 3', shopId: undefined, shopDomain: undefined },
+  ]);
+  for (const body of [
+    { ...crash, page: 'home' },
+    { error: { ...crash.error, message: 'secret' } },
+    { error: { ...crash.error, file: 'https://example.com/a.js' } },
+  ])
+    assert.deepEqual(await send(body), []);
+  assert.deepEqual(await send(crash, { 'User-Agent': 'Googlebot/2.1' }), []);
+  let counted = 1;
+  for (let index = 0; index < 70; index++) counted += (await send(crash)).length;
+  assert.equal(counted, 60);
 });
 
 test('one address counts 60 times a minute and 1,000 a day, the whole site 300 and 20,000', async () => {

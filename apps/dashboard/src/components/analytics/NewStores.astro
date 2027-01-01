@@ -3,7 +3,6 @@ import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
 import Ranks from '../Ranks.astro';
 import StoresLink from '../StoresLink.astro';
-import FirstOrders from './FirstOrders.astro';
 import Panel from './Panel.astro';
 
 interface Props {
@@ -12,7 +11,7 @@ interface Props {
 }
 const { query, found } = Astro.props;
 const { nothingLive } = found;
-const { newStores, firstOrder } = found.parts;
+const { newStores } = found.parts;
 const sells = (sold: number, all: number) =>
   `${sold} of ${all} new ${all === 1 ? 'store' : 'stores'} ${sold === 1 ? 'sells' : 'sell'}.`;
 ---
@@ -31,17 +30,10 @@ const sells = (sold: number, all: number) =>
           { name: 'Installed', value: newStores.installed, stores: newStores.came.length === newStores.installed ? newStores.came : [], near: { installed: 'new' } },
           { name: 'Set up', value: newStores.setUp.length, stores: newStores.setUp },
           { name: 'Product live', value: newStores.live.length, stores: newStores.live },
+          ...(newStores.opened ? [{ name: 'Designer opened', value: newStores.opened.length, stores: newStores.opened }] : []),
           { name: 'First order', value: newStores.sold.length, stores: newStores.sold, near: { installed: 'new', orders: 'sells' } },
         ]}
       />
-    )
-  }
-  {
-    firstOrder.state === 'read' && firstOrder.median !== null && (
-      <Fragment>
-        <h3 class="sub">Days to the first order: {firstOrder.median} or less for half of the {firstOrder.days.length} stores that sold</h3>
-        <FirstOrders days={firstOrder.days} median={firstOrder.median} />
-      </Fragment>
     )
   }
   <StoresLink slot="go" query={query} stores={nothingLive} order="installed" text={`Show the ${nothingLive.length === 1 ? 'one' : nothingLive.length} with nothing live after 14 days`} />

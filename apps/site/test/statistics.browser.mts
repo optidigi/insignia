@@ -1,7 +1,10 @@
 import { strict as assert } from 'node:assert';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test, { after, before, describe } from 'node:test';
 import { deflateSync } from 'node:zlib';
-import type { Browser, Page } from 'playwright';
+import { BrowserErrorReportSchema } from '@insignia/contracts';
+import type { Browser, Page, Route } from 'playwright';
 import { ADDRESS, buildSite, launch, openPostHog, openSite, POSTHOG } from './own-address.mts';
 
 type Site = Awaited<ReturnType<typeof openSite>>;
@@ -536,6 +539,80 @@ describe('statistics of the website', { concurrency: 3 }, () => {
       assert.doesNotMatch(sent, /pigeon|example\.com|demo=/);
       assert.deepEqual(errors, []);
     });
+
+  test('counts the menu, the help links and our address when it is copied, each once', async () => {
+    const { site, page, errors } = await open({ viewport: { width: 390, height: 844 } }, '/support');
+    const values = (name: string) =>
+      site.counted.filter(([one]) => one === name).map(([, properties]) => Object.values(properties as object)[0]);
+    const copy = (place: string) =>
+      page.evaluate((selector) => {
+        getSelection()!.selectAllChildren(document.querySelector(selector)!);
+        document.execCommand('copy');
+      }, place);
+    const menu = page.locator('#menu');
+    for (let presses = 0; presses < 3; presses++) await menu.click();
+    await page
+      .locator('header')
+      .getByRole('link', { name: 'Pricing' })
+      .evaluate((link) => {
+        link.addEventListener('click', (event) => event.preventDefault());
+        (link as HTMLElement).click();
+      });
+    await page.locator('.theme').click();
+    await copy('h1');
+    await copy('.contact .guide-link');
+    await copy('.contact .guide-link');
+    await page.locator('a[data-link=help_start]').click();
+    await page.waitForURL(`${ADDRESS}/#pricing`);
+    await page.locator('#lang').click();
+    await until(() => values('site_link_pressed').includes('language'), 'the language was not counted');
+    assert.deepEqual(values('site_link_pressed'), ['menu_opened', 'menu_pricing', 'theme', 'help_start', 'language']);
+    assert.deepEqual(values('site_button_pressed'), ['email_copied']);
+    assert.deepEqual(errors, []);
+  });
+
+  test('counts a demo that does not open', async () => {
+    const { site, page } = await open();
+    await page.route(/\/_astro\/(editor\.|designer-)[\w-]+\.js$/, (route) => route.abort());
+    await page.getByRole('button', { name: 'Open Designer' }).first().click();
+    const designer = page.locator('dialog.designer');
+    await designer.getByRole('alert').waitFor();
+    await designer.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Try the editor' }).click();
+    await page.locator('dialog.merchant').getByRole('alert').waitFor();
+    const failed = () => site.counted.filter(([name]) => name === 'site_demo_failed').map(([, one]) => one);
+    await until(() => failed().length === 2, 'not counted');
+    assert.deepEqual(failed(), [{ demo: 'designer' }, { demo: 'editor' }]);
+  });
+
+  test('tells where a script of the page broke, and nothing of it after an objection', async () => {
+    // The Designer is a page of its own, and the demo tells when it fails.
+    const scripts = (await readdir(join(built.files, '_astro'))).filter((file) => /^(?!designer-).*\.js$/.test(file));
+    const place = { type: 'Error', line: 1, column: 1 };
+    assert.deepEqual(
+      scripts.filter((file) => !BrowserErrorReportSchema.safeParse({ error: { ...place, file } }).success),
+      [],
+    );
+    const { site, page } = await open({}, '/privacy');
+    const breakPage = async () => {
+      const spoil = async (route: Route) => {
+        const script = await readFile(join(built.files, new URL(route.request().url()).pathname), 'utf8');
+        const body = `${script}\nsetTimeout(() => { throw new TypeError('secret') }, 500);`;
+        await route.fulfill({ body, contentType: 'text/javascript' });
+      };
+      await page.route(/\/navigation\.[\w-]+\.js$/, spoil, { times: 1 });
+      await page.reload();
+    };
+    await breakPage();
+    await until(() => site.crashes.length > 0, 'the crash was not told');
+    assert.match(site.crashes.join(), /^page_crashed site at navigation\.js \d+$/);
+    await page.getByRole('switch', { name: 'Count my visits' }).click();
+    const crashed = page.waitForEvent('pageerror');
+    await breakPage();
+    await crashed;
+    await page.waitForTimeout(500);
+    assert.equal(site.crashes.length, 1);
+  });
 
   test('takes Global Privacy Control as a no', async () => {
     const { site, page } = await open({ privacyControl: true });

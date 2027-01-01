@@ -185,6 +185,7 @@ export function Header({ lang, translated, switchLanguage, openDemo }: Navigatio
               {choices.map(([demo, section, icon, name, what]) => (
                 <a
                   href={`${routes.home}?demo=${demo}#${section}`}
+                  data-link={'menu_demo_' + demo}
                   onClick={(e) => {
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                     // First, because a closing demo gives the focus back to where it was.
@@ -204,7 +205,7 @@ export function Header({ lang, translated, switchLanguage, openDemo }: Navigatio
             </div>
           </details>
           {linkLabels.slice(1).map(([id, en, nl]) => (
-            <a href={routes.home + '#' + id} onClick={() => toggle(false)}>
+            <a href={routes.home + '#' + id} data-link={'menu_' + id} onClick={() => toggle(false)}>
               {t(en, nl)}
             </a>
           ))}
@@ -213,6 +214,7 @@ export function Header({ lang, translated, switchLanguage, openDemo }: Navigatio
           <a
             id="lang"
             href={translated}
+            data-link="language"
             lang={other}
             hreflang={other}
             aria-label={t('NL – Nederlands', 'EN – English')}
@@ -224,6 +226,7 @@ export function Header({ lang, translated, switchLanguage, openDemo }: Navigatio
           <button
             type="button"
             class="theme"
+            data-link="theme"
             onClick={changeTheme}
             aria-label={dark ? t('Light mode', 'Lichte modus') : t('Dark mode', 'Donkere modus')}
           >
@@ -233,6 +236,7 @@ export function Header({ lang, translated, switchLanguage, openDemo }: Navigatio
           <button
             type="button"
             id="menu"
+            data-link={menu ? undefined : 'menu_opened'}
             ref={menuButton}
             aria-label="Menu"
             aria-expanded={menu}
@@ -262,7 +266,7 @@ export function Footer({ lang, translated, switchLanguage }: Navigation) {
                 'Productpersonalisatie voor Shopify, gemaakt in Nederland door Optidigi.',
               )}
             </p>
-            <a href={translated} lang={other} hreflang={other} onClick={switchLanguage}>
+            <a href={translated} data-link="language" lang={other} hreflang={other} onClick={switchLanguage}>
               <I n="globe" />
               {t('Nederlands', 'English')}
             </a>

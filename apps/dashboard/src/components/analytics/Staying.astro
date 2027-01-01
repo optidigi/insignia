@@ -1,14 +1,11 @@
 ---
 import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
-import { partText } from '../../lib/analytics.ts';
 import { monthName } from '../../lib/days.ts';
 import { count, shortDomain } from '../../lib/format.ts';
 import { canName, chosenHref } from '../../lib/stores.ts';
-import Ranks from '../Ranks.astro';
 import StoresLink from '../StoresLink.astro';
 import Panel from './Panel.astro';
-import Shares from './Shares.astro';
 import Tally from './Tally.astro';
 
 interface Props {
@@ -17,13 +14,12 @@ interface Props {
 }
 const { query, found } = Astro.props;
 const { inView } = Astro.locals;
-const { kept, staying, biggest } = found.parts;
+const { kept, staying } = found.parts;
 const months = staying.state === 'read' ? staying.months : [];
 const most = Math.max(...months.map(({ here }) => here.of));
 /** More squares than this can’t be taken in. */
 const SQUARES = 60;
 const manyCame = months.reduce((all, { here }) => all + here.of, 0) > SQUARES;
-const others = biggest.state === 'read' ? biggest.five.of - biggest.five.part : 0;
 ---
 
 <Panel title="Stores that stay">
@@ -53,15 +49,6 @@ const others = biggest.state === 'read' ? biggest.five.of - biggest.five.part : 
             );
           })}
         </ul>
-      </Fragment>
-    )
-  }
-  {
-    biggest.state === 'read' && (
-      <Fragment>
-        <h3 class="sub"><a class="tap" href={inView(chosenHref(query, biggest.stores, 'orders'))}>5 biggest stores: {partText(biggest.five)} of all orders</a></h3>
-        <Shares parts={[...biggest.stores.map(({ domain, orders }, at) => ({ name: shortDomain(domain), value: orders, shade: at ? (2 as const) : (1 as const) })), { name: 'All others', value: others, shade: 5 }]} />
-        {staying.state !== 'read' && <div class="mt-4"><Ranks label="The biggest stores" query={query} items={biggest.stores.slice(0, 3).map((store) => ({ name: store, value: store.orders }))} /></div>}
       </Fragment>
     )
   }

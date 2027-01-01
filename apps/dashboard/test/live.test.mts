@@ -327,14 +327,14 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
   assert.deepEqual(await createFeatureUseReader(null)(month), { state: 'off' });
 });
 
-test('who changed plan and who wanted more is asked in one question', async (t) => {
+test('who changed plan and what stopped a store from publishing is asked in one question', async (t) => {
   t.mock.method(console, 'error', () => {});
   let answer = () =>
     Response.json({
       results: [
-        ['up', 'free', 'pro', 0],
-        ['back', 'free', 'free', 1],
-        ['wanted', '', null, 3],
+        ['up', 'free', 'pro', []],
+        ['back', 'free', 'free', ['FREE_PRODUCT_TAKEN']],
+        ['wanted', '', null, ['FREE_PRODUCT_TAKEN', 'DRAFT_INVALID']],
       ],
     });
   let asked = '';
@@ -346,10 +346,13 @@ test('who changed plan and who wanted more is asked in one question', async (t) 
   assert.deepEqual(await createPlanUseReader(posthog)(month), {
     state: 'read',
     moves: [{ analyticsId: 'up', from: 'free', to: 'pro' }],
-    wanted: ['back', 'wanted'],
+    refused: [
+      { analyticsId: 'back', codes: ['FREE_PRODUCT_TAKEN'] },
+      { analyticsId: 'wanted', codes: ['FREE_PRODUCT_TAKEN', 'DRAFT_INVALID'] },
+    ],
   });
   assert.match(asked, /'2026-11-29 00:00:00', 'UTC'\) AND timestamp < toDateTime\('2026-12-29 00:00:00', 'UTC'\)/);
-  assert.match(asked, /event = 'publish_refused' AND toString\(properties\.code\) = 'FREE_PRODUCT_TAKEN'/);
+  assert.match(asked, /groupUniqArrayIf\(toString\(properties\.code\), event = 'publish_refused'\) AS refused/);
   for (const event of [
     { name: 'plan_changed', properties: { from: 'free', to: 'pro' } },
     { name: 'publish_refused', properties: { code: 'FREE_PRODUCT_TAKEN' } },
@@ -358,7 +361,7 @@ test('who changed plan and who wanted more is asked in one question', async (t) 
   for (const broken of [
     () => new Response('', { status: 500 }),
     () => Response.json({ results: [['up', 'free', 'pro']] }),
-    () => Response.json({ results: [['up', 'free', 'pro', '1']] }),
+    () => Response.json({ results: [['up', 'free', 'pro', 1]] }),
   ]) {
     answer = broken;
     assert.deepEqual(await createPlanUseReader(posthog)(month), { state: 'failed' });
