@@ -170,9 +170,9 @@ test('Analytics and Stores give the same numbers for the same choice, and lead t
   }
 });
 
-test('the menu has App and Website under Analytics, open on both and where it was left open', async () => {
-  const menuOf = async (path: string, cookie = '') => {
-    const { html } = await ask(`busy${cookie}`, path);
+test('the menu has App and Website under Analytics, open on both', async () => {
+  const menuOf = async (path: string) => {
+    const { html } = await ask('busy', path);
     const [group = ''] = /<details class="folding"[\s\S]*?<\/details>/.exec(html) ?? [];
     return {
       open: /^<details[^>]* open/.test(group),
@@ -190,9 +190,12 @@ test('the menu has App and Website under Analytics, open on both and where it wa
   assert.deepEqual(await menuOf('/analytics'), { ...chosen, pages: [on(app, 'page'), website], title: 'Analytics' });
   assert.deepEqual(await menuOf('/website'), { ...chosen, pages: [app, on(website, 'page')], title: 'Website' });
   assert.deepEqual((await menuOf('/website/visitors')).pages, [app, on(website, 'true')]);
-  const elsewhere = { open: false, marked: false, pages: [app, website], title: 'Features' };
-  assert.deepEqual(await menuOf('/features'), elsewhere);
-  assert.deepEqual(await menuOf('/features', '; analytics=open'), { ...elsewhere, open: true });
+  assert.deepEqual(await menuOf('/features'), {
+    open: false,
+    marked: false,
+    pages: [app, website],
+    title: 'Features',
+  });
   assert.deepEqual(
     (await menuOf('/test')).pages.map(([href]) => href),
     ['/test/analytics', '/test/website'],

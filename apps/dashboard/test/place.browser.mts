@@ -119,24 +119,3 @@ test('the keyboard, Back and Forward, and a shared address keep their place', as
   assert.equal(await figures(plain).nth(2).isVisible(), true);
   await plain.context().close();
 });
-
-test('the group in the menu folds with the keyboard, and the next page keeps it', async () => {
-  const page = await open(computer);
-  const group = page.locator('.folding');
-  const isOpen = () => group.evaluate((details: HTMLDetailsElement) => details.open);
-  const fold = async () => {
-    await group.locator('summary').focus();
-    await page.keyboard.press('Enter');
-  };
-  assert.equal(await isOpen(), false);
-  await fold();
-  assert.equal(await isOpen(), true);
-  await press(page, page.locator('.nav', { hasText: 'Stores' }));
-  assert.equal(await isOpen(), true);
-  await press(page, group.getByText('Website'));
-  await fold();
-  assert.equal(await isOpen(), false);
-  await press(page, page.locator('.nav', { hasText: 'Stores' }));
-  assert.equal(await isOpen(), false);
-  await page.context().close();
-});

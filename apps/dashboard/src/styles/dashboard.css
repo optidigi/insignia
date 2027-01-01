@@ -347,7 +347,7 @@
     &[open] > summary {
       background: none;
       > .turn {
-        rotate: 90deg;
+        rotate: 180deg;
       }
     }
   }

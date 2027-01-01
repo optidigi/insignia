@@ -139,14 +139,6 @@ document.addEventListener('click', (event) => {
   if (button) copy(button);
 });
 
-/* The server opens the group in the menu, so that the next page doesn't show it folding. */
-one('.folding > summary')?.addEventListener('click', ({ currentTarget }) => {
-  const opens = !(currentTarget as Element).parentElement?.hasAttribute('open');
-  const secure = location.protocol === 'https:' ? '; secure' : '';
-  // biome-ignore lint/suspicious/noDocumentCookie: Firefox and older Safari have no Cookie Store.
-  document.cookie = `analytics=open; path=/; max-age=${opens ? 365 * 24 * 60 * 60 : 0}; samesite=lax${secure}`;
-});
-
 /* A choice on a page opens that page again: what was pressed stays on its spot, and so does the keyboard. */
 const PLACE = 'place';
 type Place = { top: number; pressed?: { bar: number | undefined; spot: [number, number] | false } };
