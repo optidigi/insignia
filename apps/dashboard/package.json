@@ -14,12 +14,12 @@
     "start:sample": "node dist-sample/server/entry.mjs"
   },
   "dependencies": {
-    "@astrojs/node": "11.2.2",
+    "@astrojs/node": "11.2.3",
     "@insignia/application": "workspace:*",
     "@insignia/contracts": "workspace:*",
     "@insignia/database": "workspace:*",
     "@insignia/observability": "workspace:*",
-    "astro": "7.5.3",
+    "astro": "7.5.4",
     "jose": "6.3.1",
     "pg": "8.23.1"
   },
