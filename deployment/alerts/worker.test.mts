@@ -228,6 +228,7 @@ test('unknown aggregate is a warning, never proof of application readiness; stal
   await f.request('/v1/heartbeat', heartbeat());
   await f.tick();
   assert.match(messageAt(f.messages, 0).subject, /Backup: unknown$/);
+  assert.match(messageAt(f.messages, 0).text, /^Backup: unknown\n\nDashboard/);
   assert.equal((await f.request('/v1/heartbeat', heartbeat('another-id'))).status, 409);
   assert.equal((await f.request('/v1/heartbeat', { ...heartbeat('old'), timestamp: at - 300_001 })).status, 400);
   const status = await worker.fetch(
@@ -338,7 +339,7 @@ test('a new or returned error is mailed once, in plain words, with links and its
     from: { email: 'alerts@insigniacustomizer.com', name: 'Insignia Alerts' },
     to: 'insignia@optidigi.nl',
     subject: '[Insignia production] New error: Shopify didn’t answer',
-    text: `Shopify didn’t answer\nTried again by itself.\n\nWhat to do: Nothing. If it keeps coming back, check shopifystatus.com.\n\nLive stores: https://dashboard.insigniacustomizer.com/errors\nTest stores: https://dashboard.insigniacustomizer.com/test/errors\nPostHog: https://eu.posthog.com/project/4711/error-tracking/fingerprint/${'a1'.repeat(32)}\nCodes: PURCHASE_DISCOVERY_UNAVAILABLE queue_job_rejected credential.refresh_network_or_timeout`,
+    text: `Shopify didn’t answer\nInsignia tries again by itself.\n\nWhat to do: Nothing. If it keeps coming back, check shopifystatus.com.\n\nLive stores: https://dashboard.insigniacustomizer.com/errors\nTest stores: https://dashboard.insigniacustomizer.com/test/errors\nPostHog: https://eu.posthog.com/project/4711/error-tracking/fingerprint/${'a1'.repeat(32)}\nCodes: PURCHASE_DISCOVERY_UNAVAILABLE queue_job_rejected credential.refresh_network_or_timeout`,
   });
   const returned = { ...issue('issue-2'), event: '$error_tracking_issue_reopened', project: '4711' };
   await f.request('/v1/issues', returned, issuesSecret);
@@ -397,5 +398,5 @@ test('a server with the Shopify signal gets its own incident, and one without it
     f.messages.map(({ subject }) => subject),
     ['[Insignia production] Shopify: problem'],
   );
-  assert.match(messageAt(f.messages, 0).text, /^Shopify: problem\nNumber: 14\n/);
+  assert.match(messageAt(f.messages, 0).text, /^Shopify: problem\nStores not reached: 14\n/);
 });

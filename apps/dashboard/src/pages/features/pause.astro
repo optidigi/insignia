@@ -45,7 +45,7 @@ const state = (paused: boolean) => nowText(feature, { audience: preview.now, pau
         <input type="hidden" name="to" value={to} />
         <input type="hidden" name="version" value={context.version} />
         <div class="stack">
-          {saving && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{meanwhile ? 'Not saved: someone else changed this. Check it and save again.' : 'Not saved. Check the marked field.'}</p>}
+          {saving && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{meanwhile ? 'Not saved: this has changed. Check it and save again.' : 'Not saved. Check the marked field.'}</p>}
           <p data-failed hidden role="alert" class="border border-bad p-3">Not sent: no connection. Try again.</p>
           <div class="preview">
             <dl class="pairs">

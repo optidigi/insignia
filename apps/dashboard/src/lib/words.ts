@@ -348,7 +348,7 @@ function explainReport(to: 'sent' | 'again', { problem, error }: ChangeContext, 
 /** What the confirmation says. `context` comes from the same read as the version that is saved over. */
 export function explainChange(change: OtherChange, context: ChangeContext, now: Date): Explained {
   const store = context.store ? shortDomain(context.store.domain) : '';
-  // A store that left has no features and counts nothing new, so it only moves.
+  // A store that left has no features and counts nothing new. Erasing its data also deletes our mark.
   const left = Boolean(context.store?.uninstalledAt);
   const storeKind = (markedTest = context.store?.markedTest) =>
     markedTest
@@ -365,8 +365,8 @@ export function explainChange(change: OtherChange, context: ChangeContext, now: 
         return {
           title: `Reset “${name}” to the plan`,
           now,
-          after: 'Same as other stores',
-          happens: ['Takes up to a minute.'],
+          after: 'Same as other stores: by plan and Features settings',
+          happens: ['The store may get or lose it, within a minute.'],
           button: 'Reset to plan',
         };
       return {
@@ -391,7 +391,7 @@ export function explainChange(change: OtherChange, context: ChangeContext, now: 
         after,
         happens: [
           'Takes up to a minute.',
-          'Too many live products? The store chooses which ones stay. Until then: the best sellers.',
+          'Above this number, shoppers can customize only the products the store chooses. Until it chooses: the best sellers.',
           'Existing orders keep working.',
         ],
         button: 'Change',
@@ -406,7 +406,7 @@ export function explainChange(change: OtherChange, context: ChangeContext, now: 
             happens: [
               ...(context.store?.test ? [] : ['Moves from Live to Test.']),
               ...(left
-                ? []
+                ? ['If it installs Insignia again before its data is deleted, it gets the features for test stores.']
                 : [
                     'Gets the features for test stores.',
                     'Counts as a test in the statistics.',
@@ -441,7 +441,10 @@ export function explainChange(change: OtherChange, context: ChangeContext, now: 
       return {
         title: 'Try again',
         now: context.problem ? problemTitle(context.problem) : '',
-        after: context.problem?.kind === 'order-unread' ? 'Tried again for 7 days' : 'Tried again within a few minutes',
+        after:
+          context.problem?.kind === 'order-unread'
+            ? 'Insignia tries again for 7 days'
+            : 'Insignia tries again within a few minutes',
         happens: ['Comes back here if it fails.'],
         button: 'Try again',
       };
@@ -474,10 +477,10 @@ export const isStoreStop = ({ kind }: Pick<Problem, 'kind'>) => kind.startsWith(
 export const problemTitle = (problem: Problem) => problemWords[problem.kind].title(problem.subject, 1);
 export const problemWait = (problem: Problem) =>
   problem.retriesUntil
-    ? `Nothing. Tried again until ${formatMoment(problem.retriesUntil)}.`
+    ? `Nothing. Insignia keeps trying until ${formatMoment(problem.retriesUntil)}.`
     : isStoreStop(problem)
       ? problemWords[problem.kind].todo
-      : 'Nothing. Tried again every 5 minutes.';
+      : 'Nothing. Insignia tries again every 5 minutes.';
 
 /** One word for how a store is doing. */
 export function storeState({

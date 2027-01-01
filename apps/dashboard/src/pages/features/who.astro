@@ -40,7 +40,7 @@ if (saving && change && reason && shown) {
 }
 if (saving) Astro.response.status = meanwhile ? 409 : 422;
 const failed = meanwhile
-  ? 'Not saved: someone else changed this. Check it and save again.'
+  ? 'Not saved: this has changed. Check it and save again.'
   : problems.choice || problems.reason
     ? 'Not saved. Check the marked field.'
     : 'Not saved. Check what changes and save again.';
@@ -61,8 +61,8 @@ const first = found
       ...(typeof to === 'number'
         ? [
             found.chosen + found.mayBeChosen === 0
-              ? `${to}% is no store now. New stores can be added.`
-              : `${to}% is ${count(found.chosen, 'store')} now${found.mayBeChosen ? `, maybe ${found.mayBeChosen} more (plan unknown)` : ''}. New stores can be added.`,
+              ? `${to}%: no store now. New stores may get it too.`
+              : `${to}% is ${count(found.chosen, 'store')} now${found.mayBeChosen ? `, maybe ${found.mayBeChosen} more (plan unknown)` : ''}. New stores may get it too.`,
             'Our test stores have it too. They aren’t counted in the percentage.',
           ]
         : []),

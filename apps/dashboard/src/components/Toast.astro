@@ -37,7 +37,7 @@ const says = !first
       ? `Trying again${place}`
       : `Saved. You ${saved.length > 1 ? changeText(first, count(saved.length, 'store')) : changeText(first)}`;
 const but = missed
-  ? `${first ? `${count(missed, 'other')} not` : 'Not'} saved: someone else changed ${missed === 1 ? 'it' : 'them'}`
+  ? `${first ? `${count(missed, 'other')} not` : 'Not'} saved: ${missed === 1 ? 'it has' : 'they have'} changed`
   : '';
 ---
 

@@ -120,7 +120,7 @@ const hint = (stores: readonly FeatureStore[]) =>
       <section class="card mb-6">
         <div class="verdict">
           <span class="tile wait"><Pause class="icon" aria-hidden="true" /></span>
-          <div class="text"><p class="big">Paused{pause.since && ` ${since(pause.since)}`}</p><p class="quiet small">Only {plans} has it. {pause.stores.length ? `Gets it back after resume: ${count(pause.stores.length, 'store')}.` : 'No store lost it.'}</p></div>
+          <div class="text"><p class="big">Paused{pause.since && ` ${since(pause.since)}`}</p><p class="quiet small">Only {plans} has it. {pause.stores.length ? `Gets it back after resume: ${count(pause.stores.length, 'store')}.` : 'No store here lost it.'}</p></div>
         </div>
       </section>
     )}

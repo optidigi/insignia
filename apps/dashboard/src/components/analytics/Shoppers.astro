@@ -42,5 +42,5 @@ const was = before?.ended.percent ?? null;
     )
   }
   {!apart && failures.state === 'read' && <Fragment><h3 class="sub">Problems for shoppers</h3><Failures query={query} failures={failures} /></Fragment>}
-  {now && now.left.known > 0 && now.left.unknown > 0 && <p class="note mt-4!">Left at an unknown step: {now.left.unknown.toLocaleString('en-GB')}</p>}
+  {now && now.left.known > 0 && now.left.unknown > 0 && <p class="note mt-4!">Percentages are of {now.left.known.toLocaleString('en-GB')} known exits. Unknown how it ended: {now.left.unknown.toLocaleString('en-GB')}.</p>}
 </Panel>

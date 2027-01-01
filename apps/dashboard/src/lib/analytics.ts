@@ -105,7 +105,7 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
       return {
         icon: 'down',
         tone: 'wait',
-        says: `${count(stores.length, 'store')} lost half of ${stores.length === 1 ? 'its' : 'their'} orders or more`,
+        says: `${count(stores.length, 'store')} ${stores.length === 1 ? 'sells' : 'sell'} half as much as before, or less`,
         names: stores.map(({ orders, ...store }) => ({
           store,
           note: `${text(orders.now)}, ${wasText(orders.before)}`,

@@ -54,7 +54,7 @@ export const STORE_STOP_WORDS: Record<StoreStopStatus, Story & { todo: string }>
   },
   403: {
     title: 'This store may be blocked by Shopify',
-    what: 'Shopify closed the store for fraud, refuses our access, or a permission is missing. Insignia can’t read orders or change products.',
+    what: 'One of three: Shopify refuses our access, a permission is missing, or Shopify closed the store for fraud. Insignia can’t read orders or change products.',
     state: 'bad',
     todo: `Ask the store to open Insignia once. ${severalStores}`,
     next: refused.next,
@@ -123,7 +123,7 @@ const CLASSES: Record<RuntimeErrorClass, Story> = {
   },
   ANALYTICS_DELETION_UNAVAILABLE: {
     title: 'Statistics of a store not deleted',
-    what: 'The store’s data is deleted here, but not yet at PostHog. Tried again by itself.',
+    what: 'The store’s data is deleted here, but not yet at PostHog. Insignia tries again by itself.',
     state: 'bad',
     todo: `Check Insignia’s key in PostHog. If it works: ${COPY_REPORT}`,
     next: 'Check the key in PostHog',
@@ -338,7 +338,7 @@ export function explainError(name: string, value: string): ErrorWords {
     return {
       ...tell({
         title: `${who} didn’t answer`,
-        what: 'Tried again by itself.',
+        what: 'Insignia tries again by itself.',
         state: 'wait',
         todo: `Nothing. If it keeps coming back, check ${status}.`,
         next: 'Nothing to do',

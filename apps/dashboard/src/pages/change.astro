@@ -73,7 +73,7 @@ const parent = back.startsWith('/stores') ? '/stores' : '/errors';
       {store && <p slot="under" class="quiet wrap-anywhere">{shortDomain(store.domain)}</p>}
       <form method="post" action={inView(changeUrl(change))}>
         <div class="stack">
-          {failed && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{meanwhile ? 'Not saved: someone else changed this. Check it and save again.' : 'Not saved. Check the marked field.'}</p>}
+          {failed && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{meanwhile ? 'Not saved: this has changed. Check it and save again.' : 'Not saved. Check the marked field.'}</p>}
           <p data-failed hidden role="alert" class="border border-bad p-3">Not sent: no connection. Try again.</p>
           <dl class="pairs">
             <dt>Now</dt><dd>{text.now}</dd>

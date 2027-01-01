@@ -1,7 +1,6 @@
 ---
 import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
-import { count } from '../../lib/format.ts';
 import Ranks from '../Ranks.astro';
 import StoresLink from '../StoresLink.astro';
 import FirstOrders from './FirstOrders.astro';
@@ -40,7 +39,7 @@ const sells = (sold: number, all: number) =>
   {
     firstOrder.state === 'read' && firstOrder.median !== null && (
       <Fragment>
-        <h3 class="sub">Days to the first order: half of {firstOrder.days.length} stores within {count(firstOrder.median, 'day')}</h3>
+        <h3 class="sub">Days to the first order: {firstOrder.median} or less for half of the {firstOrder.days.length} stores that sold</h3>
         <FirstOrders days={firstOrder.days} median={firstOrder.median} />
       </Fragment>
     )

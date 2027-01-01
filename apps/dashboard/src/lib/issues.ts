@@ -89,7 +89,7 @@ export function problemIssue({ first, all }: ProblemGroup): Issue {
     next: first.asked
       ? issueStates[told]
       : !first.needsUs && !isStoreStop(first)
-        ? 'Tried again by itself'
+        ? 'Insignia tries again by itself'
         : passOn
           ? COPY_REPORT_SHORT
           : words.next,
@@ -132,7 +132,7 @@ export const isError = (issue: Issue): issue is ErrorIssue => 'error' in issue;
 export function issueTitle({ title, firstAt, problems: [first] }: Issue, now: Date): string {
   if (!first?.dueAt) return title;
   const left = daysLeft(firstAt, now);
-  return left ? `${count(left, 'day')} left to ${workDue(first)}` : `Deadline over: ${workDue(first)}`;
+  return left ? `${count(left, 'day')} left to ${workDue(first)}` : `Deadline over to ${workDue(first)}`;
 }
 /** The time in a list: how long a problem has been there, or when an error was seen last. */
 export const listedAt = (issue: Issue) => (isError(issue) ? issue.lastAt : issue.firstAt);

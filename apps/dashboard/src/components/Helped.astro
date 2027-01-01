@@ -38,7 +38,7 @@ const about = ({ help }: (typeof rows)[number]) =>
     !same && (help.days ? `${count(help.days, 'day')} before and since` : 'just given'),
     help.tooNew && 'too new to compare',
     help.before === null && !help.tooNew && help.days > 0 && 'given too long ago to compare',
-    !pausedAll && help.resumedAt && `paused until ${resumed(help.resumedAt)}`,
+    !pausedAll && help.resumedAt && `was paused, resumed on ${resumed(help.resumedAt)}`,
   ]
     .filter((text) => !!text)
     .join(' · ');
@@ -46,7 +46,7 @@ const uncounted = used.state === 'read' ? helped.filter(({ store }) => !store.us
 const unknown = startUnknown ? `Start date unknown: ${count(startUnknown, 'store')}.` : '';
 const notes = [
   'Sales and seasons change orders too.',
-  pausedAll && `Paused until ${resumed(pausedAll)}.`,
+  pausedAll && `Was paused, resumed on ${resumed(pausedAll)}.`,
   used.state === 'read' && helped.some(({ help }) => help.given < usedFrom) && `Use counted from ${dayName(usedFrom)}.`,
   uncounted > 0 &&
     (Astro.locals.view === 'test'

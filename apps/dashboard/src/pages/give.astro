@@ -73,7 +73,7 @@ if (saving && change && preview && !Object.values(problems).includes(true)) {
 }
 if (saving) Astro.response.status = meanwhile || !preview ? 409 : 422;
 const failed = meanwhile
-  ? 'Not saved: someone else changed this. Check it and save again.'
+  ? 'Not saved: this has changed. Check it and save again.'
   : problems.end || problems.same
     ? 'Not saved. Check the marked field.'
     : 'Not saved. Check what changes and save again.';

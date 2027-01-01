@@ -39,7 +39,9 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
       name: 'Shopify',
       state: long ? 'bad' : 'wait',
       says: `Can’t reach ${shopify.unreachable} of ${count(shopify.stores, 'store')}, for ${duration(age(shopify.since))}`,
-      todo: long ? `Check shopifystatus.com. If Shopify works: ${COPY_REPORT}` : 'Tried again every 5 minutes.',
+      todo: long
+        ? `Check shopifystatus.com. If Shopify works: ${COPY_REPORT}`
+        : 'Insignia tries again every 5 minutes.',
       listed: true,
     });
   }
@@ -59,7 +61,7 @@ export function systemChecks(system: SystemOverview, now: Date): Check[] {
       ? {
           name: 'Backup',
           state: old ? 'bad' : 'good',
-          says: monitor.backupAt ? `Last backup ${duration(age(monitor.backupAt))} ago` : 'No backup found',
+          says: monitor.backupAt ? `Last good backup ${duration(age(monitor.backupAt))} ago` : 'No good backup found',
           ...(old && { todo: COPY_REPORT }),
         }
       : { name: 'Backup', state: 'unknown', says: 'The server doesn’t answer' },

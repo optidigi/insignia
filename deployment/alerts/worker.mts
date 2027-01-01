@@ -181,15 +181,22 @@ const COMPONENT_NAMES: Record<Details['component'], string> = {
   shopify: 'Shopify',
   watchdog: 'Server monitor',
 };
+/** What the number counts. The other components only say yes or no. */
+const COUNT_NAMES: Partial<typeof COMPONENT_NAMES> = {
+  processing: 'Items stuck',
+  deletion: 'Items too late',
+  shopify: 'Stores not reached',
+};
 const noticeMail = (details: Details, now: number): Mail => {
   const { component, event, evidence, count: found } = details;
   const problem = evidence === 'unknown' ? 'unknown' : 'problem';
   const says = { problem, reminder: `still ${evidence === 'unknown' ? 'unknown' : 'a problem'}`, recovery: 'solved' }[
     event
   ];
+  const counted = evidence !== 'unknown' && COUNT_NAMES[component];
   return {
     subject: `[Insignia production] ${COMPONENT_NAMES[component]}: ${says}`,
-    text: `${COMPONENT_NAMES[component]}: ${says}\nNumber: ${found}\n\nDashboard: https://dashboard.insigniacustomizer.com/system\n\nTime: ${new Date(now).toISOString()}\nCodes: ${component} ${event} ${evidence} ${details.severity} ${details.incidentId}`,
+    text: `${COMPONENT_NAMES[component]}: ${says}${counted ? `\n${counted}: ${found}` : ''}\n\nDashboard: https://dashboard.insigniacustomizer.com/system\n\nTime: ${new Date(now).toISOString()}\nCodes: ${component} ${event} ${evidence} ${details.severity} ${details.incidentId}`,
   };
 };
 function validPayload(payload: unknown, heartbeat: boolean): payload is Payload {
