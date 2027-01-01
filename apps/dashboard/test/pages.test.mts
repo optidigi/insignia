@@ -170,6 +170,45 @@ test('Analytics and Stores give the same numbers for the same choice, and lead t
   }
 });
 
+test('the menu has App and Website under Analytics, open on both', async () => {
+  const menuOf = async (path: string) => {
+    const { html } = await ask('busy', path);
+    const [group = ''] = /<details class="folding"[\s\S]*?<\/details>/.exec(html) ?? [];
+    return {
+      open: /^<details[^>]* open/.test(group),
+      marked: /<summary[^>]* aria-current="true"/.test(group),
+      pages: [...group.matchAll(/<a href="([^"]*)"(?: aria-current="(\w+)")?[^>]*>\s*(\w+)/g)].map((link) =>
+        link.slice(1),
+      ),
+      title: /<h1[^>]*>([^<]*)/.exec(html)?.[1],
+    };
+  };
+  const app = ['/analytics', undefined, 'App'];
+  const website = ['/website', undefined, 'Website'];
+  const on = ([href, , name]: typeof app, current: string) => [href, current, name];
+  const chosen = { open: true, marked: true };
+  assert.deepEqual(await menuOf('/analytics'), { ...chosen, pages: [on(app, 'page'), website], title: 'Analytics' });
+  assert.deepEqual(await menuOf('/website'), { ...chosen, pages: [app, on(website, 'page')], title: 'Website' });
+  assert.deepEqual((await menuOf('/website/visitors')).pages, [app, on(website, 'true')]);
+  assert.deepEqual(await menuOf('/features'), {
+    open: false,
+    marked: false,
+    pages: [app, website],
+    title: 'Features',
+  });
+  assert.deepEqual(
+    (await menuOf('/test')).pages.map(([href]) => href),
+    ['/test/analytics', '/test/website'],
+  );
+});
+
+test('the search finds both parts of Analytics by name', async () => {
+  const found = async (search: string) =>
+    textOf((await ask('busy', `/stores/find?search=${search}`)).html).match(/Analytics · \w+/g);
+  assert.deepEqual(await found('analytics'), ['Analytics · App', 'Analytics · Website']);
+  assert.deepEqual(await found('website'), ['Analytics · Website']);
+});
+
 test('a finding opens exactly its stores, and says how many', async () => {
   let opened = 0;
   for (const [sample, path] of [

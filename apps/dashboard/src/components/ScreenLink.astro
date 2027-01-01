@@ -1,0 +1,15 @@
+---
+import type { Screen } from '../lib/screens.ts';
+
+interface Props extends Screen {
+  current: 'page' | 'true' | undefined;
+}
+const { href, to, name, icon: Mark, open = 0, current } = Astro.props;
+---
+
+<li>
+  <a href={Astro.locals.inView(to || href)} aria-current={current} class="nav">
+    {Mark && <Mark class="icon" aria-hidden="true" />}{name}
+    {open > 0 && <b>{open}<span class="sr-only"> open</span></b>}
+  </a>
+</li>

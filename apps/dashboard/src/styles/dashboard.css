@@ -330,6 +330,27 @@
       font-variant-numeric: tabular-nums;
     }
   }
+  .folding {
+    .turn {
+      margin-left: auto;
+      transition: rotate 0.15s;
+    }
+    > ul {
+      display: grid;
+      gap: 4px;
+      margin-top: 4px;
+      .nav {
+        padding-left: 32px;
+      }
+    }
+    /* Its chosen page has the mark then. */
+    &[open] > summary {
+      background: none;
+      > .turn {
+        rotate: 180deg;
+      }
+    }
+  }
   .who {
     position: relative;
     margin-top: 12px;
@@ -2046,6 +2067,7 @@
 
   @media (hover: hover) {
     .nav:not([aria-current]):hover,
+    .folding > summary:hover,
     .who > summary:hover,
     .button:hover,
     .find:hover {
