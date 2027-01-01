@@ -139,7 +139,47 @@ document.addEventListener('click', (event) => {
   if (button) copy(button);
 });
 
+/* A choice on a page opens that page again: what was pressed stays on its spot, and so does the keyboard. */
 const PLACE = 'place';
+type Place = { top: number; pressed?: { bar: number | undefined; spot: [number, number] | false } };
+function keepPlace(pressed?: Element) {
+  const place: Place = { top: scrollY };
+  if (pressed) {
+    const { left, top, width, height } = pressed.getBoundingClientRect();
+    place.pressed = {
+      bar: pressed.closest('.bar')?.getBoundingClientRect().top,
+      spot: pressed.matches(':focus-visible') && [left + width / 2, top + height / 2],
+    };
+  }
+  sessionStorage.setItem(PLACE, JSON.stringify(place));
+}
+function takePlace({ top, pressed }: Place) {
+  let least = top;
+  let to = top;
+  const bar = one('.bar');
+  if (bar && pressed?.bar !== undefined) {
+    // What is above the bar can be higher now. A bar that sticks keeps its spot further down too.
+    least = bar.getBoundingClientRect().top + scrollY - pressed.bar;
+    to = pressed.bar > Number.parseFloat(getComputedStyle(bar).top) + 1 ? least : Math.max(top, least);
+  }
+  // Also when there is less on the page now.
+  if (pressed) document.body.style.minHeight = `${least + innerHeight}px`;
+  scrollTo({ top: to, behavior: 'instant' });
+  if (!pressed?.spot) return;
+  const link = document.elementFromPoint(...pressed.spot)?.closest('a');
+  link?.focus({ preventScroll: true });
+}
+const pathOf = (address: string) => address.replace(/[?#].*/, '');
+document.addEventListener('click', (event) => {
+  const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
+  if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  sessionStorage.removeItem(PLACE);
+  if (!link.closest('main') || link.dataset.jumps !== undefined) return;
+  if (!link.closest('.tabs') && pathOf(link.href) !== pathOf(location.href)) return;
+  // Its anchor is for without JavaScript.
+  link.hash = '';
+  keepPlace(link);
+});
 document.addEventListener('submit', async (event) => {
   const form = event.target as HTMLFormElement;
   const { submitter } = event;
@@ -154,7 +194,7 @@ document.addEventListener('submit', async (event) => {
         form.dataset.opens,
         form.closest('dialog'),
       );
-    }
+    } else if (form.closest('main') && form.getAttribute('action') === location.pathname) keepPlace(form);
     return;
   }
   if (form.dataset.appearance !== undefined && submitter instanceof HTMLButtonElement) {
@@ -164,14 +204,14 @@ document.addEventListener('submit', async (event) => {
   form.dataset.sent = 'yes';
   submitter?.setAttribute('aria-busy', 'true');
   // It comes back to this page, where it was.
-  if (form.dataset.stays !== undefined) return sessionStorage.setItem(PLACE, String(scrollY));
+  if (form.dataset.stays !== undefined) return keepPlace();
   const dialog = form.closest('dialog');
   if (!dialog) return;
   event.preventDefault();
   try {
     const response = await fetch(form.getAttribute('action') ?? '', { method: 'POST', body: fields(form, submitter) });
     if (response.redirected) {
-      sessionStorage.setItem(PLACE, String(scrollY));
+      keepPlace();
       if (form.dataset.goes !== undefined) {
         const next = readPanel(await response.text());
         if (!next) return location.replace(response.url);
@@ -289,9 +329,10 @@ if (here.searchParams.has('saved') || here.searchParams.has('missed')) {
   here.searchParams.delete('saved');
   here.searchParams.delete('missed');
   history.replaceState(history.state, '', here);
-  scrollTo({ top: Number(sessionStorage.getItem(PLACE)), behavior: 'instant' });
 }
+const kept = sessionStorage.getItem(PLACE);
 sessionStorage.removeItem(PLACE);
+if (kept) takePlace(JSON.parse(kept));
 const toast = one<HTMLElement>('[data-toast]');
 if (toast) {
   one('[data-toast-close]', toast)?.addEventListener('click', (event) => {

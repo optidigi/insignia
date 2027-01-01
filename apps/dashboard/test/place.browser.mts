@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { type Browser, type BrowserContextOptions, chromium, type Locator, type Page } from 'playwright';
+import { type App, startApp } from './app.mts';
+
+let app: App;
+let browser: Browser;
+before(async () => {
+  [app, browser] = await Promise.all([startApp('astro.sample.config.ts'), chromium.launch()]);
+});
+after(() => Promise.all([app?.stop(), browser?.close()]));
+
+const computer = { viewport: { width: 1440, height: 900 } };
+const phone = { viewport: { width: 390, height: 844 }, hasTouch: true };
+async function open(options: BrowserContextOptions, sample = 'busy') {
+  const page = await (await browser.newContext(options)).newPage();
+  page.setDefaultTimeout(8000);
+  await page.goto(`${app.base}/?sample=${sample}`);
+  return page;
+}
+const placeOf = async (page: Page, what: Locator) => ({
+  scroll: await page.evaluate(() => scrollY),
+  top: Math.round((await what.boundingBox())?.y ?? Number.NaN),
+});
+const scrollPage = (page: Page, top: number) => page.evaluate((y) => scrollTo(0, y), top);
+async function press(page: Page, link: Locator) {
+  const opened = page.waitForEvent('load');
+  await link.click();
+  await opened;
+}
+const figures = (page: Page) => page.locator('#numbers .figures a');
+
+for (const [name, options] of Object.entries({ computer, phone }))
+  test(`each number of Analytics opens on the spot, on a ${name}`, async () => {
+    const page = await open(options);
+    for (const from of [0, 150])
+      for (const at of [1, 2, 3, 4, 0]) {
+        await page.goto(`${app.base}/analytics${at ? '' : '?show=new'}`);
+        await scrollPage(page, from);
+        const number = figures(page).nth(at);
+        const was = await placeOf(page, number);
+        assert.equal(was.scroll, from);
+        await press(page, number);
+        assert.equal(await number.getAttribute('aria-current'), 'true');
+        assert.deepEqual(await placeOf(page, number), was, `number ${at + 1} from ${from}`);
+      }
+    await page.context().close();
+  });
+
+test('a period, filter, tab and order leave the page where it is', async () => {
+  const page = await open(phone);
+  for (const [path, selector] of [
+    ['/analytics', '.bar .period a:last-child'],
+    ['/stores', '.bar .period a:last-child'],
+    ['/stores', 'th.named a'],
+    ['/website', '.bar .period a:last-child'],
+    ['/website', '.tabs a:last-child'],
+    ['/website/visitors', '.heading .period a:last-child'],
+    ['/errors', '.tabs a:last-child'],
+  ] as const) {
+    await page.goto(app.base + path);
+    await scrollPage(page, 120);
+    const link = page.locator(selector);
+    const { top } = await placeOf(page, link);
+    await press(page, link);
+    assert.equal((await placeOf(page, link)).top, top, `${path} ${selector}`);
+  }
+  await page.goto(`${app.base}/stores`);
+  await page.locator('.listing-foot').scrollIntoViewIfNeeded();
+  const scroll = await page.evaluate(() => scrollY);
+  await press(page, page.locator('.listing-foot'));
+  assert.equal(await page.evaluate(() => scrollY), scroll);
+  await press(page, page.locator('.listing td a').first());
+  assert.equal(await page.evaluate(() => scrollY), 0, 'another page opens at its top');
+  await page.context().close();
+});
+
+test('a number stays when there is less below it', async () => {
+  const page = await open(phone, 'one');
+  await page.goto(`${app.base}/analytics`);
+  await scrollPage(page, 10_000);
+  const last = figures(page).last();
+  await last.evaluate((link) => scrollBy(0, link.getBoundingClientRect().top - 100));
+  const was = await placeOf(page, last);
+  await press(page, last);
+  assert.deepEqual(await placeOf(page, last), was);
+  await page.context().close();
+});
+
+test('the keyboard, Back and Forward, and a shared address keep their place', async () => {
+  const page = await open(computer);
+  await page.goto(`${app.base}/analytics`);
+  await scrollPage(page, 150);
+  await figures(page).nth(1).focus();
+  const opened = page.waitForEvent('load');
+  await page.keyboard.press('Enter');
+  await opened;
+  const address = page.url();
+  assert.equal(address, `${app.base}/analytics?show=selling`);
+  assert.equal(
+    await figures(page)
+      .nth(1)
+      .evaluate((link) => link === document.activeElement),
+    true,
+  );
+  await scrollPage(page, 60);
+  await page.goBack();
+  await page.waitForFunction(() => scrollY === 150);
+  assert.equal(await figures(page).first().getAttribute('aria-current'), 'true');
+  await page.goForward();
+  await page.waitForFunction(() => scrollY === 60);
+  await page.context().close();
+
+  const plain = await open({ ...computer, javaScriptEnabled: false });
+  await plain.goto(address);
+  assert.equal(await figures(plain).nth(1).getAttribute('aria-current'), 'true');
+  await press(plain, figures(plain).nth(2));
+  assert.equal(await figures(plain).nth(2).getAttribute('aria-current'), 'true');
+  assert.equal(await figures(plain).nth(2).isVisible(), true);
+  await plain.context().close();
+});

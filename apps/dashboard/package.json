@@ -10,6 +10,7 @@
     "build": "astro check && astro build",
     "build:sample": "astro build --config astro.sample.config.ts",
     "test": "node --test test/*.test.mts",
+    "test:browser": "node --test test/*.browser.mts",
     "start": "node dist/server/entry.mjs",
     "start:sample": "node dist-sample/server/entry.mjs"
   },
@@ -30,6 +31,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
+    "playwright": "1.66.1",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3"
   }
