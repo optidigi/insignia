@@ -67,7 +67,7 @@ Error mails need PostHog. So that silence doesn't look like "all is well", the a
 
 That is about 720 calls a month; PostHog gives 10,000 for free. To see that it works, restart the worker or wait an hour: `lastPulseAt` in `/v1/status` gets a time.
 
-When statistics stop on purpose, first turn that destination off, then send the same request yourself with `"state": "off"`. That ends the watch and an open warning. The next pulse starts it again.
+When statistics stop on purpose, or you go back to a worker without the pulse, first turn that destination off, then send the same request yourself with `"state": "off"`. That ends the watch and an open warning. The next pulse starts it again.
 
 **Only fix forward.** While a warning about the pulse is open, a Worker from before it can't read the stored state and mails nothing any more.
 

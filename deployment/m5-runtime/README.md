@@ -221,7 +221,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 **Product presence** (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables). Marks setups whose product was deleted in Shopify, and logs `product_presence` with a count. `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is a failed read of one shop: nothing is written, and it is tried again after an hour. No answer from Shopify or a refused token (401) is a warning the first time and an error the second.
 
-**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. To switch on:
+**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. Before you switch them off, or go back to a worker without the hourly pulse, [end its watch](../alerts/README.md#a-pulse-through-posthog). To switch on:
 
 1. The privacy texts are live, and the owner has checked again whether merchants need 30 days' notice.
 2. A PostHog project in the EU for production only, with **Discard client IP data** on; otherwise it stores our server's address with each event. Turn error tracking on there, with a monthly spending limit for it.
