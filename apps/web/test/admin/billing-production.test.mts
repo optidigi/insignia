@@ -669,7 +669,15 @@ test('billing shows what the switches give, under the name and price of the plan
 
 test('a failed read from Shopify is reported with its store, whose statistics choice decides', async () => {
   const reports: { value: string; shopId?: string | undefined }[] = [];
-  const usage = { enabled: true, track() {}, trackSite() {}, countDesigner() {}, pulse() {}, stop: async () => {} };
+  const usage = {
+    enabled: true,
+    track() {},
+    refused() {},
+    trackSite() {},
+    countDesigner() {},
+    pulse() {},
+    stop: async () => {},
+  };
   const before = process.listeners('uncaughtException');
   reportProcessErrors({ ...usage, reportError: (report) => void reports.push(report) }, 'server');
   for (const listener of process.listeners('uncaughtException'))

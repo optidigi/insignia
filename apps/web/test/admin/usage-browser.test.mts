@@ -204,26 +204,30 @@ test('the theme status counts again only when it changed', { timeout: 40_000 }, 
       app: {
         extensions: async () => {
           Object.assign(window, { themeReads: Number(Reflect.get(window, 'themeReads')) + 1 });
-          return Reflect.get(window, 'themeAnswer');
+          const themeAnswer = Reflect.get(window, 'themeAnswer');
+          if (!themeAnswer) throw new Error('no answer');
+          return themeAnswer;
         },
       },
     });
   }, embed('available'));
   await f.page.goto(`${f.base}/admin/settings/storefront`);
-  const comeBack = async (reads: number) => {
+  const comeBack = async (reads: number, phase = 'ready') => {
     await f.page.evaluate(() => {
       window.dispatchEvent(new Event('blur'));
       window.dispatchEvent(new Event('focus'));
     });
     await f.page.waitForFunction((count) => Reflect.get(window, 'themeReads') === count, reads);
-    await f.page.locator('[data-storefront-phase="ready"]').waitFor();
+    await f.page.locator(`[data-storefront-phase="${phase}"]`).waitFor();
   };
   await f.page.locator('[data-storefront-phase="ready"]').waitFor();
   await comeBack(2);
   await f.page.evaluate((answer) => Object.assign(window, { themeAnswer: answer }), embed('active'));
   await comeBack(3);
-  await until(() => named('theme_status_seen').length === 2);
-  assert.deepEqual(named('theme_status_seen'), [{ status: 'available' }, { status: 'active' }]);
+  await f.page.evaluate(() => Object.assign(window, { themeAnswer: null }));
+  await comeBack(4, 'failed');
+  await until(() => named('theme_status_seen').length === 3);
+  assert.deepEqual(named('theme_status_seen'), [{ status: 'available' }, { status: 'active' }, { status: 'unknown' }]);
 });
 
 test('going to Shopify’s plan page counts, and still happens when the report hangs', { timeout: 40_000 }, async (t) => {

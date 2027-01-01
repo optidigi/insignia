@@ -25,6 +25,7 @@ async function send(
   const response = await handleUsageEvent(request, adminServices({ authenticate }), {
     enabled,
     track,
+    refused: (name) => void tracked.push(['refused', name]),
     reportError: (error, complete) => void tracked.push([error, complete]),
   });
   assert.equal(response.status, 204, 'every answer is the same');
@@ -68,12 +69,7 @@ test('anything but one listed browser event is dropped before the session is loo
     { name: 'product_published', properties: { first: true } },
     { name: 'order_card_opened', properties: {} },
     { name: 'artwork_email_sent', properties: {} },
-    { name: 'plans_asked', properties: { screen: 'orders', reason: 'Shirt for Jan' } },
     { name: 'store_uninstalled', properties: {} },
-    { ...opened, properties: { screen: 'home', url: 'https://example.com' } },
-    { ...opened, properties: { screen: 'Shirt for Jan' } },
-    { ...opened, shopId: 'another', staffId: 'another' },
-    { ...opened, once: 'a' },
     [opened],
     [opened, opened],
     'not json',
@@ -84,6 +80,21 @@ test('anything but one listed browser event is dropped before the session is loo
   assert.deepEqual(await send(opened, { authenticate, enabled: false }), [], 'tracking is off');
   assert.deepEqual(await send(opened, { authenticate, headers: { Origin: 'https://evil.example' } }), []);
   assert.deepEqual(await send(opened, { authenticate, headers: { 'Content-Type': 'text/plain' } }), []);
+});
+
+test('of one of our events that is refused only the name is logged, and only for a valid session', async () => {
+  for (const body of [
+    { ...opened, properties: { screen: 'home', url: 'https://example.com' } },
+    { ...opened, properties: { screen: 'Shirt for Jan' } },
+    { ...opened, shopId: 'another', staffId: 'another' },
+    { ...opened, once: 'a' },
+  ]) {
+    assert.deepEqual(await send(body), [['refused', 'screen_opened']], JSON.stringify(body));
+    assert.deepEqual(await send(body, { authenticate: async () => null }), []);
+  }
+  assert.deepEqual(await send({ name: 'publish_refused', properties: { code: 'PLAN_FEATURE_REQUIRED' } }), [
+    ['refused', 'publish_refused'],
+  ]);
 });
 
 test('without a valid session nothing is counted', async () => {

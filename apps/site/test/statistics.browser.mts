@@ -571,6 +571,44 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.deepEqual(errors, []);
   });
 
+  for (const followed of [false, true])
+    test(`counts each request button and the steps of the Designer demo ${followed ? 'also after a yes' : 'for everyone'}`, async () => {
+      const { site, page, errors } = await open();
+      if (followed) {
+        await toQuestion(page);
+        await question(page).getByRole('button', { name: 'Allow all' }).click();
+        await until(() => site.posthog.length > 0, 'nothing followed the yes');
+      }
+      // No mail program opens.
+      await page.evaluate(() => addEventListener('click', (event) => event.preventDefault()));
+      const access = page.getByRole('link', { name: 'Request access' });
+      for (let index = 0; index < (await access.count()); index++) await access.nth(index).click();
+      for (const plan of ['Free', 'Standard', 'Pro'])
+        await page.getByRole('link', { name: `Ask about ${plan}`, exact: true }).click();
+
+      await page.locator('#demo .launch').click();
+      const designer = page.frameLocator('dialog.designer iframe');
+      const next = designer.locator('.panel-footer .primary-button');
+      await next.click();
+      await designer.locator('#quantity-0-M').fill('2');
+      await next.click();
+      await designer.locator('.cart-button').click();
+
+      const buttons = ['request_access', 'ask_free', 'ask_standard', 'ask_pro'].map((button) => ({ button }));
+      const steps = ['quantities', 'review', 'cart'].map((step) => ({ step }));
+      const counted = (wanted: string) =>
+        site.counted.filter(([name]) => name === wanted).map(([, properties]) => properties);
+      const sent = (wanted: string, key: string) =>
+        site.posthog.filter(({ event }) => event === wanted).map(({ properties }) => ({ [key]: properties[key] }));
+      await until(() => counted('site_designer_reached').length === 3, 'not every step was counted');
+      assert.deepEqual(counted('site_button_pressed'), buttons);
+      assert.deepEqual(counted('site_designer_reached'), steps);
+      if (followed) await until(() => sent('web_designer_reached', 'step').length === 3, 'not every step was sent');
+      assert.deepEqual(sent('web_button_pressed', 'button'), followed ? buttons : []);
+      assert.deepEqual(sent('web_designer_reached', 'step'), followed ? steps : []);
+      assert.deepEqual(errors, []);
+    });
+
   test('counts an address that does not exist, without the address', async () => {
     for (const [address, language, home] of [
       ['/secret-page', 'en', '/'],

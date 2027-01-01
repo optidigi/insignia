@@ -34,6 +34,7 @@ import { productNumber } from '../shared/product-number.ts';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { showAfterDialog } from '../shared/scroll-in-page.ts';
 import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing';
+import { reportUsageOnce } from '../shared/usage.ts';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import { LegacyVariantPhotoError } from './legacy-variant-photos';
 import { createLibraryMethod } from './method-catalog-transport';
@@ -604,6 +605,9 @@ function SelectedProductContainer({
   const eligibility = view?.config?.publishEligibility;
   /** FREE_PRODUCT_TAKEN also covers a publish the saved view made ineligible. */
   const planFull = rejected?.code === 'FREE_PRODUCT_TAKEN';
+  /** The server counts its own refusal, and `publish` below one that the saved view gave. */
+  const planFullCounted = useRef(false);
+  if (planFull) planFullCounted.current = true;
   const detail = eligibility && !eligibility.allowed ? publishBlockedText(eligibility.refusalCode, t) : null;
   const place = usePlanPlace({
     productId,
@@ -812,6 +816,7 @@ function SelectedProductContainer({
             ? {
                 planFull: {
                   places: place.places,
+                  counted: planFullCounted.current,
                   recheck: () => {
                     billing.refresh();
                     requestStatusCheck((count) => count + 1);
@@ -1052,6 +1057,9 @@ function SelectedProductContainer({
                 publishSaved.current = await observe(error.view);
                 const rejection = blockedPublicationRejection(error.view, Date.now());
                 if (rejection) {
+                  // No publish was sent, so the server had nothing to count.
+                  if (rejection.code === 'FREE_PRODUCT_TAKEN' && !planFullCounted.current)
+                    reportUsageOnce('publish_refused', { code: 'FREE_PRODUCT_TAKEN' });
                   setRemote({ kind: 'rejected', rejection });
                   throw Object.assign(new Error(rejection.reason), { status: 422, code: rejection.code });
                 }

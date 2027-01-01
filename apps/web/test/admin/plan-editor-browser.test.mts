@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { Page, Route } from 'playwright';
 import { type PlanStore, planStore } from './support/plan-store.mts';
 import { draft, editName, fixture, selectedConfigView, setup, storedIntent } from './support/selected-browser.mts';
+import { until, usageReports } from './support/usage-reports.mts';
 
 // #1332: the editor of a product that a plan with a limit leaves out, or that finds no free place when it is published.
 const reached = 'Product limit reached';
@@ -19,7 +20,8 @@ async function open(
   store: Omit<PlanStore, 'published'> & { published?: number },
   { knows = true, version = '1' } = {},
 ) {
-  const f = await fixture(t, { shopifyModal: true, billing: {} });
+  const f = await fixture(t, { shopifyModal: true, billing: {}, usage: true });
+  const reports = await usageReports(f.page);
   const state = await planStore(f.page, { published: 5, ...store });
   const server = { publishes: 0 };
   const included = () =>
@@ -52,7 +54,7 @@ async function open(
     return route.fulfill({ json: view });
   });
   await f.open();
-  return { f, page: f.page, state, server };
+  return { f, page: f.page, state, server, refusals: () => reports.named('publish_refused') };
 }
 const notice = (page: Page) => page.locator('[data-plan-place]');
 const row = (page: Page, title: string) => page.locator('.choose-products__row').filter({ hasText: title });
@@ -193,9 +195,10 @@ test('what another tab saved does not replace the product behind the open window
 test('a full plan is said in the publish dialog, which leads to the window with this product in it', {
   timeout: 40000,
 }, async (t) => {
-  const { page, state, server } = await open(t, { places: 3, plan: 'current', editor: 'draft' });
+  const { page, state, server, refusals } = await open(t, { places: 3, plan: 'current', editor: 'draft' });
   await settled(page, state);
   assert.equal(await notice(page).count(), 0, 'nothing before the merchant publishes');
+  assert.deepEqual(refusals(), []);
   await openReview(page);
   const review = page.locator('s-modal').filter({ has: page.locator('[data-plan-full]') });
   await review.getByText(used(3), { exact: true }).waitFor();
@@ -205,6 +208,8 @@ test('a full plan is said in the publish dialog, which leads to the window with 
     'Choose products',
   ]);
   assert.equal(await review.getByRole('button', { name: 'Publish', exact: true, disabled: true }).count(), 1);
+  await until(() => refusals().length > 0);
+  assert.deepEqual(refusals(), [{ code: 'FREE_PRODUCT_TAKEN' }]);
   await review.getByRole('button', { name: 'Choose products', exact: true }).click();
   await row(page, 'Synthetic selected hoodie').waitFor();
   assert.equal(await page.locator('[data-plan-full]').count(), 0, 'one window at a time');
@@ -263,7 +268,7 @@ test('a publish refused because the plan is full says so, and the next publish r
   timeout: 40000,
 }, async (t) => {
   // The plan filled up after the page was read, so only the publish itself finds out.
-  const { f, page, state } = await open(
+  const { f, page, state, refusals } = await open(
     t,
     { published: 3, places: 4, plan: 'current', editor: 'draft' },
     { knows: false },
@@ -294,6 +299,42 @@ test('a publish refused because the plan is full says so, and the next publish r
   await openReview(page);
   await page.locator('[data-plan-full]').getByRole('button', { name: 'Choose products', exact: true }).click();
   await row(page, 'Synthetic selected hoodie').waitFor();
+  assert.deepEqual(refusals(), [], 'the server counted this one');
+});
+
+test('a plan that turns out to be full after the save counts once, also when the publish review opens again', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, state, server, refusals } = await open(
+    t,
+    { published: 3, places: 4, plan: 'current', editor: 'draft' },
+    { knows: false },
+  );
+  await settled(page, state);
+  let saved: typeof draft | undefined;
+  await page.route('**/api/admin/products/111/config', (route: Route) => {
+    const request = route.request();
+    if (request.method() === 'GET') {
+      if (!saved) return route.fallback();
+      const view = selectedConfigView(saved, '2');
+      if (view.config) view.config.publishEligibility = { allowed: false, reason: 'Full.', code: 'FREE_PRODUCT_TAKEN' };
+      return route.fulfill({ json: view });
+    }
+    const body = request.postDataJSON();
+    if (body.action !== 'save') return route.fallback();
+    saved = body.draft;
+    return route.fulfill({ json: { kind: 'saved', draftVersion: '2' } });
+  });
+  state.chosen = ['1001', '1002', '1003', '1004'];
+  await editName(page, 'Full after the save');
+  await openReview(page);
+  await notice(page).getByText(used(4), { exact: true }).waitFor();
+  await until(() => refusals().length > 0);
+  await openReview(page);
+  await page.locator('[data-plan-full]').waitFor();
+  await page.waitForTimeout(300);
+  assert.deepEqual(refusals(), [{ code: 'FREE_PRODUCT_TAKEN' }]);
+  assert.equal(server.publishes, 0, 'the server had nothing to count');
 });
 
 test('customization taken off a product frees its place, without reading the page again (#1357)', {

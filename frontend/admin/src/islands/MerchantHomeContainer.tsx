@@ -221,6 +221,7 @@ function MerchantHomeContainer() {
         // Unknown is shown as unverified, never as missing.
         if (mounted.current && generation === themeGeneration) {
           setTheme('unknown');
+          reportUsageOnce('theme_status_seen', { status: 'unknown' });
           setActivateHref(undefined);
         }
       } finally {

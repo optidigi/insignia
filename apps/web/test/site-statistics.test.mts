@@ -16,6 +16,7 @@ const no = { ...yes, statistics: false, marketing: false };
 
 function setup({ enabled = true, broken = false } = {}) {
   const sent: unknown[] = [];
+  const refused: string[] = [];
   const calls: string[] = [];
   const failures: unknown[] = [];
   const held = new Map<string, boolean>();
@@ -24,6 +25,7 @@ function setup({ enabled = true, broken = false } = {}) {
   const site = createSiteStatistics({
     usage: {
       enabled,
+      refused: (name) => void refused.push(name),
       trackSite: (event, context) => void sent.push({ ...event, ...context }),
       reportError: ({ surface, value, shopId, shopDomain }) => void sent.push({ surface, value, shopId, shopDomain }),
     },
@@ -59,6 +61,7 @@ function setup({ enabled = true, broken = false } = {}) {
     });
   return {
     calls,
+    refused,
     failures,
     async send(body: unknown, headers?: Record<string, string>) {
       const response = await site.events(post('events', body, headers));
@@ -97,7 +100,7 @@ test('a listed event goes on with the country and the kind of device, and nothin
 });
 
 test('made-up errors, events of stores, other fields, large bodies, bots and other methods count nothing', async () => {
-  const { send } = setup();
+  const { send, refused } = setup();
   for (const body of [
     { ...opened, event: { name: '$exception', properties: {} } },
     { ...opened, event: { name: 'store_installed', properties: {} } },
@@ -110,6 +113,7 @@ test('made-up errors, events of stores, other fields, large bodies, bots and oth
     `${JSON.stringify(opened)}${' '.repeat(600)}`,
   ])
     assert.deepEqual(await send(body), []);
+  assert.deepEqual(refused, Array(3).fill('site_demo_opened'), 'only a name on the list of the website');
   assert.deepEqual(await send(opened, { 'Content-Type': 'text/plain' }), []);
   assert.deepEqual(await send(opened, { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' }), []);
   assert.deepEqual(await setup({ enabled: false }).send(opened), []);

@@ -43,6 +43,7 @@ describe('usage events', () => {
       'artwork_file_downloaded',
       'list_filtered',
       'product_list_downloaded',
+      'publish_refused',
     ]);
   });
 

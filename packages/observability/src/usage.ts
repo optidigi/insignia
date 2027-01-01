@@ -3,6 +3,7 @@ import {
   type DesignerCount,
   type SiteEvent,
   type SiteEventContext,
+  type SiteEventName,
   type SwitchableFeature,
   type UsageEvent,
   type UsageEventName,
@@ -35,6 +36,8 @@ export interface UsageTracking {
   enabled: boolean;
   /** Returns at once and never throws. */
   track: TrackUsage;
+  /** Logs that a page sent this event with something in it that we don't know. */
+  refused(name: UsageEventName | SiteEventName): void;
   /** Shows that events reach PostHog: the alert Worker warns when it hears none for 6 hours. About no store. */
   pulse(): void;
   /** Adds one report of a shopper's page (`designerCounts`) to the store's day. The worker sends the totals. */
@@ -77,6 +80,7 @@ const LOSS_LOG_MS = 60 * 60_000;
 export const usageTrackingOff: UsageTracking = {
   enabled: false,
   track: () => {},
+  refused: () => {},
   countDesigner: () => {},
   trackSite: () => {},
   pulse: () => {},
@@ -263,9 +267,17 @@ export function createUsageTracking(input: {
       )
       .catch(lose);
   };
+  const refusedAt = new Map<string, number>();
   return {
     enabled: true,
     track,
+    refused(name) {
+      if (now() - (refusedAt.get(name) ?? Number.NEGATIVE_INFINITY) < LOSS_LOG_MS) return;
+      refusedAt.set(name, now());
+      try {
+        logger.warn('usage_event_refused', { usageEvent: name });
+      } catch {}
+    },
     countDesigner(shopDomain, counts) {
       later(async () => {
         store ??= input.store();

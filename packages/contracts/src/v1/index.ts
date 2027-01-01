@@ -7,6 +7,7 @@ export * from './buyer-cart-capacity.js';
 export * from './config-rejection.js';
 export * from './currency.js';
 export * from './customer-artwork.js';
+export { listedName } from './event-schema.js';
 export * from './merchant-draft.js';
 export * from './merchant-media.js';
 export * from './merchant-preferences.js';

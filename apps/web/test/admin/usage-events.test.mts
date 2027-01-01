@@ -138,14 +138,39 @@ test('a store setting counts only what changed, and a repeated save not again', 
         `usage-guidance-${expectedVersion}`,
       );
     await save('0', false, ['product']);
-    assert.deepEqual(take(), [['onboarding_step_completed', { step: 'product' }]]);
-    await save('0', false, ['product']);
-    assert.deepEqual(take(), [], 'the same request again');
+    assert.deepEqual(take(), []);
     await save('1', true, ['product', 'test']);
+    assert.deepEqual(take(), [['onboarding_dismissed', {}]]);
+    await save('1', true, ['product', 'test']);
+    assert.deepEqual(take(), [], 'the same request again');
+
+    const notify = (expectedVersion: string, customerArtworkEmail: boolean) =>
+      service.save(
+        actor,
+        { action: 'notifications', authority, expectedVersion, notifications: { customerArtworkEmail } },
+        `usage-email-${expectedVersion}`,
+      );
+    await notify('0', false);
+    await notify('1', false);
+    await notify('2', true);
     assert.deepEqual(take(), [
-      ['onboarding_step_completed', { step: 'test' }],
-      ['onboarding_dismissed', {}],
+      ['artwork_email_setting_changed', { enabled: false }],
+      ['artwork_email_setting_changed', { enabled: true }],
     ]);
+    await service.save(
+      actor,
+      {
+        action: 'wording',
+        authority,
+        expectedVersion: '0',
+        overlays: {
+          nl: { locale: 'nl', messages: { 'customer:steps.done': { message: 'Gereed' } } },
+          en: { locale: 'en', messages: {} },
+        },
+      },
+      'usage-wording-0',
+    );
+    assert.deepEqual(take(), [['translations_saved', { languages: 1 }]]);
   } finally {
     await core.close();
   }
