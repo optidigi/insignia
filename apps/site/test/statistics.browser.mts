@@ -571,6 +571,25 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.deepEqual(errors, []);
   });
 
+  test('counts an address that does not exist, without the address', async () => {
+    for (const [address, language, home] of [
+      ['/secret-page', 'en', '/'],
+      ['/nl/secret-page', 'nl', '/nl'],
+    ] as const) {
+      const { site, page } = await open({}, address);
+      await until(() => site.counted.length > 0, 'not counted');
+      assert.deepEqual(site.counted, [
+        [
+          'site_page_opened',
+          {},
+          { page: 'missing', language, source: 'own', consent: 'open', device: 'computer', country: null },
+        ],
+      ]);
+      await page.locator('main a').click();
+      await page.waitForURL(ADDRESS + home);
+    }
+  });
+
   test('counts a demo that does not open', async () => {
     const { site, page } = await open();
     await page.route(/\/_astro\/(editor\.|designer-)[\w-]+\.js$/, (route) => route.abort());

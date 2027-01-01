@@ -136,7 +136,9 @@ export async function openSite(
       const name = url.pathname === '/' ? '/index' : url.pathname;
       const path = join(files, extname(name) ? name : name + '.html');
       const body = await readFile(path).catch(() => undefined);
-      return route.fulfill(body ? { body, contentType: types[extname(path)] } : { status: 404 });
+      if (body) return route.fulfill({ body, contentType: types[extname(path)] });
+      const missing = name.startsWith('/nl/') ? 'nl/404.html' : '404.html';
+      return route.fulfill({ status: 404, path: join(files, missing) });
     }
     site.requests.push(url.origin + url.pathname);
     if (url.origin === ADDRESS) {
