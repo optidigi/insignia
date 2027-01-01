@@ -47,11 +47,19 @@ test(
 test('a publish tells how large its setup is, and neither waits for that nor fails by it', needsDatabase, async () => {
   const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
   const { track, events } = recorder();
-  const placement = (logoLaterAllowed: boolean, sizes: number) => ({ logoLaterAllowed, sizes: Array(sizes).fill({}) });
+  const placement = (logoLaterAllowed: boolean, sizes: number, ...methodIds: string[]) => ({
+    logoLaterAllowed,
+    methodIds,
+    sizes: Array(sizes).fill({}),
+  });
   const views = [
-    { imageUrl: 'https://cdn.example/a.png', calibration: {}, placements: [placement(false, 2), placement(true, 1)] },
+    {
+      imageUrl: 'https://cdn.example/a.png',
+      calibration: {},
+      placements: [placement(false, 2, 'print'), placement(true, 1, 'print', 'stitch')],
+    },
     { imageUrl: 'https://cdn.example/b.png', placements: [] },
-    { imageUrl: '', calibration: {}, placements: [placement(false, 1)] },
+    { imageUrl: '', calibration: {}, placements: [placement(false, 1, 'stitch')] },
   ];
   /** `getRevisionPresentation` is read last, so what the publish itself reads is the real one. */
   const withReads = (publishedBefore: DurableCore['configs']['publishedBefore']) => {
@@ -81,7 +89,7 @@ test('a publish tells how large its setup is, and neither waits for that nor fai
     assert.deepEqual(events.splice(0)[0]?.properties, {
       first: false,
       placements: 3,
-      methods: 1,
+      methods: 2,
       sizes: 4,
       photos: 2,
       measured: true,

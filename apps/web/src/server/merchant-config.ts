@@ -1122,9 +1122,8 @@ export function createMerchantConfigService(input: {
     if (!input.track) return;
     const at = new Date();
     try {
-      const [before, revision, presentation] = await Promise.all([
+      const [before, presentation] = await Promise.all([
         core.configs.publishedBefore(actor.tenantShopId, configId, revisionId),
-        core.configs.getValidatedPublishedRevision(actor.tenantShopId, revisionId),
         core.configs.getRevisionPresentation(actor.tenantShopId, revisionId),
       ]);
       const views = presentation?.selectedSetup?.product.views;
@@ -1134,15 +1133,14 @@ export function createMerchantConfigService(input: {
         'product_published',
         {
           first: !before,
-          ...(views &&
-            revision && {
-              placements: placements.length,
-              methods: PublishedConfigSchema.parse(revision.publishedValue).methods.length,
-              sizes: placements.reduce((sum, { sizes }) => sum + sizes.length, 0),
-              photos: views.filter(({ imageUrl }) => imageUrl).length,
-              measured: views.every((view) => !view.placements.length || Boolean(view.calibration)),
-              artwork_later: placements.some(({ logoLaterAllowed }) => logoLaterAllowed),
-            }),
+          ...(views && {
+            placements: placements.length,
+            methods: new Set(placements.flatMap(({ methodIds }) => methodIds)).size,
+            sizes: placements.reduce((sum, { sizes }) => sum + sizes.length, 0),
+            photos: views.filter(({ imageUrl }) => imageUrl).length,
+            measured: views.every((view) => !view.placements.length || Boolean(view.calibration)),
+            artwork_later: placements.some(({ logoLaterAllowed }) => logoLaterAllowed),
+          }),
         },
         { once: revisionId, at },
       );

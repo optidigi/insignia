@@ -523,6 +523,23 @@ test('what happened while a store had statistics off is not told afterwards', as
   );
 });
 
+test('an error that only names its order message has no count, which could be of several stores', async () => {
+  const { usage, sent, pass } = setup();
+  const report = () =>
+    usage.reportError({
+      ...browserErrorReport('admin', { type: 'Error', file: 'a.js', line: 1, column: 1 }, {}),
+      inboxId: randomUUID(),
+    });
+  for (let times = 0; times < 4; times++) report();
+  pass(60 * 60_000);
+  report();
+  await usage.stop(2000);
+  assert.deepEqual(
+    sent.map(({ properties }) => properties.repeats),
+    [undefined, undefined],
+  );
+});
+
 test('a crash is reported without its message, and ends the process as before', async () => {
   const run = async (...args: string[]) => {
     const startedAt = performance.now();

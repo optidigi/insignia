@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   BrowserUsageEventSchema,
   DesignerReportSchema,
@@ -11,14 +12,15 @@ const accepted = (name: string, properties: unknown) => UsageEventSchema.safePar
 
 describe('usage events', () => {
   it('accepts a listed event with exactly its own properties', () => {
-    expect(accepted('product_published', {})).toBe(true);
+    expect(accepted('product_published', { first: true })).toBe(true);
+    expect(accepted('product_published', { first: false, placements: 3, artwork_later: true })).toBe(true);
     expect(accepted('publish_refused', { code: 'FREE_PRODUCT_TAKEN' })).toBe(true);
     expect(accepted('order_recorded', { result: 'MATCHED', test_order: false, artwork_to_follow: true })).toBe(true);
   });
 
   it('refuses other events, extra or missing properties, and free text', () => {
     expect(accepted('product_viewed', {})).toBe(false);
-    expect(accepted('product_published', { title: 'Mug' })).toBe(false);
+    expect(accepted('product_published', { first: true, title: 'Mug' })).toBe(false);
     expect(accepted('order_recorded', { result: 'MATCHED', test_order: false })).toBe(false);
     expect(accepted('publish_refused', { code: 'Shop fancy.myshopify.com is not ready' })).toBe(false);
     expect(accepted('translations_saved', { languages: 'nl' })).toBe(false);
@@ -34,16 +36,20 @@ describe('usage events', () => {
       'store_preview_opened',
       'store_preview_failed',
       'plan_page_opened',
+      'plans_asked',
       'production_sheet_downloaded',
       'artwork_zip_downloaded',
+      'artwork_file_downloaded',
       'products_searched',
+      'list_filtered',
+      'product_list_downloaded',
     ]);
   });
 
   it('names strings only from fixed lists, so no text can pass', () => {
     for (const { shape } of UsageEventSchema.options)
-      for (const field of Object.values(shape.properties.shape as Record<string, { type: string }>))
-        expect(['enum', 'number', 'boolean']).toContain(field.type);
+      for (const field of Object.values(shape.properties.shape as Record<string, z.ZodType>))
+        expect(['enum', 'number', 'boolean']).toContain((field instanceof z.ZodOptional ? field.unwrap() : field).type);
   });
 
   it('takes one listed code from a shopper’s page and nothing beside it', () => {

@@ -163,7 +163,8 @@ export function createErrorLimit() {
     heldBack.delete(key);
     heldBack.set(key, 0);
     if (heldBack.size > MAX_REPEATING) heldBack.delete(heldBack.keys().next().value!);
-    return { repeats: repeats ?? 0 };
+    // With only an inbox ID the store isn't known yet, so this count can be of several stores.
+    return { repeats: report.inboxId && !store ? 0 : (repeats ?? 0) };
   };
   /** For a store with statistics off: what happens meanwhile is never told. */
   const forget = (report: ErrorReport) => void heldBack.delete(errorKey(report));
