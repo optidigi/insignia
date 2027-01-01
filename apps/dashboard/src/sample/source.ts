@@ -31,10 +31,10 @@ import type {
   StoreProduct,
   StoreRef,
 } from '../data/types.ts';
-import { utcDay } from '../lib/days.ts';
+import { addDays, utcDay } from '../lib/days.ts';
 import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
-import { KEPT_DAYS, storeEventsUrl } from '../live/posthog.ts';
+import { askedSince, storeEventsUrl } from '../live/posthog.ts';
 import { sampleFeatureUse, sampleUse } from './use.ts';
 import { sampleWebsite } from './website.ts';
 
@@ -746,7 +746,8 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
   };
   /** One store is how it looks on the first day. */
   const countedDays = { one: 1, many: 700 }[sample as string] ?? 130;
-  const keptDays = Math.min(countedDays, KEPT_DAYS);
+  const today = utcDay(new Date(started));
+  const countedSince = askedSince(addDays(today, -countedDays), today);
   const isTest = (store: Store) => store.markedTest || store.developmentStore;
   /** `erased`: what is left of a store whose data is gone. */
   const about = (id: string | null, erased = false) => {
@@ -913,7 +914,9 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     },
     erased: async () => state.erased,
     eventsUrl: (analyticsId) => storeEventsUrl('0', analyticsId),
-    countedSince: iso(started - keptDays * DAY).slice(0, 10),
+    countedSince,
+    // Before the first store counting still has to start.
+    websiteSince: sample === 'launch' ? addDays(today, 1) : countedSince,
     async featureUse(period) {
       const givenOn = (storeId: string, feature: FeatureId) =>
         state.log
@@ -953,7 +956,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         span,
       );
     },
-    website: async (span) => sampleWebsite(sample, span, keptDays),
+    website: async (span) => sampleWebsite(sample, span),
     async background() {
       return {
         installed: state.stores.filter(({ uninstalledAt }) => uninstalledAt === null).length,

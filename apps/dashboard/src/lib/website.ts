@@ -1,7 +1,7 @@
 import type { SITE_QUESTIONS, SiteEventContext, SiteProperties } from '@insignia/contracts';
 import type { Period } from '../data/numbers.ts';
 import { cameBack, type NO_REQUEST, type Part, type Source, type Visitor, type Website } from '../data/website.ts';
-import { fullDay } from './days.ts';
+import { fullDay, longDay, utcDay } from './days.ts';
 
 /** What the main button of our website says. */
 export const GOAL = 'Request access';
@@ -74,8 +74,8 @@ export function timeText(seconds: number | null): string {
   return [minutes && `${minutes} min`, (rest || !minutes) && `${rest} s`].filter(Boolean).join(' ');
 }
 /** While there is no whole day to count. */
-export const earlyText = (since: string | null) =>
-  since ? 'Counting started today. First numbers tomorrow.' : 'Counting hasn’t started yet.';
+export const earlyText = (since: string, now: Date) =>
+  since > utcDay(now) ? `Counting starts on ${longDay(since)}.` : 'Counting started today. First numbers tomorrow.';
 export const sinceText = (found: Website) =>
   found.state === 'read' && found.since ? `Counted since ${fullDay(found.since)}.` : undefined;
 

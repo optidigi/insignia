@@ -1,9 +1,15 @@
+import { addDays } from '../lib/days.ts';
 import type { Settings } from './settings.ts';
 
 export const HOST = 'https://eu.posthog.com';
 /** Our own limit on how far back we ask: PostHog keeps events at least this long on every plan, and the website's visitors
  * are deleted 12 months after their yes. */
-export const KEPT_DAYS = 365;
+const KEPT_DAYS = 365;
+/** The first day to ask about, of what is counted since `first`. */
+export const askedSince = (first: string, today: string) => {
+  const kept = addDays(today, -KEPT_DAYS);
+  return kept > first ? kept : first;
+};
 
 /** Asks PostHog something about our project. Null without a key; the question fails when it isn't answered in time. */
 export function createPostHog(settings: Settings['posthog'], send: typeof fetch = fetch) {

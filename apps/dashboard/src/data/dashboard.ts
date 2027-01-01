@@ -155,7 +155,8 @@ export interface Source {
   refusals(period: { from: string; until: string }): Promise<Refusals>;
   /** Of the stores of both views, oldest first. */
   planChanges(): Promise<readonly PlanChange[]>;
-  /** What visitors did on our own website. */
+  /** The first UTC day that counts of our own website, and what visitors did there. */
+  websiteSince: string;
   website(span: Span): Promise<WebsiteUse>;
   /** Newest first. `view`: what isn't about a store, such as a feature's setting, is in Live. */
   changes(about: {
@@ -681,7 +682,9 @@ export function createDashboard(source: Source, view: View): DashboardData {
     },
     marks: async (query) => marksOf(await match(query)),
     async website(period) {
-      const span = spanOf(now(), period, source.countedSince);
+      const since = source.websiteSince;
+      const span = countedSpan(spanOf(now(), period, since), since);
+      if (span.from >= span.until) return { state: 'early', since };
       const [use, every, erased] = await Promise.all([source.website(span), everyStore(), everyErased()]);
       const real = [...every, ...erased].filter(({ test }) => !test);
       const added = spanOf(now(), period, firstDay(real, now()));

@@ -8,6 +8,9 @@ export const daysBetween = (from: string, until: string) =>
 export const daysFrom = (first: string, count: number) => Array.from({ length: count }, (_, at) => addDays(first, at));
 const short = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const long = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'long' });
+const longName = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long' });
+/** "29 December" */
+export const longDay = (day: string) => longName.format(new Date(day));
 /** "29 December 2026" */
 export const fullDay = (day: string) => long.format(new Date(day));
 const month = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short' });

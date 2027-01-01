@@ -12,10 +12,9 @@ import { createDesignerReader } from '../src/live/designer.ts';
 import { createDoor } from '../src/live/door.ts';
 import { createFeatureUseReader } from '../src/live/feature-use.ts';
 import { readMonitor } from '../src/live/monitor.ts';
-import { createPostHog, storeEventsUrl } from '../src/live/posthog.ts';
+import { askedSince, createPostHog, storeEventsUrl } from '../src/live/posthog.ts';
 import { createRefusalReader } from '../src/live/refusals.ts';
 import { readSettings } from '../src/live/settings.ts';
-import { countedSince } from '../src/live/source.ts';
 
 const production = 'a'.repeat(64);
 const otherApp = 'b'.repeat(64);
@@ -338,9 +337,9 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
   assert.deepEqual(await createFeatureUseReader(null)(month), { state: 'off' });
 });
 
-test('what PostHog doesn’t keep anymore isn’t said to be counted', () => {
-  assert.equal(countedSince(new Date('2027-03-01T12:00:00Z')), '2026-12-29');
-  assert.equal(countedSince(new Date('2028-03-01T12:00:00Z')), '2027-03-02');
+test('nothing is asked or said to be counted from more than 365 days ago', () => {
+  assert.equal(askedSince('2026-12-29', '2027-03-01'), '2026-12-29');
+  assert.equal(askedSince('2026-12-29', '2028-03-01'), '2027-03-02');
 });
 
 test('what stopped a store from publishing comes from PostHog', async (t) => {

@@ -5,7 +5,7 @@ import {
   type SiteEventName,
   type SiteProperties,
 } from '@insignia/contracts';
-import { type Compared, countedSpan, type Span, sum, type Tally } from './numbers.ts';
+import { type Compared, type countedSpan, sum, type Tally } from './numbers.ts';
 
 /** A part of Home, from top to bottom. */
 export type Part = (typeof SITE_SECTIONS)[number];
@@ -48,9 +48,7 @@ export type AllowedUse =
       recordings: string;
       heatmap: string;
     };
-/** `since`: the first UTC day with a visit, null before the first one. */
-export type WebsiteUse =
-  NotRead | { state: 'read'; since: string | null; visits: VisitGroup[]; events: EventCount[]; allowed: AllowedUse };
+export type WebsiteUse = NotRead | { state: 'read'; visits: VisitGroup[]; events: EventCount[]; allowed: AllowedUse };
 
 type Steps<Name extends SiteEventName> = {
   [step in 'opened' | Extract<SiteProperties<Name>, { step: string }>['step']]: number;
@@ -91,8 +89,8 @@ export type WebsiteNumbers = {
 };
 export type Website =
   | NotRead
-  /** No whole day was counted yet. `since`: today, or null before the first visit. */
-  | { state: 'early'; since: string | null }
+  /** No whole day was counted yet. `since`: today or a day to come. */
+  | { state: 'early'; since: string }
   | ({ state: 'read' } & WebsiteNumbers);
 
 /** The most first. */
@@ -132,12 +130,14 @@ function countAllowed(use: AllowedUse): WebsiteNumbers['allowed'] {
     cities: tally(full.visitors ? [] : visitors, ({ city }) => city),
   };
 }
-/** `asked`: the days that `use` is about. */
-export function countWebsite(use: WebsiteUse, newStores: WebsiteNumbers['newStores'], asked: Span): Website {
+/** `span`: the days that `use` is about. */
+export function countWebsite(
+  use: WebsiteUse,
+  newStores: WebsiteNumbers['newStores'],
+  span: ReturnType<typeof countedSpan>,
+): Website {
   if (use.state !== 'read') return use;
-  const { since, visits, events } = use;
-  const span = since ? countedSpan(asked, since) : null;
-  if (!span || span.from >= span.until) return { state: 'early', since };
+  const { visits, events } = use;
   const compare = (some: readonly Compared[]): Tally => ({
     now: sum(some.map((one) => one.now)),
     before: span.complete ? sum(some.map(({ before }) => before)) : null,

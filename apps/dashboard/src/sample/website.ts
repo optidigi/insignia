@@ -1,7 +1,7 @@
 import { SITE_SECTIONS, type SiteEventName, type SiteProperties } from '@insignia/contracts';
 import { type Span, sum } from '../data/numbers.ts';
 import type { EventCount, Source, Stay, VisitGroup, Visitor, WebsiteUse } from '../data/website.ts';
-import { addDays, daysBetween } from '../lib/days.ts';
+import { daysBetween } from '../lib/days.ts';
 import { websiteUrls } from '../live/posthog.ts';
 import type { SampleName } from './source.ts';
 
@@ -41,19 +41,10 @@ const VISITS_A_DAY = 7;
 const FIRST_VISITS = 14;
 const HOUR = 3_600_000;
 
-/** Our website after so many days, or before the first visit. */
-export function sampleWebsite(name: SampleName, { from, until }: Span, counted: number): WebsiteUse {
+export function sampleWebsite(name: SampleName, { from, until }: Span): WebsiteUse {
   if (name === 'stopped') return { state: 'failed' };
   const { person, ...links } = websiteUrls('0');
-  if (name === 'launch')
-    return {
-      state: 'read',
-      since: null,
-      visits: [],
-      events: [],
-      allowed: { state: 'read', full: { stays: false, visitors: false }, stays: [], visitors: [], ...links },
-    };
-  const days = Math.min(daysBetween(from, until), counted);
+  const days = daysBetween(from, until);
   const [now, before] = name === 'one' ? [FIRST_VISITS, 0] : (VISITS[days] ?? [days * VISITS_A_DAY, 0]);
   const visits = Array.from({ length: now + before }, (_, at): VisitGroup => {
     const country = PLACES[at % PLACES.length]?.[0] ?? null;
@@ -81,7 +72,6 @@ export function sampleWebsite(name: SampleName, { from, until }: Span, counted: 
   const [allowed, people] = [Math.round(now * 0.6), Math.round(now * 0.5)];
   return {
     state: 'read',
-    since: addDays(until, -counted),
     visits,
     events: [
       ...counts('site_section_seen', {

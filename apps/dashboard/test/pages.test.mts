@@ -393,7 +393,7 @@ test('Website labels what only visitors with statistics allowed tell, and says w
   assert.match(textOf(mainOf(clicked)), /6 visitors only with Statistics on · source: only with Marketing on/);
   assert.match(clicked, /href="https:\/\/eu\.posthog\.com\/project\/0\/person\/sample-2"/);
   for (const path of ['/website', '/website/visitors']) {
-    assert.match(await read('launch', path), /Counting hasn’t started yet\./);
+    assert.match(await read('launch', path), /Counting starts on \d+ \w+\./);
     assert.match(await read('stopped', path), /PostHog doesn’t answer/);
     assert.match((await ask('busy', `/test${path}`)).html, /href="\/test\/website\/visitors"/);
   }
