@@ -149,7 +149,7 @@ test('a code that isn’t ours shows as itself, and one that isn’t a country h
 
 test('everyone’s events and those of visitors with statistics allowed are asked in their own projects', async (t) => {
   t.mock.method(console, 'error', () => {});
-  const asked: { project: string; question: string }[] = [];
+  const asked: { project: string; name: string; question: string }[] = [];
   const good: Record<string, unknown[][]> = {
     site_page_opened: [
       ['2027-02-03', 'search', 'NL', 'computer', 'nl', 4, 2],
@@ -161,12 +161,11 @@ test('everyone’s events and those of visitors with statistics allowed are aske
   };
   let answers = good;
   const send = (async (url: string, init: RequestInit) => {
-    const question = String(JSON.parse(String(init.body)).query.query)
-      .replace(/\s+/g, ' ')
-      .trim();
-    asked.push({ project: /projects\/(\d+)/.exec(url)?.[1] ?? '', question });
-    const name = Object.keys(answers).find((one) => question.includes(one)) ?? '';
-    return answers[name] ? Response.json({ results: answers[name] }) : new Response('', { status: 500 });
+    const { name, query } = JSON.parse(String(init.body));
+    const question = String(query.query).replace(/\s+/g, ' ').trim();
+    asked.push({ project: /projects\/(\d+)/.exec(url)?.[1] ?? '', name, question });
+    const answer = answers[Object.keys(answers).find((one) => question.includes(one)) ?? ''];
+    return answer ? Response.json({ results: answer }) : new Response('', { status: 500 });
   }) as typeof fetch;
   const ours = createPostHog({ key: 'phx_test', project: '7' }, send);
   const site = createPostHog({ key: 'phx_test', project: '8' }, send);
@@ -197,7 +196,10 @@ test('everyone’s events and those of visitors with statistics allowed are aske
       ],
     },
   });
-  assert.equal(asked.length, 4);
+  assert.deepEqual(
+    asked.map(({ name }) => name),
+    ['visits', 'events', 'stays', 'visitors'].map((name) => `dashboard_website_${name}`),
+  );
   for (const { project, question } of asked) {
     const everyone = question.includes('site_');
     assert.equal(project, everyone ? '7' : '8');
@@ -264,6 +266,14 @@ test('everyone’s events and those of visitors with statistics allowed are aske
     answers = broken;
     assert.deepEqual(await createWebsiteReader(ours, site)(span), { state: 'failed' });
   }
+  let at = 0;
+  const kept = createWebsiteReader(ours, site, () => at);
+  answers = without('web_sections_read');
+  await kept(span);
+  answers = good;
+  at = 61_000;
+  const again = await kept(span);
+  assert.ok(again.state === 'read' && again.allowed.state === 'read', 'kept a failure of one project');
   const forged = async (more: typeof good) => {
     answers = { ...good, ...more };
     const found = await createWebsiteReader(ours, site)(span);

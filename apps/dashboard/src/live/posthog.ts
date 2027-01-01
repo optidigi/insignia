@@ -6,17 +6,24 @@ export const HOST = 'https://eu.posthog.com';
 export function createPostHog(settings: Settings['posthog'], send: typeof fetch = fetch) {
   if (!settings) return null;
   const { key, project } = settings;
+  async function ask(path: string, question: object): Promise<unknown> {
+    const response = await send(`${HOST}/api/projects/${project}/${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify(question),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`PostHog answered ${response.status}`);
+    return response.json();
+  }
   return {
     project,
-    async ask(path: string, question: object): Promise<unknown> {
-      const response = await send(`${HOST}/api/projects/${project}/${path}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-        body: JSON.stringify(question),
-        signal: AbortSignal.timeout(4000),
-      });
-      if (!response.ok) throw new Error(`PostHog answered ${response.status}`);
-      return response.json();
+    ask,
+    /** PostHog's own log of queries shows the name. */
+    async query<Row>(name: string, query: string): Promise<Row[]> {
+      const question = { name: `dashboard_${name}`, query: { kind: 'HogQLQuery', query } };
+      const { results } = (await ask('query/', question)) as { results: Row[] };
+      return results;
     },
   };
 }
@@ -43,18 +50,27 @@ export const websiteUrls = (project: string) => ({
   person: (id: string) => `${HOST}/project/${project}/person/${encodeURIComponent(id)}`,
 });
 const KEPT = 5 * 60_000;
-/** Asks once per period of UTC days, and keeps each answer for some minutes, also a failure. */
-export function keepAnswers<Days extends { from: string; until: string }, Answer>(
+const FAILURE_KEPT = 60_000;
+type Kept = { state: string; allowed?: { state: string } };
+const failed = ({ state, allowed }: Kept) => state === 'failed' || allowed?.state === 'failed';
+/** Asks once per period of UTC days, and keeps each answer for some minutes, but a failure only for one. */
+export function keepAnswers<Days extends { from: string; until: string }, Answer extends Kept>(
   read: (days: Days) => Promise<Answer>,
   now: () => number,
 ) {
-  const kept = new Map<string, { at: number; answer: Promise<Answer> }>();
+  const kept = new Map<string, { until: number; answer: Promise<Answer> }>();
   return (days: Days): Promise<Answer> => {
-    for (const [key, { at }] of kept) if (now() - at > KEPT) kept.delete(key);
+    for (const [key, { until }] of kept) if (now() > until) kept.delete(key);
     const key = JSON.stringify(days);
-    const found = kept.get(key) ?? { at: now(), answer: read(days) };
-    kept.set(key, found);
-    return found.answer;
+    const found = kept.get(key);
+    if (found) return found.answer;
+    const answer = read(days).then((given) => {
+      if (failed(given)) asked.until = now() + FAILURE_KEPT;
+      return given;
+    });
+    const asked = { until: now() + KEPT, answer };
+    kept.set(key, asked);
+    return answer;
   };
 }
 /** What isn't a number must never be shown as 0. */
