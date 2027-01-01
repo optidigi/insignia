@@ -28,11 +28,14 @@ function start() {
 }
 function stopIfEnded() {
   if (followed && !stands(...followed)) {
+    const [ended] = followed;
     followed = undefined;
     visit
       ?.then(({ stop }) => {
         stop();
-        clear();
+        // Another tab can have gone on with a new number.
+        const number = visitorNumber();
+        clear(number === ended ? undefined : number);
       })
       .catch(() => {});
   }
@@ -56,8 +59,7 @@ const pending = () => {
   return untold() || (made && !statistics && visitorNumber() !== undefined);
 };
 /** Two tabs that tell the same yes at once would make two numbers. */
-const alone = (work: () => Promise<boolean>) =>
-  navigator.locks ? navigator.locks.request('insignia_choice', work) : work();
+const alone = (work: () => Promise<boolean>) => navigator.locks?.request('insignia_choice', work).catch(work) ?? work();
 /** Our server keeps the answer and the proof of a yes, and has what was collected deleted after a no. */
 async function tell() {
   const { statistics, marketing, counting } = choice();
