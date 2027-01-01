@@ -37,7 +37,6 @@ const about = ({ help }: (typeof rows)[number]) =>
   [
     !same && (help.days ? `${count(help.days, 'day')} before and since` : 'just given'),
     help.tooNew && 'too new to compare',
-    help.before === null && !help.tooNew && help.days > 0 && 'given too long ago to compare',
     !pausedAll && help.resumedAt && `was paused, resumed on ${resumed(help.resumedAt)}`,
   ]
     .filter((text) => !!text)

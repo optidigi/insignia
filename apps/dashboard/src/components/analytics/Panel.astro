@@ -3,11 +3,12 @@
 interface Props {
   title: string;
 }
+const answer = await Astro.slots.render('answer');
 ---
 
 <section class="card question">
   <h2 class="strong">{Astro.props.title}</h2>
-  {Astro.slots.has('answer') && <p class="quiet"><slot name="answer" /></p>}
+  {answer?.trim() && <p class="quiet" set:html={answer} />}
   <slot />
   <p class="goes"><slot name="go" /></p>
 </section>

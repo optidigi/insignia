@@ -1,9 +1,9 @@
 ---
 import type { Analytics } from '../data/analytics.ts';
 import { MIN_DAYS } from '../data/income.ts';
-import type { Cart, Compared, StoreQuery } from '../data/numbers.ts';
+import type { Cart, StoreQuery, Tally } from '../data/numbers.ts';
 import { dollars, incomeNote, wasText } from '../lib/analytics.ts';
-import { dayName } from '../lib/days.ts';
+import { chartDay } from '../lib/days.ts';
 import { count } from '../lib/format.ts';
 import { analyticsHref, type StoresView } from '../lib/stores.ts';
 import Spark from './analytics/Spark.astro';
@@ -13,7 +13,7 @@ import Figure from './Figure.astro';
  * income beside them. */
 interface Props {
   query: StoreQuery;
-  numbers: { installed: number; orders: Compared; selling: Compared; added: Compared; removed: Compared | null };
+  numbers: { installed: number; orders: Tally; selling: Tally; added: Tally; removed: Tally | null };
   cart: { state: 'off' | 'failed' } | Pick<Extract<Cart, { state: 'read' }>, 'state' | 'added' | 'since'>;
   /** On Analytics itself. */
   open?: { show: StoresView['show']; found: Analytics };
@@ -34,27 +34,28 @@ const cartNote =
     : !cart.added
       ? 'statistics are off'
       : cart.added.before === null
-        ? `counted since ${dayName(cart.since ?? '')}`
+        ? `counted since ${chartDay(cart.since ?? '', Astro.locals.data.now())}`
         : wasText(cart.added.before);
 const found = open?.found;
 const incomes = found?.income.history.state === 'read' ? found.income.history.days.map(({ total }) => total) : [];
 /** A line through a few orders says nothing. */
-const lines = found && orders.now + orders.before >= 30;
+const lines = found && orders.now + (orders.before ?? 0) >= 30;
+const compared = orders.before !== null;
 const moved = added.now + (removed?.now ?? 0) > 0;
 ---
 
 <div class:list={['figures', found ? 'five' : 'four']}>
   <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={wasText(orders.before)} {...to('orders')}>
-    {lines && <Spark days={found.orders.days} />}
+    {lines && <Spark days={found.orders.days} compared={compared} />}
   </Figure>
   <Figure value={selling.now} name={`of ${count(installed, 'store')} ${installed === 1 ? 'sells' : 'sell'}`} note={wasText(selling.before)} {...to('selling')}>
-    {lines && <Spark days={found.selling.days} />}
+    {lines && <Spark days={found.selling.days} compared={compared} />}
   </Figure>
-  <Figure value={added.now} name={added.now === 1 ? 'new store' : 'new stores'} note={`${wasText(added.before)}${removed?.now ? ` · ${removed.now} removed` : ''}`} {...to('new')}>
+  <Figure value={added.now} name={added.now === 1 ? 'new store' : 'new stores'} note={[wasText(added.before), removed?.now && `${removed.now} removed`].filter(Boolean).join(' · ')} {...to('new')}>
     {found && moved && <Spark levels={found.added.days.map((day) => day.installed)} />}
   </Figure>
   <Figure value={designs?.now ?? null} name={`${designs?.now === 1 ? 'design' : 'designs'} in the cart`} note={cartNote} {...to('cart')}>
-    {lines && found.cart.state === 'read' && designs?.before != null && <Spark days={found.cart.days} />}
+    {lines && found.cart.state === 'read' && designs && found.cart.days.length >= MIN_DAYS && <Spark days={found.cart.days} compared={designs.before !== null} />}
   </Figure>
   {
     found && (

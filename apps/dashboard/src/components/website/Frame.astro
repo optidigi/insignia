@@ -34,7 +34,7 @@ const allowed = found.state === 'read' && found.allowed.state === 'read' ? found
       <Period period={period} link={(days) => websiteHref(part, days)} />
     </Fragment>
     {(found.state === 'off' || found.state === 'failed') && <div class="card plot"><NotRead state={found.state} /></div>}
-    {found.state === 'early' && <div class="card empty"><p class="strong">{earlyText(found.since)}</p></div>}
+    {found.state === 'early' && <div class="card empty"><p class="strong">{earlyText(found.since, Astro.locals.data.now())}</p></div>}
     {found.state === 'read' && <slot />}
   </Page>
 </Layout>

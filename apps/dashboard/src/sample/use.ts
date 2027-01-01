@@ -22,17 +22,19 @@ export function sampleUse(
   stores: readonly { id: string; from: string; until: string | null; orders: { [day: string]: number } }[],
   { before, from, until }: Span,
 ): DesignerUse {
-  const all = daysFrom(before, daysBetween(before, until));
   const end = Date.parse(until);
+  const all = daysFrom(before, daysBetween(before, until)).map((day) => {
+    const time = Date.parse(day);
+    const busy = (WEEK[new Date(day).getUTCDay()] ?? 1) * Math.max(0.2, 1 - (end - time) / DAY / 200);
+    return { day, at: (time / DAY) * 7, busy };
+  });
   return {
     state: 'read',
     stores: stores.map((store, index): StoreUse => {
-      const days = all.flatMap((day) => {
+      const days = all.flatMap(({ day, at, busy }) => {
         if (day < store.from || (store.until && day > store.until)) return [];
-        const time = Date.parse(day);
-        const growth = 1 - (end - time) / DAY / 200;
-        const wave = 1 + ((((time / DAY) * 7 + index * 3) % 5) - 2) / 12;
-        const visits = Math.round((((index * 13) % 17) + 1) * (WEEK[new Date(day).getUTCDay()] ?? 1) * growth * wave);
+        const wave = 1 + (((at + index * 3) % 5) - 2) / 12;
+        const visits = Math.round((((index * 13) % 17) + 1) * busy * wave);
         const added = Math.ceil((store.orders[day] ?? 0) * 1.3) + Math.floor(visits * 0.06);
         return [{ day, opened: visits + Math.round(added / (0.2 + (index % 4) / 12)), added }];
       });

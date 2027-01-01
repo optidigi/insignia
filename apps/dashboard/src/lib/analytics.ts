@@ -1,7 +1,7 @@
 import type { UninstallReason } from '@insignia/contracts';
 import type { Analytics, Early, Need, Parts } from '../data/analytics.ts';
 import type { Finding } from '../data/findings.ts';
-import type { Share } from '../data/numbers.ts';
+import type { Period, Share } from '../data/numbers.ts';
 import type { StoreRef } from '../data/types.ts';
 import { fullDay } from './days.ts';
 import { failureNames } from './designer-words.ts';
@@ -10,7 +10,10 @@ import type { Order, StoresView } from './stores.ts';
 import { problemWords } from './words.ts';
 
 const text = (value: number) => value.toLocaleString('en-GB');
-export const wasText = (before: number) => `was ${text(before)}`;
+/** Nothing without a period before. */
+export const wasText = (before: number | null) => (before === null ? '' : `was ${text(before)}`);
+/** After "No new stores" and the like. */
+export const inPeriod = (period: Period) => (period === 'all' ? '' : ` in these ${period} days`);
 export const dollars = (value: number) => `$${Math.round(value).toLocaleString('en-US')}`;
 export const partText = ({ part, of, percent }: Share) =>
   percent === null ? `${text(part)} of ${text(of)}` : `${percent}%`;
@@ -149,7 +152,9 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
         says: `1 store has ${partText(share)} of all orders`,
         names: stores.map((store) => ({
           store,
-          note: `${text(share.part)}; all others ${text(others.now)}, ${wasText(others.before)}`,
+          note: [`${text(share.part)}; all others ${text(others.now)}`, wasText(others.before)]
+            .filter(Boolean)
+            .join(', '),
         })),
         stores,
         order: 'orders',

@@ -25,7 +25,7 @@ import Tabs from '../components/Tabs.astro';
 import type { Parts } from '../data/analytics.ts';
 import Layout from '../layouts/Layout.astro';
 import { earlyText } from '../lib/analytics.ts';
-import { dayName } from '../lib/days.ts';
+import { chartDay } from '../lib/days.ts';
 import { count } from '../lib/format.ts';
 import { analyticsHref, PARTS, readStores } from '../lib/stores.ts';
 
@@ -121,7 +121,7 @@ const names = { overview: 'Overview', growth: 'Growth', shoppers: 'Shoppers', in
               </Fragment>
             )
           }
-          {part === 'shoppers' && cart.state === 'read' && cart.added && cart.since && <p class="note mt-4!">Counted since {dayName(cart.since)}.</p>}
+          {part === 'shoppers' && cart.state === 'read' && cart.added && cart.since && <p class="note mt-4!">Counted since {chartDay(cart.since, data.now())}.</p>}
           {planUnknown.length > 0 && <p class="note mt-4!"><CountLink query={{ filter: {}, period }} stores={planUnknown} order="-plan"><Fragment slot="count">{count(planUnknown.length, 'store')}</Fragment>left out</CountLink>: plan unknown.</p>}
           {notCounted && off.length > 0 && <p class="note mt-4!"><CountLink query={view} stores={off} order={null}><Fragment slot="count">{count(off.length, 'store')}</Fragment>{off.length === 1 ? 'has' : 'have'} statistics off</CountLink>: shoppers not counted.</p>}
         </Fragment>

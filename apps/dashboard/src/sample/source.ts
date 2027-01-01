@@ -31,10 +31,10 @@ import type {
   StoreProduct,
   StoreRef,
 } from '../data/types.ts';
-import { utcDay } from '../lib/days.ts';
+import { addDays, utcDay } from '../lib/days.ts';
 import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
-import { storeEventsUrl } from '../live/posthog.ts';
+import { askedSince, storeEventsUrl } from '../live/posthog.ts';
 import { sampleFeatureUse, sampleUse } from './use.ts';
 import { sampleWebsite } from './website.ts';
 
@@ -116,7 +116,7 @@ const only = (name: FeatureId, allowed: boolean, until: number | null): Omit<Sto
   endsAt: until === null ? null : iso(until),
 });
 
-/** Spreads its orders over 180 days and today: weekly quiet days, nothing before its first order or after its last. */
+/** Spreads its orders over its whole life, at least 180 days, and today: weekly quiet days, nothing before its first order or after its last. */
 function spread({ sales, installedAt }: Store, now: number, seed: number): StoreFacts['orders'] {
   if (!sales) return { total: 0, firstAt: null, lastAt: null, perDay: {} };
   const perDay: { [day: string]: number } = {};
@@ -124,7 +124,8 @@ function spread({ sales, installedAt }: Store, now: number, seed: number): Store
   const last = Math.floor(sales.lastAt / DAY);
   const came = Math.floor(installedAt / DAY);
   const first = came + Math.min(WAITS[seed % WAITS.length] ?? 0, Math.floor((last - came) / 3));
-  for (let block = 0; block < 6; block++) {
+  const blocks = Math.max(6, Math.ceil((today - first) / 30));
+  for (let block = 0; block < blocks; block++) {
     const total = block === 0 ? sales.now : Math.round(sales.before * 0.92 ** (block - 1));
     const days = Array.from({ length: 30 }, (_, at) => today - 30 * (block + 1) + at);
     const weights = days.map((day) =>
@@ -141,7 +142,7 @@ function spread({ sales, installedAt }: Store, now: number, seed: number): Store
   }
   const lastDay = utcDay(new Date(sales.lastAt));
   perDay[lastDay] ||= 1;
-  const firstDay = first < today - 180 ? utcDay(new Date(first * DAY)) : (Object.keys(perDay).sort()[0] ?? lastDay);
+  const firstDay = Object.keys(perDay).sort()[0] ?? lastDay;
   return {
     total: Object.values(perDay).reduce((sum, orders) => sum + orders, 0),
     firstAt: iso(Math.min(sales.lastAt, Math.max(installedAt, Date.parse(firstDay) + 12 * HOUR))),
@@ -744,7 +745,9 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     return found ? { id: found.id, domain: found.domain } : null;
   };
   /** One store is how it looks on the first day. */
-  const countedDays = { one: 1, many: 180 }[sample as string] ?? 60;
+  const countedDays = { one: 1, many: 700 }[sample as string] ?? 130;
+  const today = utcDay(new Date(started));
+  const countedSince = askedSince(addDays(today, -countedDays), today);
   const isTest = (store: Store) => store.markedTest || store.developmentStore;
   /** `erased`: what is left of a store whose data is gone. */
   const about = (id: string | null, erased = false) => {
@@ -911,7 +914,9 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
     },
     erased: async () => state.erased,
     eventsUrl: (analyticsId) => storeEventsUrl('0', analyticsId),
-    countedSince: iso(started - countedDays * DAY).slice(0, 10),
+    countedSince,
+    // Before the first store counting still has to start.
+    websiteSince: sample === 'launch' ? addDays(today, 1) : countedSince,
     async featureUse(period) {
       const givenOn = (storeId: string, feature: FeatureId) =>
         state.log

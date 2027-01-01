@@ -11,9 +11,10 @@ import {
   type Visitor,
   type WebsiteUse,
 } from '../data/website.ts';
-import { addDays } from '../lib/days.ts';
-import { checkRows, isCount, keepAnswers, logUnavailable, type PostHog, websiteUrls } from './posthog.ts';
+import { askedSince, checkRows, isCount, keepAnswers, logUnavailable, type PostHog, websiteUrls } from './posthog.ts';
 
+/** The first day of everything on Website. What came before was our own testing. */
+export const WEBSITE_SINCE = '2027-01-03';
 /** The events that the page counts, each with the property that tells them apart. */
 const CODES = {
   site_section_seen: 'section',
@@ -32,13 +33,13 @@ const OURS = `toString(properties.environment) = 'production'`;
 const both = ({ before, from, until }: Span) =>
   `uniqIf(uuid, ${during(from, until)}), uniqIf(uuid, ${during(before, from)})`;
 
-/** Going on to another page of ours is the same visit. Of all time, for the day that counting started. */
+/** Going on to another page of ours is the same visit. */
 const visitsQuestion = (span: Span) => `
-  SELECT toString(toDate(toTimeZone(min(timestamp), 'UTC'))),
-    toString(properties.source) AS source, toString(properties.country) AS country,
+  SELECT toString(properties.source) AS source, toString(properties.country) AS country,
     toString(properties.device) AS device, toString(properties.language) AS language, ${both(span)}
   FROM events
   WHERE event = 'site_page_opened' AND toString(properties.source) != 'own' AND ${OURS}
+    AND ${during(span.before, span.until)}
   GROUP BY source, country, device, language
   LIMIT 50000`;
 const eventsQuestion = (span: Span) => `
@@ -55,8 +56,6 @@ const eventsQuestion = (span: Span) => `
 const MOST = 5000;
 const ALLOWED = `match(distinct_id, '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')`;
 const short = (property: string) => `substring(toString(properties.${property}), 1, 80)`;
-/** PostHog deletes visitors 12 months after their yes. */
-const KEPT_DAYS = 365;
 const SECONDS = [...SITE_SECTIONS, 'designer_demo', 'order_files_demo', 'editor_demo', 'page'];
 /** A visit reports what is new each time its tab is hidden, at most 5 minutes per part. A tab that was left open gets a
  * new session from PostHog without a page opened, so the time belongs to the visitor's last page opened before it. */
@@ -95,7 +94,7 @@ const visitorsQuestion = ({ from, until }: Span) => `
     countIf(event = 'web_section_seen' AND toString(properties.section) = 'pricing' AND timestamp >= ${moment(from)}),
     countIf(event = 'web_demo_opened' AND timestamp >= ${moment(from)})
   FROM events
-  WHERE (event = '$pageview' OR startsWith(event, 'web_')) AND ${ALLOWED} AND ${during(addDays(until, -KEPT_DAYS), until)}
+  WHERE (event = '$pageview' OR startsWith(event, 'web_')) AND ${ALLOWED} AND ${during(askedSince(WEBSITE_SINCE, until), until)}
   GROUP BY distinct_id
   HAVING max(timestamp) >= ${moment(from)} AND countIf(event = '$pageview') > 0
   ORDER BY newest DESC
@@ -103,7 +102,6 @@ const visitorsQuestion = ({ from, until }: Span) => `
 
 type Text = string | null;
 type VisitRow = [
-  first: string,
   source: Source,
   country: Text,
   VisitGroup['device'],
@@ -189,14 +187,13 @@ export function createWebsiteReader(posthog: PostHog, site: PostHog, now = Date.
     if (!posthog) return { state: 'off' };
     try {
       const [visits, events, allowed] = await Promise.all([
-        rows<VisitRow>(posthog, 'visits', visitsQuestion(span), fits(5, 7)),
+        rows<VisitRow>(posthog, 'visits', visitsQuestion(span), fits(4, 6)),
         rows<EventRow>(posthog, 'events', eventsQuestion(span), fits(2, 4)),
         readAllowed(span),
       ]);
       return {
         state: 'read',
-        since: visits.map(([first]) => first).sort()[0] ?? null,
-        visits: visits.map(([, source, country, device, language, now, before]) => ({
+        visits: visits.map(([source, country, device, language, now, before]) => ({
           source,
           country: country || null,
           device,

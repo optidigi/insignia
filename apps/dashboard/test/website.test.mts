@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SiteEventSchema } from '@insignia/contracts';
 import { createDashboard } from '../src/data/dashboard.ts';
+import { PERIODS, type Period } from '../src/data/numbers.ts';
 import {
   countWebsite,
   type EventCount,
@@ -10,13 +11,15 @@ import {
   type Visitor,
   type WebsiteUse,
 } from '../src/data/website.ts';
-import { amountText, countryName, nameOf, sourceNames } from '../src/lib/website.ts';
+import { amountText, countryName, earlyText, nameOf, sinceText, sourceNames } from '../src/lib/website.ts';
 import { createPostHog } from '../src/live/posthog.ts';
+import { createLiveSource } from '../src/live/source.ts';
 import { createWebsiteReader } from '../src/live/website.ts';
 import { createSampleSource } from '../src/sample/source.ts';
 
 const now = new Date('2027-03-01T12:00:00Z');
-const span = { before: '2026-12-31', from: '2027-01-30', until: '2027-03-01' };
+const span = { before: '2027-01-03', from: '2027-01-31', until: '2027-03-01' };
+const whole = { ...span, complete: true };
 const event = (name: EventCount['event'], code: string, later: number, before = 0) => ({
   event: name,
   code,
@@ -36,7 +39,6 @@ const visitor = (visits: number, more: Partial<Visitor> = {}): Visitor => ({
 });
 const use = (more: Partial<Extract<WebsiteUse, { state: 'read' }>> = {}): WebsiteUse => ({
   state: 'read',
-  since: '2026-12-31',
   visits: [
     { source: 'search', country: 'NL', device: 'computer', language: 'nl', now: 4, before: 2 },
     { source: 'search', country: null, device: 'phone', language: 'en', now: 3, before: 0 },
@@ -64,8 +66,9 @@ const visitorRow = (device: string, from: string | null, visits: unknown = 3, ci
   ...[0, 1, 2],
 ];
 const links = { state: 'read', recordings: '', heatmap: '' } as const;
+const noStores = { now: 0, before: 0, from: '' };
 const read = (given: WebsiteUse) => {
-  const found = countWebsite(given, { now: 0, before: 0 }, now, 30);
+  const found = countWebsite(given, noStores, whole);
   assert.ok(found.state === 'read');
   return found;
 };
@@ -134,11 +137,39 @@ test('with more visits or visitors than are read, only what comes from them isn�
   assert.deepEqual([amountText(5000, true), amountText(5000, false)], ['5,000+', '5,000']);
 });
 
-test('a period before that wasn’t counted whole is no comparison, and today is no number yet', () => {
-  const found = read(use({ since: '2027-02-01' }));
-  assert.deepEqual([found.since, found.visits], ['2027-02-01', { now: 7, before: null }]);
-  for (const since of [null, '2027-03-01'])
-    assert.deepEqual(countWebsite(use({ since }), { now: 0, before: 0 }, now, 30), { state: 'early', since });
+test('Website begins on 3 January 2027, and no question reaches before it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const readOn = async (day: string, period: Period) => {
+    t.mock.timers.setTime(Date.parse(`${day}T12:00:00Z`));
+    const days: string[] = [];
+    const posthog = createPostHog({ key: 'phx_test', project: '7' }, (async (_: string, init: RequestInit) => {
+      const question = String(JSON.parse(String(init.body)).query.query);
+      const asked = [...question.matchAll(/toDateTime\('(\S+) 00:00:00', 'UTC'\)/g)].map(([, one = '']) => one);
+      assert.ok(question.includes(`timestamp >= toDateTime('${asked.toSorted()[0]} `));
+      days.push(...asked);
+      const visits = [['search', 'NL', 'computer', 'nl', 4, 2]];
+      return Response.json({ results: question.includes('site_page_opened') ? visits : [] });
+    }) as typeof fetch);
+    const none = async () => [];
+    const source = createLiveSource({
+      facts: { stores: none, erased: none },
+      board: { list: async () => ({ audiences: {}, paused: {}, exceptions: [] }) },
+      website: createWebsiteReader(posthog, posthog),
+    } as unknown as Parameters<typeof createLiveSource>[0]);
+    const found = await createDashboard(source, 'live').website(period);
+    const says = found.state === 'early' ? earlyText(found.since, new Date()) : sinceText(found);
+    return [days.toSorted()[0], says, found.state === 'read' ? found.visits : null];
+  };
+  const since = 'Counted since 3 January 2027.';
+  const alone = ['2027-01-03', since, { now: 4, before: null }];
+  for (const period of PERIODS) {
+    assert.deepEqual(await readOn('2027-01-02', period), [undefined, 'Counting starts on 3 January.', null]);
+    const today = 'Counting started today. First numbers tomorrow.';
+    assert.deepEqual(await readOn('2027-01-03', period), [undefined, today, null]);
+    assert.deepEqual(await readOn('2027-01-04', period), alone);
+    const later = period === 7 ? ['2027-01-03', undefined, { now: 4, before: 2 }] : alone;
+    assert.deepEqual(await readOn('2027-01-20', period), later);
+  }
 });
 
 test('Website is the same in both views, with the new real stores of Analytics', async () => {
@@ -147,7 +178,8 @@ test('Website is the same in both views, with the new real stores of Analytics',
   const found = await live.website(30);
   assert.ok(found.state === 'read');
   assert.deepEqual(await own.website(30), found);
-  assert.deepEqual(found.newStores, (await live.stores({ filter: {}, period: 30 })).added);
+  const { added, span } = await live.stores({ filter: {}, period: 30 });
+  assert.deepEqual(found.newStores, { ...added, from: span.from });
 });
 
 test('a code that isn’t ours shows as itself, and one that isn’t a country has no name', () => {
@@ -160,8 +192,8 @@ test('everyone’s events and those of visitors with statistics allowed are aske
   const asked: { project: string; name: string; question: string }[] = [];
   const good: Record<string, unknown[][]> = {
     site_page_opened: [
-      ['2027-02-03', 'search', 'NL', 'computer', 'nl', 4, 2],
-      ['2027-01-09', 'ai', null, 'phone', 'en', 1, 0],
+      ['search', 'NL', 'computer', 'nl', 4, 2],
+      ['ai', null, 'phone', 'en', 1, 0],
     ],
     site_section_seen: [['site_section_seen', 'top', 5, 2]],
     web_sections_read: [['top', 12, null, 0, 0, 0, 0, 40, 0, 0, 0]],
@@ -179,7 +211,6 @@ test('everyone’s events and those of visitors with statistics allowed are aske
   const site = createPostHog({ key: 'phx_test', project: '8' }, send);
   assert.deepEqual(await createWebsiteReader(ours, site)(span), {
     state: 'read',
-    since: '2027-01-09',
     visits: [
       { source: 'search', country: 'NL', device: 'computer', language: 'nl', now: 4, before: 2 },
       { source: 'ai', country: null, device: 'phone', language: 'en', now: 1, before: 0 },
@@ -213,7 +244,7 @@ test('everyone’s events and those of visitors with statistics allowed are aske
     assert.equal(project, everyone ? '7' : '8');
     assert.doesNotMatch(question, everyone ? /web_/ : /site_/);
     assert.equal(question.includes(`toString(properties.environment) = 'production'`), everyone);
-    assert.match(question, /'2027-01-30 00:00:00', 'UTC'/);
+    assert.match(question, /'2027-01-31 00:00:00', 'UTC'/);
     assert.match(question, /'2027-03-01 00:00:00', 'UTC'/);
   }
   assert.match(asked[0]?.question ?? '', /event = 'site_page_opened' AND toString\(properties\.source\) != 'own'/);
@@ -232,7 +263,7 @@ test('everyone’s events and those of visitors with statistics allowed are aske
   assert.match(asked[2]?.question ?? '', /notEmpty\(toString\(properties\.\$session_id\)\)/);
   assert.match(
     asked[3]?.question ?? '',
-    /\(event = '\$pageview' OR startsWith\(event, 'web_'\)\).*'2026-03-01 00:00:00'/,
+    /\(event = '\$pageview' OR startsWith\(event, 'web_'\)\).*'2027-01-03 00:00:00'/,
   );
   // A tab that was left open gets a new session without a page opened, and is no new visit.
   assert.match(

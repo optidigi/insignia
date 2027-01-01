@@ -12,6 +12,7 @@ import Story from '../../components/Story.astro';
 import Time from '../../components/Time.astro';
 import type { StoreProduct } from '../../data/types.ts';
 import Layout from '../../layouts/Layout.astro';
+import { wasText } from '../../lib/analytics.ts';
 import { cameFrom } from '../../lib/back.ts';
 import { changeUrl } from '../../lib/change.ts';
 import { formatDay, shortDay, shortDomain } from '../../lib/format.ts';
@@ -81,11 +82,11 @@ const reach = products.total > products.newest.length ? `${products.newest.lengt
 
     {issues.map((issue, at) => <StoreProblem issue={issue} back={back} primary={at === 0} />)}
 
-    <Heading title="Orders" note={`compared with the ${period} days before`} />
+    <Heading title="Orders" note={period === 'all' ? undefined : `compared with the ${period} days before`} />
     <section class="card plot">
       <h3><b class="big">{orders.now.toLocaleString('en-GB')}</b> <span class="font-medium">{orders.now === 1 ? 'order' : 'orders'} with a design</span></h3>
-      <p class="quiet small mb-4">was {orders.before.toLocaleString('en-GB')} · {store.orders.toLocaleString('en-GB')} in total</p>
-      {orders.now + orders.before > 0 && <DayChart days={days} period={period} unit="order" marks={marks} own />}
+      <p class="quiet small mb-4">{orders.before !== null && `${wasText(orders.before)} · ${store.orders.toLocaleString('en-GB')} in total`}</p>
+      {orders.now + (orders.before ?? 0) > 0 && <DayChart days={days} period={period} compared={orders.before !== null} unit="order" marks={marks} own />}
     </section>
 
     {

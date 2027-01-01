@@ -9,7 +9,7 @@ import Down from '@lucide/astro/icons/trending-down';
 import Up from '@lucide/astro/icons/trending-up';
 import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
-import { findingWords, missingText, nothingText } from '../../lib/analytics.ts';
+import { findingWords, inPeriod, missingText, nothingText } from '../../lib/analytics.ts';
 import { analyticsHref, canName, chosenHref } from '../../lib/stores.ts';
 import StoreName from '../StoreName.astro';
 import StoresLink from '../StoresLink.astro';
@@ -48,6 +48,6 @@ const findings = found.findings.map((finding) => findingWords(finding, alone));
       );
     })
   }
-  {findings.length === 0 && <div><span class="tile tiny"><Done class="icon" aria-hidden="true" /></span><p><b>No big changes in these {period} days.</b> <span class="quiet">{nothingText(found)}</span></p></div>}
+  {findings.length === 0 && <div><span class="tile tiny"><Done class="icon" aria-hidden="true" /></span><p><b>{period === 'all' ? 'Nothing stands out.' : `No big changes${inPeriod(period)}.`}</b> <span class="quiet">{nothingText(found)}</span></p></div>}
 </section>
 {findings.length > 0 && found.missing.length > 0 && <p class="note mb-4!">{missingText(found)}</p>}

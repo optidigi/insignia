@@ -3,9 +3,12 @@ import { type FoundCrashes, PRODUCTS, type Seen, type Source } from '../data/das
 import type { DesignerUse, Span } from '../data/numbers.ts';
 import type { Change, FoundUse, LoggedChange, ProblemKind, Refusals } from '../data/types.ts';
 import type { WebsiteUse } from '../data/website.ts';
+import { utcDay } from '../lib/days.ts';
 import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
 import { readMonitor } from './monitor.ts';
+import { askedSince } from './posthog.ts';
+import { WEBSITE_SINCE } from './website.ts';
 
 type Exception = { allowed: boolean; places: number | null; endsAt: string | null } | null;
 
@@ -132,7 +135,12 @@ export function createLiveSource(from: {
     now,
     stores: facts.stores,
     erased: facts.erased,
-    countedSince: COUNTED_SINCE,
+    get countedSince() {
+      return askedSince(COUNTED_SINCE, utcDay(now()));
+    },
+    get websiteSince() {
+      return askedSince(WEBSITE_SINCE, utcDay(now()));
+    },
     designerUse: from.designerUse,
     featureUse: from.featureUse,
     refusals: from.refusals,

@@ -30,7 +30,7 @@ const manyCame = months.reduce((all, { here }) => all + here.of, 0) > SQUARES;
         {kept.removed > 0 && ` ${kept.removed} removed Insignia.`}
         {kept.erased > 0 && ` Not counted: ${count(kept.erased, 'deleted store')}.`}
       </Fragment>
-    ) : kept.state === 'filter' ? 'Unknown with this filter.' : `Too few stores sold in the ${query.period} days before.`}
+    ) : kept.state === 'filter' ? 'Unknown with this filter.' : kept.state === 'early' && `Too few stores sold in the ${query.period} days before.`}
   </Fragment>
   {kept.state === 'read' && <Tally label={`${kept.again.part} sold again, ${kept.stopped.length} did not`} many={kept.again.of > SQUARES} on={kept.again.part} off={kept.stopped.map((store) => `${shortDomain(store.domain)}, ${store.uninstalledAt ? 'removed' : 'no order now'}`)} />}
   {

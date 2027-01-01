@@ -4,7 +4,7 @@ import type { Analytics } from '../src/data/analytics.ts';
 import { createDashboard, type Source, type StoreFacts } from '../src/data/dashboard.ts';
 import type { StoreFilter } from '../src/data/filter.ts';
 import type { Finding } from '../src/data/findings.ts';
-import { lastSteps, PERIODS, type Period, type StoreUse, sum, type UseSums } from '../src/data/numbers.ts';
+import { lastSteps, PERIODS, type Period, type StoreUse, sum, type Tally, type UseSums } from '../src/data/numbers.ts';
 import type { Plan, PlanChange, Problem, StoreRef } from '../src/data/types.ts';
 import { nothingText } from '../src/lib/analytics.ts';
 import { addDays, chartDay } from '../src/lib/days.ts';
@@ -115,7 +115,7 @@ test('its numbers are those of Stores, with every filter, period and situation',
     const board = sample(name);
     // A thousand stores take long, and are counted in the same way.
     const many = name === 'many';
-    for (const period of many ? [90 as const] : PERIODS)
+    for (const period of many ? (['all'] as const) : PERIODS)
       for (const filter of many ? [{}] : filters) {
         const about: string = `${name} ${period} ${JSON.stringify(filter)}`;
         const query = { filter, period };
@@ -124,7 +124,7 @@ test('its numbers are those of Stores, with every filter, period and situation',
           await board.stores(query),
           await board.cart(query),
         ];
-        const same = ({ now, before }: { now: number; before: number }) => ({ now, before });
+        const same = ({ now, before }: Tally) => ({ now, before });
         assert.deepEqual(same(found.orders), stores.orders, about);
         assert.deepEqual(same(found.selling), stores.selling, about);
         assert.deepEqual(same(found.added), stores.added, about);
@@ -144,13 +144,13 @@ test('its numbers are those of Stores, with every filter, period and situation',
             assert.equal(movement.change, cart.added.now - cart.added.before, about);
         }
         const { change, up, down } = found.orders.movement;
-        assert.equal(change, stores.orders.now - stores.orders.before, about);
+        assert.equal(change, stores.orders.now - (stores.orders.before ?? 0), about);
         assert.equal(
           sum([...up.first, ...down.first].map((one) => one.change)) + up.more.change + down.more.change,
           change,
         );
         const { selling, added, plans } = found;
-        assert.equal(selling.started.length - selling.stopped.length, selling.now - selling.before, about);
+        assert.equal(selling.started.length - selling.stopped.length, selling.now - (selling.before ?? 0), about);
         assert.equal(sum(added.days.map((day) => day.added.length)), added.now, about);
         if (added.removed) assert.equal(sum(added.days.map((day) => day.removed.length)), added.removed.now, about);
         assert.equal(sum(plans.stores.map((one) => one.stores.length)), found.installed, about);
@@ -294,23 +294,28 @@ test('a store that sells less than half is named from 10 orders, but not when it
   assert.equal(find(await read({ a: { orders: [5, 20] } }), 'selling-less'), undefined);
 });
 
-test('nothing live is said from 14 until 90 days after the first installation', async () => {
+test('nothing live is said of the new stores of the period, from 14 days after the first installation', async () => {
   const came = (days: number, more: Made = {}): Made => ({
     firstInstalledAt: ago(days),
     installedAt: ago(days),
     liveProducts: 0,
     ...more,
   });
-  const found = await read({
+  const stores = {
     a13: came(13),
     a14: came(14),
-    a90: came(90),
+    a30: came(30),
+    a31: came(31),
     a91: came(91),
     live: came(20, { liveProducts: 1 }),
     gone: came(20, { uninstalledAt: ago(2) }),
     back: came(20, { firstInstalledAt: ago(150) }),
-  });
-  assert.deepEqual(said(found), ['nothing-live a90 a14']);
+  };
+  const waiting = async (period: Period) => said(await read(stores, {}, { period }));
+  assert.deepEqual(await waiting(7), []);
+  assert.deepEqual(await waiting(30), ['nothing-live a30 a14']);
+  assert.deepEqual(await waiting(90), ['nothing-live a31 a30 a14']);
+  assert.deepEqual(await waiting('all'), ['nothing-live back a91 a31 a30 a14']);
   assert.deepEqual(said(await read({ only: came(14) })), ['nothing-live only']);
 });
 
@@ -446,6 +451,19 @@ test('at most three findings in a fixed order, and no store in two of them', asy
   // Most of the fall is at the store that is named already, so the second one names nobody.
   assert.deepEqual(said(found), ['stopped-selling stopped', 'orders-changed', 'selling-less half']);
   assert.deepEqual(said(await read({ a: { orders: [10, 10] } })), []);
+});
+
+test('with all time nothing is said that takes a period before', async () => {
+  const found = await sample('busy').analytics({ filter: {}, period: 'all' });
+  const { findings, parts, cart } = found;
+  assert.deepEqual(
+    findings.map(({ rule }) => rule),
+    ['last-step', 'nothing-live', 'second-product'],
+  );
+  assert.equal(parts.kept.state, 'alone');
+  assert.ok(!found.early.some(({ part }) => part === 'kept'));
+  assert.ok(parts.shoppers.state === 'read' && parts.shoppers.before === null);
+  assert.ok(cart.state === 'read' && cart.movement === null && cart.added?.before === null && cart.since);
 });
 
 test('the last step before leaving is never negative, however odd the numbers', () => {
@@ -710,6 +728,15 @@ test('the income of before is known once its counting began before the period', 
     changed('2026-12-20T10:00:00.000Z', 'a', 'none', 'pro'),
   );
   assert.deepEqual([other.since, other.before, other.days.at(-1)?.total], [null, 0, 69.99]);
+  // There is nothing before all time, also when counting began before the first store.
+  const all = async (day: string) => {
+    const planChanges = async () => [changed(`${day}T10:00:00.000Z`, 'ours', null, 'pro', true)];
+    const store = { ...costs('pro'), firstInstalledAt: ago(10), installedAt: ago(10) };
+    const { since, before: was, days } = historyOf(await read({ a: store }, { planChanges }, { period: 'all' }));
+    return [since, was, days.length];
+  };
+  assert.deepEqual(await all('2026-12-25'), ['2026-12-25', null, 4]);
+  assert.deepEqual(await all('2026-11-01'), ['2026-12-18', null, 11]);
   assert.deepEqual([(await from()).since, (await from()).days], ['2026-12-28', [{ day: '2026-12-28', total: 0 }]]);
 });
 

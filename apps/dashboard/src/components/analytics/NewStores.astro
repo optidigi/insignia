@@ -1,6 +1,7 @@
 ---
 import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
+import { inPeriod } from '../../lib/analytics.ts';
 import Ranks from '../Ranks.astro';
 import StoresLink from '../StoresLink.astro';
 import Panel from './Panel.astro';
@@ -12,13 +13,15 @@ interface Props {
 const { query, found } = Astro.props;
 const { nothingLive } = found;
 const { newStores } = found.parts;
+/** What comes closest to them in the filter, which has no 7 or 30 days. */
+const near = query.period === 'all' ? {} : ({ installed: 'new' } as const);
 const sells = (sold: number, all: number) =>
   `${sold} of ${all} new ${all === 1 ? 'store' : 'stores'} ${sold === 1 ? 'sells' : 'sell'}.`;
 ---
 
 <Panel title="New stores">
   <Fragment slot="answer">
-    {newStores.state === 'read' ? <Fragment><b>{sells(newStores.sold.length, newStores.installed)}</b>{newStores.left > 0 && ` ${newStores.left} removed Insignia.`}</Fragment> : `No new store in these ${query.period} days.`}
+    {newStores.state === 'read' ? <Fragment><b>{sells(newStores.sold.length, newStores.installed)}</b>{newStores.left > 0 && ` ${newStores.left} removed Insignia.`}</Fragment> : `No new store${inPeriod(query.period)}.`}
   </Fragment>
   {
     newStores.state === 'read' && (
@@ -27,11 +30,11 @@ const sells = (sold: number, all: number) =>
         query={query}
         order="installed"
         items={[
-          { name: 'Installed', value: newStores.installed, stores: newStores.came.length === newStores.installed ? newStores.came : [], near: { installed: 'new' } },
+          { name: 'Installed', value: newStores.installed, stores: newStores.came.length === newStores.installed ? newStores.came : [], near },
           { name: 'Set up', value: newStores.setUp.length, stores: newStores.setUp },
           { name: 'Product live', value: newStores.live.length, stores: newStores.live },
           ...(newStores.opened ? [{ name: 'Designer opened', value: newStores.opened.length, stores: newStores.opened }] : []),
-          { name: 'First order', value: newStores.sold.length, stores: newStores.sold, near: { installed: 'new', orders: 'sells' } },
+          { name: 'First order', value: newStores.sold.length, stores: newStores.sold, near: { ...near, orders: 'sells' } },
         ]}
       />
     )

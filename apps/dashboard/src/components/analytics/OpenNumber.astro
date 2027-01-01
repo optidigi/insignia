@@ -2,6 +2,7 @@
 import type { Analytics } from '../../data/analytics.ts';
 import { MIN_DAYS } from '../../data/income.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
+import { inPeriod } from '../../lib/analytics.ts';
 import { fullDay } from '../../lib/days.ts';
 import type { StoresView } from '../../lib/stores.ts';
 import DayChart from '../DayChart.astro';
@@ -20,25 +21,27 @@ const { query, show, found } = Astro.props;
 const { period } = query;
 const { one, orders, selling, added, cart, marks } = found;
 const moved = added.now + (added.removed?.now ?? 0) > 0;
-const stayed = `No new${added.removed ? ' or removed' : ''} stores in these ${period} days.`;
-const chart = { period, height: 200, words: false };
+const stayed = `No new${added.removed ? ' or removed' : ''} stores${inPeriod(period)}.`;
+/** Who is behind a number is who changed it, and that takes a period before. */
+const beside = one !== null || orders.before !== null;
+const chart = { period, height: 200, words: false, compared: orders.before !== null };
 ---
 
 {
   show === 'new' && !one && (
     <Fragment>
       <div class="over">
-        {moved ? <Installs days={added.days} period={period} /> : <p class="quiet">{stayed}</p>}
+        {moved ? <Installs days={added.days} /> : <p class="quiet">{stayed}</p>}
       </div>
       <Came query={query} found={found} />
     </Fragment>
   )
 }
-{(show !== 'new' || one) && <div class="open">
+{(show !== 'new' || one) && <div class={beside ? 'open' : 'over border-b-0!'}>
   <div>
     {show === 'orders' && <DayChart {...chart} days={orders.days} unit="order" marks={marks} />}
     {show === 'selling' && <DayChart {...chart} days={selling.days} unit="store with an order" units="stores with an order" adds={false} />}
-    {show === 'new' && (moved ? <Installs days={added.days} period={period} high /> : <p class="quiet">{stayed}</p>)}
+    {show === 'new' && (moved ? <Installs days={added.days} high /> : <p class="quiet">{stayed}</p>)}
     {show === 'cart' && (cart.state !== 'read' ? (
       <NotRead state={cart.state} />
     ) : !cart.added ? (
@@ -49,5 +52,5 @@ const chart = { period, height: 200, words: false };
       <DayChart {...chart} days={cart.days} unit="design" compared={cart.added.before !== null} />
     ))}
   </div>
-  <div><Behind query={query} show={show} found={found} /></div>
+  {beside && <div><Behind query={query} show={show} found={found} /></div>}
 </div>}

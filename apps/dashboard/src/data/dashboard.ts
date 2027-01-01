@@ -31,6 +31,8 @@ import {
   countStores,
   type DesignerUse,
   type ErasedStore,
+  firstDay,
+  type Period,
   type Span,
   type StoreNumbers,
   type StoreQuery,
@@ -86,7 +88,7 @@ export type StoreFacts = StoreRef & {
   /** Products with a setup, live or not. */
   setUpProducts: number;
   liveProducts: number;
-  /** `perDay`: by UTC day, for at least the last 180 whole ones. */
+  /** `perDay`: by UTC day. */
   orders: { total: number; firstAt: string | null; lastAt: string | null; perDay: { [day: string]: number } };
   /** The steps that the store ticked itself. */
   ticked: readonly string[];
@@ -153,7 +155,8 @@ export interface Source {
   refusals(period: { from: string; until: string }): Promise<Refusals>;
   /** Of the stores of both views, oldest first. */
   planChanges(): Promise<readonly PlanChange[]>;
-  /** What visitors did on our own website. */
+  /** The first UTC day that counts of our own website, and what visitors did there. */
+  websiteSince: string;
   website(span: Span): Promise<WebsiteUse>;
   /** Newest first. `view`: what isn't about a store, such as a feature's setting, is in Live. */
   changes(about: {
@@ -267,6 +270,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
   const switches = once(source.switches);
   const history = once(source.history);
   const everyGroup = once(source.groups);
+  const everyErased = once(source.erased);
   const everyStore = once(async (): Promise<Store[]> => {
     const [found, { exceptions }] = await Promise.all([source.stores(), switches()]);
     return found.map((store) => ({
@@ -315,20 +319,22 @@ export function createDashboard(source: Source, view: View): DashboardData {
   /** The stores that a filter chooses, before anything is counted. */
   async function match({ filter, period }: StoreQuery) {
     const [own, settings, summarize, known] = await Promise.all([stores(), switches(), summarizer(), groups()]);
-    const span = spanOf(now(), period);
+    const all = spanOf(now(), period, firstDay(own, now()));
     const every = own.map((store) => {
       const { perDay } = store.orders;
-      return { ...summarize(store), orders: compareDays(perDay, span), perDay, store };
+      return { ...summarize(store), orders: compareDays(perDay, all), perDay, store };
     });
     const hasFeature = ({ store }: { store: Store }, feature: FeatureId) =>
       resolveFeature(store, settings, feature, now()).on;
-    return { span, every, ...matchStores(every, filter, { span, groups: known, hasFeature }) };
+    const found = matchStores(every, filter, { span: all, groups: known, hasFeature });
+    const gone = (await everyErased()).filter(here);
+    const erased = gone.filter(({ firstInstalledAt }) => fitsErased(filter, firstInstalledAt, all));
+    const span = spanOf(now(), period, firstDay([...found.matched, ...erased], now()));
+    return { span, every, gone, erased, ...found };
   }
   async function countMatched(query: StoreQuery) {
-    const [{ span, every, matched, planUnknown }, everyErased] = await Promise.all([match(query), source.erased()]);
+    const { span, every, matched, planUnknown, gone, erased } = await match(query);
     const { filter } = query;
-    const gone = everyErased.filter(here);
-    const erased = gone.filter(({ firstInstalledAt }) => fitsErased(filter, firstInstalledAt, span));
     const paying = matched.filter(({ plan, uninstalledAt }) => pays(plan) && uninstalledAt === null);
     const counted = countStores(matched, erased, span);
     const installed = every.filter(({ uninstalledAt }) => uninstalledAt === null).length;
@@ -347,13 +353,14 @@ export function createDashboard(source: Source, view: View): DashboardData {
     return { matched, erased, numbers };
   }
   type Match = Awaited<ReturnType<typeof match>>;
-  const useSpan = ({ period }: StoreQuery) => countedSpan(now(), period, source.countedSince);
+  /** What PostHog is asked doesn't follow the filter, so that one answer serves all of them. */
+  const useSpan = (period: Period) => countedSpan(spanOf(now(), period, source.countedSince), source.countedSince);
   const designerUse = async ({ before, from, until }: Span): Promise<DesignerUse> =>
     from < until ? source.designerUse({ before, from, until }) : { state: 'read', stores: [] };
-  function cartOf(matched: Match['matched'], use: DesignerUse, span: ReturnType<typeof countedSpan>): Cart {
+  function cartOf({ matched, span }: Pick<Match, 'matched' | 'span'>, use: DesignerUse): Cart {
     if (use.state !== 'read') return use;
     const stores = matched.map(({ store }) => store);
-    return { state: 'read', ...countCart(use.stores, stores, span, source.countedSince) };
+    return { state: 'read', ...countCart(use.stores, stores, countedSpan(span, source.countedSince)) };
   }
   async function marksOf({ matched, span }: Pick<Match, 'matched' | 'span'>) {
     const [settings, events] = await Promise.all([switches(), history()]);
@@ -419,7 +426,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
     };
   }
   const installedHere = async () => (await everyInstalled()).filter(here);
-  const usePeriod = () => countedSpan(now(), 30, source.countedSince);
+  const usePeriod = () => useSpan(30);
   const featureUse = once(() => {
     const { from, until } = usePeriod();
     return source.featureUse({ from, until });
@@ -670,28 +677,35 @@ export function createDashboard(source: Source, view: View): DashboardData {
     changeGroup: (id, stores) => thenForget(source.changeGroup(id, stores)),
     stores: async (query) => (await countMatched(query)).numbers,
     async cart(query) {
-      const span = useSpan(query);
-      const [{ matched }, use] = await Promise.all([match(query), designerUse(span)]);
-      return cartOf(matched, use, span);
+      const [found, use] = await Promise.all([match(query), designerUse(useSpan(query.period))]);
+      return cartOf(found, use);
     },
     marks: async (query) => marksOf(await match(query)),
     async website(period) {
-      const span = spanOf(now(), period);
-      const [use, every, erased] = await Promise.all([source.website(span), everyStore(), source.erased()]);
-      const added = [...every, ...erased].filter(({ test }) => !test).map(({ firstInstalledAt }) => firstInstalledAt);
-      return countWebsite(use, compareTimes(added, span), now(), period);
+      const since = source.websiteSince;
+      const span = countedSpan(spanOf(now(), period, since), since);
+      if (span.from >= span.until) return { state: 'early', since };
+      const [use, every, erased] = await Promise.all([source.website(span), everyStore(), everyErased()]);
+      const real = [...every, ...erased].filter(({ test }) => !test);
+      const added = spanOf(now(), period, firstDay(real, now()));
+      const newStores = compareTimes(
+        real.map(({ firstInstalledAt }) => firstInstalledAt),
+        added,
+      );
+      return countWebsite(use, { ...newStores, from: added.from }, span);
     },
     async analytics(query): Promise<Analytics> {
-      const span = useSpan(query);
+      const asked = useSpan(query.period);
       const [{ matched, erased, numbers }, use, refusals, planChanges, problems] = await Promise.all([
         countMatched(query),
-        designerUse(span),
-        span.from < span.until
-          ? source.refusals({ from: span.from, until: span.until })
+        designerUse(asked),
+        asked.from < asked.until
+          ? source.refusals({ from: asked.from, until: asked.until })
           : ({ state: 'read', stores: [] } as const),
         source.planChanges(),
         everyProblem(),
       ]);
+      const { span } = numbers;
       return countAnalytics({
         filter: query.filter,
         numbers,
@@ -705,14 +719,14 @@ export function createDashboard(source: Source, view: View): DashboardData {
           uninstallReason: store.uninstallReason,
         })),
         erased,
-        cart: cartOf(matched, use, span),
+        cart: cartOf({ matched, span }, use),
         use,
-        useSpan: span,
+        useSpan: countedSpan(span, source.countedSince),
         refusals,
         planChanges: planChanges.filter(here),
-        planChangesSince: planChanges[0]?.at.slice(0, 10) ?? numbers.span.until,
+        planChangesSince: planChanges[0]?.at.slice(0, 10) ?? span.until,
         problems,
-        marks: await marksOf({ matched, span: numbers.span }),
+        marks: await marksOf({ matched, span }),
         now: now(),
       });
     },

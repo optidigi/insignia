@@ -1,8 +1,8 @@
 ---
 import type { IncomeHistory } from '../../data/income.ts';
 import { dollars } from '../../lib/analytics.ts';
-import { scaleOf } from '../../lib/chart.ts';
-import { dayName } from '../../lib/days.ts';
+import { partsOf, scaleOf } from '../../lib/chart.ts';
+import { chartDay, dayName } from '../../lib/days.ts';
 
 /** The income as it stood on each day. */
 interface Props {
@@ -18,6 +18,14 @@ const path = days
   .map(({ total }, at) => `${at ? 'V' : 'M0 '}${y(total).toFixed(1)}H${((at + 1) * wide).toFixed(2)}`)
   .join('');
 const [first, last] = [days[0], days.at(-1)];
+const from = chartDay(first?.day ?? '', Astro.locals.data.now());
+let at = 0;
+/** Of a month the income at its end. */
+const parts = partsOf(days, 90).parts.map(({ days: some, name }) => {
+  const x = at * wide;
+  at += some.length;
+  return { x, width: some.length * wide, name, total: some.at(-1)?.total ?? 0 };
+});
 ---
 
 <div class="chart quiet small">
@@ -25,14 +33,14 @@ const [first, last] = [days[0], days.at(-1)];
     {lines.map((value) => <text x="100%" y={y(value) + 4} text-anchor="end">{dollars(value)}</text>)}
   </svg>
   <div class="min-w-0">
-    <svg width="100%" height={TOP + HEIGHT} role="img" aria-label={`Income per 30 days: ${dollars(first?.total ?? 0)} on ${dayName(first?.day ?? '')}, ${dollars(last?.total ?? 0)} on ${dayName(last?.day ?? '')}`} class="block overflow-visible">
+    <svg width="100%" height={TOP + HEIGHT} role="img" aria-label={`Income per 30 days: ${dollars(first?.total ?? 0)} on ${from}, ${dollars(last?.total ?? 0)} on ${dayName(last?.day ?? '')}`} class="block overflow-visible">
       {lines.map((value) => <line x1="0" x2="100%" y1={y(value)} y2={y(value)} class="stroke-border" />)}
       <svg width="100%" height={TOP + HEIGHT} viewBox={`0 0 100 ${TOP + HEIGHT}`} preserveAspectRatio="none" class="overflow-visible">
         <path d={`${path}V${TOP + HEIGHT}H0Z`} class="fill-faint" />
         <path d={path} fill="none" class="stroke-ink" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
       </svg>
-      {days.map(({ day, total }, at) => <rect x={`${(at * wide).toFixed(2)}%`} width={`${wide.toFixed(2)}%`} y="0" height={TOP + HEIGHT} fill="transparent" data-tip={dollars(total)} data-tip-note={dayName(day)} />)}
+      {parts.map(({ x, width, name, total }) => <rect x={`${x.toFixed(2)}%`} width={`${width.toFixed(2)}%`} y="0" height={TOP + HEIGHT} fill="transparent" data-tip={dollars(total)} data-tip-note={name} />)}
     </svg>
-    <p class="mt-2 flex justify-between"><span>{dayName(first?.day ?? '')}</span><span>{dayName(last?.day ?? '')}</span></p>
+    <p class="mt-2 flex justify-between"><span>{from}</span><span>{dayName(last?.day ?? '')}</span></p>
   </div>
 </div>

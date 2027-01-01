@@ -12,7 +12,7 @@ import { createDesignerReader } from '../src/live/designer.ts';
 import { createDoor } from '../src/live/door.ts';
 import { createFeatureUseReader } from '../src/live/feature-use.ts';
 import { readMonitor } from '../src/live/monitor.ts';
-import { createPostHog, storeEventsUrl } from '../src/live/posthog.ts';
+import { askedSince, createPostHog, storeEventsUrl } from '../src/live/posthog.ts';
 import { createRefusalReader } from '../src/live/refusals.ts';
 import { readSettings } from '../src/live/settings.ts';
 
@@ -335,6 +335,11 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
   answer = () => new Response('', { status: 403 });
   assert.deepEqual(await createFeatureUseReader(posthog)(month), { state: 'failed' });
   assert.deepEqual(await createFeatureUseReader(null)(month), { state: 'off' });
+});
+
+test('nothing is asked or said to be counted from more than 365 days ago', () => {
+  assert.equal(askedSince('2026-12-29', '2027-03-01'), '2026-12-29');
+  assert.equal(askedSince('2026-12-29', '2028-03-01'), '2027-03-02');
 });
 
 test('what stopped a store from publishing comes from PostHog', async (t) => {
