@@ -17,6 +17,7 @@ const no = { ...yes, statistics: false, marketing: false };
 function setup({ enabled = true, broken = false } = {}) {
   const sent: unknown[] = [];
   const calls: string[] = [];
+  const failures: unknown[] = [];
   const held = new Map<string, boolean>();
   let given = 0;
   let time = Date.parse('2027-01-01T12:00:00Z');
@@ -42,6 +43,7 @@ function setup({ enabled = true, broken = false } = {}) {
         },
       };
     },
+    recordSystemFailure: (failure) => void failures.push(failure),
     now: () => time,
   });
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -57,6 +59,7 @@ function setup({ enabled = true, broken = false } = {}) {
     });
   return {
     calls,
+    failures,
     async send(body: unknown, headers?: Record<string, string>) {
       const response = await site.events(post('events', body, headers));
       assert.deepEqual([response.status, await response.text()], [204, ''], 'the answer never tells anything');
@@ -211,6 +214,11 @@ test('an unknown answer, too many yeses and a database that is away store nothin
   const away = setup({ broken: true });
   assert.deepEqual(await away.choose(yes), { status: 503, cookies: [] });
   assert.equal((await away.choose(no)).status, 204);
+  assert.equal(away.failures.length, 1);
+  const visitor = '00000000-0000-4000-8000-000000000001';
+  assert.deepEqual(await away.choose(no, visitor), { status: 503, cookies: [] });
+  assert.partialDeepStrictEqual(away.failures[1], { systemRoute: 'site-choice', errorClass: 'Error' });
+  assert.doesNotMatch(JSON.stringify(away.failures), /00000000|no database/);
 });
 
 test('a withdrawal and an objection always come through, also past the limits', async () => {

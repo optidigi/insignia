@@ -1034,7 +1034,7 @@ test('an unexpected webhook or operator failure logs only its route, class, code
     errorCode: '57P01',
     errorSite: 'dist/server/chunks/shopify-webhook_Ab1-c.mjs:88',
   });
-  for (const systemRoute of ['shopify-webhook', 'shopify-webhook-setup', 'internal-metrics'] as const) {
+  for (const systemRoute of ['shopify-webhook', 'shopify-webhook-setup', 'internal-metrics', 'site-choice'] as const) {
     logger.error('system_request_failed', { systemFailure: { systemRoute, errorClass: 'Error' } });
     assert.deepEqual(Object.keys(parseRecord(lastLine(output))).sort(), [
       'errorClass',

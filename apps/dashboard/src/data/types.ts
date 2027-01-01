@@ -1,5 +1,5 @@
 import type { FeatureReason, FeatureStart, StoreOutcome, StoresAction } from '@insignia/application';
-import { type FeatureAudience, SWITCHABLE_FEATURES, type SwitchableFeature } from '@insignia/contracts';
+import { type FeatureAudience, SWITCHABLE_FEATURES, type SwitchableFeature, type UsagePlan } from '@insignia/contracts';
 import type { View } from '../lib/view.ts';
 import type { Analytics } from './analytics.ts';
 import type { StoreGroup } from './filter.ts';
@@ -13,7 +13,7 @@ import type { Website } from './website.ts';
 export const FEATURES = SWITCHABLE_FEATURES;
 export type FeatureId = SwitchableFeature;
 export type Audience = FeatureAudience;
-export type Plan = 'none' | 'free' | 'standard' | 'pro';
+export type Plan = UsagePlan;
 
 /**
  * Only Shopify knows a store's plan now. This is the last one it told us.

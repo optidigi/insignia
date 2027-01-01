@@ -5,6 +5,7 @@ import {
   createCustomerArtworkLinks,
 } from './customer-artwork.js';
 import {
+  type CustomerArtworkDeliveryOutcome,
   type CustomerArtworkNotificationStore,
   createCustomerArtworkNotificationDelivery,
 } from './customer-artwork-notifications.js';
@@ -164,5 +165,29 @@ describe('customer artwork notification delivery', () => {
     expect(await delivery.deliverPending()).toEqual({ sent: 1, deferred: 1 });
     expect(deferred).toEqual([notificationId]);
     expect(sends).toBe(1);
+  });
+  it('tells only of an email that was sent and recorded, with its own store', async () => {
+    const told: string[] = [];
+    const deliver = async (send: () => Promise<CustomerArtworkDeliveryOutcome>, recorded = true) => {
+      const f = fixture();
+      if (!recorded)
+        f.store.settleNotification = async () => {
+          throw new Error('UNAVAILABLE');
+        };
+      const delivery = createCustomerArtworkNotificationDelivery({
+        ...f,
+        recipients: { read: async () => 'customer@example.test' },
+        sender: { send },
+        onSent: (notice) => void told.push(`${notice.shopId} ${notice.notificationId}`),
+      });
+      await delivery.deliverPending();
+    };
+    await deliver(async () => ({ kind: 'no-effect' }));
+    await deliver(async () => ({ kind: 'uncertain' }));
+    await deliver(async () => ({ kind: 'sent', receipt: '' }));
+    await expect(deliver(async () => ({ kind: 'sent', receipt: 'receipt' }), false)).rejects.toThrow('UNAVAILABLE');
+    expect(told).toEqual([]);
+    await deliver(async () => ({ kind: 'sent', receipt: 'receipt' }));
+    expect(told).toEqual([`shop-one ${notificationId}`]);
   });
 });
