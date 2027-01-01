@@ -78,7 +78,7 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
       HAVING sum(quantity) > 10000 OR count(*) > 32) AS larger) AS orders;
   ```
 
-**The server can go back to `68ab8a3e`** (release 44), `271df71e` (release 43) or `69e1b28d` (release 42) without other steps. Unless a feature is paused (see migration 121 below), it can also go to `9b09cf0f` (release 41) or `0bb187d4` (release 40). Unless a feature ever went to a share of stores (see migration 120 below), it can also go to `bc25cc86` (release 38) or `c182c495` (release 37) without other steps, to `f2ab5c41` (release 36), and to `1136bc41` before it. The last two don't know the profile of release 37, so while production runs that one, first go [back to the previous Shopify version](#activate-a-production-shopify-version) with its profile. Once web and worker run it, [release](#release-channels) the older commit. The migrations stay.
+**The server can go back to `4cfe9c8d`** (release 46) once production is [back on the previous Shopify version](#activate-a-production-shopify-version) with its profile: older images don't know `prod-release47-15a81e94-20270101`. If the three counts above are then 0 as well, it can go to `d3b24021` (release 45), `68ab8a3e` (release 44), `271df71e` (release 43) or `69e1b28d` (release 42). Unless a feature is paused (see migration 121 below), it can also go to `9b09cf0f` (release 41) or `0bb187d4` (release 40). Unless a feature ever went to a share of stores (see migration 120 below), it can also go to `bc25cc86` (release 38) or `c182c495` (release 37) without other steps, to `f2ab5c41` (release 36), and to `1136bc41` before it. The last two don't know the profile of release 37, so while production runs that one, first go [back to the previous Shopify version](#activate-a-production-shopify-version) with its profile. Once web and worker run it, [release](#release-channels) the older commit. The migrations stay.
 - With `f2ab5c41`, staff without the "Manage settings" permission can't publish, and limited staff see errors instead of an explanation.
 - With `1136bc41`, the dashboard also has its old shape. It lists a report that was passed on as a message to a store, and counts that problem as open again.
 
@@ -587,7 +587,7 @@ To read the rollback to release 37 back: `maxLineFlags` 3, `maxLines` 32 and the
    ```
    Run it from the candidate's package with the order card's `node_modules` in place. Without them the CLI refuses before it releases anything ("Type reference for admin.order-details.block.render could not be found").
 2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, and the Active module config matches the candidate's `moduleHash`. If this fails, don't merge the infra PR; roll back.
-3. Merge the infra PR at once. Once infra's `validate` passes, infra-sync recreates web with the new profile. [Signing pauses](#signing-pause) only when the versions differ in something the store check compares.
+3. Merge the infra PR at once. Exception: with a higher `maxLineFlags` or `maxLines`, first wait until the new Functions run, which can take Shopify several minutes. Put a cart that only they accept in two stores before you activate, and merge as soon as both reach checkout. Once infra's `validate` passes, infra-sync recreates web with the new profile. [Signing pauses](#signing-pause) only when the versions differ in something the store check compares.
 
 **Pausing around a switch, when you need that:** set `INSIGNIA_M7_BUYER_ENABLED=0` (signing) and `INSIGNIA_M8_PURCHASE_ENABLED=0` (purchase processing) in infra's `prod.env` and merge. Before you switch Shopify, wait until `/var/lib/infra/last-sync.json` names that commit with an empty `failed`, and check that web and worker run with 0. Until then a failed deploy goes back to the previous settings, with both at 1. Keep both at 0 until step 2 confirms the sole Active version and web runs the new profile, then set them back to 1 in a separate pull request.
 
@@ -600,12 +600,12 @@ To read the rollback to release 37 back: `maxLineFlags` 3, `maxLines` 32 and the
 
 **Rollback:**
 - **Shopify and profile.** To release 37, in this order, because its Functions refuse more than 32 customized lines or 10,000 pieces:
-  1. Revert the infra pull request that selected `prod-release47-15a81e94-20270101`, with the current image pins, and wait until web and worker run `prod-release37-c8f1665a-20261230`.
+  1. Revert the infra pull request that selected `prod-release47-15a81e94-20270101`, with the current image pins. Wait until `/var/lib/infra/last-sync.json` names a commit that has it, with an empty `failed`, and web and worker run `prod-release37-c8f1665a-20261230`. Also do this when the switch failed: a later sync would select the new profile again.
   2. At once after that, from the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-release37-c8f1665a-20261230 --allow-updates`.
 
   A shopper with a larger cart can't check out any more and has to make it smaller. Going back with the images has [its own limits](#rollback-limits).
 - **To a profile with a lower `maxLineFlags` or `maxLines`**, always change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. A version without an extension that the Active one has also needs `--allow-deletes`.
-- **Server.** To `68ab8a3e`, `271df71e` or `69e1b28d`. Unless a feature is paused: to `9b09cf0f` or `0bb187d4`, or, unless one ever went to a share of stores, to `bc25cc86`, `c182c495`, `f2ab5c41` or `1136bc41`, [as described](#rollback-limits).
+- **Server.** See [Rollback limits](#rollback-limits).
 - **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, web runs the restored profile, and web and worker are healthy.
 
 ## Apply a migration through the guarded schema owner
