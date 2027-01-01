@@ -51,6 +51,7 @@ test('every real report has plain words here and is accepted by the alert Worker
     ...RUNTIME_ERROR_CLASSES.flatMap((errorClass) =>
       WORKER_FAILURE_KINDS.map((failureKind) => job(errorClass, { failureKind })),
     ),
+    loggedErrorReport('worker', 'designer_day_stuck', {}),
     ...BUYER_PROVIDER_KINDS.map((providerKind) => buyer({ providerKind, buyerStage: 'config' })),
     ...ADMIN_FAILURE_ROUTES.map((adminRoute) =>
       loggedErrorReport('server', 'admin_request_failed', {

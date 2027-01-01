@@ -83,6 +83,8 @@ export const RUNTIME_EVENTS = [
   'database_pool_client_error',
   /** How often a usage event or a batch of them could not be sent. At most one line an hour. */
   'usage_events_failed',
+  /** One store's finished day: many shoppers opened the Designer without one design in the cart, or it didn't open. */
+  'designer_day_stuck',
   /** PostHog knew fewer visitors than we asked it to delete. Normal for who left right after their yes. */
   'site_visitors_not_found',
   'store_plan_not_saved',

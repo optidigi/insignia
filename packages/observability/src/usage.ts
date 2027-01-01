@@ -35,6 +35,8 @@ export interface UsageTracking {
   enabled: boolean;
   /** Returns at once and never throws. */
   track: TrackUsage;
+  /** Shows that events reach PostHog: the alert Worker warns when it hears none for 6 hours. About no store. */
+  pulse(): void;
   /** Adds one report of a shopper's page (`designerCounts`) to the store's day. The worker sends the totals. */
   countDesigner(shopDomain: string, counts: readonly DesignerCount[]): void;
   /** Sends an event of the marketing site. It belongs to nobody: no visitor, no store. */
@@ -77,6 +79,7 @@ export const usageTrackingOff: UsageTracking = {
   track: () => {},
   countDesigner: () => {},
   trackSite: () => {},
+  pulse: () => {},
   reportError: () => {},
   stop: async () => {},
 };
@@ -246,6 +249,20 @@ export function createUsageTracking(input: {
     const timestamp = options?.at ?? new Date(now());
     later(() => send(subject, event.data, timestamp, options?.once));
   };
+  /** Of nobody. Not behind the store events that wait for the database. */
+  const sendAnonymous = (event: string, distinctId: string, properties: Record<string, unknown>) => {
+    if (stopped) return;
+    open()
+      .then((posthog) =>
+        posthog.capture({
+          event,
+          distinctId,
+          properties: { ...properties, ...context },
+          options: { process_person_profile: false },
+        }),
+      )
+      .catch(lose);
+  };
   return {
     enabled: true,
     track,
@@ -256,24 +273,9 @@ export function createUsageTracking(input: {
       });
     },
     trackSite({ name, properties }, { country, ...about }) {
-      if (stopped) return;
-      // Not behind the store events that wait for the database.
-      open()
-        .then((posthog) =>
-          posthog.capture({
-            event: name,
-            distinctId: 'insignia:site',
-            properties: {
-              ...properties,
-              ...about,
-              ...(country && { country }),
-              ...context,
-            },
-            options: { process_person_profile: false },
-          }),
-        )
-        .catch(lose);
+      sendAnonymous(name, 'insignia:site', { ...properties, ...about, ...(country && { country }) });
     },
+    pulse: () => sendAnonymous('statistics_pulse', 'insignia:worker', {}),
     reportError(report, complete) {
       const timestamp = new Date(now());
       const admitted = errors.admit(report, timestamp.getTime());
