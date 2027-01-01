@@ -3,15 +3,13 @@ import type { Analytics, PlanMove } from '../../data/analytics.ts';
 import { PLAN_CHOICES } from '../../data/filter.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
 import type { Plan } from '../../data/types.ts';
-import { dollars } from '../../lib/analytics.ts';
 import { count } from '../../lib/format.ts';
 import { storesHref } from '../../lib/stores.ts';
-import { planNames } from '../../lib/words.ts';
+import { planNames, planText } from '../../lib/words.ts';
 import CountLink from '../CountLink.astro';
 import NotRead from '../NotRead.astro';
 import StoreName from '../StoreName.astro';
 import StoresLink from '../StoresLink.astro';
-import FreeOfCharge from './FreeOfCharge.astro';
 import Panel from './Panel.astro';
 import Shares from './Shares.astro';
 
@@ -22,7 +20,7 @@ interface Props {
 const { query, found } = Astro.props;
 const { filter, period } = query;
 const { inView } = Astro.locals;
-const { income, plans } = found;
+const { income, plans, one } = found;
 const { moves } = found.parts;
 const { part: pay, of } = income.paying;
 const shades = { pro: 1, standard: 2, free: 3, none: 4, unknown: 5 } as const;
@@ -35,20 +33,21 @@ const moved = [...up, ...down];
 const shown = [...up.slice(0, down.length ? 2 : 3), ...down.slice(0, 1)];
 ---
 
-<Panel title="Plans and income">
+<Panel title={one ? 'Plan' : 'Plans'}>
   <Fragment slot="answer">
-    {pay ? (
-      <Fragment><b><a class="tap" href={inView(storesHref({ filter: { ...filter, pays: 'yes' }, period }))}>{pay} of {count(of, 'store')}</a> {pay === 1 ? 'pays' : 'pay'}: {dollars(income.total)} per 30 days.</b> List price{income.unknown.length > 0 && `, ${count(income.unknown.length, 'plan')} unknown`}.</Fragment>
-    ) : <Fragment><b>No store pays.</b>{income.unknown.length > 0 && ` ${count(income.unknown.length, 'plan')} unknown.`}</Fragment>}
+    {one ? (
+      <b>{planText(one.store.plan).name}</b>
+    ) : pay ? (
+      <b><a class="tap" href={inView(storesHref({ filter: { ...filter, pays: 'yes' }, period }))}>{pay} of {count(of, 'store')}</a> {pay === 1 ? 'pays' : 'pay'}.</b>
+    ) : <b>No store pays.</b>}
   </Fragment>
-  <div>
+  {!one && <div>
     <Shares height={24} parts={parts} />
     <ul class="key">{parts.map(({ plan, name, value, shade, stores }) => {
       const asked = PLAN_CHOICES.find((one) => one === plan);
       return <li><i class={`shade-${shade}`}></i><span><CountLink query={asked ? { filter: { ...filter, plan: asked }, period } : query} stores={stores} order={asked ? 'orders' : plan === 'unknown' ? '-plan' : null} exact={Boolean(asked)}><b slot="count">{value}</b>{name}</CountLink></span></li>;
     })}</ul>
-  </div>
-  <FreeOfCharge query={query} stores={plans.free} />
+  </div>}
   <h3 class="sub">Changed plan</h3>
   {moves.state === 'filter' && <p class="quiet">Unknown with this filter</p>}
   {(moves.state === 'off' || moves.state === 'failed') && <NotRead state={moves.state} />}

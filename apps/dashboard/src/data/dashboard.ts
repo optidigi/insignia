@@ -680,7 +680,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
         designerUse(span),
         span.from < span.until
           ? source.planUse({ from: span.from, until: span.until })
-          : ({ state: 'read', moves: [], wanted: [] } as const),
+          : ({ state: 'read', moves: [], refused: [] } as const),
         everyProblem(),
       ]);
       return countAnalytics({

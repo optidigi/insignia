@@ -1,0 +1,31 @@
+---
+import type { Analytics } from '../../data/analytics.ts';
+import type { StoreQuery } from '../../data/numbers.ts';
+import { dollars, dollarsAndCents } from '../../lib/analytics.ts';
+import { count } from '../../lib/format.ts';
+import { planNames } from '../../lib/words.ts';
+import FreeOfCharge from './FreeOfCharge.astro';
+import Panel from './Panel.astro';
+
+interface Props {
+  query: StoreQuery;
+  found: Analytics;
+}
+const { query, found } = Astro.props;
+const { income, plans } = found;
+const paying = income.plans.filter(({ stores }) => stores);
+---
+
+<Panel title="Income">
+  <Fragment slot="answer"><b>{dollars(income.total)} per 30 days.</b>{income.unknown.length > 0 && ` ${count(income.unknown.length, 'plan')} unknown.`}</Fragment>
+  {
+    paying.length > 0 && (
+      <ul class="list">
+        {paying.map(({ plan, stores, total }) => <li><span>{planNames[plan]}</span><span class="n"><span class="quiet">{stores} × {dollarsAndCents(total / stores)}</span><span class="sum">{dollarsAndCents(total)}</span></span></li>)}
+        <li class="strong"><span>Total</span><span class="n">{dollarsAndCents(income.total)}</span></li>
+      </ul>
+    )
+  }
+  {paying.length > 0 && <p class="note mt-4!">List price, before discounts, trials and Shopify’s share.</p>}
+  <FreeOfCharge query={query} stores={plans.free} />
+</Panel>

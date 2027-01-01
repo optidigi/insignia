@@ -1,0 +1,20 @@
+---
+import type { Parts } from '../../data/analytics.ts';
+import type { StoreQuery } from '../../data/numbers.ts';
+import { count } from '../../lib/format.ts';
+import NotRead from '../NotRead.astro';
+import Ranks from '../Ranks.astro';
+import Panel from './Panel.astro';
+
+interface Props {
+  query: StoreQuery;
+  refused: Parts['refused'];
+}
+const { query, refused } = Astro.props;
+---
+
+<Panel title="What stops publishing">
+  {refused.state === 'read' && <Fragment slot="answer">{refused.stores ? <b>{count(refused.stores, 'store')} couldn’t publish.</b> : `None known in these ${query.period} days.`}</Fragment>}
+  {refused.state === 'read' && refused.stores > 0 && <Ranks label="Stores per reason" query={query} items={refused.reasons.map(({ name, stores }) => ({ name, value: stores.length, stores }))} />}
+  {(refused.state === 'off' || refused.state === 'failed') && <NotRead state={refused.state} />}
+</Panel>

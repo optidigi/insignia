@@ -199,35 +199,90 @@ test('a finding opens exactly its stores, and says how many', async () => {
 });
 
 test('a link says how many stores only when it shows just those', async () => {
-  const { html } = await ask('many', '/analytics');
-  const main = mainOf(html);
+  const partOf = async (part: string) => mainOf((await ask('many', `/analytics${part}`)).html);
+  const main = await partOf('?part=income');
   const [, link = '', amount] = /<a class="tap" href="([^"]*)"><b>(\d+)<\/b>\s*Pro/.exec(main) ?? [];
   assert.equal(link, '/stores?plan=pro');
   assert.match(textOf(mainOf((await ask('many', link)).html)), new RegExp(`${amount} of [\\d,]+ stores`));
   assert.match(main, /<b>\d+<\/b>\s*<a class="tap" href="\/stores\?sort=-plan">Unknown/);
-  assert.match(main, /\d+\s*<a class="tap" href="\/stores\?sort=change">more up/);
-  assert.match(textOf(main), /Days to the first order: \d+ or less for half of the \d+ stores that sold/);
+  assert.match(await partOf(''), /\d+\s*<a class="tap" href="\/stores\?sort=change">more up/);
+  assert.match(textOf(await partOf('?part=growth')), /Days to the first order Half sell within \d+ days\. \d+ stores/);
 });
 
 test('Analytics says what it can’t know, and what is too early to say', async () => {
   const read = async (sample: string, path: string) => textOf(mainOf((await ask(sample, path)).html));
   const failed = await read('stopped', '/analytics?show=cart');
   assert.match(failed, /– designs in the cart unknown now/);
-  assert.match(failed, /Where shoppers stop No numbers: PostHog doesn’t answer/);
+  for (const [part, title] of [
+    ['shoppers', 'Where shoppers stop'],
+    ['growth', 'What stops publishing'],
+  ])
+    assert.match(
+      await read('stopped', `/analytics?part=${part}`),
+      new RegExp(`${title} No numbers: PostHog doesn’t answer`),
+    );
   assert.match(failed, /All 9 stores/);
   const one = await read('one', '/analytics');
   assert.match(one, /No big changes in these 30 days\. Shoppers counted since/);
-  assert.match(one, /Not enough data yet Where shoppers stop \d+ Designer openings? · shown from 100/);
+  assert.match(
+    await read('one', '/analytics?part=shoppers'),
+    /Where shoppers stop 2 of 11 end in the cart\. .* Orders \d+ Unknown how it ended: \d+\. Problems for shoppers None known in these 30 days\./,
+  );
+  assert.match(
+    await read('one', '/analytics?part=growth'),
+    /This store Installed .* What stops publishing None known in these 30 days\. Not enough data yet New stores 0 new stores/,
+  );
   assert.doesNotMatch(one, /Change per store/);
   assert.match(await read('busy', '/analytics?plan=pro&pays=no&orders=none'), /No stores found .*Show all stores/);
-  const off = await read('busy', '/analytics?store=quarry-climbing-sample&show=cart');
-  assert.match(off, /Not counted: statistics are off/);
+  for (const choice of ['show=cart', 'part=shoppers'])
+    assert.match(
+      await read('busy', `/analytics?store=quarry-climbing-sample&${choice}`),
+      /Not counted: statistics are off/,
+    );
   assert.match(await read('busy', '/analytics?plan=pro'), /stores? left out ?: plan unknown/);
-  assert.match(await read('busy', '/analytics?show=income'), /Plan unknown 7 stores/);
   assert.match(
-    await read('busy', '/analytics?store=quarry-climbing-sample&show=income'),
-    /at list price No store pays\. 1 plan unknown\./,
+    await read('busy', '/analytics?part=income'),
+    /Income \$1,480 per 30 days\. 7 plans unknown\. .* Changed plan 4 went up, 1 went down/,
   );
+  assert.match(
+    await read('busy', '/analytics?store=quarry-climbing-sample&part=income'),
+    /Income \$0 per 30 days\. 1 plan unknown\. Plan Unknown Changed plan/,
+  );
+});
+
+test('each part of Analytics keeps the choice, and the links to it open the right one', async () => {
+  const partOf = async (sample: string, path: string) => {
+    const { html } = await ask(sample, path);
+    return /<a [^>]*aria-current="page"[^>]*>([^<]*)<\/a>/.exec(mainOf(html))?.[1];
+  };
+  const { html } = await ask('busy', '/analytics?plan=pro&days=90&show=cart');
+  const tabs = hrefs(/<nav aria-label="Show"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '');
+  assert.deepEqual(tabs, [
+    '/analytics?plan=pro&days=90',
+    '/analytics?plan=pro&days=90&part=growth',
+    '/analytics?plan=pro&days=90&part=shoppers',
+    '/analytics?plan=pro&days=90&part=income',
+  ]);
+  for (const [path, name] of [
+    ['/analytics', 'Overview'],
+    ['/analytics?show=new', 'Overview'],
+    ['/analytics?show=income', 'Income'],
+    ['/analytics?part=growth&days=7', 'Growth'],
+    ['/analytics?part=nothing', 'Overview'],
+  ] as const)
+    assert.equal(await partOf('busy', path), name, path);
+  for (const part of ['growth', 'shoppers', 'income']) {
+    const choices = hrefs(mainOf((await ask('busy', `/analytics?part=${part}&plan=pro`)).html)).filter((link) =>
+      /^\/analytics\?.*days=/.test(link),
+    );
+    assert.deepEqual(
+      [...new Set(choices)],
+      [`/analytics?plan=pro&days=7&part=${part}`, `/analytics?plan=pro&days=90&part=${part}`],
+    );
+  }
+  assert.ok(hrefs(mainOf((await ask('busy', '/')).html)).includes('/analytics?part=income'));
+  const launch = mainOf((await ask('launch', '/analytics?part=growth')).html);
+  assert.doesNotMatch(launch, /aria-label="Show"/);
 });
 
 test('Website labels what only visitors with statistics allowed tell, and says when it has no numbers', async () => {
@@ -261,6 +316,7 @@ test('the old addresses still work, with the same choice', async () => {
   for (const [from, to] of [
     ['/data?show=open', '/privacy?show=open'],
     ['/stores?show=new', '/analytics?show=new'],
+    ['/stores?show=income&plan=pro', '/analytics?plan=pro&part=income'],
     ['/test/stores?show=cart&days=7&plan=pro', '/test/analytics?plan=pro&days=7&show=cart'],
     ['/merchants?filter=paying&sort=plan', '/stores?pays=yes&sort=plan'],
     ['/merchants?filter=no-product&sort=products', '/stores'],

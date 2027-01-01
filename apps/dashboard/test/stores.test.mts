@@ -256,6 +256,7 @@ test('the address keeps the filter, the period, the open chart and the order', (
   const view = {
     filter,
     period: 7,
+    part: 'growth',
     show: 'cart',
     sort: 'change',
     turned: true,

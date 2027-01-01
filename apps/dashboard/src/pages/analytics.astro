@@ -1,10 +1,15 @@
 ---
 import Failures from '../components/analytics/Failures.astro';
 import Findings from '../components/analytics/Findings.astro';
+import FirstOrders from '../components/analytics/FirstOrders.astro';
+import Income from '../components/analytics/Income.astro';
+import LiveProducts from '../components/analytics/LiveProducts.astro';
 import NewStores from '../components/analytics/NewStores.astro';
+import OneStore from '../components/analytics/OneStore.astro';
 import OpenNumber from '../components/analytics/OpenNumber.astro';
 import Panel from '../components/analytics/Panel.astro';
-import Paying from '../components/analytics/Paying.astro';
+import Plans from '../components/analytics/Plans.astro';
+import Refused from '../components/analytics/Refused.astro';
 import Shoppers from '../components/analytics/Shoppers.astro';
 import Staying from '../components/analytics/Staying.astro';
 import CountLink from '../components/CountLink.astro';
@@ -14,44 +19,49 @@ import NoMerchants from '../components/NoMerchants.astro';
 import NoStoreFits from '../components/NoStoreFits.astro';
 import Numbers from '../components/Numbers.astro';
 import Page from '../components/Page.astro';
+import Tabs from '../components/Tabs.astro';
 import type { Parts } from '../data/analytics.ts';
 import Layout from '../layouts/Layout.astro';
 import { earlyText } from '../lib/analytics.ts';
 import { count } from '../lib/format.ts';
-import { analyticsHref, readStores } from '../lib/stores.ts';
+import { analyticsHref, PARTS, readStores } from '../lib/stores.ts';
 
 /** What changed, and which stores are behind it. Stores has the same choice, with the list. */
 const { data } = Astro.locals;
 const view = readStores(Astro.url.searchParams);
-const { filter, period, show } = view;
+const { filter, period, part, show } = view;
 const [found, every, groups] = await Promise.all([
   data.analytics(view),
   data.stores({ filter: {}, period }),
   data.groups(),
 ]);
 const { installed, gone, all, one, parts, planUnknown, cart } = found;
-const isRead = (...some: (keyof Parts)[]) => some.some((part) => parts[part].state === 'read');
+const isRead = (...some: (keyof Parts)[]) => some.some((name) => parts[name].state === 'read');
 const panels = {
-  newStores: !one && isRead('newStores', 'firstOrder'),
-  staying: !one && isRead('kept', 'staying', 'biggest'),
-  shoppers: parts.shoppers.state !== 'early' || (!filter.plan && !one && isRead('failures')),
-  // On one plan nobody starts paying.
-  failures: Boolean(filter.plan || one) && isRead('failures'),
-  paying: !one && !filter.plan && installed > 0,
+  newStores: !one && (isRead('newStores') || found.nothingLive.length > 0),
+  staying: !one && isRead('kept', 'staying'),
 };
-const off = cart.state === 'read' ? cart.statisticsOff : [];
-const early = found.early.filter(({ part }) =>
-  part === 'newStores'
-    ? !panels.newStores
-    : part === 'shoppers' || part === 'failures'
-      ? cart.state === 'read' && cart.added
-      : true,
+const uncounted = cart.state === 'read' && !cart.added;
+const early = found.early.filter(({ part: about }) =>
+  about === 'shoppers'
+    ? part === 'shoppers' && !uncounted
+    : part === 'growth' && !(about === 'newStores' && panels.newStores),
 );
+const off = cart.state === 'read' ? cart.statisticsOff : [];
+const notCounted = !uncounted && (part === 'overview' ? show === 'cart' : part !== 'income');
+const names = { overview: 'Overview', growth: 'Growth', shoppers: 'Shoppers', income: 'Income' };
 ---
 
 <Layout title="Analytics">
-  <Page title="Analytics" class="filtered">
-    {all.installed + all.removed > 0 && <FilterBar slot="bar" view={view} href={analyticsHref} installed={installed} gone={gone} all={all.installed} groups={groups} names={every.stores.map(({ domain }) => domain).sort()} />}
+  <Page title="Analytics" class="tabbed filtered">
+    {
+      all.installed + all.removed > 0 && (
+        <Fragment slot="bar">
+          <Tabs label="Show" items={PARTS.map((name) => ({ name: names[name], href: analyticsHref({ filter, period, part: name }), current: name === part }))} />
+          <FilterBar view={view} href={analyticsHref} installed={installed} gone={gone} all={all.installed} groups={groups} names={every.stores.map(({ domain }) => domain).sort()} />
+        </Fragment>
+      )
+    }
     {
       all.installed + all.removed === 0 ? (
         <div class="card"><NoMerchants left={all.ever} /></div>
@@ -59,27 +69,42 @@ const early = found.early.filter(({ part }) =>
         <NoStoreFits view={view} href={analyticsHref} groups={groups} planUnknown={planUnknown.length} />
       ) : (
         <Fragment>
-          <Findings query={view} found={found} />
-          <section id="numbers" class="card board scroll-mt-4 max-[760px]:scroll-mt-[calc(var(--strip)+76px)]" aria-label="Numbers">
-            <Numbers query={view} numbers={{ ...found, removed: found.added.removed }} cart={cart} open={{ show, found }} />
-            <OpenNumber query={view} show={show} found={found} />
-          </section>
+          {
+            part === 'overview' && (
+              <Fragment>
+                <Findings query={view} found={found} />
+                <section id="numbers" class="card board scroll-mt-4 max-[760px]:scroll-mt-[calc(var(--strip)+76px)]" aria-label="Numbers">
+                  <Numbers query={view} numbers={{ ...found, removed: found.added.removed }} cart={cart} open={{ show, found }} />
+                  <OpenNumber query={view} show={show} found={found} />
+                </section>
+              </Fragment>
+            )
+          }
           <div class="questions">
-            {panels.newStores && <NewStores query={view} found={found} />}
-            {panels.staying && <Staying query={view} found={found} />}
-            {panels.shoppers && <Shoppers query={view} found={found} apart={panels.failures} />}
             {
-              panels.failures && parts.failures.state === 'read' && (
-                <Panel title="Problems for shoppers">
-                  <Fragment slot="answer">
-                    <b>{parts.failures.per100.now === null ? count(parts.failures.times.now, 'problem') : `${parts.failures.per100.now} problems per 100 Designer openings`}.</b>
-                    {parts.failures.per100.before !== null && (parts.failures.per100.before === parts.failures.per100.now ? ' Same as before.' : ` Was ${parts.failures.per100.before}.`)}
-                  </Fragment>
-                  <Failures query={view} failures={parts.failures} />
-                </Panel>
+              part === 'growth' && (
+                <Fragment>
+                  {one && <section class="card question"><OneStore query={view} one={one} /></section>}
+                  {panels.newStores && <NewStores query={view} found={found} />}
+                  <Refused query={view} refused={parts.refused} />
+                  {panels.staying && <Staying query={view} found={found} />}
+                  {parts.liveProducts.state === 'read' && <LiveProducts query={view} installed={installed} groups={parts.liveProducts.groups} biggest={parts.biggest} />}
+                  {
+                    parts.firstOrder.state === 'read' && parts.firstOrder.median !== null && (
+                      <Panel title="Days to the first order">
+                        <Fragment slot="answer"><b>Half sell within {count(parts.firstOrder.median, 'day')}.</b> {count(parts.firstOrder.days.length, 'store')}</Fragment>
+                        <FirstOrders days={parts.firstOrder.days} median={parts.firstOrder.median} />
+                      </Panel>
+                    )
+                  }
+                </Fragment>
               )
             }
-            {panels.paying && <Paying query={view} found={found} />}
+            {part === 'shoppers' && uncounted && <Panel title="Where shoppers stop"><Fragment slot="answer">Not counted: statistics are off.</Fragment></Panel>}
+            {part === 'shoppers' && parts.shoppers.state !== 'early' && <Shoppers query={view} found={found} />}
+            {part === 'shoppers' && !uncounted && parts.failures.state === 'read' && <Failures query={view} failures={parts.failures} />}
+            {part === 'income' && <Income query={view} found={found} />}
+            {part === 'income' && !filter.plan && <Plans query={view} found={found} />}
           </div>
           {
             early.length > 0 && (
@@ -92,7 +117,7 @@ const early = found.early.filter(({ part }) =>
             )
           }
           {planUnknown.length > 0 && <p class="note mt-4!"><CountLink query={{ filter: {}, period }} stores={planUnknown} order="-plan"><Fragment slot="count">{count(planUnknown.length, 'store')}</Fragment>left out</CountLink>: plan unknown.</p>}
-          {off.length > 0 && <p class="note mt-4!"><CountLink query={view} stores={off} order={null}><Fragment slot="count">{count(off.length, 'store')}</Fragment>{off.length === 1 ? 'has' : 'have'} statistics off</CountLink>: shoppers not counted.</p>}
+          {notCounted && off.length > 0 && <p class="note mt-4!"><CountLink query={view} stores={off} order={null}><Fragment slot="count">{count(off.length, 'store')}</Fragment>{off.length === 1 ? 'has' : 'have'} statistics off</CountLink>: shoppers not counted.</p>}
         </Fragment>
       )
     }
