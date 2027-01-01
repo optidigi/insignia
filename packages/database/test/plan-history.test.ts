@@ -237,6 +237,56 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('what stays of plans', { timeo
     expect(kept.map((row) => row.uninstall_reason)).toEqual(['features', 'too_expensive', null, null, null]);
   });
 
+  it('gives the dashboard all of it, with its own role', async () => {
+    const [goes, left, erased, ours] = [
+      await createErasableShop(db),
+      await createErasableShop(db),
+      await createErasableShop(db),
+      await createErasableShop(db),
+    ];
+    await sql`INSERT INTO test_stores VALUES (${ours.shopId})`.execute(db);
+    const end = new Date(Date.now() + 9 * DAY).toISOString();
+    await sql`INSERT INTO plan_changes (changed_at, shop_id, to_plan, to_paid)
+      VALUES (${at(0)}, ${goes.shopId}, 'standard', true)`.execute(db);
+    await see(goes, 1, 'pro', true, end);
+    await see(erased, 2, 'standard', true);
+    await see(ours, 3, 'pro', false);
+    for (const [shop, reason] of [
+      [left, 'too_expensive'],
+      [erased, 'features'],
+    ] as const) {
+      await uninstallShop(db, shop);
+      await reasons.keep({ shopId: shop.shopId, generation: '1' }, reason);
+    }
+    await eraseShop(db, erased);
+
+    const { facts } = database;
+    const day = at(2).slice(0, 10);
+    const found = await facts.planChanges();
+    expect(found.map((change) => change.at)).toEqual(found.map((change) => change.at).sort());
+    const [standard, pro] = [
+      { to: 'standard', toPaid: true },
+      { to: 'pro', toPaid: true },
+    ];
+    expect(found).toHaveLength(5);
+    expect(found).toEqual(
+      expect.arrayContaining([
+        { at: at(0), storeId: goes.shopId, from: null, fromPaid: null, ...standard, test: false },
+        { at: at(1), storeId: goes.shopId, from: 'standard', fromPaid: true, ...pro, test: false },
+        { at: `${day}T00:00:00.000Z`, storeId: null, from: 'none', fromPaid: false, ...standard, test: false },
+        { at: at(3), storeId: ours.shopId, from: 'none', fromPaid: false, to: 'pro', toPaid: false, test: true },
+        expect.objectContaining({ storeId: null, from: 'standard', fromPaid: true, to: 'none', test: false }),
+      ]),
+    );
+    const stores = new Map((await facts.stores()).map((store) => [store.id, [store.stopsAt, store.uninstallReason]]));
+    expect([goes, left, ours].map(({ shopId }) => stores.get(shopId))).toEqual([
+      [end, null],
+      [null, 'too_expensive'],
+      [null, null],
+    ]);
+    expect((await facts.erased()).map(({ uninstallReason }) => uninstallReason)).toContain('features');
+  });
+
   it('takes only our own codes for a reason', async () => {
     const shop = await createErasableShop(db);
     await uninstallShop(db, shop);

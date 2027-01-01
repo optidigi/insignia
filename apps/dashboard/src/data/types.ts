@@ -131,14 +131,24 @@ export type CountedUse = { analyticsId: string; days: readonly string[] };
 /** `off`: no key for it. `failed`: no answer. */
 export type FoundUse =
   { state: 'off' | 'failed' } | { state: 'read'; features: { [feature in FeatureId]?: readonly CountedUse[] } };
-/** `moves`: from the first plan of the period to the last. `refused`: why publishing was refused, each code once. At least: a store can have statistics off, and an event can get lost. */
-export type PlanUse =
+/** Why publishing was refused, each code once. At least: a store can have statistics off, and an event can get lost. */
+export type Refusals =
   | { state: 'off' | 'failed' }
   | {
       state: 'read';
-      moves: readonly { analyticsId: string; from: Plan; to: Plan }[];
-      refused: readonly { analyticsId: string; codes: readonly string[] }[];
+      stores: readonly { analyticsId: string; codes: readonly string[] }[];
     };
+/** `storeId`: null when its data is erased, and then `at` is only the day. `from`: null for the plan that a store had when
+ * counting began. */
+export type PlanChange = {
+  at: string;
+  storeId: string | null;
+  from: Plan | null;
+  fromPaid: boolean | null;
+  to: Plan;
+  toPaid: boolean;
+  test: boolean;
+};
 /** Who has a feature, of the installed stores of this view. */
 export type FeatureUse = {
   feature: FeatureId;

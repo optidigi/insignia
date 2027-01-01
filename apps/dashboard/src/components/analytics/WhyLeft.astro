@@ -1,0 +1,35 @@
+---
+import type { Left } from '../../data/analytics.ts';
+import type { StoreQuery } from '../../data/numbers.ts';
+import { reasonName } from '../../lib/analytics.ts';
+import { count } from '../../lib/format.ts';
+import Ranks from '../Ranks.astro';
+import StoreName from '../StoreName.astro';
+import StoresLink from '../StoresLink.astro';
+import Panel from './Panel.astro';
+
+/** Each store with its reason, or the reasons when there are many. */
+interface Props {
+  query: StoreQuery;
+  stores: readonly Left[];
+}
+const { query, stores } = Astro.props;
+const named = (some: readonly Left[]) => some.flatMap(({ store }) => store ?? []);
+const vague = (reason: Left['reason']) => (reason === null ? 2 : reason === 'other' ? 1 : 0);
+const reasons = [...Map.groupBy(stores, ({ reason }) => reason)].sort(
+  ([a, some], [b, others]) => vague(a) - vague(b) || others.length - some.length,
+);
+const [[most, those] = [null, []], ...others] = reasons;
+const often = !vague(most) && those.length > Math.max(1, ...others.map(([, some]) => some.length));
+const many = stores.length > 5;
+---
+
+<Panel title="Why stores left">
+  <Fragment slot="answer"><b>{count(stores.length, 'store')} left.</b>{often && ` Most often: ${reasonName(most).toLowerCase()}.`}</Fragment>
+  {many ? (
+    <Ranks label="Stores per reason" query={query} items={reasons.map(([reason, some]) => ({ name: reasonName(reason), value: some.length, stores: named(some).length === some.length ? named(some) : [] }))} />
+  ) : (
+    <ul class="list two">{stores.map(({ store, reason, days }) => <li>{store ? <StoreName store={store} period={query.period} cut /> : <span class="quiet">Deleted store</span>}<span class="n"><span class:list={[reason === null && 'quiet']}>{reasonName(reason)}</span><span class="quiet small block">{days ? `after ${count(days, 'day')}` : 'the same day'}</span></span></li>)}</ul>
+  )}
+  {many && <StoresLink slot="go" query={query} stores={named(stores)} order="installed" text="Show removed stores" />}
+</Panel>

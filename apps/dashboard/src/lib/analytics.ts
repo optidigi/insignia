@@ -1,3 +1,4 @@
+import type { UninstallReason } from '@insignia/contracts';
 import type { Analytics, Early, Need, Parts } from '../data/analytics.ts';
 import type { Finding } from '../data/findings.ts';
 import type { Share } from '../data/numbers.ts';
@@ -11,14 +12,14 @@ import { problemWords } from './words.ts';
 const text = (value: number) => value.toLocaleString('en-GB');
 export const wasText = (before: number) => `was ${text(before)}`;
 export const dollars = (value: number) => `$${Math.round(value).toLocaleString('en-US')}`;
-export const dollarsAndCents = (value: number) =>
-  `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const partText = ({ part, of, percent }: Share) =>
   percent === null ? `${text(part)} of ${text(of)}` : `${percent}%`;
 const has = (stores: readonly unknown[]) => `${count(stores.length, 'store')} ${stores.length === 1 ? 'has' : 'have'}`;
 
-export function paysText({ paying, unknown }: Analytics['income']): string {
+/** Under the income: what it was, or as long as that isn't known, what the number leaves out. */
+export function incomeNote({ paying, unknown, history }: Analytics['income']): string {
   const pay = `${count(paying.part, 'store')} ${paying.part === 1 ? 'pays' : 'pay'}`;
+  if (history.state === 'read' && history.before !== null) return `was ${dollars(history.before)} · ${pay}`;
   return unknown.length ? `${pay}, ${unknown.length} unknown` : `${pay}, list price`;
 }
 
@@ -158,7 +159,7 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
   }
 }
 
-const missingNames = { shoppers: 'shoppers', plans: 'Free stores that wanted a second product' };
+const missingNames = { shoppers: 'shoppers', refusals: 'Free stores that wanted a second product' };
 /** What the findings can't be about. */
 export const missingText = ({ missing }: Pick<Analytics, 'missing'>): string =>
   missing.length ? `PostHog doesn’t answer. Missing: ${missing.map((part) => missingNames[part]).join(', ')}.` : '';
@@ -167,6 +168,18 @@ export function nothingText({ missing, cart }: Pick<Analytics, 'missing' | 'cart
   if (missing.length) return missingText({ missing });
   return cart.state === 'read' && cart.since ? `Shoppers counted since ${fullDay(cart.since)}.` : '';
 }
+
+const reasonNames: Record<UninstallReason, string> = {
+  features: 'Misses a feature',
+  too_expensive: 'Too expensive',
+  not_using: 'Not using it now',
+  closing_or_pausing: 'Store is closing',
+  testing_apps: 'Trying several apps',
+  not_working: 'Doesn’t work in the store',
+  support: 'Unhappy with our help',
+  other: 'Other',
+};
+export const reasonName = (reason: UninstallReason | null) => (reason ? reasonNames[reason] : 'Reason not known');
 
 const earlyNames: Record<keyof Parts, string> = {
   shoppers: 'Where shoppers stop',
@@ -178,12 +191,13 @@ const earlyNames: Record<keyof Parts, string> = {
   staying: 'Stores that stay',
   biggest: 'Biggest stores',
   liveProducts: 'Live products per store',
-  moves: 'Changed plan',
+  left: 'Why stores left',
 };
 /** What is counted, for one and for more. */
 const needNames: Record<Need, [one: string, many: string]> = {
   openings: ['Designer opening', 'Designer openings'],
   'new stores': ['new store', 'new stores'],
+  'removed stores': ['removed store', 'removed stores'],
   'stores installed over 30 days ago': ['store installed 30+ days ago', 'stores installed 30+ days ago'],
   'stores that sold before': ['store that sold before', 'stores that sold before'],
   'stores of one month, 90 days later': [

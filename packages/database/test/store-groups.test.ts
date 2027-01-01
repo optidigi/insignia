@@ -322,7 +322,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
           knownCrashes: () => ({ state: 'off' }),
           designerUse: off,
           featureUse: off,
-          planUse: off,
+          refusals: off,
           website: off,
           eventsUrl: () => null,
           monitor: null,
@@ -351,8 +351,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
       installed: 2,
       orders: { now: 0, before: 0 },
       cart: { state: 'off' },
-      missing: ['shoppers', 'plans'],
+      missing: ['shoppers', 'refusals'],
+      income: { history: { state: 'filter' } },
       plans: { stores: expect.arrayContaining([{ plan: 'free', stores: [expect.anything(), expect.anything()] }]) },
+    });
+    expect(await dashboard().analytics({ filter: {}, period: 30 })).toMatchObject({
+      income: { history: { state: 'read', since: new Date().toISOString().slice(0, 10) } },
     });
     const pause = async (to: 'on' | 'off') => {
       const change = { action: 'pause', feature, to } as const;

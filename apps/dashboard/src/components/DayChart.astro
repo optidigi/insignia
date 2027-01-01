@@ -2,7 +2,7 @@
 import Down from '@lucide/astro/icons/chevron-down';
 import type { Mark } from '../data/marks.ts';
 import type { DayCount, Period } from '../data/numbers.ts';
-import { partsOf } from '../lib/chart.ts';
+import { partsOf, scaleOf } from '../lib/chart.ts';
 import { dayName } from '../lib/days.ts';
 import { count } from '../lib/format.ts';
 import { markText } from '../lib/words.ts';
@@ -44,10 +44,7 @@ const sum = (some: readonly DayCount[], of: 'now' | 'before') => some.reduce((to
 // A line through a few loose orders says nothing.
 const line = compared && sum(days, 'before') >= 10;
 const most = Math.max(...parts.flatMap((part) => [sum(part, 'now'), line ? sum(part, 'before') : 0]), 4);
-const unitStep = 10 ** Math.floor(Math.log10(Math.max(1, most / 2)));
-const step = Math.max(1, [1, 2, 5, 10].map((one) => one * unitStep).find((one) => most / one <= 3) ?? unitStep * 10);
-const top = Math.ceil(most / step) * step;
-const lines = Array.from({ length: Math.round(top / step) + 1 }, (_, at) => at * step);
+const { top, lines } = scaleOf(most);
 const y = (value: number) => TOP + HEIGHT - (value / top) * HEIGHT;
 const wide = 100 / Math.max(1, parts.length);
 const gap = wide * 0.18;

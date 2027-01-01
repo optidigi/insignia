@@ -1201,6 +1201,9 @@
       font-weight: 600;
     }
   }
+  .movers.money li {
+    grid-template-columns: minmax(0, 1fr) 88px 64px;
+  }
   .list {
     li {
       display: flex;
@@ -1218,10 +1221,12 @@
     .n {
       font-variant-numeric: tabular-nums;
     }
-    .sum {
-      display: inline-block;
-      min-width: 96px;
-      text-align: right;
+    &.two li {
+      padding-block: 8px;
+      > .n {
+        flex: none;
+        text-align: right;
+      }
     }
     .sub + & {
       margin-top: -8px;
@@ -1398,6 +1403,9 @@
       width: 14px;
       height: 2px;
       background: var(--soft);
+    }
+    .level {
+      background: var(--ink);
     }
     .removed {
       background: var(--soft);

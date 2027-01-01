@@ -1,4 +1,4 @@
-import { STORE_STOPS } from '@insignia/contracts';
+import { STORE_STOPS, type UninstallReason } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
@@ -7,6 +7,7 @@ import { changeLiveStore, type OperatorChange, recordChange } from './store-swit
 import { isDevelopmentStore, isMarkedTest, isTestStore } from './test-store.js';
 
 type StoreRef = { id: string; domain: string };
+type DashboardPlan = 'none' | 'free' | 'standard' | 'pro';
 export type DashboardStore = StoreRef & {
   /** Marked by us or a development store, as everywhere here. */
   test: boolean;
@@ -16,7 +17,11 @@ export type DashboardStore = StoreRef & {
   firstInstalledAt: string;
   installedAt: string;
   uninstalledAt: string | null;
-  plan: { plan: 'none' | 'free' | 'standard' | 'pro'; at: string; paid: boolean | null } | null;
+  plan: { plan: DashboardPlan; at: string; paid: boolean | null } | null;
+  /** When a paid plan ends by itself. */
+  stopsAt: string | null;
+  /** Why it left. Null too when Shopify didn't tell. */
+  uninstallReason: UninstallReason | null;
   /** Products with a setup, live or not. */
   setUpProducts: number;
   liveProducts: number;
@@ -29,7 +34,20 @@ export type DashboardStore = StoreRef & {
   analyticsId: string | null;
 };
 /** Its dates outlive the store's data. */
-export type DashboardErasedStore = Pick<DashboardStore, 'firstInstalledAt' | 'installedAt' | 'uninstalledAt' | 'test'>;
+export type DashboardErasedStore = Pick<
+  DashboardStore,
+  'firstInstalledAt' | 'installedAt' | 'uninstalledAt' | 'uninstallReason' | 'test'
+>;
+/** One row of `plan_changes`. `storeId`: null once the store is erased. */
+export type DashboardPlanChange = {
+  at: string;
+  storeId: string | null;
+  from: DashboardPlan | null;
+  fromPaid: boolean | null;
+  to: DashboardPlan;
+  toPaid: boolean;
+  test: boolean;
+};
 export type DashboardProduct = {
   title: string | null;
   state: 'live' | 'draft' | 'publishing' | 'stopped' | 'off' | 'deleted';
@@ -298,6 +316,7 @@ export function createDashboardRepository(db: Kysely<Database>) {
           ${iso('i.activated_at')} AS "installedAt",
           ${iso('i.deactivated_at')} AS "uninstalledAt",
           CASE WHEN p.shop_id IS NOT NULL THEN jsonb_build_object('plan', p.plan, 'at', ${iso('p.seen_at')}, 'paid', p.paid) END AS plan,
+          ${iso('p.stops_at')} AS "stopsAt", i.uninstall_reason AS "uninstallReason",
           coalesce(r.set_up, 0)::int AS "setUpProducts", coalesce(r.live, 0)::int AS "liveProducts",
           jsonb_build_object('total', coalesce(o.total, 0), 'firstAt', ${iso('o.first_at')},
             'lastAt', ${iso('o.last_at')}, 'perDay', coalesce(days.orders, '{}')) AS orders,
@@ -312,9 +331,15 @@ export function createDashboardRepository(db: Kysely<Database>) {
     erased: () =>
       rows(sql<DashboardErasedStore>`
         SELECT ${firstInstalledAt} AS "firstInstalledAt", ${iso('i.activated_at')} AS "installedAt",
-          ${iso('i.deactivated_at')} AS "uninstalledAt", ${isTestStore} AS test
+          ${iso('i.deactivated_at')} AS "uninstalledAt", i.uninstall_reason AS "uninstallReason", ${isTestStore} AS test
         FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
         WHERE ${isErased}`),
+    /** Every one, oldest first. */
+    planChanges: () =>
+      rows(sql<DashboardPlanChange>`
+        SELECT ${iso('c.changed_at')} AS at, c.shop_id AS "storeId", c.from_plan AS "from", c.from_paid AS "fromPaid",
+          c.to_plan AS "to", c.to_paid AS "toPaid", coalesce(c.test_store, ${isTestStore}) AS test
+        FROM plan_changes c LEFT JOIN shops s ON s.shop_id=c.shop_id ORDER BY c.changed_at`),
     async products(shopId: string, atMost: number): Promise<{ total: number; newest: DashboardProduct[] }> {
       const found = await rows(sql<DashboardProduct & { total: number }>`
         SELECT title, state, ${iso('changed_at')} AS "changedAt", (count(*) OVER ())::int AS total

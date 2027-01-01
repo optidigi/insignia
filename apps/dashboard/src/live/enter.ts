@@ -8,8 +8,8 @@ import { createCrashReader } from './crashes.ts';
 import { createDesignerReader } from './designer.ts';
 import { createDoor } from './door.ts';
 import { createFeatureUseReader } from './feature-use.ts';
-import { createPlanUseReader } from './plan-use.ts';
 import { createPostHog, storeEventsUrl } from './posthog.ts';
+import { createRefusalReader } from './refusals.ts';
 import { readSettings } from './settings.ts';
 import { createLiveSource } from './source.ts';
 import { createWebsiteReader } from './website.ts';
@@ -42,7 +42,7 @@ function open() {
       ...crashReader,
       designerUse: createDesignerReader(posthog),
       featureUse: createFeatureUseReader(posthog),
-      planUse: createPlanUseReader(posthog),
+      refusals: createRefusalReader(posthog),
       website: createWebsiteReader(posthog, createPostHog(settings.sitePosthog)),
       eventsUrl: (analyticsId) => posthog && storeEventsUrl(posthog.project, analyticsId),
       monitor: settings.monitor,
