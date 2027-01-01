@@ -1,5 +1,5 @@
 import { type ComponentChildren, render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { I, type Lang, pathsFor, type Translate } from '../components/navigation';
 import { answer, late, onChange } from './answer';
 import { keepPreferences, preferences } from './preferences';
@@ -75,7 +75,7 @@ function Question({ again }: { again: boolean }) {
       removeEventListener('resize', look);
     };
   }, [waiting]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (customising) box.current!.querySelector<HTMLElement>('input:enabled')!.focus();
   }, [customising]);
   const unfinished = untold() && visitorNumber() !== undefined && (ending ?? !choice().statistics);
