@@ -27,7 +27,7 @@ function setup(enabled = true) {
   const usage: UsageTracking = {
     ...usageTrackingOff,
     enabled,
-    countDesigner: (shop, code) => void counted.push(`${shop.split('.')[0]} ${code}`),
+    countDesigner: (shop, names) => void counted.push(`${shop.split('.')[0]} ${names}`),
     reportError: (error) => void errors.push(error),
   };
   const report = createProductionDesignerReports(usage, env);
@@ -52,6 +52,23 @@ test('one signed, listed code is counted for the store that Shopify names', asyn
   await send({ code: 'opened' });
   await send({ code: 'left_review' }, { shop: 'mugs.myshopify.com' });
   assert.deepEqual(take(), ['shirts opened', 'mugs left_review']);
+});
+
+test('a report with details adds to several totals, and one with an unknown detail to none', async () => {
+  const { send, take } = setup();
+  await send({ code: 'opened', device: 'phone', language: 'nl', took: 'under_2s', from: 'saved_design' });
+  await send({
+    code: 'added_to_cart',
+    device: 'computer',
+    used: ['several_placements', 'artwork_later', 'low_resolution', 'started_new'],
+  });
+  await send({ code: 'opened', device: 'phone', language: 'pt' });
+  await send({ code: 'left_review', device: 'tablet', used: [] });
+  await send({ code: 'left_review', device: 'phone', used: [], visit: '1' });
+  assert.deepEqual(take(), [
+    'shirts opened,phone_opened,phone_opened_under_2s,language_nl,opened_saved_design',
+    'shirts added_to_cart,computer_added_to_cart,low_resolution_seen,low_resolution_added,started_new,added_several_placements,added_artwork_later',
+  ]);
 });
 
 test('a bad signature, another code, an extra field, a large body and another method count nothing', async () => {
@@ -99,8 +116,8 @@ test('nothing is counted, and no page is asked to report, while there is no proj
   await send({ code: 'opened' });
   assert.deepEqual(take(), []);
   const asked = (route: string, enabled: boolean) =>
-    withDesignerUsage(route, new Response(), { enabled }).headers.has('X-Insignia-Usage');
-  assert.deepEqual([asked('config', true), asked('config', false), asked('sessions', true)], [true, false, false]);
+    withDesignerUsage(route, new Response(), { enabled }).headers.get('X-Insignia-Usage');
+  assert.deepEqual([asked('config', true), asked('config', false), asked('sessions', true)], ['2', null, null]);
 });
 
 test('one visitor and one store count only so often a minute', async (t) => {

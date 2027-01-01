@@ -228,7 +228,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 3. Migrations 109 to 113, 116 and 119 to 121, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences, and without 112, 120 or 121 no Designer opens and nothing can be bought or published. Mark our own stores as test stores in the dashboard. 113 is only for the [monitor's signal about Shopify](../alerts/README.md#aggregate-sources), which works without PostHog.
 4. The settings below. The API key goes into infra's encrypted secrets as `POSTHOG_API_KEY`, the rest into its `apps/insignia/prod.env`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
 5. With a test store of our own on the app version whose Designer reports use:
-   - Open the Designer on a product page. Shopify's proxy must pass `X-Insignia-Usage: 1` on the configuration answer, and an empty 204 on `POST …/v1/usage`.
+   - Open the Designer on a product page. Shopify's proxy must pass `X-Insignia-Usage: 2` on the configuration answer, and an empty 204 on `POST …/v1/usage`.
    - Turn its statistics off on its page in the dashboard, with the deletion in PostHog. A day later its persons disappear from PostHog, and days after that its events and the row.
 
 | Setting | Where | Value |

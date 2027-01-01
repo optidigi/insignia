@@ -99,6 +99,8 @@ export interface DesignerProps {
   onStep?: (step: number) => void;
   /** A file was refused, an upload, price or cart update failed, or the cart limit showed. Only its reason. The first function given stays. */
   onFailure?: (reason: DesignerFailure) => void;
+  /** Whether the design on screen has a note about a low resolution. */
+  onLowResolution?: (noted: boolean) => void;
   quoteReview?: DesignerQuoteReview;
   onCartCompletion?: (receipt: CartReceipt, automatic: boolean) => void;
   suspended?: boolean;
@@ -270,6 +272,7 @@ function DesignerSession({
   cartDesigns,
   onPreviewFailure,
   onStep,
+  onLowResolution,
   onFailure,
   requestCloseSignal,
   entryFocusSignal,
@@ -560,6 +563,9 @@ function DesignerSession({
     [ports],
   );
   useEffect(() => onStep?.(step), [step]);
+  // "Continue your design?" covers the saved design: its notes count once the buyer goes on with it.
+  const lowResolution = blurry.length > 0 && modalKind !== 'resume-draft';
+  useEffect(() => onLowResolution?.(lowResolution), [lowResolution]);
   useEffect(() => onColor?.(color), [color]);
   // The host saves the unfinished design shortly after it changes, not only at Review (#366).
   useEffect(() => {
