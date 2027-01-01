@@ -100,7 +100,7 @@ async function quantitiesFollow(t: TestContext, cartCapacity: BuyerCartCapacity)
   const html = `<!doctype html><html><body><script type="module">
  import {createDesignerFrame} from '/host.js';
  globalThis.insigniaUsage='/apps/insignia';
- createDesignerFrame({config:${JSON.stringify(config)},locale:'en',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{}),otherLines:async()=>${lines - 6}}},onClose(){}});
+ createDesignerFrame({config:${JSON.stringify(config)},locale:'en',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},review:{prepare:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{}),otherLines:async()=>${lines - 6}}},onClose(){}});
  </script></body></html>`;
   const { browser, origin } = await openShop(t, chromium, html, await designerScripts());
   const page = await browser.newPage({ viewport: { width: 360, height: 740 } });

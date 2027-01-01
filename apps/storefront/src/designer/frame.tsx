@@ -105,6 +105,7 @@ function failureCode(failure: DesignerFailure): DesignerReport {
 }
 const reportStep = (step: number) => send('insignia:designer:step', { step });
 const reportFailure = (failure: DesignerFailure) => send('insignia:designer:failure', { code: failureCode(failure) });
+const reportLowResolution = (noted: boolean) => send('insignia:designer:low-resolution', { noted });
 type Initial = {
   config?: ProductConfig;
   previewNotice?: string;
@@ -249,6 +250,7 @@ function Frame({ initial }: { initial: Initial }) {
           onPreviewFailure={(url) => send('insignia:designer:preview-failed', { url })}
           onStep={reportStep}
           onFailure={reportFailure}
+          onLowResolution={reportLowResolution}
           suspended={repair || !visible}
           config={config}
           previewOnly={initial.previewNotice !== undefined}

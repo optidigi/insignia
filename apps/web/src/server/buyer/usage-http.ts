@@ -1,4 +1,4 @@
-import { DesignerReportSchema } from '@insignia/contracts';
+import { DesignerReportSchema, designerCounts } from '@insignia/contracts';
 import { browserErrorReport, type UsageTracking } from '@insignia/observability';
 import { createAppProxyVerifier } from '@insignia/shopify';
 import { readRequestJsonObject } from '../request-body.ts';
@@ -11,8 +11,9 @@ const PER_VISITOR = 30;
 const PER_STORE = 600;
 
 /**
- * What only a shopper's page knows about its use of the Designer (specification §13.3): one code, added to the store's
- * day, or the place of a crash. The answer is always 204 and empty. It stays off the buyer's session, limits and database connections.
+ * What only a shopper's page knows about its use of the Designer (specification §13.3): a code with a few details from
+ * closed lists, added to the store's day, or the place of a crash. The answer is always 204 and empty. It stays off the
+ * buyer's session, limits and database connections.
  */
 export function createDesignerReports(input: {
   usage: Pick<UsageTracking, 'enabled' | 'countDesigner' | 'reportError'>;
@@ -30,9 +31,9 @@ export function createDesignerReports(input: {
     if (!proxy || !visitorAdmitted(request) || !storeAdmitted(proxy.shop)) return;
     const body = DesignerReportSchema.safeParse(await readRequestJsonObject(request, MAX_BYTES));
     if (!body.success) return;
-    if ('code' in body.data) return usage.countDesigner(proxy.shop, body.data.code);
-    usage.countDesigner(proxy.shop, 'error_crashed');
-    usage.reportError(browserErrorReport('designer', body.data.error, { shopDomain: proxy.shop }));
+    usage.countDesigner(proxy.shop, designerCounts(body.data));
+    if ('error' in body.data)
+      usage.reportError(browserErrorReport('designer', body.data.error, { shopDomain: proxy.shop }));
   }
   return async (request: Request): Promise<Response> => {
     await report(request).catch(() => {});
@@ -45,7 +46,7 @@ export function createDesignerReports(input: {
  * would refuse the report, and the browser would print that in the shopper's console.
  */
 export function withDesignerUsage(route: string, response: Response, usage: Pick<UsageTracking, 'enabled'>): Response {
-  if (route === 'config' && usage.enabled) response.headers.set('X-Insignia-Usage', '1');
+  if (route === 'config' && usage.enabled) response.headers.set('X-Insignia-Usage', '2');
   return response;
 }
 

@@ -453,6 +453,8 @@ export class InsigniaBuyer extends HTMLElement {
   }
   private async mount() {
     if (this.mounting) return;
+    // Read by designer/usage.ts.
+    performance.mark('insignia-customize');
     const locale = this.getAttribute('language') || document.documentElement.lang;
     const generation = this.generation;
     if (this.liveFrame && (await this.reopen(this.liveFrame, generation))) return;

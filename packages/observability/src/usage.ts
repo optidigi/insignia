@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import {
-  type DesignerReport,
+  type DesignerCount,
   type SiteEvent,
   type SiteEventContext,
   type SwitchableFeature,
@@ -37,8 +37,8 @@ export interface UsageTracking {
   track: TrackUsage;
   /** Shows that events reach PostHog: the alert Worker warns when it hears none for 6 hours. About no store. */
   pulse(): void;
-  /** Adds one report of a shopper's page to the store's day. The worker sends the totals. */
-  countDesigner(shopDomain: string, code: DesignerReport): void;
+  /** Adds one report of a shopper's page (`designerCounts`) to the store's day. The worker sends the totals. */
+  countDesigner(shopDomain: string, counts: readonly DesignerCount[]): void;
   /** Sends an event of the marketing site. It belongs to nobody: no visitor, no store. */
   trackSite(event: SiteEvent, context: SiteEventContext): void;
   /** Sends an error to PostHog's error tracking, each once an hour per store, with how often it was held
@@ -61,7 +61,7 @@ export interface UsageStore {
   shopId(shopDomain: string): Promise<string | null>;
   /** The store of a webhook, once that is known. */
   inboxShopId(inboxId: string): Promise<string | null>;
-  countDesigner(shopDomain: string, code: DesignerReport): Promise<void>;
+  countDesigner(shopDomain: string, counts: readonly DesignerCount[]): Promise<void>;
 }
 
 const FEATURE_PROPERTIES: Record<SwitchableFeature, string> = {
@@ -266,10 +266,10 @@ export function createUsageTracking(input: {
   return {
     enabled: true,
     track,
-    countDesigner(shopDomain, code) {
+    countDesigner(shopDomain, counts) {
       later(async () => {
         store ??= input.store();
-        await store.countDesigner(shopDomain, code);
+        await store.countDesigner(shopDomain, counts);
       });
     },
     trackSite({ name, properties }, { country, ...about }) {

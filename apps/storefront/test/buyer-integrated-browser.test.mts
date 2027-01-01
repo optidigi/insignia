@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { DesignerReportSchema } from '@insignia/contracts';
 import { chromium, type Frame, type Page } from 'playwright';
 import type { Connect } from 'vite';
 import { handleBuyerRequest } from '../../web/src/server/buyer/http.ts';
@@ -36,8 +37,8 @@ async function openStore(t: TestContext, { fakeClock = true } = {}) {
     adds: 0,
     confirmed: false,
     markets: [] as (string | null)[],
-    /** How the server takes usage reports. `old`: it knows nothing of them. */
-    usage: 'old' as 'old' | 'counts' | 'hangs' | 'refuses',
+    /** How the server takes usage reports. `old`: it knows nothing of them. `codes`: it takes no details. */
+    usage: 'old' as 'old' | 'codes' | 'counts' | 'hangs' | 'refuses',
     reports: [] as { body: string; query: string; referrer: string | undefined }[],
     adding: Promise.resolve(),
   };
@@ -68,7 +69,7 @@ async function openStore(t: TestContext, { fakeClock = true } = {}) {
           const body = await new Response(webBody(req)).text();
           state.reports.push({ body, query: url.search, referrer: req.headers.referer });
           if (state.usage === 'hangs') return;
-          res.statusCode = state.usage === 'counts' ? 204 : 401;
+          res.statusCode = ['codes', 'counts'].includes(state.usage) ? 204 : 401;
           res.end();
           return;
         }
@@ -83,6 +84,8 @@ async function openStore(t: TestContext, { fakeClock = true } = {}) {
         const response = withDesignerUsage(route, await handleBuyerRequest(request, f.services, route), {
           enabled: state.usage !== 'old',
         });
+        if (state.usage === 'codes' && response.headers.has('X-Insignia-Usage'))
+          response.headers.set('X-Insignia-Usage', '1');
         if (url.pathname.endsWith('/confirm') && response.status === 200) state.confirmed = true;
         res.statusCode = response.status;
         for (const [key, value] of response.headers) res.setHeader(key, value);
@@ -209,14 +212,19 @@ async function openStore(t: TestContext, { fakeClock = true } = {}) {
     if (await question.isVisible()) await question.click();
     await dialog.waitFor({ state: 'hidden' });
   }
-  /** Waits for as many reports as named, and a moment longer for one too many. */
+  /** Waits for as many reports as named, and a moment longer for one too many. Gives them with their details. */
   async function reported(...codes: string[]) {
     for (let tries = 0; state.reports.length < codes.length && tries < 40; tries++) await delay(50);
     await delay(300);
+    const reports = state.reports.splice(0).map(({ body, ...rest }) => {
+      assert.deepEqual(rest, { query: '', referrer: undefined });
+      return DesignerReportSchema.parse(JSON.parse(body));
+    });
     assert.deepEqual(
-      state.reports.splice(0),
-      codes.map((code) => ({ body: JSON.stringify({ code }), query: '', referrer: undefined })),
+      reports.map((report) => ('code' in report ? report.code : 'crash')),
+      codes,
     );
+    return reports;
   }
   return { f, state, page, frame, visit, design, total, add, signed, open, close, reported };
 }
@@ -456,6 +464,49 @@ test('usage: an error that stays is reported once per opening', needsDatabase, a
   await reported('opened', 'error_unsupported_market');
 });
 
+test('usage: only the first opening has a time, and an older server gets no details', needsDatabase, async (t) => {
+  // The fake clock hides the press.
+  const { state, page, frame, visit, close, reported } = await openStore(t, { fakeClock: false });
+  state.usage = 'counts';
+  await visit('insignia-buyer', 'NL');
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/v1/config?*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const customize = page.getByRole('button', { name: 'Customize this product' });
+  await customize.click();
+  // As if the press was ten seconds ago.
+  const presses = await page.evaluate(() => {
+    const now = performance.now.bind(performance);
+    performance.now = () => now() + 10_000;
+    return performance.getEntriesByName('insignia-customize').length;
+  });
+  assert.equal(presses, 1);
+  answer();
+  await frame.locator('.app').waitFor({ timeout: 10_000 });
+  const opened = { code: 'opened', device: 'computer', language: 'en' };
+  assert.deepEqual(await reported('opened'), [{ ...opened, took: 'over_5s' }]);
+  await close();
+  assert.deepEqual(await reported('left_artwork'), [{ code: 'left_artwork', device: 'computer', used: [] }]);
+  await customize.click();
+  await frame.locator('.app').waitFor({ timeout: 10_000 });
+  assert.deepEqual(await reported('opened'), [opened]);
+
+  await page.goto('about:blank');
+  await reported('left_artwork');
+  state.usage = 'codes';
+  await visit('insignia-buyer', 'NL');
+  await customize.click();
+  await frame.locator('.app').waitFor({ timeout: 10_000 });
+  assert.deepEqual(await reported('opened'), [{ code: 'opened' }]);
+  await close();
+  assert.deepEqual(await reported('left_artwork'), [{ code: 'left_artwork' }]);
+});
+
 /** Lets a page or frame throw. `file`: the URL of the last file on the stack. */
 const crash = (where: Page | Frame, file: string) =>
   where.evaluate((file) => {
@@ -484,11 +535,9 @@ test('usage: a crash of ours is reported once with only its place, and a themeâ€
   await crash(page, new URL('/theme.js', own).href);
   await delay(500);
   const place = { type: 'TypeError', file: 'insignia-crash.js', line: 3, column: 14 };
-  assert.deepEqual(
-    state.reports.map(({ body }) => JSON.parse(body)),
-    [{ code: 'opened' }, { error: place }, { error: place }],
-    'one of the frame and one of the page',
-  );
+  const [opened, ...crashes] = state.reports.map(({ body }) => JSON.parse(body));
+  assert.equal(opened.code, 'opened');
+  assert.deepEqual(crashes, [{ error: place }, { error: place }], 'one of the frame and one of the page');
 });
 
 test('usage: an older server, a merchantâ€™s preview and the theme editor get no report', needsDatabase, async (t) => {

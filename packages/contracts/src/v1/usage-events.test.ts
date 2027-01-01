@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   BrowserUsageEventSchema,
   DesignerReportSchema,
+  designerCounts,
   designerDay,
   orderUsageResult,
   UsageEventSchema,
@@ -79,6 +80,47 @@ describe('usage events', () => {
       added_to_cart: 2,
       left: 6,
       refused_file_too_large: 4,
+    });
+  });
+
+  it('adds up reports with and without details, per device too', () => {
+    const day: Record<string, number> = {};
+    for (const report of [
+      // An older Designer.
+      { code: 'opened' },
+      { code: 'left_review' },
+      { code: 'opened', device: 'phone', language: 'nl', took: '2_to_5s' },
+      { code: 'left_quantities', device: 'phone', used: ['low_resolution', 'low_resolution', 'artwork_later'] },
+      { code: 'opened', device: 'phone', from: 'cart' },
+      { code: 'added_to_cart', device: 'phone', used: ['low_resolution', 'several_placements'] },
+      { code: 'opened', device: 'computer', language: 'en', from: 'saved_design' },
+      { code: 'left_artwork', device: 'computer', used: ['started_new'] },
+    ])
+      for (const name of designerCounts(DesignerReportSchema.parse(report))) day[name] = (day[name] ?? 0) + 1;
+    const properties = designerDay(day);
+    expect(accepted('designer_day_counted', properties)).toBe(true);
+    expect(Object.fromEntries(Object.entries(properties).filter(([, value]) => value))).toEqual({
+      opened: 4,
+      reached_quantities: 3,
+      reached_review: 2,
+      added_to_cart: 1,
+      left: 3,
+      phone_opened: 2,
+      phone_opened_2_to_5s: 1,
+      phone_reached_quantities: 2,
+      phone_reached_review: 1,
+      phone_added_to_cart: 1,
+      phone_left: 1,
+      computer_opened: 1,
+      computer_left: 1,
+      language_nl: 1,
+      language_en: 1,
+      opened_from_cart: 1,
+      opened_saved_design: 1,
+      low_resolution_seen: 2,
+      low_resolution_added: 1,
+      added_several_placements: 1,
+      started_new: 1,
     });
   });
 

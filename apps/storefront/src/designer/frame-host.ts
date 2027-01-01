@@ -1,4 +1,5 @@
 import type { MerchantCustomerWordingView } from '@insignia/contracts';
+import { parseLanguagePreference } from '@insignia/ui-localization/core';
 import { createCustomerTranslator } from '@insignia/ui-localization/customer';
 import type { ProductConfig } from '../../../../frontend/designer/src/config';
 import type { Artwork, Design, Print, ProductPageSelection } from '../../../../frontend/designer/src/model';
@@ -139,6 +140,8 @@ export function createDesignerFrame(input: {
   const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let ready = false;
   let step = 0;
+  let lowResolution = false;
+  let shownBefore = false;
   // The cart line a (re)initialized frame compares against; a native cart edit can move it (#341).
   let baseline = input.initialBaseline;
   let initialized = false;
@@ -203,6 +206,15 @@ export function createDesignerFrame(input: {
       modal.failed();
     }
   }, 10000);
+  function reportShown() {
+    designerUsage.shown(step, {
+      language: parseLanguagePreference(designerLocale(input.locale).split('-')[0]) ?? undefined,
+      // A saved design is offered only when this Designer first shows.
+      from: input.requiresCartReview ? 'cart' : input.resumeDraft && !shownBefore ? 'saved_design' : undefined,
+      lowResolution,
+    });
+    shownBefore = true;
+  }
   function finishInitialization() {
     if (!initializedMessage || !documentLoaded || initialized || failed || destroyed) return;
     const frameDocument = frame.contentDocument;
@@ -234,7 +246,7 @@ export function createDesignerFrame(input: {
     if (!frame.hidden && modal.dialog.open) {
       frame.focus();
       send('insignia:designer:open', openMessage());
-      designerUsage.shown(step);
+      reportShown();
     }
   }
   frame.addEventListener('load', () => {
@@ -291,6 +303,11 @@ export function createDesignerFrame(input: {
     if (data.type === 'insignia:designer:step' && typeof data.step === 'number') {
       step = data.step;
       if (!frame.hidden) designerUsage.reached(step);
+      return;
+    }
+    if (data.type === 'insignia:designer:low-resolution') {
+      lowResolution = data.noted === true;
+      if (lowResolution && !frame.hidden) designerUsage.used('low_resolution');
       return;
     }
     if (data.type === 'insignia:designer:failure' && typeof data.code === 'string') {
@@ -367,6 +384,7 @@ export function createDesignerFrame(input: {
       return;
     }
     if (data.type === 'insignia:designer:discard-drafts') {
+      designerUsage.used('started_new');
       input.onDiscardDrafts?.();
       return;
     }
@@ -408,7 +426,13 @@ export function createDesignerFrame(input: {
       } else if (data.action === 'other-lines' && input.ports?.cart.otherLines)
         value = await input.ports.cart.otherLines({ ...data.request, signal: controller.signal });
       else throw new Error('Unsupported designer operation');
-      if (data.action === 'commit' && matchesCartReceipt(value, data.request)) designerUsage.written(true);
+      if (data.action === 'commit' && matchesCartReceipt(value, data.request)) {
+        // Counting never turns what is in the cart into an error.
+        const prints: Print[] = data.request.design.prints ?? [];
+        if (prints.length > 1) designerUsage.used('several_placements');
+        if (prints.some(({ artworkId }) => artworkId === 'later')) designerUsage.used('artwork_later');
+        designerUsage.written(true);
+      }
       if (!controller.signal.aborted) {
         if (data.action === 'commit' && matchesCartReceipt(value, data.request) && value.authority === 'shopify')
           applied = data.request;
@@ -482,7 +506,7 @@ export function createDesignerFrame(input: {
       if (ready) send('insignia:designer:open', openMessage());
       if (initialized) {
         frame.focus();
-        designerUsage.shown(step);
+        reportShown();
       }
       return true;
     },

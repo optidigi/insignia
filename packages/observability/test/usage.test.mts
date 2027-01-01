@@ -173,13 +173,15 @@ test('does nothing without a project key', async () => {
 
 test('counts a shopper’s report without sending anything, and nothing without a project key', async () => {
   const counted: string[] = [];
-  const store = { countDesigner: async (shop: string, code: string) => void counted.push(`${shop} ${code}`) };
+  const store = {
+    countDesigner: async (shop: string, names: readonly string[]) => void counted.push(`${shop} ${names}`),
+  };
   const { usage, sent } = setup({ store });
-  usage.countDesigner(shopDomain, 'opened');
+  usage.countDesigner(shopDomain, ['opened', 'phone_opened']);
   await usage.stop(100);
-  assert.deepEqual([counted.splice(0), sent], [[`${shopDomain} opened`], []]);
+  assert.deepEqual([counted.splice(0), sent], [[`${shopDomain} opened,phone_opened`], []]);
   const off = setup({ store, env: { POSTHOG_PROJECT_KEY: '' } });
-  off.usage.countDesigner(shopDomain, 'opened');
+  off.usage.countDesigner(shopDomain, ['opened']);
   await off.usage.stop(100);
   assert.deepEqual(counted, []);
 });
