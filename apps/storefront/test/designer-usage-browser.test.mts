@@ -37,6 +37,7 @@ const html = `<!doctype html><html><body><script type="module">
    commit:async({requestId,design,operation})=>({kind:'applied',requestId,designId:design.id,operation,authority:'local-preview'})}},
   onClose(){}});
  globalThis.live=live;
+ window.addEventListener('message',({data})=>{if(data==='told')globalThis.told=true});
  </script></body></html>`;
 
 /** Each page is one shopper. */
@@ -55,8 +56,12 @@ async function shop(t: Parameters<typeof openShop>[0]) {
     await ui.locator('.app').waitFor();
     return {
       ui,
-      /** What leaving the page does first. */
-      leave: () => page.evaluate(() => void window.dispatchEvent(new Event('pagehide'))),
+      /** What leaving the page does first, once the page has heard all that the Designer told it. */
+      async leave() {
+        await ui.locator('.app').evaluate(() => requestAnimationFrame(() => window.parent.postMessage('told', '*')));
+        await page.waitForFunction('globalThis.told');
+        await page.evaluate("globalThis.told=false;window.dispatchEvent(new Event('pagehide'))");
+      },
       back: () => page.evaluate(() => void window.dispatchEvent(new Event('pageshow'))),
       async reported(count: number) {
         for (let tries = 0; reports.length < count && tries < 100; tries++) await page.waitForTimeout(50);
