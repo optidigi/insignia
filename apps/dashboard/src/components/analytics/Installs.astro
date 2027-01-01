@@ -25,7 +25,7 @@ const unit = Math.min(20, ABOVE / most('added'), BELOW / most('removed'));
 const blocks = unit > 6;
 const [above, below] = high ? [ABOVE, BELOW] : [most('added') * unit, most('removed') * unit];
 const wide = 100 / parts.length;
-const name = (store: StoreRef | null) => (store ? shortDomain(store.domain) : 'A store that is deleted');
+const name = (store: StoreRef | null) => (store ? shortDomain(store.domain) : 'Deleted store');
 const total = (of: 'added' | 'removed') => parts.reduce((all, part) => all + part[of].length, 0);
 const per = period === 90 ? 'week' : 'day';
 const bars = parts.flatMap(({ day, added, removed }, at) => {
@@ -46,7 +46,7 @@ const bars = parts.flatMap(({ day, added, removed }, at) => {
 <ul class="legend">
   <li><i></i>New</li>
   <li><i class="removed"></i>Removed</li>
-  <li>{blocks ? 'Each block is a store' : `At most ${most('added')} new in a ${per}`}</li>
+  <li>{blocks ? '1 block = 1 store' : `At most ${most('added')} new in a ${per}`}</li>
 </ul>
 <svg width="100%" height={above + below} role="img" aria-label={`${count(total('added'), 'new store')} and ${total('removed')} removed in ${period} days`} class="mt-3 block">
   <line x1="0" x2="100%" y1={above} y2={above} class="stroke-border" />

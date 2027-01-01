@@ -48,10 +48,10 @@ if (domain) {
     return Astro.redirect(inView(`/change?${next}`));
   }
   missing = found
-    ? `${more.length + 1} stores have this in their address. Type more of it.`
+    ? `${more.length + 1} stores found. Type more of the address.`
     : elsewhere
-      ? 'No store here has this address.'
-      : 'We have no store with this address. Check the spelling.';
+      ? 'No store found here.'
+      : 'No store found. Check the spelling.';
 }
 ---
 

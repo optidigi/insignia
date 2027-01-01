@@ -75,7 +75,7 @@ function showText(place: HTMLElement, text: string) {
   label.className = 'message by-hand';
   const why = document.createElement('span');
   why.className = 'label';
-  why.textContent = 'Copying didn’t work. Copy it here';
+  why.textContent = 'Copying failed. Copy it here';
   const field = document.createElement('textarea');
   Object.assign(field, { value: text, readOnly: true, rows: 3 });
   label.append(why, field);
@@ -97,7 +97,7 @@ async function copy(button: HTMLElement) {
       (message ?? showText(place, button.dataset.copy ?? '')).select();
       place.dataset.copied = 'by-hand';
     }
-    return say('Copying didn’t work. Select the text and copy it.');
+    return say('Copying failed. Select the text and copy it.');
   }
   say('Copied');
   if (!place) {
@@ -258,7 +258,7 @@ function countTicks(form: HTMLElement) {
   const number = document.createElement('b');
   number.textContent = `${size(on).toLocaleString('en-GB')} ${size(on) === 1 ? 'store' : 'stores'}`;
   const unseen = size(on.filter(({ hidden }) => hidden));
-  place.replaceChildren(number, ` ticked${unseen ? `, ${unseen.toLocaleString('en-GB')} of them not shown` : ''}`);
+  place.replaceChildren(number, ` ticked${unseen ? ` (${unseen.toLocaleString('en-GB')} not shown)` : ''}`);
 }
 document.addEventListener('change', ({ target }) => {
   const form = target instanceof HTMLInputElement && target.closest<HTMLElement>('[data-ticks]');

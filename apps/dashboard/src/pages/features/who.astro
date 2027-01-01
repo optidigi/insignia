@@ -5,7 +5,7 @@ import Panel from '../../components/Panel.astro';
 import { FEATURES } from '../../data/types.ts';
 import Layout from '../../layouts/Layout.astro';
 import { AUDIENCES, MAX_REASON, readAudience, readForm, readReason } from '../../lib/change.ts';
-import { count, personName } from '../../lib/format.ts';
+import { count } from '../../lib/format.ts';
 import { featureNames, planList, whoText } from '../../lib/words.ts';
 
 /** Who gets a feature. It shows what the choice does, and only that is saved. */
@@ -40,30 +40,30 @@ if (saving && change && reason && shown) {
 }
 if (saving) Astro.response.status = meanwhile ? 409 : 422;
 const failed = meanwhile
-  ? 'Not saved: this changed in the meantime. Look at what it does now and save again.'
+  ? 'Not saved: someone else changed this. Check it and save again.'
   : problems.choice || problems.reason
-    ? 'Not saved yet. Look at the marked field.'
-    : 'Not saved yet. Look at what it does and save again.';
+    ? 'Not saved. Check the marked field.'
+    : 'Not saved. Check what changes and save again.';
 
 const title = `Who gets “${featureNames[feature].name}”`;
 const plans = planList(feature);
 const options = {
-  plan: { name: 'Only the plan', about: `Stores on ${plans}` },
-  test_stores: { name: 'Test stores', about: `${plans}, and the test stores we marked` },
-  share: { name: 'A share of stores', about: `${plans}, our test stores and a part of the others` },
+  plan: { name: 'Only by plan', about: `Stores on ${plans}` },
+  test_stores: { name: 'Test stores', about: `${plans} and our test stores` },
+  share: { name: 'A percentage of stores', about: `${plans}, our test stores and a percentage of the others` },
   everyone: { name: 'Every store', about: 'Every store with a plan' },
 };
 const isNow = (one: string) => one === (typeof now === 'number' ? 'share' : now);
 const found = context?.preview;
 const first = found
   ? [
-      ...(found.paused ? ['It is paused, so this counts from when you resume it.'] : []),
+      ...(found.paused ? ['Paused: this starts after resume.'] : []),
       ...(typeof to === 'number'
         ? [
             found.chosen + found.mayBeChosen === 0
-              ? `No store falls into this ${to}% now, but a new store can.`
-              : `This ${to}% is ${count(found.chosen, 'store')} now${found.mayBeChosen ? `, and maybe ${found.mayBeChosen} whose plan we don’t know` : ''}. New stores can fall into it too.`,
-            'The test stores we marked have it too. They are never counted in the share.',
+              ? `${to}% is no store now. New stores can be added.`
+              : `${to}% is ${count(found.chosen, 'store')} now${found.mayBeChosen ? `, maybe ${found.mayBeChosen} more (plan unknown)` : ''}. New stores can be added.`,
+            'Our test stores have it too. They aren’t counted in the percentage.',
           ]
         : []),
     ]
@@ -95,7 +95,7 @@ const first = found
               ))}
             </div>
           </fieldset>
-          <button formmethod="get" formnovalidate class="button without-scripts">Show who that is</button>
+          <button formmethod="get" formnovalidate class="button without-scripts">Show stores</button>
           <div class="preview" data-shown aria-live="polite">
             {!context || !found ? (
               <p class="wrong">{chosen === 'share' ? 'Fill in a whole number from 1 to 99.' : 'Choose who gets it.'}</p>
@@ -107,7 +107,7 @@ const first = found
                   <dt>Now</dt><dd>{whoText(feature, now)}</dd>
                   <dt>After</dt><dd class="font-medium">{whoText(feature, to)}</dd>
                 </dl>
-                <Effect feature={feature} preview={found} aboutTests={typeof to === 'number' ? 'not counted in the share' : ''} first={first} last="What was given or taken by hand stays.">{to === now && <Fragment slot="none"> This is how it is now.</Fragment>}</Effect>
+                <Effect feature={feature} preview={found} aboutTests={typeof to === 'number' ? 'not counted in the percentage' : ''} first={first} last="Stores that you set by hand stay as they are.">{to === now && <Fragment slot="none"> Same as now.</Fragment>}</Effect>
               </Fragment>
             )}
           </div>
@@ -115,7 +115,7 @@ const first = found
             <label for="reason">Why?</label>
             <input id="reason" name="reason" type="text" required minlength="3" maxlength={MAX_REASON} value={reasonText} placeholder="For example: the next step" autocomplete="off" class="field" aria-invalid={problems.reason ? 'true' : undefined} aria-describedby={problems.reason ? 'reason-error reason-hint' : 'reason-hint'} />
             {problems.reason && <p id="reason-error" class="wrong">Say in a few words why.</p>}
-            <p id="reason-hint" class="quiet small">Saved with your name, {personName(operator)}. No customer names.</p>
+            <p id="reason-hint" class="quiet small">Don’t use customer names.</p>
           </div>
         </div>
         <div class="end justify-end"><a class="button" data-close href={inView(back)}>Cancel</a><button class="button primary">Change it</button></div>

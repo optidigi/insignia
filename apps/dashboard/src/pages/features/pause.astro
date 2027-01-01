@@ -5,7 +5,6 @@ import Panel from '../../components/Panel.astro';
 import { FEATURES } from '../../data/types.ts';
 import Layout from '../../layouts/Layout.astro';
 import { MAX_REASON, readForm, readReason } from '../../lib/change.ts';
-import { personName } from '../../lib/format.ts';
 import { featureNames, nowText } from '../../lib/words.ts';
 
 /** Pausing a feature, or resuming it. It names who loses or gets it back, and only that is saved. */
@@ -46,20 +45,20 @@ const state = (paused: boolean) => nowText(feature, { audience: preview.now, pau
         <input type="hidden" name="to" value={to} />
         <input type="hidden" name="version" value={context.version} />
         <div class="stack">
-          {saving && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{meanwhile ? 'Not saved: this changed in the meantime. Look at what it does now and save again.' : 'Not saved yet. Look at the marked field.'}</p>}
+          {saving && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{meanwhile ? 'Not saved: someone else changed this. Check it and save again.' : 'Not saved. Check the marked field.'}</p>}
           <p data-failed hidden role="alert" class="border border-bad p-3">Not sent: no connection. Try again.</p>
           <div class="preview">
             <dl class="pairs">
               <dt>Now</dt><dd>{state(!pausing)}</dd>
               <dt>After</dt><dd class="font-medium">{state(pausing)}</dd>
             </dl>
-            <Effect feature={feature} preview={preview} last={pausing ? 'We remember who had it. Resume gives it back to them.' : 'A gift that ended in the meantime doesn’t come back.'} />
+            <Effect feature={feature} preview={preview} last={pausing ? 'Resume gives it back to the same stores.' : 'Stores whose end date has passed don’t get it back.'} />
           </div>
           <div class="ask">
             <label for="reason">Why?</label>
             <input id="reason" name="reason" type="text" required minlength="3" maxlength={MAX_REASON} value={reasonText} placeholder={pausing ? 'For example: downloads fail' : 'For example: it is solved'} autocomplete="off" class="field" aria-invalid={saving && !reason ? 'true' : undefined} aria-describedby={saving && !reason ? 'reason-error reason-hint' : 'reason-hint'} />
             {saving && !reason && <p id="reason-error" class="wrong">Say in a few words why.</p>}
-            <p id="reason-hint" class="quiet small">Saved with your name, {personName(operator)}. No customer names.</p>
+            <p id="reason-hint" class="quiet small">Don’t use customer names.</p>
           </div>
         </div>
         <div class="end justify-end"><a class="button" data-close href={inView(back)}>Cancel</a><button class="button primary">{pausing ? 'Pause it' : 'Resume it'}</button></div>

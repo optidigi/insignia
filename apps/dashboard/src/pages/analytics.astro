@@ -50,7 +50,7 @@ const early = found.early.filter(({ part }) =>
 ---
 
 <Layout title="Analytics">
-  <Page title="Analytics" class="filtered" note={all.installed === 1 && !all.removed ? 'One store so far.' : 'What changed, and which stores are behind it.'}>
+  <Page title="Analytics" class="filtered">
     {all.installed + all.removed > 0 && <FilterBar slot="bar" view={view} href={analyticsHref} installed={installed} gone={gone} all={all.installed} groups={groups} names={every.stores.map(({ domain }) => domain).sort()} />}
     {
       all.installed + all.removed === 0 ? (
@@ -70,10 +70,10 @@ const early = found.early.filter(({ part }) =>
             {panels.shoppers && <Shoppers query={view} found={found} apart={panels.failures} />}
             {
               panels.failures && parts.failures.state === 'read' && (
-                <Panel title="What gets in their way?">
+                <Panel title="Problems for shoppers">
                   <Fragment slot="answer">
-                    <b>{parts.failures.per100.now === null ? count(parts.failures.times.now, 'refused file or error', 'refused files and errors') : `${parts.failures.per100.now} refused files and errors in every 100 openings`}.</b>
-                    {parts.failures.per100.before !== null && (parts.failures.per100.before === parts.failures.per100.now ? ' The same as before.' : ` Was ${parts.failures.per100.before}.`)}
+                    <b>{parts.failures.per100.now === null ? count(parts.failures.times.now, 'problem') : `${parts.failures.per100.now} problems per 100 Designer openings`}.</b>
+                    {parts.failures.per100.before !== null && (parts.failures.per100.before === parts.failures.per100.now ? ' Same as before.' : ` Was ${parts.failures.per100.before}.`)}
                   </Fragment>
                   <Failures query={view} failures={parts.failures} />
                 </Panel>
@@ -84,15 +84,15 @@ const early = found.early.filter(({ part }) =>
           {
             early.length > 0 && (
               <Fragment>
-                <Heading title="Too early to say" />
+                <Heading title="Not enough data yet" />
                 <dl class="card early">
                   {early.map(earlyText).map(({ name, needs }) => <div><dt>{name}</dt><dd>{needs}</dd></div>)}
                 </dl>
               </Fragment>
             )
           }
-          {planUnknown.length > 0 && <p class="note mt-4!"><CountLink query={{ filter: {}, period }} stores={planUnknown} order="-plan"><Fragment slot="count">{count(planUnknown.length, 'store')}</Fragment>left out</CountLink>: we don’t know {planUnknown.length === 1 ? 'its' : 'their'} plan.</p>}
-          {off.length > 0 && <p class="note mt-4!"><CountLink query={view} stores={off} order={null}><Fragment slot="count">{count(off.length, 'store')}</Fragment>{off.length === 1 ? 'has' : 'have'} statistics off</CountLink>, so {off.length === 1 ? 'its' : 'their'} shoppers aren’t counted.</p>}
+          {planUnknown.length > 0 && <p class="note mt-4!"><CountLink query={{ filter: {}, period }} stores={planUnknown} order="-plan"><Fragment slot="count">{count(planUnknown.length, 'store')}</Fragment>left out</CountLink>: plan unknown.</p>}
+          {off.length > 0 && <p class="note mt-4!"><CountLink query={view} stores={off} order={null}><Fragment slot="count">{count(off.length, 'store')}</Fragment>{off.length === 1 ? 'has' : 'have'} statistics off</CountLink>: shoppers not counted.</p>}
         </Fragment>
       )
     }

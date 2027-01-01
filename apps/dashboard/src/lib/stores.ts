@@ -101,18 +101,18 @@ const without = (filter: StoreFilter, name: keyof StoreFilter): StoreFilter => {
   return rest;
 };
 const groupName = (groups: readonly StoreGroup[], id: string) =>
-  groups.find((group) => group.id === id)?.name ?? 'isn’t there anymore';
+  groups.find((group) => group.id === id)?.name ?? 'deleted';
 /** What is filtered on, each with the filter that stays when it is taken off. */
 export function filterChips(filter: StoreFilter, groups: readonly StoreGroup[]): { name: string; rest: StoreFilter }[] {
   const { plan, pays, installed, orders, feature, group, stores = [] } = filter;
   const chip = (name: keyof StoreFilter, text: string | undefined | false) =>
     text ? [{ name: text, rest: without(filter, name) }] : [];
   return [
-    ...chip('plan', plan && `On ${planNames[plan]} now`),
-    ...chip('pays', pays && (pays === 'yes' ? 'Paying now' : 'Not paying now')),
+    ...chip('plan', plan && `Plan: ${planNames[plan]}`),
+    ...chip('pays', pays && (pays === 'yes' ? 'Paying' : 'Not paying')),
     ...chip(
       'installed',
-      installed && (installed === 'new' ? 'First installed in the last 90 days' : 'First installed longer ago'),
+      installed && (installed === 'new' ? 'Installed in the last 90 days' : 'Installed over 90 days ago'),
     ),
     ...chip('orders', orders && (orders === 'sells' ? 'Sells' : 'Doesn’t sell')),
     ...chip('feature', feature && `Has ${featureNames[feature].name}`),
@@ -130,17 +130,17 @@ export function filterChoices(groups: readonly StoreGroup[]): { title: string; i
   return [
     { title: 'Plan', items: PLAN_CHOICES.map((plan) => [planNames[plan], { plan }]) },
     {
-      title: 'Pays',
+      title: 'Payment',
       items: [
         ['Paying', { pays: 'yes' }],
         ['Not paying', { pays: 'no' }],
       ],
     },
     {
-      title: 'First installed',
+      title: 'Installed',
       items: [
         ['In the last 90 days', { installed: 'new' }],
-        ['Longer ago', { installed: 'older' }],
+        ['Over 90 days ago', { installed: 'older' }],
       ],
     },
     {
@@ -150,7 +150,7 @@ export function filterChoices(groups: readonly StoreGroup[]): { title: string; i
         ['Doesn’t sell', { orders: 'none' }],
       ],
     },
-    { title: 'Has the feature', items: FEATURES.map((feature) => [featureNames[feature].name, { feature }]) },
+    { title: 'Feature', items: FEATURES.map((feature) => [featureNames[feature].name, { feature }]) },
     { title: 'Group', items: groups.map(({ id, name }) => [name, { group: id }]) },
   ];
 }
@@ -188,7 +188,7 @@ export function lackText(
   if (stop) return problemWords[stop].title(null, 1);
   if (lastOrderAt) return 'No order in this period';
   if (liveProducts) return 'Live, no order yet';
-  return setUpProducts ? 'No product live yet' : 'Nothing set up yet';
+  return setUpProducts ? 'No product live' : 'Nothing set up yet';
 }
 export const orderNames: Record<Order, string> = {
   orders: 'the most orders first',
@@ -197,6 +197,6 @@ export const orderNames: Record<Order, string> = {
   '-change': 'sorted by change',
   name: 'by name',
   plan: 'sorted by plan',
-  '-plan': 'plans we don’t know first',
+  '-plan': 'unknown plans first',
   installed: 'the newest first',
 };

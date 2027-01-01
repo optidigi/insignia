@@ -162,17 +162,17 @@ test('stays unarmed until first heartbeat, detects outage independently, persist
   f.advance(300_000);
   await Promise.all([f.tick(), f.tick()]);
   assert.equal(f.messages.length, 1);
-  assert.match(messageAt(f.messages, 0).subject, /watchdog problem/);
+  assert.match(messageAt(f.messages, 0).subject, /Server monitor: problem$/);
   f.restart();
   f.advance(21_600_000);
   await f.tick();
   assert.equal(f.messages.length, 2);
-  assert.match(messageAt(f.messages, 1).subject, /watchdog reminder/);
+  assert.match(messageAt(f.messages, 1).subject, /Server monitor: still a problem$/);
   await f.request('/v1/heartbeat', { ...healthy, eventId: 'resumed', timestamp: at + 21_900_000 });
   await f.tick();
   await f.tick();
   assert.equal(f.messages.length, 3);
-  assert.match(messageAt(f.messages, 2).subject, /watchdog recovery/);
+  assert.match(messageAt(f.messages, 2).subject, /Server monitor: solved$/);
 });
 
 test('ambiguous email submission and a crash after durable claim are never automatically resent', async () => {
@@ -227,7 +227,7 @@ test('unknown aggregate is a warning, never proof of application readiness; stal
   const f = fixture();
   await f.request('/v1/heartbeat', heartbeat());
   await f.tick();
-  assert.match(messageAt(f.messages, 0).subject, /backup problem/);
+  assert.match(messageAt(f.messages, 0).subject, /Backup: unknown$/);
   assert.equal((await f.request('/v1/heartbeat', heartbeat('another-id'))).status, 409);
   assert.equal((await f.request('/v1/heartbeat', { ...heartbeat('old'), timestamp: at - 300_001 })).status, 400);
   const status = await worker.fetch(
@@ -338,7 +338,7 @@ test('a new or returned error is mailed once, in plain words, with links and its
     from: { email: 'alerts@insigniacustomizer.com', name: 'Insignia Alerts' },
     to: 'insignia@optidigi.nl',
     subject: '[Insignia production] New error: Shopify didn’t answer',
-    text: `New error in Insignia production.\n\nShopify didn’t answer\nInsignia needed Shopify and got no answer.\nWhat to do: Nothing. A next try usually works. If it keeps coming back, look at shopifystatus.com.\n\nDashboard, live stores: https://dashboard.insigniacustomizer.com/errors\nDashboard, test stores: https://dashboard.insigniacustomizer.com/test/errors\nPostHog: https://eu.posthog.com/project/4711/error-tracking/fingerprint/${'a1'.repeat(32)}\nCodes: PURCHASE_DISCOVERY_UNAVAILABLE queue_job_rejected credential.refresh_network_or_timeout`,
+    text: `Shopify didn’t answer\nTried again by itself.\n\nWhat to do: Nothing. If it keeps coming back, check shopifystatus.com.\n\nLive stores: https://dashboard.insigniacustomizer.com/errors\nTest stores: https://dashboard.insigniacustomizer.com/test/errors\nPostHog: https://eu.posthog.com/project/4711/error-tracking/fingerprint/${'a1'.repeat(32)}\nCodes: PURCHASE_DISCOVERY_UNAVAILABLE queue_job_rejected credential.refresh_network_or_timeout`,
   });
   const returned = { ...issue('issue-2'), event: '$error_tracking_issue_reopened', project: '4711' };
   await f.request('/v1/issues', returned, issuesSecret);
@@ -395,7 +395,7 @@ test('a server with the Shopify signal gets its own incident, and one without it
   await f.tick();
   assert.deepEqual(
     f.messages.map(({ subject }) => subject),
-    ['[Insignia production] shopify problem'],
+    ['[Insignia production] Shopify: problem'],
   );
-  assert.match(messageAt(f.messages, 0).text, /Aggregate count: 14/);
+  assert.match(messageAt(f.messages, 0).text, /^Shopify: problem\nNumber: 14\n/);
 });

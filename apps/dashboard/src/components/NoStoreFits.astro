@@ -25,9 +25,9 @@ const group = groups.find(({ id }) => id === filter.group);
 ---
 
 <div class="card">
-  <Empty title="No store fits">
-    {chips.length === 1 ? `None is found with “${chips[0]?.name}”.` : `None has all of these: ${chips.map(({ name }) => `“${name}”`).join(', ')}.`}
-    {planUnknown > 0 && ` We don’t know the plan of ${count(planUnknown, 'store')}.`}
+  <Empty title="No stores found">
+    {`Filter: ${chips.map(({ name }) => `“${name}”`).join(', ')}.`}
+    {planUnknown > 0 && ` Plan unknown: ${count(planUnknown, 'store')}.`}
     <p class="flex justify-center gap-2">
       {elsewhere > 0 && asked && <a class="button" href={viewPath(other, href({ filter: { stores: [asked] } }))}>{elsewhere} in {viewNames[other]}</a>}
       <a class="button" href={inView(href({ ...view, filter: {} }))}>Show all stores</a>

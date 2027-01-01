@@ -62,9 +62,9 @@ export const giveButton = (action: StoresAction, stores: number) => {
   }[action];
 };
 export const nothingChanges: Record<StoresAction, string> = {
-  give: 'Nothing to give: every one of these stores already has it or is skipped.',
-  'end-date': 'We didn’t give it to any of these stores, so there is no end date to change.',
-  'take-back': 'We didn’t give it to any of these stores, so there is nothing to take back.',
+  give: 'Nothing to give.',
+  'end-date': 'No end date to change.',
+  'take-back': 'Nothing to take back.',
 };
 
 type Chosen = StoresPreview['stores'][number];
@@ -80,7 +80,7 @@ type Kind = [outcomes: readonly StoreOutcome[], mark: Section['mark'], one: stri
 const kinds: Record<StoresAction, Kind[]> = {
   give: [
     [['gets'], 'check', 'gets it', 'get it'],
-    [['keeps'], 'check', 'has it now, and keeps it', 'have it now, and keep it'],
+    [['keeps'], 'check', 'keeps it', 'keep it'],
     [['in-plan', 'given'], 'minus', 'already has it', 'already have it'],
     [SKIPPED, 'cross', 'is skipped', 'are skipped'],
   ],
@@ -92,20 +92,20 @@ const kinds: Record<StoresAction, Kind[]> = {
     [['loses'], 'minus', 'loses it', 'lose it'],
     [['may-lose'], 'minus', 'may lose it', 'may lose it'],
     [['keeps'], 'check', 'keeps it', 'keep it'],
-    [['nothing-now'], 'minus', 'couldn’t use it anyway', 'couldn’t use it anyway'],
+    [['nothing-now'], 'minus', 'doesn’t have it now', 'don’t have it now'],
     [SKIPPED, 'cross', 'is skipped', 'are skipped'],
   ],
 };
 /** What a store that has it by us keeps or loses is only seen once the feature is resumed. */
 const PAUSED: { [action in StoresAction]?: { [outcome in StoreOutcome]?: [one: string, many: string] } } = {
   give: {
-    gets: ['gets it once it’s resumed', 'get it once it’s resumed'],
-    keeps: ['has it once it’s resumed, and keeps it', 'have it once it’s resumed, and keep it'],
+    gets: ['gets it after resume', 'get it after resume'],
+    keeps: ['keeps it after resume', 'keep it after resume'],
   },
   'take-back': {
-    loses: ['won’t have it again when it’s resumed', 'won’t have it again when it’s resumed'],
-    'may-lose': ['may not have it again when it’s resumed', 'may not have it again when it’s resumed'],
-    keeps: ['still has it once it’s resumed', 'still have it once it’s resumed'],
+    loses: ['won’t get it back after resume', 'won’t get it back after resume'],
+    'may-lose': ['may not get it back after resume', 'may not get it back after resume'],
+    keeps: ['still gets it after resume', 'still get it after resume'],
   },
 };
 const until = (end: string | null) => (end ? `until ${formatDay(end)}` : 'no end date');
@@ -113,32 +113,32 @@ const until = (end: string | null) => (end ? `until ${formatDay(end)}` : 'no end
 /** What the change does to each store, in plain words. */
 export function giveSections(action: StoresAction, { stores, paused }: StoresPreview, now: Date): Section[] {
   const note = ({ plan, outcome, until: end, takenAt }: Chosen): string => {
-    const onPlan = plan ? `now on ${planText(plan).name}` : 'plan not known';
+    const onPlan = plan ? `now on ${planText(plan).name}` : 'plan unknown';
     switch (outcome) {
       case 'gets':
       case 'loses':
         return onPlan;
       case 'keeps':
-        return action === 'give' ? 'also if we change who gets it' : 'has it without our gift too';
+        return action === 'give' ? 'also if we change who gets it' : 'also without our gift';
       case 'new-end':
         return end ? `now ${until(end)}` : 'has no end date now';
       case 'may-lose':
       case 'plan-unknown':
-        return 'we don’t know its plan';
+        return 'plan unknown';
       case 'nothing-now':
         return 'removed Insignia or has no plan';
       case 'in-plan':
-        return `in its ${plan ? planNames[plan.plan] : ''} plan`;
+        return `in the ${plan ? planNames[plan.plan] : ''} plan`;
       case 'given':
         return `given by us, ${until(end)}`;
       case 'taken':
-        return `we turned it off${takenAt ? ` on ${shortDay(takenAt, now)}` : ''}${end ? `, ${until(end)}` : ''}`;
+        return `turned off by us${takenAt ? ` on ${shortDay(takenAt, now)}` : ''}${end ? `, ${until(end)}` : ''}`;
       case 'not-given':
-        return 'we didn’t give it';
+        return 'not given by us';
       case 'left':
         return 'removed Insignia';
       case 'no-plan':
-        return 'has no active plan';
+        return 'no active plan';
     }
   };
   return kinds[action].flatMap(([outcomes, mark, one, many]) => {

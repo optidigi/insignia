@@ -25,7 +25,7 @@ const done = handled.filter(
   ({ change }) => change.action !== 'asked' || (change.to === 'sent' && !open.has(change.problemId)),
 );
 const TABS = {
-  needs: { name: 'Needs someone', href: '/errors', count: todo.count },
+  needs: { name: 'Needs you', href: '/errors', count: todo.count },
   waiting: { name: 'Solves itself', href: '/errors?show=waiting', count: todo.wait.length },
   handled: { name: 'Handled', href: '/errors?show=handled', count: told.length + done.length },
 };
@@ -36,19 +36,19 @@ const unread = todo.unread.errors !== null || todo.unread.checks.length > 0;
 ---
 
 <Layout title="Errors" parent="/errors">
-  <Page title="Errors" note="Everything that went wrong, worst first">
+  <Page title="Errors">
     <Tabs slot="bar" label="Show" items={names.map((name) => ({ ...TABS[name], current: name === tab }))} />
     <ul class:list={['card', tab === 'needs' && 'todo']}>
       {tab === 'needs' ? (
         <Fragment>
           <TodoRows todo={todo} back={back} names />
-          {!todo.count && !unread && <li><Empty title="Nothing needs you" good /></li>}
+          {!todo.count && !unread && <li><Empty title="Nothing to do" good /></li>}
         </Fragment>
       ) : tab === 'waiting' ? (
         <Fragment>
           <UnreadRows unread={todo.unread} />
           {todo.wait.map((issue) => <IssueRow issue={issue} back={back} names />)}
-          {!todo.wait.length && !unread && <li><Empty title="Nothing is being tried again" good /></li>}
+          {!todo.wait.length && !unread && <li><Empty title="No problems" good /></li>}
         </Fragment>
       ) : (
         <Fragment>
@@ -59,10 +59,10 @@ const unread = todo.unread.errors !== null || todo.unread.checks.length > 0;
                 <p class="font-medium first-letter:uppercase">{changeText(entry)}</p>
                 <p class="quiet small">{entry.store && <Fragment><StoreName store={entry.store} /> · </Fragment>}{personName(entry.by)} · <Time at={entry.at} />{entry.reason && ` · “${entry.reason}”`}</p>
               </div>
-              <Status kind="good">{entry.change.action === 'retry' ? 'Tried again' : entry.change.action === 'asked' ? (entry.report ? 'Passed on' : 'Message sent') : 'Handled'}</Status>
+              <Status kind="good">{entry.change.action === 'retry' ? 'Tried again' : entry.change.action === 'asked' ? (entry.report ? 'Report sent' : 'Message sent') : 'Handled'}</Status>
             </li>
           ))}
-          {!told.length && !done.length && <li><Empty title="Nothing handled yet">What you wrote about, passed on, tried again or marked as handled shows up here.</Empty></li>}
+          {!told.length && !done.length && <li><Empty title="Nothing handled yet" /></li>}
         </Fragment>
       )}
     </ul>

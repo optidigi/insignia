@@ -64,7 +64,7 @@ const twin =
 const clean = new URLSearchParams(Astro.url.searchParams);
 for (const name of ['saved', 'missed', 'sample']) clean.delete(name);
 const here = inView(`${path}${clean.size ? `?${clean}` : ''}`);
-const strip = __SAMPLE__ ? 'Made-up data' : environment === 'production' ? '' : 'Not production';
+const strip = __SAMPLE__ ? 'Made-up data' : environment === 'production' ? '' : 'Not the real dashboard';
 const themeIcons = { light: Sun, dark: Moon, device: Device };
 ---
 
@@ -88,7 +88,7 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
         testing && (
           <aside aria-label="Test stores" class="test-bar">
             <Tube class="icon" aria-hidden="true" />
-            <p class="text"><strong class="strong">Test stores</strong> Nothing on this page is about a real store.</p>
+            <p class="text"><strong class="strong">Test stores</strong> No real stores here.</p>
             <a href={viewPath('live', twin)} class="link relative whitespace-nowrap after:absolute after:-inset-3">Back to live</a>
           </aside>
         )
@@ -141,7 +141,7 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
                   </div>
                 )
               }
-              <a href="/cdn-cgi/access/logout" class="flex gap-2 hover:underline"><Out class="icon quiet mt-0.5" aria-hidden="true" /><span class="font-medium">Sign out<span class="quiet small block font-normal">Next visit asks for a new email code</span></span></a>
+              <a href="/cdn-cgi/access/logout" class="flex gap-2 hover:underline"><Out class="icon quiet mt-0.5" aria-hidden="true" /><span class="font-medium">Sign out</span></a>
             </div>
           </details>
         </div>

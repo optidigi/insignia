@@ -73,10 +73,10 @@ if (saving && change && preview && !Object.values(problems).includes(true)) {
 }
 if (saving) Astro.response.status = meanwhile || !preview ? 409 : 422;
 const failed = meanwhile
-  ? 'Not saved: something changed in the meantime. Look at what it does now and save again.'
+  ? 'Not saved: someone else changed this. Check it and save again.'
   : problems.end || problems.same
-    ? 'Not saved yet. Look at the marked field.'
-    : 'Not saved yet. Look at what it does and save again.';
+    ? 'Not saved. Check the marked field.'
+    : 'Not saved. Check what changes and save again.';
 
 const sections = preview && feature ? giveSections(action, preview, now) : [];
 const given = action === 'give' ? (preview?.stores.filter(({ outcome }) => outcome === 'given') ?? []) : [];
@@ -102,10 +102,10 @@ const wrong = problems.end || problems.same;
         <div class="give">
           <p role={saving ? 'alert' : undefined}>
             {tooMany
-              ? `One change is for at most ${MAX_STORES_AT_ONCE} stores. Tick fewer, or filter first and do it in parts.`
+              ? `At most ${MAX_STORES_AT_ONCE} stores at once. Tick fewer.`
               : storeIds.length
-                ? 'A store or the group isn’t there anymore, or isn’t in this view. Go back and tick the stores again.'
-                : 'No store is ticked. Go back and tick the stores first.'}
+                ? 'A store or the group is gone, or isn’t in this view. Tick the stores again.'
+                : 'No store is ticked.'}
           </p>
           <div class="end"><a class="button" data-close href={inView(from.href)}>Back to {from.name}</a></div>
         </div>
@@ -124,14 +124,14 @@ const wrong = problems.end || problems.same;
               {FEATURES.map((one) => <option value={one} selected={one === feature}>{featureNames[one].name}</option>)}
             </select>
           </div>
-          <button formmethod="get" formnovalidate class="button without-scripts justify-self-start">Show who that is</button>
+          <button formmethod="get" formnovalidate class="button without-scripts justify-self-start">Show stores</button>
           <div class="shown" data-shown data-says={sections.map(({ says }) => says).join(', ') || undefined}>
             {feature && (
               <Fragment>
                 <input type="hidden" name="shown" value={feature} />
                 <input type="hidden" name="version" value={preview.version} />
-                {plans && <p class="quiet small hint">This feature belongs to the {plans} plan.</p>}
-                {preview.paused && <p class="border p-3"><span class="font-medium">This feature is paused.</span> {action === 'give' && preview.changes ? 'These stores have it once it’s resumed.' : 'Only stores with it in their plan have it now.'}</p>}
+                {plans && <p class="quiet small hint">Part of the {plans} plan.</p>}
+                {preview.paused && <p class="border p-3"><span class="font-medium">This feature is paused.</span> {action === 'give' && preview.changes ? 'These stores get it after resume.' : `Only ${plans} has it now.`}</p>}
                 <div class="names">
                   {sections.map(({ mark, says, off, stores }) => {
                     const Mark = marks[mark];
@@ -147,11 +147,11 @@ const wrong = problems.end || problems.same;
                     );
                   })}
                 </div>
-                {given.length > 0 && <p class="quiet small">What we gave already: <a class="link tap" data-opens="here" href={other('end-date')}>change its end date</a> or <a class="link tap" data-opens="here" href={other('take-back')}>take it back</a>.</p>}
+                {given.length > 0 && <p class="quiet small">Already given: <a class="link tap" data-opens="here" href={other('end-date')}>change its end date</a> or <a class="link tap" data-opens="here" href={other('take-back')}>take it back</a>.</p>}
                 {preview.changes === 0 ? (
                   <p class="font-medium">{nothingChanges[action]}</p>
                 ) : action === 'take-back' ? (
-                  <ul class="quiet small list-disc pl-4">{loses && !preview.paused && takingAway[feature].map((line) => <li>{line}</li>)}<li>The stores get no message from us.</li></ul>
+                  <ul class="quiet small list-disc pl-4">{loses && !preview.paused && takingAway[feature].map((line) => <li>{line}</li>)}<li>The stores get no message.</li></ul>
                 ) : (
                   <div class="ask">
                     <label for="until">Until</label>
@@ -159,8 +159,8 @@ const wrong = problems.end || problems.same;
                       <input id="until" name="until" type="date" min={tomorrow} value={day} class="field w-44!" aria-invalid={wrong ? 'true' : undefined} aria-describedby={wrong ? 'until-error until-hint' : 'until-hint'} />
                       <label class="pick"><input type="checkbox" name="none" value="yes" checked={noEnd} /> No end date</label>
                     </div>
-                    {wrong && <p id="until-error" class="wrong">{problems.same ? 'They have this end date already.' : 'Choose a day after today, at most two years ahead, or no end date.'}</p>}
-                    <p id="until-hint" class="quiet small"><span class="with-end">Then it stops by itself. </span>The stores get no message from us.</p>
+                    {wrong && <p id="until-error" class="wrong">{problems.same ? 'This is already the end date.' : 'Choose a day after today, at most two years ahead, or no end date.'}</p>}
+                    <p id="until-hint" class="quiet small"><span class="with-end">It stops by itself after this day. </span>The stores get no message.</p>
                   </div>
                 )}
               </Fragment>

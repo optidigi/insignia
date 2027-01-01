@@ -13,4 +13,4 @@ interface Props {
 const { query, failures } = Astro.props;
 ---
 
-<Ranks label="Refused files and errors" query={query} items={failures.most.map(({ failure, now, before, stores }) => ({ name: failureNames[failure], value: now, stores, ...(before !== null && { note: wasText(before) }) }))} />
+<Ranks label="Problems for shoppers" query={query} items={failures.most.map(({ failure, now, before, stores }) => ({ name: failureNames[failure], value: now, stores, ...(before !== null && { note: wasText(before) }) }))} />

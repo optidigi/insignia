@@ -26,7 +26,7 @@ const { income, plans } = found;
 const { moves } = found.parts;
 const { part: pay, of } = income.paying;
 const shades = { pro: 1, standard: 2, free: 3, none: 4, unknown: 5 } as const;
-const names: Record<Plan | 'unknown', string> = { ...planNames, unknown: 'Not known' };
+const names: Record<Plan | 'unknown', string> = { ...planNames, unknown: 'Unknown' };
 const parts = plans.stores
   .filter(({ stores }) => stores.length)
   .map(({ plan, stores }) => ({ plan, name: names[plan], value: stores.length, shade: shades[plan], stores }));
@@ -35,11 +35,11 @@ const moved = [...up, ...down];
 const shown = [...up.slice(0, down.length ? 2 : 3), ...down.slice(0, 1)];
 ---
 
-<Panel title="Do free stores start paying?">
+<Panel title="Plans and income">
   <Fragment slot="answer">
     {pay ? (
-      <Fragment><b><a class="tap" href={inView(storesHref({ filter: { ...filter, pays: 'yes' }, period }))}>{pay} of {count(of, 'store')}</a> {pay === 1 ? 'pays' : 'pay'}, {income.unknown.length === 0 && 'at most '}{dollars(income.total)} per 30 days.</b> At list price{income.unknown.length > 0 && `, ${count(income.unknown.length, 'plan')} not known`}.</Fragment>
-    ) : <b>None of these stores pays{income.unknown.length > 0 && ', as far as we know'}.</b>}
+      <Fragment><b><a class="tap" href={inView(storesHref({ filter: { ...filter, pays: 'yes' }, period }))}>{pay} of {count(of, 'store')}</a> {pay === 1 ? 'pays' : 'pay'}: {dollars(income.total)} a month.</b> List price{income.unknown.length > 0 && `, ${count(income.unknown.length, 'plan')} unknown`}.</Fragment>
+    ) : <Fragment><b>No store pays.</b>{income.unknown.length > 0 && ` ${count(income.unknown.length, 'plan')} unknown.`}</Fragment>}
   </Fragment>
   <div>
     <Shares height={24} parts={parts} />
@@ -50,9 +50,9 @@ const shown = [...up.slice(0, down.length ? 2 : 3), ...down.slice(0, 1)];
   </div>
   <FreeOfCharge query={query} stores={plans.free} />
   <h3 class="sub">Changed plan</h3>
-  {moves.state === 'filter' && <p class="quiet">Not known with this filter: it asks which plan a store has now.</p>}
+  {moves.state === 'filter' && <p class="quiet">Unknown with this filter</p>}
   {(moves.state === 'off' || moves.state === 'failed') && <NotRead state={moves.state} />}
-  {moves.state === 'read' && <p class="quiet">{moved.length ? `${up.length} went up, ${down.length} went down` : `No store, as far as we know, in these ${period} days`}</p>}
+  {moves.state === 'read' && <p class="quiet">{moved.length ? `${up.length} went up, ${down.length} went down` : `None in these ${period} days`}</p>}
   {moved.length > 0 && <ul class="list mt-2">{shown.map(({ from, to, ...store }) => <li><StoreName store={store} period={period} cut /><span class="quiet small">{planNames[from]} → {planNames[to]}</span></li>)}</ul>}
   <StoresLink slot="go" query={query} stores={moved} order="plan" />
 </Panel>

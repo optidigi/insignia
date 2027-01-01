@@ -19,23 +19,23 @@ const checks = systemChecks(system, now).sort((a, b) => order[a.state] - order[b
 const having = (state: keyof typeof order) => checks.filter((check) => check.state === state).length;
 const [bad, unknown, slow] = [having('bad'), having('unknown'), having('wait')];
 const words = {
-  good: 'Fine',
+  good: 'OK',
   wait: 'Solves itself',
   bad: 'Needs you',
   none: 'Nothing to check',
-  unknown: 'Not known now',
+  unknown: 'Unknown now',
 };
 const says = bad
   ? `${count(bad, 'part')} need${bad === 1 ? 's' : ''} you`
   : unknown
     ? `${count(unknown, 'part')} can’t be checked now`
     : slow
-      ? 'Running, one part solves itself'
-      : 'Everything runs';
+      ? `${count(slow, 'part')} ${slow === 1 ? 'solves itself' : 'solve themselves'}`
+      : 'Everything works';
 ---
 
 <Layout title="System">
-  <Page title="System" note={`${says}. The same for live and test.`}>
+  <Page title="System" note={says}>
     <ul class="card">
       {checks.map((check) => (
         <li class="row">
@@ -47,14 +47,14 @@ const says = bad
     </ul>
     <ul class="card">
       <Row title="Privacy requests" href="/privacy">
-        <Fragment slot="about">What Shopify asked us to delete or copy</Fragment>
+        <Fragment slot="about">Delete or send data, asked by Shopify</Fragment>
         <Chevron class="icon quiet" aria-hidden="true" />
       </Row>
     </ul>
     <details class="card job">
       <Row as="summary">
         <span slot="title" class="font-medium">Changes by us</span>
-        <Fragment slot="about">{changes.length === CHANGES ? `The last ${CHANGES}` : changes.length ? count(changes.length, 'change') : 'Nobody changed anything yet'}</Fragment>
+        <Fragment slot="about">{changes.length === CHANGES ? `The last ${CHANGES}` : changes.length ? count(changes.length, 'change') : 'None'}</Fragment>
         <Chevron class="icon turn" aria-hidden="true" />
       </Row>
       <div class="border-t p-4"><Story changes={changes} /></div>

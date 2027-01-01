@@ -3,7 +3,7 @@ import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
 import { partText } from '../../lib/analytics.ts';
 import { monthName } from '../../lib/days.ts';
-import { shortDomain } from '../../lib/format.ts';
+import { count, shortDomain } from '../../lib/format.ts';
 import { canName, chosenHref } from '../../lib/stores.ts';
 import Ranks from '../Ranks.astro';
 import StoresLink from '../StoresLink.astro';
@@ -26,28 +26,28 @@ const manyCame = months.reduce((all, { here }) => all + here.of, 0) > SQUARES;
 const others = biggest.state === 'read' ? biggest.five.of - biggest.five.part : 0;
 ---
 
-<Panel title="Do they stay and keep selling?">
+<Panel title="Stores that stay">
   <Fragment slot="answer">
     {kept.state === 'read' ? (
       <Fragment>
-        <b>{kept.stopped.length ? `${kept.again.part} of the ${kept.again.of}` : `All ${kept.again.of}`} stores that sold before sold again.</b>
+        <b>{kept.again.part} of {count(kept.again.of, 'store')} still {kept.again.part === 1 ? 'sells' : 'sell'}.</b>
         {kept.removed > 0 && ` ${kept.removed} removed Insignia.`}
-        {kept.erased > 0 && ` ${kept.erased} more left and ${kept.erased === 1 ? 'is' : 'are'} deleted since.`}
+        {kept.erased > 0 && ` Not counted: ${count(kept.erased, 'deleted store')}.`}
       </Fragment>
-    ) : kept.state === 'filter' ? 'Who left or stopped selling isn’t known with this filter: it only has stores as they are now.' : `Too few stores sold in the ${query.period} days before.`}
+    ) : kept.state === 'filter' ? 'Unknown with this filter.' : `Too few stores sold in the ${query.period} days before.`}
   </Fragment>
   {kept.state === 'read' && <Tally label={`${kept.again.part} sold again, ${kept.stopped.length} did not`} many={kept.again.of > SQUARES} on={kept.again.part} off={kept.stopped.map((store) => `${shortDomain(store.domain)}, ${store.uninstalledAt ? 'removed' : 'no order now'}`)} />}
   {
     staying.state === 'read' && (
       <Fragment>
-        <h3 class="sub">Still installed, by the month they came</h3>
+        <h3 class="sub">Still installed, by month of installing</h3>
         <ul class="months">
           {months.map(({ month, here, stores, gone }) => {
             const says = here.part === here.of ? `all ${here.of}` : `${here.part} of ${here.of}`;
             return (
               <li>
                 <span>{stores.length && canName(stores) ? <a class="tap" href={inView(chosenHref(query, stores, 'installed'))}>{monthName(month)}<span class="sr-only">, show the stores</span></a> : monthName(month)}</span>
-                <Tally label={`${says} still installed`} many={manyCame} on={here.part} off={gone.map((store) => `${store ? shortDomain(store.domain) : 'A store that is deleted'}, removed`)} most={most} />
+                <Tally label={`${says} still installed`} many={manyCame} on={here.part} off={gone.map((store) => `${store ? shortDomain(store.domain) : 'Deleted store'}, removed`)} most={most} />
                 <span class="quiet">{says}</span>
               </li>
             );
@@ -59,7 +59,7 @@ const others = biggest.state === 'read' ? biggest.five.of - biggest.five.part : 
   {
     biggest.state === 'read' && (
       <Fragment>
-        <h3 class="sub"><a class="tap" href={inView(chosenHref(query, biggest.stores, 'orders'))}>The 5 biggest stores make {partText(biggest.five)} of all orders</a></h3>
+        <h3 class="sub"><a class="tap" href={inView(chosenHref(query, biggest.stores, 'orders'))}>5 biggest stores: {partText(biggest.five)} of all orders</a></h3>
         <Shares parts={[...biggest.stores.map(({ domain, orders }, at) => ({ name: shortDomain(domain), value: orders, shade: at ? (2 as const) : (1 as const) })), { name: 'All others', value: others, shade: 5 }]} />
         {staying.state !== 'read' && <div class="mt-4"><Ranks label="The biggest stores" query={query} items={biggest.stores.slice(0, 3).map((store) => ({ name: store, value: store.orders }))} /></div>}
       </Fragment>

@@ -42,7 +42,9 @@ const store = issue.store && (names || !due) ? issue.store : null;
 const says = [
   !issue.store && (seen ? often : [where, often].filter(Boolean).join(', ')),
   !issue.told && due
-    ? `Shopify gives us 30 days. ${issue.area === 'Deletion' ? 'Insignia stopped to be safe' : 'Insignia couldn’t handle the request'}`
+    ? issue.area === 'Deletion'
+      ? 'Stopped by Insignia’s own check'
+      : 'The request failed'
     : issue.job
       ? issue.next !== COPY_REPORT_SHORT && issue.next
       : issue.state === 'wait' && issue.detail,

@@ -30,12 +30,12 @@ const states = {
   waiting: ['wait', 'Starts soon'],
   running: ['wait', 'Deleting now'],
   held: ['bad', 'Needs you'],
-  passed: ['wait', 'Passed on'],
+  passed: ['wait', 'Report sent'],
   done: ['good', 'Done'],
 } as const;
 const left = (askedAt: string) => {
   const days = daysLeft(askedAt, now);
-  return days ? `${count(days, 'day')} left` : 'the 30 days are over';
+  return days ? `${count(days, 'day')} left` : 'deadline over';
 };
 const lists = {
   all: [...requests].sort((a, b) => Number(a.state === 'done') - Number(b.state === 'done')),
@@ -49,17 +49,17 @@ const shown = lists[filter];
 const byMail = [
   {
     who: 'A shopper wants their data deleted',
-    what: 'Send them to the shop where they ordered. The shop erases the customer in Shopify, and Shopify then tells us.',
+    what: 'Send them to the shop. It deletes the customer in Shopify. Insignia then does the rest.',
   },
   {
     who: 'A store wants everything deleted',
-    what: 'The store removes Insignia in Shopify. Shopify asks us to delete everything about two days later.',
+    what: 'The store removes Insignia in Shopify. Shopify asks us to delete everything after about 2 days.',
   },
 ];
 ---
 
 <Layout title="Privacy requests" parent="/privacy">
-  <Page title="Privacy requests" note="Shopify asks these for a store or a shopper. Insignia does them by itself." back={{ href: '/', name: 'Home' }}>
+  <Page title="Privacy requests" note="Insignia does these by itself." back={{ href: '/', name: 'Home' }}>
     <Tabs slot="bar" label="Show" items={FILTERS.map((name) => ({ href: name === 'all' ? '/privacy' : `/privacy?show=${name}`, name: names[name], count: lists[name].length, current: name === filter }))} />
     {filter !== 'done' && issues.length > 0 && (
       <ul class="card">
@@ -79,7 +79,7 @@ const byMail = [
             <div class="text">
               <p class="font-medium">{kinds[request.kind]}</p>
               <p class="quiet small">
-                {request.store ? <StoreName store={request.store} /> : 'Address deleted too'} · asked <Time at={request.askedAt} />{request.orders !== null && ` · ${count(request.orders, 'order')}`}
+                {request.store ? <StoreName store={request.store} /> : 'Deleted store'} · asked <Time at={request.askedAt} />{request.orders !== null && ` · ${count(request.orders, 'order')}`}
                 {request.state === 'done' ? request.finishedAt && request.kind !== 'copy' && ` · done on ${formatDay(request.finishedAt)}` : ` · ${left(request.askedAt)}`}
               </p>
             </div>
@@ -90,14 +90,14 @@ const byMail = [
       {shown.length === 0 && <li><Empty title={filter === 'open' ? 'No open requests' : 'No requests in the last 90 days'} good={filter === 'open'} /></li>}
     </ul>
     <p class="note">
-      Shown for 90 days.
-      {posthog.waiting && posthog.oldestAt ? ` PostHog is still deleting the statistics of ${count(posthog.waiting, 'store')}, for ${since(posthog.oldestAt, now)} now; 10 to 12 is normal.` : ''}
+      Last 90 days.
+      {posthog.waiting && posthog.oldestAt ? ` Deleting statistics: ${count(posthog.waiting, 'store')}, for ${since(posthog.oldestAt, now)} (normal: 10 to 12 days).` : ''}
     </p>
 
     <Heading title="Asked by email" />
     <div class="card">
       <div class="row">
-        <p class="text font-medium">A store or its staff doesn’t want to be measured</p>
+        <p class="text font-medium">A store doesn’t want statistics</p>
         <a class="button" data-opens="dialog" href={inView('/choose?action=statistics')}>Turn off statistics</a>
       </div>
       {byMail.map(({ who, what }) => (
@@ -107,10 +107,10 @@ const byMail = [
         </details>
       ))}
     </div>
-    <Heading title="Statistics are off" note={statisticsOff.length ? String(statisticsOff.length) : undefined} />
+    <Heading title="Statistics off" note={statisticsOff.length ? String(statisticsOff.length) : undefined} />
     <ul class="card">
-      {statisticsOff.map((store) => <Row><StoreName slot="title" store={store} cover /><Fragment slot="about">Only the store can turn it on</Fragment><Chevron class="icon quiet" aria-hidden="true" /></Row>)}
-      {statisticsOff.length === 0 && <li class="row quiet">For no store.</li>}
+      {statisticsOff.map((store) => <Row><StoreName slot="title" store={store} cover /><Chevron class="icon quiet" aria-hidden="true" /></Row>)}
+      {statisticsOff.length === 0 && <li class="row quiet">None</li>}
     </ul>
   </Page>
 </Layout>

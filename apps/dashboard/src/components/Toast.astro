@@ -31,13 +31,13 @@ const says = !first
   ? (group?.says ?? '')
   : first.change.action === 'asked'
     ? first.report
-      ? `${sent.length ? 'Passed on' : 'Put back'}${place || about}`
-      : `${sent.length ? 'Waiting for the store' : 'Needs you again'}${place}`
+      ? `${sent.length ? 'Report sent' : 'Back in To do'}${place || about}`
+      : `${sent.length ? 'Waiting for the store' : 'Back in To do'}${place}`
     : first.change.action === 'retry'
       ? `Trying again${place}`
       : `Saved. You ${saved.length > 1 ? changeText(first, count(saved.length, 'store')) : changeText(first)}`;
 const but = missed
-  ? `${first ? count(missed, 'other') : 'Not saved:'} ${first ? (missed === 1 ? 'was' : 'were') : 'it was'} changed in the meantime. This is how it is now.`
+  ? `${first ? `${count(missed, 'other')} not` : 'Not'} saved: someone else changed ${missed === 1 ? 'it' : 'them'}`
   : '';
 ---
 

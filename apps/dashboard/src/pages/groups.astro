@@ -30,12 +30,12 @@ const refused =
   about === null
     ? null
     : storeIds.length > MAX_STORES_AT_ONCE
-      ? `One change is for at most ${MAX_STORES_AT_ONCE} stores. Tick fewer, or filter first and do it in parts.`
+      ? `At most ${MAX_STORES_AT_ONCE} stores at once. Tick fewer.`
       : !storeIds.length
-        ? 'No store is ticked. Go back and tick the stores first.'
+        ? 'No store is ticked.'
         : storeIds.every((id) => names.has(id))
           ? null
-          : 'A store isn’t there anymore, or isn’t in this view. Go back and tick the stores again.';
+          : 'A store is gone, or isn’t in this view. Tick the stores again.';
 
 const typed = input.get('name') ?? (action === 'rename' ? (group?.name ?? '') : '');
 const name = readGroupName(typed);
@@ -53,7 +53,7 @@ if (saving && !refused && !wrongName && !wrongGroup) {
     if (answer !== 'name-taken') return;
     nameTaken = true;
     const here = groups.some((one) => one.name.toLowerCase() === name?.toLowerCase());
-    wrongName = `There is a group with this name already${here ? '' : `, in ${viewNames[otherView(view)]}`}.`;
+    wrongName = `This name already exists${here ? '' : `, in ${viewNames[otherView(view)]}`}.`;
   };
   if (action === 'delete' && group) {
     await data.deleteGroup(group.id);
@@ -118,8 +118,8 @@ const button = {
   delete: 'Delete the group',
 }[action];
 const failed = gone
-  ? 'Not saved: the group or a store isn’t there anymore. Close this and look again.'
-  : 'Not saved yet. Look at the marked field.';
+  ? 'Not saved: the group or a store is gone. Close this and try again.'
+  : 'Not saved. Check the marked field.';
 const isIn = (ids: readonly string[]) => storeIds.filter((id) => ids.includes(id)).length;
 const inIt = (group?.storeIds.length ?? 0) + (group?.elsewhere ?? 0);
 ---
@@ -136,7 +136,7 @@ const inIt = (group?.storeIds.length ?? 0) + (group?.elsewhere ?? 0);
         <div class="give">
           {gifts.map(({ feature, stores, until }) => (
             <div class="ask">
-              <p>{count(stores, 'other store')} in this group {stores === 1 ? 'has' : 'have'} <span class="font-medium">{featureNames[feature].name}</span> from us{until === undefined ? '' : until ? `, until ${formatDay(until)}` : ', without an end date'}. {storeIds.length === 1 ? 'The new one doesn’t have it by being in the group.' : 'The new ones don’t have it by being in the group.'}</p>
+              <p>{count(stores, 'other store')} in this group got <span class="font-medium">{featureNames[feature].name}</span> from us{until === undefined ? '' : until ? `, until ${formatDay(until)}` : ', without an end date'}.</p>
               <p><a class="button" data-opens="here" href={inView(giveHref({ action: 'give', feature, storeIds, groupId: group.id }, { from: here, ...(until !== undefined && { until }) }))}>Give it to {storeIds.length === 1 ? 'the new one' : `the ${storeIds.length} new ones`} too</a></p>
             </div>
           ))}
@@ -157,7 +157,7 @@ const inIt = (group?.storeIds.length ?? 0) + (group?.elsewhere ?? 0);
                 {groups.map(({ id, name: one, storeIds: ids }) => {
                   const already = isIn(ids);
                   const all = already === storeIds.length;
-                  return <label class:list={[all && 'quiet']}><input type="radio" name="to" value={id} checked={id === into && !all} disabled={all} /><span class="text wrap-anywhere"><span class="font-medium">{one}</span><span class="quiet small block">{count(ids.length, 'store')}{already > 0 && (all ? ', these too' : `, ${already} of these too`)}</span></span></label>;
+                  return <label class:list={[all && 'quiet']}><input type="radio" name="to" value={id} checked={id === into && !all} disabled={all} /><span class="text wrap-anywhere"><span class="font-medium">{one}</span><span class="quiet small block">{count(ids.length, 'store')}{already > 0 && (all ? ', already added' : `, ${already} of these already added`)}</span></span></label>;
                 })}
                 <label><input type="radio" name="to" value="new" checked={into === 'new'} /><span class="font-medium">New group</span></label>
               </div>
@@ -175,14 +175,13 @@ const inIt = (group?.storeIds.length ?? 0) + (group?.elsewhere ?? 0);
           {action === 'out' && (
             <Fragment>
               <div class="names"><ul>{storeIds.map((id) => <li class="font-medium wrap-anywhere">{names.get(id)}</li>)}</ul></div>
-              <p>What we gave {storeIds.length === 1 ? 'it stays with it' : 'them stays with them'}.</p>
+              <p>{storeIds.length === 1 ? 'It keeps its features.' : 'They keep their features.'}</p>
             </Fragment>
           )}
           {action === 'delete' && group && (
             <ul class="list-disc pl-4">
-              <li>{inIt ? `The ${count(inIt, 'store')} in it ${inIt === 1 ? 'stays' : 'stay'}${group.elsewhere ? `, also ${group.elsewhere} in ${viewNames[otherView(view)]}` : ''}. Only the group goes.` : 'It has no stores.'}</li>
-              <li>What the stores were given stays.</li>
-              <li>What we changed for this group no longer shows its name.</li>
+              <li>{inIt ? `${count(inIt, 'store')} in this group${group.elsewhere ? `, ${group.elsewhere} of them in ${viewNames[otherView(view)]}` : ''}. ${inIt === 1 ? 'It keeps its features.' : 'They keep their features.'}` : 'It has no stores.'}</li>
+              <li>Older changes no longer show the group’s name.</li>
             </ul>
           )}
           <div class="end"><button class="button primary">{button}</button><a class="button" data-close href={inView(from.href)}>Cancel</a></div>

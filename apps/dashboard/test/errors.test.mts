@@ -121,7 +121,7 @@ test('only our own faults are called a bug', () => {
   for (const [httpStatus, title, state = 'wait'] of [
     [402, 'This store is frozen by Shopify'],
     [403, 'This store may be blocked by Shopify', 'bad'],
-    [404, 'This store doesn’t answer; it may be closed'],
+    [404, 'This store may be closed'],
     [423, 'This store is locked by Shopify'],
   ] as const)
     assert.deepEqual(

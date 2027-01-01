@@ -6,42 +6,42 @@ import type { RuntimeErrorClass } from './worker.js';
 export type ErrorState = 'wait' | 'bad' | 'bug';
 type Story = { title: string; what: string; state?: ErrorState; todo?: string; next?: string };
 
-export const COPY_REPORT = 'Copy the report and give it to whoever fixes Insignia.';
+export const COPY_REPORT = 'Copy the report and send it to the developer.';
 export const COPY_REPORT_SHORT = 'Copy the report';
 
 const orders = {
   title: 'New orders can’t be processed',
-  what: 'Our work for new orders fails. Orders appear late in Insignia, none get lost.',
+  what: 'New orders come in later. None get lost.',
 };
 const uninstall = {
   title: 'An uninstall may be missed',
-  what: 'Insignia can’t be sure that Shopify tells it when a store takes the app off.',
+  what: 'We may not hear that a store removed Insignia.',
 };
 const oldData = {
   title: 'Deleting old data is stuck',
-  what: 'Data that has passed its date is still stored. Stores and shoppers don’t notice.',
+  what: 'Old data is still stored.',
 };
 const deletion = {
   title: 'A deletion request is stuck',
-  what: 'Shopify asked us to delete data, and that isn’t done yet. Shopify gives us 30 days.',
+  what: 'Data that must be deleted within 30 days is still stored.',
 };
 const message = {
   title: 'A message from Shopify wasn’t processed',
-  what: 'Our work for the message failed or came too late.',
+  what: 'It failed or came too late.',
 };
 const access = {
   title: 'Access to a store wasn’t renewed',
-  what: 'Insignia can’t read orders or change products there until it is.',
+  what: 'Insignia can’t read orders or change products at this store.',
 };
 const refused = {
   title: 'Insignia lost access to a store',
-  what: 'Shopify no longer accepts our access to this store, or a permission is missing.',
+  what: 'Shopify refuses our access, or a permission is missing.',
   state: 'bad',
-  todo: `Look for a store with a lost connection and ask it to open Insignia once. If there is none: ${COPY_REPORT}`,
+  todo: `Ask the store with the lost connection to open Insignia once. No such store? ${COPY_REPORT}`,
   next: 'Ask the store to open Insignia',
 } as const;
-const severalStores = `If several stores show this at once, Shopify may refuse Insignia itself: ${COPY_REPORT}`;
-const goesOn = 'Nothing. Insignia keeps looking, and goes on by itself once';
+const severalStores = `Several stores at once? ${COPY_REPORT}`;
+const goesOn = 'Nothing. Insignia continues by itself when';
 /**
  * The store itself is out of use, by the status of Shopify's answer. The dashboard has the same words. A 403 can also be
  * about our access, so it doesn't solve itself.
@@ -49,42 +49,42 @@ const goesOn = 'Nothing. Insignia keeps looking, and goes on by itself once';
 export const STORE_STOP_WORDS: Record<StoreStopStatus, Story & { todo: string }> = {
   402: {
     title: 'This store is frozen by Shopify',
-    what: 'The store has an unpaid bill at Shopify. Until it pays, Insignia can’t read orders or change products there.',
+    what: 'The store has an unpaid bill at Shopify. Insignia can’t read orders or change products.',
     todo: `${goesOn} the store has paid Shopify.`,
   },
   403: {
     title: 'This store may be blocked by Shopify',
-    what: 'Shopify refuses Insignia at this store. Either Shopify closed the store for fraud, or it no longer accepts our access, or a permission is missing. Insignia can’t read orders or change products there.',
+    what: 'Shopify closed the store for fraud, refuses our access, or a permission is missing. Insignia can’t read orders or change products.',
     state: 'bad',
     todo: `Ask the store to open Insignia once. ${severalStores}`,
     next: refused.next,
   },
   404: {
-    title: 'This store doesn’t answer; it may be closed',
-    what: 'Shopify finds no store at this address, so Insignia can’t read orders or change products there.',
+    title: 'This store may be closed',
+    what: 'Shopify finds no store at this address. Insignia can’t read orders or change products.',
     todo: `${goesOn} the store is back. ${severalStores}`,
   },
   423: {
     title: 'This store is locked by Shopify',
-    what: 'Shopify does this when something is wrong with the store’s account, or when its limit for requests was passed too often. Insignia can’t read orders or change products there.',
+    what: 'A problem with the store’s Shopify account, or too many requests. Insignia can’t read orders or change products.',
     todo: `${goesOn} Shopify opens the store again.`,
   },
 };
 const background = {
-  title: 'Work in the background stopped',
-  what: 'New orders and messages wait until it runs again. It starts again by itself.',
+  title: 'Background work stopped',
+  what: 'New orders wait. It starts again by itself.',
 };
 const start = {
   title: 'Insignia couldn’t start',
-  what: 'A part of Insignia stopped while it started, so it doesn’t work.',
+  what: 'A part of Insignia doesn’t work.',
 };
 const keys = {
-  title: 'Keys in the shops and on the server differ',
-  what: 'Shopify could refuse customized products at the checkout.',
+  title: 'Security keys don’t match',
+  what: 'Shopify may refuse customized products at checkout.',
 };
 const artworkCheck = {
   title: 'Artwork can’t be checked',
-  what: 'Files of shoppers wait, so they can’t finish their design.',
+  what: 'Shoppers can’t finish their design.',
 };
 
 const CLASSES: Record<RuntimeErrorClass, Story> = {
@@ -119,26 +119,26 @@ const CLASSES: Record<RuntimeErrorClass, Story> = {
   SIGNING_KEY_DESTRUCTION_UNAVAILABLE: oldData,
   WAITING_METHOD_PRICES_UNAVAILABLE: {
     title: 'A new price isn’t live',
-    what: 'A store changed the price of a method, and shoppers still see the old one.',
+    what: 'A store changed a price. Shoppers still see the old one.',
   },
   ANALYTICS_DELETION_UNAVAILABLE: {
-    title: 'PostHog didn’t delete a store',
-    what: 'A store’s data was erased here, but not yet in our statistics at PostHog. It is tried again.',
+    title: 'Statistics of a store not deleted',
+    what: 'The store’s data is deleted here, but not yet at PostHog. Tried again by itself.',
     state: 'bad',
-    todo: `Check in PostHog that the key of Insignia still works. If it does: ${COPY_REPORT}`,
+    todo: `Check Insignia’s key in PostHog. If it works: ${COPY_REPORT}`,
     next: 'Check the key in PostHog',
   },
   DESIGNER_DAYS_UNAVAILABLE: {
     title: 'Statistics of the Designer aren’t sent',
-    what: 'Our numbers miss some days. Stores and shoppers don’t notice.',
+    what: 'Some days are missing in our numbers.',
   },
   PRODUCT_PRESENCE_UNAVAILABLE: {
     title: 'Deleted products can’t be checked',
-    what: 'A product that a store deleted in Shopify may still show in Insignia.',
+    what: 'A product deleted in Shopify may still show in Insignia.',
   },
   LEFTOVER_PRODUCT_FIELDS_UNAVAILABLE: {
     title: 'Old product settings weren’t removed',
-    what: 'A copied product may still carry settings of the product it was copied from.',
+    what: 'A copied product may still have settings of the original.',
   },
   PUBLIC_CONFIG_DRIFT: keys,
   QueueRuntimeError: background,
@@ -151,7 +151,7 @@ const CLASSES: Record<RuntimeErrorClass, Story> = {
   UNINSTALL_ENROLLMENT_UNAVAILABLE: uninstall,
   ARTWORK_FILE_FAILED: {
     title: 'An artwork file couldn’t be checked',
-    what: 'Our check of one file failed. The shopper may have to send it again.',
+    what: 'The shopper may have to send it again.',
   },
   ARTWORK_RUNNER_UNAVAILABLE: artworkCheck,
   ARTWORK_RUNNER_ABORTED: artworkCheck,
@@ -166,32 +166,32 @@ const CLASSES: Record<RuntimeErrorClass, Story> = {
 };
 const EVENTS = {
   admin_request_failed: {
-    title: 'Something failed on a page for stores',
-    what: 'A store asked Insignia for something, and our server couldn’t do it.',
+    title: 'Error on a page for stores',
+    what: 'A store tried something and it failed.',
   },
   buyer_request_failed: {
-    title: 'Something failed for a shopper',
-    what: 'A shopper used the Designer or sent artwork, and our server couldn’t do it.',
+    title: 'Error for a shopper',
+    what: 'A shopper used the Designer or sent artwork, and it failed.',
   },
-  system_request_failed: { title: 'Something failed on our server', what: 'Our server couldn’t answer a request.' },
+  system_request_failed: { title: 'Error on our server', what: 'The server couldn’t answer.' },
   customer_artwork_notification: CLASSES.CUSTOMER_EMAIL_RUNTIME_UNAVAILABLE,
   worker_start_failed: start,
   worker_queue_fault: background,
   worker_queue_fault_exit: background,
   webhook_process_failed: message,
   refresh_process_failed: access,
-  queue_job_rejected: { title: 'Work in the background failed', what: 'One of our regular tasks didn’t finish.' },
+  queue_job_rejected: { title: 'Background work failed', what: 'A regular task didn’t finish.' },
   offline_credential_reauth_required: refused,
   offline_credential_refresh_refused_fleet: {
     title: 'Shopify refuses Insignia at every store',
-    what: 'Shopify doesn’t accept the app itself, so no store’s access can be renewed.',
+    what: 'No store’s access can be renewed.',
     state: 'bad',
-    todo: `Look in the Partner Dashboard whether something is wrong with the app. If all is well there: ${COPY_REPORT}`,
+    todo: `Check the app in the Partner Dashboard. If it’s fine there: ${COPY_REPORT}`,
     next: 'Check the app at Shopify',
   },
   offline_credential_refresh_unpersisted: {
     title: 'New access to a store wasn’t saved',
-    what: 'The connection with this store may get lost soon.',
+    what: 'The connection with this store may get lost.',
   },
   web_listen_failed: start,
   public_config_drift: keys,
@@ -200,18 +200,18 @@ const EVENTS = {
 export type ErrorEvent = keyof typeof EVENTS;
 
 const CRASHES: Record<string, Story> = {
-  designer: { title: 'Crash in the Designer', what: 'Our code stopped on a page that shoppers use.' },
-  admin: { title: 'Crash on a page for stores', what: 'Our code stopped on a page that stores use.' },
-  server: { title: 'Crash on our server', what: 'Our server stopped. It starts again by itself.' },
-  worker: { title: 'Crash in the background', what: 'Our work in the background stopped. It starts again by itself.' },
+  designer: { title: 'Crash in the Designer', what: 'The page stopped working for a shopper.' },
+  admin: { title: 'Crash on a page for stores', what: 'The page stopped working for a store.' },
+  server: { title: 'Crash on our server', what: 'It starts again by itself.' },
+  worker: { title: 'Crash in the background', what: 'Background work stopped. It starts again by itself.' },
 };
-const UNKNOWN: Story = { title: 'Something failed in Insignia', what: 'Our own code failed.' };
-const PAGE: Story = { title: 'Crash on a page of Insignia', what: 'Our code stopped on a page.' };
+const UNKNOWN: Story = { title: 'Error in Insignia', what: 'Our own code failed.' };
+const PAGE: Story = { title: 'Crash on a page of Insignia', what: 'A page stopped working.' };
 const SUBSCRIPTIONS: Story = {
   title: 'Insignia can’t see what stores pay',
-  what: 'Shopify refuses our key for subscriptions, so plans can’t be checked.',
+  what: 'Shopify refuses our key, so plans can’t be checked.',
   state: 'bad',
-  todo: `Look in the Partner Dashboard whether Insignia’s API client still exists and may manage apps. If so: ${COPY_REPORT}`,
+  todo: `Check Insignia’s API client in the Partner Dashboard: it must exist and may manage apps. If it’s fine: ${COPY_REPORT}`,
   next: 'Check the key at Shopify',
 };
 
@@ -338,9 +338,9 @@ export function explainError(name: string, value: string): ErrorWords {
     return {
       ...tell({
         title: `${who} didn’t answer`,
-        what: `Insignia needed ${who === 'Shopify' ? who : 'it'} and got no answer.`,
+        what: 'Tried again by itself.',
         state: 'wait',
-        todo: `Nothing. A next try usually works. If it keeps coming back, look at ${status}.`,
+        todo: `Nothing. If it keeps coming back, check ${status}.`,
         next: 'Nothing to do',
       }),
       during: base.title,
@@ -351,7 +351,7 @@ export function explainError(name: string, value: string): ErrorWords {
     return {
       ...tell({
         title: 'Insignia lost a connection',
-        what: 'A part of Insignia couldn’t reach another one. This also happens during a release.',
+        what: 'Parts of Insignia couldn’t reach each other. Normal during an update.',
         state: 'wait',
         todo: `Nothing. If it keeps coming back: ${COPY_REPORT}`,
         next: 'Nothing to do',

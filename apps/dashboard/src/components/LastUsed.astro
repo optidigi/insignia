@@ -13,4 +13,4 @@ const { store, use } = Astro.props;
 const last = store.used?.at(-1);
 ---
 
-{last ? <time datetime={last} title={fullDay(last)}>{ago(last, Astro.locals.data.now())}</time> : <span class="quiet">{store.used ? unusedText(store.start?.since ?? null, use) : use.used.state === 'read' ? 'not counted' : 'not known'}</span>}
+{last ? <time datetime={last} title={fullDay(last)}>{ago(last, Astro.locals.data.now())}</time> : <span class="quiet">{store.used ? unusedText(store.start?.since ?? null, use) : use.used.state === 'read' ? 'not counted' : 'unknown'}</span>}

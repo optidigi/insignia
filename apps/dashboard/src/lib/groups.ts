@@ -10,11 +10,11 @@ export function readGroupName(value: string | null): string | null {
 
 /** Groups aren't in the log, so the address says what was saved: `made:<id>`. */
 const told = {
-  made: (name: string) => `“${name}” is a group now`,
+  made: (name: string) => `Group “${name}” made`,
   added: (name: string) => `Added to “${name}”`,
   out: (name: string) => `Taken out of “${name}”`,
-  renamed: (name: string) => `The group is called “${name}” now`,
-  deleted: () => 'The group is deleted',
+  renamed: (name: string) => `Group renamed to “${name}”`,
+  deleted: () => 'Group deleted',
 };
 export const groupSaved = (what: keyof typeof told, id: string) => `${what}:${id}`;
 export function groupText(saved: string, groups: readonly { id: string; name: string }[]) {

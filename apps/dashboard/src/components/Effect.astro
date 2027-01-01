@@ -28,20 +28,18 @@ const group = (stores: readonly ViewedStoreRef[], one: string, many: string, not
 const groups = [
   ...group(gain, 'gets it', 'get it'),
   ...group(lose, 'loses it', 'lose it'),
-  ...group(mayGain, 'may get it', 'may get it', 'we don’t know the plan'),
-  ...group(mayLose, 'may lose it', 'may lose it', 'we don’t know the plan'),
+  ...group(mayGain, 'may get it', 'may get it', 'plan unknown'),
+  ...group(mayLose, 'may lose it', 'may lose it', 'plan unknown'),
 ].filter(({ stores }) => stores.length > 0);
 const unsure = mayGain.length + mayLose.length;
 const lines = [
   ...first,
-  ...(unknown
-    ? [`We don’t know the plan of ${unsure ? `${unknown} more` : count(unknown, 'store')}. Nothing changes there.`]
-    : []),
-  ...(lose.length + mayLose.length ? [...takingAway[feature], 'Insignia doesn’t tell the stores that lose it.'] : []),
+  ...(unknown ? [`Plan unknown: ${unsure ? `${unknown} more` : count(unknown, 'store')}. Nothing changes there.`] : []),
+  ...(lose.length + mayLose.length ? [...takingAway[feature], 'The stores get no message.'] : []),
   last,
 ];
 ---
 
-{groups.length === 0 && <p class="font-medium">No store changes.<slot name="none" /></p>}
+{groups.length === 0 && <p class="font-medium">No store gets or loses it.<slot name="none" /></p>}
 {groups.map(({ stores, says, about }) => <div><p class="font-medium">{says}{about && <span class="quiet font-normal">, {about}</span>}</p><ul class="names">{stores.map((store) => <li><StoreName store={store} /></li>)}</ul></div>)}
 <ul class="quiet text-pretty">{lines.map((line) => <li>{line}</li>)}</ul>

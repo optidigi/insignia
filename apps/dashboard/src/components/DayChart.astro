@@ -107,14 +107,14 @@ const label = adds ? total : `${units} per day, at most ${Math.max(...days.map((
 ---
 
 <ul class="legend">
-  <li><i></i>{line ? `These ${period} days` : `${units.charAt(0).toUpperCase()}${units.slice(1)} per ${parts.length < days.length ? 'week' : 'day'}`}</li>
-  {line && <li><i class="line"></i>The {period} days before</li>}
+  <li><i></i>{line ? `Last ${period} days` : `${units.charAt(0).toUpperCase()}${units.slice(1)} per ${parts.length < days.length ? 'week' : 'day'}`}</li>
+  {line && <li><i class="line"></i>{period} days before</li>}
   {line && !adds && <li>{units}, per day</li>}
   {
     lined.length > 0 && (
       <li>
         <details class="add" data-closes>
-          <summary class="tap">{screens.map(({ screen, texts }) => <i class:list={['mark', screen, !texts && 'short']}></i>)}We changed a feature<Down class="icon" aria-hidden="true" /></summary>
+          <summary class="tap">{screens.map(({ screen, texts }) => <i class:list={['mark', screen, !texts && 'short']}></i>)}Feature changed by us<Down class="icon" aria-hidden="true" /></summary>
           <div class="menu one"><ul>{lined.map(({ day, changes, texts }) => changes.map((change, at) => <li><a href={Astro.locals.inView(`/features/${change.feature}`)}><span class="text">{texts[at]}</span><span class="quiet small">{dayName(day)}</span></a></li>))}</ul></div>
         </details>
       </li>

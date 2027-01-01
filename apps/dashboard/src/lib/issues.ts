@@ -1,6 +1,6 @@
 import { COPY_REPORT, COPY_REPORT_SHORT, type ErrorWords, explainError } from '@insignia/observability/error-words';
 import type { Crashes, CrashGroup, Problem, StoreRef } from '../data/types.ts';
-import { count, DAY } from './format.ts';
+import { atLeast, count, DAY } from './format.ts';
 import { storeMessage, toldTo } from './messages.ts';
 import { daysLeft, groupProblems, needsUsNow, type ProblemGroup, workDue } from './problems.ts';
 import { asksReport, report } from './report.ts';
@@ -37,7 +37,7 @@ export type ErrorIssue = Issue & { words: ErrorWords; error: CrashGroup };
 export const issueStates = {
   bad: 'Needs you',
   asked: 'Waiting for the store',
-  passed: 'Passed on',
+  passed: 'Report sent',
   wait: 'Solves itself',
   bug: 'Bug in Insignia',
 } as const;
@@ -89,7 +89,7 @@ export function problemIssue({ first, all }: ProblemGroup): Issue {
     next: first.asked
       ? issueStates[told]
       : !first.needsUs && !isStoreStop(first)
-        ? 'Tries again by itself'
+        ? 'Tried again by itself'
         : passOn
           ? COPY_REPORT_SHORT
           : words.next,
@@ -132,7 +132,7 @@ export const isError = (issue: Issue): issue is ErrorIssue => 'error' in issue;
 export function issueTitle({ title, firstAt, problems: [first] }: Issue, now: Date): string {
   if (!first?.dueAt) return title;
   const left = daysLeft(firstAt, now);
-  return left ? `${count(left, 'day')} left to ${workDue(first)}` : `Shopify’s 30 days to ${workDue(first)} are over`;
+  return left ? `${count(left, 'day')} left to ${workDue(first)}` : `Deadline over: ${workDue(first)}`;
 }
 /** The time in a list: how long a problem has been there, or when an error was seen last. */
 export const listedAt = (issue: Issue) => (isError(issue) ? issue.lastAt : issue.firstAt);
@@ -151,10 +151,10 @@ export const isGrowing = (error: CrashGroup) =>
   (error.days.at(-1) ?? 0) >= (error.days.at(-2) ?? 0);
 export const howOftenShort = (error: CrashGroup) =>
   isGrowing(error)
-    ? `at least ${count(lastTwoDays(error), 'time')} in 2 days, and growing`
-    : `at least ${count(error.times, 'time')} in 30 days`;
+    ? `${atLeast(lastTwoDays(error), 'time')} in 2 days, growing`
+    : `${atLeast(error.times, 'time')} in 30 days`;
 export const howOften = ({ times, stores }: CrashGroup) =>
-  `At least ${count(times, 'time')} in 30 days, at up to ${count(Math.max(1, stores), 'store')}`;
+  `${atLeast(times, 'time')} in 30 days, at most ${count(Math.max(1, stores), 'store')}`;
 
 /** What "Passed on" is about. Empty where that can't be noted, as for work of an erased store that has to be tried again. */
 export const reported = (issue: Issue): readonly { id: string }[] =>

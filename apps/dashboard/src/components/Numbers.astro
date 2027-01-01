@@ -31,9 +31,9 @@ const to = (show: StoresView['show']) => ({
 const designs = cart.state === 'read' ? cart.added : null;
 const cartNote =
   cart.state !== 'read'
-    ? 'can’t be read now'
+    ? 'unknown now'
     : !cart.added
-      ? 'not counted, statistics are off'
+      ? 'statistics are off'
       : cart.added.before === null
         ? `counted since ${dayName(cart.since ?? '')}`
         : wasText(cart.added.before);
@@ -50,7 +50,7 @@ const moved = added.now + (removed?.now ?? 0) > 0;
   <Figure value={selling.now} name={`of ${count(installed, 'store')} ${installed === 1 ? 'sells' : 'sell'}`} note={wasText(selling.before)} {...to('selling')}>
     {lines && <Spark days={found.selling.days} />}
   </Figure>
-  <Figure value={added.now} name="new" note={`${wasText(added.before)}${removed?.now ? ` · ${removed.now} removed` : ''}`} {...to('new')}>
+  <Figure value={added.now} name={added.now === 1 ? 'new store' : 'new stores'} note={`${wasText(added.before)}${removed?.now ? ` · ${removed.now} removed` : ''}`} {...to('new')}>
     {found && moved && <Spark levels={found.added.days.map((day) => day.installed)} />}
   </Figure>
   <Figure value={designs?.now ?? null} name={`${designs?.now === 1 ? 'design' : 'designs'} in the cart`} note={cartNote} {...to('cart')}>
@@ -58,7 +58,7 @@ const moved = added.now + (removed?.now ?? 0) > 0;
   </Figure>
   {
     found && (
-      <Figure value={dollars(found.income.total)} name={found.income.unknown.length ? 'a month' : 'at most a month'} note={paysText(found.income)} {...to('income')}>
+      <Figure value={dollars(found.income.total)} name="a month" note={paysText(found.income)} {...to('income')}>
         {found.income.total > 0 && <Shares class="spark" height={8} parts={found.income.plans.map(({ plan, stores }) => ({ name: planNames[plan], value: stores, shade: plan === 'pro' ? 1 : 3 }))} />}
       </Figure>
     )

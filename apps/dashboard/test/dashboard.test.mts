@@ -105,16 +105,13 @@ test('a store says what it may use and why, and an unknown plan is never shown a
     exceptions: [{ storeId: 's1', name: 'm5.copy-setup', allowed, places: null, endsAt: null } as const],
   });
   assert.deepEqual(await said(facts(on('pro'))), [true, 'part of Pro']);
-  assert.deepEqual(await said(facts(on('free'))), [true, 'on for every store']);
+  assert.deepEqual(await said(facts(on('free'))), [true, 'every store has it']);
   assert.deepEqual(await said(facts(on('free'), { audiences: {} })), [false, 'not in Free']);
-  assert.deepEqual(await said(facts(on('free'), own(false))), [false, 'blocked for this store']);
-  assert.deepEqual(await said(facts(on('none'), own(true))), [false, 'the store has no active plan']);
-  assert.deepEqual(await said(facts({ plan: null })), [null, 'depends on the plan, which we don’t know']);
-  assert.deepEqual(await said(facts({ plan: null }, own(true))), [
-    null,
-    'extra for this store, but it depends on the plan, which we don’t know',
-  ]);
-  assert.deepEqual(await said(facts({ plan: null }, own(false))), [false, 'blocked for this store']);
+  assert.deepEqual(await said(facts(on('free'), own(false))), [false, 'turned off by us']);
+  assert.deepEqual(await said(facts(on('none'), own(true))), [false, 'no active plan']);
+  assert.deepEqual(await said(facts({ plan: null })), [null, 'plan unknown']);
+  assert.deepEqual(await said(facts({ plan: null }, own(true))), [null, 'given by us, plan unknown']);
+  assert.deepEqual(await said(facts({ plan: null }, own(false))), [false, 'turned off by us']);
   const uses = async (plan: KnownPlan | null) => {
     const dashboard = sample((source) => ({
       stores: async () => (await source.stores()).map((store) => ({ ...store, plan })),
@@ -139,13 +136,10 @@ test('the log tells a share, and what this dashboard doesn’t know in readable 
       subject: null,
       report: false,
     });
-  assert.equal(said('m5.copy-setup', 'test_stores'), 'set “Copy a setup” to: Pro plan and test stores');
-  assert.equal(said('m5.copy-setup', 10), 'set “Copy a setup” to: Pro plan and 10% of other stores');
-  assert.equal(
-    said('m5.copy-setup', 'nobody'),
-    'set “Copy a setup” to: something this dashboard doesn’t know ("nobody")',
-  );
-  assert.match(said('m5.gone', null), /^set “m5\.gone” to: something this dashboard doesn’t know/);
+  assert.equal(said('m5.copy-setup', 'test_stores'), 'set “Copy a setup” to: Pro and test stores');
+  assert.equal(said('m5.copy-setup', 10), 'set “Copy a setup” to: Pro and 10% of other stores');
+  assert.equal(said('m5.copy-setup', 'nobody'), 'set “Copy a setup” to: Unknown setting ("nobody")');
+  assert.match(said('m5.gone', null), /^set “m5\.gone” to: Unknown setting/);
 });
 
 test('the log says gave, took back and turned off by what it was before', () => {
@@ -177,7 +171,7 @@ test('the log says gave, took back and turned off by what it was before', () => 
   assert.equal(said('on', given, until), 'changed the end date of “Copy a setup” for one to 28 Feb 2027');
   assert.equal(said('default', given), 'took back “Copy a setup” from one');
   assert.equal(said('off', given), 'turned off “Copy a setup”');
-  assert.equal(said('default', off), 'let the plan decide about “Copy a setup” again');
+  assert.equal(said('default', off), 'reset “Copy a setup” to the plan');
 });
 
 test('every fact is in one view: merchants in Live, test stores in Test', async () => {
@@ -321,7 +315,7 @@ test('a report that was passed on holds a week, unless the error is still seen a
   assert.equal((await press('sent', seen)).answer, 'changed-meanwhile');
   assert.ok(answer !== 'changed-meanwhile' && answer.saved);
   const [logged] = await dashboard().saved([answer.saved]);
-  assert.equal(logged && changeText(logged), 'passed on the report about “Crash in the Designer”');
+  assert.equal(logged && changeText(logged), 'marked the report about “Crash in the Designer” as sent');
   assert.equal((await dashboard().handled())[0]?.id, answer.saved);
   const week = 7 * 24 * 60 * 60_000;
   lastSeenAt = new Date(+now + week).toISOString();
@@ -364,10 +358,10 @@ test('a report about a deadline says when it needs us again, and near it not eve
     [days(7), days(6.9), days(-1), { dueAt: null }].map((problem) => isPressing(problem, now)),
     [false, true, true, false],
   );
-  assert.match(reportReturns(days(8), now), /7 days before Shopify’s 30 days/);
-  assert.match(reportReturns(days(-1), now), /7 days later, unless/);
-  assert.match(reportReturns({ dueAt: null }, now), /once it’s solved/);
-  assert.match(reportReturns(null, now), /still seen more than 7 days later/);
+  assert.match(reportReturns(days(8), now), /7 days before the deadline/);
+  assert.match(reportReturns(days(-1), now), /after 7 days if not solved/);
+  assert.match(reportReturns({ dueAt: null }, now), /Goes away when solved/);
+  assert.match(reportReturns(null, now), /still happens after 7 days/);
 });
 
 test('worst first: what grows or is nearly too late, then what stops a store, then the rest', async () => {
@@ -897,13 +891,13 @@ test('only stores that got a feature from us and have it now are compared, when 
         help: { ...help, days: given, given: day(given + 1).slice(0, 10) },
       })),
     })?.title;
-  assert.equal(verdict(['2026-12-20'], 10), '1 of 1 uses it. Too early to say more.');
-  assert.equal(verdict(['2026-12-20'], 28), '1 of 1 uses it.');
-  assert.equal(verdict([], 10), 'Nobody used it yet. Too early to say more.');
-  assert.equal(verdict([], 10, '2026-12-26'), 'Nobody used it since 26 December 2026. Too early to say more.');
-  assert.equal(verdict(null, 28), 'Its use isn’t counted.');
+  assert.equal(verdict(['2026-12-20'], 10), 'Used by 1 of 1 store. Too early to compare orders.');
+  assert.equal(verdict(['2026-12-20'], 28), 'Used by 1 of 1 store.');
+  assert.equal(verdict([], 10), 'Not used yet. Too early to compare orders.');
+  assert.equal(verdict([], 10, '2026-12-26'), 'Not used since 26 December 2026. Too early to compare orders.');
+  assert.equal(verdict(null, 28), 'Use not counted.');
   // Used before it was given, such as in an earlier plan, isn't use of the gift.
-  assert.equal(verdict(['2026-12-01'], 10), 'Nobody used it yet. Too early to say more.');
+  assert.equal(verdict(['2026-12-01'], 10), 'Not used yet. Too early to compare orders.');
 });
 
 test('a mark on the chart is a change that touched these stores, and one act for many stores is one', async () => {

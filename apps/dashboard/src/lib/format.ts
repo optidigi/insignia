@@ -11,6 +11,9 @@ const moment = new Intl.DateTimeFormat('en-GB', {
 
 export const count = (value: number, one: string, many = `${one}s`) =>
   `${value.toLocaleString('en-GB')} ${value === 1 ? one : many}`;
+/** When not every one was counted: "12+ times", or "at least 1 time". */
+export const atLeast = (value: number, one: string) =>
+  value > 1 ? `${value}+ ${one}s` : `at least ${count(value, one)}`;
 /** "+12", "−3" or "0" */
 export const signed = (value: number) =>
   value ? `${value > 0 ? '+' : '−'}${Math.abs(value).toLocaleString('en-GB')}` : '0';

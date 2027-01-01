@@ -28,22 +28,22 @@ export function helpVerdict(detail: Pick<FeatureDetail, 'helped' | 'usedFrom' | 
   const together = helped.every(({ help }) => help.given === first);
   const says =
     used.state !== 'read'
-      ? 'Who uses it can’t be read now.'
+      ? 'Use unknown now.'
       : !uses.length
-        ? 'Its use isn’t counted.'
+        ? 'Use not counted.'
         : using
-          ? `${using} of ${uses.length} ${using === 1 ? 'uses' : 'use'} it.`
+          ? `Used by ${using} of ${count(uses.length, 'store')}.`
           : first >= usedFrom
-            ? 'Nobody used it yet.'
-            : `Nobody used it since ${fullDay(usedFrom)}.`;
+            ? 'Not used yet.'
+            : `Not used since ${fullDay(usedFrom)}.`;
   const compare = early
-    ? `On ${fullDay(enoughOn)} ${together ? 'there are' : 'the first store has'} ${ENOUGH} days to compare.`
+    ? ` Orders can be compared from ${fullDay(enoughOn)}.`
     : enough === helped.length
-      ? `The ${ENOUGH} days before are next to the first ${ENOUGH} days since.`
-      : `${enough} of ${count(helped.length, 'store')} ${enough === 1 ? 'has' : 'have'} ${ENOUGH} days to compare.`;
+      ? ''
+      : ` ${ENOUGH} days to compare: ${enough} of ${count(helped.length, 'store')}.`;
   return {
     early,
-    title: `${says}${early ? ' Too early to say more.' : ''}`,
-    note: `We ${together ? 'gave it' : 'first gave it'} on ${fullDay(first)}. ${compare}`,
+    title: `${says}${early ? ' Too early to compare orders.' : ''}`,
+    note: `${together ? 'Given' : 'First given'} on ${fullDay(first)}.${compare}`,
   };
 }
