@@ -125,7 +125,11 @@ export const designerUsage = {
 onOwnBrowserError(import.meta.url, designerUsage.crashed);
 window.addEventListener('pagehide', () => {
   const step = furthest;
-  const shown = opening && { ...opening, lowResolution: used.has('low_resolution') };
+  const shown = opening && {
+    ...opening,
+    from: opening.from === 'cart' ? opening.from : undefined,
+    lowResolution: used.has('low_resolution'),
+  };
   if (step === undefined || !shown || writing) return;
   designerUsage.left();
   // Back from another page can show this one again as it was.

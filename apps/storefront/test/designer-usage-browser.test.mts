@@ -57,6 +57,7 @@ async function shop(t: Parameters<typeof openShop>[0]) {
       ui,
       /** What leaving the page does first. */
       leave: () => page.evaluate(() => void window.dispatchEvent(new Event('pagehide'))),
+      back: () => page.evaluate(() => void window.dispatchEvent(new Event('pageshow'))),
       async reported(count: number) {
         for (let tries = 0; reports.length < count && tries < 100; tries++) await page.waitForTimeout(50);
         return reports.splice(0);
@@ -75,6 +76,8 @@ test('a saved design counts as offered once, and its low resolution only once th
   await fresh.ui.getByRole('button', { name: 'Start a new customization', exact: true }).click();
   await fresh.leave();
   assert.deepEqual(await fresh.reported(1), [{ code: 'left_artwork', device: 'phone', used: ['started_new'] }]);
+  await fresh.back();
+  assert.deepEqual(await fresh.reported(1), [{ code: 'opened', device: 'phone', language: 'en' }]);
 
   const again = await visit('locale=en');
   assert.deepEqual(await again.reported(1), [{ ...opened, device: 'computer' }]);
