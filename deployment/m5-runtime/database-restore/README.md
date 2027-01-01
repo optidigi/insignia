@@ -92,7 +92,7 @@ The host health check and the external monitor will send alerts; that is expecte
 ## 3. Save the present database
 
 ```sh
-docker exec "$DB" pg_dump -U insignia -d insignia -Fc > "$W/before.dump"
+docker exec "$DB" pg_dump -U insignia -d insignia -Fc > "$W/before.dump"; echo "exit $?"   # exit 0
 sha256sum "$W/before.dump" | tee "$W/before.sha256"
 ```
 
