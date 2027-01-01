@@ -27,6 +27,10 @@ Built: 64 customized lines of 500,000 pieces each ([limits](../architecture/CART
   - If the shopper removes some of the new lines first, the old ones don't count again: the next Add drops those designs.
 - **More lines, only if shoppers really reach the limit.** The dashboard counts it as "Too many designs in the cart". One signed list per cart instead of a proof per line fits 120 to 150 lines, but rebuilds the price protection.
 
+## Website visitors who already use Insignia
+
+After Shopify approves the app, give the app's links to our website one fixed label, so that the website's statistics can tell these visitors from new ones (owner, 1 January). It names no store. Matching a visitor to a store, and asking merchants how they found us, were turned down.
+
 ## Server refactor input (Insignia)
 
 The owner plans a server-wide refactor of app and database naming after the App Store review. Fold these leftovers into it; each needs a restart.
