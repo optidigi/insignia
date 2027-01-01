@@ -63,6 +63,8 @@ test('built application entry gives the website two addresses, and the app neith
     });
   assert.equal(await ask('POST', '/api/site/events'), 204);
   assert.equal(await ask('POST', '/api/site/choice'), 400);
+  assert.equal(await ask('POST', '/api/site/events/'), 204);
+  assert.equal(await ask('POST', '/api/site/choice/'), 400);
   for (const path of [
     '/',
     '/admin/home',
@@ -71,7 +73,7 @@ test('built application entry gives the website two addresses, and the app neith
     '/health',
   ])
     assert.equal(await ask('GET', path), 404, path);
-  for (const path of ['/api/site/events', '/api/site/choice'])
+  for (const path of ['/api/site/events', '/api/site/choice', '/api/site/events/', '/api/site/choice/'])
     assert.equal(await ask('POST', path, 'app.insigniacustomizer.com'), 404, path);
   assert.equal(await ask('GET', '/admin/home', 'app.insigniacustomizer.com'), 200);
 });

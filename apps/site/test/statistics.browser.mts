@@ -75,7 +75,8 @@ describe('statistics of the website', { concurrency: 3 }, () => {
   let browser: Browser;
   let built: Awaited<ReturnType<typeof buildSite>>;
   before(async () => {
-    [browser, built] = await Promise.all([chromium.launch(), buildSite()]);
+    built = await buildSite();
+    browser = await chromium.launch();
   });
   after(async () => {
     await browser?.close();
@@ -282,6 +283,66 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.deepEqual(site.withdrawn, site.agreed);
     assert.match(await page.evaluate(() => document.cookie), /^insignia_choice=1\.000$/);
     assert.equal(site.counted.length, counted);
+  });
+
+  test('never takes the late answer to a yes after a withdrawal', async () => {
+    const { site, page } = await open({}, '/support');
+    let arrive = () => {};
+    site.slow = new Promise((resolve) => {
+      arrive = resolve;
+    });
+    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await until(() => site.agreed.length === 1, 'the yes was not told');
+    site.slow = undefined;
+    await page.goto(ADDRESS + '/terms');
+    await until(() => site.posthog.length > 0, 'nothing followed the yes');
+    const panel = await openPanel(page);
+    await panel.getByRole('switch', { name: /Statistics/ }).click();
+    await panel.getByRole('button', { name: 'Save' }).click();
+    await panel.waitFor({ state: 'detached' });
+    arrive();
+    await page.waitForTimeout(1000);
+    assert.equal(await page.evaluate(() => document.cookie), 'insignia_choice=1.001');
+  });
+
+  test('makes one number when two tabs tell a missed yes', async () => {
+    const { site, page } = await open({ serverDown: true }, '/support');
+    await question(page).getByRole('button', { name: 'Accept' }).click();
+    const other = await site.context.newPage();
+    await other.goto(ADDRESS + '/terms');
+    const told = () => site.requests.filter((address) => address === ours[1]).length;
+    await until(() => told() >= 2, 'the other tab did not tell the yes');
+    await page.waitForTimeout(300);
+    site.down = false;
+    site.slow = new Promise((resolve) => setTimeout(resolve, 1000));
+    for (const tab of [page, other])
+      await tab.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await until(() => site.posthog.length > 0, 'nothing followed the yes');
+    await page.waitForTimeout(1500);
+    assert.equal(site.agreed.length, 1);
+  });
+
+  test('says that a choice is not finished only after something was switched off', async () => {
+    const { site, page } = await open({}, '/support');
+    const panel = page.getByRole('dialog', { name: 'Cookies and statistics' });
+    const change = async (...names: RegExp[]) => {
+      if (!(await panel.isVisible())) await openPanel(page);
+      for (const name of names) await panel.getByRole('switch', { name }).click();
+      await panel.getByRole('button', { name: 'Save' }).click();
+    };
+    await change(/Statistics/);
+    await until(() => site.posthog.length > 0, 'nothing followed the yes');
+    site.down = true;
+    await change(/Counting/);
+    await panel.waitFor({ state: 'detached' });
+    await change(/Recordings/);
+    await panel.waitFor({ state: 'detached' });
+    site.down = false;
+    await page.goto(ADDRESS + '/terms');
+    await page.waitForFunction(() => /insignia_choice=1\.110(;|$)/.test(document.cookie));
+    site.slow = new Promise(() => {});
+    await change(/Recordings/);
+    await panel.getByText("your choice hasn't reached us yet").waitFor({ timeout: 15_000 });
   });
 
   for (const [width, height] of [

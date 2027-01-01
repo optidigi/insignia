@@ -16,7 +16,6 @@ if (active) {
   });
   resume();
   addEventListener('pageshow', ({ persisted }) => persisted && resume());
-  addEventListener('online', resume);
   document.addEventListener('visibilitychange', () => document.hidden || resume());
   if (!choice().made) void import('./cookies').then(({ ask }) => ask());
 }

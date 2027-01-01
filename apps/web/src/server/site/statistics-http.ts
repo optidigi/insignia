@@ -54,9 +54,8 @@ export function createSiteStatistics(input: {
   async function count(request: Request): Promise<void> {
     const agent = request.headers.get('user-agent') ?? '';
     if (!usage.enabled || request.method !== 'POST' || BOT.test(agent)) return;
-    if (!visitorMinute(request) || !visitorDay(request)) return;
     const body = SiteReportSchema.safeParse(await readRequestJsonObject(request, MAX_BYTES));
-    if (!body.success || !siteMinute('') || !siteDay('')) return;
+    if (!body.success || !visitorMinute(request) || !visitorDay(request) || !siteMinute('') || !siteDay('')) return;
     const { event, ...context } = body.data;
     const country = request.headers.get('cf-ipcountry') ?? '';
     usage.trackSite(event, {

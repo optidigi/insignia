@@ -61,6 +61,8 @@ export async function openSite(
   const site = {
     context,
     down: serverDown ?? false,
+    /** What our server's answers to a choice wait for. */
+    slow: undefined as Promise<void> | undefined,
     /** Every address outside the page's own files. */
     requests: [] as string[],
     counted: [] as [name: string, properties: unknown, context: unknown][],
@@ -104,7 +106,9 @@ export async function openSite(
           .then((all) => Object.fromEntries(Object.entries(all).filter(([name]) => !name.startsWith(':')))),
         body: request.postDataBuffer() as BodyInit | null,
       });
-      const { status, headers } = await statistics[url.pathname === '/api/site/events' ? 'events' : 'choice'](given);
+      const counts = url.pathname === '/api/site/events';
+      const { status, headers } = await statistics[counts ? 'events' : 'choice'](given);
+      if (!counts) await site.slow;
       return route.fulfill({
         status,
         headers: { ...Object.fromEntries(headers), 'set-cookie': headers.getSetCookie().join('\n') },

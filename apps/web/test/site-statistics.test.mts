@@ -134,6 +134,13 @@ test('one address counts 60 times a minute and 1,000 a day, the whole site 300 a
   assert.equal(await from(1, '198.51.100.7'), 1);
 });
 
+test('unusable reports take no place in the list of addresses', async () => {
+  const { send } = setup();
+  for (let index = 0; index < 10_000; index++)
+    await send({}, { 'CF-Connecting-IP': `10.0.${index >> 8}.${index & 255}` });
+  assert.equal((await send(opened)).length, 1);
+});
+
 test('a yes gives a number for six months, and a no only keeps the answer', async () => {
   const { choose, calls } = setup();
   const rules = '; Path=/; Max-Age=15552000; Secure; SameSite=Lax';

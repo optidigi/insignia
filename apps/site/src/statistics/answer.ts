@@ -49,22 +49,35 @@ export let late = false;
 let changed = () => {};
 export const onChange = (look: () => void) => (changed = look);
 
+const pending = () => {
+  const { made, statistics } = choice();
+  return untold() || (made && !statistics && visitorNumber() !== undefined);
+};
+/** Two tabs that tell the same yes at once would make two numbers. */
+const alone = (work: () => Promise<boolean>) =>
+  navigator.locks ? navigator.locks.request('insignia_choice', work) : work();
 /** Our server keeps the answer and the proof of a yes, and has what was collected deleted after a no. */
 async function tell() {
   const { statistics, recordings, counting } = choice();
-  const sent = { statistics, recordings, counting };
-  latest = sent;
+  latest = { statistics, recordings, counting };
   if (sending) return;
   sending = true;
-  const ok = await fetch('/api/site/choice', {
-    method: 'POST',
-    keepalive: true,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ version, language: document.documentElement.lang, ...sent }),
-  }).then(
-    (response) => response.ok,
-    () => false,
-  );
+  let sent = latest;
+  const ok = await alone(async () => {
+    sent = latest;
+    if (!pending()) return true;
+    return fetch('/api/site/choice', {
+      method: 'POST',
+      // A yes that outlives its page could bring its cookies back after a later no.
+      keepalive: !sent.statistics,
+      signal: AbortSignal.timeout(10_000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version, language: document.documentElement.lang, ...sent }),
+    }).then(
+      (response) => response.ok,
+      () => false,
+    );
+  });
   sending = false;
   if (latest !== sent) {
     // The cookie that came back is of the answer before this one.
@@ -79,8 +92,7 @@ async function tell() {
 /** Goes on with what was answered on an earlier page or in another tab. */
 export function resume() {
   stopIfEnded();
-  const { made, statistics } = choice();
-  if (untold() || (made && !statistics && visitorNumber())) void tell();
+  if (pending()) void tell();
   else start();
   changed();
 }

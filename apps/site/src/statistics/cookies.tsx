@@ -83,10 +83,11 @@ function Panel() {
   const [chosen, choose] = useState<Answer>(choice);
   const [added, add] = useState(false);
   const [saved, save] = useState(false);
+  const [stopped, stop] = useState(false);
   const { statistics, recordings, counting } = chosen;
   useEffect(() => dialog.current!.showModal(), []);
   const number = visitorNumber();
-  const unfinished = untold() && number !== undefined;
+  const unfinished = untold() && number !== undefined && (stopped || !choice().statistics);
   useEffect(() => {
     if (saved && !unfinished) dialog.current!.close();
   });
@@ -120,6 +121,8 @@ function Panel() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          const before = choice();
+          stop(!recordings && (stopped || before.recordings));
           answer({ statistics, recordings, counting }, 'panel');
           save(true);
           show();
