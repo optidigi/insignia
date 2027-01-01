@@ -17,5 +17,6 @@ export * from './selected-product.js';
 export * from './site-events.js';
 export * from './store-stop.js';
 export * from './store-switches.js';
+export * from './uninstall-reason.js';
 export * from './usage-events.js';
 export * from './variant-photo-resolution.js';

@@ -86,6 +86,9 @@ export const RUNTIME_EVENTS = [
   /** PostHog knew fewer visitors than we asked it to delete. Normal for who left right after their yes. */
   'site_visitors_not_found',
   'store_plan_not_saved',
+  'uninstall_reason_not_saved',
+  /** Shopify's list has words that we don't know. They were kept as `other`. */
+  'uninstall_reason_unknown',
   'development_store_not_saved',
 ] as const;
 export type RuntimeEvent = (typeof RUNTIME_EVENTS)[number];

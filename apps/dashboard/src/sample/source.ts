@@ -1,4 +1,5 @@
 import { isChanged, type SwitchEvent, storeOutcome } from '@insignia/application';
+import type { ConfigRejectionCode } from '@insignia/contracts';
 import {
   browserErrorReport,
   type ErrorReport,
@@ -570,10 +571,14 @@ const MOVES: [name: string, days: number, from: Plan, to: Plan][] = [
   ['summit-crew', 23, 'standard', 'pro'],
   ['greenhouse-totes', 6, 'standard', 'free'],
 ];
-/** On Free, and wanted a second product. */
-const WANTED: [name: string, days: number][] = [
-  ['fabrik-nord', 3],
-  ['kaap-noord', 12],
+/** On Free and wanted a second product, or something else that stopped them. */
+const REFUSED: [name: string, days: number, code: ConfigRejectionCode][] = [
+  ['fabrik-nord', 3, 'FREE_PRODUCT_TAKEN'],
+  ['kaap-noord', 12, 'FREE_PRODUCT_TAKEN'],
+  ['fabrik-nord', 5, 'PUBLICATION_INCOMPLETE'],
+  ['marnix-merchandise', 9, 'PUBLICATION_INCOMPLETE'],
+  ['harbor-lights-merch', 20, 'PUBLICATION_INCOMPLETE'],
+  ['dune-and-pine', 22, 'STORE_SETUP_PERMISSION_REQUIRED'],
 ];
 
 /** As web, worker and the Designer report them. */
@@ -875,7 +880,14 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         moves: MOVES.flatMap(([name, days, before, to]) =>
           inPeriod(days) ? id(name).map((analyticsId) => ({ analyticsId, from: before, to })) : [],
         ),
-        wanted: WANTED.flatMap(([name, days]) => (inPeriod(days) ? id(name) : [])),
+        refused: [
+          ...Map.groupBy(
+            REFUSED.filter(([, days]) => inPeriod(days)),
+            ([name]) => name,
+          ),
+        ].flatMap(([name, some]) =>
+          id(name).map((analyticsId) => ({ analyticsId, codes: some.map(([, , code]) => code) })),
+        ),
       };
     },
     async designerUse(span) {

@@ -36,6 +36,7 @@ Merged changes that were not seen working yet. Remove a line once it is done.
 **Before the first real merchant, on our own test stores in production:**
 - **Deleting a store's data, also at PostHog:** `insignia-erase-1230` installed and uninstalled the app on 30 December at 12:54 UTC. Expected: Shopify's `shop/redact` around 1 January, our request to PostHog a day later, and the store's events gone around 11 January.
 - **Deleting website visitors who withdrew:** six test visitors withdrew on 1 January between 13:41 and 13:47 UTC. Expected: the worker has PostHog delete them a day later, and every row in `site_visitors` has `deleted_at`.
+- **Why a store left** (after the release with migration 124): uninstall a test store, choose a reason, and check within 6 hours that `uninstall_reason` has its code. Shopify doesn't document the words that its API gives. `other` with `uninstall_reason_unknown` in the log means that ours have to be corrected.
 
 **Needs the owner:**
 - **Owners' dashboard:** each owner logs in once and sees "Production" and no merchants, and our own stores under Test.

@@ -36,6 +36,7 @@ import {
   share,
   sum,
 } from './numbers.ts';
+import { OTHER, refusalName } from './refusals.ts';
 import type { Plan, PlanUse, Problem, StoreRef } from './types.ts';
 
 /** `more`: the stores after the first three, and their change together. */
@@ -59,20 +60,21 @@ export type PlanMove = StoreRef & { from: Plan; to: Plan };
 /** What a number needs before it says something, by what is counted for it. */
 export type Need =
   | 'openings'
-  | 'refused files and errors'
   | 'new stores'
   | 'stores installed over 30 days ago'
   | 'stores that sold before'
   | 'stores of one month, 90 days later'
   | 'stores that sell'
+  | 'stores'
   | 'orders';
 export type Early = { needs: number; of: Need; has: number };
 /** `early`: too little to say anything. `filter`: with this filter it can't be known. `off` and `failed`: PostHog. */
 export type Part<Found> =
   ({ state: 'read' } & Found) | ({ state: 'early' } & Early) | { state: 'filter' } | { state: 'off' | 'failed' };
 export type Parts = {
-  shoppers: Part<{ now: ShopperNumbers; before: ShopperNumbers | null }>;
-  /** `per100`: how many per 100 openings. `most`: the five most frequent. */
+  /** `orders`: of the same stores on the same days, so none from after a store turned statistics off. */
+  shoppers: Part<{ now: ShopperNumbers; before: ShopperNumbers | null; orders: number }>;
+  /** `per100`: how many per 100 openings, from 100 on. `most`: the five most frequent. */
   failures: Part<{
     times: { now: number; before: number | null };
     per100: { now: number | null; before: number | null };
@@ -85,9 +87,13 @@ export type Parts = {
     came: StoreRef[];
     setUp: StoreRef[];
     live: StoreRef[];
+    /** Of whom a shopper opened the Designer. Null when that wasn't counted, or not from their first day. */
+    opened: StoreRef[] | null;
     sold: StoreRef[];
     left: number;
   }>;
+  /** At how many stores publishing was refused, and why. */
+  refused: Part<{ stores: number; reasons: { name: string; stores: StoreRef[] }[] }>;
   /** Of the stores that came over 30 days ago, without those that went away and came back. `days`: of each that sold, the fastest first.
    * `median` is about those. */
   firstOrder: Part<{ median: number | null; days: WaitingStore[] }>;
@@ -98,6 +104,8 @@ export type Parts = {
    * `StoreDay`. */
   staying: Part<{ months: { month: string; here: Share; stores: StoreRef[]; gone: (StoreRef | null)[] }[] }>;
   biggest: Part<{ five: Share; stores: (StoreRef & { orders: number })[] }>;
+  /** How many installed stores have that many products live. */
+  liveProducts: Part<{ groups: { name: string; stores: StoreRef[] }[] }>;
   /** Stores that pay more or less than before, or stopped or began paying. */
   moves: Part<{ up: PlanMove[]; down: PlanMove[] }>;
 };
@@ -140,6 +148,7 @@ export type AnalyticsFacts = {
     perDay: { [day: string]: number };
     firstOrderAt: string | null;
     analyticsId: string | null;
+    statistics: boolean;
   }[];
   erased: readonly ErasedStore[];
   cart: Cart;
@@ -202,6 +211,7 @@ function countShoppers(shoppers: readonly StoreShoppers[], when: 'now' | 'before
 function shopperParts(
   cart: Cart,
   shoppers: readonly StoreShoppers[],
+  orders: number,
   complete: boolean,
 ): Pick<Parts, 'shoppers' | 'failures'> {
   if (cart.state !== 'read') return { shoppers: cart, failures: cart };
@@ -211,28 +221,59 @@ function shopperParts(
   const earlier = countFailures(shoppers.map((one) => one.before));
   const times = sum(failures.map((one) => one.times));
   const timesBefore = sum(earlier.map((one) => one.times));
-  const per100 = (count: number, opened: number) => (opened ? Math.round((1000 * count) / opened) / 10 : null);
+  const per100 = (count: number, opened: number) => (opened >= 100 ? Math.round((1000 * count) / opened) / 10 : null);
   return {
-    shoppers: now.steps.opened < 100 ? early(100, 'openings', now.steps.opened) : { state: 'read', now, before },
-    failures:
-      times < 20
-        ? early(20, 'refused files and errors', times)
-        : {
-            state: 'read',
-            times: { now: times, before: before && timesBefore },
-            per100: {
-              now: per100(times, now.steps.opened),
-              before: before && per100(timesBefore, before.steps.opened),
-            },
-            most: failures.slice(0, 5).map(({ failure, times: count }) => ({
-              failure,
-              now: count,
-              before: before && (earlier.find((one) => one.failure === failure)?.times ?? 0),
-              stores: storesWith(shoppers, failure).map(reference),
-            })),
-          },
+    shoppers: now.steps.opened ? { state: 'read', now, before, orders } : early(1, 'openings', 0),
+    failures: {
+      state: 'read',
+      times: { now: times, before: before && timesBefore },
+      per100: {
+        now: per100(times, now.steps.opened),
+        before: before && per100(timesBefore, before.steps.opened),
+      },
+      most: failures.slice(0, 5).map(({ failure, times: count }) => ({
+        failure,
+        now: count,
+        before: before && (earlier.find((one) => one.failure === failure)?.times ?? 0),
+        stores: storesWith(shoppers, failure).map(reference),
+      })),
+    },
   };
 }
+
+function countRefused(plans: PlanUse, known: ReadonlyMap<string | null, StoreRow>): Parts['refused'] {
+  if (plans.state !== 'read') return { state: plans.state };
+  const refused = plans.refused.flatMap(({ analyticsId, codes }) => {
+    const store = known.get(analyticsId);
+    return store ? [{ store: reference(store), reasons: new Set(codes.map(refusalName)) }] : [];
+  });
+  const names = new Set(refused.flatMap(({ reasons }) => [...reasons]));
+  return {
+    state: 'read',
+    stores: refused.length,
+    reasons: [...names]
+      .map((name) => ({ name, stores: refused.flatMap(({ store, reasons }) => (reasons.has(name) ? store : [])) }))
+      .sort((a, b) => Number(a.name === OTHER) - Number(b.name === OTHER) || b.stores.length - a.stores.length),
+  };
+}
+
+const LIVE = [
+  ['None', 0, 0],
+  ['1', 1, 1],
+  ['2 to 5', 2, 5],
+  ['6 to 20', 6, 20],
+  ['Over 20', 21, Number.POSITIVE_INFINITY],
+] as const;
+const countLive = (here: readonly StoreRow[]): Parts['liveProducts'] =>
+  here.length < 5
+    ? early(5, 'stores', here.length)
+    : {
+        state: 'read',
+        groups: LIVE.map(([name, least, most]) => ({
+          name,
+          stores: here.filter(({ liveProducts: live }) => live >= least && live <= most).map(reference),
+        })),
+      };
 
 type Dated = { firstInstalledAt: string; uninstalledAt: string | null; store: StoreRef | null };
 function countStaying(all: readonly Dated[], filter: StoreFilter, until: string): Parts['staying'] {
@@ -330,6 +371,21 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
     return store ? [{ store, added: compareDays(added, useSpan), now, before }] : [];
   });
   const { complete } = useSpan;
+  const lastCounted = new Map<string | null, string>(
+    (use.state === 'read' ? use.stores : []).map((one) => [
+      one.analyticsId,
+      Object.keys(one.added).sort().at(-1) ?? '',
+    ]),
+  );
+  const ordered = sum(
+    stores.map(({ analyticsId, statistics, perDay }) => {
+      const last = lastCounted.get(analyticsId);
+      if (last === undefined) return 0;
+      const counted = Object.entries(perDay).filter(([day]) => statistics || day <= last);
+      return compareDays(Object.fromEntries(counted), useSpan).now;
+    }),
+  );
+  const usedAt = new Set(shoppers.flatMap(({ store, now }) => (now.opened ? store.id : [])));
 
   const soldBefore = rows.filter((store) => store.orders.before);
   const sellsNow = (store: StoreRow) => isInstalled(store) && store.orders.now > 0;
@@ -358,6 +414,12 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
       came: names(fresh),
       setUp: names(freshHere.filter(({ row }) => row.setUpProducts)),
       live: names(freshHere.filter(({ row }) => row.liveProducts)),
+      opened:
+        use.state === 'read' &&
+        freshHere.some(({ analyticsId, statistics }) => statistics || lastCounted.has(analyticsId)) &&
+        freshHere.every(({ row }) => dayOf(row.firstInstalledAt) >= useSpan.from)
+          ? names(freshHere.filter(({ row, firstOrderAt }) => usedAt.has(row.id) || firstOrderAt))
+          : null,
       sold: names(freshHere.filter(({ firstOrderAt }) => firstOrderAt)),
       left: installed - freshHere.length,
     };
@@ -403,14 +465,23 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
     for (const [day, count] of Object.entries(perDay)) if (count) sellingOn.set(day, (sellingOn.get(day) ?? 0) + 1);
 
   const nothingLive = withNothingLive(rows, span.until);
-  const wanted = plans.state === 'read' ? new Set(plans.wanted.flatMap((id) => byAnalyticsId.get(id)?.id ?? [])) : null;
+  const wanted =
+    plans.state === 'read'
+      ? new Set(
+          plans.refused.flatMap(({ analyticsId, codes }) =>
+            codes.includes('FREE_PRODUCT_TAKEN') ? (byAnalyticsId.get(analyticsId)?.id ?? []) : [],
+          ),
+        )
+      : null;
   const parts: Parts = {
-    ...shopperParts(cart, shoppers, complete),
+    ...shopperParts(cart, shoppers, ordered, complete),
     newStores: countNew(),
+    refused: countRefused(plans, byAnalyticsId),
     firstOrder: countFirstOrder(),
     kept: countKept(),
     staying: countStaying(all, filter, span.until),
     biggest: countBiggest(),
+    liveProducts: countLive(here),
     moves: countMoves(plans, filter, byAnalyticsId),
   };
   const [only] = stores;

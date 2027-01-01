@@ -1,0 +1,28 @@
+---
+import type { Analytics } from '../../data/analytics.ts';
+import type { StoreQuery } from '../../data/numbers.ts';
+import { dayName } from '../../lib/days.ts';
+import { count } from '../../lib/format.ts';
+import NotRead from '../NotRead.astro';
+import Ranks from '../Ranks.astro';
+import Panel from './Panel.astro';
+
+interface Props {
+  query: StoreQuery;
+  found: Analytics;
+}
+const { query, found } = Astro.props;
+const { cart } = found;
+const { refused } = found.parts;
+const none =
+  cart.state === 'read' && !cart.added
+    ? 'Not counted: statistics are off.'
+    : `None known in these ${query.period} days.`;
+---
+
+<Panel title="What stops publishing">
+  {refused.state === 'read' && <Fragment slot="answer">{refused.stores ? <b>{count(refused.stores, 'store')} couldn’t publish.</b> : none}</Fragment>}
+  {refused.state === 'read' && refused.stores > 0 && <Ranks label="Stores per reason" query={query} items={refused.reasons.map(({ name, stores }) => ({ name, value: stores.length, stores }))} />}
+  {refused.state === 'read' && cart.state === 'read' && cart.added && cart.since && <p class="note mt-4!">Counted since {dayName(cart.since)}.</p>}
+  {(refused.state === 'off' || refused.state === 'failed') && <NotRead state={refused.state} />}
+</Panel>

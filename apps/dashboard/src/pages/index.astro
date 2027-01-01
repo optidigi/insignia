@@ -72,7 +72,7 @@ const pay = paying.pro + paying.standard;
           <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={was(orders.before)} href={analyticsHref()} />
           <Figure value={selling.now} name={selling.now === 1 ? 'store sells' : 'stores sell'} note={was(selling.before)} href={analyticsHref({ show: 'selling' })} />
           <Figure value={installed} name={installed === 1 ? 'store' : 'stores'} note={`${added.now} new, ${removed?.now ?? 0} removed`} href={analyticsHref({ show: 'new' })} />
-          <Figure value={pay} name={pay === 1 ? 'store pays' : 'stores pay'} note={pay ? [paying.pro && `${paying.pro} Pro`, paying.standard && `${paying.standard} Standard`].filter(Boolean).join(', ') : 'no paid plans'} href={analyticsHref({ show: 'income' })} />
+          <Figure value={pay} name={pay === 1 ? 'store pays' : 'stores pay'} note={pay ? [paying.pro && `${paying.pro} Pro`, paying.standard && `${paying.standard} Standard`].filter(Boolean).join(', ') : 'no paid plans'} href={analyticsHref({ part: 'income' })} />
         </div>
       </Fragment>
     )}

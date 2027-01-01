@@ -8,6 +8,7 @@ import {
   printWidthPercentForArtwork,
   resolvePrintCenter,
 } from '../../../../frontend/designer/src/position-geometry';
+import { report } from '../statistics/report';
 // Vite builds these apart from the page, as two files with hashed names.
 import designerStyle from '../styles/designer-frame.css?url';
 import { Button } from './button';
@@ -248,6 +249,7 @@ Object.defineProperty(window, 'localStorage', { value: {
             } catch (error) {
               console.error(error);
               setState('failed');
+              report('site_demo_failed', { demo: 'designer' });
             }
           }}
         />

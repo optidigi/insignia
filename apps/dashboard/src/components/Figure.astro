@@ -10,11 +10,11 @@ interface Props {
   href?: string;
   /** What is behind it is open below. */
   chosen?: boolean | undefined;
-  /** It is explained on another page. */
+  /** It is explained somewhere else. */
   goes?: boolean;
 }
 const { value, name, note, href, chosen, goes } = Astro.props;
 const Tag = href ? 'a' : 'div';
 ---
 
-<Tag href={href && Astro.locals.inView(href)} aria-current={chosen ? 'true' : undefined}><span class="font-medium"><b>{value?.toLocaleString('en-GB') ?? '–'}</b> {name}</span><span class="quiet small">{note}</span>{goes && <Chevron class="icon quiet to" aria-hidden="true" />}<slot /></Tag>
+<Tag href={href && Astro.locals.inView(href)} aria-current={chosen ? 'true' : undefined} data-jumps={goes ? '' : undefined}><span class="font-medium"><b>{value?.toLocaleString('en-GB') ?? '–'}</b> {name}</span><span class="quiet small">{note}</span>{goes && <Chevron class="icon quiet to" aria-hidden="true" />}<slot /></Tag>
