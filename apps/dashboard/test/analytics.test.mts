@@ -240,7 +240,7 @@ test('a failure stands out from 20 times, when it grew by itself and faster than
   assert.deepEqual(find(await read({ a: failing(200, 80) }), rule)?.stores, []);
   const short = await read({ a: failing(200, 0) }, { countedSince: '2026-12-01' });
   assert.equal(find(short, rule), undefined, 'the period before is not complete');
-  assert.ok(short.parts.failures.state === 'read' && short.parts.failures.times.before === null);
+  assert.ok(short.parts.failures.state === 'read' && short.parts.failures.per100.before === null);
 });
 
 test('most leave at one step only from 100, and 10 points ahead of the next', async () => {
@@ -583,7 +583,7 @@ test('what is too early says what it needs, and one store shows its own steps', 
   );
   assert.ok(found.parts.shoppers.state === 'read' && found.parts.failures.state === 'read');
   assert.deepEqual(found.parts.shoppers.now.ended, { part: 0, of: 14, percent: null });
-  assert.deepEqual([found.parts.failures.times.now, found.parts.failures.per100.now], [1, null]);
+  assert.deepEqual([found.parts.failures.times, found.parts.failures.per100.now], [1, null]);
   assert.deepEqual(found.parts.refused, { state: 'read', stores: 0, reasons: [] });
   const quiet = await read({ a: {} });
   assert.deepEqual(

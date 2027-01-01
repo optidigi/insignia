@@ -81,7 +81,7 @@ export type Parts = {
   shoppers: Part<{ now: ShopperNumbers; before: ShopperNumbers | null; orders: number }>;
   /** `per100`: how many per 100 openings, from 100 on. `most`: the five most frequent. */
   failures: Part<{
-    times: { now: number; before: number | null };
+    times: number;
     per100: { now: number | null; before: number | null };
     most: FailureCount[];
   }>;
@@ -230,16 +230,15 @@ function shopperParts(
   const failures = countFailures(shoppers.map((one) => one.now));
   const earlier = countFailures(shoppers.map((one) => one.before));
   const times = sum(failures.map((one) => one.times));
-  const timesBefore = sum(earlier.map((one) => one.times));
   const per100 = (count: number, opened: number) => (opened >= 100 ? Math.round((1000 * count) / opened) / 10 : null);
   return {
     shoppers: now.steps.opened ? { state: 'read', now, before, orders } : early(1, 'openings', 0),
     failures: {
       state: 'read',
-      times: { now: times, before: before && timesBefore },
+      times,
       per100: {
         now: per100(times, now.steps.opened),
-        before: before && per100(timesBefore, before.steps.opened),
+        before: before && per100(sum(earlier.map((one) => one.times)), before.steps.opened),
       },
       most: failures.slice(0, 5).map(({ failure, times: count }) => ({
         failure,

@@ -19,13 +19,13 @@ const { times, per100 } = failures;
 <Panel title="Problems for shoppers">
   <Fragment slot="answer">
     {
-      times.now ? (
+      times ? (
         <Fragment>
-          <b>{per100.now === null ? count(times.now, 'problem') : `${per100.now} problems per 100 Designer openings`}.</b>
+          <b>{per100.now === null ? count(times, 'problem') : `${per100.now} problems per 100 Designer openings`}.</b>
           {per100.now !== null && per100.before !== null && (per100.before === per100.now ? ' Same as before.' : ` Was ${per100.before}.`)}
         </Fragment>
       ) : `None known in these ${query.period} days.`
     }
   </Fragment>
-  {times.now > 0 && <Ranks label="Problems for shoppers" query={query} items={failures.most.map(({ failure, now, before, stores }) => ({ name: failureNames[failure], value: now, stores, ...(before !== null && { note: wasText(before) }) }))} />}
+  {times > 0 && <Ranks label="Problems for shoppers" query={query} items={failures.most.map(({ failure, now, before, stores }) => ({ name: failureNames[failure], value: now, stores, ...(before !== null && { note: wasText(before) }) }))} />}
 </Panel>
