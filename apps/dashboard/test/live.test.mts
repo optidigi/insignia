@@ -210,7 +210,9 @@ test('the use of the Designer is kept for some minutes per period, and a failure
   const asked: string[] = [];
   const posthog = createPostHog({ key: 'phx_test', project: '7' }, (async (url: string, init: RequestInit) => {
     assert.equal(url, 'https://eu.posthog.com/api/projects/7/query/');
-    asked.push(JSON.parse(String(init.body)).query.query);
+    const { name, query } = JSON.parse(String(init.body));
+    assert.equal(name, 'dashboard_designer_use');
+    asked.push(query.query);
     return answer();
   }) as typeof fetch);
   const read = createDesignerReader(posthog, () => at);
@@ -239,7 +241,7 @@ test('the use of the Designer is kept for some minutes per period, and a failure
   assert.match(asked[0] ?? '', /GROUP BY uuid[\s\S]*LIMIT 50000/);
   assert.match(
     asked[0] ?? '',
-    /sumIf\(total_left, day >= '2026-12-22'\)[\s\S]*sumIf\(total_left, day < '2026-12-22'\)[\s\S]*'2026-12-15 00:00:00'[\s\S]*< toDateTime\('2026-12-29 00:00:00'\)/,
+    /sumIf\(total_left, day >= '2026-12-22'\)[\s\S]*sumIf\(total_left, day < '2026-12-22'\)[\s\S]*'2026-12-15 00:00:00', 'UTC'[\s\S]*< toDateTime\('2026-12-29 00:00:00', 'UTC'\)/,
   );
 
   await read(week);
@@ -259,7 +261,11 @@ test('the use of the Designer is kept for some minutes per period, and a failure
   ]) {
     answer = broken;
     assert.deepEqual(await read(week), { state: 'failed' });
-    at += 301_000;
+    const before: number = asked.length;
+    at += 4000;
+    await read(week);
+    assert.equal(asked.length, before, 'asked again at once');
+    at += 2000;
   }
   assert.deepEqual(await createDesignerReader(createPostHog(null))(week), { state: 'off' });
 });

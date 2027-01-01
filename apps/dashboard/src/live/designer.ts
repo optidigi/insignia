@@ -11,12 +11,12 @@ const question = ({ before, from, until }: Span) => `
   SELECT store, groupArray(tuple(day, added)),
     ${PERIODS.map((side) => SUMS.map((name) => `sumIf(total_${name}, day ${side} '${from}')`).join(', ')).join(',\n    ')}
   FROM (
-    SELECT uuid, any(properties.store) AS store, any(toString(toDate(timestamp))) AS day,
+    SELECT uuid, any(properties.store) AS store, any(toString(toDate(toTimeZone(timestamp, 'UTC')))) AS day,
       any(toInt(properties.added_to_cart)) AS added,
       ${SUMS.map((name) => `any(toInt(properties['${name}'])) AS total_${name}`).join(', ')}
     FROM events
     WHERE event = 'designer_day_counted'
-      AND timestamp >= toDateTime('${before} 00:00:00') AND timestamp < toDateTime('${until} 00:00:00')
+      AND timestamp >= toDateTime('${before} 00:00:00', 'UTC') AND timestamp < toDateTime('${until} 00:00:00', 'UTC')
     GROUP BY uuid
   )
   GROUP BY store
@@ -38,8 +38,7 @@ export function createDesignerReader(posthog: PostHog, now = Date.now) {
   async function read(span: Span): Promise<DesignerUse> {
     if (!posthog) return { state: 'off' };
     try {
-      const query = { kind: 'HogQLQuery', query: question(span) };
-      const { results } = (await posthog.ask('query/', { query })) as { results: Row[] };
+      const results = await posthog.query<Row>('designer_use', question(span));
       return {
         state: 'read',
         stores: checkRows(results, isRow).map(([analyticsId, days, ...sums]) => ({

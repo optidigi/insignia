@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert';
 import test, { after, before, describe } from 'node:test';
 import { deflateSync } from 'node:zlib';
-import { type Browser, chromium, type Page } from 'playwright';
-import { ADDRESS, buildSite, openSite } from './own-address.mts';
+import type { Browser, Page } from 'playwright';
+import { ADDRESS, buildSite, launch, openPostHog, openSite } from './own-address.mts';
 
 type Site = Awaited<ReturnType<typeof openSite>>;
 const ours = [`${ADDRESS}/api/site/events`, `${ADDRESS}/api/site/choice`];
@@ -44,6 +44,13 @@ async function choose(page: Page, ...switches: string[]) {
   for (const name of switches) await settings(page).getByRole('switch', { name }).click();
   await settings(page).getByRole('button', { name: 'Allow selection' }).click();
 }
+/** What PostHog got that happened after this moment: what it got before can still be on its way then. */
+const since = (site: Site, moment: number) =>
+  site.posthog.flatMap(({ event, timestamp, properties }) => {
+    const parts = properties.$snapshot_data as { timestamp: number }[] | undefined;
+    const times = parts?.map((part) => part.timestamp) ?? [Date.parse(timestamp)];
+    return times.some((time) => time > moment) ? [event] : [];
+  });
 async function until(done: () => boolean, what: string) {
   for (let tries = 0; !done(); tries++) {
     assert.ok(tries < 120, what);
@@ -81,7 +88,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
   let built: Awaited<ReturnType<typeof buildSite>>;
   before(async () => {
     built = await buildSite();
-    browser = await chromium.launch();
+    browser = await launch();
   });
   after(async () => {
     await browser?.close();
@@ -91,8 +98,9 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     const site = await openSite(browser, built.files, options);
     const page = await site.context.newPage();
     page.setDefaultTimeout(8000);
-    const errors: Error[] = [];
-    page.on('pageerror', (error) => errors.push(error));
+    const errors: unknown[] = [];
+    site.context.on('weberror', (error) => errors.push(error.error()));
+    site.context.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
     await page.goto(ADDRESS + path, { referer });
     await page.locator('astro-island:not([ssr])').first().waitFor({ state: 'attached' });
     return { site, page, errors };
@@ -213,23 +221,27 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     ] as const)
       assert.equal(await panel.getByRole('switch', { name, exact: true, description }).count(), 1, name);
     await choose(page, 'Statistics');
+    const no = Date.now();
     await until(() => site.withdrawn.includes(number!), 'the number was not withdrawn');
-    const before = site.posthog.length;
-    const sent = site.requests.length;
     await page.locator('#features').scrollIntoViewIfNeeded();
     await page.locator('.chooser h3 button').nth(1).click();
     await page.waitForTimeout(5000);
     await page.goto(`${ADDRESS}/terms`);
     await page.waitForTimeout(1000);
-    assert.equal(site.posthog.length, before);
-    assert.ok(site.requests.slice(sent).every((address) => ours.includes(address)));
+    assert.deepEqual(since(site, no), []);
+    const clicks = site.posthog.filter(({ event }) => event === '$autocapture');
+    assert.doesNotMatch(
+      JSON.stringify(clicks),
+      /Allow|Only necessary|Customise|cookies-title/,
+      'the answer was counted',
+    );
     assert.deepEqual(await stored(page), ['insignia_choice', 'site-theme']);
     assert.ok(site.counted.some(([, properties]) => (properties as { choice?: string }).choice === 'withdrawn'));
     assert.deepEqual(errors, []);
   });
 
   test('stops in every tab, and asks again once the number has expired', async () => {
-    const { site, page } = await open({}, '/support');
+    const { site, page, errors } = await open({}, '/support');
     const other = await site.context.newPage();
     await other.goto(ADDRESS);
     await toQuestion(other);
@@ -247,18 +259,24 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await panel.waitFor({ state: 'detached' });
     assert.deepEqual(site.withdrawn, site.agreed);
     await page.waitForTimeout(1000);
-    const before = site.posthog.length;
+    const no = Date.now();
     await page.locator('footer').scrollIntoViewIfNeeded();
     await page.locator('h1').click();
     await page.waitForTimeout(5000);
-    assert.equal(site.posthog.length, before);
+    assert.deepEqual(since(site, no), []);
     assert.deepEqual(await stored(page), ['insignia_choice', 'site-theme']);
 
     await reopen(page);
     await choose(page, 'Statistics');
     await until(() => site.agreed.length === 2, 'the second yes was not told');
+    await page.locator('h1').click();
+    await page.waitForTimeout(3500);
+    assert.deepEqual(since(site, no), [], 'followed before the next page');
     await page.goto(ADDRESS + '/terms');
-    await until(() => site.posthog.length > before, 'nothing followed the second yes');
+    await until(
+      () => site.posthog.some(({ properties }) => properties.distinct_id === site.agreed[1]),
+      'nothing followed the second yes',
+    );
     await page.waitForTimeout(3500);
     await site.context.clearCookies({ name: 'insignia_visitor' });
     const held = site.posthog.length;
@@ -270,6 +288,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await page.waitForTimeout(1000);
     assert.deepEqual([site.posthog.length, site.agreed.length], [held, 2]);
     assert.deepEqual(await stored(page), ['insignia_choice'], 'Preferences stayed on');
+    assert.deepEqual(errors, []);
   });
 
   test('keeps telling a withdrawal and an objection that the server missed', async () => {
@@ -535,6 +554,39 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.ok(site.counted.some(([, properties]) => (properties as { choice?: string }).choice === 'statistics'));
   });
 
+  test('tells that a visitor leaves and how long they looked, and nothing of that after a no', async () => {
+    const posthog = await openPostHog();
+    const leaving = await launch(posthog.port);
+    try {
+      const site = await openSite(leaving, built.files);
+      const page = await site.context.newPage();
+      await page.goto(ADDRESS);
+      await toQuestion(page);
+      await question(page).getByRole('button', { name: 'Allow all' }).click();
+      await until(() => site.posthog.length > 0, 'nothing followed the yes');
+      await page.locator('#pricing h2').hover();
+      await page.waitForTimeout(2500);
+      await page.goto(ADDRESS + '/support');
+      const got = (name: string) => posthog.got.find(({ event }) => event === name)?.properties;
+      await until(() => Boolean(got('$pageleave') && got('web_sections_read')), 'nothing told that they left');
+      assert.deepEqual([got('$pageleave')!.distinct_id, got('$pageleave')!.$pathname], [site.agreed[0], '/']);
+      assert.ok(Number(got('web_sections_read')!.seconds_pricing) >= 1);
+
+      await until(() => site.posthog.some(({ properties }) => properties.$pathname === '/support'), 'not followed');
+      await reopen(page);
+      await choose(page, 'Statistics');
+      await settings(page).waitFor({ state: 'detached' });
+      await page.waitForTimeout(3500);
+      const before = posthog.got.length;
+      await page.goto(ADDRESS + '/terms');
+      await page.waitForTimeout(1000);
+      assert.equal(posthog.got.length, before);
+    } finally {
+      await leaving.close();
+      posthog.close();
+    }
+  });
+
   test('can be used with a keyboard, in both languages', async () => {
     const { site, page } = await open({}, '/nl/privacy');
     await question(page).getByRole('heading', { name: 'We gebruiken cookies' }).waitFor();
@@ -705,15 +757,15 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     const { site, page } = await open({}, '/support?utm_source=pigeon', 'https://example.com/');
     await question(page).getByRole('button', { name: 'Allow all' }).click();
     await until(() => JSON.stringify(site.posthog).includes('pigeon'), 'no campaign');
-    await page.waitForTimeout(3500);
-    const before = site.posthog.length;
     const panel = await reopen(page);
     await choose(page, 'Marketing');
+    const no = Date.now();
     await panel.waitFor({ state: 'detached' });
     assert.deepEqual(site.withdrawn, [site.agreed[0]]);
     await page.locator('h1').click();
     await page.waitForTimeout(3500);
-    assert.equal(site.posthog.length, before, 'sent after the withdrawal');
+    assert.deepEqual(since(site, no), [], 'followed after the withdrawal');
+    const before = site.posthog.length;
     await page.goto(`${ADDRESS}/terms`);
     await until(() => site.posthog.length > before, 'the statistics did not go on');
     await page.waitForTimeout(3500);

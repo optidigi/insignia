@@ -1,10 +1,15 @@
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { build } from 'astro';
-import type { Browser, BrowserContextOptions, Request } from 'playwright';
+import { type Browser, type BrowserContextOptions, chromium } from 'playwright';
 import { createSiteStatistics } from '../../web/src/server/site/statistics-http.ts';
 
 export const ADDRESS = 'https://insigniacustomizer.com';
@@ -16,7 +21,7 @@ const types: Record<string, string> = {
   '.css': 'text/css',
   '.svg': 'image/svg+xml',
 };
-type Sent = { event: string; properties: Record<string, unknown> };
+type Sent = { event: string; timestamp: string; properties: Record<string, unknown> };
 
 /** Builds the site with statistics on, apart from `dist`. */
 export async function buildSite() {
@@ -24,6 +29,33 @@ export async function buildSite() {
   process.env.PUBLIC_STATISTICS_KEY = 'phc_test';
   await build({ root: fileURLToPath(new URL('..', import.meta.url)), outDir: files, logLevel: 'error' });
   return { files, remove: () => rm(files, { recursive: true }) };
+}
+/** PostHog leaves out a browser that looks like a test's. A user agent of the context is gone while a page closes.
+ * So are the routes below, so nothing may reach the real addresses: at most `posthog`, a port of this machine. */
+export const launch = (posthog?: number) =>
+  chromium.launch({
+    args: [
+      `--user-agent=${AGENT}`,
+      '--disable-blink-features=AutomationControlled',
+      `--host-resolver-rules=${posthog ? `MAP ${new URL(POSTHOG).host} 127.0.0.1:${posthog}, ` : ''}MAP * ~NOTFOUND`,
+      ...(posthog ? ['--ignore-certificate-errors', '--disable-features=LocalNetworkAccessChecks'] : []),
+    ],
+  });
+/** A made-up PostHog on this machine, for what a page sends while it closes. */
+export async function openPostHog() {
+  const options = '-x509 -newkey rsa:2048 -nodes -keyout - -subj /CN=test -days 1';
+  const pem = execFileSync('openssl', ['req', ...options.split(' ')], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const got: Sent[] = [];
+  const server = createServer({ key: pem, cert: pem }, async (request, response) => {
+    got.push(...read(await buffer(request)));
+    response.end();
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const close = () => {
+    server.close();
+    server.closeAllConnections();
+  };
+  return { got, port: (server.address() as AddressInfo).port, close };
 }
 /** PostHog packs a body, and the parts of a recording in it once more. */
 function unpack(value: unknown): unknown {
@@ -34,14 +66,15 @@ function unpack(value: unknown): unknown {
     return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, unpack(inner)]));
   return value;
 }
-function read(request: Request): Sent[] {
-  const body = request.postDataBuffer();
-  if (!body) return [];
+function read(body: Buffer | null): Sent[] {
+  if (!body?.length) return [];
   const text = (body[0] === 0x1f ? gunzipSync(body) : body).toString();
   const json = JSON.parse(
     text.startsWith('data=') ? Buffer.from(decodeURIComponent(text.slice(5)), 'base64').toString() : text,
   );
-  return [unpack(json.batch ?? json.data ?? json)].flat() as Sent[];
+  const sent = [unpack(json.batch ?? json.data ?? json)].flat() as Sent[];
+  // What PostHog sends at once has no time of its own.
+  return sent.map((event) => ({ ...event, timestamp: event.timestamp ?? new Date().toISOString() }));
 }
 
 /** A browser at our own address, with our own route behind it and a made-up PostHog that keeps what it gets. */
@@ -51,10 +84,8 @@ export async function openSite(
   options: BrowserContextOptions & { privacyControl?: boolean; serverDown?: boolean } = {},
 ) {
   const { privacyControl, serverDown, ...settings } = options;
-  const context = await browser.newContext({ userAgent: AGENT, viewport: { width: 1440, height: 940 }, ...settings });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 940 }, ...settings });
   await context.addInitScript((control) => {
-    // PostHog and the page leave a test's browser out.
-    Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
     Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined });
     if (control) Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true });
   }, privacyControl);
@@ -126,7 +157,7 @@ export async function openSite(
       'access-control-allow-credentials': 'true',
       'access-control-allow-headers': '*, content-type, content-encoding',
     };
-    if (request.method() === 'POST') site.posthog.push(...read(request));
+    if (request.method() === 'POST') site.posthog.push(...read(request.postDataBuffer()));
     const settings = {
       supportedCompression: ['gzip', 'gzip-js'],
       autocapture_opt_out: false,

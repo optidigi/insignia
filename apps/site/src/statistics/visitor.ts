@@ -11,6 +11,8 @@ import { type Section, watchSections } from './sections';
 const ownLogo = '[src^="data:"], .original:has([src^="data:"]), input[type=file]';
 /** Shows what a visitor types there as text and in labels too. */
 const editor = 'dialog.merchant';
+/** Their clicks are left out, so that a no isn't counted itself. */
+const withoutClicks = [ownLogo, editor, '.question', 'dialog.cookies'];
 const demos = [
   ['designer_demo', 'dialog.designer[open]'],
   ['order_files_demo', 'dialog.sheet[open]'],
@@ -110,8 +112,8 @@ export function start(number: string, marketing: boolean) {
       const { timestamp, ...rest } = event;
       return { ...JSON.parse(JSON.stringify(rest).replace(ownAddress, clean)), timestamp };
     },
-    autocapture: { css_selector_ignorelist: [ownLogo, editor] },
-    capture_dead_clicks: { css_selector_ignorelist: [ownLogo, editor] },
+    autocapture: { css_selector_ignorelist: withoutClicks },
+    capture_dead_clicks: { css_selector_ignorelist: withoutClicks },
     capture_heatmaps: true,
     capture_performance: { web_vitals: true, web_vitals_attribution: false, network_timing: false },
     enable_recording_console_log: false,
@@ -146,7 +148,9 @@ export function start(number: string, marketing: boolean) {
 export function stop() {
   for (const end of ends.splice(0)) end?.();
   follow(undefined);
-  // Without this PostHog first sends what is still waiting.
-  posthog.__loaded = false;
-  posthog.set_config({ disable_session_recording: true, disable_persistence: true, autocapture: false });
+  posthog.set_config({
+    opt_out_capturing_by_default: true,
+    disable_session_recording: true,
+    disable_persistence: true,
+  });
 }

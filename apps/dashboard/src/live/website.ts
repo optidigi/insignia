@@ -133,19 +133,19 @@ const plain = (text: Text) => text?.replace(/\p{C}/gu, '').trim() || null;
 export function createWebsiteReader(posthog: PostHog, site: PostHog, now = Date.now) {
   async function rows<Row extends readonly unknown[]>(
     from: NonNullable<PostHog>,
+    name: string,
     query: string,
     isRow: (row: Row) => boolean,
   ) {
-    const { results } = (await from.ask('query/', { query: { kind: 'HogQLQuery', query } })) as { results: Row[] };
-    return checkRows(results, isRow);
+    return checkRows(await from.query<Row>(`website_${name}`, query), isRow);
   }
   async function readAllowed(span: Span): Promise<AllowedUse> {
     if (!site) return { state: 'off' };
     const { person, ...links } = websiteUrls(site.project);
     try {
       const [stays, visitors] = await Promise.all([
-        rows<StayRow>(site, staysQuestion(span), fits(1, 1 + SECONDS.length, isCount)),
-        rows<VisitorRow>(site, visitorsQuestion(span), fits(5, 10)),
+        rows<StayRow>(site, 'stays', staysQuestion(span), fits(1, 1 + SECONDS.length, isCount)),
+        rows<VisitorRow>(site, 'visitors', visitorsQuestion(span), fits(5, 10)),
       ]);
       return {
         state: 'read',
@@ -180,8 +180,8 @@ export function createWebsiteReader(posthog: PostHog, site: PostHog, now = Date.
     if (!posthog) return { state: 'off' };
     try {
       const [visits, events, allowed] = await Promise.all([
-        rows<VisitRow>(posthog, visitsQuestion(span), fits(5, 7)),
-        rows<EventRow>(posthog, eventsQuestion(span), fits(2, 4)),
+        rows<VisitRow>(posthog, 'visits', visitsQuestion(span), fits(5, 7)),
+        rows<EventRow>(posthog, 'events', eventsQuestion(span), fits(2, 4)),
         readAllowed(span),
       ]);
       return {

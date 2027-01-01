@@ -31,6 +31,7 @@ function setup(
   options: {
     env?: NodeJS.ProcessEnv;
     answer?: (signal?: AbortSignal) => Promise<unknown>;
+    status?: () => number;
     store?: Partial<UsageStore>;
   } = {},
 ) {
@@ -63,6 +64,8 @@ function setup(
     now: () => time,
     fetch: async (url, request) => {
       await options.answer?.(request.signal);
+      const status = options.status?.() ?? 200;
+      if (status !== 200) return new Response('', { status });
       const text = gunzipSync(request.body as unknown as Uint8Array).toString('utf8');
       const { batch } = JSON.parse(text) as { batch: Sent[] };
       urls.push(url);
@@ -247,6 +250,14 @@ test('a failing PostHog or database is only counted, in at most one line an hour
   refused.usage.track({ shopId }, 'setup_created', {});
   await refused.usage.stop(5000);
   assert.equal(refused.logged.length > 0, true);
+});
+
+test('events arrive after PostHog refused them twice', async () => {
+  let refusals = 2;
+  const { usage, sent, logged } = setup({ status: () => (refusals-- > 0 ? 503 : 200) });
+  usage.track({ shopId }, 'setup_created', {});
+  await usage.stop(5000);
+  assert.deepEqual([sent.length, logged], [1, []]);
 });
 
 test('a slow PostHog holds neither the caller nor a stop longer than its limit', async () => {

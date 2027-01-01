@@ -134,11 +134,8 @@ export function createUsageTracking(input: {
     (client ??= import('posthog-node').then(({ PostHog }) => {
       const created = new PostHog(projectKey, {
         host,
-        flushAt: 20,
         flushInterval: 10_000,
         maxQueueSize: 1000,
-        requestTimeout: 5000,
-        fetchRetryCount: 1,
         disableGeoip: true,
         ...(input.fetch ? { fetch: input.fetch } : {}),
       });
@@ -190,7 +187,7 @@ export function createUsageTracking(input: {
             ...about(identity),
             properties: { ...properties, ...about(identity).properties },
           }
-        : { distinctId: `insignia:${report.surface}`, properties: { ...properties, $process_person_profile: false } }),
+        : { distinctId: `insignia:${report.surface}`, properties, options: { process_person_profile: false } }),
     });
   }
   const remembered = new Set<string>();
@@ -262,8 +259,8 @@ export function createUsageTracking(input: {
               ...about,
               ...(country && { country }),
               ...context,
-              $process_person_profile: false,
             },
+            options: { process_person_profile: false },
           }),
         )
         .catch(lose);
