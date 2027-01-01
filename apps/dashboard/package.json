@@ -20,7 +20,7 @@
     "@insignia/contracts": "workspace:*",
     "@insignia/database": "workspace:*",
     "@insignia/observability": "workspace:*",
-    "astro": "7.5.4",
+    "astro": "7.5.5",
     "jose": "6.3.1",
     "pg": "8.23.1"
   },
