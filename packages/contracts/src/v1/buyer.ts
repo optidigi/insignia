@@ -4,6 +4,7 @@ import {
   type BuyerCartCapacityExceeded,
   BuyerCartCapacitySchema,
   buyerCartCapacityExceeded,
+  OBSERVED_CART_LINES,
 } from './buyer-cart-capacity.js';
 import { CurrencyCodeSchema } from './currency.js';
 import { CustomerSelectedSetupSchema } from './customer-artwork.js';
@@ -126,7 +127,7 @@ export const BuyerCartStateSchema = z.strictObject({
         sellingPlan: z.string().nullable(),
       }),
     )
-    .max(BUYER_CART_CAPACITY.variants),
+    .max(OBSERVED_CART_LINES),
 });
 export type BuyerDesired = z.infer<typeof BuyerDesiredSchema>;
 export type BuyerProposalRequest = z.infer<typeof BuyerProposalRequestSchema>;
@@ -282,7 +283,7 @@ export const BuyerCartItemsSchema = z.strictObject({
           .optional(),
       }),
     )
-    .max(BUYER_CART_CAPACITY.variants),
+    .max(OBSERVED_CART_LINES),
   groups: z.array(BuyerDesiredGroupSchema).max(BUYER_CART_CAPACITY.variants),
   labels: z.record(z.string().max(128), label).optional(),
   quoteId: BuyerIdSchema.optional(),

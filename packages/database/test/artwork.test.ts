@@ -310,7 +310,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
     try {
       const { shopId } = await ownTestShop(db);
       const scope = { shopId, installationGeneration: '1', kind: 'merchant' as const };
-      for (let count = 0; count < 30; count++) {
+      for (let count = 0; count < 100; count++) {
         const row = { ...record(shopId), declaredBytes: 1 };
         await store.create(row);
         await store.complete(scope, row.assetId, now);

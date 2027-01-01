@@ -1051,6 +1051,7 @@ test('an unpaid order’s notice leaves the production sheet’s facts in view',
   const current = view();
   current.firstPaidAt = null;
   current.financialStatus = 'PENDING';
+  for (const entry of [current.lines[0], current.groups[0]?.variants[0]]) required(entry).quantity = 10_064;
   await page.route(`**/api/purchases/v1/${id}{,?*}`, (route) => route.fulfill({ json: current }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${base}/admin/orders/${id}`);
@@ -1067,6 +1068,7 @@ test('an unpaid order’s notice leaves the production sheet’s facts in view',
       (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
     );
   await page.getByText('Hold: check payment and refund records in Shopify', { exact: true }).waitFor();
+  await page.locator('.production-sheet-facts').getByText('10,064 items', { exact: true }).waitFor();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const [panel, content] = await page

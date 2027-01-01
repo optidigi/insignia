@@ -39,15 +39,24 @@ const retained = (entries: number, quantity = 1): DesiredGroup => ({
 
 function fixture(
   cartGroups: DesiredGroup[],
-  options: { ordinary?: number; proposalError?: unknown; company?: boolean; cartCapacity?: BuyerCartCapacity } = {},
+  options: {
+    customized?: number;
+    ordinary?: number;
+    proposalError?: unknown;
+    company?: boolean;
+    cartCapacity?: BuyerCartCapacity;
+  } = {},
 ) {
   const routes: string[] = [];
   const proposals: Record<string, unknown>[] = [];
   const values = new Map<string, string>();
   const carrier = lineCarriers([{ variantId: '900', unitMinor: '1500' }]).carriers[0] ?? '';
-  const items = cartGroups.length
-    ? [{ key: 'line-0', variant_id: 900, quantity: 1, properties: { _insignia_line_v3: carrier } }]
-    : [];
+  const items = Array.from({ length: options.customized ?? (cartGroups.length ? 1 : 0) }, (_, index) => ({
+    key: `line-${index}`,
+    variant_id: 900,
+    quantity: 1,
+    properties: { _insignia_line_v3: carrier },
+  }));
   for (let index = 0; index < (options.ordinary ?? 0); index++)
     items.push({ key: `ordinary-${index}`, variant_id: 5000 + index, quantity: 1, properties: {} } as never);
   const config = { ...source, ...(options.cartCapacity && { cartCapacity: options.cartCapacity }) };
@@ -171,6 +180,18 @@ test('the limits that the configuration names decide', async () => {
     const over = fixture([...cart], { cartCapacity });
     await assert.rejects(over.live.ports.review!.prepare(request([...variants])), { code: 'CAPACITY_EXCEEDED' });
     assert.equal(over.routes.includes('quote-proposals'), false);
+  }
+});
+
+test('more than 64 customized lines in the cart, such as an old and a new set, get no quote', async () => {
+  for (const [customized, asked] of [
+    [64, true],
+    [65, false],
+  ] as const) {
+    const app = fixture([retained(63)], { customized, cartCapacity: BUYER_CART_CAPACITY });
+    const prepared = app.live.ports.review!.prepare(request([{ variantId: '101', quantity: 1 }]));
+    await (asked ? prepared : assert.rejects(prepared, { code: 'CAPACITY_EXCEEDED' }));
+    assert.equal(app.routes.includes('quote-proposals'), asked);
   }
 });
 

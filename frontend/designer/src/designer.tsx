@@ -1311,7 +1311,7 @@ function DesignerSession({
           action: 'edit-quantities' as const,
           waiting: false,
         }
-      : workflow.commit.kind === 'failed'
+      : workflow.commit.kind === 'failed' && !(cartLimitText && workflow.commit.cause === 'capacity')
         ? commitFailureView(workflow.commit)
         : undefined;
   const quoteStatus =
