@@ -1,0 +1,19 @@
+import type { SiteProperties } from '@insignia/contracts';
+import { resume } from './answer';
+import { active, choice, report } from './report';
+import { watchSections } from './sections';
+
+type Button = SiteProperties<'site_button_pressed'>['button'];
+if (active) {
+  document.documentElement.dataset.statistics = '';
+  report('site_page_opened', {});
+  watchSections((section) => report('site_section_seen', { section }));
+  document.addEventListener('click', ({ target }) => {
+    if (!(target instanceof Element)) return;
+    const mail = target.closest<HTMLElement>('a[href^="mailto:"]');
+    if (mail) report('site_button_pressed', { button: (mail.dataset.button as Button | undefined) ?? 'email' });
+    if (target.closest('[data-cookies]')) void import('./cookies').then(({ openPanel }) => openPanel());
+  });
+  resume();
+  if (!choice().made) void import('./cookies').then(({ ask }) => ask());
+}

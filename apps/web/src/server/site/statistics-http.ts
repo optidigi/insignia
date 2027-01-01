@@ -82,7 +82,7 @@ export function createSiteStatistics(input: {
             if (before) await visitors.withdraw(before);
             if (statistics) keep('insignia_visitor', await visitors.agree({ version, language, recordings }));
             else keep('insignia_visitor', '', 0);
-          }
+          } else keep('insignia_visitor', before);
         }
         keep('insignia_choice', `${version}.${[statistics, recordings, counting].map(Number).join('')}`);
         return response;

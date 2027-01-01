@@ -1,4 +1,6 @@
+import type { SiteProperties } from '@insignia/contracts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { report } from '../statistics/report';
 import { type SectionProps, Shirt } from './artwork';
 import { lessMotion, motion, slide } from './motion';
 import { Access, I, type Translate } from './navigation';
@@ -304,7 +306,7 @@ function Plans({ t }: { t: Translate }) {
             </article>
           ))}
         </div>
-        <details class="compare">
+        <details class="compare" onToggle={() => report('site_plans_compared', {})}>
           <summary>
             {t('Compare features', 'Vergelijk functies')}
             <I n="plus" />
@@ -374,8 +376,9 @@ export function Sections(props: SectionProps & SetupProps) {
     }
     return () => observer.disconnect();
   }, []);
-  const questions = [
+  const questions: [code: SiteProperties<'site_question_opened'>['question'], question: string, answer: string][] = [
     [
+      'access',
       t('How do I get Insignia?', 'Hoe krijg ik toegang tot Insignia?'),
       t(
         'Insignia isn’t in the Shopify App Store yet. Choose Request access to email us about your store. The Free plan covers one live customizable product, so you can try it before you pay.',
@@ -383,6 +386,7 @@ export function Sections(props: SectionProps & SetupProps) {
       ),
     ],
     [
+      'own_products',
       t('Can I use my own products and make them myself?', 'Kan ik mijn eigen producten gebruiken en zelf produceren?'),
       t(
         'Yes. You choose which products in your store shoppers can customize, and you or your production partner make and ship the orders. Insignia gives you the artwork and a production sheet, but doesn’t print or ship.',
@@ -390,6 +394,7 @@ export function Sections(props: SectionProps & SetupProps) {
       ),
     ],
     [
+      'setup',
       t('What do I need to set up?', 'Wat moet ik instellen?'),
       t(
         'Choose a product and its photos, then set the print areas, methods, sizes and prices. Use Preview in store to try the Designer before you publish. If you also measure the photos, shoppers see the dimensions of their design in centimetres.',
@@ -397,6 +402,7 @@ export function Sections(props: SectionProps & SetupProps) {
       ),
     ],
     [
+      'theme',
       t('Does it work with my theme?', 'Werkt het met mijn thema?'),
       t(
         'You turn on Insignia in Shopify’s theme editor, without editing code. In Horizon and Dawn, the Customize button then appears automatically. With another theme, test your product pages first; you can also place the button yourself with the app block.',
@@ -404,6 +410,7 @@ export function Sections(props: SectionProps & SetupProps) {
       ),
     ],
     [
+      'speed',
       t('Will it slow down my store?', 'Wordt mijn winkel er trager van?'),
       t(
         'Your product pages first load only a small Insignia script of at most 15 KB. The Designer itself loads when a shopper points at or presses Customize.',
@@ -411,6 +418,7 @@ export function Sections(props: SectionProps & SetupProps) {
       ),
     ],
     [
+      'files',
       t('Which files can shoppers upload?', 'Welke bestanden kunnen klanten uploaden?'),
       t(
         'SVG, PNG and JPEG files up to 20 MB. If you’ve measured the product photo, shoppers see a warning when the resolution of a PNG or JPEG is low for the size they chose.',
@@ -418,6 +426,7 @@ export function Sections(props: SectionProps & SetupProps) {
       ),
     ],
     [
+      'production',
       t('What do I get for production?', 'Wat krijg ik voor de productie?'),
       t(
         'For each order you download the original files, exactly as the shopper uploaded them, and a PDF with positions, sizes, methods and quantities. Artwork is kept for up to six months after the upload. The order page shows until when.',
@@ -425,6 +434,7 @@ export function Sections(props: SectionProps & SetupProps) {
       ),
     ],
     [
+      'prices',
       t(
         'Can I charge more for a larger design or extra position?',
         'Kan ik meer rekenen voor een groter ontwerp of een extra positie?',
@@ -435,6 +445,7 @@ export function Sections(props: SectionProps & SetupProps) {
       ),
     ],
     [
+      'artwork_later',
       t('Can customers order before their artwork is ready?', 'Kunnen klanten bestellen voordat hun ontwerp klaar is?'),
       t(
         'Yes, on Pro, for the positions you choose. Once the order is paid, Insignia emails the customer a private link to add the missing file. You can also copy that link from the order and send it yourself.',
@@ -442,6 +453,7 @@ export function Sections(props: SectionProps & SetupProps) {
       ),
     ],
     [
+      'billing',
       t('How do I pay, and can I change plans or stop?', 'Hoe betaal ik, en kan ik wisselen of stoppen?'),
       t(
         'Shopify bills a paid plan every 30 days, without a fee per order. You change plans in Shopify, and existing orders and files stay available. Uninstalling ends your subscription and we then delete your store’s data, so download your artwork first.',
@@ -463,8 +475,8 @@ export function Sections(props: SectionProps & SetupProps) {
           </a>
         </div>
         <div>
-          {questions.map(([q, a]) => (
-            <details>
+          {questions.map(([question, q, a]) => (
+            <details onToggle={() => report('site_question_opened', { question })}>
               <summary>
                 {q}
                 <I n="plus" />

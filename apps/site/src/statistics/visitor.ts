@@ -1,0 +1,110 @@
+import 'posthog-js/dist/dead-clicks-autocapture';
+import 'posthog-js/dist/web-vitals';
+import { AnalyticsExtensions, SessionReplayExtensions } from 'posthog-js/dist/extension-bundles';
+import posthog from 'posthog-js/dist/module.slim.no-external';
+import { context, follow, key, type Report } from './report';
+import { type Section, watchSections } from './sections';
+
+/** The visitor's own logo, with its file name. */
+const ownLogo = '[src^="data:"], .original:has([src^="data:"]), input[type=file]';
+/** Shows what a visitor types there as text and in labels too. */
+const editor = 'dialog.merchant';
+const demos = [
+  ['designer_demo', 'dialog.designer[open]'],
+  ['order_files_demo', 'dialog.sheet[open]'],
+  ['editor_demo', 'dialog.merchant[open]'],
+];
+const IDLE_MS = 30_000;
+const MOST_SECONDS = 300;
+
+/** How long each part was looked at: sent when the page is hidden. */
+function measureTime(section: () => Section | undefined) {
+  const total: Record<string, number> = {};
+  let unsent: Record<string, number> = {};
+  let active = Date.now();
+  const heard = new WeakSet<Window>();
+  function listen(window: Window) {
+    heard.add(window);
+    for (const name of ['pointermove', 'pointerdown', 'keydown', 'scroll', 'touchmove']) {
+      window.addEventListener(name, () => (active = Date.now()), { capture: true, passive: true });
+    }
+  }
+  listen(window);
+  const timer = setInterval(() => {
+    // The Designer is a page of its own.
+    const frame = document.querySelector<HTMLIFrameElement>('dialog.designer[open] iframe')?.contentWindow;
+    if (frame && !heard.has(frame)) listen(frame);
+    if (document.hidden || Date.now() - active > IDLE_MS) return;
+    const [demo] = demos.find(([, open]) => document.querySelector(open)) ?? [];
+    const place = 'seconds_' + (demo ?? section() ?? 'page');
+    total[place] = (total[place] ?? 0) + 1;
+    if (total[place] <= MOST_SECONDS) unsent[place] = (unsent[place] ?? 0) + 1;
+  }, 1000);
+  function send() {
+    if (!document.hidden || !Object.keys(unsent).length) return;
+    const properties = { ...unsent, last_section: section(), ...context() };
+    posthog.capture('web_sections_read', properties, { send_instantly: true, transport: 'sendBeacon' });
+    unsent = {};
+  }
+  document.addEventListener('visibilitychange', send);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', send);
+  };
+}
+
+const ends: ((() => void) | undefined)[] = [];
+/** The statistics of a visitor who said yes (specification §13.3). */
+export function start(number: string, recordings: boolean) {
+  posthog.init(key, {
+    api_host: 'https://e.insigniacustomizer.com',
+    ui_host: 'https://eu.posthog.com',
+    defaults: '2026-08-30',
+    extensionClasses: { ...AnalyticsExtensions, ...SessionReplayExtensions },
+    disable_external_dependency_loading: true,
+    bootstrap: { distinctID: number },
+    person_profiles: 'always',
+    cross_subdomain_cookie: false,
+    cookie_expiration: 180,
+    // The click numbers of advertisers in an address.
+    mask_personal_data_properties: true,
+    autocapture: { css_selector_ignorelist: [ownLogo, editor] },
+    capture_dead_clicks: { css_selector_ignorelist: [ownLogo, editor] },
+    capture_heatmaps: true,
+    capture_performance: { web_vitals: true, network_timing: false },
+    disable_session_recording: !recordings,
+    enable_recording_console_log: false,
+    session_recording: {
+      maskAllInputs: true,
+      // The Designer shows the logo and its name in many places.
+      blockSelector: `${ownLogo}, dialog.designer iframe`,
+      maskTextSelector: editor,
+      maskAttributeFn: (name, value, element) =>
+        /^(aria-label|title|value|placeholder)$/.test(name) && element?.closest(editor) ? '*' : value,
+      captureJsonLd: false,
+    },
+  });
+  const seen = new Set<string>();
+  const mirror: Report = (name, properties) => {
+    const code = JSON.stringify([name, properties]);
+    if (name === 'site_page_opened' || name === 'site_consent_chosen' || seen.has(code)) return;
+    seen.add(code);
+    posthog.capture(name.replace('site_', 'web_'), { ...properties, ...context() });
+  };
+  follow(mirror);
+  let section: Section | undefined;
+  ends.push(
+    watchSections((next) => {
+      section = next;
+      mirror('site_section_seen', { section });
+    }),
+    measureTime(() => section),
+  );
+}
+export function stop() {
+  for (const end of ends.splice(0)) end?.();
+  follow(undefined);
+  // Without this PostHog first sends what is still waiting.
+  posthog.__loaded = false;
+  posthog.set_config({ disable_session_recording: true, disable_persistence: true, autocapture: false });
+}

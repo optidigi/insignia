@@ -15,10 +15,12 @@
     "@insignia/designer": "workspace:*",
     "@insignia/visualizer": "workspace:*",
     "astro": "7.5.4",
+    "posthog-js": "1.467.14",
     "preact": "11.3.0"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@insignia/contracts": "workspace:*",
     "@types/node": "26.6.12",
     "playwright": "1.66.1",
     "typescript": "6.0.3"

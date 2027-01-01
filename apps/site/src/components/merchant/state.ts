@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { report } from '../../statistics/report';
 import type { Translate } from '../navigation';
 import { type Placement, ready, type Setup, startOf, storeOf } from './model';
 
@@ -19,11 +20,13 @@ export function useEditor(t: Translate) {
   const placement = now.placements[place] as Placement | undefined;
   /** Changes with the same step, like one drag, are undone together. */
   const set = (setup: Setup, step = '') => {
+    report('site_editor_reached', { step: 'changed' });
     const kept = history.slice(0, step && step === last ? index : index + 1);
     change({ history: [...kept, setup], index: kept.length, step });
   };
   const endStep = () => change((state) => (state.step ? { ...state, step: '' } : state));
   const save = () => {
+    report('site_editor_reached', { step: 'saved' });
     setSaved(now);
     endStep();
   };
@@ -68,6 +71,7 @@ export function useEditor(t: Translate) {
       : () => {
           save();
           setPublished(now);
+          report('site_editor_reached', { step: 'published' });
         },
     /** Why there is nothing to preview, in the app's words. */
     refusal: !now.view.trim()

@@ -98,6 +98,9 @@ jobs:
           corepack pnpm check:source
       - name: Build workspace once
         if: steps.route.outputs.route == 'full'
+        env:
+          # PostHog's public key: without it the website has no statistics and no cookie question.
+          PUBLIC_STATISTICS_KEY: ${{ vars.PUBLIC_STATISTICS_KEY }}
         run: |
           npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
           corepack pnpm install --frozen-lockfile

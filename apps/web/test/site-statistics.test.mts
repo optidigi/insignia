@@ -143,7 +143,7 @@ test('withdrawing ends the number; an objection to counting alone keeps it; anot
   const objected = await choose({ ...yes, counting: false }, id(1));
   assert.deepEqual(
     objected.cookies.map((cookie) => cookie.split(';')[0]),
-    ['insignia_choice=1.110'],
+    [`insignia_visitor=${id(1)}`, 'insignia_choice=1.110'],
   );
   const fewer = await choose({ ...yes, recordings: false }, id(1));
   assert.equal(fewer.cookies[0]?.split(';')[0], `insignia_visitor=${id(1)}`);
