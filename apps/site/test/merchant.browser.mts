@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readFile } from 'node:fs/promises';
 import test, { type TestContext } from 'node:test';
 import { type BrowserContextOptions, chromium, type Locator } from 'playwright';
-import { startPreview, visit } from './preview.mts';
+import { back, startPreview, visit } from './preview.mts';
 
 async function start(t: TestContext, options: BrowserContextOptions = {}) {
   const { origin, stop } = await startPreview();
@@ -32,7 +32,7 @@ test('the button and the picture open the demo, and every way out returns to the
 
   const picture = page.getByRole('img', { name: /^The product editor in Insignia/ });
   const ways = [
-    [button, () => page.goBack()],
+    [button, () => back(page)],
     [picture, () => page.keyboard.press('Escape')],
     [button, () => demo.getByRole('button', { name: 'Close demo' }).click()],
   ] as const;
@@ -79,7 +79,7 @@ test('what a visitor sets up arrives in Preview in store, and nothing is sent', 
   const designer = page.frameLocator('iframe');
   await designer.getByRole('button', { name: /Extra large.*12\.50/s }).waitFor();
   await designer.getByText('18 × 18 cm').first().waitFor();
-  await page.goBack();
+  await back(page);
   await page.getByRole('dialog', { name: 'Insignia Designer' }).waitFor({ state: 'hidden' });
   assert.equal(await value('Width'), '24');
   assert.equal(
@@ -150,7 +150,7 @@ test('Preview in store leaves out what is not finished, and says so', async (t) 
     await input.fill(wrong);
     await preview.click();
     await leftOut.waitFor();
-    await page.goBack();
+    await back(page);
     await page.locator('iframe').waitFor({ state: 'detached' });
     await input.fill(right);
   }
@@ -183,13 +183,13 @@ test('the demo leaves the design of the page and what was entered in the Designe
     .click();
   await designer.locator('.panel-footer .primary-button').click();
   await quantity.fill('12');
-  await page.goBack();
+  await back(page);
   await page.locator('dialog.designer').waitFor({ state: 'hidden' });
 
   await button.click();
   await demo.getByRole('button', { name: 'Preview in store' }).click();
   await page.locator('iframe:visible').contentFrame().getByRole('button', { name: /Large/ }).first().waitFor();
-  await page.goBack();
+  await back(page);
   await page.locator('dialog.designer').waitFor({ state: 'hidden' });
   const design = page.locator('.model .print img');
   const before = await design.getAttribute('src');

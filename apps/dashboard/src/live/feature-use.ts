@@ -29,8 +29,7 @@ export function createFeatureUseReader(posthog: PostHog, now = Date.now) {
   async function read({ from, until }: { from: string; until: string }): Promise<FoundUse> {
     if (!posthog) return { state: 'off' };
     try {
-      const query = { kind: 'HogQLQuery', query: question(from, until) };
-      const { results } = (await posthog.ask('query/', { query })) as { results: Row[] };
+      const results = await posthog.query<Row>('feature_use', question(from, until));
       const features = Map.groupBy(results, ([feature]) => feature);
       const counted = ([, analyticsId, days]: Row): CountedUse => ({ analyticsId, days });
       return {
