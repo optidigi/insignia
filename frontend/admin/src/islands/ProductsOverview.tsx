@@ -33,7 +33,7 @@ import {
   productCursorTrail,
 } from '../shared/products-return-path';
 import { showAfterDialog } from '../shared/scroll-in-page.ts';
-import { reportUsageOnce } from '../shared/usage.ts';
+import { reportUsage, reportUsageOnce } from '../shared/usage.ts';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import { useProductPicker } from '../shared/use-product-picker.ts';
 import type { SetupNotRemoved, SetupToRemove } from './product-setup-removal.ts';
@@ -151,7 +151,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     if (value === 'all') url.searchParams.delete('configuration');
     else url.searchParams.set('configuration', value);
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
-    if (refresh) void load(search.trim(), [null]);
+    if (!refresh) return;
+    if (value !== 'all') reportUsageOnce('list_filtered', { screen: 'products', by: 'setup' });
+    void load(search.trim(), [null]);
   }
   function showAllProducts() {
     changeConfigurationFilter('all', false);
@@ -277,6 +279,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         document.body.append(link);
         link.click();
         link.remove();
+        reportUsage('product_list_downloaded', { products: selected.length });
       } finally {
         // Allow the browser to consume the object URL before releasing it.
         setTimeout(() => URL.revokeObjectURL(url), 1000);

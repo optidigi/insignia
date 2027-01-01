@@ -39,8 +39,8 @@ export interface UsageTracking {
   countDesigner(shopDomain: string, code: DesignerReport): void;
   /** Sends an event of the marketing site. It belongs to nobody: no visitor, no store. */
   trackSite(event: SiteEvent, context: SiteEventContext): void;
-  /** Sends an error to PostHog's error tracking, each once an hour per store. `complete` may take work, so it runs only
-   * for a report that is sent, one at a time. */
+  /** Sends an error to PostHog's error tracking, each once an hour per store, with how often it was held
+   * back since. `complete` may take work, so it runs only for a report that is sent, one at a time. */
   reportError(report: ErrorReport, complete?: () => Promise<ErrorReport>): void;
   /** Sends what is left, for at most this long. */
   stop(timeoutMs: number): Promise<void>;
@@ -159,8 +159,13 @@ export function createUsageTracking(input: {
     groups: { store: analyticsId },
   });
   const storePerson = ({ analyticsId }: UsageIdentity) => `${analyticsId}:store`;
-  const admitError = createErrorLimit();
-  async function sendError(report: ErrorReport, timestamp: Date, complete?: () => Promise<ErrorReport>) {
+  const errors = createErrorLimit();
+  async function sendError(
+    report: ErrorReport,
+    repeats: number,
+    timestamp: Date,
+    complete?: () => Promise<ErrorReport>,
+  ) {
     let identity: UsageIdentity | null = null;
     let { shopId } = report;
     if (!shopId && report.shopDomain) {
@@ -175,9 +180,13 @@ export function createUsageTracking(input: {
     if (shopId) {
       store ??= input.store();
       identity = await store.identity(shopId);
-      if (!identity) return;
+      if (!identity) return errors.forget(report);
     }
-    const properties = { ...exceptionProperties(complete ? await complete() : report), ...context };
+    const properties = {
+      ...exceptionProperties(complete ? await complete() : report),
+      ...(repeats > 0 && { repeats }),
+      ...context,
+    };
     (await open()).capture({
       event: '$exception',
       timestamp,
@@ -267,7 +276,8 @@ export function createUsageTracking(input: {
     },
     reportError(report, complete) {
       const timestamp = new Date(now());
-      if (admitError(report, timestamp.getTime())) later(() => sendError(report, timestamp, complete));
+      const admitted = errors.admit(report, timestamp.getTime());
+      if (admitted) later(() => sendError(report, admitted.repeats, timestamp, complete));
     },
     async stop(timeoutMs) {
       stopped = true;

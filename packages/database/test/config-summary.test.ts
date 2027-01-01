@@ -9,6 +9,7 @@ import {
   hasPublishedConfig,
   isConfigInEffect,
   listConfiguredProducts,
+  publishedBefore,
   readConfigSummaries,
 } from '../src/repositories/config-summary.js';
 import { markShopifyProductDeleted } from '../src/repositories/product-presence.js';
@@ -196,6 +197,22 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
       await createTenantRepository(tx).startInstallation(tx, shop.shopId);
     });
     expect(await firstPublishedAt(database, shop.shopId)).toBe(null);
+  });
+
+  test('a setup was live before with another revision only, also before a reinstall', async () => {
+    const shop = await createTestShop(database);
+    const { configId, productId } = await draftConfig(shop);
+    const off = await activate(shop, configId, productId, { mode: 'optional', readiness: 'ready' });
+    const first = await activate(shop, configId, productId);
+    expect(await publishedBefore(database, shop.shopId, configId, first), 'taking off is no publish').toBe(false);
+    expect(await publishedBefore(database, shop.shopId, configId, off)).toBe(true);
+    const other = await draftConfig(shop);
+    expect(await publishedBefore(database, shop.shopId, other.configId, first)).toBe(false);
+    await withTransaction(database, async (tx) => {
+      await createTenantRepository(tx).startInstallation(tx, shop.shopId);
+    });
+    const again = await activate({ ...shop, generation: '2' }, configId, productId);
+    expect(await publishedBefore(database, shop.shopId, configId, again)).toBe(true);
   });
 
   test('the published presentation is returned only while a newer draft differs from it', async () => {

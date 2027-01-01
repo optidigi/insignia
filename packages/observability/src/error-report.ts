@@ -126,13 +126,20 @@ const HOUR_MS = 60 * 60_000;
 /** Different errors of one store. A forged report of a shopper's page can't make more than these. */
 const PER_STORE = 10;
 const PER_SURFACE = 100;
+const MAX_REPEATING = 1000;
+const errorKey = ({ fingerprint, shopId, shopDomain }: ErrorReport) => `${fingerprint} ${shopId ?? shopDomain ?? ''}`;
 
-/** Each error once an hour per store, so that an outage makes no flood. */
+/**
+ * Each error once an hour per store, so that an outage makes no flood. A report that goes out says how often the same
+ * error was held back since the last one. Errors held back after the last report are only told if the error returns.
+ */
 export function createErrorLimit() {
   let hour = 0;
   const seen = new Set<string>();
   const counts = new Map<string, number>();
-  return ({ surface, fingerprint, shopId, shopDomain }: ErrorReport, now: number): boolean => {
+  const heldBack = new Map<string, number>();
+  const admit = (report: ErrorReport, now: number): { repeats: number } | null => {
+    const { surface, shopId, shopDomain } = report;
     const current = Math.floor(now / HOUR_MS);
     if (current !== hour) {
       hour = current;
@@ -140,17 +147,27 @@ export function createErrorLimit() {
       counts.clear();
     }
     const store = shopId ?? shopDomain;
-    const key = `${fingerprint} ${store ?? ''}`;
-    if (seen.has(key)) return false;
+    const key = errorKey(report);
+    const repeats = heldBack.get(key);
     const limits: [string, number][] = [
       [surface, PER_SURFACE],
       ...(store ? [[`${surface} ${store}`, PER_STORE] as [string, number]] : []),
     ];
-    if (limits.some(([name, limit]) => (counts.get(name) ?? 0) >= limit)) return false;
+    if (seen.has(key) || limits.some(([name, limit]) => (counts.get(name) ?? 0) >= limit)) {
+      if (repeats !== undefined) heldBack.set(key, repeats + 1);
+      return null;
+    }
     seen.add(key);
     for (const [name] of limits) counts.set(name, (counts.get(name) ?? 0) + 1);
-    return true;
+    // Again at the end, so that the longest quiet one is forgotten first.
+    heldBack.delete(key);
+    heldBack.set(key, 0);
+    if (heldBack.size > MAX_REPEATING) heldBack.delete(heldBack.keys().next().value!);
+    return { repeats: repeats ?? 0 };
   };
+  /** For a store with statistics off: what happens meanwhile is never told. */
+  const forget = (report: ErrorReport) => void heldBack.delete(errorKey(report));
+  return { admit, forget };
 }
 
 /** The properties of PostHog's `$exception` event (posthog.com/docs/error-tracking/installation/manual). */

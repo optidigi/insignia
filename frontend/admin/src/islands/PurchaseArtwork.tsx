@@ -35,6 +35,7 @@ import { artworkRemoved, keepKnownNames } from '../shared/purchase-update.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { scrollInPage } from '../shared/scroll-in-page.ts';
+import { reportUsage } from '../shared/usage';
 import { attachmentReducer, initialAttachmentState } from './purchase-attachment-state';
 import '../styles/purchase-artwork.css';
 import ArtworkUpload from './ArtworkUpload';
@@ -187,8 +188,10 @@ function Placement({
       if (current !== generation.current || requestedIdentity !== latestIdentity.current) return;
       if (Date.parse(result.expiresAt) <= Date.now() || Date.parse(accessExpiresAt) <= Date.now())
         throw new Error('Artwork link expired');
-      if (kind === 'download') startOriginalArtworkDownload(result.url);
-      else if (previewOpen.current) setPreview({ ...result, identity: requestedIdentity });
+      if (kind === 'download') {
+        startOriginalArtworkDownload(result.url);
+        reportUsage('artwork_file_downloaded', { version: 'current' });
+      } else if (previewOpen.current) setPreview({ ...result, identity: requestedIdentity });
     } catch (e) {
       if (current === generation.current && requestedIdentity === latestIdentity.current) {
         // The shopper changed the artwork since this page read the order.

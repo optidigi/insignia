@@ -221,14 +221,14 @@ test('drops an event of an erased store and one that is not on the list', async 
 test('counts the same fact once', async () => {
   const { usage, sent } = setup();
   for (const once of ['revision-1', 'revision-1', 'revision-2'])
-    usage.track({ shopId }, 'product_published', {}, { once });
+    usage.track({ shopId }, 'product_published', { first: true }, { once });
   await usage.stop(2000);
   assert.equal(sent.length, 2);
   assert.notEqual(sent[0]?.uuid, sent[1]?.uuid);
 
   // Another process sends the same uuid, which PostHog can merge.
   const other = setup();
-  other.usage.track({ shopId }, 'product_published', {}, { once: 'revision-1' });
+  other.usage.track({ shopId }, 'product_published', { first: true }, { once: 'revision-1' });
   await other.usage.stop(2000);
   assert.equal(other.sent[0]?.uuid, sent[0]?.uuid);
 });
@@ -473,6 +473,54 @@ test('an outage reports each error once an hour per store, and forged crashes re
   await usage.stop(5000);
   const from = (surface: string) => sent.filter(({ properties }) => properties.surface === surface).length;
   assert.deepEqual([from('worker'), from('designer')], [3, 10]);
+});
+
+test('an error that goes out again says how often it was held back, also after the hour and the limit', async () => {
+  const { usage, sent, pass } = setup();
+  const crash = (line: number) =>
+    usage.reportError(browserErrorReport('designer', { type: 'Error', file: 'a.js', line, column: 1 }, { shopId }));
+  const hour = () => pass(60 * 60_000);
+  for (let times = 0; times < 4; times++) crash(1);
+  hour();
+  crash(1);
+  hour();
+  // Ten others use up this store's limit, so the first one is held back once more.
+  for (let line = 2; line <= 11; line++) crash(line);
+  crash(1);
+  hour();
+  crash(1);
+  hour();
+  crash(1);
+  await usage.stop(5000);
+  const repeats = sent
+    .filter(({ properties }) => JSON.stringify(properties.$exception_list).includes('"lineno":1,'))
+    .map(({ properties }) => properties.repeats);
+  assert.deepEqual(repeats, [undefined, 3, 1, undefined]);
+});
+
+test('what happened while a store had statistics off is not told afterwards', async () => {
+  let on = false;
+  const identity = {
+    analyticsId,
+    secret: Buffer.alloc(32, 7),
+    plan: null,
+    testStore: false,
+    features: null,
+  };
+  const { usage, sent, pass } = setup({ store: { identity: async () => (on ? identity : null) } });
+  const report = () =>
+    usage.reportError(browserErrorReport('admin', { type: 'Error', file: 'a.js', line: 1, column: 1 }, { shopId }));
+  report();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  for (let times = 0; times < 5; times++) report();
+  on = true;
+  pass(60 * 60_000);
+  report();
+  await usage.stop(2000);
+  assert.deepEqual(
+    sent.map(({ properties }) => properties.repeats),
+    [undefined],
+  );
 });
 
 test('a crash is reported without its message, and ends the process as before', async () => {

@@ -549,6 +549,8 @@ export function createPurchaseServices(input: {
         return (await purchaseArtworkPreview(scope(actor), file, artworkPorts())).url;
       });
       await currentAccess(actor);
+      const day = new Date().toISOString().slice(0, 10);
+      input.track?.({ shopId: actor.tenantShopId }, 'order_card_opened', {}, { once: day });
       return card;
     },
     async attach(

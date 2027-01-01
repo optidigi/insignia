@@ -12,8 +12,8 @@ const currentScreen = () => globalThis.document?.documentElement?.dataset.usageS
 
 async function send(report: { name: Name; properties: object } | { error: BrowserError }): Promise<void> {
   const { shopify } = window as unknown as { shopify?: { idToken?: () => Promise<string> } };
-  // Opening the plan page leaves this one, perhaps before App Bridge answers.
-  const held = 'name' in report && report.name === 'plan_page_opened' && heldSessionToken();
+  // These presses leave the page, perhaps before App Bridge answers.
+  const held = 'name' in report && ['plan_page_opened', 'plans_asked'].includes(report.name) && heldSessionToken();
   const token = held || (await shopify?.idToken?.());
   if (!token) return;
   await fetch('/api/admin/events', {
@@ -53,8 +53,10 @@ export function installUsage(): void {
       const link = event
         .composedPath()
         .find((node) => node instanceof Element && node.matches('s-link[href],s-button[href]'));
-      if (link instanceof Element && planPageUrl(link.getAttribute('href')))
-        reportUsage('plan_page_opened', { screen, automatic: false });
+      if (!(link instanceof HTMLElement)) return;
+      if (planPageUrl(link.getAttribute('href'))) reportUsage('plan_page_opened', { screen, automatic: false });
+      const reason = link.dataset.planReason as Properties<'plans_asked'>['reason'] | undefined;
+      if (reason) reportUsageOnce('plans_asked', { screen, reason });
     },
     true,
   );

@@ -291,6 +291,8 @@ test('merchant attaches verified upload, an order locked before stays locked, an
   await refreshPurchase(page);
   await replace.waitFor({ state: 'detached' });
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
+  const { named, start } = await usageReports(page);
+  await start('order');
   await downloadOriginal(page);
   denied = true;
   await page
@@ -301,6 +303,7 @@ test('merchant attaches verified upload, an order locked before stays locked, an
     .getByText('Your Shopify identity or permission could not be verified. Reopen from Shopify Admin.', { exact: true })
     .waitFor();
   assert.equal(await page.getByRole('button', { name: 'Download file', exact: true }).count(), 0);
+  assert.deepEqual(named('artwork_file_downloaded'), [{ version: 'current' }], 'a refused download is none');
   assert.equal(await page.getByText('USD 90,071,992,547,409.93', { exact: true }).count(), 0);
 });
 /** The order page with its artwork uploader open, over private storage whose answers each test controls. */
@@ -2760,6 +2763,8 @@ test('orders table queries every matching record for artwork triage and opens th
   const destination = new URL(required(await first.getAttribute('href')), base);
   assert.equal(destination.origin, base);
   assert.equal(destination.pathname, `/admin/orders/${id}`);
+  const { named, start } = await usageReports(page);
+  await start('orders');
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page
     .locator('s-choice-list[name="orders-artwork-status"]')
@@ -2793,6 +2798,30 @@ test('orders table queries every matching record for artwork triage and opens th
   await page.getByRole('link', { name: '#1004', exact: true }).waitFor();
   assert.equal(await page.getByRole('link', { name: '#1001', exact: true }).count(), 0);
   assert.equal(requests.at(-1)?.get('artwork'), 'unavailable');
+  for (const text of ['Jan', 'Jansen']) {
+    await page.getByRole('searchbox').first().fill(text);
+    await until(() => requests.at(-1)?.get('q') === text);
+  }
+  const choose = (list: string, value: string) =>
+    page
+      .locator(`s-choice-list[name="${list}"]`)
+      .evaluate((element: HTMLElementTagNameMap['s-choice-list'], chosen) => {
+        element.values = [chosen];
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      }, value);
+  await choose('orders-date-sort', 'date-asc');
+  await until(() => requests.at(-1)?.get('sort') === 'date-asc');
+  await until(() => named('list_filtered').length === 2);
+  assert.deepEqual(
+    named('list_filtered'),
+    ['artwork', 'search'].map((by) => ({ screen: 'orders', by })),
+    'sorting is no filter',
+  );
+  await page.getByRole('searchbox').first().fill('');
+  await page.getByRole('link', { name: '#1004', exact: true }).waitFor();
+  await choose('orders-order-date', '7');
+  await until(() => named('list_filtered').length === 3);
+  assert.deepEqual(named('list_filtered')[2], { screen: 'orders', by: 'date' });
 });
 
 test('the orders list shows Shopify’s shipping status, in a column staff can hide (#1306)', {

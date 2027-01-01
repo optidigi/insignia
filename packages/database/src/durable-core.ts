@@ -44,6 +44,7 @@ import {
   isConfigInEffect,
   listConfiguredProducts,
   type PublishedProduct,
+  publishedBefore,
   readConfigSummaries,
 } from './repositories/config-summary.js';
 import { type CurrentPublication, currentPublication } from './repositories/current-publication.js';
@@ -236,6 +237,8 @@ export interface DurableCore {
     hasPublished(shopId: string): Promise<boolean>;
     /** Publishing again never moves it. */
     firstPublishedAt(shopId: string): Promise<string | null>;
+    /** Whether this setup was live with another revision, also before a reinstall. */
+    publishedBefore(shopId: string, configId: string, revisionId: string): Promise<boolean>;
     inEffect(shopId: string, configId: string, transaction?: DurableTransaction): Promise<boolean>;
     /** Those of these product numbers whose customization is certainly off: nothing of them is published. */
     certainlyOff(shopId: string, productNumbers: readonly string[]): Promise<string[]>;
@@ -558,6 +561,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       listProducts: (shopId, input) => listConfiguredProducts(database, shopId, input),
       hasPublished: (shopId) => hasPublishedConfig(database, shopId),
       firstPublishedAt: (shopId) => firstPublishedAt(database, shopId),
+      publishedBefore: (shopId, configId, revisionId) => publishedBefore(database, shopId, configId, revisionId),
       inEffect: async (shopId, configId, handle) =>
         isConfigInEffect(handle ? resolve(handle) : database, shopId, configId),
       certainlyOff: (shopId, productNumbers) => certainlyOff(database, shopId, productNumbers),

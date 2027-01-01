@@ -65,7 +65,10 @@ test('anything but one listed browser event is dropped before the session is loo
   const authenticate = () => assert.fail('no work for a refused body');
   for (const body of [
     { name: 'order_recorded', properties: { result: 'MATCHED', test_order: false, artwork_to_follow: false } },
-    { name: 'product_published', properties: {} },
+    { name: 'product_published', properties: { first: true } },
+    { name: 'order_card_opened', properties: {} },
+    { name: 'artwork_email_sent', properties: {} },
+    { name: 'plans_asked', properties: { screen: 'orders', reason: 'Shirt for Jan' } },
     { name: 'store_uninstalled', properties: {} },
     { ...opened, properties: { screen: 'home', url: 'https://example.com' } },
     { ...opened, properties: { screen: 'Shirt for Jan' } },

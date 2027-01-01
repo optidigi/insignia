@@ -141,9 +141,16 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
         { id: 'e2', name: null, first_seen: '2026-12-28T10:00:00+00:00', last_seen: '2026-12-28T10:00:00+00:00' },
       ],
     });
+  const repeatsOf: string[] = [];
+  let repeats = () => Response.json({ results: [['e1', 20]] });
   const asked: [string, RequestInit][] = [];
   const posthog = createPostHog({ key: 'phx_test', project: '7' }, (async (url: string, init: RequestInit) => {
-    if (url.endsWith('/query/')) return stores();
+    if (url.endsWith('/query/')) {
+      const { name, query } = JSON.parse(String(init.body));
+      if (name !== 'dashboard_crash_repeats') return stores();
+      repeatsOf.push(query.query.includes("!= 'true'") ? 'live' : 'test');
+      return repeats();
+    }
     asked.push([url, init]);
     return answer();
   }) as typeof fetch);
@@ -156,7 +163,7 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
     crashes.state === 'read' &&
       crashes.groups.map(({ title, times, stores, lastSeenAt, days }) => [title, times, stores, lastSeenAt, days]),
     [
-      ['TypeError', 4, 2, '2026-12-28T11:00:00.000Z', [1, 3]],
+      ['TypeError', 24, 2, '2026-12-28T11:00:00.000Z', [1, 3]],
       ['Without a name', 0, 0, '2026-12-28T10:00:00.000Z', []],
     ],
   );
@@ -167,8 +174,11 @@ test('crash groups are asked once a minute, and a failure is told instead of an 
   await read('live');
   assert.equal(asked.length, 1);
   stores = () => new Response('', { status: 403 });
+  repeats = () => new Response('', { status: 403 });
   const own = await read('test');
   assert.deepEqual(own.state === 'read' && own.groups.map(({ analyticsIds }) => analyticsIds), [[], []]);
+  assert.deepEqual(own.state === 'read' && own.groups.map(({ times }) => times), [4, 0], 'then what PostHog has');
+  assert.deepEqual(repeatsOf, ['live', 'test']);
   await read('test');
   assert.deepEqual(
     asked.map(([, { body }]) => JSON.parse(String(body)).filterGroup),
