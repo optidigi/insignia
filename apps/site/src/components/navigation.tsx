@@ -1,10 +1,12 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 export type Lang = 'en' | 'nl';
 export type Translate = (en: string, nl: string) => string;
 /** `translated` is the address of the same page in the other language. */
 type Navigation = { lang: Lang; translated: string; switchLanguage?: (e: MouseEvent) => void };
+/** Opens each demo on the home page. */
+export type OpenDemo = Record<'shopper' | 'store', (e?: MouseEvent) => void>;
 const paths: Record<string, string> = {
   arrow: 'M4 12h16m-6-6 6 6-6 6',
   up: 'M5 19 19 5M6 5h13v13',
@@ -23,6 +25,8 @@ const paths: Record<string, string> = {
   download: 'M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5',
   plus: 'M4 12h16m-8-8v16',
   move: 'M12 2v20M2 12h20m-4-4 4 4-4 4m-12 0-4-4 4-4m2-2 4-4 4 4m0 12-4 4-4-4',
+  store: 'M4 10v11h16V10M9 21v-6h6v6M4 3h16l2 5a3 3 0 0 1-6.7 0 3.3 3.3 0 0 1-6.6 0A3 3 0 0 1 2 8Z',
+  down: 'm6 9 6 6 6-6',
   mail: 'M3 5h18v14H3ZM3 6l9 7 9-7',
   menu: 'M3 6h18M3 12h18M3 18h18',
   layers: 'm2 8 10-5 10 5-10 5ZM2 12l10 5 10-5M2 16l10 5 10-5',
@@ -81,11 +85,13 @@ const linkLabels = [
   ['pricing', 'Pricing', 'Prijzen'],
   ['faq', 'FAQ', 'Vragen'],
 ];
-export function Header({ lang, translated, switchLanguage }: Navigation) {
+export function Header({ lang, translated, switchLanguage, openDemo }: Navigation & { openDemo?: OpenDemo }) {
   const t: Translate = (en, nl) => (lang === 'en' ? en : nl);
   const other = t('nl', 'en');
   const routes = pathsFor(lang);
   const [menu, toggle] = useState(false);
+  const demos = useRef<HTMLDetailsElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [dark, setDark] = useState(false);
   useEffect(() => {
     setDark(document.documentElement.dataset.theme === 'dark');
@@ -109,17 +115,42 @@ export function Header({ lang, translated, switchLanguage }: Navigation) {
       localStorage.setItem('site-theme', dark ? 'light' : 'dark');
     } catch {}
   }
+  // Links, so that they also work from another page and without scripts.
+  const choices = [
+    [
+      'shopper',
+      'demo',
+      'shirt',
+      t('Try as a shopper', 'Probeer als klant'),
+      t('Design a T-shirt', 'Ontwerp een T-shirt'),
+    ],
+    [
+      'store',
+      'setup',
+      'store',
+      t('Try as a store owner', 'Probeer als winkelier'),
+      t('Set up a product', 'Stel een product in'),
+    ],
+  ] as const;
+  /** Closes what is open and puts the focus on its button. */
+  function leave() {
+    toggle(false);
+    demos.current!.open = false;
+    (menu ? menuButton.current : demos.current!.querySelector('summary'))!.focus();
+  }
+  // The list on a phone shows both demos at once.
+  useLayoutEffect(() => {
+    demos.current!.open = menu;
+    if (menu) demos.current!.querySelector('summary')!.focus();
+  }, [menu]);
   useEffect(() => {
-    if (!menu) return;
-    document.querySelector<HTMLElement>('header nav a')?.focus();
     function dismiss(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        toggle(false);
-        document.querySelector<HTMLElement>('#menu')?.focus();
-      }
+      if (e.key === 'Escape' && (menu || demos.current!.open)) leave();
     }
     function outside(e: Event) {
-      if (e.target instanceof Element && !e.target.closest('header')) toggle(false);
+      if (!(e.target instanceof Element)) return;
+      if (!e.target.closest('header')) toggle(false);
+      if (!menu && !demos.current!.contains(e.target)) demos.current!.open = false;
     }
     document.addEventListener('keydown', dismiss);
     document.addEventListener('pointerdown', outside);
@@ -131,14 +162,40 @@ export function Header({ lang, translated, switchLanguage }: Navigation) {
     };
   }, [menu]);
   return (
-    <header>
+    <header class="bar">
       <a class="skip" href="#main">
         {t('Skip to content', 'Naar de inhoud')}
       </a>
       <div class="wrap">
         <Brand home={routes.home} />
         <nav id="navigation" class={menu ? 'open' : ''} aria-label={t('Main navigation', 'Hoofdnavigatie')}>
-          {linkLabels.map(([id, en, nl]) => (
+          <details class="demoMenu" ref={demos}>
+            <summary>
+              Demo
+              <I n="down" />
+            </summary>
+            <div class="demos">
+              {choices.map(([demo, section, icon, name, what]) => (
+                <a
+                  href={`${routes.home}?demo=${demo}#${section}`}
+                  onClick={(e) => {
+                    if (!openDemo || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                    e.preventDefault();
+                    // First, because a closing demo gives the focus back to where it was.
+                    leave();
+                    openDemo[demo](e);
+                  }}
+                >
+                  <I n={icon} />
+                  <span>
+                    <b>{name}</b>
+                    {what}
+                  </span>
+                </a>
+              ))}
+            </div>
+          </details>
+          {linkLabels.slice(1).map(([id, en, nl]) => (
             <a href={routes.home + '#' + id} onClick={() => toggle(false)}>
               {t(en, nl)}
             </a>
@@ -168,6 +225,7 @@ export function Header({ lang, translated, switchLanguage }: Navigation) {
           <button
             type="button"
             id="menu"
+            ref={menuButton}
             aria-label="Menu"
             aria-expanded={menu}
             aria-controls="navigation"

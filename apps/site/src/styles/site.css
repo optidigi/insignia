@@ -45,6 +45,9 @@
   --state: 0.2s;
   --move: 0.28s;
   --out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* The height of the bar, and how much of it stays over the page. */
+  --bar: 74px;
+  --over: 0px;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -139,7 +142,7 @@ dl div {
   align-items: center;
 }
 header .wrap {
-  height: 74px;
+  height: var(--bar);
   justify-content: space-between;
 }
 #site .brand {
@@ -162,6 +165,80 @@ header nav {
   font-weight: 600;
   font-size: 15px;
 }
+.demoMenu {
+  position: relative;
+}
+.demoMenu summary {
+  gap: 4px;
+  font-weight: inherit;
+  border-radius: 6px;
+  /* A larger target than the word, without moving the bar. */
+  padding: 12px 8px;
+  margin: -12px -8px;
+}
+#site .demoMenu summary svg {
+  width: 16px;
+  height: 16px;
+}
+#site .demoMenu[open] summary svg {
+  transform: rotate(180deg);
+}
+.demos {
+  position: absolute;
+  top: calc(100% + 33px);
+  left: -24px;
+  width: max-content;
+  padding: 8px;
+  display: grid;
+  gap: 2px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 18px 44px #0830802e;
+}
+#site .demos a {
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 11px 22px 11px 12px;
+  border-radius: 12px;
+}
+#site .demos a > svg {
+  box-sizing: content-box;
+  padding: 11px;
+  border-radius: 11px;
+  background: var(--tint);
+  color: var(--link);
+}
+.demos span {
+  display: grid;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.demos b {
+  font-size: 15px;
+  font-weight: 680;
+  color: var(--text);
+}
+/* On a low screen, or one that is zoomed in a lot, the bar would take too much of the page. */
+@media (min-height: 400px) {
+  :root {
+    --over: var(--bar);
+    scroll-padding-top: var(--over);
+  }
+  header.bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--bg);
+    box-shadow: 0 1px 0 var(--line);
+  }
+  /* The sections have a lot of room above their headings already. */
+  .block {
+    scroll-margin-top: -40px;
+  }
+}
 .actions {
   font-size: 14px;
   font-weight: 650;
@@ -176,9 +253,14 @@ header nav {
 }
 @media (hover: hover) {
   #site nav a:hover,
+  .demoMenu summary:hover,
   #site footer a:hover {
     text-decoration: underline;
     text-underline-offset: 5px;
+  }
+  #site .demos a:hover {
+    background: var(--surface);
+    text-decoration: none;
   }
 }
 #site .access {
@@ -1348,22 +1430,57 @@ td svg {
   .wrap {
     width: 90%;
   }
-  header .wrap {
-    height: 66px;
+  :root {
+    --bar: 66px;
   }
   #site #menu {
     display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
   }
   header nav {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
     margin-left: 0;
     position: absolute;
-    top: 66px;
+    top: var(--bar);
     left: 0;
     right: 0;
+    max-height: calc(100dvh - var(--bar));
+    overflow: auto;
+    overscroll-behavior: contain;
     background: var(--bg);
-    padding: 16px 0;
-    justify-content: center;
+    padding: 4px 5% 12px;
+    border-radius: 0 0 20px 20px;
+    box-shadow: 0 24px 40px #06102433;
+    font-size: 17px;
     z-index: 4;
+  }
+  #site nav > a,
+  .demoMenu summary {
+    justify-content: flex-start;
+    min-height: 52px;
+  }
+  #site nav > a {
+    border-top: 1px solid var(--line);
+  }
+  .demoMenu summary {
+    justify-content: space-between;
+    margin: 0;
+    padding: 0;
+  }
+  .demos {
+    position: static;
+    width: auto;
+    margin-bottom: 10px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  #site .demos a {
+    padding: 8px 0;
   }
   header nav:not(.open) {
     display: none;
@@ -1562,12 +1679,8 @@ td svg {
   }
 }
 @media (max-width: 620px) {
-  header .wrap {
-    height: 62px;
-  }
-  header nav {
-    top: 62px;
-    font-size: 14px;
+  :root {
+    --bar: 62px;
   }
   #site .brand {
     font-size: 20px;
@@ -2157,8 +2270,8 @@ footer {
   border-radius: 19px;
   border: 1px solid var(--line);
   position: sticky;
-  top: 24px;
-  max-height: calc(100dvh - 48px);
+  top: calc(var(--over) + 24px);
+  max-height: calc(100dvh - var(--over) - 48px);
   overflow: auto;
   font-size: 15px;
 }
