@@ -600,7 +600,7 @@ To read the rollback to release 37 back: `maxLineFlags` 3, `maxLines` 32 and the
 
 **Rollback:**
 - **Shopify and profile.** To release 37, in this order, because its Functions refuse more than 32 customized lines or 10,000 pieces:
-  1. Revert the infra pull request that selected `@VERSION_TAG@`, with the current image pins, and wait until web and worker run `prod-release37-c8f1665a-20261230`.
+  1. Revert the infra pull request that selected `prod-release47-15a81e94-20270101`, with the current image pins, and wait until web and worker run `prod-release37-c8f1665a-20261230`.
   2. At once after that, from the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-release37-c8f1665a-20261230 --allow-updates`.
 
   A shopper with a larger cart can't check out any more and has to make it smaller. Going back with the images has [its own limits](#rollback-limits).

@@ -49,7 +49,7 @@ const NO_MARKET_BUILD: FunctionBuild = Object.freeze({
 });
 /** Takes 64 customized lines of 500,000 pieces each; earlier builds take 32 lines and 10,000 pieces in the cart. */
 const LARGER_ORDERS_BUILD: FunctionBuild = Object.freeze({
-  sourceCommit: '@FUNCTIONS_SOURCE@',
+  sourceCommit: '4cfe9c8d46dba107539ed5ab331c8d707e0bf06d',
   apiVersion: '2026-10',
   transform: { inputQuerySha256: '184dc3b7a97710870e8ef997e3081d9ea4c87e53ef072b01dc95b821d8d5637b' },
   validation: { inputQuerySha256: '97c24e927f28dd71985958d52c834c23745c2ad30d4915eb213ee7a723b7e475' },
@@ -70,8 +70,8 @@ interface ReleaseProfileEntry {
  * newest. To add one, follow deployment/m5-runtime/README.md, "Adding a release profile". */
 const entries = [
   {
-    name: '@VERSION_TAG@',
-    activeVersionRef: '@VERSION_ID@',
+    name: 'prod-release47-15a81e94-20270101',
+    activeVersionRef: '1320150761473',
     functions: LARGER_ORDERS_BUILD,
     app: SHOPIFY_APPS.production,
     maxLineFlags: 3,

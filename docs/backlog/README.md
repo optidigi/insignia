@@ -19,7 +19,6 @@ From the first real merchant on, a new Shopify version must first be tried with 
 
 Built: 64 customized lines of 500,000 pieces each ([limits](../architecture/CART-LINE-V3.md#limits)). Open:
 
-- **After release,** the [help page](../../apps/site/src/components/support.tsx) still names 32 combinations and 10,000 items. Change it once production runs a profile with `maxLines` 64.
 - **Once no rollback target has `maxLines` 32,** remove `EARLIER_CART_CAPACITY` and `maxLines`. Take the two unread numbers out of the published configuration too.
 - **More lines, only if shoppers really reach the limit.** The dashboard counts it as "Too many designs in the cart". One signed list per cart instead of a proof per line fits 120 to 150 lines, but rebuilds the price protection.
 
