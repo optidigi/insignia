@@ -2809,6 +2809,13 @@ test('orders table queries every matching record for artwork triage and opens th
         element.values = [chosen];
         element.dispatchEvent(new Event('change', { bubbles: true }));
       }, value);
+  // While the list loads, it takes no other choice of order or date.
+  const loaded = () =>
+    page
+      .locator('s-checkbox[accessibilitylabel="Select all shown orders"]:not([disabled])')
+      .first()
+      .waitFor({ state: 'attached' });
+  await loaded();
   await choose('orders-date-sort', 'date-asc');
   await until(() => requests.at(-1)?.get('sort') === 'date-asc');
   await until(() => named('list_filtered').length === 2);
@@ -2818,7 +2825,8 @@ test('orders table queries every matching record for artwork triage and opens th
     'sorting is no filter',
   );
   await page.getByRole('searchbox').first().fill('');
-  await page.getByRole('link', { name: '#1004', exact: true }).waitFor();
+  await until(() => requests.at(-1)?.has('q') === false);
+  await loaded();
   await choose('orders-order-date', '7');
   await until(() => named('list_filtered').length === 3);
   assert.deepEqual(named('list_filtered')[2], { screen: 'orders', by: 'date' });
