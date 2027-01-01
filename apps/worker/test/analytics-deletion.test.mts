@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createAnalyticsDeletion } from '../dist/analytics-deletion.js';
+import { createAnalyticsDeletion, createVisitorDeletion } from '../dist/analytics-deletion.js';
 import { AnalyticsUnavailableError } from '../dist/failure-detail.js';
 
 const store = '3a5f3c8e-7d4b-4c57-9b57-0d7f5f0a8a11';
@@ -105,4 +105,51 @@ test('only an answer that PostHog could not give counts as temporary', async () 
   assert.equal(await failure(configured, status(401)), false);
   assert.equal(await failure(configured, async () => new Response('<html>')), false);
   assert.equal(await failure({}, status(200)), false);
+});
+
+test('visitors of the site are deleted from their own project with events and recordings, or stay due', async () => {
+  const visitor = '00000000-0000-4000-8000-000000000001';
+  const own = { POSTHOG_DELETION_KEY: 'phx_synthetic', POSTHOG_SITE_PROJECT_ID: '8' };
+  async function run(env: NodeJS.ProcessEnv, answer: unknown, status = 202, ids = [visitor]) {
+    const done: string[] = [];
+    const requests: { url: string; body: unknown }[] = [];
+    const failed = await createVisitorDeletion({
+      env,
+      visitors: {
+        forget: async () => {},
+        claimDeletions: async () => ids,
+        deleted: async (deleted) => void done.push(...deleted),
+      },
+      fetch: async (url, init) => {
+        requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        return Response.json(answer, { status });
+      },
+    })
+      .runOnce()
+      .then(
+        () => false,
+        () => true,
+      );
+    return { done, failed, requests };
+  }
+  assert.deepEqual(await run(own, { persons_found: 1, deletion_errors: [] }), {
+    done: [visitor],
+    failed: false,
+    requests: [
+      {
+        url: 'https://eu.posthog.com/api/projects/8/persons/bulk_delete/',
+        body: { distinct_ids: [visitor], delete_events: true, delete_recordings: true },
+      },
+    ],
+  });
+  for (const [env, answer, status] of [
+    [own, { deletion_errors: [{ person_uuid: visitor, step: 'events' }] }, 202],
+    [own, {}, 202],
+    [own, {}, 403],
+    [configured, { deletion_errors: [] }, 202],
+  ] as const) {
+    const { done, failed } = await run(env, answer, status);
+    assert.deepEqual([done, failed], [[], true]);
+  }
+  assert.deepEqual(await run({}, {}, 202, []), { done: [], failed: false, requests: [] });
 });

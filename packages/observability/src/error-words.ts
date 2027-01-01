@@ -128,6 +128,13 @@ const CLASSES: Record<RuntimeErrorClass, Story> = {
     todo: `Check Insignia’s key in PostHog. If it works: ${COPY_REPORT}`,
     next: 'Check the key in PostHog',
   },
+  VISITOR_DELETION_UNAVAILABLE: {
+    title: 'PostHog didn’t delete a website visitor',
+    what: 'Someone withdrew their yes to cookies, and PostHog still has what they did on our website. It is tried again.',
+    state: 'bad',
+    todo: `Check in PostHog that the key of Insignia still works. If it does: ${COPY_REPORT}`,
+    next: 'Check the key in PostHog',
+  },
   DESIGNER_DAYS_UNAVAILABLE: {
     title: 'Statistics of the Designer aren’t sent',
     what: 'Some days are missing in our numbers.',

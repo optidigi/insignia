@@ -2,7 +2,7 @@ import { createAdminReadCredentialSource } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
 import { createUsageTracking, reportProcessErrors } from '@insignia/observability';
 import { createShopifyOfflineRefreshTransport, readShopifyOrder, readShopifyOrderChanges } from '@insignia/shopify';
-import { createAnalyticsDeletion } from './analytics-deletion.js';
+import { createAnalyticsDeletion, createVisitorDeletion } from './analytics-deletion.js';
 import { loadCredentialKeys, resolveWorkerHealthHost } from './config.js';
 import { createWorkerDatabase } from './database.js';
 import { createDesignerDays } from './designer-days.js';
@@ -141,6 +141,7 @@ if (process.argv.includes('--diagnostic')) {
     productPresence,
     leftoverProductFields,
     analyticsDeletion: createAnalyticsDeletion({ store: core.storeAnalytics, env: process.env }),
+    visitorDeletion: createVisitorDeletion({ visitors: core.siteVisitors, env: process.env }),
     designerDays: createDesignerDays({ store: core.storeAnalytics, track: usage.track }),
   });
   const checkSchemaLedger = createSchemaLedgerCheck({ database: pool, logger: queue.observability.logger });

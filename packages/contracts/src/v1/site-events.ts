@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { event } from './event-schema.js';
 
 /** Goes up when the cookie question changes its purposes or recipients. Everyone is then asked again. */
-export const SITE_QUESTION_VERSION = 1;
+export const SITE_QUESTION_VERSION = 1 as const;
 
 export const SITE_PAGES = ['home', 'support', 'privacy', 'terms'] as const;
 /** The parts of Home, from top to bottom. */
@@ -63,3 +63,15 @@ export const SiteReportSchema = z.strictObject({ event: SiteEventSchema, ...cont
 export type SiteReport = z.infer<typeof SiteReportSchema>;
 /** Our server adds these. `country`: two letters, null when it isn't known. */
 export type SiteEventContext = Omit<SiteReport, 'event'> & { device: 'phone' | 'computer'; country: string | null };
+
+/** The answer to the cookie question (`POST /api/site/choice`). `counting`: no objection to the events above. */
+export const SiteChoiceSchema = z
+  .strictObject({
+    version: z.literal(SITE_QUESTION_VERSION),
+    language: z.enum(['en', 'nl']),
+    statistics: z.boolean(),
+    recordings: z.boolean(),
+    counting: z.boolean(),
+  })
+  .refine(({ statistics, recordings }) => statistics || !recordings);
+export type SiteChoice = z.infer<typeof SiteChoiceSchema>;

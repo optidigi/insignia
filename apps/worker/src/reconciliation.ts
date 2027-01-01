@@ -27,6 +27,7 @@ export function createWorkerReconciliation(input: {
   productPresence?: { runOnce(): Promise<unknown> };
   leftoverProductFields?: { runOnce(stopping?: () => boolean): Promise<unknown> };
   analyticsDeletion?: { runOnce(): Promise<void> };
+  visitorDeletion?: { runOnce(): Promise<void> };
   designerDays?: { runOnce(): Promise<void> };
   clock?: () => Date;
 }) {
@@ -143,12 +144,13 @@ export function createWorkerReconciliation(input: {
   const analytics = pass([
     { errorClass: 'DESIGNER_DAYS_UNAVAILABLE', run: () => input.designerDays?.runOnce() },
     { errorClass: 'ANALYTICS_DELETION_UNAVAILABLE', run: () => input.analyticsDeletion?.runOnce() },
+    { errorClass: 'VISITOR_DELETION_UNAVAILABLE', run: () => input.visitorDeletion?.runOnce() },
   ]);
   const runOnce = () => {
     if (stopped) return Promise.resolve();
     const currentMaintenance = maintenance();
     const sweeping = input.productPresence || input.leftoverProductFields;
-    const measuring = input.analyticsDeletion || input.designerDays;
+    const measuring = input.analyticsDeletion || input.visitorDeletion || input.designerDays;
     if (!input.purchases && !sweeping && !measuring) return currentMaintenance;
     const passes = [currentMaintenance];
     if (input.purchases) passes.push(purchases());

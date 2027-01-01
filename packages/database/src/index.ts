@@ -69,6 +69,7 @@ export {
   type WebhookQueueHandoffOutcome,
   type WebhookQueueHandoffState,
 } from './repositories/shopify-webhooks.js';
+export type { SiteVisitorsRepository } from './repositories/site-visitors.js';
 export type { StoreAnalytics, StoreAnalyticsRepository } from './repositories/store-analytics.js';
 export type { Operator, OperatorChange, StoresChange, SwitchList } from './repositories/store-switches.js';
 export type {

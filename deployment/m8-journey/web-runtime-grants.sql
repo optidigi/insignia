@@ -133,6 +133,12 @@ DO $$ BEGIN
   IF to_regclass('public.designer_days') IS NOT NULL THEN
     GRANT SELECT, INSERT, UPDATE(counts), DELETE ON public.designer_days TO insignia_runtime;
   END IF;
+  -- Visitors of the marketing site who said yes to cookies, or withdrew it. Their deletion is the worker's.
+  IF to_regclass('public.site_visitors') IS NOT NULL THEN
+    REVOKE ALL ON public.site_visitors FROM insignia_runtime;
+    GRANT SELECT, INSERT(question_version, language, recordings), UPDATE(withdrawn_at, delete_at)
+      ON public.site_visitors TO insignia_runtime;
+  END IF;
 END $$;
 -- Features per store on top of the plan: only the dashboard changes them, and only it sees who did. The base grants of a
 -- new login cover every table, so take those back. The last plan seen is web's own.
