@@ -37,7 +37,15 @@ type NotRead = { state: 'off' | 'failed' };
 /** From a project of its own in PostHog, so each of the two can be missing. `full`: there are more visits or visitors
  * than we read. */
 export type AllowedUse =
-  NotRead | { state: 'read'; full: boolean; stays: Stay[]; visitors: Visitor[]; recordings: string; heatmap: string };
+  | NotRead
+  | {
+      state: 'read';
+      full: { stays: boolean; visitors: boolean };
+      stays: Stay[];
+      visitors: Visitor[];
+      recordings: string;
+      heatmap: string;
+    };
 /** `since`: the first UTC day with a visit, null before the first one. */
 export type WebsiteUse =
   NotRead | { state: 'read'; since: string | null; visits: VisitGroup[]; events: EventCount[]; allowed: AllowedUse };
@@ -70,12 +78,13 @@ export type WebsiteNumbers = {
   allowed:
     | NotRead
     | (Omit<Extract<AllowedUse, { state: 'read' }>, 'stays'> & {
-        /** Visits of which we know where on Home they ended. This, `seconds` and `cities` are empty when `full`. */
+        /** Visits of which we know where on Home they ended. This and `seconds` are empty when `full.stays`. */
         ended: number;
         /** The middle one of all visits, null without any. */
         seconds: number | null;
         parts: Record<Part, { left: number; seconds: number | null }>;
         returned: number;
+        /** Empty when `full.visitors`. */
         cities: Named<string | null>[];
       });
 };
@@ -109,7 +118,7 @@ export const cameBack = ({ visits }: Visitor) => visits > 1;
 function countAllowed(use: AllowedUse): WebsiteNumbers['allowed'] {
   if (use.state !== 'read') return use;
   const { full, visitors } = use;
-  const stays = full ? [] : use.stays;
+  const stays = full.stays ? [] : use.stays;
   return {
     ...use,
     ended: stays.filter(({ last }) => last).length,
@@ -119,7 +128,7 @@ function countAllowed(use: AllowedUse): WebsiteNumbers['allowed'] {
       seconds: median(stays.flatMap(({ parts }) => parts[part] || [])),
     })),
     returned: visitors.filter(cameBack).length,
-    cities: tally(full ? [] : visitors, ({ city }) => city),
+    cities: tally(full.visitors ? [] : visitors, ({ city }) => city),
   };
 }
 export function countWebsite(use: WebsiteUse, newStores: Compared, now: Date, period: Period): Website {

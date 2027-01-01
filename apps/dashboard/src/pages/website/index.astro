@@ -112,8 +112,8 @@ const agreed = said && ` · on in ${said}${said.endsWith('%') ? ' of' : ''} answ
                 ) : (
                   <Fragment>
                     <div class="figures">
-                      <Figure value={amountText(allowed.visitors.length, allowed.full)} name={allowed.visitors.length === 1 ? 'visitor' : 'visitors'} note="" />
-                      <Figure value={amountText(allowed.returned, allowed.full)} name="came back" note="" />
+                      <Figure value={amountText(allowed.visitors.length, allowed.full.visitors)} name={allowed.visitors.length === 1 ? 'visitor' : 'visitors'} note="" />
+                      <Figure value={amountText(allowed.returned, allowed.full.visitors)} name="came back" note="" />
                       <Figure value={timeText(allowed.seconds)} name="on the site" note="typical visit" />
                     </div>
                     {allowed.cities.length > 0 && <div class="plot border-t">

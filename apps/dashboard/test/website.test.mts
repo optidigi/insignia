@@ -51,8 +51,8 @@ const use = (more: Partial<Extract<WebsiteUse, { state: 'read' }>> = {}): Websit
   ...more,
 });
 const ID = '0b9c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3';
-const visitorRow = (device: string, from: string | null, visits: unknown = 3) => [
-  ...[ID, 'NL', 'Utrecht', device, from, visits, Date.parse('2027-02-20T10:00:00Z') / 1000],
+const visitorRow = (device: string, from: string | null, visits: unknown = 3, city = 'Utrecht') => [
+  ...[ID, 'NL', city, device, from, visits, Date.parse('2027-02-20T10:00:00Z') / 1000],
   ...[0, 1, 2],
 ];
 const links = { state: 'read', recordings: '', heatmap: '' } as const;
@@ -90,7 +90,9 @@ test('visitors, time and where they leave come only from those with statistics a
   const stay = (last: Stay['last'], top: number, seconds: number): Stay => ({ last, parts: { top }, seconds });
   const stays = [stay('top', 4, 10), stay('pricing', 0, 500), stay('top', 8, 30), stay(null, 0, 20)];
   const visitors = [visitor(1), visitor(3, { city: null }), visitor(2)];
-  const { allowed, visits } = read(use({ allowed: { ...links, full: false, stays, visitors } }));
+  const { allowed, visits } = read(
+    use({ allowed: { ...links, full: { stays: false, visitors: false }, stays, visitors } }),
+  );
   assert.ok(allowed.state === 'read');
   assert.equal(visits.now, 7);
   // One of the four visits never opened Home.
@@ -105,13 +107,22 @@ test('visitors, time and where they leave come only from those with statistics a
   ]);
 });
 
-test('with more visitors than are read, nothing is shown as if it were complete', () => {
+test('with more visits or visitors than are read, only what comes from them isn’t shown as if it were complete', () => {
   const stays: Stay[] = [{ last: 'top', parts: { top: 4 }, seconds: 10 }];
-  const { allowed } = read(use({ allowed: { ...links, full: true, stays, visitors: [visitor(2)] } }));
-  assert.ok(allowed.state === 'read');
-  const { ended, seconds, parts, cities, returned } = allowed;
-  assert.deepEqual({ ended, seconds, cities, returned }, { ended: 0, seconds: null, cities: [], returned: 1 });
-  assert.deepEqual(parts.top, { left: 0, seconds: null });
+  const shown = (full: { stays: boolean; visitors: boolean }) => {
+    const { allowed } = read(use({ allowed: { ...links, full, stays, visitors: [visitor(2)] } }));
+    assert.ok(allowed.state === 'read');
+    const { ended, seconds, parts, cities, returned } = allowed;
+    return { ended, seconds, top: parts.top, cities: cities.length, returned };
+  };
+  assert.deepEqual(shown({ stays: true, visitors: false }), {
+    ...{ ended: 0, seconds: null, top: { left: 0, seconds: null } },
+    ...{ cities: 1, returned: 1 },
+  });
+  assert.deepEqual(shown({ stays: false, visitors: true }), {
+    ...{ ended: 1, seconds: 10, top: { left: 1, seconds: 4 } },
+    ...{ cities: 0, returned: 1 },
+  });
   assert.deepEqual([amountText(5000, true), amountText(5000, false)], ['5,000+', '5,000']);
 });
 
@@ -146,7 +157,7 @@ test('everyone’s events and those of visitors with statistics allowed are aske
     ],
     site_section_seen: [['site_section_seen', 'top', 5, 2]],
     web_sections_read: [['top', 12, null, 0, 0, 0, 0, 40, 0, 0, 0]],
-    distinct_id: [visitorRow('Mobile', 'www.google.com')],
+    distinct_id: [visitorRow('phone', 'www.google.com')],
   };
   let answers = good;
   const send = (async (url: string, init: RequestInit) => {
@@ -169,7 +180,7 @@ test('everyone’s events and those of visitors with statistics allowed are aske
     events: [event('site_section_seen', 'top', 5, 2)],
     allowed: {
       state: 'read',
-      full: false,
+      full: { stays: false, visitors: false },
       recordings: 'https://eu.posthog.com/project/8/replay/home',
       heatmap: 'https://eu.posthog.com/project/8/heatmaps',
       stays: [
@@ -205,7 +216,7 @@ test('everyone’s events and those of visitors with statistics allowed are aske
   // The same event can arrive twice, and a forged one can say any number.
   assert.match(
     asked[2]?.question ?? '',
-    /any\(toInt\(properties\.seconds_top\)\) AS s_top.* GROUP BY uuid \) GROUP BY visit/,
+    /any\(toInt\(properties\.seconds_top\)\) AS s_top.* GROUP BY uuid \) \) WHERE name = 'web_sections_read' AND notEmpty\(visit\) GROUP BY visit/,
   );
   assert.match(asked[2]?.question ?? '', /sumIf\(s_top, s_top >= 0 AND s_top <= 300\)/);
   assert.match(asked[2]?.question ?? '', /notEmpty\(toString\(properties\.\$session_id\)\)/);
@@ -213,6 +224,15 @@ test('everyone’s events and those of visitors with statistics allowed are aske
     asked[3]?.question ?? '',
     /\(event = '\$pageview' OR startsWith\(event, 'web_'\)\).*'2026-03-01 00:00:00'/,
   );
+  // A tab that was left open gets a new session without a page opened, and is no new visit.
+  assert.match(
+    asked[2]?.question ?? '',
+    /argMaxIf\(session, at, name = '\$pageview'\) OVER \(PARTITION BY visitor ORDER BY at/,
+  );
+  assert.match(asked[3]?.question ?? '', /uniqIf\(properties\.\$session_id, event = '\$pageview'\)/);
+  // The source is that of the first page opened, also when it is none.
+  assert.match(asked[3]?.question ?? '', /argMinIf\(ifNull\(.*, ''\), timestamp, event = '\$pageview'\)/);
+  assert.match(asked[3]?.question ?? '', /'Mobi\|Android'\), 'phone', 'computer'/);
   // Only these events are read, so the trial event of the setup isn't.
   for (const { question } of asked) assert.match(question, /WHERE \(?event (?:=|IN) /);
   // The events as they are sent, so that a new name or code there fails here.
@@ -228,8 +248,8 @@ test('everyone’s events and those of visitors with statistics allowed are aske
   const without = (name: string) => Object.fromEntries(Object.entries(good).filter(([one]) => one !== name));
   for (const broken of [
     without('web_sections_read'),
-    { ...good, distinct_id: [visitorRow('Mobile', '', '3')] },
-    { ...good, distinct_id: [visitorRow('Mobile', '', null)] },
+    { ...good, distinct_id: [visitorRow('phone', '', '3')] },
+    { ...good, distinct_id: [visitorRow('phone', '', null)] },
   ]) {
     answers = broken;
     const found = await createWebsiteReader(ours, site)(span);
@@ -261,16 +281,30 @@ test('everyone’s events and those of visitors with statistics allowed are aske
   for (const [from, source] of [
     ['', null],
     [null, null],
+    ['$direct', null],
+    ['insigniacustomizer.com', null],
     ['chatgpt.com', 'ai'],
     ['t.co', 'social'],
     ['newsletter', 'other'],
   ] as const) {
-    const { visitors } = await forged({ distinct_id: [visitorRow('Mobile', from)] });
+    const { visitors } = await forged({ distinct_id: [visitorRow('phone', from)] });
     assert.equal(visitors[0]?.source, source);
   }
-  assert.equal((await forged({ distinct_id: Array(4999).fill(visitorRow('Mobile', '')) })).full, false);
-  assert.equal((await forged({ distinct_id: Array(5000).fill(visitorRow('Mobile', '')) })).full, true);
-  assert.equal((await forged({ web_sections_read: Array(5000).fill(good.web_sections_read?.[0]) })).full, true);
+  const many = (length: number) => Array(length).fill(visitorRow('phone', ''));
+  const neither = { stays: false, visitors: false };
+  assert.deepEqual((await forged({ distinct_id: many(4999) })).full, neither);
+  assert.deepEqual((await forged({ distinct_id: many(5000) })).full, { ...neither, visitors: true });
+  const reads = Array(5000).fill(good.web_sections_read?.[0]);
+  assert.deepEqual((await forged({ web_sections_read: reads })).full, { ...neither, stays: true });
+  // Control and format characters, which can turn the text around them.
+  for (const [city, name] of [
+    ['\u202eUtrecht\u0007', 'Utrecht'],
+    ['\u200b\u202e ', null],
+    ['’s-Hertogenbosch', '’s-Hertogenbosch'],
+  ] as const) {
+    const { visitors } = await forged({ distinct_id: [visitorRow('phone', '', 3, city)] });
+    assert.equal(visitors[0]?.city, name);
+  }
   answers = good;
   const alone = await createWebsiteReader(ours, null)(span);
   assert.ok(alone.state === 'read');

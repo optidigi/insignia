@@ -1242,6 +1242,9 @@
       grid-template-columns: 136px minmax(0, 1fr) 60px;
       align-items: center;
       gap: 16px;
+      > :first-child {
+        overflow-wrap: anywhere;
+      }
     }
     &.noted li {
       grid-template-columns: 136px minmax(0, 1fr) 60px 104px;
@@ -1757,6 +1760,9 @@
     --columns: minmax(0, 1fr) 136px 184px 56px 80px;
     tbody tr {
       min-height: 56px;
+    }
+    td:first-child {
+      overflow-wrap: anywhere;
     }
   }
 

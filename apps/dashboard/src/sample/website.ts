@@ -50,7 +50,7 @@ export function sampleWebsite(name: SampleName, { from, until }: Span): WebsiteU
       since: null,
       visits: [],
       events: [],
-      allowed: { state: 'read', full: false, stays: [], visitors: [], ...links },
+      allowed: { state: 'read', full: { stays: false, visitors: false }, stays: [], visitors: [], ...links },
     };
   const first = name === 'one';
   const counted = first ? FIRST.days : COUNTED_DAYS;
@@ -103,7 +103,7 @@ export function sampleWebsite(name: SampleName, { from, until }: Span): WebsiteU
     allowed: {
       state: 'read',
       ...links,
-      full: false,
+      full: { stays: false, visitors: false },
       stays: Array.from({ length: allowed }, (_, at): Stay => {
         // Some never open Home.
         const reached = [1, 4, 6, 2, 6, 1, 3, 5, 0, 4, 6, 3, 2][at % 13] ?? 1;

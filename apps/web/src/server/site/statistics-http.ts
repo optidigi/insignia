@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { SiteChoiceSchema, SiteReportSchema } from '@insignia/contracts';
+import { SITE_PHONE, SiteChoiceSchema, SiteReportSchema } from '@insignia/contracts';
 import type { SiteVisitorsRepository } from '@insignia/database';
 import type { UsageTracking } from '@insignia/observability';
 import { connectingAddress, createVisitorKey } from '../buyer/visitor-address.ts';
@@ -60,7 +60,7 @@ export function createSiteStatistics(input: {
     const country = request.headers.get('cf-ipcountry') ?? '';
     usage.trackSite(event, {
       ...context,
-      device: /Mobi|Android/.test(agent) ? 'phone' : 'computer',
+      device: SITE_PHONE.test(agent) ? 'phone' : 'computer',
       // XX is unknown to Cloudflare.
       country: /^[A-Z]{2}$/.test(country) && country !== 'XX' ? country : null,
     });

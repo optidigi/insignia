@@ -42,7 +42,7 @@ const text = (value: number) => value.toLocaleString('en-GB');
 
 <Frame found={found} period={period} part="visitors">
   {read ? <Fragment>
-  <Heading title={read.visitors.length ? `${amountText(chosen.length, read.full)} ${chosen.length === 1 ? 'visitor' : 'visitors'}` : 'Visitors'} note={note.filter(Boolean).join(' · ')}>
+  <Heading title={read.visitors.length ? `${amountText(chosen.length, read.full.visitors)} ${chosen.length === 1 ? 'visitor' : 'visitors'}` : 'Visitors'} note={note.filter(Boolean).join(' · ')}>
     <nav aria-label="Which visitors" class="period">
       {WHO.map((who) => <a href={inView(websiteHref('visitors', period, { show: who }))} aria-current={who === show ? 'true' : undefined}>{whoNames[who]}</a>)}
     </nav>
