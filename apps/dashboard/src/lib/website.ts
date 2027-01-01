@@ -21,6 +21,13 @@ export const sourceNames: Record<Source, string> = {
   other: 'Other websites',
   unknown: 'Unknown',
 };
+/** Of one visitor. */
+export const oneSourceNames: Record<Source, string> = {
+  ...sourceNames,
+  search: 'Search engine',
+  ai: 'AI assistant',
+  other: 'Other website',
+};
 export const buttonNames: Record<Exclude<SiteProperties<'site_button_pressed'>['button'], 'email'>, string> = {
   request_access: GOAL,
   ask_free: 'Ask about Free',

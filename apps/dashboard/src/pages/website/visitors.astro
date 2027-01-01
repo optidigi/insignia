@@ -5,7 +5,7 @@ import NotRead from '../../components/NotRead.astro';
 import Frame from '../../components/website/Frame.astro';
 import { count, shortDay } from '../../lib/format.ts';
 import { readStores } from '../../lib/stores.ts';
-import { chooseVisitors, countryName, sourceNames, stepNames, WHO, websiteHref, whoNames } from '../../lib/website.ts';
+import { chooseVisitors, countryName, oneSourceNames, stepNames, WHO, websiteHref, whoNames } from '../../lib/website.ts';
 
 /** Everyone who allowed cookies, the last seen first. What one visitor did is in PostHog. */
 const { data, inView } = Astro.locals;
@@ -26,7 +26,7 @@ const devices: Record<string, string> = { Desktop: 'Computer', Mobile: 'Phone' }
 
 <Frame found={found} period={period} part="visitors">
   {allowed?.state === 'read' ? <Fragment>
-  <Heading title={count(chosen.length, 'visitor')} note="only with cookies" hint={shown.length > 0 && 'click to open in PostHog'}>
+  <Heading title={count(chosen.length, 'visitor')} note={`only with cookies${shown.length ? ' · opens in PostHog' : ''}`}>
     <nav aria-label="Which visitors" class="period">
       {WHO.map((who) => <a href={inView(websiteHref('visitors', period, { show: who }))} aria-current={who === show ? 'true' : undefined}>{whoNames[who]}</a>)}
     </nav>
@@ -44,9 +44,9 @@ const devices: Record<string, string> = { Desktop: 'Computer', Mobile: 'Phone' }
                 <td>
                   <a href={url} rel="noreferrer" class="cover">{placeText(city, country)}</a>
                   <p class="quiet small">{device ? (devices[device] ?? device) : 'Unknown device'}</p>
-                  <p class="quiet small phone">{sourceNames[source ?? 'unknown']} · {stepNames[step]}</p>
+                  <p class="quiet small phone">{oneSourceNames[source ?? 'unknown']} · {stepNames[step]}</p>
                 </td>
-                <td class="computer">{sourceNames[source ?? 'unknown']}</td>
+                <td class="computer">{oneSourceNames[source ?? 'unknown']}</td>
                 <td class:list={['computer', step === 'clicked' ? 'font-medium' : 'quiet']}>{stepNames[step]}</td>
                 <td class:list={['n', visits === 1 && 'quiet']}>{text(visits)}</td>
                 <td class="n quiet">{shortDay(lastAt, data.now())}</td>

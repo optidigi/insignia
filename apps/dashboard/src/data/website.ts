@@ -89,8 +89,10 @@ function tally<Item, Name extends string | null>(
   name: (item: Item) => Name,
   value: (item: Item) => number = () => 1,
 ): Named<Name>[] {
-  return [...Map.groupBy(items, name)]
-    .map(([key, all]) => ({ name: key, value: sum(all.map(value)) }))
+  const totals = new Map<Name, number>();
+  for (const item of items) totals.set(name(item), (totals.get(name(item)) ?? 0) + value(item));
+  return [...totals]
+    .map(([key, total]) => ({ name: key, value: total }))
     .filter((one) => one.value > 0)
     .sort((a, b) => b.value - a.value);
 }
