@@ -1,0 +1,24 @@
+---
+import type { Parts } from '../../data/analytics.ts';
+import type { StoreQuery } from '../../data/numbers.ts';
+import { partText } from '../../lib/analytics.ts';
+import { count } from '../../lib/format.ts';
+import { chosenHref } from '../../lib/stores.ts';
+import Ranks from '../Ranks.astro';
+import Panel from './Panel.astro';
+
+interface Props {
+  query: StoreQuery;
+  installed: number;
+  groups: Extract<Parts['liveProducts'], { state: 'read' }>['groups'];
+  biggest: Parts['biggest'];
+}
+const { query, installed, groups, biggest } = Astro.props;
+const [most] = groups.toSorted((a, b) => b.stores.length - a.stores.length);
+---
+
+<Panel title="Live products per store">
+  {most && <b slot="answer">{most.stores.length} of {count(installed, 'store')} have {most.name.toLowerCase()} live.</b>}
+  <Ranks label="Stores per number of live products" query={query} items={groups.map(({ name, stores }) => ({ name, value: stores.length, stores }))} />
+  {biggest.state === 'read' && <p class="quiet mt-6"><a class="tap" href={Astro.locals.inView(chosenHref(query, biggest.stores, 'orders'))}>5 biggest stores: {partText(biggest.five)} of all orders</a></p>}
+</Panel>
