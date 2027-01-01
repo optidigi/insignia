@@ -272,6 +272,7 @@ function inspectLocale(locale: unknown): { canonical: string | null; issue: Cust
 const retiredKeys: ReadonlySet<string> = new Set([
   'customer:artwork.printQuality',
   'customer:artwork.printQualityLargerImage',
+  'customer:quantities.cartOptionLimit',
   'customer:recovery.cartReviewRequired',
   'customer:recovery.cartUndoneStock',
   'customer:recovery.notCustomizableNowCheckOut',
@@ -289,7 +290,6 @@ const retiredKeys: ReadonlySet<string> = new Set([
 
 /** The same for saved wording with a placeholder its text no longer has: ours shows instead. */
 const retiredPlaceholders: ReadonlyMap<string, readonly string[]> = new Map([
-  ['customer:quantities.cartOptionLimit', ['formattedMax']],
   ['customer:recovery.cartLimit', ['formattedMaxLines', 'formattedMaxItems']],
 ]);
 

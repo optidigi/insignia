@@ -314,7 +314,7 @@ for (const grouped of [false, true])
       await small.fill('1');
       const limit = page.locator('.quantity-cart-limit');
       await limit.waitFor();
-      assert.match(await limit.innerText(), /Maximum number of options.*Remove 1/);
+      assert.match(await limit.innerText(), /^Your cart is full\. Clear 1 field and order that separately\.$/);
       await small.fill('0');
       await limit.waitFor({ state: 'hidden' });
       await page.locator('.panel-footer .primary-button').click();

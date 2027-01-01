@@ -81,6 +81,8 @@ export interface VariantMatrixCell {
   variantId: string;
   available: boolean;
   soldOut?: boolean | undefined;
+  /** The store's option names and values, in its order. */
+  options?: [name: string, value: string][] | undefined;
 }
 
 interface SelectedVariant {

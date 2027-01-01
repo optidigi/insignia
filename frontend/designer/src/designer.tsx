@@ -5,6 +5,7 @@ import { type CustomerWordingOverlay, customerMessage } from '@insignia/ui-local
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { ArtworkDialogBody } from './artwork-dialog';
+import { cartLimitCause } from './cart-limit';
 import { ColorPicker } from './color-picker';
 import { type CommitFailure, commitFailureView } from './commit-failure';
 import { FloatingSelect } from './compact-fields';
@@ -761,9 +762,7 @@ function DesignerSession({
   const cartLinesOver = cartLines - config.cartCapacity.variants;
   const cartLimitText =
     step === 1 && cartLinesOver > 0
-      ? t('customer:quantities.cartOptionLimit', {
-          formattedCount: new Intl.NumberFormat(formatLocale).format(cartLinesOver),
-        })
+      ? `${message(cartLimitCause(config, quantities))} ${t('customer:quantities.clearFields', itemCount(cartLinesOver, formatLocale))}`
       : '';
   const cartLimitShown = !!cartLimitText;
   useEffect(() => {

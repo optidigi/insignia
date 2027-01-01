@@ -110,9 +110,9 @@ async function quantitiesFollow(t: TestContext, cartCapacity: BuyerCartCapacity)
   for (const index of [0, 1, 2, 3, 4, 5]) await fill(index);
   assert.equal(await limit.count(), 0, `${lines} of ${lines} fits`);
   await fill(6);
-  await limit.getByText('Maximum number of options reached. Remove 1 to order separately.', { exact: true }).waitFor();
+  await limit.getByText('Your cart is full. Clear 1 field and order that separately.', { exact: true }).waitFor();
   await fill(7);
-  await limit.getByText(/Remove 2 to order separately\.$/).waitFor();
+  await limit.getByText(/Clear 2 fields and order those separately\.$/).waitFor();
   await ui.locator('#quantity-white-s6').fill('0');
   await ui.locator('#quantity-white-s7').fill('0');
   await limit.waitFor({ state: 'detached' });

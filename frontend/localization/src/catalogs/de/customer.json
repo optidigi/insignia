@@ -133,7 +133,13 @@
     "soldOut": "Ausverkauft",
     "noMatchingOptions": "Keine passenden Optionen",
     "addOption": "+ Option hinzufügen",
-    "cartOptionLimit": "Maximale Anzahl an Optionen erreicht. Entfernen Sie {{formattedCount}} und bestellen Sie diese separat.",
+    "tooManySizes": "Sie haben zu viele verschiedene Größen gewählt.",
+    "tooManyColors": "Sie haben zu viele verschiedene Farben gewählt.",
+    "tooManyColorsAndSizes": "Sie haben zu viele verschiedene Farben und Größen gewählt.",
+    "tooManyOptions": "Sie haben zu viele verschiedene Optionen gewählt.",
+    "cartFull": "Ihr Warenkorb ist voll.",
+    "clearFields_one": "Leeren Sie {{formattedCount}} Feld und bestellen Sie es separat.",
+    "clearFields_other": "Leeren Sie {{formattedCount}} Felder und bestellen Sie diese separat.",
     "noOptionsAvailable": "Derzeit sind keine Optionen verfügbar."
   },
   "options": {

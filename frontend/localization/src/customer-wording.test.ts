@@ -264,9 +264,6 @@ describe('merchant-authored customer wording overlays', () => {
     });
     const ours = createCustomerTranslator('en').t;
     expect(t('customer:recovery.cartLimit')).toBe(ours('customer:recovery.cartLimit'));
-    expect(t('customer:quantities.cartOptionLimit', { formattedCount: '2' })).toBe(
-      ours('customer:quantities.cartOptionLimit', { formattedCount: '2' }),
-    );
     expect(t('customer:steps.review')).toBe('Check it');
   });
 
