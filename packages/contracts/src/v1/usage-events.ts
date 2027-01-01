@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BROWSER_ERROR_TYPES } from './browser-error.js';
 import { CONFIG_REJECTION_CODES } from './config-rejection.js';
+import { event } from './event-schema.js';
 import { GUIDANCE_STEPS } from './merchant-preferences.js';
 
 /** `none`: Shopify answered that the store has no active subscription. */
@@ -160,8 +161,6 @@ export const DesignerReportSchema = z.union([
 
 const count = z.number().int().min(0).max(100_000);
 const total = z.number().int().min(0);
-const event = <Name extends string, Shape extends z.ZodRawShape>(name: Name, properties: Shape) =>
-  z.strictObject({ name: z.literal(name), properties: z.strictObject(properties) });
 
 /** What only an admin page knows. A browser may report these and nothing else (`POST /api/admin/events`). */
 export const BrowserUsageEventSchema = z.discriminatedUnion('name', [
