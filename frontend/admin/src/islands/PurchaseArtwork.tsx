@@ -190,7 +190,7 @@ function Placement({
         throw new Error('Artwork link expired');
       if (kind === 'download') {
         startOriginalArtworkDownload(result.url);
-        reportUsage('artwork_file_downloaded', { version: 'current' });
+        reportUsage('artwork_file_downloaded', { file: 'current' });
       } else if (previewOpen.current) setPreview({ ...result, identity: requestedIdentity });
     } catch (e) {
       if (current === generation.current && requestedIdentity === latestIdentity.current) {

@@ -11,6 +11,16 @@ const tokenRequests = new Map<string, Promise<string>>();
 let lastToken: string | undefined;
 /** For a report that can't wait for a token because the page is leaving. */
 export const heldSessionToken = () => (lastToken && !needsRenewal(lastToken, 2000) ? lastToken : undefined);
+/** A token lasts a minute, so one from before a longer look at the page has expired. */
+export function renewHeldSessionToken(): void {
+  if (!heldSessionToken())
+    sessionToken().then(
+      (token) => {
+        lastToken = token;
+      },
+      () => {},
+    );
+}
 async function browserDeadline<T>(
   task: (signal: AbortSignal) => Promise<T>,
   caller?: AbortSignal | null,

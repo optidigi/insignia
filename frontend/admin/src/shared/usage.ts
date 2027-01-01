@@ -1,6 +1,6 @@
 import type { BrowserUsageEvent } from '@insignia/contracts';
 import { type BrowserError, onOwnBrowserError } from '@insignia/contracts/browser-error';
-import { heldSessionToken } from './admin-request.ts';
+import { heldSessionToken, renewHeldSessionToken } from './admin-request.ts';
 import { planPageUrl } from './plan-prompt.ts';
 
 type Name = BrowserUsageEvent['name'];
@@ -42,18 +42,29 @@ export function reportUsageOnce<Event extends Name>(name: Event, properties: Pro
   reportUsage(name, properties);
 }
 
+function linkOf(event: Event): HTMLElement | undefined {
+  const link = event
+    .composedPath()
+    .find((node) => node instanceof Element && node.matches('s-link[href],s-button[href]'));
+  return link instanceof HTMLElement ? link : undefined;
+}
+const leadsToPlans = (link: HTMLElement) => !!link.dataset.planReason || !!planPageUrl(link.getAttribute('href'));
+
 export function installUsage(): void {
   const screen = currentScreen();
   if (!screen) return;
   onOwnBrowserError(import.meta.url, (error) => void send({ error }).catch(() => {}));
   document.addEventListener('insignia:admin-revealed', () => reportUsage('screen_opened', { screen }));
+  for (const approach of ['pointerover', 'focusin'])
+    document.addEventListener(approach, (event) => {
+      const link = linkOf(event);
+      if (link && leadsToPlans(link)) renewHeldSessionToken();
+    });
   document.addEventListener(
     'click',
     (event) => {
-      const link = event
-        .composedPath()
-        .find((node) => node instanceof Element && node.matches('s-link[href],s-button[href]'));
-      if (!(link instanceof HTMLElement)) return;
+      const link = linkOf(event);
+      if (!link) return;
       if (planPageUrl(link.getAttribute('href'))) reportUsage('plan_page_opened', { screen, automatic: false });
       const reason = link.dataset.planReason as Properties<'plans_asked'>['reason'] | undefined;
       if (reason) reportUsageOnce('plans_asked', { screen, reason });
