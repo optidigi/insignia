@@ -73,6 +73,23 @@ export function keepAnswers<Days extends { from: string; until: string }, Answer
     return answer;
   };
 }
+/** A question per period, with `off` without a key and `failed` without an answer. `name`: in both logs. */
+export const createReader = <Days extends { from: string; until: string }, Row, Found extends object>(
+  posthog: PostHog,
+  now: () => number,
+  name: string,
+  question: (days: Days) => string,
+  found: (rows: Row[]) => Found,
+) =>
+  keepAnswers(async (days: Days): Promise<({ state: 'read' } & Found) | { state: 'off' | 'failed' }> => {
+    if (!posthog) return { state: 'off' };
+    try {
+      return { state: 'read', ...found(await posthog.query<Row>(name, question(days))) };
+    } catch (error) {
+      logUnavailable(`dashboard_${name}_unavailable`, error);
+      return { state: 'failed' };
+    }
+  }, now);
 /** What isn't a number must never be shown as 0. */
 export const isCount = (value: unknown) => value === null || typeof value === 'number';
 export function checkRows<Row>(rows: Row[], isRow: (row: Row) => boolean): Row[] {

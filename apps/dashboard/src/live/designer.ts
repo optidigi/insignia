@@ -1,6 +1,6 @@
-import type { DesignerFailure, DesignerUse, Span, UseSums } from '../data/numbers.ts';
+import type { DesignerFailure, Span, UseSums } from '../data/numbers.ts';
 import { failureNames } from '../lib/designer-words.ts';
-import { checkRows, isCount, keepAnswers, logUnavailable, type PostHog } from './posthog.ts';
+import { checkRows, createReader, isCount, type PostHog } from './posthog.ts';
 
 const FAILURES = Object.keys(failureNames) as DesignerFailure[];
 const SUMS = ['opened', 'reached_quantities', 'reached_review', 'left', ...FAILURES];
@@ -34,24 +34,12 @@ const readSums = ([opened, quantities, price, left, ...failures]: (number | null
 });
 
 /** The use of the Designer per store. */
-export function createDesignerReader(posthog: PostHog, now = Date.now) {
-  async function read(span: Span): Promise<DesignerUse> {
-    if (!posthog) return { state: 'off' };
-    try {
-      const results = await posthog.query<Row>('designer_use', question(span));
-      return {
-        state: 'read',
-        stores: checkRows(results, isRow).map(([analyticsId, days, ...sums]) => ({
-          analyticsId,
-          added: Object.fromEntries(days.map(([day, added]) => [day, added ?? 0])),
-          now: readSums(sums.slice(0, SUMS.length)),
-          before: readSums(sums.slice(SUMS.length)),
-        })),
-      };
-    } catch (error) {
-      logUnavailable('dashboard_designer_use_unavailable', error);
-      return { state: 'failed' };
-    }
-  }
-  return keepAnswers(read, now);
-}
+export const createDesignerReader = (posthog: PostHog, now = Date.now) =>
+  createReader(posthog, now, 'designer_use', question, (rows: Row[]) => ({
+    stores: checkRows(rows, isRow).map(([analyticsId, days, ...sums]) => ({
+      analyticsId,
+      added: Object.fromEntries(days.map(([day, added]) => [day, added ?? 0])),
+      now: readSums(sums.slice(0, SUMS.length)),
+      before: readSums(sums.slice(SUMS.length)),
+    })),
+  }));
