@@ -115,6 +115,22 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('what stays of plans', { timeo
     expect(await changes(paying)).toEqual([...left, ['none', 'standard, paid']]);
   });
 
+  it('counts a store that comes back within the hour at its first answer, also when that is the same', async () => {
+    const shop = await createErasableShop(db);
+    const minutes = (count: number) => new Date(Date.now() + count * 60_000).toISOString();
+    const same: SeenPlan = { plan: 'pro', paid: true, stopsAt: minutes(9999) };
+    await plans.see(shop.shopId, same, minutes(-30));
+    await uninstallShop(db, shop);
+    await reinstallShop(db, shop);
+    expect(await plans.see(shop.shopId, same, minutes(1)), 'no change of plan for the usage events').toBeNull();
+    await plans.see(shop.shopId, same, minutes(2));
+    expect(await changes(shop)).toEqual([
+      ['none', 'pro, paid'],
+      ['pro, paid', 'none'],
+      ['none', 'pro, paid'],
+    ]);
+  });
+
   it('keeps the income of an erased store without anything that leads to it', async () => {
     const [real, test, stays] = [
       await createErasableShop(db),

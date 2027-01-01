@@ -10,13 +10,16 @@ export function createStorePlanRepository(db: Kysely<Database>) {
   return {
     /**
      * Keeps the last plan of a store. Writes only a change, or once a day that it is still the same, and never an answer
-     * older than the known one. The database adds a change to `plan_changes` with it. Returns the plan it replaces, once
-     * per change; null for the first plan or no change.
+     * older than the known one. The first answer of an installation is always written, because the uninstall before it
+     * ended the plan in `plan_changes`, to which the database adds each change. Returns the plan it replaces, once per
+     * change; null for the first plan or no change.
      */
     async see(shopId: string, { plan, paid, stopsAt }: SeenPlan, seenAt: string): Promise<UsagePlan | null> {
       const known = await sql`SELECT 1 FROM store_plans WHERE shop_id=${shopId} AND seen_at >=
         ${seenAt}::timestamptz - CASE WHEN plan=${plan} AND paid=${paid} AND stops_at IS NOT DISTINCT FROM ${stopsAt}
-          THEN interval '1 day' ELSE interval '0' END`.execute(db);
+          THEN interval '1 day' ELSE interval '0' END
+        AND seen_at >= (SELECT i.activated_at FROM shops s JOIN installation_generations i
+          ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=${shopId})`.execute(db);
       if (known.rows.length) return null;
       return withTransaction(db, async (tx) => {
         if (!(await holdLiveShop(tx, shopId))) return null;

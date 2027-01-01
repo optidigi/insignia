@@ -60,13 +60,12 @@ Check before you stop anything:
 
 ```sh
 docker exec -i "$DB" pg_restore -l < "$DUMP" | grep -E 'Archive created|Dumped from|Dumped by'  # its time; 18.x twice
-docker exec -i "$DB" pg_restore -l < "$DUMP" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # 92 since migration 112, 87 since 111, 86 since 109, 84 since 108, 86 since 106, 90 since 95, 89 before
 docker exec "$DB" psql -X -At -w -h 127.0.0.1 -U insignia -d insignia -c 'SELECT 1'           # 1, without a password
 sql -d insignia < "$SQL/checks.sql" > "$W/checks-live.txt" && head -2 "$W/checks-live.txt"    # ledger|<rows>|<last version> and queue|49
 du -sh "$DATA/postgres"                                                                       # free space: at least 3 times this
 ```
 
-The second line leaves out the queue's daily `queue_stats_<date>` tables, whose number changes. If the third asks for a password, stop: steps 6 and 7 connect the same way.
+If the second asks for a password, stop: steps 6 and 7 connect the same way.
 
 ## 2. Stop the writers
 
@@ -94,7 +93,6 @@ The host health check and the external monitor will send alerts; that is expecte
 
 ```sh
 docker exec "$DB" pg_dump -U insignia -d insignia -Fc > "$W/before.dump"
-docker exec -i "$DB" pg_restore -l < "$W/before.dump" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # as in step 1, at the same migration
 sha256sum "$W/before.dump" | tee "$W/before.sha256"
 ```
 

@@ -37,6 +37,7 @@ describe.skipIf(!process.env.DATABASE_URL)('last known plan of a store', () => {
 
   it('writes the same plan again after a day, and no older answer over a newer one', async () => {
     const { shopId } = await createErasableShop(db);
+    await sql`UPDATE installation_generations SET activated_at=${at(0)} WHERE shop_id=${shopId}`.execute(db);
     await plans.see(shopId, seen('standard', true), at(1));
     await plans.see(shopId, seen('standard', true), at(20));
     expect(await row(shopId)).toEqual(['standard', at(1)]);
