@@ -3428,6 +3428,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         planLink.current = element;
                       }}
                       href="/admin/settings/billing"
+                      data-plan-reason="artwork_later"
                     >
                       {translateUi('editor:placementWorkflowPreview.seePlansInBilling')}
                     </s-link>

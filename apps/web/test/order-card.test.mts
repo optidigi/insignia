@@ -248,8 +248,10 @@ const cardOrigin = 'https://extensions.shopifycdn.com';
 const actor = actorFixture({ tenantShopId: 'shop', canReadOrders: true, canReadArtwork: true, canUploadArtwork: true });
 function services(customized: boolean | null, change: Partial<typeof actor> = {}) {
   const asked: { shopId: string; orderId: string }[] = [];
+  const tracked: unknown[][] = [];
   return {
     asked,
+    tracked,
     services: createPurchaseServices({
       core: coreFixture({
         purchases: {
@@ -262,6 +264,7 @@ function services(customized: boolean | null, change: Partial<typeof actor> = {}
       appOrigin: origin,
       authenticate: async () => ({ ...actor, ...change }),
       orderCustomized: async () => customized,
+      track: (...event) => void tracked.push(event),
     }),
   };
 }
@@ -281,6 +284,15 @@ test('an order is looked up by its Shopify number in the signed-in store', async
   assert.deepEqual(found.asked, [{ shopId: 'shop', orderId: 'gid://shopify/Order/1' }]);
   for (const wrong of ['', '0', 'one', '1/2']) assert.equal((await ask(found, wrong)).status, 404, wrong);
   assert.equal(found.asked.length, 1);
+});
+
+test('opening the card counts for its store once a day, and only with an order of ours', async () => {
+  const found = services(null);
+  await ask(found, '1');
+  const day = new Date().toISOString().slice(0, 10);
+  assert.deepEqual(found.tracked, [[{ shopId: 'shop' }, 'order_card_opened', {}, { once: day }]]);
+  await ask(found, '2');
+  assert.equal(found.tracked.length, 1);
 });
 
 test('a new order with customized items is not ready yet; without them it says so; another store’s order is a 404', async () => {

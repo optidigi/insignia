@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { authenticatedJson } from '../shared/admin-request';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
+import { reportUsage } from '../shared/usage';
 
 export default function OriginalArtworkDownload({ path, deny }: { path: string; deny: (error: unknown) => void }) {
   const { t } = useAdminLocale();
@@ -29,6 +30,7 @@ export default function OriginalArtworkDownload({ path, deny }: { path: string; 
       if (controller.signal.aborted) return;
       if (Date.parse(result.expiresAt) <= Date.now()) throw Object.assign(new Error(), { status: 410 });
       startOriginalArtworkDownload(result.url);
+      reportUsage('artwork_file_downloaded', { version: 'other' });
     } catch (e) {
       if (!controller.signal.aborted) {
         const status = e && typeof e === 'object' && 'status' in e ? Number(e.status) : undefined;

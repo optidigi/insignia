@@ -134,7 +134,7 @@ export default function ProductPublishDialog({
                   <s-paragraph>{planUsedText(planFull.places, translateUi)}</s-paragraph>
                   {/* Not the banner's action slot: that row does not wrap on a phone. */}
                   <s-stack direction="inline" gap="small-200">
-                    <s-button variant="primary" href="/admin/settings/billing">
+                    <s-button variant="primary" href="/admin/settings/billing" data-plan-reason="product_limit">
                       {translateUi('products:planProducts.seePlans')}
                     </s-button>
                     {planFull.choose && (

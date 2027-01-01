@@ -7,6 +7,7 @@ import { createUsageTracking, type TrackUsage } from '@insignia/observability';
 import { Pool } from 'pg';
 import { createMerchantPreferences } from '../../src/server/admin/preferences.ts';
 import { adminActor } from './support/fixtures.mts';
+import { until } from './support/usage-reports.mts';
 
 process.env.PUBLICATION_LATENCY_MS = '1';
 const { firstPublication } = await import('./support/publication-latency.mts');
@@ -33,7 +34,8 @@ test(
       assert.equal(new Set(events.map(({ once }) => once)).size, 1, 'the sender drops the second report');
       assert.deepEqual(take()[0], ['publish_refused', { code: 'PLAN_FEATURE_REQUIRED' }]);
       assert.equal((await (await f.publish('usage-published')).json()).state, 'ACTIVE');
-      assert.deepEqual(take(), [['product_published', {}]]);
+      await until(() => events.length > 0);
+      assert.deepEqual(take(), [['product_published', { first: true }]]);
       assert.equal((await (await f.publish('usage-published')).json()).state, 'ACTIVE');
       assert.deepEqual(take(), []);
     } finally {
@@ -41,6 +43,65 @@ test(
     }
   },
 );
+
+test('a publish tells how large its setup is, and neither waits for that nor fails by it', needsDatabase, async () => {
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+  const { track, events } = recorder();
+  const placement = (logoLaterAllowed: boolean, sizes: number, ...methodIds: string[]) => ({
+    logoLaterAllowed,
+    methodIds,
+    sizes: Array(sizes).fill({}),
+  });
+  const views = [
+    {
+      imageUrl: 'https://cdn.example/a.png',
+      calibration: {},
+      placements: [placement(false, 2, 'print'), placement(true, 1, 'print', 'stitch')],
+    },
+    { imageUrl: 'https://cdn.example/b.png', placements: [] },
+    { imageUrl: '', calibration: {}, placements: [placement(false, 1, 'stitch')] },
+  ];
+  /** `getRevisionPresentation` is read last, so what the publish itself reads is the real one. */
+  const withReads = (publishedBefore: DurableCore['configs']['publishedBefore']) => {
+    let telling = false;
+    return {
+      ...core,
+      configs: {
+        ...core.configs,
+        publishedBefore: (...read: Parameters<typeof publishedBefore>) => {
+          telling = true;
+          return publishedBefore(...read);
+        },
+        getRevisionPresentation: async (...read: [string, string]) =>
+          telling
+            ? ({ selectedSetup: { product: { views } } } as never)
+            : core.configs.getRevisionPresentation(...read),
+      },
+    };
+  };
+  const publish = async (read: DurableCore['configs']['publishedBefore']) => {
+    const f = await firstPublication(withReads(read), { track });
+    assert.equal((await (await f.publish('usage-size')).json()).state, 'ACTIVE');
+  };
+  try {
+    await publish(async () => true);
+    await until(() => events.length > 0);
+    assert.deepEqual(events.splice(0)[0]?.properties, {
+      first: false,
+      placements: 3,
+      methods: 2,
+      sizes: 4,
+      photos: 2,
+      measured: true,
+      artwork_later: true,
+    });
+    await publish(() => new Promise(() => {}));
+    await publish(() => Promise.reject(new Error('database gone')));
+    assert.deepEqual(events, []);
+  } finally {
+    await core.close();
+  }
+});
 
 function storeActor() {
   const id = randomUUID();

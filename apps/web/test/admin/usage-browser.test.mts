@@ -3,6 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { BrowserErrorReportSchema } from '@insignia/contracts';
 import type { Page } from 'playwright';
+import { planStore } from './support/plan-store.mts';
 import { fixture, product } from './support/selected-browser.mts';
 import { until, usageReports } from './support/usage-reports.mts';
 
@@ -25,7 +26,7 @@ const embed = (status: 'active' | 'available') => [
 test('an editor visit counts once, and a tool once however often it is used, while the endpoint never answers', {
   timeout: 40_000,
 }, async (t) => {
-  const f = await fixture(t, { usage: true });
+  const f = await fixture(t, { usage: true, billing: {} });
   const printed: string[] = [];
   f.page.on(
     'console',
@@ -143,6 +144,54 @@ test('a search on Products counts once per visit, never with its text', { timeou
   await settle(f.page);
   assert.deepEqual(named('products_searched'), [{}]);
   assert.equal(events.length, 2);
+});
+
+test('a filter on Products counts once, and the downloaded list with its number of products', {
+  timeout: 40_000,
+}, async (t) => {
+  const f = await fixture(t, { usage: true });
+  const { events, named } = await usageReports(f.page);
+  await planStore(f.page, { published: 3, places: 3, plan: 'current' });
+  await f.page.goto(`${f.base}/admin/products?configuration=published`);
+  const all = f.page.getByRole('checkbox', { name: 'Select all shown products' }).first();
+  await all.waitFor();
+  await until(() => events.length === 1);
+  await settle(f.page);
+  assert.deepEqual(named('list_filtered'), [], 'a restored filter');
+  for (const state of ['Draft', 'Published']) {
+    await f.page
+      .getByRole('button', { name: /^Filter/ })
+      .first()
+      .click();
+    await f.page.locator('s-choice-list label.choice').filter({ hasText: state }).first().click();
+  }
+  await all.check();
+  const downloaded = f.page.waitForEvent('download');
+  await f.page.getByRole('button', { name: 'Download summary', exact: true }).first().click();
+  await downloaded;
+  await until(() => named('product_list_downloaded').length === 1);
+  assert.deepEqual(named('list_filtered'), [{ screen: 'products', by: 'setup' }]);
+  assert.deepEqual(named('product_list_downloaded'), [{ products: 3 }]);
+});
+
+test('a press that leads to our plans says once why, and still leaves while the report hangs', {
+  timeout: 40_000,
+}, async (t) => {
+  const f = await fixture(t, { usage: true });
+  const { named } = await usageReports(f.page, () => {});
+  await planStore(f.page, { published: 4, places: 3, plan: 'current' });
+  await f.page.goto(`${f.base}/admin/products`);
+  const plansLink = f.page.locator('[data-plan-products]').getByRole('link', { name: 'Upgrade plan' });
+  await plansLink.waitFor();
+  await f.page.evaluate(() => {
+    document.addEventListener('click', (event) => event.preventDefault(), { once: true });
+  });
+  await plansLink.click();
+  await plansLink.click();
+  await f.page.waitForURL('**/admin/settings/billing*');
+  await until(() => named('plans_asked').length > 0);
+  await settle(f.page);
+  assert.deepEqual(named('plans_asked'), [{ screen: 'products', reason: 'product_limit' }]);
 });
 
 test('the theme status counts again only when it changed', { timeout: 40_000 }, async (t) => {
