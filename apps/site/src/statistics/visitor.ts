@@ -152,5 +152,9 @@ export function stop() {
     opt_out_capturing_by_default: true,
     disable_session_recording: true,
     disable_persistence: true,
+    // A request that still fails would be tried again for up to an hour. PostHog plans that right after this.
+    on_request_error: () => setTimeout(() => posthog.shutdown()),
   });
+  // Sends what is waiting once, now, and forgets it.
+  void posthog.shutdown();
 }

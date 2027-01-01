@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import test, { after, before, describe } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import type { Browser, Page } from 'playwright';
-import { ADDRESS, buildSite, launch, openPostHog, openSite } from './own-address.mts';
+import { ADDRESS, buildSite, launch, openPostHog, openSite, POSTHOG } from './own-address.mts';
 
 type Site = Awaited<ReturnType<typeof openSite>>;
 const ours = [`${ADDRESS}/api/site/events`, `${ADDRESS}/api/site/choice`];
@@ -220,6 +220,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
       ['Marketing', /found us/],
     ] as const)
       assert.equal(await panel.getByRole('switch', { name, exact: true, description }).count(), 1, name);
+    const sent = site.requests.length;
     await choose(page, 'Statistics');
     const no = Date.now();
     await until(() => site.withdrawn.includes(number!), 'the number was not withdrawn');
@@ -229,6 +230,12 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await page.goto(`${ADDRESS}/terms`);
     await page.waitForTimeout(1000);
     assert.deepEqual(since(site, no), []);
+    const deliveries = [`${POSTHOG}/e/`, `${POSTHOG}/s/`];
+    const after = site.requests.slice(sent);
+    assert.deepEqual(
+      after.filter((address) => ![...ours, ...deliveries].includes(address)),
+      [],
+    );
     const clicks = site.posthog.filter(({ event }) => event === '$autocapture');
     assert.doesNotMatch(
       JSON.stringify(clicks),
@@ -289,6 +296,48 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.deepEqual([site.posthog.length, site.agreed.length], [held, 2]);
     assert.deepEqual(await stored(page), ['insignia_choice'], 'Preferences stayed on');
     assert.deepEqual(errors, []);
+  });
+
+  for (const [what, answer] of [
+    ['is refused only after', 1500],
+    ['was refused before', 0],
+  ] as const)
+    test(`a no in another tab ends what ${what} it`, async () => {
+      const { site, page } = await open({}, '/support');
+      const other = await site.context.newPage();
+      await other.goto(`${ADDRESS}/terms`);
+      await question(page).getByRole('button', { name: 'Allow all' }).click();
+      const from = (path: string) => site.posthog.filter(({ properties }) => properties.$pathname === path).length;
+      await until(() => from('/support') > 0, 'nothing followed the yes');
+      site.refusal = () => new Promise((resolve) => setTimeout(resolve, answer));
+      const known = from('/support');
+      await page.locator('h1').click();
+      await until(() => from('/support') > known, 'nothing to refuse');
+      await page.waitForTimeout(100);
+      await reopen(other);
+      await choose(other, 'Statistics');
+      await page.waitForTimeout(answer + 500);
+      const asked = () => site.requests.filter((address) => address.startsWith(POSTHOG)).length;
+      const before = asked();
+      // PostHog tries again within 8 seconds.
+      await page.waitForTimeout(8000);
+      assert.equal(asked(), before);
+    });
+
+  test('records nothing after a no, whatever the cookies say', async () => {
+    const { site, page } = await open({}, '/support');
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
+    await until(() => site.posthog.length > 0, 'nothing followed the yes');
+    const yes = await site.context.cookies();
+    await reopen(page);
+    await choose(page, 'Statistics');
+    await settings(page).waitFor({ state: 'detached' });
+    await page.waitForTimeout(500);
+    await site.context.addCookies(yes);
+    const no = Date.now();
+    await page.locator('h1').click();
+    await page.waitForTimeout(5000);
+    assert.deepEqual(since(site, no), []);
   });
 
   test('keeps telling a withdrawal and an objection that the server missed', async () => {

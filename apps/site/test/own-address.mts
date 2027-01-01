@@ -13,7 +13,7 @@ import { type Browser, type BrowserContextOptions, chromium } from 'playwright';
 import { createSiteStatistics } from '../../web/src/server/site/statistics-http.ts';
 
 export const ADDRESS = 'https://insigniacustomizer.com';
-const POSTHOG = 'https://e.insigniacustomizer.com';
+export const POSTHOG = 'https://e.insigniacustomizer.com';
 const AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36';
 const types: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -94,6 +94,8 @@ export async function openSite(
     down: serverDown ?? false,
     /** What our server's answers to a choice wait for. */
     slow: undefined as Promise<void> | undefined,
+    /** PostHog refuses what it gets, after this. */
+    refusal: undefined as (() => Promise<void>) | undefined,
     /** Every address outside the page's own files. */
     requests: [] as string[],
     counted: [] as [name: string, properties: unknown, context: unknown][],
@@ -158,6 +160,10 @@ export async function openSite(
       'access-control-allow-headers': '*, content-type, content-encoding',
     };
     if (request.method() === 'POST') site.posthog.push(...read(request.postDataBuffer()));
+    if (site.refusal && request.method() === 'POST') {
+      await site.refusal();
+      return route.fulfill({ headers, status: 503 });
+    }
     const settings = {
       supportedCompression: ['gzip', 'gzip-js'],
       autocapture_opt_out: false,
