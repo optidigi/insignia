@@ -3,9 +3,11 @@ import { type FoundCrashes, PRODUCTS, type Seen, type Source } from '../data/das
 import type { DesignerUse, Span } from '../data/numbers.ts';
 import type { Change, FoundUse, LoggedChange, ProblemKind, Refusals } from '../data/types.ts';
 import type { WebsiteUse } from '../data/website.ts';
+import { addDays, utcDay } from '../lib/days.ts';
 import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
 import { readMonitor } from './monitor.ts';
+import { KEPT_DAYS } from './posthog.ts';
 
 type Exception = { allowed: boolean; places: number | null; endsAt: string | null } | null;
 
@@ -67,6 +69,11 @@ function readLogged({ id, at, by, store, stores, group, reason, ...entry }: Dash
 
 /** The day that the Designer's daily totals went live. */
 const COUNTED_SINCE = '2026-12-29';
+/** What is older than PostHog keeps isn't counted anymore. */
+export const countedSince = (now: Date) => {
+  const kept = addDays(utcDay(now), -KEPT_DAYS);
+  return kept > COUNTED_SINCE ? kept : COUNTED_SINCE;
+};
 
 export function createLiveSource(from: {
   facts: DashboardFacts;
@@ -132,7 +139,9 @@ export function createLiveSource(from: {
     now,
     stores: facts.stores,
     erased: facts.erased,
-    countedSince: COUNTED_SINCE,
+    get countedSince() {
+      return countedSince(now());
+    },
     designerUse: from.designerUse,
     featureUse: from.featureUse,
     refusals: from.refusals,

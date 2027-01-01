@@ -1,7 +1,7 @@
 ---
 import type { Parts } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
-import { wasText } from '../../lib/analytics.ts';
+import { inPeriod, wasText } from '../../lib/analytics.ts';
 import { failureNames } from '../../lib/designer-words.ts';
 import { count } from '../../lib/format.ts';
 import Ranks from '../Ranks.astro';
@@ -24,7 +24,7 @@ const { times, per100 } = failures;
           <b>{per100.now === null ? count(times, 'problem') : `${per100.now} problems per 100 Designer openings`}.</b>
           {per100.now !== null && per100.before !== null && (per100.before === per100.now ? ' Same as before.' : ` Was ${per100.before}.`)}
         </Fragment>
-      ) : `None known in these ${query.period} days.`
+      ) : `None known${inPeriod(query.period)}.`
     }
   </Fragment>
   {times > 0 && <Ranks label="Problems for shoppers" query={query} items={failures.most.map(({ failure, now, before, stores }) => ({ name: failureNames[failure], value: now, stores, ...(before !== null && { note: wasText(before) }) }))} />}

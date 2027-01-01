@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDashboard, type Source, type StoreFacts } from '../src/data/dashboard.ts';
 import type { StoreFilter } from '../src/data/filter.ts';
-import { type ErasedStore, PERIODS, type StoreUse, spanOf } from '../src/data/numbers.ts';
+import { type ErasedStore, PERIODS, type Period, type StoreUse, spanOf } from '../src/data/numbers.ts';
 import { FEATURES } from '../src/data/types.ts';
+import { partsOf } from '../src/lib/chart.ts';
+import { daysBetween, daysFrom } from '../src/lib/days.ts';
 import { shortDomain } from '../src/lib/format.ts';
 import { filterChips, filterChoices, readStores, sortStores, storesQuery } from '../src/lib/stores.ts';
 import type { View } from '../src/lib/view.ts';
@@ -37,13 +39,15 @@ test('the list adds up to the four numbers and their charts, with every filter, 
           const within = (time: string | null) => time !== null && time >= span.from && time < span.until;
           const here = stores.filter(({ uninstalledAt }) => !uninstalledAt);
           assert.equal(found.installed, here.length, about);
+          const compared = period !== 'all';
           for (const when of ['now', 'before'] as const) {
-            assert.equal(sum(stores.map((store) => store.orders[when])), orders[when], about);
-            assert.equal(sum(days.map((day) => day[when])), orders[when], about);
+            assert.equal(sum(stores.map((store) => store.orders[when])), orders[when] ?? 0, about);
+            assert.equal(sum(days.map((day) => day[when])), orders[when] ?? 0, about);
           }
-          assert.equal(days.length, period);
+          for (const one of [orders, selling, added]) assert.equal(one.before !== null, compared, about);
+          if (compared) assert.equal(days.length, period);
           assert.equal(here.filter((store) => store.orders.now).length, selling.now, about);
-          assert.equal(stores.filter((store) => store.orders.before).length, selling.before, about);
+          assert.equal(stores.filter((store) => store.orders.before).length, selling.before ?? 0, about);
           // All that is erased in the sample came and left within 30 days, and has only its dates.
           const gone = ['{}', '{"installed":"new"}'].includes(JSON.stringify(filter)) ? erased : [];
           const everyone = [...stores, ...gone];
@@ -184,6 +188,37 @@ test('periods are whole UTC days up to yesterday', async () => {
   assert.equal(await names(board, { orders: 'sells' }), 'sold');
 });
 
+test('all time begins where the chosen stores do, without a period before', async () => {
+  const perDay = { '2026-12-28': 100, '2026-12-27': 1, '2025-01-05': 2 };
+  const day = (firstInstalledAt: string) => ({ firstInstalledAt, installedAt: firstInstalledAt });
+  const board = await few({
+    old: { ...day('2025-01-03T23:00:00Z'), orders: { total: 103, firstAt: null, lastAt: null, perDay } },
+    fresh: day('2026-12-20T00:00:00Z'),
+  });
+  const read = async (stores?: string[]) => {
+    const { span, days, orders, added } = await board.stores({ filter: stores ? { stores } : {}, period: 'all' });
+    return [span.from, days.length, orders, added.now];
+  };
+  assert.deepEqual(await read(), ['2025-01-03', 724, { now: 3, before: null }, 2]);
+  assert.deepEqual(await read(['fresh']), ['2026-12-20', 8, { now: 0, before: null }, 1]);
+});
+
+test('a chart has a bar per day, week or month, and says when the last month isn’t over', () => {
+  const bars = (first: string, until: string, single?: number) => {
+    const { per, parts } = partsOf(
+      daysFrom(first, daysBetween(first, until)).map((day) => ({ day })),
+      single,
+    );
+    const last = parts.at(-1);
+    return [per, parts.length, parts[0]?.name, last?.name, last?.open];
+  };
+  assert.deepEqual(bars('2026-11-28', '2026-12-28'), ['day', 30, '28 Nov', '27 Dec', false]);
+  assert.deepEqual(bars('2026-09-29', '2026-12-28'), ['week', 13, '29 Sept to 4 Oct', '21 Dec to 27 Dec', false]);
+  assert.deepEqual(bars('2026-09-29', '2026-12-28', 90).slice(0, 2), ['day', 90]);
+  assert.deepEqual(bars('2025-01-03', '2026-12-28'), ['month', 24, 'Jan 2025', 'Dec 2026 so far', true]);
+  assert.deepEqual(bars('2025-01-03', '2027-01-01').slice(3), ['Dec 2026', false]);
+});
+
 test('designs in the cart count only for stores of the view, and only since they are counted', async () => {
   const use = (analyticsId: string, crashed: number): StoreUse => ({
     analyticsId,
@@ -192,7 +227,7 @@ test('designs in the cart count only for stores of the view, and only since they
     before: { opened: 9, quantities: 9, price: 9, left: 0, failures: { error_unknown: 9 } },
   });
   const asked: string[] = [];
-  const read = async (since: string, view: View = 'live', filter: StoreFilter = {}) => {
+  const read = async (since: string, view: View = 'live', filter: StoreFilter = {}, period: Period = 7) => {
     const board = dashboard(
       'busy',
       () => ({
@@ -204,7 +239,7 @@ test('designs in the cart count only for stores of the view, and only since they
       }),
       view,
     );
-    const cart = await board.cart({ filter, period: 7 });
+    const cart = await board.cart({ filter, period });
     assert.ok(cart.state === 'read');
     return cart;
   };
@@ -218,6 +253,9 @@ test('designs in the cart count only for stores of the view, and only since they
     ['2026-12-26', '2026-12-27'],
   );
   assert.deepEqual(asked.slice(-1), ['2026-12-26 2026-12-26 2026-12-28']);
+  const all = await read('2026-12-14', 'live', {}, 'all');
+  assert.deepEqual([all.added, all.since], [{ now: 5, before: null }, '2026-12-14']);
+  assert.deepEqual(asked.splice(-1), ['2026-12-14 2026-12-14 2026-12-28']);
   // The first day itself isn't over.
   assert.deepEqual((await read('2026-12-28')).days, []);
   assert.equal(asked.length, 3);
@@ -263,8 +301,7 @@ test('the address keeps the filter, the period, the open chart and the order', (
     whole: true,
     give: 'm5.copy-setup',
   } as const;
-  const query = storesQuery(view);
-  assert.deepEqual(readStores(query), view);
+  for (const period of PERIODS) assert.deepEqual(readStores(storesQuery({ ...view, period })), { ...view, period });
   assert.equal(String(storesQuery(readStores(new URLSearchParams('plan=gold&days=8&sort=x&store=')))), '');
   assert.deepEqual(readStores(new URLSearchParams('store= Ink-And-Ivory.myshopify.com ')).filter, {
     stores: ['ink-and-ivory'],

@@ -7,9 +7,11 @@ import {
   type LastStep,
   lastSteps,
   type Share,
+  type Span,
   type StoreRow,
   share,
   sum,
+  type Tally,
   type UseSums,
 } from './numbers.ts';
 import type { Problem, ProblemKind, StoreRef } from './types.ts';
@@ -34,7 +36,7 @@ export type Finding =
   /** On Free now, and refused a second product. */
   | { rule: 'second-product'; stores: StoreRef[] }
   /** `others`: the orders without it. */
-  | { rule: 'biggest-store'; share: Share; others: Compared; stores: StoreRef[] };
+  | { rule: 'biggest-store'; share: Share; others: Tally; stores: StoreRef[] };
 type StoreTimes = StoreRef & { times: number };
 
 /** What the shoppers of one store did, in both periods. */
@@ -42,7 +44,7 @@ export type StoreShoppers = { store: StoreRef; added: Compared; now: UseSums; be
 export type FindingFacts = {
   /** All that fit the filter, also the ones that left. */
   stores: readonly StoreRow[];
-  orders: Compared;
+  orders: Tally;
   /** Empty when they can't be read. */
   shoppers: readonly StoreShoppers[];
   /** Whether the shoppers of the period before were counted on all of its days. */
@@ -73,12 +75,12 @@ const isBeyondChance = (count: Compared) => difference(count) ** 2 >= 9 * (count
 const isClear = (count: Compared) =>
   Math.abs(difference(count)) >= 10 && 5 * Math.abs(difference(count)) >= count.before && isBeyondChance(count);
 
-/** Installed for the first time 14 to 90 days ago, still here, and no product is live. The longest first. */
-export const withNothingLive = (stores: readonly StoreRow[], until: string): WaitingStore[] =>
+/** New in the period, at least 14 days ago, still here, and no product is live. The longest first. */
+export const withNothingLive = (stores: readonly StoreRow[], { from, until }: Span): WaitingStore[] =>
   stores
     .filter((store) => isInstalled(store) && !store.liveProducts)
     .map((store) => ({ ...reference(store), days: daysBetween(utcDay(new Date(store.firstInstalledAt)), until) }))
-    .filter(({ days }) => days >= 14 && days <= 90)
+    .filter(({ days }) => days >= 14 && days <= daysBetween(from, until))
     .sort((a, b) => b.days - a.days);
 
 /** Every store that moved, with what moved it the most first. */
@@ -106,7 +108,9 @@ const RULES: readonly Rule[] = [
       }));
     return stopped.length ? { rule: 'stopped-selling', stores: stopped } : null;
   },
-  function ordersChanged({ stores, orders }, isFree) {
+  function ordersChanged({ stores, orders: { now, before } }, isFree) {
+    if (before === null) return null;
+    const orders = { now, before };
     if (!isClear(orders)) return null;
     const change = difference(orders);
     const found = { rule: 'orders-changed', orders, change, stores: [], spread: null } as const;
@@ -193,7 +197,10 @@ const RULES: readonly Rule[] = [
     const [biggest] = selling.sort((a, b) => b.orders.now - a.orders.now);
     if (!biggest || selling.length < 5 || orders.now < 50 || 5 * biggest.orders.now < 2 * orders.now) return null;
     if (!isFree(biggest)) return null;
-    const others = { now: orders.now - biggest.orders.now, before: orders.before - biggest.orders.before };
+    const others = {
+      now: orders.now - biggest.orders.now,
+      before: orders.before && orders.before - biggest.orders.before,
+    };
     return {
       rule: 'biggest-store',
       share: share(biggest.orders.now, orders.now),

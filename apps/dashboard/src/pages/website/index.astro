@@ -7,9 +7,10 @@ import Ranks from '../../components/Ranks.astro';
 import Fold from '../../components/website/Fold.astro';
 import Frame from '../../components/website/Frame.astro';
 import Parts from '../../components/website/Parts.astro';
-import { share, sum } from '../../data/numbers.ts';
-import type { Named, Tally } from '../../data/website.ts';
+import { share, sum, type Tally } from '../../data/numbers.ts';
+import type { Named } from '../../data/website.ts';
 import { partText, wasText } from '../../lib/analytics.ts';
+import { chartDay } from '../../lib/days.ts';
 import { count } from '../../lib/format.ts';
 import { analyticsHref, readStores } from '../../lib/stores.ts';
 import {
@@ -33,7 +34,7 @@ const found = await data.website(period);
 const read = found.state === 'read' ? found : null;
 const allowed = read?.allowed;
 const text = (value: number) => value.toLocaleString('en-GB');
-const was = ({ before }: Tally) => (before === null ? '' : wasText(before));
+const was = ({ before }: Tally) => wasText(before);
 const query = { filter: {}, period };
 type Item = { name: string; value: number };
 const named = (items: readonly Named[], names: Record<string, string>): Item[] =>
@@ -88,7 +89,7 @@ const agreed = said && ` · on in ${said}${said.endsWith('%') ? ' of' : ''} answ
 <Frame found={found} period={period} part="overview">
   {
     read?.visits.now === 0 ? (
-      <div class="card"><Empty title={`No visits in the last ${period} days`} /></div>
+      <div class="card"><Empty title={period === 'all' ? 'No visits' : `No visits in the last ${period} days`} /></div>
     ) : read && allowed && details && (
       <Fragment>
         <div class="card figures five">
@@ -96,7 +97,7 @@ const agreed = said && ` · on in ${said}${said.endsWith('%') ? ' of' : ''} answ
           <Figure value={read.visits.now} name={read.visits.now === 1 ? 'visit' : 'visits'} note={was(read.visits)} />
           <Figure value={read.demos.now} name={`${read.demos.now === 1 ? 'demo' : 'demos'} opened`} note={was(read.demos)} />
           <Figure value={read.prices.now} name={`price ${read.prices.now === 1 ? 'view' : 'views'}`} note={was(read.prices)} />
-          <Figure value={read.newStores.now} name={read.newStores.now === 1 ? 'new store' : 'new stores'} note={wasText(read.newStores.before)} href={view === 'live' ? analyticsHref({ period, show: 'new' }) : undefined} goes={view === 'live'} />
+          <Figure value={read.newStores.now} name={read.newStores.now === 1 ? 'new store' : 'new stores'} note={period === 'all' ? `since ${chartDay(read.newStores.from, data.now())}` : was(read.newStores)} href={view === 'live' ? analyticsHref({ period, show: 'new' }) : undefined} goes={view === 'live'} />
         </div>
         <div class="beside">
           <section>

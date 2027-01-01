@@ -12,7 +12,7 @@ import {
   type WebsiteUse,
 } from '../data/website.ts';
 import { addDays } from '../lib/days.ts';
-import { checkRows, isCount, keepAnswers, logUnavailable, type PostHog, websiteUrls } from './posthog.ts';
+import { checkRows, isCount, KEPT_DAYS, keepAnswers, logUnavailable, type PostHog, websiteUrls } from './posthog.ts';
 
 /** The events that the page counts, each with the property that tells them apart. */
 const CODES = {
@@ -55,8 +55,6 @@ const eventsQuestion = (span: Span) => `
 const MOST = 5000;
 const ALLOWED = `match(distinct_id, '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')`;
 const short = (property: string) => `substring(toString(properties.${property}), 1, 80)`;
-/** PostHog deletes visitors 12 months after their yes. */
-const KEPT_DAYS = 365;
 const SECONDS = [...SITE_SECTIONS, 'designer_demo', 'order_files_demo', 'editor_demo', 'page'];
 /** A visit reports what is new each time its tab is hidden, at most 5 minutes per part. A tab that was left open gets a
  * new session from PostHog without a page opened, so the time belongs to the visitor's last page opened before it. */

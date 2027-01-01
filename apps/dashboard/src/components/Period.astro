@@ -9,5 +9,5 @@ const { period, link } = Astro.props;
 ---
 
 <nav aria-label="Period" class="period">
-  {PERIODS.map((days) => <a href={Astro.locals.inView(link(days))} aria-current={days === period ? 'true' : undefined}>{days} days</a>)}
+  {PERIODS.map((days) => <a href={Astro.locals.inView(link(days))} aria-current={days === period ? 'true' : undefined}>{days === 'all' ? 'All time' : `${days} days`}</a>)}
 </nav>

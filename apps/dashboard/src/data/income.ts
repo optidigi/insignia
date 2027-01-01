@@ -24,7 +24,7 @@ export type IncomeHistory =
   | { state: 'filter' }
   | {
       state: 'read';
-      /** The first day that is counted, when that is in the period. Then `before` is null. */
+      /** The first day that is counted, when that is in the period, or with all time. Then `before` is null. */
       since: string | null;
       /** When the period began. */
       before: number | null;
@@ -68,11 +68,11 @@ export function countIncomeHistory(
       return { storeId: change.storeId, day: utcDay(new Date(change.at)), amount, cause: causeOf(change, amount) };
     });
   const totalOf = (some: typeof rows) => sum(some.map(({ amount }) => amount)) / 100;
-  const complete = countedSince < span.from;
-  const first = complete ? span.from : countedSince;
+  const first = countedSince > span.from ? countedSince : span.from;
+  const complete = span.before < span.from && countedSince < span.from;
   return {
     state: 'read',
-    since: complete ? null : countedSince,
+    since: complete ? null : first,
     before: complete ? totalOf(rows.filter(({ day }) => day < span.from)) : null,
     days: daysFrom(first, daysBetween(first, addDays(span.until, 1))).map((day) => ({
       day,

@@ -293,6 +293,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('the dashboard', { timeout: 30
       await createTenantRepository(db).keepDevelopmentStore(shopId, '1', test);
       expect([await sold(), await first()]).toEqual([total, hours]);
     }
+    const move = (days: number) =>
+      past([
+        [
+          "UPDATE purchase_orders SET order_created_at=order_created_at+$2*interval '1 day' WHERE purchase_id=$1",
+          [order, days],
+        ],
+      ]);
+    await move(-400);
+    const { firstAt, perDay } = (await facts.stores())[0]!.orders;
+    expect(Object.keys(perDay)[0], 'every day, however long ago').toBe(firstAt?.slice(0, 10));
+    await move(400);
     const state = async (code: string) => {
       await owner.query('UPDATE purchase_reconciliation_cursors SET last_error_class=$1', [code]);
       return (await facts.problems()).find(({ id }) => id === `shopify:${shopId}`);

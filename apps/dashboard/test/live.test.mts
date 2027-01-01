@@ -15,6 +15,7 @@ import { readMonitor } from '../src/live/monitor.ts';
 import { createPostHog, storeEventsUrl } from '../src/live/posthog.ts';
 import { createRefusalReader } from '../src/live/refusals.ts';
 import { readSettings } from '../src/live/settings.ts';
+import { countedSince } from '../src/live/source.ts';
 
 const production = 'a'.repeat(64);
 const otherApp = 'b'.repeat(64);
@@ -335,6 +336,11 @@ test('the use of features is asked per whole UTC day, and what can’t be read i
   answer = () => new Response('', { status: 403 });
   assert.deepEqual(await createFeatureUseReader(posthog)(month), { state: 'failed' });
   assert.deepEqual(await createFeatureUseReader(null)(month), { state: 'off' });
+});
+
+test('what PostHog doesn’t keep anymore isn’t said to be counted', () => {
+  assert.equal(countedSince(new Date('2027-03-01T12:00:00Z')), '2026-12-29');
+  assert.equal(countedSince(new Date('2028-03-01T12:00:00Z')), '2027-03-02');
 });
 
 test('what stopped a store from publishing comes from PostHog', async (t) => {

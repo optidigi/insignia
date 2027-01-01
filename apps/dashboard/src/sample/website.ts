@@ -36,12 +36,13 @@ const PLACES = [
 ] as const;
 /** Visits in the period, and in the one before. */
 const VISITS: Record<number, [now: number, before: number]> = { 7: [84, 66], 30: [312, 214], 90: [694, 161] };
-const COUNTED_DAYS = 130;
-const FIRST = { days: 4, visits: 14 };
+/** A day with all time, and all of them on the first day. */
+const VISITS_A_DAY = 7;
+const FIRST_VISITS = 14;
 const HOUR = 3_600_000;
 
-/** Our website after four months, in its first days, or before the first visit. */
-export function sampleWebsite(name: SampleName, { from, until }: Span): WebsiteUse {
+/** Our website after so many days, or before the first visit. */
+export function sampleWebsite(name: SampleName, { from, until }: Span, counted: number): WebsiteUse {
   if (name === 'stopped') return { state: 'failed' };
   const { person, ...links } = websiteUrls('0');
   if (name === 'launch')
@@ -52,10 +53,8 @@ export function sampleWebsite(name: SampleName, { from, until }: Span): WebsiteU
       events: [],
       allowed: { state: 'read', full: { stays: false, visitors: false }, stays: [], visitors: [], ...links },
     };
-  const first = name === 'one';
-  const counted = first ? FIRST.days : COUNTED_DAYS;
   const days = Math.min(daysBetween(from, until), counted);
-  const [now, before] = first ? [FIRST.visits, 0] : (VISITS[daysBetween(from, until)] ?? [0, 0]);
+  const [now, before] = name === 'one' ? [FIRST_VISITS, 0] : (VISITS[days] ?? [days * VISITS_A_DAY, 0]);
   const visits = Array.from({ length: now + before }, (_, at): VisitGroup => {
     const country = PLACES[at % PLACES.length]?.[0] ?? null;
     return {

@@ -6,17 +6,20 @@ import { sum } from '../../data/numbers.ts';
  * before in grey. Or `levels` as they are. */
 interface Props {
   days?: readonly DayCount[];
+  /** False without a period before. */
+  compared?: boolean;
   levels?: readonly number[];
 }
-const { days = [], levels } = Astro.props;
+const { days = [], compared = true, levels } = Astro.props;
 const HEIGHT = 28;
-const all = [...days.map((day) => day.before), ...days.map((day) => day.now)];
+const earlier = compared ? days : [];
+const all = [...earlier.map((day) => day.before), ...days.map((day) => day.now)];
 const mean = all.map((_, at) => {
   const last = Math.max(at, Math.min(6, all.length - 1));
   const week = all.slice(Math.max(0, last - 6), last + 1);
   return sum(week) / week.length;
 });
-const [before, now] = levels ? [[], levels] : [mean.slice(0, days.length), mean.slice(days.length)];
+const [before, now] = levels ? [[], levels] : [mean.slice(0, earlier.length), mean.slice(earlier.length)];
 const low = levels ? Math.min(...levels) - 1 : 0;
 const high = Math.max(...before, ...now, low + 1);
 const path = (values: readonly number[]) =>

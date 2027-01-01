@@ -3,8 +3,6 @@ import { addDays, daysBetween, utcDay } from '../lib/days.ts';
 
 /** So many days next to each other say enough. */
 export const ENOUGH = 28;
-/** How far back orders are read, in whole UTC days (`StoreFacts.orders`). */
-const ORDERS_KEPT = 180;
 
 export type Gift = {
   start: FeatureStart;
@@ -36,14 +34,13 @@ export function countHelp({ start, installedAt, orders }: Gift, now: Date): Help
   const days = Math.min(ENOUGH, daysBetween(first, today));
   const sum = (from: string, until: string) =>
     Object.entries(orders).reduce((total, [day, count]) => total + (day >= from && day < until ? count : 0), 0);
-  const known = (from: string) => days > 0 && from >= addDays(today, -ORDERS_KEPT);
   const tooNew = daysBetween(utcDay(new Date(installedAt)), given) < days;
   const from = addDays(given, -days);
   return {
     given,
     days,
-    before: known(from) && !tooNew ? sum(from, given) : null,
-    since: known(first) ? sum(first, addDays(first, days)) : null,
+    before: days && !tooNew ? sum(from, given) : null,
+    since: days ? sum(first, addDays(first, days)) : null,
     tooNew,
     enoughOn: addDays(first, ENOUGH),
     resumedAt: start.resumedAt,

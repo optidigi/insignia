@@ -5,7 +5,7 @@ import {
   type SiteEventName,
   type SiteProperties,
 } from '@insignia/contracts';
-import { type Compared, countedSpan, type Period, sum } from './numbers.ts';
+import { type Compared, countedSpan, type Span, sum, type Tally } from './numbers.ts';
 
 /** A part of Home, from top to bottom. */
 export type Part = (typeof SITE_SECTIONS)[number];
@@ -52,19 +52,18 @@ export type AllowedUse =
 export type WebsiteUse =
   NotRead | { state: 'read'; since: string | null; visits: VisitGroup[]; events: EventCount[]; allowed: AllowedUse };
 
-/** `before`: null when the period before wasn't counted on all of its days. */
-export type Tally = { now: number; before: number | null };
 type Steps<Name extends SiteEventName> = {
   [step in 'opened' | Extract<SiteProperties<Name>, { step: string }>['step']]: number;
 };
 export type WebsiteNumbers = {
-  /** The first day, when that is within the two periods. */
+  /** The first day, when that is within the two periods, or with all time. */
   since: string | null;
   visits: Tally;
   clicks: Tally;
   demos: Tally;
   prices: Tally;
-  newStores: Compared;
+  /** `from`: the first day of the period, which with all time is before visits were counted. */
+  newStores: Tally & { from: string };
   sources: Named[];
   countries: Named<string | null>[];
   devices: Named[];
@@ -133,10 +132,11 @@ function countAllowed(use: AllowedUse): WebsiteNumbers['allowed'] {
     cities: tally(full.visitors ? [] : visitors, ({ city }) => city),
   };
 }
-export function countWebsite(use: WebsiteUse, newStores: Compared, now: Date, period: Period): Website {
+/** `asked`: the days that `use` is about. */
+export function countWebsite(use: WebsiteUse, newStores: WebsiteNumbers['newStores'], asked: Span): Website {
   if (use.state !== 'read') return use;
   const { since, visits, events } = use;
-  const span = since ? countedSpan(now, period, since) : null;
+  const span = since ? countedSpan(asked, since) : null;
   if (!span || span.from >= span.until) return { state: 'early', since };
   const compare = (some: readonly Compared[]): Tally => ({
     now: sum(some.map((one) => one.now)),
@@ -159,7 +159,7 @@ export function countWebsite(use: WebsiteUse, newStores: Compared, now: Date, pe
   const yes = count('site_consent_chosen', 'statistics');
   return {
     state: 'read',
-    since: span.complete ? null : since,
+    since: span.complete ? null : span.before,
     visits: compare(visits),
     clicks: compare(buttons),
     demos: compare(of('site_demo_opened')),

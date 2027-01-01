@@ -874,8 +874,6 @@ test('orders before and since a gift are about as many whole UTC days, and only 
   assert.partialDeepStrictEqual(help('2026-10-31T12:00:00Z', undefined, later), { days: 28, before: 1, since: 2 });
   for (const today of ['2026-12-29T09:00:00Z', '2026-12-30T00:30:00Z'])
     assert.partialDeepStrictEqual(help(today), { days: 0, before: null, since: null });
-  // Orders are read back 180 days.
-  assert.partialDeepStrictEqual(help('2026-07-10T09:00:00Z'), { days: 28, before: null, since: 0 });
 });
 
 test('only stores that got a feature from us and have it now are compared, when we know since when', async () => {

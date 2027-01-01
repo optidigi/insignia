@@ -170,6 +170,36 @@ test('Analytics and Stores give the same numbers for the same choice, and lead t
   }
 });
 
+test('with all time every page compares with nothing, and the menu keeps the choice', async () => {
+  for (const sample of ['busy', 'one'])
+    for (const path of [
+      ...['overview', 'growth', 'shoppers', 'income'].map((part) => `/analytics?part=${part}&`),
+      ...['selling', 'new', 'cart'].map((show) => `/analytics?show=${show}&`),
+      '/stores?',
+      '/stores/s3?',
+      '/website?',
+      '/website/visitors?',
+    ]) {
+      const { html, status } = await ask(sample, `${path}days=all`);
+      if (sample === 'one' && status === 404) continue;
+      const about = `${sample} ${path}`;
+      const main = mainOf(html);
+      assert.match(main, /aria-current="true"[^>]*>All time</, about);
+      // Also what a chart says when it is pointed at.
+      assert.doesNotMatch(
+        main,
+        /\bwas [$\d]|\bWas \d|before<|as before|\d days before|more orders|fewer orders|Change per store|Stopped:|>Change<\/a>|in these|undefined|NaN|null/,
+        about,
+      );
+      const menu = hrefs(html).filter((link) => /^\/(stores|analytics|website)\?/.test(link));
+      if (!path.startsWith('/stores/'))
+        assert.ok(
+          menu.some((link) => link.includes('days=all')),
+          about,
+        );
+    }
+});
+
 test('the menu has App and Website under Analytics, open on both', async () => {
   const menuOf = async (path: string) => {
     const { html } = await ask('busy', path);
@@ -344,7 +374,7 @@ test('each part of Analytics keeps the choice, and the links to it open the righ
     );
     assert.deepEqual(
       [...new Set(choices)],
-      [`/analytics?plan=pro&days=7&part=${part}`, `/analytics?plan=pro&days=90&part=${part}`],
+      ['7', '90', 'all'].map((days) => `/analytics?plan=pro&days=${days}&part=${part}`),
     );
   }
   assert.ok(hrefs(mainOf((await ask('busy', '/')).html)).includes('/analytics?part=income'));

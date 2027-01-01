@@ -1140,6 +1140,9 @@
       margin-top: 12px;
     }
   }
+  .figures > [data-jumps] > .small {
+    padding-right: 20px;
+  }
   .figures .to {
     position: absolute;
     top: 22px;
@@ -1410,6 +1413,10 @@
     .removed {
       background: var(--soft);
     }
+    .so-far {
+      border: 1px solid var(--ink);
+      background: var(--faint);
+    }
     .mark {
       width: 0;
       height: 12px;
@@ -1424,6 +1431,14 @@
       display: flex;
       align-items: center;
       gap: 8px;
+    }
+  }
+  /* A month that isn't over. */
+  rect.so-far {
+    fill: var(--faint);
+    stroke: var(--ink);
+    &.down {
+      stroke: var(--soft);
     }
   }
   .chart {
@@ -1452,6 +1467,10 @@
   }
   .listing {
     --columns: minmax(0, 1fr) 72px 112px 72px 72px;
+    /* Without what changed. */
+    &.plain {
+      --columns: minmax(0, 1fr) 72px 112px 72px;
+    }
     &.having {
       --columns: minmax(0, 1fr) 200px 120px;
     }
@@ -1464,6 +1483,9 @@
     }
     @media (width > 1200px) {
       --columns: minmax(0, 1fr) 176px 112px 72px 72px;
+      &.plain {
+        --columns: minmax(0, 1fr) 176px 112px 72px;
+      }
       &.having {
         --columns: minmax(0, 1fr) 320px 120px;
       }
@@ -2433,6 +2455,9 @@
     }
     .listing {
       --columns: minmax(0, 1fr) 52px 60px;
+      &.plain {
+        --columns: minmax(0, 1fr) 60px;
+      }
       &.having {
         --columns: minmax(0, 1fr) 96px;
       }

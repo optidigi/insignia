@@ -64,8 +64,9 @@ const visitorRow = (device: string, from: string | null, visits: unknown = 3, ci
   ...[0, 1, 2],
 ];
 const links = { state: 'read', recordings: '', heatmap: '' } as const;
+const noStores = { now: 0, before: 0, from: '' };
 const read = (given: WebsiteUse) => {
-  const found = countWebsite(given, { now: 0, before: 0 }, now, 30);
+  const found = countWebsite(given, noStores, span);
   assert.ok(found.state === 'read');
   return found;
 };
@@ -138,7 +139,7 @@ test('a period before that wasn’t counted whole is no comparison, and today is
   const found = read(use({ since: '2027-02-01' }));
   assert.deepEqual([found.since, found.visits], ['2027-02-01', { now: 7, before: null }]);
   for (const since of [null, '2027-03-01'])
-    assert.deepEqual(countWebsite(use({ since }), { now: 0, before: 0 }, now, 30), { state: 'early', since });
+    assert.deepEqual(countWebsite(use({ since }), noStores, span), { state: 'early', since });
 });
 
 test('Website is the same in both views, with the new real stores of Analytics', async () => {
@@ -147,7 +148,8 @@ test('Website is the same in both views, with the new real stores of Analytics',
   const found = await live.website(30);
   assert.ok(found.state === 'read');
   assert.deepEqual(await own.website(30), found);
-  assert.deepEqual(found.newStores, (await live.stores({ filter: {}, period: 30 })).added);
+  const { added, span } = await live.stores({ filter: {}, period: 30 });
+  assert.deepEqual(found.newStores, { ...added, from: span.from });
 });
 
 test('a code that isn’t ours shows as itself, and one that isn’t a country has no name', () => {

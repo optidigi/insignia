@@ -1,5 +1,5 @@
 import type { UninstallReason } from '@insignia/contracts';
-import { addDays, daysBetween, utcDay } from '../lib/days.ts';
+import { addDays, daysBetween, daysFrom, utcDay } from '../lib/days.ts';
 import { needsUsNow } from '../lib/problems.ts';
 import { knowsRemoved, pays, type StoreFilter } from './filter.ts';
 import {
@@ -36,6 +36,7 @@ import {
   type StoreRow,
   share,
   sum,
+  type Tally,
 } from './numbers.ts';
 import { OTHER, refusalName } from './refusals.ts';
 import type { Plan, PlanChange, Problem, Refusals, StoreRef } from './types.ts';
@@ -73,9 +74,10 @@ export type Need =
   | 'stores'
   | 'orders';
 export type Early = { needs: number; of: Need; has: number };
-/** `early`: too little to say anything. `filter`: with this filter it can't be known. `off` and `failed`: PostHog. */
+/** `early`: too little to say anything. `filter`: with this filter it can't be known. `alone`: there is no period before.
+ * `off` and `failed`: PostHog. */
 export type Part<Found> =
-  ({ state: 'read' } & Found) | ({ state: 'early' } & Early) | { state: 'filter' } | { state: 'off' | 'failed' };
+  ({ state: 'read' } & Found) | ({ state: 'early' } & Early) | { state: 'filter' | 'alone' | 'off' | 'failed' };
 export type Parts = {
   /** `orders`: of the same stores on the same days, so none from after a store turned statistics off. */
   shoppers: Part<{ now: ShopperNumbers; before: ShopperNumbers | null; orders: number }>;
@@ -124,12 +126,12 @@ export type Analytics = Pick<StoreNumbers, 'span' | 'installed' | 'all' | 'planU
   marks: Mark[];
   /** The only store that fits. `days`: from its first installation to that order, unless it went away in between. */
   one: { store: StoreRow; firstOrder: { at: string; days: number | null } | null } | null;
-  orders: Compared & { days: DayCount[]; movement: Movement };
+  orders: Tally & { days: DayCount[]; movement: Movement };
   /** `days`: how many stores had an order on that day. `started`, `stopped`: they make the change. `idle`: installed and
    * no order. */
-  selling: Compared & { days: DayCount[]; started: StoreRow[]; stopped: StoreRow[]; idle: StoreRow[] };
+  selling: Tally & { days: DayCount[]; started: StoreRow[]; stopped: StoreRow[]; idle: StoreRow[] };
   /** `here`: of the new ones, the newest first. `left`: the last one first. */
-  added: Compared & { removed: Compared | null; days: StoreDay[]; here: StoreRow[]; left: StoreRow[] };
+  added: Tally & { removed: Tally | null; days: StoreDay[]; here: StoreRow[]; left: StoreRow[] };
   cart: Exclude<Cart, { state: 'read' }> | ({ state: 'read'; movement: Movement | null } & CartNumbers);
   /** In USD per 30 days, at list price. It is "at most" only without `unknown`: installed stores of which we don't know
    * whether they pay. `stopping`: they pay until a day that is known, the first to stop first. */
@@ -328,7 +330,7 @@ function storeDays(all: readonly (Dated & { installedAt: string })[], { from, un
   }));
   const added = groupBy(dated, ({ first }) => first);
   const removed = groupBy(dated, ({ left }) => left);
-  return daysOf({ before: from, from, until }, null, () => 0).map(({ day }) => ({
+  return daysFrom(from, daysBetween(from, until)).map((day) => ({
     day,
     installed: dated.filter(({ installed, left }) => installed <= day && (!left || left > day)).length,
     added: (added.get(day) ?? []).map(({ store }) => store),
@@ -362,15 +364,15 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
   const lastCounted = new Map<string | null, string>(
     (use.state === 'read' ? use.stores : []).map((one) => [
       one.analyticsId,
-      Object.keys(one.added).sort().at(-1) ?? '',
+      Object.keys(one.added).reduce((last, day) => (day > last ? day : last), ''),
     ]),
   );
   const ordered = sum(
     stores.map(({ analyticsId, statistics, perDay }) => {
       const last = lastCounted.get(analyticsId);
       if (last === undefined) return 0;
-      const counted = Object.entries(perDay).filter(([day]) => statistics || day <= last);
-      return compareDays(Object.fromEntries(counted), useSpan).now;
+      const { until } = useSpan;
+      return compareDays(perDay, { ...useSpan, until: statistics || last >= until ? until : addDays(last, 1) }).now;
     }),
   );
   const usedAt = new Set(shoppers.flatMap(({ store, now }) => (now.opened ? store.id : [])));
@@ -379,6 +381,7 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
   const sellsNow = (store: StoreRow) => isInstalled(store) && store.orders.now > 0;
   const stopped = soldBefore.filter((store) => !sellsNow(store)).sort((a, b) => b.orders.before - a.orders.before);
   const countKept = (): Parts['kept'] => {
+    if (orders.before === null) return { state: 'alone' };
     if (!knowsRemoved(filter)) return { state: 'filter' };
     if (soldBefore.length < 5) return early(5, 'stores that sold before', soldBefore.length);
     return {
@@ -470,7 +473,7 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
   for (const { perDay } of stores)
     for (const [day, count] of Object.entries(perDay)) if (count) sellingOn.set(day, (sellingOn.get(day) ?? 0) + 1);
 
-  const nothingLive = withNothingLive(rows, span.until);
+  const nothingLive = withNothingLive(rows, span);
   const wanted =
     refusals.state === 'read'
       ? new Set(
@@ -527,7 +530,7 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
     },
     selling: {
       ...selling,
-      days: daysOf(span, span.before, (day) => sellingOn.get(day) ?? 0),
+      days: daysOf(span, (day) => sellingOn.get(day) ?? 0),
       started: here
         .filter((store) => store.orders.now && !store.orders.before)
         .sort((a, b) => b.orders.now - a.orders.now),

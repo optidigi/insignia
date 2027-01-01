@@ -3,34 +3,54 @@ import { addDays, daysBetween, daysFrom, utcDay } from '../lib/days.ts';
 import type { StoreFilter } from './filter.ts';
 import type { StoreRef, StoreSummary } from './types.ts';
 
-export const PERIODS = [7, 30, 90] as const;
+export const PERIODS = [7, 30, 90, 'all'] as const;
 export type Period = (typeof PERIODS)[number];
 export type StoreQuery = { filter: StoreFilter; period: Period };
 
-/** Whole UTC days: a period from `from` until `until`, which is today, and the one before it from `before`. */
+/** Whole UTC days: a period from `from` until `until`, which is today, and the one before it from `before`. With all time
+ * there is none before it, so `before` is `from`. */
 export type Span = { before: string; from: string; until: string };
-export function spanOf(now: Date, period: number): Span {
+/** `first`: where all time begins. */
+export function spanOf(now: Date, period: Period, first = utcDay(now)): Span {
   const until = utcDay(now);
+  if (period === 'all') return { before: first, from: first, until };
   return { before: addDays(until, -2 * period), from: addDays(until, -period), until };
 }
-/** The same, without the days before something was counted. `complete`: also the period before has all its days. */
-export function countedSpan(now: Date, period: number, since: string) {
-  const span = spanOf(now, period);
+/** The day that the first of these stores came, or today. */
+export const firstDay = (stores: readonly { firstInstalledAt: string }[], now: Date) =>
+  utcDay(new Date(stores.reduce((first, { firstInstalledAt: at }) => Math.min(first, Date.parse(at)), now.getTime())));
+/** The same, without the days before something was counted. `complete`: there is a period before, with all its days. */
+export function countedSpan({ before, from, until }: Span, since: string) {
   const later = (day: string) => (day < since ? since : day);
-  return { ...span, before: later(span.before), from: later(span.from), complete: span.before >= since };
+  return { before: later(before), from: later(from), until, complete: before < from && before >= since };
 }
 export type Compared = { now: number; before: number };
+/** `before`: null when there is no period before, or when it wasn't counted on all of its days. */
+export type Tally = { now: number; before: number | null };
+const tallyOf = ({ now, before }: Compared, span: Span): Tally => ({
+  now,
+  before: span.before < span.from ? before : null,
+});
 /** `before`: on the same day of the period before. */
 export type DayCount = Compared & { day: string };
-export const daysOf = ({ from, until }: Span, before: string | null, count: (day: string) => number): DayCount[] =>
-  daysFrom(from, daysBetween(from, until)).map((day) => ({
+export const daysOf = ({ before, from, until }: Span, count: (day: string) => number): DayCount[] => {
+  const apart = daysBetween(before, from);
+  return daysFrom(from, daysBetween(from, until)).map((day) => ({
     day,
     now: count(day),
-    before: before ? count(addDays(day, -daysBetween(before, from))) : 0,
+    before: apart ? count(addDays(day, -apart)) : 0,
   }));
+};
+/** What the stores have together on each day. */
+export function addUp(stores: readonly { [day: string]: number }[]): (day: string) => number {
+  const perDay = new Map<string, number>();
+  for (const store of stores) for (const day in store) perDay.set(day, (perDay.get(day) ?? 0) + (store[day] ?? 0));
+  return (day) => perDay.get(day) ?? 0;
+}
 export function compareDays(perDay: { [day: string]: number }, { before, from, until }: Span): Compared {
   const sums = { now: 0, before: 0 };
-  for (const [day, value] of Object.entries(perDay)) {
+  for (const day in perDay) {
+    const value = perDay[day] ?? 0;
     if (day >= from && day < until) sums.now += value;
     else if (day >= before && day < from) sums.before += value;
   }
@@ -57,13 +77,13 @@ export type StoreNumbers = {
   all: { installed: number; removed: number; ever: boolean };
   /** Left out only because we don't know their plan. */
   planUnknown: StoreRef[];
-  orders: Compared;
+  orders: Tally;
   /** Installed stores with an order in the period, and every store that had one in the period before. */
-  selling: Compared;
+  selling: Tally;
   /** Installed for the first time. */
-  added: Compared;
+  added: Tally;
   /** Left and didn't come back. Null when the filter asks what we no longer know of such a store. */
-  removed: Compared | null;
+  removed: Tally | null;
   /** How many of the new and the removed ones are erased, so that the list can't have them. */
   erased: number;
   /** Installed stores whose plan costs money. */
@@ -74,30 +94,37 @@ type Counted = Pick<StoreRow, 'firstInstalledAt' | 'uninstalledAt' | 'orders'> &
   perDay: { [day: string]: number };
 };
 /** How many of these moments are in each of both periods. */
-export function compareTimes(times: readonly (string | null)[], { before, from, until }: Span): Compared {
+export function compareTimes(times: readonly (string | null)[], span: Span): Tally {
+  const { before, from, until } = span;
   const days = times.flatMap((time) => (time ? [utcDay(new Date(time))] : []));
-  return {
-    now: days.filter((day) => day >= from && day < until).length,
-    before: days.filter((day) => day >= before && day < from).length,
-  };
+  return tallyOf(
+    {
+      now: days.filter((day) => day >= from && day < until).length,
+      before: days.filter((day) => day >= before && day < from).length,
+    },
+    span,
+  );
 }
 /** Home and Stores both count here, so their numbers are the same. `erased` has only those that fit the filter. */
 export function countStores(stores: readonly Counted[], erased: readonly ErasedStore[], span: Span) {
   const installed = stores.filter(({ uninstalledAt }) => uninstalledAt === null);
   const all = [...stores, ...erased];
-  const perDay = new Map<string, number>();
-  for (const store of stores)
-    for (const [day, orders] of Object.entries(store.perDay)) perDay.set(day, (perDay.get(day) ?? 0) + orders);
   return {
     installed: installed.length,
-    orders: {
-      now: stores.reduce((sum, { orders }) => sum + orders.now, 0),
-      before: stores.reduce((sum, { orders }) => sum + orders.before, 0),
-    },
-    selling: {
-      now: installed.filter(({ orders }) => orders.now > 0).length,
-      before: stores.filter(({ orders }) => orders.before > 0).length,
-    },
+    orders: tallyOf(
+      {
+        now: stores.reduce((sum, { orders }) => sum + orders.now, 0),
+        before: stores.reduce((sum, { orders }) => sum + orders.before, 0),
+      },
+      span,
+    ),
+    selling: tallyOf(
+      {
+        now: installed.filter(({ orders }) => orders.now > 0).length,
+        before: stores.filter(({ orders }) => orders.before > 0).length,
+      },
+      span,
+    ),
     added: compareTimes(
       all.map(({ firstInstalledAt }) => firstInstalledAt),
       span,
@@ -110,7 +137,7 @@ export function countStores(stores: readonly Counted[], erased: readonly ErasedS
       ({ firstInstalledAt, uninstalledAt }) =>
         compareTimes([firstInstalledAt], span).now || compareTimes([uninstalledAt], span).now,
     ).length,
-    days: daysOf(span, span.before, (day) => perDay.get(day) ?? 0),
+    days: daysOf(span, addUp(stores.map(({ perDay }) => perDay))),
   };
 }
 
@@ -138,8 +165,9 @@ export type StoreUse = {
 export type DesignerUse = { state: 'off' | 'failed' } | { state: 'read'; stores: StoreUse[] };
 export type CartNumbers = {
   /** Null: every one of these stores has statistics off. */
-  added: { now: number; before: number | null } | null;
-  /** The first day with numbers, when that is within the two periods. Then nothing is said about the period before. */
+  added: Tally | null;
+  /** The first day with numbers, when that is within the two periods, or with all time. Then nothing is said about the
+   * period before. */
   since: string | null;
   days: DayCount[];
   /** Installed, but not counted. */
@@ -185,7 +213,6 @@ export function countCart(
   use: readonly StoreUse[],
   stores: readonly (StoreRef & { analyticsId: string | null; statistics: boolean; uninstalledAt: string | null })[],
   span: ReturnType<typeof countedSpan>,
-  since: string,
 ): CartNumbers {
   const known = new Set(stores.map(({ analyticsId }) => analyticsId));
   const found = use.filter(({ analyticsId }) => known.has(analyticsId));
@@ -197,8 +224,8 @@ export function countCart(
       stores.length > 0 && off.length === stores.length && found.length === 0
         ? null
         : { now, before: span.complete ? sum(added.map((one) => one.before)) : null },
-    since: span.complete ? null : since,
-    days: daysOf(span, span.complete ? span.before : null, (day) => sum(found.map((one) => one.added[day] ?? 0))),
+    since: span.complete ? null : span.before,
+    days: daysOf(span.complete ? span : { ...span, before: span.from }, addUp(found.map((one) => one.added))),
     statisticsOff: off.filter(({ uninstalledAt }) => uninstalledAt === null).map(({ id, domain }) => ({ id, domain })),
   };
 }

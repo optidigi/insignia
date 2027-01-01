@@ -11,7 +11,7 @@ import Tick from './Tick.astro';
 import TickAll from './TickAll.astro';
 import TickList from './TickList.astro';
 
-/** The stores of Stores, each with its orders next to those of the period before. They can be ticked while they have
+/** The stores of Stores, each with its orders and how those changed, unless there is no period before. They can be ticked while they have
  * Insignia. */
 interface Props {
   stores: readonly StoreRow[];
@@ -28,12 +28,13 @@ const ids = (some: readonly StoreRow[]) => some.filter(({ uninstalledAt }) => !u
 const tickable = ids(sorted);
 const group = view.filter.group;
 const kinds = Map.groupBy(await data.problems(), ({ store }) => store?.id ?? '');
-const heads: [Sort, string, string][] = [
+const changes = view.period !== 'all';
+const heads: (readonly [Sort, string, string])[] = [
   ['name', 'Name', 'named'],
   ['plan', 'Plan', 'computer'],
   ['installed', 'Installed', 'computer'],
   ['orders', 'Orders', 'n'],
-  ['change', 'Change', 'n'],
+  ...(changes ? ([['change', 'Change', 'n']] as const) : []),
 ];
 /** Text and dates start with the smallest or the newest, numbers with the most. */
 const direction = (sort: Sort) => ((sort === 'name' || sort === 'plan') !== view.turned ? 'ascending' : 'descending');
@@ -46,7 +47,7 @@ const about = (store: StoreRow) =>
 ---
 
 <TickList total={tickable.length}>
-  <table class="listing ticks">
+  <table class:list={['listing ticks', !changes && 'plain']}>
     <thead>
       <tr>
         <td>{tickable.length > 1 && <TickAll stores={tickable} hidden={ids(sorted.slice(shown.length))} />}</td>
@@ -76,7 +77,7 @@ const about = (store: StoreRow) =>
               <td class="computer">{plan ? <a href={inView(storesHref({ ...view, filter: { ...view.filter, plan }, whole: false }))} class="tap">{name}</a> : <span class="quiet">{name}</span>}</td>
               <td class="computer quiet">{installed}</td>
               <td class="n">{store.orders.now.toLocaleString('en-GB')}</td>
-              <td class="n quiet">{signed(store.orders.now - store.orders.before)}</td>
+              {changes && <td class="n quiet">{signed(store.orders.now - store.orders.before)}</td>}
             </tr>
           );
         })

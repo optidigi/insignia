@@ -13,6 +13,9 @@ export const fullDay = (day: string) => long.format(new Date(day));
 const month = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short' });
 /** "Dec", of `2026-12`. */
 export const monthName = (yearMonth: string) => month.format(new Date(`${yearMonth}-01`));
+const longMonth = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short', year: 'numeric' });
+/** "Dec 2026", of any day in it. */
+export const monthOf = (day: string) => longMonth.format(new Date(day));
 /** "29 Dec" */
 export const dayName = (day: string) => short.format(new Date(day));
 /** The day on which the charts count a moment, with the year when it is long ago. */

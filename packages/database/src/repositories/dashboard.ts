@@ -25,7 +25,7 @@ export type DashboardStore = StoreRef & {
   /** Products with a setup, live or not. */
   setUpProducts: number;
   liveProducts: number;
-  /** `perDay`: by UTC day, for the last 180 whole ones and today. A day without orders isn't in it. */
+  /** `perDay`: by UTC day. A day without orders isn't in it. */
   orders: { total: number; firstAt: string | null; lastAt: string | null; perDay: { [day: string]: number } };
   /** The steps of Getting started that the store ticked, and `test` once an order was read. */
   ticked: string[];
@@ -306,7 +306,7 @@ export function createDashboardRepository(db: Kysely<Database>) {
         ), days AS (
           SELECT shop_id, jsonb_object_agg(day, orders) AS orders FROM (
             SELECT shop_id, (at AT TIME ZONE 'UTC')::date AS day, count(*) AS orders
-            FROM seen WHERE sold AND at>=(date_trunc('day', now() AT TIME ZONE 'UTC')-interval '180 days') AT TIME ZONE 'UTC'
+            FROM seen WHERE sold
             GROUP BY 1, 2
           ) one GROUP BY shop_id
         ), products AS (SELECT shop_id, count(*) AS set_up, count(*) FILTER (WHERE state='live') AS live
