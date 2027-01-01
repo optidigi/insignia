@@ -156,6 +156,14 @@ DO $$ BEGIN
     GRANT UPDATE(plan_checked_at) ON public.installation_generations TO insignia_runtime;
   END IF;
 END $$;
+-- The database itself adds the plan changes. Web says until when a store pays, and why one left.
+DO $$ BEGIN
+  IF to_regclass('public.plan_changes') IS NOT NULL THEN
+    REVOKE ALL ON public.plan_changes FROM insignia_runtime;
+    GRANT UPDATE(stops_at) ON public.store_plans TO insignia_runtime;
+    GRANT UPDATE(uninstall_reason) ON public.installation_generations TO insignia_runtime;
+  END IF;
+END $$;
 -- A publication waits while the worker removes a product's fields of an earlier installation.
 DO $$ BEGIN
   IF to_regclass('public.leftover_product_fields') IS NOT NULL THEN

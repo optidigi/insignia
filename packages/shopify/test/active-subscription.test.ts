@@ -4,6 +4,8 @@ import {
   createActiveSubscriptionClient,
   createPartnerGraphqlTransport,
   PartnerSubscriptionError,
+  readUninstallReason,
+  UNINSTALL_REASON_QUERY,
 } from '../src/active-subscription.js';
 
 const appId = 'gid://shopify/App/123';
@@ -277,6 +279,35 @@ describe('Partner activeSubscription normalization', () => {
       kind: 'malformed_response',
     });
     await expect(client('{bad json').read({ appId, shopId })).rejects.toMatchObject({ kind: 'malformed_response' });
+  });
+});
+
+describe('why a store left', () => {
+  const since = '2026-09-01T00:00:00.000Z';
+  const read = (data: unknown) =>
+    readUninstallReason({ query: async () => JSON.stringify(data) }, { appId, shopId, since });
+  const event = (node: unknown) => read({ data: { events: { edges: [{ node }] } } });
+  test('asks for the choice and never for the words of the merchant', async () => {
+    const fetchImpl = vi.fn(
+      async (_url: string | URL | Request, _init?: RequestInit) =>
+        new Response(JSON.stringify({ data: { events: { edges: [{ node: { reason: 'Too expensive' } }] } } })),
+    );
+    const transport = createPartnerGraphqlTransport({ organizationId: '12345', accessToken: 'synthetic', fetchImpl });
+    expect(await readUninstallReason(transport, { appId, shopId, since })).toBe('Too expensive');
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({
+      query: UNINSTALL_REASON_QUERY,
+      variables: { appId, shopId, since },
+    });
+    expect(UNINSTALL_REASON_QUERY).not.toMatch(/description/i);
+  });
+  test('is unknown while Shopify has no event or no reason, and refuses another shape', async () => {
+    expect(await read({ data: { events: { edges: [] } } })).toBeNull();
+    for (const reason of [null, '', ' ']) expect(await event({ reason })).toBeNull();
+    await expect(event({ reason: 7 })).rejects.toMatchObject({ kind: 'malformed_response' });
+    await expect(read({ data: { events: null } })).rejects.toMatchObject({ kind: 'malformed_response' });
+    await expect(read({ errors: [{ message: 'Access denied', extensions: { code: '403' } }] })).rejects.toMatchObject({
+      kind: 'auth_or_permission',
+    });
   });
 });
 

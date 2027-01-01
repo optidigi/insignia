@@ -314,6 +314,30 @@ rehearse('a visitor of the site who withdrew since the copy is still deleted', a
   }
 });
 
+rehearse('plan changes since the copy come back once, also of a store that was erased since', async () => {
+  const other = `${copy}_plans`;
+  const { shopId } = state.sale;
+  try {
+    await value(saved, `INSERT INTO store_plans(shop_id,plan,paid,seen_at) VALUES($1,'pro',true,now())`, [shopId]);
+    await admin.query(`CREATE DATABASE ${other} TEMPLATE ${saved}`);
+    await value(saved, `UPDATE store_plans SET plan='standard',seen_at=now()`);
+    // As an erasure leaves it, with a day of its own.
+    await value(
+      saved,
+      `INSERT INTO plan_changes(changed_at,from_plan,from_paid,to_plan,to_paid,test_store)
+       VALUES('2026-12-30','pro',true,'none',false,false)`,
+    );
+    file(other, 'carry-forward.sql');
+    const rows = `SELECT jsonb_agg(c ORDER BY changed_at, change_id) FROM plan_changes c`;
+    expect(await value(other, rows)).toEqual(await value(saved, rows));
+    expect(await value(other, 'SELECT count(*)::int FROM plan_changes')).toBe(3);
+  } finally {
+    await value(saved, 'DELETE FROM store_plans');
+    await value(saved, 'DELETE FROM plan_changes');
+    await admin.query(`DROP DATABASE IF EXISTS ${other} WITH (FORCE)`);
+  }
+});
+
 rehearse('a feature that was given and taken back since the copy does not come back, and the log goes on', async () => {
   const other = `${copy}_switches`;
   const give = (name: string) =>
@@ -368,6 +392,7 @@ rehearse('a feature that was given and taken back since the copy does not come b
 rehearse('the carry also works on databases from before migration 109', async () => {
   const [oldSaved, oldCopy] = [`${saved}_108`, `${copy}_108`];
   const downs = [
+    'CREATE TABLE public.plan_changes',
     'CREATE TABLE public.site_visitors',
     'CREATE TABLE public.store_groups',
     'CREATE TABLE public.store_exceptions',

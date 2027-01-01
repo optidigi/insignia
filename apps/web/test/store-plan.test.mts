@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { webObservability } from '../src/server/observability.ts';
-import { costsMoney, keepStorePlan, lookAtStorePlan, startStorePlanLooks } from '../src/server/store-plan.ts';
+import {
+  costsMoney,
+  keepStorePlan,
+  lookAtStorePlan,
+  startStorePlanLooks,
+  stopsPayingAt,
+} from '../src/server/store-plan.ts';
 
 const flat = (amount: string) => ({
   kind: 'flat' as const,
@@ -10,6 +16,14 @@ const flat = (amount: string) => ({
   currency: 'USD',
   amount,
 });
+
+/** Of a subscription that goes on. */
+const goesOn = {
+  cancelAtEndOfCycle: false,
+  pendingUpdate: null,
+  trialEndsAt: null,
+  currentBillingCycle: { startTime: '2026-12-10T00:00:00.000Z', endTime: '2027-01-09T00:00:00.000Z' },
+};
 
 test('only an answer that names one of our plans, or none, is kept, and a change is reported', async () => {
   const seen: unknown[] = [];
@@ -28,6 +42,7 @@ test('only an answer that names one of our plans, or none, is kept, and a change
       (...event) => tracked.push(event),
       'shop',
       {
+        ...goesOn,
         active,
         observedAt: '2026-12-28T12:00:00.000Z',
         items: handles.map((handle) => ({ handle, price: flat('9.00'), discount: null })) as unknown as Parameters<
@@ -42,8 +57,8 @@ test('only an answer that names one of our plans, or none, is kept, and a change
   assert.deepEqual(
     seen,
     [
-      { plan: 'free', paid: true },
-      { plan: 'none', paid: false },
+      { plan: 'free', paid: true, stopsAt: null },
+      { plan: 'none', paid: false, stopsAt: null },
     ].map((plan) => ['shop', plan, '2026-12-28T12:00:00.000Z']),
   );
   assert.deepEqual(tracked, []);
@@ -54,6 +69,7 @@ test('only an answer that names one of our plans, or none, is kept, and a change
 
 test('a database that fails never fails the answer', async () => {
   await keepStorePlan({ storePlans: { see: () => Promise.reject(new Error('down')) } }, undefined, 'shop', {
+    ...goesOn,
     active: false,
     items: [],
     observedAt: '2026-12-28T12:00:00.000Z',
@@ -83,6 +99,19 @@ test('a plan costs money unless its price is zero or all of it is taken off for 
   assert.equal(costs('69.99', { amount: '20.00' }), true);
 });
 
+test('a store stops paying when it cancelled or waits for Free, not when it waits for another plan', () => {
+  const to = (...itemHandles: string[]) => ({
+    ...goesOn,
+    pendingUpdate: { billingPeriod: 'EVERY_30_DAYS' as const, itemHandles },
+  });
+  const end = goesOn.currentBillingCycle.endTime;
+  assert.equal(stopsPayingAt(goesOn), null);
+  assert.equal(stopsPayingAt({ ...goesOn, cancelAtEndOfCycle: true }), end);
+  assert.equal(stopsPayingAt(to('insignia-free')), end);
+  assert.equal(stopsPayingAt(to('insignia-standard')), null);
+  assert.equal(stopsPayingAt(to('another-plan')), null);
+});
+
 test('a look reads only a claimed store, and a failure stays inside', async () => {
   const kept: unknown[] = [];
   const read: string[] = [];
@@ -104,6 +133,9 @@ test('a look reads only a claimed store, and a failure stays inside', async () =
         return {
           active: true,
           observedAt: '2026-12-28T12:00:00.000Z',
+          cancelAtEndOfCycle: true,
+          pendingUpdate: null,
+          currentBillingCycle: null,
           trialEndsAt: '2027-01-10T12:00:00.000Z',
           items: [{ handle: 'insignia-pro', price: flat('69.99'), discount: null, usage: null }],
         } as unknown as Awaited<ReturnType<Parameters<typeof lookAtStorePlan>[1]>>;
@@ -116,7 +148,7 @@ test('a look reads only a claimed store, and a failure stays inside', async () =
   await look(shop, true);
   assert.deepEqual(kept, []);
   await look(shop);
-  assert.deepEqual(kept, [['shop', { plan: 'pro', paid: true }]]);
+  assert.deepEqual(kept, [['shop', { plan: 'pro', paid: true, stopsAt: '2027-01-10T12:00:00.000Z' }]]);
 });
 
 test('a malformed Partner setting never stops web', (context) => {
