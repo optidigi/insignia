@@ -200,7 +200,7 @@ test('the menu has App and Website under Analytics, open on both', async () => {
     (await menuOf('/test')).pages.map(([href]) => href),
     ['/test/analytics', '/test/website'],
   );
-  assert.match((await ask('busy', '/stores')).html, /<a href="\/" class="brand" aria-label="Home"/);
+  assert.match((await ask('busy', '/stores')).html, /<a href="\/" class="brand" aria-label="Insignia, home"/);
   const linksOn = async (path: string) => (await menuOf(path)).pages.map(([href]) => href);
   assert.deepEqual(await linksOn('/stores?days=7'), ['/analytics?days=7', '/website?days=7']);
   assert.deepEqual(await linksOn('/analytics?days=90&plan=pro'), ['/analytics', '/website?days=90']);
