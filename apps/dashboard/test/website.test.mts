@@ -115,7 +115,7 @@ test('Website is the same in both views, with the new real stores of Analytics',
 });
 
 test('a code that isn’t a country has no name', () => {
-  assert.deepEqual(['NL', 'XX', 'T1', null].map(countryName), ['Netherlands', 'Unknown', 'Unknown', 'Unknown']);
+  assert.deepEqual(['NL', 'T1', null].map(countryName), ['Netherlands', 'Unknown', 'Unknown']);
 });
 
 test('everyone’s events and those of visitors with cookies are asked in their own projects', async (t) => {

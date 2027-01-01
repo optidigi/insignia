@@ -42,9 +42,9 @@ export const questionNames: Record<(typeof SITE_QUESTIONS)[number], string> = {
 export const deviceNames: Record<SiteEventContext['device'], string> = { phone: 'Phone', computer: 'Computer' };
 export const languageNames: Record<SiteEventContext['language'], string> = { en: 'English', nl: 'Dutch' };
 const regions = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' });
-/** Cloudflare has codes of its own for what isn't a country, such as `T1`. */
+/** `of` throws at what isn't shaped like a code. */
 export const countryName = (code: string | null) =>
-  (code && /^[A-Z]{2}$/.test(code) && code !== 'XX' && regions.of(code)) || 'Unknown';
+  (code && /^[A-Z]{2}$/.test(code) && regions.of(code)) || 'Unknown';
 /** A code that is newer than this page shows as itself. */
 export const nameOf = (names: Record<string, string>, code: string) => names[code] ?? code;
 export const stepNames: Record<Visitor['step'], string> = {
