@@ -1,8 +1,8 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { I, type Lang, pathsFor, type Translate } from '../components/navigation';
-import { answer, visitorNumber } from './answer';
-import { type Answer, choice, refused } from './report';
+import { answer, late, onChange } from './answer';
+import { type Answer, choice, refused, untold, visitorNumber } from './report';
 
 /** A change in the meaning of these texts needs a new version of the question in `packages/contracts`. */
 function useLanguage() {
@@ -30,6 +30,14 @@ function Question() {
   const box = useRef<HTMLElement>(null);
   const [waiting, wait] = useState(true);
   useEffect(() => {
+    const own = box.current!;
+    const observer = new ResizeObserver(() =>
+      document.documentElement.style.setProperty('--question', `${own.offsetHeight}px`),
+    );
+    observer.observe(own);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
     if (!waiting) return;
     const look = () => wait(covers(box.current!));
     addEventListener('scroll', look, { passive: true });
@@ -42,15 +50,15 @@ function Question() {
   }, [waiting]);
   const choose = (yes: boolean) => () => {
     answer({ ...choice(), statistics: yes, recordings: yes }, 'banner');
-    show({ asking: false });
+    show();
   };
   return (
     <section ref={box} class={waiting ? 'question waiting' : 'question'} aria-label="Cookies">
       <p>
         <b>{t('May we use cookies?', 'Mogen we cookies gebruiken?')}</b>{' '}
         {t(
-          'They show us how you use this site and if you come back. We also record visits. PostHog processes this for us. You can change your choice any time under Cookies at the bottom of the page.',
-          'Zo zien we hoe je deze site gebruikt en of je terugkomt. We nemen bezoeken ook op. PostHog verwerkt dit voor ons. Je keuze aanpassen kan altijd via Cookies onderaan de pagina.',
+          'They show us how you use this site and if you come back. We also record your visit. PostHog processes this for us. You can change your choice any time under Cookies at the bottom of the page.',
+          'Zo zien we hoe je deze site gebruikt en of je terugkomt. We nemen je bezoek ook op. PostHog verwerkt dit voor ons. Je keuze aanpassen kan altijd via Cookies onderaan de pagina.',
         )}{' '}
         <a href={privacy}>Privacy</a>
       </p>
@@ -74,9 +82,14 @@ function Panel() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [chosen, choose] = useState<Answer>(choice);
   const [added, add] = useState(false);
+  const [saved, save] = useState(false);
   const { statistics, recordings, counting } = chosen;
   useEffect(() => dialog.current!.showModal(), []);
   const number = visitorNumber();
+  const unfinished = untold() && number !== undefined;
+  useEffect(() => {
+    if (saved && !unfinished) dialog.current!.close();
+  });
   const row = (name: keyof Answer, title: string, text: string, change: (on: boolean) => void) => (
     <label>
       <span>
@@ -105,10 +118,11 @@ function Panel() {
         <I n="close" />
       </button>
       <form
-        method="dialog"
-        onSubmit={() => {
+        onSubmit={(e) => {
+          e.preventDefault();
           answer({ statistics, recordings, counting }, 'panel');
-          show({ asking: false });
+          save(true);
+          show();
         }}
       >
         <h2 id="cookies-title">{t('Cookies and statistics', 'Cookies en statistieken')}</h2>
@@ -152,7 +166,7 @@ function Panel() {
               'Opnames kunnen niet zonder statistieken. Die staan nu ook aan.',
             )}
         </p>
-        <h3>{t('Without consent, you can object', 'Zonder toestemming, je kunt bezwaar maken')}</h3>
+        <h3>{t('On unless you object', 'Aan, tenzij je bezwaar maakt')}</h3>
         {row(
           'counting',
           t('Counting without cookies.', 'Tellen zonder cookies.'),
@@ -170,6 +184,14 @@ function Panel() {
         <p>
           <a href={privacy}>{t('Read more', 'Lees meer')}</a>
         </p>
+        <p role="status">
+          {unfinished &&
+            late &&
+            t(
+              "What you switched off has stopped, but your choice hasn't reached us yet. We keep trying, also on your next visit. Only then can we delete your data.",
+              'Wat je uitzette is gestopt, maar je keuze is nog niet bij ons aangekomen. We blijven het proberen, ook bij je volgende bezoek. Pas daarna kunnen we je gegevens verwijderen.',
+            )}
+        </p>
         <button type="submit" class="save">
           {t('Save', 'Opslaan')}
         </button>
@@ -180,17 +202,17 @@ function Panel() {
 
 const root = document.createElement('div');
 let shown = { asking: false, choosing: false };
-function show(change: Partial<typeof shown>) {
+function show(change: Partial<typeof shown> = {}) {
   shown = { ...shown, ...change };
-  // First, so that the keyboard reaches the question before the page.
   if (!root.isConnected) document.querySelector('#site')!.prepend(root);
   render(
     <>
-      {shown.asking && <Question />}
+      {shown.asking && !choice().made && <Question />}
       {shown.choosing && <Panel />}
     </>,
     root,
   );
 }
+onChange(show);
 export const ask = () => show({ asking: true });
 export const openPanel = () => show({ choosing: true });

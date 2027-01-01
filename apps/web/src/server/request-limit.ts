@@ -22,8 +22,9 @@ export function createVisitorLimit(
   limit: number,
   visitorKey: (request: Request) => Uint8Array | null,
   now: () => number,
+  periodMs = MINUTE_MS,
 ) {
-  const admit = createRequestLimit(limit, now);
+  const admit = createRequestLimit(limit, now, periodMs);
   return (request: Request): boolean => {
     const key = visitorKey(request);
     return !key || admit(Buffer.from(key).toString('base64'));

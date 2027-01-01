@@ -64,13 +64,13 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await browser?.close();
     await built?.remove();
   });
-  async function open(options?: Parameters<typeof openSite>[2], path = '/') {
+  async function open(options?: Parameters<typeof openSite>[2], path = '/', referer = ADDRESS) {
     const site = await openSite(browser, built.files, options);
     const page = await site.context.newPage();
     page.setDefaultTimeout(8000);
     const errors: Error[] = [];
     page.on('pageerror', (error) => errors.push(error));
-    await page.goto(ADDRESS + path);
+    await page.goto(ADDRESS + path, { referer });
     await page.locator('astro-island:not([ssr])').first().waitFor({ state: 'attached' });
     return { site, page, errors };
   }
@@ -106,7 +106,8 @@ describe('statistics of the website', { concurrency: 3 }, () => {
   });
 
   test('follows a visitor after a yes without their logo or text, and stops at once', async () => {
-    const { site, page, errors } = await open();
+    const address = '/?name=secret-name&utm_source=letter&gclid=secret-click';
+    const { site, page, errors } = await open({}, address, 'https://example.com/?q=secret-search');
     await toQuestion(page);
     await question(page).getByRole('button', { name: 'Accept' }).click();
     const events = () => site.posthog.map(({ event }) => event);
@@ -156,6 +157,8 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     const everything = JSON.stringify(site.posthog);
     assert.match(everything, /Your products\./);
     assert.match(everything, /sun\.webp/);
+    assert.match(everything, /insigniacustomizer\.com\/\?utm_source=letter"/);
+    assert.match(everything, /"https:\/\/example\.com\/"/);
     assert.doesNotMatch(everything, /secret/);
     assert.ok(!everything.includes(logo.toString('base64').slice(60, 90)));
     assert.ok(!everything.includes('data:image/png'));
@@ -195,6 +198,101 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.ok(site.counted.some(([, properties]) => (properties as { choice?: string }).choice === 'withdrawn'));
     assert.deepEqual(errors, []);
   });
+
+  test('stops in every tab, and asks again once the number has expired', async () => {
+    const { site, page } = await open({}, '/support');
+    const other = await site.context.newPage();
+    await other.goto(ADDRESS);
+    await toQuestion(other);
+    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await until(() => site.posthog.length > 0, 'nothing followed the yes');
+    await question(other).waitFor({ state: 'detached' });
+    await other.goto(`${ADDRESS}/terms`);
+    const from = (path: string) => site.posthog.filter(({ properties }) => properties.$pathname === path).length;
+    await until(() => from('/terms') > 0, 'the other tab was not followed');
+
+    const panel = await openPanel(other);
+    await panel.getByRole('switch', { name: /Statistics/ }).click();
+    await panel.getByRole('button', { name: 'Save' }).click();
+    await panel.waitFor({ state: 'detached' });
+    assert.deepEqual(site.withdrawn, site.agreed);
+    await page.waitForTimeout(500);
+    const before = site.posthog.length;
+    await page.locator('footer').scrollIntoViewIfNeeded();
+    await page.locator('h1').click();
+    await page.waitForTimeout(5000);
+    assert.equal(site.posthog.length, before);
+    assert.deepEqual(await stored(page), ['insignia_choice']);
+
+    await openPanel(page);
+    await page.getByRole('switch', { name: /Statistics/ }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+    await until(() => site.agreed.length === 2, 'the second yes was not told');
+    await page.goto(ADDRESS + '/terms');
+    await until(() => site.posthog.length > before, 'nothing followed the second yes');
+    await page.waitForTimeout(3500);
+    await site.context.clearCookies({ name: 'insignia_visitor' });
+    const held = site.posthog.length;
+    await page.locator('h1').click();
+    await page.waitForTimeout(3500);
+    assert.equal(site.posthog.length, held, 'sent without the cookie');
+    await page.goto(ADDRESS + '/terms');
+    await question(page).waitFor();
+    await page.waitForTimeout(1000);
+    assert.deepEqual([site.posthog.length, site.agreed.length], [held, 2]);
+  });
+
+  test('keeps telling a withdrawal and an objection that the server missed', async () => {
+    const { site, page } = await open({}, '/support');
+    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await until(() => site.posthog.length > 0, 'nothing followed the yes');
+    site.down = true;
+    const panel = await openPanel(page);
+    await panel.getByRole('switch', { name: /Statistics/ }).click();
+    await panel.getByRole('switch', { name: /Counting/ }).click();
+    await panel.getByRole('button', { name: 'Save' }).click();
+    await panel.getByText("your choice hasn't reached us yet").waitFor();
+    await page.goto(ADDRESS + '/terms');
+    await openPanel(page);
+    await panel.getByText("your choice hasn't reached us yet").waitFor();
+    assert.deepEqual(site.withdrawn, []);
+    site.down = false;
+    const counted = site.counted.length;
+    await until(() => site.withdrawn.length === 1, 'the withdrawal was not told again');
+    await panel.getByText("your choice hasn't reached us yet").waitFor({ state: 'detached' });
+    assert.deepEqual(site.withdrawn, site.agreed);
+    assert.match(await page.evaluate(() => document.cookie), /^insignia_choice=1\.000$/);
+    assert.equal(site.counted.length, counted);
+  });
+
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [720, 450],
+  ] as const)
+    test(`leaves the end of the page free at ${width} pixels`, async () => {
+      const { page } = await open({ viewport: { width, height } }, '/support');
+      await question(page).waitFor();
+      const shifted = await page.evaluate(
+        () =>
+          new Promise<number>((resolve) => {
+            new PerformanceObserver((list) =>
+              resolve(list.getEntries().reduce((sum, entry) => sum + (entry as unknown as { value: number }).value, 0)),
+            ).observe({ type: 'layout-shift', buffered: true });
+            setTimeout(resolve, 500, 0);
+          }),
+      );
+      assert.equal(shifted, 0);
+      await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+      await page.waitForTimeout(200);
+      const top = (await question(page).boundingBox())!.y;
+      for (const last of ['[data-cookies]', '.company'].map((place) => page.locator(`footer ${place}`).last())) {
+        const box = (await last.boundingBox())!;
+        assert.ok(box.y + box.height <= top, `${last} is behind the question`);
+      }
+      await page.locator('footer').getByRole('button', { name: 'Cookies' }).click();
+      await page.getByRole('dialog', { name: 'Cookies and statistics' }).waitFor();
+    });
 
   test('takes Global Privacy Control as a no', async () => {
     const { site, page } = await open({ privacyControl: true });

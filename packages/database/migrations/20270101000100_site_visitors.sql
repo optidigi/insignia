@@ -11,11 +11,10 @@ CREATE TABLE public.site_visitors (
   recordings boolean NOT NULL,
   agreed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   withdrawn_at timestamptz,
-  delete_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '13 months',
+  delete_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '12 months',
   deleted_at timestamptz
 );
 CREATE INDEX site_visitors_waiting_idx ON public.site_visitors (delete_at) WHERE deleted_at IS NULL;
-CREATE INDEX site_visitors_deleted_idx ON public.site_visitors (deleted_at) WHERE deleted_at IS NOT NULL;
 REVOKE ALL ON public.site_visitors FROM PUBLIC;
 DO $$ BEGIN
   -- Same grants as deployment/m8-journey/web-runtime-grants.sql and scripts/worker/queue-roles.sql.

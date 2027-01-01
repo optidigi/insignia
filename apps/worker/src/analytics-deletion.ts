@@ -1,5 +1,5 @@
 import type { SiteVisitorsRepository, StoreAnalyticsRepository } from '@insignia/database';
-import { posthogHost } from '@insignia/observability';
+import { posthogHost, type RuntimeEvent, type RuntimeLogDetails } from '@insignia/observability';
 import { AnalyticsUnavailableError } from './failure-detail.js';
 
 const PAGE = 100;
@@ -14,9 +14,7 @@ const unavailable = (): never => {
 };
 
 type Input = { env: NodeJS.ProcessEnv; fetch?: typeof fetch };
-/** Asks about the persons of one of our projects. */
-function personsApi({ env, fetch: send = fetch }: Input, setting: 'POSTHOG_PROJECT_ID' | 'POSTHOG_SITE_PROJECT_ID') {
-  const { POSTHOG_DELETION_KEY: key, [setting]: project } = env;
+function personsApi({ env, fetch: send = fetch }: Input, key: string | undefined, project: string | undefined) {
   if (!key || !project || !/^[1-9][0-9]*$/.test(project)) throw new Error('PostHog deletion is not configured');
   // PostHog takes events on another host than its API.
   const host = posthogHost(env).replace(/\.i\.posthog\.com$/, '.posthog.com');
@@ -80,7 +78,7 @@ export function createAnalyticsDeletion(
       const claimed = await store.claimDeletion();
       if (!claimed) return;
       const { analyticsId, personUuid } = claimed;
-      const call = personsApi(input, 'POSTHOG_PROJECT_ID');
+      const call = personsApi(input, input.env.POSTHOG_DELETION_KEY, input.env.POSTHOG_PROJECT_ID);
       const ids = await personsOf(call, analyticsId);
       const last = ids.at(-1);
       if (last) {
@@ -94,24 +92,30 @@ export function createAnalyticsDeletion(
   };
 }
 
-/** Deletes visitors of the marketing site who withdrew, or said yes 13 months ago, with their events and recordings. */
+/** Deletes visitors of the marketing site who withdrew, or said yes 12 months ago, with their events and recordings. */
 export function createVisitorDeletion(
-  input: Input & { visitors: Pick<SiteVisitorsRepository, 'claimDeletions' | 'deleted' | 'forget'> },
+  input: Input & {
+    visitors: Pick<SiteVisitorsRepository, 'claimDeletions' | 'deleted' | 'forget'>;
+    logger: { warn(event: RuntimeEvent, details: RuntimeLogDetails): void };
+  },
 ) {
-  const { visitors } = input;
+  const { env, visitors, logger } = input;
   return {
     async runOnce(): Promise<void> {
       await visitors.forget();
       const ids = await visitors.claimDeletions(PAGE);
       if (!ids.length) return;
-      const answer = (await personsApi(input, 'POSTHOG_SITE_PROJECT_ID')('bulk_delete/', {
+      const call = personsApi(input, env.POSTHOG_SITE_KEY, env.POSTHOG_SITE_PROJECT_ID);
+      const answer = (await call('bulk_delete/', {
         method: 'POST',
         body: JSON.stringify({ distinct_ids: ids, delete_events: true, delete_recordings: true }),
-      })) as { deletion_errors?: unknown[] } | null;
-      // Without this list it is unknown whether PostHog took the request.
-      if (!Array.isArray(answer?.deletion_errors) || answer.deletion_errors.length)
+      })) as { deletion_errors?: unknown[]; persons_deleted?: number; persons_queued_for_deletion?: number } | null;
+      const taken = Number(answer?.persons_deleted) + Number(answer?.persons_queued_for_deletion);
+      // Without these it is unknown whether PostHog took the request.
+      if (!Array.isArray(answer?.deletion_errors) || answer.deletion_errors.length || Number.isNaN(taken))
         throw new Error('PostHog did not delete every visitor');
       await visitors.deleted(ids);
+      if (taken < ids.length) logger.warn('site_visitors_not_found', { count: ids.length - taken });
     },
   };
 }

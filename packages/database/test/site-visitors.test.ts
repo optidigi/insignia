@@ -51,9 +51,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('visitors of the marketing sit
     expect(await visitors.holds(visitor, { version: 1, recordings: true })).toBe(false);
   });
 
-  it('deletes everyone 13 months after the yes', async () => {
+  it('deletes everyone 12 months after the yes', async () => {
     const visitor = await agree();
-    await pass('12 months');
+    await pass('11 months');
     expect(await visitors.claimDeletions(10)).toEqual([]);
     await pass('33 days');
     expect(await visitors.claimDeletions(10)).toEqual([visitor]);

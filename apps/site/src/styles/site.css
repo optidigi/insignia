@@ -2409,9 +2409,14 @@ footer {
 :root:not([data-statistics]) [data-cookies] {
   display: none !important;
 }
-/* Keeps what has the focus out from under the question. */
+/* Keeps what has the focus, and the end of the page, out from under the question. */
 :root:has(.question:not(.waiting)) {
-  scroll-padding-bottom: 280px;
+  scroll-padding-bottom: min(var(--question) + 24px, 70vh);
+}
+:root:has(.question:not(.waiting)) #site footer::after {
+  content: "";
+  display: block;
+  height: calc(var(--question) + 24px);
 }
 .question {
   position: fixed;

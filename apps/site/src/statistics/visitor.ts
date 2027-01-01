@@ -2,7 +2,7 @@ import 'posthog-js/dist/dead-clicks-autocapture';
 import 'posthog-js/dist/web-vitals';
 import { AnalyticsExtensions, SessionReplayExtensions } from 'posthog-js/dist/extension-bundles';
 import posthog from 'posthog-js/dist/module.slim.no-external';
-import { context, follow, key, type Report } from './report';
+import { context, follow, key, type Report, stands } from './report';
 import { type Section, watchSections } from './sections';
 
 /** The visitor's own logo, with its file name. */
@@ -53,9 +53,19 @@ function measureTime(section: () => Section | undefined) {
   };
 }
 
+/** Of an address PostHog gets only the campaign, and of where the visitor came from only the website. */
+function cleanAddresses() {
+  const { pathname, search, hash } = location;
+  const campaign = new URLSearchParams([...new URLSearchParams(search)].filter(([name]) => name.startsWith('utm_')));
+  history.replaceState(history.state, '', pathname + (`${campaign}` && `?${campaign}`) + hash);
+  const from = document.referrer && `${new URL(document.referrer).origin}/`;
+  Object.defineProperty(document, 'referrer', { value: from });
+}
+
 const ends: ((() => void) | undefined)[] = [];
 /** The statistics of a visitor who said yes (specification §13.3). */
 export function start(number: string, recordings: boolean) {
+  cleanAddresses();
   posthog.init(key, {
     api_host: 'https://e.insigniacustomizer.com',
     ui_host: 'https://eu.posthog.com',
@@ -66,8 +76,7 @@ export function start(number: string, recordings: boolean) {
     person_profiles: 'always',
     cross_subdomain_cookie: false,
     cookie_expiration: 180,
-    // The click numbers of advertisers in an address.
-    mask_personal_data_properties: true,
+    before_send: (event) => (stands(number, recordings) ? event : null),
     autocapture: { css_selector_ignorelist: [ownLogo, editor] },
     capture_dead_clicks: { css_selector_ignorelist: [ownLogo, editor] },
     capture_heatmaps: true,

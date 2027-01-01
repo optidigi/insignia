@@ -141,7 +141,11 @@ if (process.argv.includes('--diagnostic')) {
     productPresence,
     leftoverProductFields,
     analyticsDeletion: createAnalyticsDeletion({ store: core.storeAnalytics, env: process.env }),
-    visitorDeletion: createVisitorDeletion({ visitors: core.siteVisitors, env: process.env }),
+    visitorDeletion: createVisitorDeletion({
+      visitors: core.siteVisitors,
+      env: process.env,
+      logger: queue.observability.logger,
+    }),
     designerDays: createDesignerDays({ store: core.storeAnalytics, track: usage.track }),
   });
   const checkSchemaLedger = createSchemaLedgerCheck({ database: pool, logger: queue.observability.logger });

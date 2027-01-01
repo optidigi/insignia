@@ -109,10 +109,11 @@ test('only an answer that PostHog could not give counts as temporary', async () 
 
 test('visitors of the site are deleted from their own project with events and recordings, or stay due', async () => {
   const visitor = '00000000-0000-4000-8000-000000000001';
-  const own = { POSTHOG_DELETION_KEY: 'phx_synthetic', POSTHOG_SITE_PROJECT_ID: '8' };
+  const own = { ...configured, POSTHOG_SITE_KEY: 'phx_site', POSTHOG_SITE_PROJECT_ID: '8' };
   async function run(env: NodeJS.ProcessEnv, answer: unknown, status = 202, ids = [visitor]) {
     const done: string[] = [];
-    const requests: { url: string; body: unknown }[] = [];
+    const requests: { url: string; key: unknown; body: unknown }[] = [];
+    const logged: unknown[] = [];
     const failed = await createVisitorDeletion({
       env,
       visitors: {
@@ -120,8 +121,10 @@ test('visitors of the site are deleted from their own project with events and re
         claimDeletions: async () => ids,
         deleted: async (deleted) => void done.push(...deleted),
       },
+      logger: { warn: (...line) => void logged.push(line) },
       fetch: async (url, init) => {
-        requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        const key = new Headers(init?.headers).get('Authorization');
+        requests.push({ url: String(url), key, body: JSON.parse(String(init?.body)) });
         return Response.json(answer, { status });
       },
     })
@@ -130,26 +133,31 @@ test('visitors of the site are deleted from their own project with events and re
         () => false,
         () => true,
       );
-    return { done, failed, requests };
+    return { done, failed, requests, logged };
   }
-  assert.deepEqual(await run(own, { persons_found: 1, deletion_errors: [] }), {
+  const taken = { persons_deleted: 0, persons_queued_for_deletion: 1, deletion_errors: [] };
+  assert.deepEqual(await run(own, taken), {
     done: [visitor],
     failed: false,
     requests: [
       {
         url: 'https://eu.posthog.com/api/projects/8/persons/bulk_delete/',
+        key: 'Bearer phx_site',
         body: { distinct_ids: [visitor], delete_events: true, delete_recordings: true },
       },
     ],
+    logged: [],
   });
+  const unknown = await run(own, { ...taken, persons_queued_for_deletion: 0 });
+  assert.deepEqual([unknown.done, unknown.logged], [[visitor], [['site_visitors_not_found', { count: 1 }]]]);
   for (const [env, answer, status] of [
-    [own, { deletion_errors: [{ person_uuid: visitor, step: 'events' }] }, 202],
-    [own, {}, 202],
-    [own, {}, 403],
-    [configured, { deletion_errors: [] }, 202],
+    [own, { ...taken, deletion_errors: [{ person_uuid: visitor, step: 'events' }] }, 202],
+    [own, { deletion_errors: [] }, 202],
+    [own, taken, 403],
+    [{ ...configured, POSTHOG_SITE_PROJECT_ID: '8' }, taken, 202],
   ] as const) {
     const { done, failed } = await run(env, answer, status);
     assert.deepEqual([done, failed], [[], true]);
   }
-  assert.deepEqual(await run({}, {}, 202, []), { done: [], failed: false, requests: [] });
+  assert.deepEqual(await run({}, {}, 202, []), { done: [], failed: false, requests: [], logged: [] });
 });

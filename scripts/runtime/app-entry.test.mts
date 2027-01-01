@@ -51,22 +51,29 @@ test('built application entry preserves Shopify host context and opens merchant 
   assert.doesNotMatch(body, /Development preview: draft saves are local/);
 });
 
-test('built application entry answers the website at its own address', async (t) => {
+test('built application entry gives the website two addresses, and the app neither', async (t) => {
   const base = await app(t);
-  const post = (path: string) =>
+  const ask = (method: string, path: string, host = 'insigniacustomizer.com') =>
     new Promise((resolve, reject) => {
-      const headers = {
-        Host: 'insigniacustomizer.com',
-        Origin: 'https://insigniacustomizer.com',
-        'X-Forwarded-Proto': 'https',
-        'Content-Type': 'application/json',
-      };
-      request(base + path, { method: 'POST', headers }, (response) => resolve(response.resume().statusCode))
+      const headers = { Host: host, 'X-Forwarded-Proto': 'https', 'Content-Type': 'application/json' };
+      const { hostname, port } = new URL(base);
+      request({ hostname, port, path, method, headers }, (response) => resolve(response.resume().statusCode))
         .on('error', reject)
-        .end('{}');
+        .end(method === 'POST' ? '{}' : undefined);
     });
-  assert.equal(await post('/api/site/events'), 204);
-  assert.equal(await post('/api/site/choice'), 400);
+  assert.equal(await ask('POST', '/api/site/events'), 204);
+  assert.equal(await ask('POST', '/api/site/choice'), 400);
+  for (const path of [
+    '/',
+    '/admin/home',
+    '/api/site/%2e%2e/%2e%2e/admin/home',
+    '/api/site/../../admin/home',
+    '/health',
+  ])
+    assert.equal(await ask('GET', path), 404, path);
+  for (const path of ['/api/site/events', '/api/site/choice'])
+    assert.equal(await ask('POST', path, 'app.insigniacustomizer.com'), 404, path);
+  assert.equal(await ask('GET', '/admin/home', 'app.insigniacustomizer.com'), 200);
 });
 
 test('missing merchant configuration retains 503 with actual Polaris recovery and no invented host credentials', async (t) => {
