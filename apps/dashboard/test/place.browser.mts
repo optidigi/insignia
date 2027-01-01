@@ -19,10 +19,10 @@ async function open(options: BrowserContextOptions, sample = 'busy') {
   await page.goto(`${app.base}/?sample=${sample}`);
   return page;
 }
-const placeOf = async (page: Page, what: Locator) => ({
-  scroll: await page.evaluate(() => scrollY),
-  top: Math.round((await what.boundingBox())?.y ?? Number.NaN),
-});
+async function placeOf(page: Page, what: Locator) {
+  const { x, y } = (await what.boundingBox()) ?? { x: Number.NaN, y: Number.NaN };
+  return { scroll: await page.evaluate(() => scrollY), left: Math.round(x), top: Math.round(y) };
+}
 const scrollPage = (page: Page, top: number) => page.evaluate((y) => scrollTo(0, y), top);
 async function press(page: Page, link: Locator) {
   const opened = page.waitForEvent('load');
@@ -39,6 +39,7 @@ for (const [name, options] of Object.entries({ computer, phone }))
         await page.goto(`${app.base}/analytics${at ? '' : '?show=new'}`);
         await scrollPage(page, from);
         const number = figures(page).nth(at);
+        await number.evaluate((link) => link.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
         const was = await placeOf(page, number);
         assert.equal(was.scroll, from);
         await press(page, number);
@@ -47,6 +48,63 @@ for (const [name, options] of Object.entries({ computer, phone }))
       }
     await page.context().close();
   });
+
+for (const javaScriptEnabled of [true, false])
+  test(`on a phone the numbers are a row to swipe, ${javaScriptEnabled ? 'with' : 'without'} JavaScript`, async () => {
+    for (const width of [320, 390, 480, 700]) {
+      const page = await open({ viewport: { width, height: 844 }, hasTouch: true, javaScriptEnabled });
+      for (const [path, chosen] of [
+        ['/analytics', 0],
+        ['/analytics?show=cart', 3],
+        ['/website', null],
+      ] as const) {
+        await page.goto(app.base + path);
+        const row = page.locator('.figures.five');
+        const { x: start = 0, width: room = 0 } = (await row.boundingBox()) ?? {};
+        const numbers = await Promise.all((await row.locator('> *').all()).map((number) => number.boundingBox()));
+        const inView = numbers.map((box) => {
+          const left = Math.max(box?.x ?? 0, start);
+          const right = Math.min((box?.x ?? 0) + (box?.width ?? 0), start + room);
+          return Math.max(0, right - left) / (box?.width ?? 1);
+        });
+        const at = `${path} at ${width}`;
+        assert.equal(new Set(numbers.map((box) => box?.y)).size, 1, `${at}: one row`);
+        if (chosen !== null) assert.ok((inView[chosen] ?? 0) > 0.99, `${at}: the chosen number, ${inView}`);
+        assert.ok(
+          inView.some((part) => part > 0.15 && part < 0.95),
+          `${at}: a part of another number, ${inView}`,
+        );
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${at}: no wider page`);
+      }
+      await page.context().close();
+    }
+  });
+
+test('on a phone a number that is half in view comes whole in view, pressed or with the keyboard', async () => {
+  const page = await open(phone);
+  await page.goto(`${app.base}/analytics`);
+  const half = (await figures(page).nth(2).boundingBox()) ?? { x: 0, y: 0 };
+  const opened = page.waitForEvent('load');
+  await page.touchscreen.tap(half.x + 20, half.y + 20);
+  await opened;
+  assert.equal(new URL(page.url()).search, '?show=new');
+  const { left } = await placeOf(page, figures(page).nth(2));
+  assert.ok(left >= 0 && left + 148 <= 390, `the pressed number is at ${left}`);
+  await page.goto(`${app.base}/analytics`);
+  await figures(page).first().focus();
+  for (const at of [1, 2, 3, 4]) {
+    await page.keyboard.press('Tab');
+    const { x = 0, width = 0 } = (await page.locator(':focus').boundingBox()) ?? {};
+    assert.equal(
+      await figures(page)
+        .nth(at)
+        .evaluate((link) => link === document.activeElement),
+      true,
+    );
+    assert.ok(x >= 0 && x + width <= 390, `number ${at + 1} from ${x} to ${x + width}`);
+  }
+  await page.context().close();
+});
 
 test('a period, filter, tab and order leave the page where it is', async () => {
   const page = await open(phone);
@@ -88,6 +146,7 @@ test('a number stays when there is less below it', async () => {
   await page.goto(`${app.base}/analytics`);
   await scrollPage(page, 10_000);
   const last = figures(page).nth(3);
+  await last.evaluate((link) => link.scrollIntoView({ inline: 'nearest' }));
   await last.evaluate((link) => scrollBy(0, link.getBoundingClientRect().top - 100));
   const was = await placeOf(page, last);
   await press(page, last);

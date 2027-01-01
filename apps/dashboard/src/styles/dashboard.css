@@ -2295,20 +2295,25 @@
         border-left: 1px solid var(--border);
       }
     }
+    /* One row to swipe. On every phone a part of the next number shows that there is more. */
     .figures.five {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      display: flex;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x mandatory;
+      scrollbar-width: none;
       > * {
+        flex: 0 0 max(148px, 41%);
         padding: 10px 16px;
-        border-left: 0;
-      }
-      > :nth-child(-n + 2) {
         border-top: 0;
-      }
-      > :nth-child(even) {
-        border-left: 1px solid var(--border);
-      }
-      > :last-child {
-        grid-column: 1 / -1;
+        scroll-snap-align: start;
+        + * {
+          border-left: 1px solid var(--border);
+        }
+        &[aria-current] {
+          /* biome-ignore lint/correctness/noUnknownProperty: new; for without JavaScript, and ui.ts does it elsewhere */
+          scroll-initial-target: nearest;
+        }
       }
       .spark {
         margin-top: 4px;
