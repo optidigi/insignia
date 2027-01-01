@@ -113,6 +113,35 @@ test('sends the event with the store as random ID, group and property, and nothi
   assert.deepEqual(logged, []);
 });
 
+test('an event of the marketing site belongs to no visitor and no store, and needs no database', async () => {
+  const { usage, sent, logged } = setup({ store: { identity: () => assert.fail(), shopId: () => assert.fail() } });
+  const about = { page: 'home', language: 'nl', source: 'ai', consent: 'yes', device: 'phone' } as const;
+  usage.trackSite({ name: 'site_demo_opened', properties: { demo: 'designer' } }, { ...about, country: 'NL' });
+  usage.trackSite({ name: 'site_page_opened', properties: {} }, { ...about, country: null });
+  await usage.stop(2000);
+  assert.deepEqual(
+    sent.map(({ event, distinct_id }) => [event, distinct_id]),
+    [
+      ['site_demo_opened', 'insignia:site'],
+      ['site_page_opened', 'insignia:site'],
+    ],
+  );
+  const { $lib_version: _version, ...properties } = sent[0]?.properties ?? {};
+  assert.deepEqual(properties, {
+    demo: 'designer',
+    ...about,
+    country: 'NL',
+    environment: 'production',
+    app_version: 'abc123',
+    $lib: 'posthog-node',
+    $is_server: true,
+    $geoip_disable: true,
+  });
+  assert.equal(sent[0]?.options?.process_person_profile, false);
+  assert.ok(!('country' in (sent[1]?.properties ?? {})));
+  assert.deepEqual(logged, []);
+});
+
 test('does nothing without a project key', async () => {
   const { usage, sent } = setup({ env: { POSTHOG_PROJECT_KEY: '' }, store: { identity: () => assert.fail() } });
   usage.track({ shopId }, 'setup_created', {});

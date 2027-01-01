@@ -35,6 +35,7 @@ export type Host = {
   read: (file: File) => Promise<Art>;
   change: (shown: Shown) => void;
   order: (order: Order) => void;
+  reached?: (step: 'quantities' | 'review') => void;
   close: () => void;
 };
 declare global {
@@ -42,7 +43,7 @@ declare global {
     startDesigner: (start: Shown & Host) => { show: (keyboard: boolean) => void; requestClose: () => void };
   }
 }
-window.startDesigner = ({ lang, t, store, art, print, color, read, change, order, close }) => {
+window.startDesigner = ({ lang, t, store, art, print, color, read, change, order, reached, close }) => {
   const name = t(...productName);
   const places = store?.places ?? positions.map((place) => ({ ...place, name: t(...place.name) }));
   const config = configSchema.parse({
@@ -170,6 +171,9 @@ window.startDesigner = ({ lang, t, store, art, print, color, read, change, order
         quoteReview={quoteReview}
         onOpenChange={(open) => {
           if (!open) close();
+        }}
+        onStep={(step) => {
+          if (step) reached?.(step === 1 ? 'quantities' : 'review');
         }}
         allowClose
         ownsDocumentLanguage

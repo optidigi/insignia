@@ -3,6 +3,8 @@ import { centimetres, fitSize, lowResolution } from '@insignia/visualizer/fit';
 import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { printAtSize, resolvePrintCenter } from '../../../../frontend/designer/src/position-geometry';
+import { report } from '../statistics/report';
+import { askedDemo } from './arrival';
 import { type EditorProps, type Panel, photos, ratio, type SectionProps, Sheet, Shirt, Viewer } from './artwork';
 import type { Order, Placed, Shown } from './designer';
 import { MerchantDemo } from './merchant/demo';
@@ -152,7 +154,10 @@ function Studio({
                 type="button"
                 aria-pressed={item === art}
                 aria-label={item.name.split('.')[0]}
-                onClick={() => choose(item)}
+                onClick={() => {
+                  choose(item);
+                  report('site_example_used', { action: 'design' });
+                }}
               >
                 <img alt="" src={item.url} />
               </button>
@@ -372,12 +377,14 @@ export function Home({ language }: { language: Lang }) {
     setViewer(0);
   }
   function change(next: Print, moved = true) {
+    report('site_example_used', { action: 'placed' });
     edited();
     setMoved(moved);
     setPrint(next);
   }
   function chooseColor(i: number) {
     if (i === color) return;
+    report('site_example_used', { action: 'color' });
     edited();
     setColor(i);
   }
@@ -415,17 +422,22 @@ export function Home({ language }: { language: Lang }) {
       ...(file.type === 'image/svg+xml' ? {} : { pixels: { width, height } }),
     };
   }
+  function refuse() {
+    setError(true);
+    report('site_example_used', { action: 'own_logo_refused' });
+  }
   async function load(file?: File) {
     if (!file) return;
     const id = ++generation.current;
-    if (!['image/png', 'image/jpeg'].includes(file.type) || file.size >= 1e7) return setError(true);
+    if (!['image/png', 'image/jpeg'].includes(file.type) || file.size >= 1e7) return refuse();
     try {
       const next = await read(file);
       if (id !== generation.current) return;
       choose(next);
+      report('site_example_used', { action: 'own_logo' });
       document.querySelector<HTMLElement>('.model .print')?.focus();
     } catch {
-      if (generation.current === id) setError(true);
+      if (generation.current === id) refuse();
     }
   }
   const keyboard = useRef(false);
@@ -443,26 +455,23 @@ export function Home({ language }: { language: Lang }) {
   function open(target: Panel, event?: MouseEvent) {
     keyboard.current = event?.detail === 0;
     setPanel(target);
+    report('site_demo_opened', { demo: target === 'sheet' ? 'order_files' : target });
     if (target !== 'designer') return;
     const { theme = 'light' } = document.documentElement.dataset;
     if (session.current?.lang !== lang || session.current.theme !== theme) setViewer(0);
   }
   function openMerchant() {
     showMerchant(true);
+    report('site_demo_opened', { demo: 'editor' });
   }
   const openDemo: OpenDemo = { shopper: (event) => open('designer', event), store: openMerchant };
-  // A link on another page opens a demo on arrival.
   useEffect(() => {
-    const address = new URL(location.href);
-    const demo = address.searchParams.get('demo');
-    if (demo !== 'shopper' && demo !== 'store') return;
-    address.searchParams.delete('demo');
-    history.replaceState(null, '', address);
-    openDemo[demo]();
+    if (askedDemo === 'shopper' || askedDemo === 'store') openDemo[askedDemo]();
   }, []);
   function preview(chosen: Store, event: MouseEvent) {
     keyboard.current = event.detail === 0;
     requestPreviewClose.current = close;
+    report('site_editor_reached', { step: 'previewed' });
     setStore(chosen);
     setPanel('designer');
   }
@@ -568,7 +577,9 @@ export function Home({ language }: { language: Lang }) {
             }}
             order={(order) => {
               session.current!.order = order;
+              report('site_designer_reached', { step: 'cart' });
             }}
+            reached={(step) => report('site_designer_reached', { step })}
             {...{ lang, read, close, requestClose, t }}
           />
         )}

@@ -67,6 +67,7 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('authority', 'owner_lifecycle_decisions', 'replace'), ('authority', 'uninstall_destinations', 'replace'),
   ('authority', 'uninstall_destination_events', 'add'), ('authority', 'shop_privacy_identity', 'add'),
   ('authority', 'store_analytics', 'replace'), ('authority', 'analytics_deletions', 'add'),
+  ('authority', 'site_visitors', 'replace'),
   ('authority', 'store_groups', 'add'), ('authority', 'store_group_members', 'add'),
   ('authority', 'designer_days', 'add'), ('authority', 'feature_settings', 'add'), ('authority', 'store_exceptions', 'add'),
   ('authority', 'test_stores', 'add'), ('authority', 'operator_changes', 'add'), ('authority', 'store_plans', 'replace'),
@@ -89,9 +90,9 @@ INSERT INTO carried (grp, tbl, mode) VALUES
   ('receipts', 'webhook_obligation_facts', 'add'), ('receipts', 'shopify_expired_transport', 'add'),
   ('receipts', 'uninstall_delivery_authority', 'add'), ('receipts', 'generic_uninstall_scopes', 'add'),
   ('receipts', 'generic_uninstall_dispositions', 'add');
--- Absent before migrations 109, 111, 112 and 121. Any other missing table must stop the carry.
+-- Absent before migrations 109, 111, 112, 121 and 123. Any other missing table must stop the carry.
 DELETE FROM carried WHERE tbl IN ('store_analytics', 'analytics_deletions', 'designer_days', 'feature_settings', 'store_exceptions',
-  'test_stores', 'operator_changes', 'store_plans', 'store_groups', 'store_group_members') AND to_regclass('public.' || tbl) IS NULL;
+  'test_stores', 'operator_changes', 'store_plans', 'store_groups', 'store_group_members', 'site_visitors') AND to_regclass('public.' || tbl) IS NULL;
 DELETE FROM carried WHERE grp = ANY (string_to_array(current_setting('carry.skip'), ','));
 
 CREATE TEMP TABLE report (tbl text, grp text, copy bigint, saved bigint, only_saved bigint, only_copy bigint, result bigint)
@@ -162,6 +163,7 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       WHEN t.tbl = 'generic_uninstall_scopes' THEN 'inbox_id IN (SELECT id FROM public.inbox_messages)'
       WHEN t.tbl = 'shop_privacy_identity' THEN 'shop_id NOT IN (SELECT e.shop_id FROM erased_shop e JOIN public.shops USING (shop_id))'
       WHEN t.tbl IN ('analytics_deletions', 'feature_settings', 'store_groups') THEN 'true'
+      WHEN t.tbl = 'site_visitors' THEN 'visitor_id IS NOT NULL'
       WHEN t.tbl = 'operator_changes' THEN '(shop_id IS NULL OR shop_id IN (SELECT shop_id FROM live_shop))'
       WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = format('public.%I', t.tbl)::regclass AND attname = 'shop_id')
         THEN 'shop_id IN (SELECT shop_id FROM live_shop)'

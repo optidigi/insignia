@@ -1,5 +1,9 @@
 ---
 import Document from '../layouts/Document.astro';
+import { key } from '../statistics/report';
+
+/** The part about visitors comes with the statistics, and moves the parts after it. */
+const moved = key ? 1 : 0;
 ---
 <Document
   lang="en"
@@ -10,7 +14,7 @@ import Document from '../layouts/Document.astro';
 <main id="main" class="document">
 <div class="page-title"><div class="wrap">
 <h1>Privacy policy</h1>
-<p class="updated">Last updated: 30 December 2026</p>
+<p class="updated">Last updated: 1 January 2027</p>
 </div></div>
 <div class="wrap reading">
 <nav class="toc" aria-label="Contents">
@@ -18,6 +22,7 @@ import Document from '../layouts/Document.astro';
 <ol>
 <li><a href="#responsible">Who is responsible</a></li>
 <li><a href="#data">What we process</a></li>
+{key && <li><a href="#cookies">Visitors of this website</a></li>}
 <li><a href="#purposes">Why, and on what basis</a></li>
 <li><a href="#retention">How long we keep it</a></li>
 <li><a href="#subprocessors">Who we share it with</a></li>
@@ -37,6 +42,7 @@ import Document from '../layouts/Document.astro';
 <ul>
 <li><strong>Shopper data</strong> (people who design a product in a store that uses Insignia): the <strong>merchant</strong> is the controller. We process this data on the merchant's behalf as a <strong>processor</strong>, under the data processing agreement in our <a href="/terms#dpa">terms</a>.</li>
 <li><strong>Merchant data</strong> (the store and its staff using the app): <strong>Optidigi V.O.F.</strong> is the controller.</li>
+{key && <li><strong>Visitors of this website:</strong> <strong>Optidigi V.O.F.</strong> is the controller.</li>}
 </ul>
 
 <h2 id="data">2. What we process</h2>
@@ -61,10 +67,70 @@ import Document from '../layouts/Document.astro';
 <li>How the designer is used, counted per store per day without any ID: how often it is opened, which step shoppers reach, whether they add to the cart or leave, and how often files are refused or errors occur, with the reason. Of shoppers' use of the designer, only these totals and the error reports below go to PostHog, and nothing that identifies a shopper.</li>
 <li>If something goes wrong in the app or the designer, we also send PostHog an error report: when it happened, the kind of error, the place in our code, the app version and, where known, the random store ID, the plan, which optional features are on and whether it is a test store. It contains no error message and nothing that identifies a shopper or staff member.</li>
 </ul>
-<p>Apart from those requests, we do not collect shopper names, phone numbers or postal addresses. The designer stores a session ID and the shopper's theme and language choices in the browser; this is strictly necessary or remembers their choices. This website stores only your choice for the light or dark look, if you make one. We use no analytics, tracking or advertising cookies.</p>
+<p>Apart from those requests, we do not collect shopper names, phone numbers or postal addresses. The designer stores a session ID and the shopper's theme and language choices in the browser; this is strictly necessary or remembers their choices. {key ? 'In the app and the designer we use no analytics, tracking or advertising cookies. What this website stores is described under “Visitors of this website”.' : 'This website stores only your choice for the light or dark look, if you make one. We use no analytics, tracking or advertising cookies.'}</p>
 <p>Insignia is not aimed at children, and we do not knowingly process children's data beyond what a merchant's store collects.</p>
 
-<h2 id="purposes">3. Why we process it, and on what basis</h2>
+{key && (<Fragment>
+<h2 id="cookies">3. Visitors of this website</h2>
+<p>This part is about insigniacustomizer.com. Optidigi V.O.F. is the controller.</p>
+<p><strong>In short:</strong> we count visits without cookies. Remembering your preferences, statistics with recordings, and marketing happen only if you allow them. You can change your choice any time under <strong>Cookies</strong> at the bottom of the page.</p>
+<h3>What you can allow</h3>
+<ul>
+<li><strong>Necessary</strong> is always on. It remembers what you chose here, and light or dark during your visit.</li>
+<li><strong>Preferences:</strong> we also remember light or dark for your next visit. That stays in your browser; we don't receive it.</li>
+<li><strong>Statistics:</strong> we recognise you on a later visit and record how you use this website, as described below.</li>
+<li><strong>Marketing:</strong> with your statistics we also keep which website, ad or campaign brought you here, not the full address. It needs Statistics, so switching it on switches that on too.</li>
+</ul>
+<h3>If you allow statistics</h3>
+<p>We want to know what works on this website, where people get stuck and whether they come back, so that we can improve it. With your consent, we collect the following.</p>
+<ul>
+<li><strong>A random visitor number</strong> in a cookie. With it we recognise your browser on a later visit. It contains no name or email address.</li>
+<li><strong>What you do here:</strong> the pages and sections you view and for how long, how far you scroll, what you click, and what you try in the demos.</li>
+<li><strong>Recordings of your visits:</strong> a replay of what this website showed you, and how you moved, clicked and scrolled. The Designer demo isn't in it. We can't see other tabs, other programs or your camera. What you type is hidden, and so is a logo you upload in a demo. Both are hidden in your browser, before anything is sent.</li>
+<li><strong>Your device:</strong> browser, operating system, screen size and language.</li>
+<li><strong>Roughly where you are:</strong> country, region and city, worked out from your network address. We don't store the address itself with your data.</li>
+<li><strong>Technical measurements:</strong> how fast pages load.</li>
+</ul>
+<p>We use this to understand and improve this website and Insignia and, with Marketing on, to see which websites, ads and campaigns bring visitors. We don't show you personalised ads, and don't sell your data or give it to advertising companies. Allowing it is your choice: the website and the app work the same if you don't.</p>
+<p><strong>Legal basis</strong> for preferences, statistics and marketing: your consent (Art. 6(1)(a) GDPR and Art. 11.7a of the Dutch Telecommunications Act).</p>
+<h3>If you don't allow statistics</h3>
+<p>Then we set no cookies for statistics, don't recognise you and make no recordings. We do count visits: the page, its language, the kind of website you came from, your country, phone or computer, whether you tried the example, including with your own logo (not the logo itself), whether a demo was opened and how far it got, whether the plans were compared or a question was opened, which parts of the homepage were seen, and clicks on the main buttons. We also count how many people allow statistics and how many don't.</p>
+<p>These counts carry no visitor number, so we can't tell whether two visits were yours. Our own server receives them and passes them on to PostHog without your network address. Our server uses that address only to handle the request and prevent abuse, for at most a day. We make the same counts for people who allow statistics, so that our totals are right.</p>
+<p><strong>Legal basis:</strong> our legitimate interest in knowing whether this website works (Art. 6(1)(f) GDPR).</p>
+<p><strong>You can object:</strong> switch off “Count my visits”. From then on we don't count your visits from this browser. We can't look up earlier ones, because nothing in them points to you.</p>
+<div id="counting"></div>
+<p>If your browser sends the Global Privacy Control signal, Statistics and Marketing stay off, and we don't show the question.</p>
+<h3>What is stored in your browser</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Name</th><th>Set by</th><th>What for</th><th>When</th><th>How long</th></tr></thead>
+<tbody>
+<tr><td><code>insignia_choice</code></td><td>Us, cookie</td><td>Remembers your choice about statistics, marketing and counting, and the version of the question</td><td>When you choose or object</td><td>6 months</td></tr>
+<tr><td><code>site-theme</code></td><td>Us, cookie</td><td>Light or dark during this visit</td><td>When you choose one</td><td>Until you close the browser</td></tr>
+<tr><td><code>site-theme</code></td><td>Us, browser storage</td><td>Light or dark for your next visit, and that Preferences is on</td><td>Only with Preferences</td><td>Until you switch it off, or until we ask again after 6 months</td></tr>
+<tr><td><code>insignia_visitor</code></td><td>Us, cookie</td><td>Your random visitor number</td><td>Only with Statistics</td><td>6 months</td></tr>
+<tr><td><code>ph_…_posthog</code>, <code>ph_…_posthog_cpm</code></td><td>PostHog, cookie and browser storage</td><td>Visitor number, current visit and settings for the statistics</td><td>Only with Statistics</td><td>Cookie 6 months; browser storage until you withdraw, or until we ask again after 6 months</td></tr>
+<tr><td><code>ph_…_window_id</code>, <code>ph_…_primary_<wbr>window_exists</code>, <code>ph_…_session_<wbr>registered_<wbr>properties</code></td><td>PostHog, browser storage of the tab</td><td>Keeps tabs apart within a visit</td><td>Only with Statistics</td><td>Until you close the tab</td></tr>
+</tbody></table></div>
+<p>The dots stand for your visitor number. All cookies are set for this website only. The first two are needed to remember what you chose, so we don't ask consent for them.</p>
+<h3>How long we keep it</h3>
+<ul>
+<li><strong>Your choice:</strong> 6 months. Then we ask again.</li>
+<li><strong>What you did on this website, and your visitor profile:</strong> until you withdraw, and at most 13 months after you allowed it.</li>
+<li><strong>Recordings:</strong> 30 days.</li>
+<li><strong>Points on click maps:</strong> 90 days.</li>
+<li><strong>Counts without a visitor number:</strong> about two years.</li>
+<li><strong>Proof of your consent</strong> (time, the text we showed, whether you allowed marketing and the visitor number): as long as we use the consent, and 1 year after that.</li>
+</ul>
+<p>Deleted data can remain in PostHog's backups for a limited time: about two weeks for events, and up to about 12 months for other data.</p>
+<h3>Who receives it</h3>
+<p><strong>PostHog, Inc.</strong> processes this data for us under a data processing agreement and stores it in Frankfurt, Germany. Limited access from outside the European Economic Area is possible; see <a href="#transfers">International transfers</a>. The data reaches PostHog through an address of our own, which runs on <strong>Cloudflare</strong>'s network. Our own server, which makes the counts and remembers your choice, runs at <strong>Hetzner</strong> in Finland. Nobody else receives it.</p>
+<h3>Withdraw your consent</h3>
+<p>Open <strong>Cookies</strong> at the bottom of any page and choose “Only necessary”, or switch off what you no longer want. That is as easy as allowing it. We stop at once and remove what was stored for it. After you switch off Statistics, we also have PostHog delete your profile, what you did here and your recordings, within 30 days. The same happens when you switch Marketing on or off; if Statistics stays on, you go on with a new visitor number. Points on click maps can't be deleted per person; they disappear after 90 days. What we did before you withdrew stays lawful.</p>
+<p><button type="button" data-cookies>Cookie settings</button></p>
+<p>You can also ask us for access, a copy, correction or deletion at <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a>. Include your visitor number; without it we can't find your data, because we don't know your name. Your visitor number: <code id="visitor-number"></code>. You can complain to the Autoriteit Persoonsgegevens, or to the authority in your own country.</p>
+</Fragment>)}
+
+<h2 id="purposes">{3 + moved}. Why we process it, and on what basis</h2>
 <div class="table-wrap"><table>
 <thead><tr><th>Purpose</th><th>Legal basis (GDPR)</th></tr></thead>
 <tbody>
@@ -76,10 +142,13 @@ import Document from '../layouts/Document.astro';
 <tr><td>Usage statistics about merchants and staff, to understand and improve how the app is used</td><td>Legitimate interest (Art. 6(1)(f))</td></tr>
 <tr><td>Daily totals per store of designer use, and error reports from the designer, for the same purpose</td><td>As processor, on the merchant's instructions, limited to these totals and reports</td></tr>
 <tr><td>Billing, accounting and legal obligations</td><td>Contract (Art. 6(1)(b)); legal obligation (Art. 6(1)(c))</td></tr>
+{key && (<Fragment><tr><td>Recognising visitors of this website, statistics and recordings, to improve it</td><td>Consent (Art. 6(1)(a))</td></tr>
+<tr><td>Seeing which websites, ads and campaigns bring visitors to this website, and remembering their preferences</td><td>Consent (Art. 6(1)(a))</td></tr>
+<tr><td>Counting visits to this website without cookies</td><td>Legitimate interest (Art. 6(1)(f))</td></tr></Fragment>)}
 </tbody></table></div>
-<p>We don't sell personal data, use it for advertising, or make automated decisions with legal or similarly significant effects about anyone.</p>
+<p>We don't sell personal data, use it for {key && 'personalised '}advertising, or make automated decisions with legal or similarly significant effects about anyone.</p>
 
-<h2 id="retention">4. How long we keep it</h2>
+<h2 id="retention">{4 + moved}. How long we keep it</h2>
 <ul>
 <li><strong>Shopper artwork and design data:</strong> deleted no later than six calendar months after collection. Unfinished work goes sooner: uploads that are never completed, and designs that are never added to a cart, are deleted within 10 days. A design that was added to a cart but never ordered is deleted within 90 days after that. Until it is ordered, we can't tell whose design it is.</li>
 <li><strong>Notifications received from Shopify</strong> (such as order updates): 7 days.</li>
@@ -92,32 +161,33 @@ import Document from '../layouts/Document.astro';
 <li><strong>After uninstall:</strong> about 48 hours after a merchant uninstalls Insignia, Shopify asks us to erase the store's data, and we delete it. If the merchant reinstalls Insignia before that request arrives, we keep the store's data, because the store is using Insignia again. There are two exceptions. If the store stays uninstalled for 72 hours, we delete the designs and artwork of its orders even if no request has arrived, so they are gone after a later reinstall; the product photos in its product setups are deleted after 30 days in the same way. And if Shopify's request still arrives after the reinstall, we delete the order data from before the reinstall. Shoppers' uploads and designs that were never ordered are deleted at the uninstall, unless the design was already in a cart: then it is kept like the design of an order. We also act on shopper erasure requests that Shopify sends on the merchant's behalf.</li>
 </ul>
 
-<h2 id="subprocessors">5. Who we share it with (subprocessors)</h2>
+<h2 id="subprocessors">{5 + moved}. Who we share it with (subprocessors)</h2>
 <div class="table-wrap"><table>
 <thead><tr><th>Subprocessor</th><th>What for</th><th>Location</th></tr></thead>
 <tbody>
 <tr><td>Shopify</td><td>The merchant's own commerce platform, which the app runs on: the storefront, orders and billing</td><td>Ireland, Canada, United States</td></tr>
-<tr><td>Cloudflare</td><td>Network security and delivery (CDN), artwork file storage (R2, encrypted at rest), encrypted backups, and sending artwork emails</td><td>Global network; artwork storage in Western Europe; backups stored in the European Union</td></tr>
+<tr><td>Cloudflare</td><td>Network security and delivery (CDN), artwork file storage (R2, encrypted at rest), encrypted backups, and sending artwork emails{key && ', and passing on website statistics to PostHog'}</td><td>Global network; artwork storage in Western Europe; backups stored in the European Union</td></tr>
 <tr><td>Hetzner Online GmbH</td><td>Hosting of the app servers and the database</td><td>European Union (Finland)</td></tr>
-<tr><td>PostHog, Inc.</td><td>Usage statistics: how merchants and staff use the app, daily totals per store of designer use, and error reports</td><td>European Union (Germany, Frankfurt); limited access from outside the EEA is possible</td></tr>
+<tr><td>PostHog, Inc.</td><td>Usage statistics: how merchants and staff use the app, daily totals per store of designer use, and error reports{key && ', and statistics and recordings of visits to this website'}</td><td>European Union (Germany, Frankfurt); limited access from outside the EEA is possible</td></tr>
 </tbody></table></div>
 <p>We don't share personal data with anyone else unless the law requires it.</p>
 
-<h2 id="transfers">6. International transfers</h2>
+<h2 id="transfers">{6 + moved}. International transfers</h2>
 <p>Some subprocessors may process data outside the European Economic Area. Cloudflare (United States) relies on the EU–US Data Privacy Framework, and Shopify's transfers to Canada rely on the European Commission's adequacy decision for Canada. Where neither applies, the Commission's Standard Contractual Clauses are used. PostHog, Inc. (United States) stores the usage statistics in Germany; limited access from outside the European Economic Area is possible and relies on the EU–US Data Privacy Framework and Standard Contractual Clauses.</p>
 
-<h2 id="security">7. Security</h2>
-<p>Data is encrypted in transit (HTTPS) and at rest. Access is limited to two Optidigi staff members, who use two-factor authentication. Each part of the service has only the database permissions it needs, and access is logged. We have a written incident response plan and handle personal data breaches as the GDPR requires: where we act as processor, we notify the merchant within 48 hours; where we are controller, we notify the Autoriteit Persoonsgegevens within 72 hours and, where the risk is high, the people affected.</p>
+<h2 id="security">{7 + moved}. Security</h2>
+<p>Data is encrypted in transit (HTTPS) and at rest. Only Optidigi staff who need it for their work have access, with two-factor authentication. Each part of the service has only the database permissions it needs, and access is logged. We have a written incident response plan and handle personal data breaches as the GDPR requires: where we act as processor, we notify the merchant within 48 hours; where we are controller, we notify the Autoriteit Persoonsgegevens within 72 hours and, where the risk is high, the people affected.</p>
 
-<h2 id="rights">8. Your rights</h2>
+<h2 id="rights">{8 + moved}. Your rights</h2>
 <p><strong>Shoppers:</strong> the store where you designed or ordered the product is responsible for your data. Please contact that store. We help the merchant handle requests to access, correct or delete your data, including the requests Shopify sends us.</p>
 <p><strong>Merchants and their staff:</strong> you can ask us for access, correction, deletion, restriction, portability or objection at <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a>. You can also complain to your data protection authority; in the Netherlands that is the <a href="https://autoriteitpersoonsgegevens.nl">Autoriteit Persoonsgegevens</a>.</p>
+{key && <p><strong>Visitors of this website:</strong> see “Withdraw your consent” under <a href="#cookies">Visitors of this website</a>.</p>}
 <p><strong>Objecting to usage statistics:</strong> the store can turn usage statistics off for the whole store in Insignia's Settings. Staff can also object by emailing <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a>.</p>
 
-<h2 id="changes">9. Changes</h2>
+<h2 id="changes">{9 + moved}. Changes</h2>
 <p>We post changes on this page and update the date at the top. We tell merchants about material changes by email or in the app.</p>
 
-<h2 id="contact">10. Contact</h2>
+<h2 id="contact">{10 + moved}. Contact</h2>
 <p>Optidigi V.O.F., Parmentierstraat 30, 6044 VN Roermond, the Netherlands<br>
 Chamber of Commerce (KvK) 99460165 · VAT NL869001073B01<br>
 <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a></p>

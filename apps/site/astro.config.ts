@@ -11,7 +11,12 @@ const preloadScripts: AstroIntegration = {
       for (const { pathname } of pages) {
         const page = new URL((pathname || 'index') + '.html', dir);
         const html = await readFile(page, 'utf8');
-        const files = new Set(Array.from(html.matchAll(/(?:component|renderer)-url="\/([^"]+)"/g), ([, file]) => file));
+        const files = new Set(
+          Array.from(
+            html.matchAll(/(?:(?:component|renderer)-url|type="module" src)="\/([^"]+)"/g),
+            ([, file]) => file,
+          ),
+        );
         for (const file of files) {
           const script = await readFile(new URL(file, dir), 'utf8');
           for (const [, name] of script.matchAll(/(?:from|import)"\.\/([^"]+)"/g)) files.add('_astro/' + name);

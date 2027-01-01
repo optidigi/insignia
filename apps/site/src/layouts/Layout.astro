@@ -1,5 +1,6 @@
 ---
 import type { Lang } from '../components/navigation';
+import { key } from '../statistics/report';
 import stylesheet from '../styles/site.css?url';
 
 export interface Props {
@@ -26,12 +27,14 @@ const site = 'https://insigniacustomizer.com';
 <link rel="preload" href="/assets/dm.woff2" as="font" type="font/woff2" crossorigin>
 <script is:inline>
 let preference;
-try {preference=localStorage.getItem('site-theme')} catch {}
+try {preference=document.cookie.match(/site-theme=(\w+)/)?.[1] || localStorage.getItem('site-theme')} catch {}
 document.documentElement.dataset.theme=preference || (matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')
 </script>
 {/* Astro would add an imported stylesheet after the noscript rules, which have to win. */}
 <link rel="stylesheet" href={stylesheet}>
 <noscript><style is:inline>#site *{animation:none!important}#site :is(.theme,#menu,.choose,.tools,.launch,#sheet,.cursor,.textAction,.scene1 .access){display:none}#site .model .print{outline:none;cursor:default}#site .model .print:before{display:none}.stage{cursor:auto!important}.chooser [hidden]{display:block}.studio{display:flex;justify-content:center;flex-wrap:wrap;gap:32px}.model{width:min(450px,90%)}.receipt{margin:0}header nav:not(.open){display:flex;position:static} @media(max-width:860px){header nav:not(.open){display:none}}</style></noscript>
 </head>
-<body><!--email_off--><div id="site"><slot /></div><!--/email_off--></body>
+<body><!--email_off--><div id="site"><slot /></div><!--/email_off-->
+{key && <script>import '../statistics/start';</script>}
+</body>
 </html>

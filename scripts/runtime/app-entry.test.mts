@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { request } from 'node:http';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PRODUCTION, STAGING } from '../release/profile-fixture.mts';
@@ -48,6 +49,33 @@ test('built application entry preserves Shopify host context and opens merchant 
   const body = await page.text();
   assert.match(body, /shopifycloud\/polaris-2\.0\.js/);
   assert.doesNotMatch(body, /Development preview: draft saves are local/);
+});
+
+test('built application entry gives the website two addresses, and the app neither', async (t) => {
+  const base = await app(t);
+  const ask = (method: string, path: string, host = 'insigniacustomizer.com') =>
+    new Promise((resolve, reject) => {
+      const headers = { Host: host, 'X-Forwarded-Proto': 'https', 'Content-Type': 'application/json' };
+      const { hostname, port } = new URL(base);
+      request({ hostname, port, path, method, headers }, (response) => resolve(response.resume().statusCode))
+        .on('error', reject)
+        .end(method === 'POST' ? '{}' : undefined);
+    });
+  assert.equal(await ask('POST', '/api/site/events'), 204);
+  assert.equal(await ask('POST', '/api/site/choice'), 400);
+  assert.equal(await ask('POST', '/api/site/events/'), 204);
+  assert.equal(await ask('POST', '/api/site/choice/'), 400);
+  for (const path of [
+    '/',
+    '/admin/home',
+    '/api/site/%2e%2e/%2e%2e/admin/home',
+    '/api/site/../../admin/home',
+    '/health',
+  ])
+    assert.equal(await ask('GET', path), 404, path);
+  for (const path of ['/api/site/events', '/api/site/choice', '/api/site/events/', '/api/site/choice/'])
+    assert.equal(await ask('POST', path, 'app.insigniacustomizer.com'), 404, path);
+  assert.equal(await ask('GET', '/admin/home', 'app.insigniacustomizer.com'), 200);
 });
 
 test('missing merchant configuration retains 503 with actual Polaris recovery and no invented host credentials', async (t) => {

@@ -1,5 +1,9 @@
 ---
 import Document from '../../layouts/Document.astro';
+import { key } from '../../statistics/report';
+
+/** The part about visitors comes with the statistics, and moves the parts after it. */
+const moved = key ? 1 : 0;
 ---
 <Document
   lang="nl"
@@ -10,7 +14,7 @@ import Document from '../../layouts/Document.astro';
 <main id="main" class="document">
 <div class="page-title"><div class="wrap">
 <h1>Privacybeleid</h1>
-<p class="updated">Laatst bijgewerkt: 30 december 2026</p>
+<p class="updated">Laatst bijgewerkt: 1 januari 2027</p>
 </div></div>
 <div class="wrap reading">
 <nav class="toc" aria-label="Inhoud">
@@ -18,6 +22,7 @@ import Document from '../../layouts/Document.astro';
 <ol>
 <li><a href="#verantwoordelijk">Wie is verantwoordelijk</a></li>
 <li><a href="#gegevens">Welke gegevens we verwerken</a></li>
+{key && <li><a href="#cookies">Bezoekers van deze website</a></li>}
 <li><a href="#doelen">Waarom, en op welke grondslag</a></li>
 <li><a href="#bewaren">Hoe lang we gegevens bewaren</a></li>
 <li><a href="#subverwerkers">Met wie we gegevens delen</a></li>
@@ -37,6 +42,7 @@ import Document from '../../layouts/Document.astro';
 <ul>
 <li><strong>Gegevens van klanten</strong> (mensen die een product ontwerpen in een winkel die Insignia gebruikt): de <strong>winkelier</strong> is verwerkingsverantwoordelijke. Wij verwerken deze gegevens namens de winkelier als <strong>verwerker</strong>, onder de verwerkersovereenkomst in onze <a href="/nl/voorwaarden#verwerkersovereenkomst">voorwaarden</a>.</li>
 <li><strong>Gegevens van winkeliers</strong> (de winkel en de medewerkers die de app gebruiken): <strong>Optidigi V.O.F.</strong> is verwerkingsverantwoordelijke.</li>
+{key && <li><strong>Bezoekers van deze website:</strong> <strong>Optidigi V.O.F.</strong> is verwerkingsverantwoordelijke.</li>}
 </ul>
 
 <h2 id="gegevens">2. Welke gegevens we verwerken</h2>
@@ -61,10 +67,70 @@ import Document from '../../layouts/Document.astro';
 <li>Hoe de ontwerptool wordt gebruikt, per winkel per dag geteld zonder ID: hoe vaak die wordt geopend, tot welke stap klanten komen, of ze iets in de winkelwagen leggen of afhaken, en hoe vaak bestanden worden geweigerd of fouten optreden, met de reden. Over dat gebruik gaan alleen deze totalen en de foutmeldingen hieronder naar PostHog, en niets waaraan een klant te herkennen is.</li>
 <li>Gaat er iets mis in de app of de ontwerptool, dan sturen we PostHog ook een foutmelding: wanneer het gebeurde, het soort fout, de plek in onze code, de appversie en, als die bekend zijn, de willekeurige winkel-ID, het abonnement, welke optionele functies aanstaan en of het een testwinkel is. Daarin staat geen foutbericht en niets waaraan een klant of medewerker te herkennen is.</li>
 </ul>
-<p>Afgezien van die verzoeken verzamelen we geen namen, telefoonnummers of postadressen van klanten. De ontwerptool bewaart een sessie-ID en de thema- en taalkeuze van de klant in de browser; dat is strikt noodzakelijk of onthoudt de keuzes van de klant. Deze website bewaart alleen je keuze voor de lichte of donkere weergave, als je die maakt. We gebruiken geen analytische, tracking- of advertentiecookies.</p>
+<p>Afgezien van die verzoeken verzamelen we geen namen, telefoonnummers of postadressen van klanten. De ontwerptool bewaart een sessie-ID en de thema- en taalkeuze van de klant in de browser; dat is strikt noodzakelijk of onthoudt de keuzes van de klant. {key ? 'In de app en de ontwerptool gebruiken we geen analytische, tracking- of advertentiecookies. Wat deze website bewaart, staat bij “Bezoekers van deze website”.' : 'Deze website bewaart alleen je keuze voor de lichte of donkere weergave, als je die maakt. We gebruiken geen analytische, tracking- of advertentiecookies.'}</p>
 <p>Insignia is niet op kinderen gericht, en we verwerken niet bewust gegevens van kinderen buiten wat de winkel van een winkelier verzamelt.</p>
 
-<h2 id="doelen">3. Waarom we gegevens verwerken, en op welke grondslag</h2>
+{key && (<Fragment>
+<h2 id="cookies">3. Bezoekers van deze website</h2>
+<p>Dit onderdeel gaat over insigniacustomizer.com. Optidigi V.O.F. is verwerkingsverantwoordelijke.</p>
+<p><strong>In het kort:</strong> we tellen bezoeken zonder cookies. Je voorkeuren onthouden, statistieken met opnames en marketing doen we alleen als jij dat toestaat. Je keuze aanpassen kan altijd via <strong>Cookies</strong> onderaan de pagina.</p>
+<h3>Wat je kunt toestaan</h3>
+<ul>
+<li><strong>Noodzakelijk</strong> staat altijd aan. Het onthoudt wat je hier koos, en licht of donker tijdens je bezoek.</li>
+<li><strong>Voorkeuren:</strong> we onthouden licht of donker ook voor je volgende bezoek. Dat blijft in je browser; wij krijgen het niet.</li>
+<li><strong>Statistieken:</strong> we herkennen je bij een volgend bezoek en leggen vast hoe je deze website gebruikt, zoals hieronder staat.</li>
+<li><strong>Marketing:</strong> bij je statistieken bewaren we ook via welke website, advertentie of campagne je hier kwam, niet het volledige adres. Daarvoor is Statistieken nodig. Zet je Marketing aan, dan gaat Statistieken dus ook aan.</li>
+</ul>
+<h3>Als je statistieken toestaat</h3>
+<p>We willen weten wat er op deze website werkt, waar mensen vastlopen en of ze terugkomen, zodat we hem kunnen verbeteren. Met je toestemming verzamelen we het volgende.</p>
+<ul>
+<li><strong>Een willekeurig bezoekersnummer</strong> in een cookie. Daarmee herkennen we je browser bij een volgend bezoek. Er staat geen naam of e-mailadres in.</li>
+<li><strong>Wat je hier doet:</strong> welke pagina's en onderdelen je bekijkt en hoe lang, hoe ver je scrolt, waar je op klikt en wat je in de demo's probeert.</li>
+<li><strong>Opnames van je bezoeken:</strong> een weergave van wat deze website je liet zien en hoe je bewoog, klikte en scrolde. De demo van de Designer staat er niet op. Andere tabbladen, andere programma's en je camera zien we niet. Wat je typt is verborgen, en een logo dat je in een demo uploadt ook. Dat gebeurt in je browser, voordat er iets wordt verstuurd.</li>
+<li><strong>Je apparaat:</strong> browser, besturingssysteem, schermgrootte en taal.</li>
+<li><strong>Waar je ongeveer bent:</strong> land, regio en plaats, afgeleid van je netwerkadres. Het adres zelf bewaren we niet bij je gegevens.</li>
+<li><strong>Technische metingen:</strong> hoe snel pagina's laden.</li>
+</ul>
+<p>We gebruiken dit om deze website en Insignia te begrijpen en te verbeteren en, als Marketing aanstaat, om te zien welke websites, advertenties en campagnes bezoekers brengen. We laten je geen persoonlijke advertenties zien, verkopen je gegevens niet en geven ze niet aan advertentiebedrijven. Toestaan is je eigen keuze: de website en de app werken hetzelfde als je het niet doet.</p>
+<p><strong>Grondslag</strong> voor voorkeuren, statistieken en marketing: je toestemming (art. 6 lid 1 sub a AVG en art. 11.7a Telecommunicatiewet).</p>
+<h3>Als je statistieken niet toestaat</h3>
+<p>Dan plaatsen we geen cookies voor statistieken, herkennen we je niet en maken we geen opnames. We tellen wel bezoeken: de pagina, de taal ervan, via wat voor website je kwam, je land, telefoon of computer, of je het voorbeeld hebt geprobeerd, ook met een eigen logo (niet het logo zelf), of een demo is geopend en hoe ver die kwam, of de abonnementen zijn vergeleken of een vraag is geopend, welke delen van de homepage zijn bekeken en klikken op de belangrijkste knoppen. Ook tellen we hoeveel mensen statistieken toestaan en hoeveel niet.</p>
+<p>Bij deze tellingen hoort geen bezoekersnummer. We kunnen dus niet zien of twee bezoeken van jou waren. Onze eigen server ontvangt ze en geeft ze zonder je netwerkadres door aan PostHog. Onze server gebruikt dat adres alleen om het verzoek af te handelen en misbruik te voorkomen, hooguit een dag. We maken dezelfde tellingen voor mensen die statistieken toestaan, zodat onze totalen kloppen.</p>
+<p><strong>Grondslag:</strong> ons gerechtvaardigd belang om te weten of deze website werkt (art. 6 lid 1 sub f AVG).</p>
+<p><strong>Je kunt bezwaar maken:</strong> zet “Mijn bezoeken tellen” uit. Vanaf dan tellen we je bezoeken met deze browser niet meer mee. Eerdere bezoeken kunnen we niet opzoeken, omdat er niets in staat dat naar jou wijst.</p>
+<div id="counting"></div>
+<p>Stuurt je browser het signaal Global Privacy Control, dan blijven Statistieken en Marketing uit en stellen we de vraag niet.</p>
+<h3>Wat er in je browser wordt bewaard</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Naam</th><th>Geplaatst door</th><th>Waarvoor</th><th>Wanneer</th><th>Hoe lang</th></tr></thead>
+<tbody>
+<tr><td><code>insignia_choice</code></td><td>Ons, cookie</td><td>Onthoudt je keuze over statistieken, marketing en tellen, en de versie van de vraag</td><td>Als je kiest of bezwaar maakt</td><td>6 maanden</td></tr>
+<tr><td><code>site-theme</code></td><td>Ons, cookie</td><td>Licht of donker tijdens dit bezoek</td><td>Als je dat kiest</td><td>Tot je de browser sluit</td></tr>
+<tr><td><code>site-theme</code></td><td>Ons, browseropslag</td><td>Licht of donker voor je volgende bezoek, en dat Voorkeuren aanstaat</td><td>Alleen met Voorkeuren</td><td>Tot je het uitzet, of tot we het na 6 maanden opnieuw vragen</td></tr>
+<tr><td><code>insignia_visitor</code></td><td>Ons, cookie</td><td>Je willekeurige bezoekersnummer</td><td>Alleen met Statistieken</td><td>6 maanden</td></tr>
+<tr><td><code>ph_…_posthog</code>, <code>ph_…_posthog_cpm</code></td><td>PostHog, cookie en browseropslag</td><td>Bezoekersnummer, huidig bezoek en instellingen voor de statistieken</td><td>Alleen met Statistieken</td><td>Cookie 6 maanden; browseropslag tot je je toestemming intrekt, of tot we het na 6 maanden opnieuw vragen</td></tr>
+<tr><td><code>ph_…_window_id</code>, <code>ph_…_primary_<wbr>window_exists</code>, <code>ph_…_session_<wbr>registered_<wbr>properties</code></td><td>PostHog, browseropslag van het tabblad</td><td>Houdt tabbladen binnen een bezoek uit elkaar</td><td>Alleen met Statistieken</td><td>Tot je het tabblad sluit</td></tr>
+</tbody></table></div>
+<p>De puntjes staan voor je bezoekersnummer. Alle cookies gelden alleen voor deze website. De eerste twee zijn nodig om te onthouden wat je koos, daarom vragen we daar geen toestemming voor.</p>
+<h3>Hoe lang we het bewaren</h3>
+<ul>
+<li><strong>Je keuze:</strong> 6 maanden. Daarna vragen we het opnieuw.</li>
+<li><strong>Wat je op deze website deed, en je bezoekersprofiel:</strong> tot je je toestemming intrekt, en hooguit 13 maanden nadat je het toestond.</li>
+<li><strong>Opnames:</strong> 30 dagen.</li>
+<li><strong>Punten op klikkaarten:</strong> 90 dagen.</li>
+<li><strong>Tellingen zonder bezoekersnummer:</strong> ongeveer twee jaar.</li>
+<li><strong>Bewijs van je toestemming</strong> (tijdstip, de tekst die we lieten zien, of je marketing toestond en het bezoekersnummer): zolang we de toestemming gebruiken, en 1 jaar daarna.</li>
+</ul>
+<p>Verwijderde gegevens kunnen nog een beperkte tijd in de back-ups van PostHog staan: ongeveer twee weken voor gebeurtenissen, en tot ongeveer 12 maanden voor andere gegevens.</p>
+<h3>Wie het ontvangt</h3>
+<p><strong>PostHog, Inc.</strong> verwerkt deze gegevens voor ons onder een verwerkersovereenkomst en slaat ze op in Frankfurt, Duitsland. Beperkte toegang van buiten de Europese Economische Ruimte is mogelijk; zie <a href="#doorgifte">Doorgifte buiten de EER</a>. De gegevens gaan naar PostHog via een eigen adres van ons, dat op het netwerk van <strong>Cloudflare</strong> draait. Onze eigen server, die de tellingen maakt en je keuze vastlegt, draait bij <strong>Hetzner</strong> in Finland. Verder ontvangt niemand ze.</p>
+<h3>Je toestemming intrekken</h3>
+<p>Open <strong>Cookies</strong> onderaan een pagina en kies “Alleen noodzakelijk”, of zet uit wat je niet meer wilt. Dat is even makkelijk als toestaan. We stoppen meteen en verwijderen wat daarvoor was bewaard. Zet je Statistieken uit, dan laten we PostHog ook je profiel, wat je hier deed en je opnames verwijderen, binnen 30 dagen. Dat gebeurt ook als je Marketing aan- of uitzet; blijft Statistieken aan, dan ga je verder met een nieuw bezoekersnummer. Punten op klikkaarten kunnen niet per persoon worden verwijderd; die verdwijnen na 90 dagen. Wat we deden voordat je je toestemming introk, blijft rechtmatig.</p>
+<p><button type="button" data-cookies>Cookie-instellingen</button></p>
+<p>Je kunt ons ook vragen om inzage, een kopie, correctie of verwijdering via <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a>. Vermeld je bezoekersnummer; zonder dat nummer kunnen we je gegevens niet vinden, want we weten je naam niet. Je bezoekersnummer: <code id="visitor-number"></code>. Je kunt een klacht indienen bij de Autoriteit Persoonsgegevens, of bij de toezichthouder in je eigen land.</p>
+</Fragment>)}
+
+<h2 id="doelen">{3 + moved}. Waarom we gegevens verwerken, en op welke grondslag</h2>
 <div class="table-wrap"><table>
 <thead><tr><th>Doel</th><th>Grondslag (AVG)</th></tr></thead>
 <tbody>
@@ -76,10 +142,13 @@ import Document from '../../layouts/Document.astro';
 <tr><td>Gebruiksstatistieken over winkeliers en medewerkers, om te begrijpen en te verbeteren hoe de app wordt gebruikt</td><td>Gerechtvaardigd belang (art. 6 lid 1 sub f)</td></tr>
 <tr><td>Dagtotalen per winkel van het gebruik van de ontwerptool, en foutmeldingen uit de ontwerptool, met hetzelfde doel</td><td>Als verwerker, in opdracht van de winkelier, beperkt tot deze totalen en meldingen</td></tr>
 <tr><td>Facturatie, administratie en wettelijke verplichtingen</td><td>Overeenkomst (art. 6 lid 1 sub b); wettelijke verplichting (art. 6 lid 1 sub c)</td></tr>
+{key && (<Fragment><tr><td>Bezoekers van deze website herkennen, statistieken en opnames, om hem te verbeteren</td><td>Toestemming (art. 6 lid 1 sub a)</td></tr>
+<tr><td>Zien welke websites, advertenties en campagnes bezoekers naar deze website brengen, en hun voorkeuren onthouden</td><td>Toestemming (art. 6 lid 1 sub a)</td></tr>
+<tr><td>Bezoeken aan deze website tellen zonder cookies</td><td>Gerechtvaardigd belang (art. 6 lid 1 sub f)</td></tr></Fragment>)}
 </tbody></table></div>
-<p>We verkopen geen persoonsgegevens, gebruiken ze niet voor advertenties en nemen geen geautomatiseerde besluiten met rechtsgevolgen of vergelijkbare aanmerkelijke gevolgen voor iemand.</p>
+<p>We verkopen geen persoonsgegevens, gebruiken ze niet voor {key && 'persoonlijke '}advertenties en nemen geen geautomatiseerde besluiten met rechtsgevolgen of vergelijkbare aanmerkelijke gevolgen voor iemand.</p>
 
-<h2 id="bewaren">4. Hoe lang we gegevens bewaren</h2>
+<h2 id="bewaren">{4 + moved}. Hoe lang we gegevens bewaren</h2>
 <ul>
 <li><strong>Ontwerpen en ontwerpgegevens van klanten:</strong> uiterlijk zes kalendermaanden na verzameling verwijderd. Onafgemaakt werk eerder: uploads die nooit worden afgerond, en ontwerpen die nooit in een winkelwagen komen, worden binnen 10 dagen verwijderd. Een ontwerp dat in een winkelwagen zat maar nooit is besteld, verwijderen we binnen 90 dagen daarna. Tot de bestelling weten we niet van wie het ontwerp is.</li>
 <li><strong>Meldingen van Shopify</strong> (zoals bestelupdates): 7 dagen.</li>
@@ -92,32 +161,33 @@ import Document from '../../layouts/Document.astro';
 <li><strong>Na het verwijderen van de app:</strong> ongeveer 48 uur nadat een winkelier Insignia verwijdert, vraagt Shopify ons de gegevens van de winkel te wissen, en dat doen we dan. Installeert de winkelier Insignia opnieuw voordat dat verzoek binnenkomt, dan bewaren we de gegevens van de winkel, omdat de winkel Insignia weer gebruikt. Er zijn twee uitzonderingen. Blijft Insignia 72 uur verwijderd, dan verwijderen we de ontwerpen en ontwerpbestanden van de bestellingen ook zonder verzoek; na een latere herinstallatie zijn ze dus weg. De productfoto's in de productinstellingen verwijderen we op dezelfde manier na 30 dagen. En komt het verzoek van Shopify toch nog binnen na de herinstallatie, dan verwijderen we de bestelgegevens van vóór de herinstallatie. Uploads en ontwerpen van klanten die nooit zijn besteld, verwijderen we meteen bij het verwijderen van de app, tenzij het ontwerp al in een winkelwagen zat: dan bewaren we het zoals het ontwerp van een bestelling. We voeren ook wisverzoeken van klanten uit die Shopify namens de winkelier stuurt.</li>
 </ul>
 
-<h2 id="subverwerkers">5. Met wie we gegevens delen (subverwerkers)</h2>
+<h2 id="subverwerkers">{5 + moved}. Met wie we gegevens delen (subverwerkers)</h2>
 <div class="table-wrap"><table>
 <thead><tr><th>Subverwerker</th><th>Waarvoor</th><th>Locatie</th></tr></thead>
 <tbody>
 <tr><td>Shopify</td><td>Het eigen handelsplatform van de winkelier, waarop de app draait: de webwinkel, bestellingen en facturatie</td><td>Ierland, Canada, Verenigde Staten</td></tr>
-<tr><td>Cloudflare</td><td>Netwerkbeveiliging en levering (CDN), opslag van ontwerpbestanden (R2, versleuteld opgeslagen), versleutelde back-ups, en het versturen van e-mails over ontwerpen</td><td>Wereldwijd netwerk; opslag van ontwerpen in West-Europa; back-ups opgeslagen in de Europese Unie</td></tr>
+<tr><td>Cloudflare</td><td>Netwerkbeveiliging en levering (CDN), opslag van ontwerpbestanden (R2, versleuteld opgeslagen), versleutelde back-ups, en het versturen van e-mails over ontwerpen{key && ', en het doorgeven van websitestatistieken aan PostHog'}</td><td>Wereldwijd netwerk; opslag van ontwerpen in West-Europa; back-ups opgeslagen in de Europese Unie</td></tr>
 <tr><td>Hetzner Online GmbH</td><td>Hosting van de appservers en de database</td><td>Europese Unie (Finland)</td></tr>
-<tr><td>PostHog, Inc.</td><td>Gebruiksstatistieken: hoe winkeliers en medewerkers de app gebruiken, dagtotalen per winkel van het gebruik van de ontwerptool, en foutmeldingen</td><td>Europese Unie (Duitsland, Frankfurt); beperkte toegang van buiten de EER is mogelijk</td></tr>
+<tr><td>PostHog, Inc.</td><td>Gebruiksstatistieken: hoe winkeliers en medewerkers de app gebruiken, dagtotalen per winkel van het gebruik van de ontwerptool, en foutmeldingen{key && ', en statistieken en opnames van bezoeken aan deze website'}</td><td>Europese Unie (Duitsland, Frankfurt); beperkte toegang van buiten de EER is mogelijk</td></tr>
 </tbody></table></div>
 <p>We delen geen persoonsgegevens met anderen, tenzij de wet dat vereist.</p>
 
-<h2 id="doorgifte">6. Doorgifte buiten de EER</h2>
+<h2 id="doorgifte">{6 + moved}. Doorgifte buiten de EER</h2>
 <p>Sommige subverwerkers kunnen gegevens buiten de Europese Economische Ruimte verwerken. Cloudflare (Verenigde Staten) valt onder het EU-VS Data Privacy Framework, en de doorgifte door Shopify naar Canada valt onder het adequaatheidsbesluit van de Europese Commissie voor Canada. Waar geen van beide geldt, gebruiken we de standaardcontractbepalingen van de Commissie. PostHog, Inc. (Verenigde Staten) slaat de gebruiksstatistieken op in Duitsland; beperkte toegang van buiten de Europese Economische Ruimte is mogelijk en valt onder het EU-VS Data Privacy Framework en de standaardcontractbepalingen.</p>
 
-<h2 id="beveiliging">7. Beveiliging</h2>
-<p>Gegevens zijn versleuteld tijdens verzending (HTTPS) en bij opslag. Alleen twee medewerkers van Optidigi hebben toegang, met tweestapsverificatie. Elk onderdeel van de dienst heeft alleen de databaserechten die het nodig heeft, en toegang wordt gelogd. We hebben een schriftelijk incidentresponsplan en behandelen datalekken zoals de AVG voorschrijft: waar we verwerker zijn, informeren we de winkelier binnen 48 uur; waar we verwerkingsverantwoordelijke zijn, melden we het lek binnen 72 uur bij de Autoriteit Persoonsgegevens en, bij een hoog risico, aan de betrokkenen.</p>
+<h2 id="beveiliging">{7 + moved}. Beveiliging</h2>
+<p>Gegevens zijn versleuteld tijdens verzending (HTTPS) en bij opslag. Alleen medewerkers van Optidigi die het voor hun werk nodig hebben, hebben toegang, met tweestapsverificatie. Elk onderdeel van de dienst heeft alleen de databaserechten die het nodig heeft, en toegang wordt gelogd. We hebben een schriftelijk incidentresponsplan en behandelen datalekken zoals de AVG voorschrijft: waar we verwerker zijn, informeren we de winkelier binnen 48 uur; waar we verwerkingsverantwoordelijke zijn, melden we het lek binnen 72 uur bij de Autoriteit Persoonsgegevens en, bij een hoog risico, aan de betrokkenen.</p>
 
-<h2 id="rechten">8. Je rechten</h2>
+<h2 id="rechten">{8 + moved}. Je rechten</h2>
 <p><strong>Klanten:</strong> de winkel waar je het product hebt ontworpen of besteld, is verantwoordelijk voor je gegevens. Neem contact op met die winkel. We helpen de winkelier met verzoeken om inzage, correctie of verwijdering, ook met de verzoeken die Shopify ons stuurt.</p>
 <p><strong>Winkeliers en hun medewerkers:</strong> je kunt ons via <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a> vragen om inzage, correctie, verwijdering, beperking, overdraagbaarheid of bezwaar. Je kunt ook een klacht indienen bij je toezichthouder; in Nederland is dat de <a href="https://autoriteitpersoonsgegevens.nl">Autoriteit Persoonsgegevens</a>.</p>
+{key && <p><strong>Bezoekers van deze website:</strong> zie “Je toestemming intrekken” bij <a href="#cookies">Bezoekers van deze website</a>.</p>}
 <p><strong>Bezwaar tegen gebruiksstatistieken:</strong> de winkel kan gebruiksstatistieken voor de hele winkel uitzetten in de Instellingen van Insignia. Medewerkers kunnen ook bezwaar maken met een e-mail aan <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a>.</p>
 
-<h2 id="wijzigingen">9. Wijzigingen</h2>
+<h2 id="wijzigingen">{9 + moved}. Wijzigingen</h2>
 <p>Wijzigingen publiceren we op deze pagina, met een nieuwe datum bovenaan. Winkeliers informeren we over belangrijke wijzigingen per e-mail of in de app.</p>
 
-<h2 id="contact">10. Contact</h2>
+<h2 id="contact">{10 + moved}. Contact</h2>
 <p>Optidigi V.O.F., Parmentierstraat 30, 6044 VN Roermond, Nederland<br>
 KvK 99460165 · btw NL869001073B01<br>
 <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a></p>

@@ -353,6 +353,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
         'DELETE FROM store_exceptions',
         'SELECT 1 FROM operator_changes',
         'SELECT 1 FROM store_groups',
+        'UPDATE site_visitors SET agreed_at=now()',
         "UPDATE store_plans SET plan='pro'",
         'INSERT INTO analytics_deletions VALUES (gen_random_uuid())',
         'SELECT overlays FROM merchant_preferences',
@@ -365,6 +366,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('store analytics', { timeout: 
       await finish(shop);
       await finish(shop);
       expect(await worker.storeAnalytics.takeDesignerDay()).not.toBeNull();
+      await worker.siteVisitors.deleted(await worker.siteVisitors.claimDeletions(1));
+      await worker.siteVisitors.forget();
       await setUsage(shop, false, '0');
       expect(await worker.storeAnalytics.identity(shop.shopId)).toBeNull();
       await setUsage(shop, true, '1');

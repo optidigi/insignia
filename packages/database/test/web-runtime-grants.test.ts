@@ -319,8 +319,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(122);
-      expect(names.slice(-63)).toEqual([
+      expect(names).toHaveLength(123);
+      expect(names.slice(-64)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -384,6 +384,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261231000800_feature_share.sql',
         '20261231000900_store_groups.sql',
         '20261231001000_larger_orders.sql',
+        '20270101000100_site_visitors.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -490,6 +491,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       for (let report = 0; report < 2; report++) await core.storeAnalytics.countDesigner(shopDomain, 'opened');
       expect((await web.query('SELECT counts FROM designer_days')).rows).toEqual([{ counts: { opened: 2 } }]);
       await web.query('DELETE FROM designer_days');
+      const visitor = await core.siteVisitors.agree({ version: 1, language: 'nl', marketing: true });
+      await core.siteVisitors.withdraw(visitor);
       await core.tenants.keepDevelopmentStore(shopId, generation, true);
       expect(await core.storeAnalytics.identity(shopId)).toMatchObject({
         testStore: true,
@@ -507,6 +510,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         'DELETE FROM store_analytics',
         'UPDATE store_analytics SET analytics_id=gen_random_uuid()',
         'SELECT 1 FROM analytics_deletions',
+        'DELETE FROM site_visitors',
+        'UPDATE site_visitors SET deleted_at=now()',
         "INSERT INTO test_stores VALUES ('any')",
         "UPDATE feature_settings SET audience='everyone'",
         'DELETE FROM store_exceptions',

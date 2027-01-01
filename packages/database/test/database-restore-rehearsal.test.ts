@@ -300,6 +300,20 @@ rehearse('a day of Designer use that was sent since the copy is not sent again',
   }
 });
 
+rehearse('a visitor of the site who withdrew since the copy is still deleted', async () => {
+  const other = `${copy}_visitors`;
+  try {
+    await value(saved, "INSERT INTO site_visitors(question_version,language,marketing) VALUES(1,'en',false)");
+    await admin.query(`CREATE DATABASE ${other} TEMPLATE ${saved}`);
+    await value(saved, 'UPDATE site_visitors SET withdrawn_at=now()');
+    file(other, 'carry-forward.sql');
+    expect(await value(other, 'SELECT count(withdrawn_at)::int FROM site_visitors')).toBe(1);
+  } finally {
+    await value(saved, 'DELETE FROM site_visitors');
+    await admin.query(`DROP DATABASE IF EXISTS ${other} WITH (FORCE)`);
+  }
+});
+
 rehearse('a feature that was given and taken back since the copy does not come back, and the log goes on', async () => {
   const other = `${copy}_switches`;
   const give = (name: string) =>
@@ -354,6 +368,7 @@ rehearse('a feature that was given and taken back since the copy does not come b
 rehearse('the carry also works on databases from before migration 109', async () => {
   const [oldSaved, oldCopy] = [`${saved}_108`, `${copy}_108`];
   const downs = [
+    'CREATE TABLE public.site_visitors',
     'CREATE TABLE public.store_groups',
     'CREATE TABLE public.store_exceptions',
     'CREATE TABLE public.designer_days',

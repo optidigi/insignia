@@ -1,6 +1,8 @@
 import { createHmac } from 'node:crypto';
 import {
   type DesignerReport,
+  type SiteEvent,
+  type SiteEventContext,
   type SwitchableFeature,
   type UsageEvent,
   type UsageEventName,
@@ -35,6 +37,8 @@ export interface UsageTracking {
   track: TrackUsage;
   /** Adds one report of a shopper's page to the store's day. The worker sends the totals. */
   countDesigner(shopDomain: string, code: DesignerReport): void;
+  /** Sends an event of the marketing site. It belongs to nobody: no visitor, no store. */
+  trackSite(event: SiteEvent, context: SiteEventContext): void;
   /** Sends an error to PostHog's error tracking, each once an hour per store. `complete` may take work, so it runs only
    * for a report that is sent, one at a time. */
   reportError(report: ErrorReport, complete?: () => Promise<ErrorReport>): void;
@@ -72,6 +76,7 @@ export const usageTrackingOff: UsageTracking = {
   enabled: false,
   track: () => {},
   countDesigner: () => {},
+  trackSite: () => {},
   reportError: () => {},
   stop: async () => {},
 };
@@ -243,6 +248,25 @@ export function createUsageTracking(input: {
         store ??= input.store();
         await store.countDesigner(shopDomain, code);
       });
+    },
+    trackSite({ name, properties }, { country, ...about }) {
+      if (stopped) return;
+      // Not behind the store events that wait for the database.
+      open()
+        .then((posthog) =>
+          posthog.capture({
+            event: name,
+            distinctId: 'insignia:site',
+            properties: {
+              ...properties,
+              ...about,
+              ...(country && { country }),
+              ...context,
+              $process_person_profile: false,
+            },
+          }),
+        )
+        .catch(lose);
     },
     reportError(report, complete) {
       const timestamp = new Date(now());

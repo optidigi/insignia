@@ -1,5 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { keepTheme, theme } from '../statistics/preferences';
+import { key } from '../statistics/report';
 
 export type Lang = 'en' | 'nl';
 export type Translate = (en: string, nl: string) => string;
@@ -59,7 +61,11 @@ function Brand({ home, children }: { home: string; children?: ComponentChildren 
 export function Access({ t, plan }: { t: Translate; plan?: string }) {
   const subject = t('Request access to Insignia', 'Toegang aanvragen voor Insignia') + (plan ? ' ' + plan : '');
   return (
-    <a class="access" href={'mailto:insignia@optidigi.nl?subject=' + encodeURIComponent(subject)}>
+    <a
+      class="access"
+      href={'mailto:insignia@optidigi.nl?subject=' + encodeURIComponent(subject)}
+      data-button={plan ? 'ask_' + plan.toLowerCase() : 'request_access'}
+    >
       {plan ? t('Ask about ', 'Vraag naar ') + plan : t('Request access', 'Toegang aanvragen')}
       <I n="up" />
     </a>
@@ -97,10 +103,7 @@ export function Header({ lang, translated, switchLanguage, openDemo }: Navigatio
     setDark(document.documentElement.dataset.theme === 'dark');
     const system = matchMedia('(prefers-color-scheme: dark)');
     function follow(e: MediaQueryListEvent) {
-      try {
-        if (localStorage.getItem('site-theme')) return;
-      } catch {}
-      apply(e.matches);
+      if (!theme()) apply(e.matches);
     }
     system.addEventListener('change', follow);
     return () => system.removeEventListener('change', follow);
@@ -111,9 +114,7 @@ export function Header({ lang, translated, switchLanguage, openDemo }: Navigatio
   }
   function changeTheme() {
     apply(!dark);
-    try {
-      localStorage.setItem('site-theme', dark ? 'light' : 'dark');
-    } catch {}
+    keepTheme(dark ? 'light' : 'dark');
   }
   // Links, so that they also work from another page and without scripts.
   const choices = [
@@ -283,6 +284,11 @@ export function Footer({ lang, translated, switchLanguage }: Navigation) {
             <a href={routes.privacy}>{t('Privacy policy', 'Privacybeleid')}</a>
             <a href={routes.terms}>{t('Terms of service', 'Gebruiksvoorwaarden')}</a>
             <a href={routes.dpa}>{t('Data processing agreement', 'Verwerkersovereenkomst')}</a>
+            {key && (
+              <button type="button" data-cookies>
+                Cookies
+              </button>
+            )}
           </div>
         </div>
         <div class="company">

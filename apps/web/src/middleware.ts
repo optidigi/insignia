@@ -8,7 +8,11 @@ export function applyBaselineHeaders(headers: Headers): void {
   if (!headers.has('X-Content-Type-Options')) headers.set('X-Content-Type-Options', 'nosniff');
 }
 
-export const onRequest = defineMiddleware(async ({ request }, next) => {
+const SITE = 'insigniacustomizer.com';
+
+export const onRequest = defineMiddleware(async ({ request, routePattern }, next) => {
+  if ((request.headers.get('host') === SITE) !== routePattern.startsWith('/api/site/'))
+    return new Response(null, { status: 404 });
   if (process.env.INSIGNIA_CUSTOMER_EMAIL_ENABLED === '1' && process.env.CUSTOMER_ARTWORK_EMAIL_PROFILE)
     void ensureCustomerArtworkNotificationRuntime();
   const response = await next().catch((error: unknown) => {

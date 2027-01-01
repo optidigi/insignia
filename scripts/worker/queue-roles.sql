@@ -90,6 +90,12 @@ DO $$ BEGIN
   GRANT SELECT, DELETE ON public.designer_days TO insignia_queue_consume;
  END IF;
 END $$;
+-- Visitors of the marketing site whom PostHog has to delete.
+DO $$ BEGIN
+ IF to_regclass('public.site_visitors') IS NOT NULL THEN
+  GRANT SELECT, UPDATE(delete_at, deleted_at), DELETE ON public.site_visitors TO insignia_queue_consume;
+ END IF;
+END $$;
 -- And whether the store has them on.
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.merchant_preferences'::regclass

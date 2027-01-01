@@ -48,6 +48,8 @@
   /* The height of the bar, and how much of it stays over the page. */
   --bar: 74px;
   --over: 0px;
+  /* The same for the cookie question at the bottom. */
+  --under: 0px;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -2175,7 +2177,7 @@ footer {
   letter-spacing: -0.03em;
   margin: 6px 0 11px;
 }
-#site .footgrid a:not(.brand) {
+#site .footgrid :is(a:not(.brand), button) {
   min-height: 36px;
   color: var(--muted);
   justify-content: flex-start;
@@ -2183,7 +2185,7 @@ footer {
   text-align: left;
 }
 @media (hover: hover) {
-  #site .footgrid a:hover {
+  #site .footgrid :is(a, button):hover {
     color: var(--link);
   }
 }
@@ -2271,7 +2273,7 @@ footer {
   border: 1px solid var(--line);
   position: sticky;
   top: calc(var(--over) + 24px);
-  max-height: calc(100dvh - var(--over) - 48px);
+  max-height: calc(100dvh - var(--over) - var(--under) - 48px);
   overflow: auto;
   font-size: 15px;
 }
@@ -2518,7 +2520,202 @@ footer {
     scroll-behavior: auto !important;
   }
 }
+/* The cookie question, the window with its settings and the switch on the privacy page. */
+:root:not([data-statistics]) [data-cookies] {
+  display: none !important;
+}
+/* Keeps what has the focus, and the end of the page, out from under the question. */
+:root:has(.question:not(.waiting)) {
+  --under: var(--question);
+  scroll-padding-bottom: min(var(--question) + 24px, 70vh);
+}
+:root:has(.question:not(.waiting)) #site footer::after {
+  content: "";
+  display: block;
+  height: calc(var(--question) + 24px);
+}
+.question {
+  position: fixed;
+  z-index: 5;
+  inset: auto 0 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px 40px;
+  max-height: calc(100% - var(--over));
+  overflow: auto;
+  padding: 14px max(5.5%, 50% - 595px);
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow: 0 -8px 32px #0718391f;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.question.waiting {
+  visibility: hidden;
+}
+/* No room for both: the question waits until the open menu is closed. */
+@media (max-height: 400px), (max-width: 860px) and (max-height: 720px) {
+  :root:has(.demoMenu[open]) .question {
+    visibility: hidden;
+  }
+}
+.question h2 {
+  margin-bottom: 2px;
+  color: var(--text);
+  font-size: 16px;
+  line-height: 20px;
+}
+#site .question a {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.answers {
+  display: grid;
+  grid-template-columns: repeat(3, 152px);
+  gap: 8px;
+}
+#site :is(.answers button, article [data-cookies]) {
+  min-height: 44px;
+  padding: 0 6px;
+  border: 1px solid var(--muted);
+  border-radius: 11px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 16px;
+}
+#site article [data-cookies] {
+  padding: 0 16px;
+}
+#site .answers .all {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+@media (max-width: 860px) {
+  .question {
+    grid-template-columns: 1fr;
+    padding: 14px 16px;
+    line-height: 19px;
+  }
+  .question .answers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 360px) {
+  #site .answers button {
+    padding: 0;
+    font-size: 13px;
+  }
+}
+dialog.cookies[open] {
+  display: block;
+  width: 520px;
+  overflow: auto;
+}
+.cookies > div {
+  --edge: 24px;
+  display: grid;
+  padding: var(--edge);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.cookies h2 {
+  margin-bottom: 8px;
+  padding-right: 48px;
+  color: var(--text);
+  font-size: 22px;
+  line-height: 28px;
+}
+.cookies p:not(:empty) {
+  margin-top: 8px;
+}
+.cookies .unseen {
+  position: absolute;
+  opacity: 0;
+}
+.cookies .answers {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 16px;
+}
+#site .cookies .dismiss {
+  top: calc(var(--edge) - 8px);
+  right: var(--edge);
+  width: 44px;
+  height: 44px;
+}
+@media (max-width: 860px) {
+  .cookies > div {
+    --edge: 20px;
+  }
+}
+@media (max-width: 360px) {
+  .cookies .answers {
+    grid-template-columns: 1fr;
+  }
+}
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  color: var(--text);
+  cursor: pointer;
+}
+.cookies .toggle {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  min-height: 48px;
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+}
+.toggle input {
+  appearance: none;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border: 2px solid var(--muted);
+  border-radius: 13px;
+  cursor: inherit;
+}
+.toggle input::before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 4px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.toggle input:checked {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+.toggle input:checked::before {
+  content: "✓";
+  margin-left: 22px;
+  background: #fff;
+  color: var(--brand);
+  font: 800 11px / 14px system-ui;
+  text-align: center;
+}
+.toggle :disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+#counting {
+  margin-block: 12px 18px;
+}
+#visitor-number {
+  overflow-wrap: anywhere;
+}
 @media print {
+  .question,
   #site header,
   #site footer,
   .toc {

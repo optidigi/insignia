@@ -14,6 +14,7 @@ export * from './method-catalog.js';
 export * from './pricing-config.js';
 export * from './purchase.js';
 export * from './selected-product.js';
+export * from './site-events.js';
 export * from './store-stop.js';
 export * from './store-switches.js';
 export * from './usage-events.js';
