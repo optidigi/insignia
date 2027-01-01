@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { keepTheme, theme } from '../statistics/preferences';
 import { key } from '../statistics/report';
+import { Button } from './button';
 
 export type Lang = 'en' | 'nl';
 export type Translate = (en: string, nl: string) => string;
@@ -58,17 +59,17 @@ function Brand({ home, children }: { home: string; children?: ComponentChildren 
     </a>
   );
 }
-export function Access({ t, plan }: { t: Translate; plan?: string }) {
+export function Access({ t, plan, white }: { t: Translate; plan?: string; white?: boolean }) {
   const subject = t('Request access to Insignia', 'Toegang aanvragen voor Insignia') + (plan ? ' ' + plan : '');
   return (
-    <a
-      class="access"
+    <Button
+      white={white}
       href={'mailto:insignia@optidigi.nl?subject=' + encodeURIComponent(subject)}
       data-button={plan ? 'ask_' + plan.toLowerCase() : 'request_access'}
     >
       {plan ? t('Ask about ', 'Vraag naar ') + plan : t('Request access', 'Toegang aanvragen')}
       <I n="up" />
-    </a>
+    </Button>
   );
 }
 export function pathsFor(lang: Lang) {

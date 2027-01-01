@@ -59,7 +59,7 @@ test('Demo works by keyboard: Escape returns to it, and leaving closes it, also 
   // In one go, so that the focus is gone before the page hears that the choice opened.
   await summary.evaluate((element: HTMLElement) => {
     element.click();
-    document.querySelector<HTMLElement>('header .access')!.focus();
+    document.querySelector<HTMLElement>('header .button')!.focus();
   });
   await page.waitForTimeout(100);
   assert.equal(await shopper.isVisible(), false);

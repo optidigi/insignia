@@ -1,5 +1,6 @@
 import { type ComponentChildren, render } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { Button } from '../components/button';
 import { I, type Lang, pathsFor, type Translate } from '../components/navigation';
 import { answer, late, onChange } from './answer';
 import { keepPreferences, preferences } from './preferences';
@@ -43,13 +44,11 @@ function Answers(props: { allow: (wanted: Wanted) => void; children: ComponentCh
   const every = (on: boolean) => () => props.allow({ preferences: on, statistics: on, marketing: on });
   return (
     <div class="answers">
-      <button type="button" class="access" onClick={every(true)}>
-        {t('Allow all', 'Alles toestaan')}
-      </button>
+      <Button onClick={every(true)}>{t('Allow all', 'Alles toestaan')}</Button>
       {props.children}
-      <button type="button" class="launch" onClick={every(false)}>
+      <Button white onClick={every(false)}>
         {t('Only necessary', 'Alleen noodzakelijk')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -90,16 +89,23 @@ function Question() {
         </p>
       </div>
       <Answers allow={allow}>
-        <button type="button" class="launch" onClick={openSettings}>
+        <Button white onClick={openSettings}>
           {t('Customise', 'Aanpassen')}
-        </button>
+        </Button>
       </Answers>
     </section>
   );
 }
 
-function Switch(props: { on: boolean; change?: false | ((on: boolean) => void); children: ComponentChildren }) {
-  const { on, change, children } = props;
+function Switch(props: {
+  on: boolean;
+  change?: false | ((on: boolean) => void);
+  /** What it is for. */
+  use?: string;
+  children: ComponentChildren;
+}) {
+  const { on, change, use, children } = props;
+  const id = useId();
   return (
     <label class="toggle">
       <input
@@ -109,8 +115,17 @@ function Switch(props: { on: boolean; change?: false | ((on: boolean) => void); 
         checked={on}
         disabled={!change}
         onChange={(e) => change && change(e.currentTarget.checked)}
+        aria-labelledby={use && id}
+        aria-describedby={use && `${id}-use`}
       />
-      {children}
+      {use ? (
+        <span>
+          <b id={id}>{children}</b>
+          <small id={`${id}-use`}>{use}</small>
+        </span>
+      ) : (
+        children
+      )}
     </label>
   );
 }
@@ -146,8 +161,23 @@ function Settings() {
     >
       <div>
         <h2 id="cookies-title">{t('Cookie settings', 'Cookie-instellingen')}</h2>
-        <Switch on>{t('Necessary', 'Noodzakelijk')}</Switch>
-        <Switch on={wanted.preferences} change={(on) => want({ ...wanted, preferences: on })}>
+        <Switch
+          on
+          use={t(
+            'The site needs these. They also remember your choice.',
+            'Nodig voor de website. Ze onthouden ook je keuze.',
+          )}
+        >
+          {t('Necessary', 'Noodzakelijk')}
+        </Switch>
+        <Switch
+          on={wanted.preferences}
+          change={(on) => want({ ...wanted, preferences: on })}
+          use={t(
+            'Remembers if you chose the light or dark look.',
+            'Onthoudt of je de lichte of donkere weergave koos.',
+          )}
+        >
           {t('Preferences', 'Voorkeuren')}
         </Switch>
         <Switch
@@ -159,6 +189,10 @@ function Settings() {
               link(!statistics && wanted.marketing ? t('Marketing is off too', 'Marketing staat nu ook uit') : '');
             })
           }
+          use={t(
+            'Shows us how visitors use the site, also with recordings.',
+            'Laat ons zien hoe bezoekers de website gebruiken, ook met opnames.',
+          )}
         >
           {t('Statistics', 'Statistieken')}
         </Switch>
@@ -171,6 +205,10 @@ function Settings() {
               link(marketing && !wanted.statistics ? t('Statistics is on too', 'Statistieken staat nu ook aan') : '');
             })
           }
+          use={t(
+            'Shows us which ad or website brought you here.',
+            'Laat ons zien via welke advertentie of website je hier kwam.',
+          )}
         >
           Marketing
         </Switch>
@@ -194,9 +232,9 @@ function Settings() {
             )}
         </p>
         <Answers allow={save}>
-          <button type="button" class="launch" onClick={() => save(wanted)}>
+          <Button white onClick={() => save(wanted)}>
             {t('Allow selection', 'Selectie toestaan')}
-          </button>
+          </Button>
         </Answers>
         <button
           type="button"

@@ -1,4 +1,5 @@
 import { useRef } from 'preact/hooks';
+import { Button } from './button';
 import { prepareMerchant } from './merchant/demo';
 import { I, type Translate } from './navigation';
 import { samples, shirts } from './product';
@@ -21,8 +22,8 @@ export function Setup({ t, openMerchant }: SetupProps) {
             'Bepaal waar het ontwerp komt, welke formaten je aanbiedt en wat ze kosten.',
           )}
         </p>
-        <button
-          type="button"
+        <Button
+          white
           class="launch"
           ref={button}
           onPointerEnter={prepareMerchant}
@@ -31,7 +32,7 @@ export function Setup({ t, openMerchant }: SetupProps) {
         >
           <I n="expand" />
           {t('Try the editor', 'Probeer de editor')}
-        </button>
+        </Button>
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: the button above does the same for the keyboard. */}
         <div
           class="stage"

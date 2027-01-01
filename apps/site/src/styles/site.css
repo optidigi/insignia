@@ -265,21 +265,28 @@ header nav {
     text-decoration: none;
   }
 }
-#site .access {
+#site .button {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
   background: var(--brand);
   color: #fff;
-  padding: 0 18px;
   font-size: 15px;
-  min-height: 44px;
-  font-weight: 680;
-  border-radius: 11px;
+  font-weight: 700;
 }
-#site .access svg {
+#site .button.white {
+  background: #fff;
+  color: #114bc2;
+}
+#site .button svg {
   width: 17px;
 }
 @media (hover: hover) {
-  #site .access:hover {
+  #site .button:hover {
     background: #124fc5;
+  }
+  #site .button.white:hover {
+    background: #e8f1ff;
   }
 }
 #demo {
@@ -394,18 +401,13 @@ h1 em:after {
   outline-offset: 3px;
 }
 #site .pick {
-  background: white;
-  color: #114bc2;
   height: 51px;
-  border-radius: 12px;
   width: 100%;
-  font-weight: 720;
+  font-size: 16px;
   box-shadow: 0 5px 16px #04266c26;
 }
-@media (hover: hover) {
-  #site .pick:hover {
-    background: #e8f1ff;
-  }
+#site .pick svg {
+  width: 20px;
 }
 .privacy {
   justify-content: center;
@@ -554,22 +556,7 @@ h1 em:after {
   }
 }
 #site .launch {
-  background: white;
-  color: #114bc2;
-  border-radius: 12px;
-  font-size: 15px;
-  font-weight: 720;
-  min-height: 44px;
   margin-top: 14px;
-  padding: 0 18px;
-}
-#site .launch svg {
-  width: 17px;
-}
-@media (hover: hover) {
-  #site .launch:hover {
-    background: #e8f1ff;
-  }
 }
 .receipt {
   position: relative;
@@ -795,6 +782,12 @@ iframe[hidden] {
   top: 3px;
   width: 40px;
   height: 40px;
+}
+@media (hover: hover) {
+  #site .dismiss:hover {
+    background: var(--tint);
+    color: var(--link);
+  }
 }
 .originals {
   width: 100%;
@@ -1230,13 +1223,8 @@ dd {
   display: flex;
   gap: 10px;
 }
-#site .plans .access {
+#site .plans .button {
   margin-top: auto;
-}
-#site .plans article:nth-child(2) .access,
-#site .end .access {
-  background: white;
-  color: #134fc1;
 }
 summary {
   list-style: none;
@@ -1327,7 +1315,7 @@ td svg {
 .end em {
   color: white;
 }
-#site .end .access {
+#site .end .button {
   margin-top: 24px;
   min-height: 50px;
 }
@@ -1696,7 +1684,7 @@ td svg {
     width: 38px;
     height: 38px;
   }
-  #site .actions .access {
+  #site .actions .button {
     font-size: 13px;
     border-radius: 9px;
     min-height: 38px;
@@ -1712,7 +1700,7 @@ td svg {
     width: 18px;
   }
   #site #lang svg,
-  #site .actions .access svg {
+  #site .actions .button svg {
     display: none;
   }
   #site .actions :is(button, #lang) {
@@ -1861,7 +1849,7 @@ td svg {
     width: 100%;
     margin: 0;
   }
-  .original .access {
+  .original .button {
     grid-column: 2;
   }
   .original .file img {
@@ -1910,7 +1898,7 @@ td svg {
   }
 }
 @media (max-width: 390px) {
-  #site .actions .access {
+  #site .actions .button {
     font-size: 12px;
     padding: 0 7px;
   }
@@ -1998,7 +1986,7 @@ td svg {
   .paperhead {
     font-size: 15px;
   }
-  #site .original .access {
+  #site .original .button {
     font-size: 13px;
   }
 }
@@ -2020,12 +2008,17 @@ td svg {
   summary svg {
     transition: transform var(--state) var(--out);
   }
+  .toggle input,
+  .toggle input::before {
+    transition: var(--state) var(--out);
+    transition-property: background-color, border-color, translate;
+  }
   @media (hover: hover) {
-    #site :is(.pick, .artworks button, .access, #sheet):hover {
+    #site :is(.button, .artworks button, #sheet):hover {
       scale: 1.04;
     }
   }
-  #site :is(button:not(.print, .chooser h3 button), .access, #sheet):active {
+  #site :is(button:not(.print, .chooser h3 button), .button, #sheet):active {
     scale: 0.97;
     transition-duration: var(--press);
   }
@@ -2035,8 +2028,11 @@ td svg {
   header nav.open {
     animation: rise var(--move) var(--out);
   }
-  dialog.merchant[open] {
+  dialog:is(.merchant, .cookies)[open] {
     animation: rise var(--move) var(--out);
+  }
+  dialog.cookies::backdrop {
+    animation: appear var(--move) var(--out);
   }
   dialog[open] .paper {
     animation: unfold 0.55s cubic-bezier(0.22, 0.85, 0.23, 1);
@@ -2086,6 +2082,11 @@ td svg {
     from {
       opacity: 0.95;
       transform: scale(0.96) translateY(18px) rotate(-4deg);
+    }
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
     }
   }
   @keyframes rise {
@@ -2576,25 +2577,9 @@ footer {
   display: flex;
   gap: 8px;
 }
-#site :is(.answers, article) .launch {
-  margin-top: 0;
-}
 /* White on a white page. */
-:root:not([data-theme="dark"]) #site :is(.answers, article) .launch {
+:root:not([data-theme="dark"]) #site :is(.answers, article) .white {
   border: 1px solid var(--line);
-}
-/* Three beside each other on a phone and in the window. */
-@media (max-width: 860px) {
-  #site .answers button {
-    padding: 0 6px;
-    font-size: 14px;
-    line-height: 16px;
-  }
-}
-#site .cookies .answers button {
-  padding: 0 6px;
-  font-size: 14px;
-  line-height: 16px;
 }
 @media (max-width: 860px) {
   .question {
@@ -2606,20 +2591,28 @@ footer {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  #site .question .button {
+    padding: 0 4px;
+    line-height: 18px;
+  }
 }
-@media (max-width: 360px) {
-  #site .answers button {
-    padding: 0;
-    font-size: 13px;
+@media (max-width: 340px) {
+  .question .answers {
+    grid-template-columns: 1fr 1.5fr;
+  }
+  .question .button:first-child {
+    grid-column: 1 / -1;
   }
 }
 dialog.cookies[open] {
   display: block;
-  width: 520px;
+  width: 580px;
   overflow: auto;
+  /* Keeps what has the focus out from under the answers. */
+  scroll-padding-bottom: 108px;
 }
 .cookies > div {
-  --edge: 24px;
+  --edge: 36px;
   display: grid;
   padding: var(--edge);
   color: var(--muted);
@@ -2627,38 +2620,52 @@ dialog.cookies[open] {
   line-height: 20px;
 }
 .cookies h2 {
-  margin-bottom: 8px;
+  margin-bottom: 12px;
   padding-right: 48px;
   color: var(--text);
-  font-size: 22px;
-  line-height: 28px;
+  font-size: 26px;
+  line-height: 32px;
 }
 .cookies p:not(:empty) {
-  margin-top: 8px;
+  margin-bottom: 16px;
 }
 .cookies .unseen {
   position: absolute;
   opacity: 0;
 }
+/* Always in view, also when the rest has to scroll. */
 .cookies .answers {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: 16px;
+  position: sticky;
+  bottom: 0;
+  margin: 0 calc(0px - var(--edge)) calc(0px - var(--edge));
+  padding: 24px var(--edge);
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.cookies .answers .button {
+  flex: auto;
 }
 #site .cookies .dismiss {
-  top: calc(var(--edge) - 8px);
+  top: calc(var(--edge) - 6px);
   right: var(--edge);
   width: 44px;
   height: 44px;
 }
 @media (max-width: 860px) {
   .cookies > div {
-    --edge: 20px;
+    --edge: 24px;
   }
 }
-@media (max-width: 360px) {
+@media (max-width: 560px) {
+  .cookies h2 {
+    font-size: 22px;
+  }
   .cookies .answers {
-    grid-template-columns: 1fr;
+    display: grid;
+    padding-block: 16px;
+  }
+  dialog.cookies[open] {
+    scroll-padding-bottom: 196px;
   }
 }
 .toggle {
@@ -2672,9 +2679,21 @@ dialog.cookies[open] {
 .cookies .toggle {
   flex-direction: row-reverse;
   justify-content: space-between;
-  min-height: 48px;
-  border-bottom: 1px solid var(--line);
+  gap: 24px;
+  padding: 16px 0;
+}
+.cookies .toggle + .toggle {
+  border-top: 1px solid var(--line);
+}
+.cookies .toggle b {
+  display: block;
   font-size: 16px;
+  font-weight: 650;
+  line-height: 24px;
+}
+.cookies .toggle small {
+  color: var(--muted);
+  font-size: 14px;
 }
 .toggle input {
   appearance: none;
@@ -2701,15 +2720,29 @@ dialog.cookies[open] {
 }
 .toggle input:checked::before {
   content: "✓";
-  margin-left: 22px;
+  translate: 18px;
   background: #fff;
   color: var(--brand);
   font: 800 11px / 14px system-ui;
   text-align: center;
 }
 .toggle :disabled {
-  cursor: default;
   opacity: 0.6;
+}
+.toggle:has(:disabled) {
+  cursor: default;
+}
+@media (hover: hover) {
+  .toggle:hover input:enabled {
+    border-color: var(--link);
+  }
+  .toggle:hover input:enabled:not(:checked)::before {
+    background: var(--link);
+  }
+  .toggle:hover input:enabled:checked {
+    border-color: #124fc5;
+    background: #124fc5;
+  }
 }
 #counting {
   margin-block: 12px 18px;

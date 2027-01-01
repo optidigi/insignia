@@ -6,6 +6,7 @@ import { printAtSize, resolvePrintCenter } from '../../../../frontend/designer/s
 import { report } from '../statistics/report';
 import { askedDemo } from './arrival';
 import { type EditorProps, type Panel, photos, ratio, type SectionProps, Sheet, Shirt, Viewer } from './artwork';
+import { Button } from './button';
 import type { Order, Placed, Shown } from './designer';
 import { MerchantDemo } from './merchant/demo';
 import type { Store } from './merchant/model';
@@ -173,10 +174,10 @@ function Studio({
               e.currentTarget.value = '';
             }}
           />
-          <button type="button" class="pick" onClick={() => input.current?.click()}>
+          <Button white class="pick" onClick={() => input.current?.click()}>
             <I n="upload" />
             {t('Try your logo', 'Probeer je logo')}
-          </button>
+          </Button>
           <span class="privacy">
             <I n="lock" />
             {t('Stays in your browser', 'Blijft in je browser')}
@@ -238,10 +239,10 @@ function Studio({
               <I n="reset" />
             </button>
           </div>
-          <button type="button" class="launch" onClick={(e) => open('designer', e)}>
+          <Button white class="launch" onClick={(e) => open('designer', e)}>
             <I n="expand" />
             {t('Open Designer', 'Designer openen')}
-          </button>
+          </Button>
         </div>
         <div class="receipt">
           <div class="ticket">

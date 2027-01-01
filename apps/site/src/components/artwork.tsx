@@ -10,6 +10,7 @@ import {
 } from '../../../../frontend/designer/src/position-geometry';
 // Vite builds these apart from the page, as two files with hashed names.
 import designerStyle from '../styles/designer-frame.css?url';
+import { Button } from './button';
 import type { Host, Placed, Shown } from './designer';
 import designerScript from './designer?worker&url';
 import type { Translate } from './navigation';
@@ -301,10 +302,10 @@ export function Sheet({ data, t, close }: { data: DemoData; t: Translate; close:
               </div>
               <h3>{t('Original artwork', 'Origineel ontwerpbestand')}</h3>
               <span>{art.name}</span>
-              <a class="access" download={art.name} href={art.url === samples[0].url ? '/assets/sun.png' : art.url}>
+              <Button download={art.name} href={art.url === samples[0].url ? '/assets/sun.png' : art.url}>
                 <I n="download" />
                 {t('Download original', 'Origineel downloaden')}
-              </a>
+              </Button>
             </div>
           ))}
         </div>

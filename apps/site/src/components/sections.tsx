@@ -2,6 +2,7 @@ import type { SiteProperties } from '@insignia/contracts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { report } from '../statistics/report';
 import { type SectionProps, Shirt } from './artwork';
+import { Button } from './button';
 import { lessMotion, motion, slide } from './motion';
 import { Access, I, type Translate } from './navigation';
 import { initial, samples } from './product';
@@ -129,10 +130,10 @@ function Features({ data, t, open }: SectionProps) {
                   </div>
                 ))}
               </div>
-              <button type="button" class="access" onClick={(e) => open('designer', e)}>
+              <Button onClick={(e) => open('designer', e)}>
                 {t('Try the Designer', 'Probeer de Designer')}
                 <I n="up" />
-              </button>
+              </Button>
             </>
           ) : (
             <>
@@ -302,7 +303,7 @@ function Plans({ t }: { t: Translate }) {
                   </li>
                 ))}
               </ul>
-              <Access t={t} plan={tiers[index]} />
+              <Access t={t} plan={tiers[index]} white={index === 1} />
             </article>
           ))}
         </div>
@@ -492,7 +493,7 @@ export function Sections(props: SectionProps & SetupProps) {
             <h2 class="headline">
               {t('What will your shoppers', 'Wat maken jouw klanten')} <em>{t('create?', 'ervan?')}</em>
             </h2>
-            <Access t={t} />
+            <Access t={t} white />
           </div>
           <div class="collection" aria-hidden="true">
             {samples.map((a, i) => (

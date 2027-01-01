@@ -1,4 +1,5 @@
 ---
+import { Button } from '../../components/button';
 import Document from '../../layouts/Document.astro';
 import { key } from '../../statistics/report';
 
@@ -126,7 +127,7 @@ const moved = key ? 1 : 0;
 <p><strong>PostHog, Inc.</strong> verwerkt deze gegevens voor ons onder een verwerkersovereenkomst en slaat ze op in Frankfurt, Duitsland. Beperkte toegang van buiten de Europese Economische Ruimte is mogelijk; zie <a href="#doorgifte">Doorgifte buiten de EER</a>. De gegevens gaan naar PostHog via een eigen adres van ons, dat op het netwerk van <strong>Cloudflare</strong> draait. Onze eigen server, die de tellingen maakt en je keuze vastlegt, draait bij <strong>Hetzner</strong> in Finland. Verder ontvangt niemand ze.</p>
 <h3>Je toestemming intrekken</h3>
 <p>Open <strong>Cookies</strong> onderaan een pagina en kies “Alleen noodzakelijk”, of zet uit wat je niet meer wilt. Dat is even makkelijk als toestaan. We stoppen meteen en verwijderen wat daarvoor was bewaard. Zet je Statistieken uit, dan laten we PostHog ook je profiel, wat je hier deed en je opnames verwijderen, binnen 30 dagen. Dat gebeurt ook als je Marketing aan- of uitzet; blijft Statistieken aan, dan ga je verder met een nieuw bezoekersnummer. Punten op klikkaarten kunnen niet per persoon worden verwijderd; die verdwijnen na 90 dagen. Wat we deden voordat je je toestemming introk, blijft rechtmatig.</p>
-<p><button type="button" class="launch" data-cookies>Cookie-instellingen</button></p>
+<p><Button white data-cookies>Cookie-instellingen</Button></p>
 <p>Je kunt ons ook vragen om inzage, een kopie, correctie of verwijdering via <a href="mailto:insignia@optidigi.nl">insignia@optidigi.nl</a>. Vermeld je bezoekersnummer; zonder dat nummer kunnen we je gegevens niet vinden, want we weten je naam niet. Je bezoekersnummer: <code id="visitor-number"></code>. Je kunt een klacht indienen bij de Autoriteit Persoonsgegevens, of bij de toezichthouder in je eigen land.</p>
 </Fragment>)}
 
