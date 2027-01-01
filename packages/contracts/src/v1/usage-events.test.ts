@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { SiteEventSchema, SiteReportSchema } from './site-events.js';
 import {
   BrowserUsageEventSchema,
   DesignerReportSchema,
@@ -52,6 +53,19 @@ describe('usage events', () => {
       for (const field of Object.values(shape.properties.shape as Record<string, z.ZodType>)) {
         const inner = field instanceof z.ZodOptional ? (field.unwrap() as z.ZodType) : field;
         expect(['enum', 'number', 'boolean']).toContain(inner.type);
+      }
+  });
+
+  it('gives a property one type in all events, as PostHog can read only one', () => {
+    const types = new Map<string, string>();
+    const { event: _, ...context } = SiteReportSchema.shape;
+    const all = [...UsageEventSchema.options, ...SiteEventSchema.options];
+    for (const fields of [...all.map(({ shape }) => shape.properties.shape), context])
+      for (const [name, field] of Object.entries(fields as Record<string, z.ZodType>)) {
+        const { type } = z.toJSONSchema(field);
+        const known = type === 'integer' ? 'number' : type;
+        expect(known, name).toBe(types.get(name) ?? known);
+        types.set(name, String(known));
       }
   });
 

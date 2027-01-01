@@ -262,7 +262,7 @@ const browserEvents = [
   event('artwork_zip_downloaded', { orders: count, files: count, omitted: count }),
   /** Are single files used next to the ZIP? `current`: the button at its place. `other`: as
    * ordered, or from the history. */
-  event('artwork_file_downloaded', { version: z.enum(['current', 'other']) }),
+  event('artwork_file_downloaded', { file: z.enum(['current', 'other']) }),
   /** Which search and filters do merchants need? Each at most once per visit. */
   event('list_filtered', {
     screen: z.enum(['orders', 'products']),
@@ -292,7 +292,8 @@ export const UsageEventSchema = z.discriminatedUnion('name', [
   /** Do stores put the steps on Home away? The steps themselves are `product_published`, `theme_status_seen` (`active`),
    * `order_recorded` and `order_card_opened`. */
   event('onboarding_dismissed', {}),
-  /** How far does a store get between a first setup and a live product? */
+  /** How far does a store get between a first setup and a live product? A product that is set up again after its setup
+   * was removed doesn't count. */
   event('setup_created', {}),
   event('setup_removed', {}),
   event('method_created', {}),

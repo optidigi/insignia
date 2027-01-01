@@ -303,7 +303,7 @@ test('merchant attaches verified upload, an order locked before stays locked, an
     .getByText('Your Shopify identity or permission could not be verified. Reopen from Shopify Admin.', { exact: true })
     .waitFor();
   assert.equal(await page.getByRole('button', { name: 'Download file', exact: true }).count(), 0);
-  assert.deepEqual(named('artwork_file_downloaded'), [{ version: 'current' }], 'a refused download is none');
+  assert.deepEqual(named('artwork_file_downloaded'), [{ file: 'current' }], 'a refused download is none');
   assert.equal(await page.getByText('USD 90,071,992,547,409.93', { exact: true }).count(), 0);
 });
 /** The order page with its artwork uploader open, over private storage whose answers each test controls. */

@@ -30,7 +30,7 @@ export default function OriginalArtworkDownload({ path, deny }: { path: string; 
       if (controller.signal.aborted) return;
       if (Date.parse(result.expiresAt) <= Date.now()) throw Object.assign(new Error(), { status: 410 });
       startOriginalArtworkDownload(result.url);
-      reportUsage('artwork_file_downloaded', { version: 'other' });
+      reportUsage('artwork_file_downloaded', { file: 'other' });
     } catch (e) {
       if (!controller.signal.aborted) {
         const status = e && typeof e === 'object' && 'status' in e ? Number(e.status) : undefined;

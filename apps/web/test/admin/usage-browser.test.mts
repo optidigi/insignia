@@ -194,6 +194,36 @@ test('a press that leads to our plans says once why, and still leaves while the 
   assert.deepEqual(named('plans_asked'), [{ screen: 'products', reason: 'product_limit' }]);
 });
 
+test('a press that leaves a page that was open for longer than a session token lasts is reported', {
+  timeout: 40_000,
+}, async (t) => {
+  const f = await fixture(t, { usage: true });
+  const { named } = await usageReports(f.page);
+  await planStore(f.page, { published: 4, places: 3, plan: 'current' });
+  await f.page.addInitScript(() => {
+    const jwt = (seconds: number) =>
+      `synthetic-selected-token.${btoa(JSON.stringify({ exp: Date.now() / 1000 + seconds }))}.`;
+    const opened = Date.now();
+    Object.assign(window.shopify ?? {}, {
+      idToken: async () => {
+        if (Date.now() < opened + 2000) return jwt(5);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        return jwt(60);
+      },
+    });
+  });
+  await f.page.goto(`${f.base}/admin/products`);
+  const plansLink = f.page.locator('[data-plan-products]').getByRole('link', { name: 'Upgrade plan' });
+  await plansLink.waitFor();
+  await f.page.waitForTimeout(5000);
+  await plansLink.hover();
+  await f.page.waitForTimeout(600);
+  await plansLink.click();
+  await f.page.waitForURL('**/admin/settings/billing*');
+  await settle(f.page);
+  assert.deepEqual(named('plans_asked'), [{ screen: 'products', reason: 'product_limit' }]);
+});
+
 test('the theme status counts again only when it changed', { timeout: 40_000 }, async (t) => {
   const f = await fixture(t, { usage: true });
   const { named } = await usageReports(f.page);
