@@ -1,4 +1,5 @@
 import type { SITE_QUESTION_VERSION, SiteChoice, SiteEventName, SiteProperties, SiteReport } from '@insignia/contracts';
+import { siteSource } from '@insignia/contracts/site-source';
 
 /** PostHog's public key. Without it the site asks nothing, stores nothing and sends nothing. */
 export const key: string = import.meta.env.PUBLIC_STATISTICS_KEY ?? '';
@@ -43,20 +44,13 @@ const pages: Record<string, SiteReport['page'] | undefined> = {
   '/terms': 'terms',
   '/voorwaarden': 'terms',
 };
-const sources: [SiteReport['source'], string][] = [
-  ['ai', 'chatgpt|openai|perplexity|claude|gemini|copilot'],
-  ['search', 'google|bing|duckduckgo|yahoo|ecosia|startpage|qwant|brave|baidu|yandex'],
-  ['social', 'facebook|instagram|threads|linkedin|lnkd|reddit|youtube|tiktok|pinterest|twitter|x\\.com|t\\.co'],
-  ['shopify', 'shopify'],
-];
 function findSource(): SiteReport['source'] {
   const { referrer } = document;
   const from = referrer && new URL(referrer);
   const [opened] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
   if ((from && from.origin === location.origin) || opened?.type !== 'navigate') return 'own';
   const name = new URLSearchParams(location.search).get('utm_source') || (from && from.hostname);
-  if (!name) return 'unknown';
-  return sources.find(([, names]) => new RegExp(`(^|\\.)(${names})(\\.|$)`, 'i').test(name))?.[0] ?? 'other';
+  return name ? siteSource(name) : 'unknown';
 }
 const page = active ? pages[location.pathname.replace(/^\/nl(?=\/|$)/, '') || '/'] : undefined;
 const source = active ? findSource() : 'unknown';

@@ -5,7 +5,8 @@ import type { Analytics } from './analytics.ts';
 import type { StoreGroup } from './filter.ts';
 import type { Helped } from './helped.ts';
 import type { Mark } from './marks.ts';
-import type { Cart, StoreNumbers, StoreQuery } from './numbers.ts';
+import type { Cart, Period, StoreNumbers, StoreQuery } from './numbers.ts';
+import type { Website } from './website.ts';
 
 /** Everything the screens show and change (`dashboard.ts`), from the database or from the sample. Times are ISO strings. */
 
@@ -344,6 +345,8 @@ export interface DashboardData {
   cart(query: StoreQuery): Promise<Cart>;
   /** All of the Analytics page. Its orders, stores and designs are those of `stores` and `cart`. */
   analytics(query: StoreQuery): Promise<Analytics>;
+  /** Our own website, and the real stores that are new beside it. The same in both views. */
+  website(period: Period): Promise<Website>;
   /** The changes of who gets a feature that touched the same stores, on the days of the chart. */
   marks(query: StoreQuery): Promise<Mark[]>;
   store(id: string): Promise<StoreDetail | null>;

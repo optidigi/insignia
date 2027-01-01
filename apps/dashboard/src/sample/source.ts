@@ -34,6 +34,7 @@ import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
 import { storeEventsUrl } from '../live/posthog.ts';
 import { sampleFeatureUse, sampleUse } from './use.ts';
+import { sampleWebsite } from './website.ts';
 
 /** Made-up stores, so that the screens can be judged before they read the database. Changes last until a restart. */
 export const SAMPLES = {
@@ -891,6 +892,7 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
         span,
       );
     },
+    website: async (span) => sampleWebsite(sample, span),
     async background() {
       return {
         installed: state.stores.filter(({ uninstalledAt }) => uninstalledAt === null).length,

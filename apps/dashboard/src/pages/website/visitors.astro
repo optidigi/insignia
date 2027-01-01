@@ -1,0 +1,78 @@
+---
+import Empty from '../../components/Empty.astro';
+import Heading from '../../components/Heading.astro';
+import NotRead from '../../components/NotRead.astro';
+import Frame from '../../components/website/Frame.astro';
+import { count, shortDay } from '../../lib/format.ts';
+import { readStores } from '../../lib/stores.ts';
+import {
+  amountText,
+  chooseVisitors,
+  countryName,
+  deviceNames,
+  ONLY,
+  oneSourceNames,
+  stepNames,
+  WHO,
+  websiteHref,
+  whoNames,
+} from '../../lib/website.ts';
+
+/** Everyone who allowed statistics, the last seen first. What one visitor did is in PostHog. */
+const { data, inView } = Astro.locals;
+const query = Astro.url.searchParams;
+const { period, whole } = readStores(query);
+const show = WHO.find((who) => who === query.get('show')) ?? 'all';
+const found = await data.website(period);
+const allowed = found.state === 'read' ? found.allowed : null;
+const read = allowed?.state === 'read' ? allowed : null;
+const chosen = chooseVisitors(read?.visitors ?? [], show);
+const MOST = 500;
+const shown = chosen.slice(0, whole ? MOST : 25);
+const note = [
+  ONLY,
+  shown.length && 'source: only with Marketing on',
+  shown.length && 'opens in PostHog',
+  whole && chosen.length > MOST && `newest ${MOST}`,
+];
+const placeText = (city: string | null, country: string | null) =>
+  country ? [city, countryName(country)].filter(Boolean).join(', ') : 'Unknown place';
+const text = (value: number) => value.toLocaleString('en-GB');
+---
+
+<Frame found={found} period={period} part="visitors">
+  {read ? <Fragment>
+  <Heading title={read.visitors.length ? `${amountText(chosen.length, read.full.visitors)} ${chosen.length === 1 ? 'visitor' : 'visitors'}` : 'Visitors'} note={note.filter(Boolean).join(' · ')}>
+    <nav aria-label="Which visitors" class="period">
+      {WHO.map((who) => <a href={inView(websiteHref('visitors', period, { show: who }))} aria-current={who === show ? 'true' : undefined}>{whoNames[who]}</a>)}
+    </nav>
+  </Heading>
+  {
+    shown.length ? (
+      <table class="listing people">
+        <thead>
+          <tr><th scope="col">Visitor</th><th scope="col" class="computer">Source</th><th scope="col" class="computer">Furthest step</th><th scope="col" class="n">Visits</th><th scope="col" class="n">Last seen</th></tr>
+        </thead>
+        <tbody>
+          {
+            shown.map(({ url, country, city, device, source, visits, lastAt, step }) => (
+              <tr>
+                <td>
+                  <a href={url} rel="noreferrer" class="cover">{placeText(city, country)}</a>
+                  <p class="quiet small">{device ? deviceNames[device] : 'Unknown device'}</p>
+                  <p class="quiet small phone">{oneSourceNames[source ?? 'unknown']} · {stepNames[step]}</p>
+                </td>
+                <td class="computer">{oneSourceNames[source ?? 'unknown']}</td>
+                <td class:list={['computer', step === 'clicked' ? 'font-medium' : 'quiet']}>{stepNames[step]}</td>
+                <td class:list={['n', visits === 1 && 'quiet']}>{text(visits)}</td>
+                <td class="n quiet">{shortDay(lastAt, data.now())}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    ) : <div class="card"><Empty title="No visitors" /></div>
+  }
+  {!whole && shown.length < chosen.length && <a href={inView(websiteHref('visitors', period, { show, whole: true }))} class="listing-foot">Show {chosen.length > MOST ? `the newest ${MOST} visitors` : `all ${count(chosen.length, 'visitor')}`}</a>}
+  </Fragment> : allowed && allowed.state !== 'read' && <div class="card plot"><NotRead state={allowed.state} /></div>}
+</Frame>

@@ -230,6 +230,23 @@ test('Analytics says what it can’t know, and what is too early to say', async 
   );
 });
 
+test('Website labels what only visitors with statistics allowed tell, and says when it has no numbers', async () => {
+  const read = async (sample: string, path: string) => textOf(mainOf((await ask(sample, path)).html));
+  const busy = await read('busy', '/website');
+  assert.match(busy, /12 clicks on Request access was 8 312 visits was 214 .* price views/);
+  assert.match(busy, /Home page per page load · left here and time: only with Statistics on/);
+  assert.match(busy, /Visitors only with Statistics on · on in 71% of answers/);
+  assert.match(await read('one', '/website'), /Counted since .* 14 visits .* on in 8 of 11 answers/);
+  const clicked = (await ask('busy', '/website/visitors?show=clicked')).html;
+  assert.match(textOf(mainOf(clicked)), /6 visitors only with Statistics on · source: only with Marketing on/);
+  assert.match(clicked, /href="https:\/\/eu\.posthog\.com\/project\/0\/person\/sample-2"/);
+  for (const path of ['/website', '/website/visitors']) {
+    assert.match(await read('launch', path), /Counting hasn’t started yet\./);
+    assert.match(await read('stopped', path), /PostHog doesn’t answer/);
+    assert.match((await ask('busy', `/test${path}`)).html, /href="\/test\/website\/visitors"/);
+  }
+});
+
 test('before the first store Live is empty and names no test store, and Test has them all', async () => {
   for (const path of ['/', '/stores', '/analytics']) {
     const { html } = await ask('launch', path);
@@ -360,7 +377,7 @@ async function walk(start: string) {
   return pages;
 }
 const inTest = (path: string) => /^\/test(?=[/?]|$)/.test(path);
-const isShared = (path: string) => /^(?:\/test)?\/(?:features\/(?:who|pause)|system|change)/.test(path);
+const isShared = (path: string) => /^(?:\/test)?\/(?:features\/(?:who|pause)|system|website|change)/.test(path);
 
 test('no page shows a store of the other view, and its links stay in its own', async () => {
   const pages = await walk('/');
@@ -390,6 +407,10 @@ test('the switch keeps the page, or leads to the list of what isn’t in the oth
   assert.deepEqual(await twin('/test/errors?show=bug&saved=c1'), ['/errors?show=bug', '/test/errors?show=bug']);
   assert.deepEqual(await twin('/stores/s1?days=7'), ['/stores', '/test/stores']);
   assert.deepEqual(await twin('/analytics?show=new'), ['/analytics?show=new', '/test/analytics?show=new']);
+  assert.deepEqual(await twin('/website/visitors?days=7'), [
+    '/website/visitors?days=7',
+    '/test/website/visitors?days=7',
+  ]);
   assert.deepEqual(await twin('/test/errors/x2'), ['/errors', '/test/errors']);
   assert.deepEqual(await twin('/features/products'), ['/features/products', '/test/features/products']);
   assert.deepEqual(await twin('/test/nothing'), ['/', '/test']);

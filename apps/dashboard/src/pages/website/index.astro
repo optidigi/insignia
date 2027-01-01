@@ -1,0 +1,138 @@
+---
+import Empty from '../../components/Empty.astro';
+import Figure from '../../components/Figure.astro';
+import Heading from '../../components/Heading.astro';
+import NotRead from '../../components/NotRead.astro';
+import Ranks from '../../components/Ranks.astro';
+import Fold from '../../components/website/Fold.astro';
+import Frame from '../../components/website/Frame.astro';
+import Parts from '../../components/website/Parts.astro';
+import { share, sum } from '../../data/numbers.ts';
+import type { Named, Tally } from '../../data/website.ts';
+import { partText, wasText } from '../../lib/analytics.ts';
+import { count } from '../../lib/format.ts';
+import { analyticsHref, readStores } from '../../lib/stores.ts';
+import {
+  amountText,
+  buttonNames,
+  countryName,
+  deviceNames,
+  GOAL,
+  languageNames,
+  nameOf,
+  ONLY,
+  questionNames,
+  sourceNames,
+  timeText,
+} from '../../lib/website.ts';
+
+/** What visitors do on our own website, before there is a store. */
+const { data, view } = Astro.locals;
+const { period } = readStores(Astro.url.searchParams);
+const found = await data.website(period);
+const read = found.state === 'read' ? found : null;
+const allowed = read?.allowed;
+const text = (value: number) => value.toLocaleString('en-GB');
+const was = ({ before }: Tally) => (before === null ? '' : wasText(before));
+const query = { filter: {}, period };
+type Item = { name: string; value: number };
+const named = (items: readonly Named[], names: Record<string, string>): Item[] =>
+  items.map(({ name, value }) => ({ name: nameOf(names, name), value }));
+/** The biggest five, and the rest as one. */
+const top = (items: readonly Item[]): Item[] => {
+  const rest = sum(items.slice(5).map(({ value }) => value));
+  return [...items.slice(0, 5), ...(rest ? [{ name: 'Other', value: rest }] : [])];
+};
+/** What most of them are: "Computer 63%". */
+const first = ([one, ...others]: readonly Item[]) =>
+  one ? `${one.name} ${partText(share(one.value, sum([one, ...others].map(({ value }) => value))))}` : '–';
+const details = read && [
+  ...[
+    { title: 'Countries', items: read.countries.map(({ name, value }) => ({ name: countryName(name), value })) },
+    { title: 'Devices', items: named(read.devices, deviceNames) },
+    { title: 'Languages', items: named(read.languages, languageNames) },
+  ].map(({ title, items }) => ({ title, says: first(items), items: top(items) })),
+  {
+    title: 'Designer demo',
+    says: `${text(read.designer.cart)} of ${text(read.designer.opened)} to the end`,
+    items: [
+      { name: 'Designer opened', value: read.designer.opened },
+      { name: 'Quantities reached', value: read.designer.quantities },
+      { name: 'Review reached', value: read.designer.review },
+      { name: 'In the cart', value: read.designer.cart },
+    ],
+  },
+  {
+    title: 'Editor demo',
+    says: `${text(read.editor.published)} of ${text(read.editor.opened)} to the end`,
+    items: [
+      { name: 'Editor opened', value: read.editor.opened },
+      { name: 'Changed', value: read.editor.changed },
+      { name: 'Saved', value: read.editor.saved },
+      { name: 'Previewed', value: read.editor.previewed },
+      { name: 'Published', value: read.editor.published },
+    ],
+  },
+  { title: 'Order files demo', says: `${text(read.orderFiles)} opened`, items: [] },
+  { title: GOAL, says: count(read.clicks.now, 'click'), items: named(read.buttons, buttonNames) },
+  {
+    title: 'Questions',
+    says: `${text(sum(read.questions.map(({ value }) => value)))} opened`,
+    items: named(read.questions, questionNames),
+  },
+];
+const said = read?.cookies.of ? partText(share(read.cookies.yes, read.cookies.of)) : '';
+const agreed = said && ` · on in ${said}${said.endsWith('%') ? ' of' : ''} answers`;
+---
+
+<Frame found={found} period={period} part="overview">
+  {
+    read?.visits.now === 0 ? (
+      <div class="card"><Empty title={`No visits in the last ${period} days`} /></div>
+    ) : read && allowed && details && (
+      <Fragment>
+        <div class="card figures five">
+          <Figure value={read.clicks.now} name={`${read.clicks.now === 1 ? 'click' : 'clicks'} on ${GOAL}`} note={was(read.clicks)} />
+          <Figure value={read.visits.now} name={read.visits.now === 1 ? 'visit' : 'visits'} note={was(read.visits)} />
+          <Figure value={read.demos.now} name={`${read.demos.now === 1 ? 'demo' : 'demos'} opened`} note={was(read.demos)} />
+          <Figure value={read.prices.now} name={`price ${read.prices.now === 1 ? 'view' : 'views'}`} note={was(read.prices)} />
+          <Figure value={read.newStores.now} name={read.newStores.now === 1 ? 'new store' : 'new stores'} note={wasText(read.newStores.before)} href={view === 'live' ? analyticsHref({ period, show: 'new' }) : undefined} goes={view === 'live'} />
+        </div>
+        <div class="beside">
+          <section>
+            <Heading title="Home page" note={`per page load${allowed.state === 'read' && allowed.ended ? ` · left here and time: ${ONLY}` : ''}`} />
+            <Parts reached={read.reached} allowed={allowed} />
+            <Heading title="Visitors" note={`${ONLY}${agreed}`} />
+            <div class="card">
+              {
+                allowed.state !== 'read' ? (
+                  <div class="plot"><NotRead state={allowed.state} /></div>
+                ) : !allowed.visitors.length ? (
+                  <Empty title="No visitors with Statistics on" />
+                ) : (
+                  <Fragment>
+                    <div class="figures">
+                      <Figure value={amountText(allowed.visitors.length, allowed.full.visitors)} name={allowed.visitors.length === 1 ? 'visitor' : 'visitors'} note="" />
+                      <Figure value={amountText(allowed.returned, allowed.full.visitors)} name="came back" note="" />
+                      <Figure value={timeText(allowed.seconds)} name="on the site" note="typical visit" />
+                    </div>
+                    {allowed.cities.length > 0 && <div class="plot border-t">
+                      <h3 class="sub mt-0!">Cities</h3>
+                      <Ranks label="Visitors per city" query={query} items={top(allowed.cities.map(({ name, value }) => ({ name: name ?? 'Unknown', value })))} />
+                    </div>}
+                  </Fragment>
+                )
+              }
+            </div>
+          </section>
+          <section>
+            <Heading title="Sources" />
+            <div class="card plot"><Ranks label="Visits per source" query={query} items={named(read.sources, sourceNames)} /></div>
+            <Heading title="Details" />
+            <div class="card">{details.map((one) => <Fold {...one} period={period} />)}</div>
+          </section>
+        </div>
+      </Fragment>
+    )
+  }
+</Frame>

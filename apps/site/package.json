@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@astrojs/preact": "6.1.7",
+    "@insignia/contracts": "workspace:*",
     "@insignia/designer": "workspace:*",
     "@insignia/visualizer": "workspace:*",
     "astro": "7.5.4",
@@ -20,7 +21,6 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
-    "@insignia/contracts": "workspace:*",
     "@types/node": "26.6.12",
     "playwright": "1.66.1",
     "typescript": "6.0.3"

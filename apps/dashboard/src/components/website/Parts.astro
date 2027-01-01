@@ -1,0 +1,47 @@
+---
+import { SITE_SECTIONS } from '@insignia/contracts';
+import { share } from '../../data/numbers.ts';
+import type { WebsiteNumbers } from '../../data/website.ts';
+import { partText } from '../../lib/analytics.ts';
+import { partNames, timeText } from '../../lib/website.ts';
+import Drawing from './Drawing.astro';
+
+/** Our home page from top to bottom. The grey shape gets narrower where fewer visitors come. */
+interface Props {
+  reached: WebsiteNumbers['reached'];
+  allowed: WebsiteNumbers['allowed'];
+}
+const { reached, allowed } = Astro.props;
+const most = Math.max(...Object.values(reached), 1);
+const wide = (value: number) => ((100 * value) / most).toFixed(1);
+const stays = allowed.state === 'read' && allowed.ended ? allowed : null;
+const left = (part: (typeof SITE_SECTIONS)[number]) => stays && share(stays.parts[part].left, stays.ended);
+---
+
+<table class:list={['card parts', stays && 'timed']}>
+  <thead>
+    <tr>
+      <th scope="col">Part of the page</th>
+      <th scope="col" class="pl-3">Reached</th>
+      {stays && <Fragment><th scope="col" class="n">Left here</th><th scope="col" class="n">Time</th></Fragment>}
+    </tr>
+  </thead>
+  <tbody>
+    {
+      SITE_SECTIONS.map((part, at) => {
+        const next = SITE_SECTIONS[at + 1];
+        const leaves = left(part);
+        return (
+          <tr>
+            <th scope="row"><Drawing part={part} /><span class="text font-medium">{partNames[part]}</span></th>
+            <td class="shape">
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={`M0 0H${wide(reached[part])}L${wide(reached[next ?? part])} 100H0Z`} class="fill-faint" /></svg>
+              <b class="big">{reached[part].toLocaleString('en-GB')}</b>
+            </td>
+            {stays && leaves && <Fragment><td class="n quiet">{partText(leaves)}<span class="phone"> left here</span></td><td class="n quiet">{timeText(stays.parts[part].seconds)}</td></Fragment>}
+          </tr>
+        );
+      })
+    }
+  </tbody>
+</table>

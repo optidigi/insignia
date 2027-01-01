@@ -61,6 +61,8 @@ const context = {
 };
 export const SiteReportSchema = z.strictObject({ event: SiteEventSchema, ...context });
 export type SiteReport = z.infer<typeof SiteReportSchema>;
+/** In the browser's name for itself. Anything else is a computer. */
+export const SITE_PHONE = /Mobi|Android/;
 /** Our server adds these. `country`: two letters, null when it isn't known. */
 export type SiteEventContext = Omit<SiteReport, 'event'> & { device: 'phone' | 'computer'; country: string | null };
 

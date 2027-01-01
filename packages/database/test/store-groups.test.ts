@@ -323,6 +323,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('features for many stores', { 
           designerUse: off,
           featureUse: off,
           planUse: off,
+          website: off,
           eventsUrl: () => null,
           monitor: null,
           release: { commit: 'a'.repeat(40), migrations: [] },

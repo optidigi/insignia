@@ -72,16 +72,17 @@ export type StoreNumbers = {
 type Counted = Pick<StoreRow, 'firstInstalledAt' | 'uninstalledAt' | 'orders'> & {
   perDay: { [day: string]: number };
 };
+/** How many of these moments are in each of both periods. */
+export function compareTimes(times: readonly (string | null)[], { before, from, until }: Span): Compared {
+  const days = times.flatMap((time) => (time ? [utcDay(new Date(time))] : []));
+  return {
+    now: days.filter((day) => day >= from && day < until).length,
+    before: days.filter((day) => day >= before && day < from).length,
+  };
+}
 /** Home and Stores both count here, so their numbers are the same. `erased` has only those that fit the filter. */
 export function countStores(stores: readonly Counted[], erased: readonly ErasedStore[], span: Span) {
   const installed = stores.filter(({ uninstalledAt }) => uninstalledAt === null);
-  const compare = (times: readonly (string | null)[]): Compared => {
-    const days = times.flatMap((time) => (time ? [utcDay(new Date(time))] : []));
-    return {
-      now: days.filter((day) => day >= span.from && day < span.until).length,
-      before: days.filter((day) => day >= span.before && day < span.from).length,
-    };
-  };
   const all = [...stores, ...erased];
   const perDay = new Map<string, number>();
   for (const store of stores)
@@ -96,10 +97,17 @@ export function countStores(stores: readonly Counted[], erased: readonly ErasedS
       now: installed.filter(({ orders }) => orders.now > 0).length,
       before: stores.filter(({ orders }) => orders.before > 0).length,
     },
-    added: compare(all.map(({ firstInstalledAt }) => firstInstalledAt)),
-    removed: compare(all.map(({ uninstalledAt }) => uninstalledAt)),
+    added: compareTimes(
+      all.map(({ firstInstalledAt }) => firstInstalledAt),
+      span,
+    ),
+    removed: compareTimes(
+      all.map(({ uninstalledAt }) => uninstalledAt),
+      span,
+    ),
     erased: erased.filter(
-      ({ firstInstalledAt, uninstalledAt }) => compare([firstInstalledAt]).now || compare([uninstalledAt]).now,
+      ({ firstInstalledAt, uninstalledAt }) =>
+        compareTimes([firstInstalledAt], span).now || compareTimes([uninstalledAt], span).now,
     ).length,
     days: daysOf(span, span.before, (day) => perDay.get(day) ?? 0),
   };

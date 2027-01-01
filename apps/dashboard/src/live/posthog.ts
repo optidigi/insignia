@@ -36,6 +36,12 @@ export function storeEventsUrl(project: string, analyticsId: string): string {
   };
   return `${HOST}/project/${project}/activity/explore#q=${encodeURIComponent(JSON.stringify(query))}`;
 }
+/** What PostHog shows of our website: recordings, where visitors press, and one visitor by number. */
+export const websiteUrls = (project: string) => ({
+  recordings: `${HOST}/project/${project}/replay/home`,
+  heatmap: `${HOST}/project/${project}/heatmaps`,
+  person: (id: string) => `${HOST}/project/${project}/person/${encodeURIComponent(id)}`,
+});
 const KEPT = 5 * 60_000;
 /** Asks once per period of UTC days, and keeps each answer for some minutes, also a failure. */
 export function keepAnswers<Days extends { from: string; until: string }, Answer>(

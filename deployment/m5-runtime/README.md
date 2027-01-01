@@ -192,7 +192,8 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 | `INSIGNIA_DASHBOARD_OPERATORS` | The owners' addresses, separated by commas |
 | `INSIGNIA_DASHBOARD_ORIGIN` | `https://<host>`, the only page that changes are accepted from. Only `https://dashboard.insigniacustomizer.com` counts as production |
 | `DATABASE_URL` | The role above |
-| `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: the [key for PostHog](#worker-switches-and-triage) and the project's number, for the errors and what shoppers do, on Stores |
+| `POSTHOG_ERRORS_KEY`, `POSTHOG_PROJECT_ID` | Optional: the [key for PostHog](#worker-switches-and-triage) and the project's number, for the errors, what shoppers do, and what everyone does on our own website |
+| `POSTHOG_SITE_PROJECT_ID` | Optional: the number of PostHog's project Website, with the visitors of our website who allowed statistics. It is read with the same key. Without it the page Website shows everyone's numbers, and says that PostHog isn't connected where the visitors' would be |
 | `INSIGNIA_DASHBOARD_MONITOR_DIR` | Optional: the monitor's `aggregates` directory, read-only, for the last backup and overdue deletions |
 
 - **503 on every page:** a required setting is missing or wrong. The log line `dashboard_not_set_up` names it, without its value.
@@ -236,7 +237,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 | `POSTHOG_HOST` | web, worker | Only when it isn't `https://eu.i.posthog.com` |
 | `INSIGNIA_COMMIT` | web, worker | Don't set it: each image carries its own commit, which events report as the app version. `unknown` means it was built without one |
 | `POSTHOG_PROJECT_ID` | worker | The project's number |
-| `POSTHOG_DELETION_KEY` | worker | The API key of PostHog's service account "Insignia production", for both projects, App and Website, with all permissions, so that later uses need no new key (owner, 29 December). It needs at least `person:read`, `person:write`, `session_recording:write`, `error_tracking:read` and `query:read`; the dashboard reads the errors and the Designer's daily totals with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
+| `POSTHOG_DELETION_KEY` | worker | The API key of PostHog's service account "Insignia production", for both projects, App and Website, with all permissions, so that later uses need no new key (owner, 29 December). It needs at least `person:read`, `person:write`, `session_recording:write`, `error_tracking:read` and `query:read`; the dashboard reads the errors, the Designer's daily totals and the website's statistics with the same one. Make it in PostHog under a [service account](https://posthog.com/docs/api), so it keeps working when a person leaves, or else as a personal key. Never in web |
 | `POSTHOG_SITE_PROJECT_ID` | worker | The number of the website's own project, in the same PostHog organization. Anyone can send with its public key below, and the limits are shared: a flood can stop the counting and the error reports, not the app |
 | `PUBLIC_STATISTICS_KEY` | GitHub repository variable | The key of the website's own project for sending. It is built into the site, so a change needs a release. Without it the [website](../../docs/specification.md#the-website) asks and sends nothing |
 
