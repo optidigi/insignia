@@ -40,6 +40,7 @@ test('no profile signs header flags or more lines than its Function build accept
   const reads: Record<string, { flags: number; lines: number }> = {
     '3c41ce41': { flags: 3, lines: 32 },
     f1e6813c: { flags: 3, lines: 32 },
+    '4cfe9c8d': { flags: 3, lines: 64 },
   };
   for (const { name, functions, maxLineFlags, maxLines } of RUNTIME_RELEASE_PROFILES) {
     const highest = reads[functions.sourceCommit.slice(0, 8)];

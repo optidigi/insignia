@@ -58,8 +58,8 @@ export function Support({ lang }: { lang: Lang }) {
         'Shopify beperkt hoeveel stuks van één artikel een klant in de winkelwagen kan leggen. Bij nieuwere winkels is dat vaak 50. Wil je dit aanpassen? Open Instellingen in Shopify en kies Checkout.',
       ),
       t(
-        'With Insignia, one cart can hold 32 different colour and size combinations and 10,000 customized items in total. Customers who need more can place a second order.',
-        'Met Insignia passen er 32 verschillende combinaties van kleur en maat en in totaal 10.000 gepersonaliseerde artikelen in één winkelwagen. Heeft een klant meer nodig, dan kan die een tweede bestelling plaatsen.',
+        'A customer can order up to 64 combinations of colour and size at once. Need more? That works with a second order.',
+        'Een klant kan tot 64 combinaties van kleur en maat in één keer bestellen. Meer nodig? Dan kan dat met een tweede bestelling.',
       ),
     ],
   ];
