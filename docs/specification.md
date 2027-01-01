@@ -1191,7 +1191,7 @@ One place where Insignia's owners see how stores are doing, give or take a featu
 ### Preview in store
 
 **Preview in store,** in the editor and on Products, opens the product's own page in a new tab.
-- When the setup is live without newer changes and shoppers can open the product, that is the ordinary page, without a connection to the admin. Shopify gives no address for that page while the store has a password, as every new store has, so a live setup then opens as a preview too. Its address has `#insignia-preview`, so that the visit doesn't count as a shopper's.
+- When the setup is live without newer changes and shoppers can open the product, that is the ordinary page, without a connection to the admin. Its address has `#insignia-preview`, so that the visit doesn't count as a shopper's. Shopify gives no address for the ordinary page while the store has a password, as every new store has, so a live setup then opens as a preview too.
 - Otherwise the Designer opens on it with the setup as it is in the editor, unsaved changes included. It says that it is a preview that can't be ordered, and shows no prices. When unfinished placements are left out, it says how many are shown.
 - The draft goes from tab to tab with `postMessage`, once, never through a server or an address. The theme accepts it only with `#insignia-preview` in the address, only from the tab that opened it on Insignia's own address, and checks it strictly. Both sides stop after 10 seconds.
 - When Insignia is off in the theme, the tab closes and the admin links to Settings > Storefront. A product without a page, a blocked tab or a draft that doesn't open gives a notice.

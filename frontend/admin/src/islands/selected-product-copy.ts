@@ -11,8 +11,10 @@ import type { ConfigView } from '../shared/admin-view.ts';
 import { copyableBindings } from './selected-product-bindings.ts';
 import { createSelectedProductClient } from './selected-product-client.ts';
 import { createSelectedProductMedia } from './selected-product-media.ts';
-import { isBlankSetup, selectedProductFromConfig, withoutGoneUploads } from './selected-product-view.ts';
+import { isBlankSetup, selectedProductFromConfig } from './selected-product-view.ts';
 
+/** An image that always fails, so that the page shows its own fallback. */
+const UNREADABLE_PHOTO = 'data:,';
 type Request = (path: string, init?: RequestInit) => Promise<unknown>;
 type Custody = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 /** A removed setup keeps the record of its earlier publications, but its product can be set up again. */
@@ -113,14 +115,33 @@ export function createSelectedProductCopyPorts(input: {
         links: methodLinks(entry.view),
       };
     },
-    showPhotos(product, show) {
+    showPhotos(product, signal, show) {
       const media = createSelectedProductMedia(product.id, null, { request });
-      show(withoutGoneUploads(product, []).product);
-      media.hydrate(product.images).then(
-        (stored) => show(media.display(withoutGoneUploads(product, stored).product)),
-        () => show(product),
-      );
-      return media.dispose;
+      signal.addEventListener('abort', media.dispose);
+      const uploads = product.images.filter(({ id }) => id.startsWith('upload_'));
+      const urls = new Map(uploads.map(({ url }) => [url, '']));
+      const shown = (url: string) => urls.get(url) ?? url;
+      const display = () =>
+        show({
+          ...product,
+          images: product.images.map((image) => ({ ...image, url: shown(image.url) })),
+          views: product.views.map((view) => ({ ...view, imageUrl: shown(view.imageUrl) })),
+        });
+      display();
+      for (const upload of uploads) {
+        if (upload !== product.images[0] && !product.views.some((view) => view.imageUrl === upload.url)) continue;
+        void media
+          .hydrate([upload])
+          .then(
+            ([image]) => image?.url,
+            () => undefined,
+          )
+          .then((url) => {
+            if (signal.aborted) return;
+            urls.set(upload.url, url ?? UNREADABLE_PHOTO);
+            display();
+          });
+      }
     },
     async save(value, intent, links) {
       const product = placementProductSchema.parse(value);

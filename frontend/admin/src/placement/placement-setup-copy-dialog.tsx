@@ -73,8 +73,8 @@ export interface PlacementSetupCopyPorts {
     links?: MethodLinks;
   };
   save(product: PlacementProduct, intent: PlacementSetupCopyIntent, links: MethodLinks): Promise<void>;
-  /** Gives a saved setup with its uploaded photos, which a page can't show by their own address. Returns its end. */
-  showPhotos?(product: PlacementProduct, show: (product: PlacementProduct) => void): () => void;
+  /** Gives a saved setup with its uploaded photos, which a page can't show by their own address. */
+  showPhotos?(product: PlacementProduct, signal: AbortSignal, show: (product: PlacementProduct) => void): void;
 }
 const unavailablePorts: PlacementSetupCopyPorts = {
   scope: () => null,
@@ -468,6 +468,7 @@ export default function PlacementSetupCopyDialog({
           loaded = placementProductSchema.parse(inspected.product);
           if (current) {
             setSavedSource(loaded);
+            ports.showPhotos?.(loaded, controller.signal, setShownSource);
             setSavedLinks(inspected.links);
           }
         }
@@ -495,8 +496,6 @@ export default function PlacementSetupCopyDialog({
       controller.abort();
     };
   }, [loadAttempt]);
-
-  useEffect(() => savedSource && ports.showPhotos?.(savedSource, setShownSource), [savedSource]);
 
   useEffect(() => {
     setSelectedViewIds(source?.views.map((view) => view.id) ?? []);
