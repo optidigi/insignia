@@ -141,18 +141,32 @@ document.addEventListener('click', (event) => {
 
 /* A choice on a page opens that page again: what was pressed stays on its spot, and so does the keyboard. */
 const PLACE = 'place';
-type Place = { path: string; top: number; pressed?: { text: string | null; left: number; top: number; keys: boolean } };
+type Place = {
+  path: string;
+  top: number;
+  numbers?: number;
+  pressed?: { text: string | null; top: number; keys: boolean };
+};
+const numbersRow = () => one('.figures.five');
 function keepPlace(link?: HTMLAnchorElement) {
-  const place: Place = { path: link?.pathname ?? location.pathname, top: scrollY };
+  const place: Place = {
+    path: link?.pathname ?? location.pathname,
+    top: scrollY,
+    numbers: numbersRow()?.scrollLeft,
+  };
   // A cross has no text, and is gone on the next page.
   if (link?.textContent) {
-    const { left, top } = link.getBoundingClientRect();
-    place.pressed = { text: link.textContent, left, top, keys: link.matches(':focus-visible') };
+    place.pressed = {
+      text: link.textContent,
+      top: link.getBoundingClientRect().top,
+      keys: link.matches(':focus-visible'),
+    };
   }
   sessionStorage.setItem(PLACE, JSON.stringify(place));
 }
-function takePlace({ path, top, pressed }: Place) {
+function takePlace({ path, top, numbers, pressed }: Place) {
   if (path !== location.pathname) return;
+  numbersRow()?.scrollTo({ left: numbers, behavior: 'instant' });
   const link = pressed && all<HTMLAnchorElement>('main a').find(({ textContent }) => textContent === pressed.text);
   scrollTo({ top, behavior: 'instant' });
   if (!pressed || !link?.checkVisibility()) return;
@@ -161,7 +175,6 @@ function takePlace({ path, top, pressed }: Place) {
   document.body.style.minHeight = `${scrollY + moved() + innerHeight}px`;
   scrollTo({ top, behavior: 'instant' });
   scrollBy({ top: moved(), behavior: 'instant' });
-  link.closest('.figures')?.scrollBy({ left: link.getBoundingClientRect().left - pressed.left, behavior: 'instant' });
   if (pressed.keys) link.focus({ preventScroll: true });
 }
 const pathOf = (address: string) => address.replace(/[?#].*/, '');

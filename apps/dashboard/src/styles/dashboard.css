@@ -2310,10 +2310,6 @@
         + * {
           border-left: 1px solid var(--border);
         }
-        &[aria-current] {
-          /* biome-ignore lint/correctness/noUnknownProperty: new; for without JavaScript, and ui.ts does it elsewhere */
-          scroll-initial-target: nearest;
-        }
       }
       .spark {
         margin-top: 4px;

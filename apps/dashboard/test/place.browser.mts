@@ -69,7 +69,8 @@ for (const javaScriptEnabled of [true, false])
         });
         const at = `${path} at ${width}`;
         assert.equal(new Set(numbers.map((box) => box?.y)).size, 1, `${at}: one row`);
-        if (chosen !== null) assert.ok((inView[chosen] ?? 0) > 0.99, `${at}: the chosen number, ${inView}`);
+        if (chosen !== null && javaScriptEnabled)
+          assert.ok((inView[chosen] ?? 0) > 0.99, `${at}: the chosen number, ${inView}`);
         assert.ok(
           inView.some((part) => part > 0.15 && part < 0.95),
           `${at}: a part of another number, ${inView}`,
@@ -138,6 +139,18 @@ test('a period, filter, tab and order leave the page where it is', async () => {
   assert.equal(await page.evaluate(() => scrollY), scroll);
   await press(page, page.locator('.listing td a').first());
   assert.equal(await page.evaluate(() => scrollY), 0, 'another page opens at its top');
+  await page.context().close();
+});
+
+test('on a phone another period leaves the swiped numbers where they are', async () => {
+  const page = await open(phone);
+  await page.goto(`${app.base}/website`);
+  const left = () => page.locator('.figures.five').evaluate((row) => row.scrollLeft);
+  await page.locator('.figures.five').evaluate((row) => row.scrollTo({ left: row.scrollWidth, behavior: 'instant' }));
+  const was = await left();
+  assert.ok(was > 100);
+  await press(page, page.locator('.bar .period a:last-child'));
+  assert.equal(await left(), was);
   await page.context().close();
 });
 
