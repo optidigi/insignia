@@ -41,7 +41,7 @@ const listTitle = !installed
 ---
 
 <Layout title="Stores">
-  <Page title="Stores" class="filtered" note={all.installed === 1 && !all.removed ? 'One store so far.' : 'Choose which stores you look at. The numbers and the list follow.'}>
+  <Page title="Stores" class="filtered">
     {all.installed + all.removed > 0 && <FilterBar slot="bar" view={view} href={storesHref} installed={installed} gone={gone} all={all.installed} groups={groups} names={every.stores.map(({ domain }) => domain).sort()} />}
     {
       all.installed + all.removed === 0 ? (
@@ -51,7 +51,7 @@ const listTitle = !installed
       ) : (
         <Fragment>
           <section class="card board" aria-label="Numbers"><Numbers query={view} numbers={numbers} cart={cart} /></section>
-          <Heading id="list" title={listTitle} hint={installed > 0 && `tick stores to ${view.give ? `give “${featureNames[view.give].name}”` : 'give a feature or make a group'}`} note={[installed && gone ? 'and removed ones' : '', planUnknown.length ? `${count(planUnknown.length, 'store')} left out: we don’t know ${planUnknown.length === 1 ? 'its' : 'their'} plan` : ''].filter(Boolean).join(' · ') || undefined}>
+          <Heading id="list" title={listTitle} hint={installed > 0 && `tick to ${view.give ? `give “${featureNames[view.give].name}”` : 'give a feature or make a group'}`} note={[installed && gone ? 'and removed stores' : '', planUnknown.length ? `${count(planUnknown.length, 'store')} left out: plan unknown` : ''].filter(Boolean).join(' · ') || undefined}>
             {group && (
               <p class="group">
                 <a class="more" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ rename: group.id })}`)}>Rename group</a>
@@ -60,7 +60,7 @@ const listTitle = !installed
             )}
           </Heading>
           <StoreTable stores={stores} view={view} />
-          {group && goneOfGroup.length > 0 && <p class="note">Also in this group, but removed Insignia: {goneOfGroup.map(({ domain }) => shortDomain(domain)).join(', ')}. <a class="link tap" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ out: group.id, store: goneOfGroup.map(({ id }) => id).join(',') })}`)}>Take out</a></p>}
+          {group && goneOfGroup.length > 0 && <p class="note">Also in this group, but removed: {goneOfGroup.map(({ domain }) => shortDomain(domain)).join(', ')}. <a class="link tap" data-opens="dialog" href={inView(`/groups?${new URLSearchParams({ out: group.id, store: goneOfGroup.map(({ id }) => id).join(',') })}`)}>Take out</a></p>}
         </Fragment>
       )
     }

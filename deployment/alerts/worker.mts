@@ -170,13 +170,35 @@ const issueMail = (issue: Issue): Mail => {
   const { title, what, todo } = explainError(issue.name, issue.description);
   return {
     subject: `[Insignia production] ${state} error: ${title}`,
-    text: `${state} error in Insignia production.\n\n${title}\n${what}\nWhat to do: ${todo}\n\nDashboard, live stores: https://dashboard.insigniacustomizer.com/errors\nDashboard, test stores: https://dashboard.insigniacustomizer.com/test/errors\nPostHog: https://eu.posthog.com/project/${issue.project}/error-tracking/fingerprint/${issue.fingerprint}\nCodes: ${issue.name} ${issue.description}`,
+    text: `${title}\n${what}\n\nWhat to do: ${todo}\n\nLive stores: https://dashboard.insigniacustomizer.com/errors\nTest stores: https://dashboard.insigniacustomizer.com/test/errors\nPostHog: https://eu.posthog.com/project/${issue.project}/error-tracking/fingerprint/${issue.fingerprint}\nCodes: ${issue.name} ${issue.description}`,
   };
 };
-const noticeMail = (details: Details, now: number): Mail => ({
-  subject: `[Insignia production] ${details.component} ${details.event}`,
-  text: `Automated operational notice.\nComponent: ${details.component}\nEvent: ${details.event}\nIncident: ${details.incidentId}\nEvidence: ${details.evidence}\nSeverity: ${details.severity}\nAggregate count: ${details.count}\nObserved at: ${new Date(now).toISOString()}\nThis notice does not establish application or merchant readiness.`,
-});
+const COMPONENT_NAMES: Record<Details['component'], string> = {
+  availability: 'Background work',
+  backup: 'Backup',
+  processing: 'Messages from Shopify',
+  deletion: 'Deleting old data',
+  shopify: 'Shopify',
+  watchdog: 'Server monitor',
+};
+/** What the number counts. The other components only say yes or no. */
+const COUNT_NAMES: Partial<typeof COMPONENT_NAMES> = {
+  processing: 'Items stuck',
+  deletion: 'Items too late',
+  shopify: 'Stores not reached',
+};
+const noticeMail = (details: Details, now: number): Mail => {
+  const { component, event, evidence, count: found } = details;
+  const problem = evidence === 'unknown' ? 'unknown' : 'problem';
+  const says = { problem, reminder: `still ${evidence === 'unknown' ? 'unknown' : 'a problem'}`, recovery: 'solved' }[
+    event
+  ];
+  const counted = evidence !== 'unknown' && COUNT_NAMES[component];
+  return {
+    subject: `[Insignia production] ${COMPONENT_NAMES[component]}: ${says}`,
+    text: `${COMPONENT_NAMES[component]}: ${says}${counted ? `\n${counted}: ${found}` : ''}\n\nDashboard: https://dashboard.insigniacustomizer.com/system\n\nTime: ${new Date(now).toISOString()}\nCodes: ${component} ${event} ${evidence} ${details.severity} ${details.incidentId}`,
+  };
+};
 function validPayload(payload: unknown, heartbeat: boolean): payload is Payload {
   const fields = heartbeat
     ? ['version', 'eventId', 'timestamp', 'signals']

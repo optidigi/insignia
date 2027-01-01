@@ -27,36 +27,31 @@ const same = days > 0 && helped.every(({ help }) => help.days === days);
 const heads = same ? [`${count(days, 'day')} before`, `${count(days, 'day')} since`] : ['Before', 'Since'];
 const usedText = (row: (typeof rows)[number]) => {
   const on = usedDays(row);
-  if (on === null) return used.state === 'read' ? 'not counted' : 'not known';
+  if (on === null) return used.state === 'read' ? 'not counted' : 'unknown';
   if (!on) return unusedText(row.help.given, detail);
-  return daysKnown ? `on ${count(on, 'day')}` : 'yes';
+  return daysKnown ? count(on, 'day') : 'yes';
 };
 const resumed = (time: string) => dayName(utcDay(new Date(time)));
 const [pausedAll] = helped.every(({ help }) => help.resumedAt) ? helped.map(({ help }) => help.resumedAt) : [];
 const about = ({ help }: (typeof rows)[number]) =>
   [
-    !same && (help.days ? `${count(help.days, 'day')} on each side` : 'no whole day since it was given yet'),
-    help.tooNew && 'installed shortly before, so there is no fair “before”',
+    !same && (help.days ? `${count(help.days, 'day')} before and since` : 'just given'),
+    help.tooNew && 'too new to compare',
     help.before === null && !help.tooNew && help.days > 0 && 'given too long ago to compare',
-    !pausedAll && help.resumedAt && `paused in between, until ${resumed(help.resumedAt)}`,
+    !pausedAll && help.resumedAt && `was paused, resumed on ${resumed(help.resumedAt)}`,
   ]
     .filter((text) => !!text)
     .join(' · ');
 const uncounted = used.state === 'read' ? helped.filter(({ store }) => !store.used).length : 0;
-const unknown = startUnknown
-  ? `${count(startUnknown, 'store')} got it from us, but we don’t know since when, so ${startUnknown === 1 ? 'it isn’t' : 'they aren’t'} compared.`
-  : '';
+const unknown = startUnknown ? `Start date unknown: ${count(startUnknown, 'store')}.` : '';
 const notes = [
-  'A sale or the season changes orders too.',
-  pausedAll && `It was paused in between, until ${resumed(pausedAll)}.`,
-  used.state === 'read' &&
-    helped.some(({ help }) => help.given < usedFrom) &&
-    `Use is counted from ${dayName(usedFrom)}.`,
-  !daysKnown && 'On how many days it is used can’t be known: an order counts again when it changes.',
+  'Sales and seasons change orders too.',
+  pausedAll && `Was paused, resumed on ${resumed(pausedAll)}.`,
+  used.state === 'read' && helped.some(({ help }) => help.given < usedFrom) && `Use counted from ${dayName(usedFrom)}.`,
   uncounted > 0 &&
     (Astro.locals.view === 'test'
-      ? 'What test stores use isn’t counted.'
-      : `The use of ${count(uncounted, 'store')} isn’t counted, such as with statistics off.`),
+      ? 'Use by test stores isn’t counted.'
+      : `Use not counted: ${count(uncounted, 'store')}.`),
   unknown,
 ].filter((text) => !!text);
 ---
@@ -70,13 +65,13 @@ const notes = [
           <div class="text"><p class="big">{verdict.title}</p><p class="quiet small">{verdict.note}</p></div>
         </div>
         <table class="listing helped">
-          <thead><tr><th scope="col">Orders of each store, next to itself</th><th scope="col">Used it</th>{heads.map((head) => <th scope="col" class="n">{head}</th>)}</tr></thead>
+          <thead><tr><th scope="col">Orders per store</th><th scope="col">Used it</th>{heads.map((head) => <th scope="col" class="n">{head}</th>)}</tr></thead>
           <tbody>
             {shown.map((row) => (
               <tr>
                 <td title={shortDomain(row.store.domain)}><StoreName store={row.store} cover />{about(row) && <span class="quiet small whitespace-normal!">{about(row)}</span>}</td>
                 <td class:list={[!usedDays(row) && 'quiet']}>{usedText(row)}</td>
-                {[row.help.before, row.help.since].map((orders, at) => <td class:list={['n', (!at || orders === null) && 'quiet']}>{orders?.toLocaleString('en-GB') ?? <Fragment><span aria-hidden="true">–</span><span class="sr-only">not comparable</span></Fragment>}</td>)}
+                {[row.help.before, row.help.since].map((orders, at) => <td class:list={['n', (!at || orders === null) && 'quiet']}>{orders?.toLocaleString('en-GB') ?? <Fragment><span aria-hidden="true">–</span><span class="sr-only">unknown</span></Fragment>}</td>)}
               </tr>
             ))}
           </tbody>
@@ -87,6 +82,6 @@ const notes = [
       <p class="note">{notes.join(' ')}</p>
     </Fragment>
   ) : (
-    <p class="card row quiet">{pause ? 'Nobody has it from us while it is paused, so there is nothing to compare.' : unknown || 'No store has it from us now. Give it to some, and their orders before and since are here.'}</p>
+    <p class="card row quiet">{pause ? 'Nothing to compare while it is paused.' : unknown || 'Not given to any store.'}</p>
   )
 }

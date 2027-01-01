@@ -8,15 +8,15 @@ const text = report('Insignia and its dashboard don’t work', {
   'Page of the dashboard': Astro.url.pathname,
   Seen: new Date().toISOString(),
 });
-const says = Astro.request.method === 'POST' ? 'Look first whether your change was saved. ' : '';
+const says = Astro.request.method === 'POST' ? 'Check whether your change was saved. ' : '';
 ---
 
 <Layout title="Something went wrong" bare>
-  <Page title="This page can’t be shown now" note={`${says}The app may have the same trouble. Open Insignia in a test store to see whether it works.`}>
+  <Page title="This page can’t be shown now" note={`${says}Does Insignia work in a test store?`}>
     <a slot="act" class="button primary" href={Astro.url.pathname + Astro.url.search}>Try again</a>
     <ul class="card">
-      <li class="row"><div class="text"><p class="font-medium">It works there</p><p class="quiet small">Only the dashboard has a problem. Try again in a few minutes.</p></div></li>
-      <li class="row"><div class="text"><p class="font-medium">It doesn’t</p><p class="quiet small">Copy the report and give it now to whoever fixes Insignia. You also get a mail about it.</p></div><CopyReport text={text} /></li>
+      <li class="row"><div class="text"><p class="font-medium">Yes</p><p class="quiet small">Only the dashboard is down. Try again in a few minutes.</p></div></li>
+      <li class="row"><div class="text"><p class="font-medium">No</p><p class="quiet small">Copy the report and send it to the developer now.</p></div><CopyReport text={text} /></li>
     </ul>
   </Page>
 </Layout>

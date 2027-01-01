@@ -7,4 +7,4 @@ interface Props {
 }
 ---
 
-<div class="unread"><Status kind="wait">{Astro.props.state === 'off' ? 'These numbers can’t be shown: the dashboard has no key for PostHog.' : 'PostHog doesn’t answer now, so these numbers are missing. Try again in a few minutes.'}</Status></div>
+<div class="unread"><Status kind="wait">{Astro.props.state === 'off' ? 'No numbers: PostHog isn’t connected.' : 'No numbers: PostHog doesn’t answer. Try again in a few minutes.'}</Status></div>

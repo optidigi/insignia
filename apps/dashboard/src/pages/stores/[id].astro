@@ -14,7 +14,7 @@ import type { StoreProduct } from '../../data/types.ts';
 import Layout from '../../layouts/Layout.astro';
 import { cameFrom } from '../../lib/back.ts';
 import { changeUrl } from '../../lib/change.ts';
-import { ago, DAY, formatDay, shortDay, shortDomain } from '../../lib/format.ts';
+import { formatDay, shortDay, shortDomain } from '../../lib/format.ts';
 import { giveHref } from '../../lib/give.ts';
 import { problemIssues } from '../../lib/issues.ts';
 import { readStores, storeHref } from '../../lib/stores.ts';
@@ -55,7 +55,6 @@ const issues = problemIssues(store.openProblems).sort((a, b) => rank[a.state] - 
 const plan = planText(store.plan);
 const done = store.setup.filter((step) => step.done).length;
 const next = store.setup.find((step) => !step.done)?.step;
-const age = Math.floor((now.getTime() - Date.parse(store.installedAt)) / DAY);
 /** As the panel decides: nothing is given without a plan that we know. */
 const canGet = store.plan && store.plan.plan !== 'none';
 const { exception, limit } = store.productLimit;
@@ -70,10 +69,9 @@ const dots: Record<StoreProduct['state'], string> = {
 };
 const { products } = store;
 const note = left
-  ? `Removed Insignia on ${formatDay(store.uninstalledAt ?? '')}. Its data is deleted when Shopify asks, usually within days.`
-  : `${store.plan ? (store.plan.plan === 'none' || isGift(store.plan) ? plan.name : `${plan.name} plan`) : 'Plan not known'} · installed ${shortDay(store.installedAt, now)}`;
-const reach =
-  products.total > products.newest.length ? `the last ${products.newest.length} of ${products.total} that changed` : '';
+  ? `Removed Insignia on ${formatDay(store.uninstalledAt ?? '')}`
+  : `${store.plan ? (store.plan.plan === 'none' || isGift(store.plan) ? plan.name : `${plan.name} plan`) : 'Plan unknown'} · installed ${shortDay(store.installedAt, now)}`;
+const reach = products.total > products.newest.length ? `${products.newest.length} of ${products.total} shown` : '';
 ---
 
 <Layout title={name} parent="/stores">
@@ -83,10 +81,10 @@ const reach =
 
     {issues.map((issue, at) => <StoreProblem issue={issue} back={back} primary={at === 0} />)}
 
-    <Heading title="Orders" note={`next to the ${period} days before`} />
+    <Heading title="Orders" note={`compared with the ${period} days before`} />
     <section class="card plot">
       <h3><b class="big">{orders.now.toLocaleString('en-GB')}</b> <span class="font-medium">{orders.now === 1 ? 'order' : 'orders'} with a design</span></h3>
-      <p class="quiet small mb-4">was {orders.before.toLocaleString('en-GB')} · {store.orders.toLocaleString('en-GB')} ever</p>
+      <p class="quiet small mb-4">was {orders.before.toLocaleString('en-GB')} · {store.orders.toLocaleString('en-GB')} in total</p>
       {orders.now + orders.before > 0 && <DayChart days={days} period={period} unit="order" marks={marks} own />}
     </section>
 
@@ -101,14 +99,14 @@ const reach =
               return (
                 <Row title={feature}>
                   <span slot="tile" class={`dot ${item.on ? 'good' : ''}`} aria-hidden="true"></span>
-                  <Fragment slot="about">{item.on === null ? 'Not known' : item.on ? 'On' : 'Off'} · {featureReason(item, store.plan)}{item.exception?.ended && item.exception.until && `. Was ${item.exception.on ? 'on' : 'off'} for this store until ${formatDay(item.exception.until)}`}</Fragment>
+                  <Fragment slot="about">{item.on === null ? 'Unknown' : item.on ? 'On' : 'Off'} · {featureReason(item, store.plan)}{item.exception?.ended && item.exception.until && `. Was ${item.exception.on ? 'on' : 'off'} for this store until ${formatDay(item.exception.until)}`}</Fragment>
                   {own && item.exception?.on ? (
                     <span class="flex gap-4">
                       <a class="more" data-opens="sheet" href={inView(giveHref({ action: 'end-date', feature: item.feature, storeIds: [store.id] }))}>End date<span class="sr-only"> of {feature}</span></a>
                       <a class="more" data-opens="sheet" href={inView(giveHref({ action: 'take-back', feature: item.feature, storeIds: [store.id] }))}>Take back<span class="sr-only"> {feature}</span></a>
                     </span>
                   ) : own || item.on ? (
-                    <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'feature', storeId: store.id, feature: item.feature, to: own ? 'default' : 'off', until: null }))}>{own ? 'End' : 'Turn off'}<span class="sr-only"> {feature}</span></a>
+                    <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'feature', storeId: store.id, feature: item.feature, to: own ? 'default' : 'off', until: null }))}>{own ? 'Reset to plan' : 'Turn off'}<span class="sr-only"> {feature}</span></a>
                   ) : canGet && (
                     <a class="more" data-opens="sheet" href={inView(giveHref({ action: 'give', feature: item.feature, storeIds: [store.id] }))}>Give<span class="sr-only"> {feature}</span></a>
                   )}
@@ -133,11 +131,10 @@ const reach =
         <Fragment>
           <Heading title="Setup" note={`${done} of ${store.setup.length} steps`} />
           <section class="card p-4">
-            {done < store.setup.length && <p class="quiet mb-4">Installed {ago(store.installedAt, now)}. {store.orders ? 'It sells already.' : age > 7 ? 'A short email may help.' : 'Nothing for you to do yet.'}</p>}
             <ol class="checks mt-0!">
               {store.setup.map(({ step, done: finished }) => <li class:list={[finished ? 'done' : step === next && 'next']}><i>{finished && <Done aria-hidden="true" />}</i>{setupNames[step]}<span class="sr-only">{finished ? ', done' : ', not yet'}</span></li>)}
             </ol>
-            <p class="note mt-4!">Theme and order card count when the store ticks them. We can’t see those.</p>
+            <p class="note mt-4!">Theme and order card: ticked by the store itself.</p>
           </section>
         </Fragment>
       )
@@ -145,16 +142,16 @@ const reach =
 
     <details class="card job mt-6!">
       <Row as="summary" title="More">
-        <Fragment slot="about">{left ? 'What we changed, and other places' : 'Number of products, statistics, test store, and what we changed'}</Fragment>
+        <Fragment slot="about">{left ? 'Test store, links, changes by us' : 'Number of products, statistics, test store, changes by us'}</Fragment>
         <Chevron class="icon turn" aria-hidden="true" />
       </Row>
       <ul>
         {!left && (
           <Fragment>
             <Row title="Number of products">
-              <Fragment slot="about">{limitText(limit)} · {limited ? `only for this store${exceptionEnd(exception)}` : limit === undefined ? 'depends on the plan, which we don’t know' : 'as in its plan'}{exception?.ended && exception.until && `. Was ${limitText(exception.limit).toLowerCase()} for this store until ${formatDay(exception.until)}`}</Fragment>
+              <Fragment slot="about">{limitText(limit)} · {limited ? `only for this store${exceptionEnd(exception)}` : limit === undefined ? 'plan unknown' : 'as in the plan'}{exception?.ended && exception.until && `. Was ${limitText(exception.limit).toLowerCase()} for this store until ${formatDay(exception.until)}`}</Fragment>
               <span class="flex gap-4">
-                {limited && <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'products', storeId: store.id, to: 'default', until: null }))}>End<span class="sr-only"> the exception for the number of products</span></a>}
+                {limited && <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'products', storeId: store.id, to: 'default', until: null }))}>Reset to plan<span class="sr-only">: number of products</span></a>}
                 <a class="more" data-opens="dialog" href={inView(`/change?action=products&store=${encodeURIComponent(store.id)}`)}>Change<span class="sr-only"> the number of products</span></a>
               </span>
             </Row>
@@ -162,20 +159,20 @@ const reach =
               <Fragment slot="about">{store.statistics ? 'On' : 'Off. Only the store can turn it on'}</Fragment>
               {store.statistics && <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'statistics', storeId: store.id, to: 'off', erase: false }))}>Turn off<span class="sr-only"> statistics</span></a>}
             </Row>
-            <Row title="Test store">
-              <Fragment slot="about">{testStoreText(store)}</Fragment>
-              <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'test-store', storeId: store.id, to: store.markedTest ? 'off' : 'on' }))}>{store.markedTest ? 'Unmark' : 'Mark'}<span class="sr-only"> as a test store</span></a>
-            </Row>
           </Fragment>
         )}
+        <Row title="Test store">
+          <Fragment slot="about">{testStoreText(store)}</Fragment>
+          <a class="more" data-opens="dialog" href={inView(changeUrl({ action: 'test-store', storeId: store.id, to: store.markedTest ? 'off' : 'on' }))}>{store.markedTest ? 'Unmark' : 'Mark'}<span class="sr-only"> as a test store</span></a>
+        </Row>
         <Row title="Open in">
-          <Fragment slot="about">{store.plan && `Plan last seen on ${formatDay(store.plan.at)}`}</Fragment>
+          <Fragment slot="about">{store.plan && `Plan checked on ${formatDay(store.plan.at)}`}</Fragment>
           <span class="flex gap-4">
             <a class="more" href="https://partners.shopify.com" rel="noreferrer">Shopify Partners</a>
             {store.eventsUrl && <a href={store.eventsUrl} rel="noreferrer" class="more"><span class="sr-only">Open in </span>PostHog</a>}
           </span>
         </Row>
-        {store.changes.length > 0 && <li class="border-t p-4 pb-0"><h2 class="strong mb-4">What we changed</h2><Story changes={store.changes} /></li>}
+        {store.changes.length > 0 && <li class="border-t p-4 pb-0"><h2 class="strong mb-4">Changes by us</h2><Story changes={store.changes} /></li>}
       </ul>
     </details>
   </Page>

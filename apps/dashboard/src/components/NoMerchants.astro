@@ -8,16 +8,8 @@ interface Props {
 const { left = false } = Astro.props;
 const [kind, how] =
   Astro.locals.view === 'test'
-    ? [
-        'test stores',
-        'A store shows up here when we mark it on its own page, or when Shopify says it’s a development store.',
-      ]
-    : [
-        'stores',
-        left
-          ? 'A shop shows up here when it installs Insignia.'
-          : 'Real shops show up here once Insignia is in the App Store.',
-      ];
+    ? ['test stores', 'Mark a store as a test store on its page. Shopify’s development stores appear by themselves.']
+    : ['stores', left ? 'New stores appear here.' : 'Stores appear here once Insignia is in the App Store.'];
 ---
 
 <Empty title={`No ${kind} ${left ? 'now' : 'yet'}`}>{how}</Empty>

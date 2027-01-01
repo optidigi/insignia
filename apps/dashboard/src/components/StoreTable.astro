@@ -71,7 +71,7 @@ const about = (store: StoreRow) =>
               <td title={shortDomain(store.domain)}>
                 <StoreName store={store} cover />
                 {about(store) && <span class="quiet small">{about(store)}</span>}
-                <span class="quiet small phone">{store.plan ? name : 'Plan not known'} · installed {installed}</span>
+                <span class="quiet small phone">{store.plan ? name : 'Plan unknown'} · installed {installed}</span>
               </td>
               <td class="computer">{plan ? <a href={inView(storesHref({ ...view, filter: { ...view.filter, plan }, whole: false }))} class="tap">{name}</a> : <span class="quiet">{name}</span>}</td>
               <td class="computer quiet">{installed}</td>

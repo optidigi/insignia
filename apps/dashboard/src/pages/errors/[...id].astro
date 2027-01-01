@@ -67,13 +67,13 @@ const where = known?.error.storeRefs ?? [];
           ) : (
             <p class="font-medium text-pretty">{issue.todo}</p>
           )}
-          {known && <p class="quiet small">{state === 'wait' ? 'It goes off this list a day after the last time.' : 'Mark it as solved in PostHog. Then it goes off this list.'}</p>}
-          {state === 'asked' && <p class="quiet small">You wrote to the store about it. It goes away once it’s solved.</p>}
+          {known && <p class="quiet small">{state === 'wait' ? 'Goes away a day after the last time.' : 'When fixed: mark it as solved in PostHog.'}</p>}
+          {state === 'asked' && <p class="quiet small">Goes away when solved.</p>}
         </div>
         <div>
           <p class="label">What happened</p>
           <p class="text-pretty">{issue.what}</p>
-          {known && <p class="quiet">{howOften(known.error)}.</p>}
+          {known && <p class="quiet first-letter:uppercase">{howOften(known.error)}.</p>}
         </div>
         {issue.job === 'write' && issue.message && (
           <label class="message mt-0!"><span class="label">Message to the store<span class="font-normal"> · you can change it</span></span><textarea rows="3" spellcheck="false">{issue.message}</textarea></label>
@@ -87,13 +87,13 @@ const where = known?.error.storeRefs ?? [];
         )}
         {known && <div><p class="label mb-2">Last 30 days</p><Bars days={known.error.days} unit="time" atLeast /></div>}
         {where.length > 0 && (
-          <div><p class="label mb-2">{known && known.error.stores > where.length ? 'Seen at, among others' : 'Seen at'}</p><ul class="boxed">{where.map((one) => <li><StoreName store={one} /></li>)}</ul></div>
+          <div><p class="label mb-2">{known && known.error.stores > where.length ? 'Seen at (not all stores)' : 'Seen at'}</p><ul class="boxed">{where.map((one) => <li><StoreName store={one} /></li>)}</ul></div>
         )}
         {problems.length > 1 && !everywhere && (
           <ul class="boxed">
             {problems.map((problem) => (
               <li>
-                <div class="text"><p class="truncate">{problem.subject ?? (issue.area === 'Order' ? 'Order number not known' : problemTitle(problem))}</p><p class="quiet small"><Time at={problem.since} /></p></div>
+                <div class="text"><p class="truncate">{problem.subject ?? (issue.area === 'Order' ? 'Unknown order' : problemTitle(problem))}</p><p class="quiet small"><Time at={problem.since} /></p></div>
                 {canHandle && <a class="button" data-opens="dialog" href={inView(changeUrl({ action: 'handled', problemId: problem.id }))}>Mark as handled<span class="sr-only"> {problem.subject}</span></a>}
               </li>
             ))}

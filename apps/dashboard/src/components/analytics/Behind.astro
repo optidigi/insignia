@@ -27,18 +27,18 @@ const gone = (store: StoreRow) => store.uninstalledAt && `removed ${shortDay(sto
 {
   !one && (show === 'orders' || show === 'cart') && (
     <Fragment>
-      <h2 class="strong">Who makes up the change</h2>
-      {movement ? <Movers query={query} movement={movement} /> : <p class="quiet mt-2">{show === 'cart' && (cart.state !== 'read' || !cart.added) ? 'Not known, just like the number.' : `That can be said once the ${period} days before are counted too.`}</p>}
+      <h2 class="strong">Change per store</h2>
+      {movement ? <Movers query={query} movement={movement} /> : <p class="quiet mt-2">{show === 'cart' && (cart.state !== 'read' || !cart.added) ? 'Unknown.' : 'Not enough days counted yet.'}</p>}
     </Fragment>
   )
 }
 {
   !one && show === 'selling' && (
     <Fragment>
-      <h2 class="strong">Who started, who stopped</h2>
-      {selling.started.length + selling.stopped.length === 0 && <p class="quiet mt-2">The same stores as in the {period} days before.</p>}
-      <NameList title={`${selling.started.length} sell now, and not in the ${period} days before`} period={period} stores={selling.started.map((store) => ({ store, note: count(store.orders.now, 'order') }))} />
-      <NameList title={`${selling.stopped.length} sold before, and not now`} period={period} stores={selling.stopped.map((store) => ({ store, note: gone(store) || `was ${store.orders.before}` }))} />
+      <h2 class="strong">Started and stopped selling</h2>
+      {selling.started.length + selling.stopped.length === 0 && <p class="quiet mt-2">No store started or stopped.</p>}
+      <NameList title={`Started: ${selling.started.length}`} period={period} stores={selling.started.map((store) => ({ store, note: count(store.orders.now, 'order') }))} />
+      <NameList title={`Stopped: ${selling.stopped.length}`} period={period} stores={selling.stopped.map((store) => ({ store, note: gone(store) || `was ${store.orders.before}` }))} />
       <p class="goes">
         <StoresLink query={query} stores={selling.started} order="change" text="Show who started" />
         <StoresLink query={query} stores={selling.stopped} order="-change" text="Show who stopped" />
@@ -50,9 +50,9 @@ const gone = (store: StoreRow) => store.uninstalledAt && `removed ${shortDay(sto
 {
   !one && show === 'income' && (
     <Fragment>
-      <h2 class="strong">What we don’t know</h2>
-      <NameList title={`Whether ${count(income.unknown.length, 'store')} ${income.unknown.length === 1 ? 'pays' : 'pay'}: Shopify hasn’t told us yet`} period={period} stores={income.unknown.map((store) => ({ store, note: 'plan not known' }))} />
-      {income.unknown.length === 0 && <p class="quiet mt-2">Of each of these stores we know whether it pays.</p>}
+      <h2 class="strong">Plan unknown</h2>
+      <NameList title={count(income.unknown.length, 'store')} period={period} stores={income.unknown.map((store) => ({ store, note: '' }))} />
+      {income.unknown.length === 0 && <p class="quiet mt-2">None</p>}
       <p class="goes"><StoresLink query={query} stores={income.unknown} order="-plan" /></p>
     </Fragment>
   )

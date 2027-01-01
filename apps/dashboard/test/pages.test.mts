@@ -34,7 +34,7 @@ test('a form that is sent twice ends on the list, or says that someone changed i
   assert.equal((await ask('quiet', mark, form)).status, 303);
   const second = await ask('quiet', mark, form);
   assert.equal(second.status, 409);
-  assert.match(second.html, /someone changed this in the meantime/);
+  assert.match(second.html, /this has changed/);
   assert.match(second.html, /Now<\/dt><dd>Test store</);
   assert.equal((await ask('busy', '/change?action=handled&problem=p1')).status, 404);
 });
@@ -48,8 +48,8 @@ test('who gets a feature is saved from both views, and only as it was shown', as
     return { ...tools, share, shown: field(html, 'shown'), version: field(html, 'version'), reason: 'Next step' };
   };
   const { html } = await ask('busy', `${who}?${new URLSearchParams({ ...tools, share: '25' })}`);
-  assert.match(html, /Pro plan and 25% of other stores/);
-  assert.match(html, /New stores can fall into it too/);
+  assert.match(html, /Pro and 25% of other stores/);
+  assert.match(html, /New stores may get it too/);
   const [first, late] = [await look(who, '25'), await look(who, '50')];
   for (const wrong of [
     { ...first, share: '26' },
@@ -60,8 +60,8 @@ test('who gets a feature is saved from both views, and only as it was shown', as
   assert.match((await ask('busy', who, first)).to ?? '', /^\/features\/m5\.production-tools\?saved=/);
   const refused = await ask('busy', who, late);
   assert.equal(refused.status, 409);
-  assert.match(refused.html, /this changed in the meantime/);
-  assert.match(refused.html, /Now<\/dt><dd>Pro plan and 25% of other stores</);
+  assert.match(refused.html, /this has changed/);
+  assert.match(refused.html, /Now<\/dt><dd>Pro and 25% of other stores</);
   const test = `/test${who}`;
   assert.match(
     (await ask('busy', test, await look(test, '10'))).to ?? '',
@@ -75,17 +75,17 @@ test('a feature’s page says who gets it, whether it helped, and what can’t b
   const read = async (sample: string, path: string) => textOf(mainOf((await ask(sample, `/features/${path}`)).html));
   const tools = await read('quiet', 'm5.production-tools');
   assert.match(tools, /3 given by us Asked for bulk downloads, until /);
-  assert.match(tools, /Too early to say more\. We gave it on .* there are 28 days to compare/);
+  assert.match(tools, /Too early to compare orders\. Given on .* Orders can be compared from /);
   assert.match(tools, /21 days before 21 days since/);
   const copy = await read('busy', 'm5.copy-setup');
   assert.match(copy, /28 days before 28 days since/);
-  assert.match(copy, /It was paused in between, until /);
+  assert.match(copy, /Was paused, resumed on /);
   assert.doesNotMatch(copy, /Too early/);
-  assert.match(await read('busy', 'm5.logo-later'), /Paused since .* 1 store has it again when you resume it/);
+  assert.match(await read('busy', 'm5.logo-later'), /Paused since .* Gets it back after resume: 1 store\./);
   const unread = await read('stopped', 'm5.production-tools');
-  assert.match(unread, /Who uses it can’t be read now\..*PostHog doesn’t answer now/);
+  assert.match(unread, /Use unknown now\..*PostHog doesn’t answer/);
   assert.doesNotMatch(unread, /Nobody used it|not yet|not since/);
-  assert.match(textOf(mainOf((await ask('stopped', '/features')).html)), /PostHog doesn’t answer now/);
+  assert.match(textOf(mainOf((await ask('stopped', '/features')).html)), /PostHog doesn’t answer/);
 });
 
 test('on a feature’s page only what we gave can be ticked, also while it is paused', async () => {
@@ -109,8 +109,8 @@ test('a feature is paused and resumed after saying who loses it, and only once',
   assert.equal((await save('on', '')).status, 422);
   assert.match((await save('on')).to ?? '', /^\/features\/m5\.production-tools\?saved=/);
   const paused = textOf(mainOf((await ask('quiet', page)).html));
-  assert.match(paused, /Resume .*Paused since .*3 stores have it again when you resume it/);
-  assert.match(textOf(mainOf((await ask('quiet', '/features')).html)), /Paused\. Only the Pro plan has it/);
+  assert.match(paused, /Resume .*Paused since .*Gets it back after resume: 3 stores/);
+  assert.match(textOf(mainOf((await ask('quiet', '/features')).html)), /Paused\. Only Pro has it/);
   // It is paused already.
   assert.deepEqual(await ask('quiet', pause('on')).then(({ status, to }) => [status, to]), [303, page]);
   assert.match(textOf(mainOf((await ask('quiet', pause('off'))).html)), /3 stores get it/);
@@ -122,9 +122,9 @@ test('the chart of Analytics and of one store name what we changed, also without
   const chart = async (path: string) => textOf(mainOf((await ask('busy', path)).html));
   assert.match(
     await chart('/analytics?group=g2'),
-    /We changed a feature Many orders at once: Asked for bulk downloads/,
+    /Feature changed by us Many orders at once: Asked for bulk downloads/,
   );
-  assert.match(await chart('/stores/s34'), /We changed a feature Many orders at once: off for this store/);
+  assert.match(await chart('/stores/s34'), /Feature changed by us Many orders at once: off for this store/);
 });
 
 test('made-up data never looks like production', async () => {
@@ -204,26 +204,30 @@ test('a link says how many stores only when it shows just those', async () => {
   const [, link = '', amount] = /<a class="tap" href="([^"]*)"><b>(\d+)<\/b>\s*Pro/.exec(main) ?? [];
   assert.equal(link, '/stores?plan=pro');
   assert.match(textOf(mainOf((await ask('many', link)).html)), new RegExp(`${amount} of [\\d,]+ stores`));
-  assert.match(main, /<b>\d+<\/b>\s*<a class="tap" href="\/stores\?sort=-plan">Not known/);
+  assert.match(main, /<b>\d+<\/b>\s*<a class="tap" href="\/stores\?sort=-plan">Unknown/);
   assert.match(main, /\d+\s*<a class="tap" href="\/stores\?sort=change">more up/);
-  assert.match(textOf(main), /stores that sold had it within/);
+  assert.match(textOf(main), /Days to the first order: \d+ or less for half of the \d+ stores that sold/);
 });
 
 test('Analytics says what it can’t know, and what is too early to say', async () => {
   const read = async (sample: string, path: string) => textOf(mainOf((await ask(sample, path)).html));
   const failed = await read('stopped', '/analytics?show=cart');
-  assert.match(failed, /– designs in the cart can’t be read now/);
-  assert.match(failed, /Where do shoppers stop\? PostHog doesn’t answer now/);
+  assert.match(failed, /– designs in the cart unknown now/);
+  assert.match(failed, /Where shoppers stop No numbers: PostHog doesn’t answer/);
   assert.match(failed, /All 9 stores/);
   const one = await read('one', '/analytics');
-  assert.match(one, /Nothing stands out in these 30 days\. Shoppers are counted since/);
-  assert.match(one, /Too early to say Where shoppers stop From 100 openings\. Now \d/);
-  assert.doesNotMatch(one, /Who makes up the change/);
-  assert.match(await read('busy', '/analytics?plan=pro&pays=no&orders=none'), /No store fits .*Show all stores/);
+  assert.match(one, /No big changes in these 30 days\. Shoppers counted since/);
+  assert.match(one, /Not enough data yet Where shoppers stop \d+ Designer openings? · shown from 100/);
+  assert.doesNotMatch(one, /Change per store/);
+  assert.match(await read('busy', '/analytics?plan=pro&pays=no&orders=none'), /No stores found .*Show all stores/);
   const off = await read('busy', '/analytics?store=quarry-climbing-sample&show=cart');
-  assert.match(off, /Statistics are off, so what shoppers do isn’t counted/);
-  assert.match(await read('busy', '/analytics?plan=pro'), /stores? left out ?: we don’t know (?:its|their) plan/);
-  assert.match(await read('busy', '/analytics?show=income'), /What we don’t know Whether 7 stores pay/);
+  assert.match(off, /Not counted: statistics are off/);
+  assert.match(await read('busy', '/analytics?plan=pro'), /stores? left out ?: plan unknown/);
+  assert.match(await read('busy', '/analytics?show=income'), /Plan unknown 7 stores/);
+  assert.match(
+    await read('busy', '/analytics?store=quarry-climbing-sample&show=income'),
+    /at list price No store pays\. 1 plan unknown\./,
+  );
 });
 
 test('before the first store Live is empty and names no test store, and Test has them all', async () => {
@@ -264,22 +268,20 @@ async function counts(sample: string, view = '') {
   const number = (words: RegExp, text: string) => Number(words.exec(textOf(text))?.[1] ?? 0);
   const rows = (html: string) =>
     (/<ul class="card[\s\S]*?<\/ul>/.exec(mainOf(html))?.[0].match(/<li class="row">/g) ?? []).length;
-  const missing = (html: string) => (mainOf(html).match(/can’t be read now/g) ?? []).length;
+  const missing = (html: string) => (mainOf(html).match(/can’t be shown now/g) ?? []).length;
   const solves = textOf(mainOf(home));
   return {
     menu: [home, errors, waiting].map((html) => number(/ Errors (\d+) open/, html)),
     all: number(/All errors (\d+)/, mainOf(home)),
     needs: [
-      number(/ (\d+) things? needs? you\./, home),
+      number(/ (\d+) to do\./, home),
       number(/To do (\d+)/, mainOf(home)),
-      number(/Needs someone (\d+)/, errors),
+      number(/Needs you (\d+)/, errors),
       rows(home) - missing(home),
       rows(errors) - missing(errors),
     ],
     waits: [
-      /other one solves itself|One problem solves itself/.test(solves)
-        ? 1
-        : number(/(\d+) (?:problems )?solve themselves/, solves),
+      number(/(\d+) problems? solves? (?:itself|themselves)/, solves),
       number(/Solves itself (\d+)/, errors),
       rows(waiting) - missing(waiting),
     ],
@@ -309,17 +311,14 @@ test('the number in the menu, the list at Errors and both counts on Home agree, 
 
 test('Home says what stopped and what can’t be read, and then never that everything runs', async () => {
   const home = async (sample: string, view = '/') => textOf(mainOf((await ask(sample, view)).html));
-  assert.match(await home('quiet'), /Nothing needs you right now\.[\s\S]*You’re up to date/);
-  assert.match(
-    await home('crashes'),
-    /3 things need you\. Everything else runs\.[\s\S]*Crash in the Designer 6 stores/,
-  );
+  assert.match(await home('quiet'), /Nothing to do\. Checked at [\s\S]*To do Nothing to do/);
+  assert.match(await home('crashes'), /3 to do\.[\s\S]*Crash in the Designer 6 stores/);
   const stopped = await home('stopped');
-  assert.match(stopped, /Work in the background: stopped 41 minutes ago[\s\S]*Errors in Insignia can’t be read now/);
+  assert.match(stopped, /Background work: stopped 41 minutes ago[\s\S]*Errors can’t be shown now/);
   // It is listed in Live, so Test only says it.
   const own = await home('stopped', '/test');
-  assert.match(own, /Not everything can be checked now\. A part of Insignia itself needs you: look at Live\./);
-  for (const text of [stopped, own]) assert.doesNotMatch(text, /Everything else runs|up to date|Nothing needs you/);
+  assert.match(own, /Some checks don’t work now\. Problem in Insignia itself: see Live\./);
+  for (const text of [stopped, own]) assert.doesNotMatch(text, /Nothing to do/);
 });
 
 test('the words that were replaced are on none of these pages', async () => {
@@ -371,7 +370,7 @@ test('no page shows a store of the other view, and its links stay in its own', a
   assert.ok(separate.filter(([path]) => !inTest(path)).length > 60);
   for (const [path, html] of separate) {
     const main = mainOf(html);
-    assert.equal(html.includes('Nothing on this page is about a real store.'), inTest(path), path);
+    assert.equal(html.includes('No real stores here.'), inTest(path), path);
     if (inTest(path)) assert.doesNotMatch(main.replace(/<[^>]*>/g, ' '), /merchant/i, path);
     const names = main.match(/[a-z0-9-]+-sample|the-original[a-z-]+/g) ?? [];
     for (const name of names)
@@ -424,12 +423,39 @@ test('a change in Test is saved there, and a store that is marked moves to it', 
   assert.match(marked, /^\/stores\/s3\?saved=/);
   assert.equal((await ask('quiet', marked)).to, `/test${marked}`);
   const unmark = async (id: string) => (await ask('quiet', `/test/change?action=test-store&store=${id}&to=off`)).html;
-  assert.match(await unmark('t1'), /It moves from Test to Live/);
-  assert.match(await unmark('t2'), /It stays in Test/);
+  assert.match(await unmark('t1'), /Moves from Test to Live/);
+  assert.match(await unmark('t2'), /Stays in Test/);
   // Not marked anymore.
-  assert.doesNotMatch((await ask('quiet', '/change?action=test-store&store=s5&to=off')).html, /It (?:moves|stays)/);
+  assert.doesNotMatch((await ask('quiet', '/change?action=test-store&store=s5&to=off')).html, /Moves from|Stays in/);
   const known = (await ask('quiet', '/test/change?action=test-store&store=t7&to=on')).html;
-  assert.doesNotMatch(known, /It moves from/);
+  assert.doesNotMatch(known, /Moves from/);
+});
+
+test('a store that removed Insignia is marked and unmarked on its page, and moves between Live and Test', async () => {
+  const page = async (path: string) => {
+    const { html } = await ask('busy', path);
+    const row = /<li[^>]*>(?:(?!<\/li>)[\s\S])*>Test store<[\s\S]*?<\/li>/.exec(mainOf(html))?.[0] ?? '';
+    return { text: textOf(mainOf(html)), link: hrefs(row)[0] ?? '' };
+  };
+  const press = async (link: string, says: RegExp) => {
+    const { html } = await ask('busy', link);
+    assert.match(textOf(html), says);
+    assert.doesNotMatch(html, /Gets the features|Loses the features|statistics/);
+    return (await ask('busy', link, { version: version(html), reason: 'Ours' })).to ?? '';
+  };
+  const live = await page('/stores/s51');
+  assert.match(live.text, /Removed Insignia on .*More Test store, links, changes by us Test store No Mark/);
+  assert.doesNotMatch(live.text, /Number of products|Turn off statistics/);
+  const marked = await press(
+    live.link,
+    /Moves from Live to Test\. If it installs Insignia again before its data is deleted, it gets the features/,
+  );
+  assert.equal((await ask('busy', marked)).to, `/test${marked}`);
+  const own = await page('/test/stores/s51');
+  assert.match(own.text, /Test store Marked by us Unmark/);
+  const unmarked = await press(own.link, /Moves from Test to Live/);
+  assert.equal((await ask('busy', unmarked)).to, unmarked.replace('/test', ''));
+  assert.match((await page('/stores/s51')).text, /Test store No Mark/);
 });
 
 test('turning statistics off finds only a store of the view, and says where the other is', async () => {
@@ -507,7 +533,7 @@ test('a report that was passed on leaves the count and stands under Handled, als
   const text = async (path: string) => textOf(mainOf((await ask('busy', path)).html));
   const count = async (path: string, words: RegExp) => Number(words.exec(await text(path))?.[1] ?? 0);
   const numbers = async () => [
-    await count('/', /(\d+) things need you/),
+    await count('/', /(\d+) to do\./),
     await count('/', /All errors (\d+)/),
     await count('/errors', / Handled (\d+)/),
   ];
@@ -523,16 +549,16 @@ test('a report that was passed on leaves the count and stands under Handled, als
     / href="\/errors\/([^"?]*)/.exec(mainOf((await ask('busy', '/privacy')).html))?.[1] ?? '',
   );
   const said = await passOn(erasure);
-  assert.match(said, /Passed on ·/);
+  assert.match(said, /Report sent ·/);
   assert.match(said, /Undo/);
   assert.deepEqual(await numbers(), [needs - 1, open - 1, handled + 1]);
-  assert.match(await text('/'), /Passed on: 19 days left to delete a store’s data\./);
+  assert.match(await text('/'), /Report sent: 19 days left to delete a store’s data\./);
 
   // The worst one.
   const bug = / href="\/errors\/([^"?]*)/.exec(mainOf((await ask('busy', '/errors')).html))?.[1] ?? '';
   await passOn(bug);
   assert.deepEqual(await numbers(), [needs - 2, open - 2, handled + 2]);
-  assert.match(await text(`/errors/${bug}`), /Passed on by [\s\S]* Put back in To do/);
+  assert.match(await text(`/errors/${bug}`), /Report sent by [\s\S]* Put back in To do/);
   const again = (await forms('/errors?show=handled')).filter((form) =>
     form.some(([, value]) => value === erasure || value === bug),
   );
@@ -575,11 +601,11 @@ test('a store leads back to the list with its filter, also after another period'
 test('a filter shows as something to take off, and one that fits nobody says which', async () => {
   const main = async (path: string) => mainOf((await ask('busy', path)).html).replace(/&(?:amp|#38);/g, '&');
   const html = await main('/stores?plan=pro&installed=new');
-  assert.match(html, /href="\/stores\?installed=new"[^>]*aria-label="Take off: On Pro now"/);
-  assert.match(html, /href="\/stores\?plan=pro"[^>]*aria-label="Take off: First installed in the last 90 days"/);
+  assert.match(html, /href="\/stores\?installed=new"[^>]*aria-label="Remove filter: Plan: Pro"/);
+  assert.match(html, /href="\/stores\?plan=pro"[^>]*aria-label="Remove filter: Installed in the last 90 days"/);
   const none = (await main('/stores?plan=free&store=insignia-demo')).replace(/<[^>]*>/g, ' ');
-  assert.match(none, /No store fits/);
-  assert.match(none, /None has all of these: “On Free now”, “insignia-demo”/);
+  assert.match(none, /No stores found/);
+  assert.match(none, /Filter: “Plan: Free”, “insignia-demo”/);
   assert.match(none, /Show all stores/);
   assert.match(
     await main('/stores?store=insignia-demo'),
@@ -620,8 +646,8 @@ test('a feature is given to ticked stores only as it was shown, and leads back t
   const { html } = await ask('busy', address(TOOLS));
   const text = textOf(html);
   assert.match(text, /2 stores get it/);
-  assert.match(text, /in its Pro plan/);
-  assert.match(text, /1 store is skipped[\s\S]*we turned it off on \d/);
+  assert.match(text, /in the Pro plan/);
+  assert.match(text, /1 store is skipped[\s\S]*turned off by us on \d/);
   assert.match(text, /Give it to 2 stores/);
   const shown = {
     feature: TOOLS,
@@ -642,14 +668,14 @@ test('a feature is given to ticked stores only as it was shown, and leads back t
   );
   const late = await ask('busy', '/give', { ...shown, none: 'yes' });
   assert.equal(late.status, 409);
-  assert.match(textOf(late.html), /changed in the meantime[\s\S]*Nothing to give/);
+  assert.match(textOf(late.html), /this has changed[\s\S]*Nothing to give/);
   assert.doesNotMatch(late.html, /Give it to/);
   const paused = await ask('busy', '/give?feature=m5.logo-later&store=s5,s7,s9');
-  assert.match(textOf(paused.html), /This feature is paused[\s\S]*1 store gets it once it’s resumed/);
+  assert.match(textOf(paused.html), /This feature is paused[\s\S]*1 store gets it after resume/);
   const back = await ask('busy', '/give?action=take-back&feature=m5.logo-later&store=s7');
-  assert.match(textOf(back.html), /This feature is paused[\s\S]*1 store won’t have it again when it’s resumed/);
+  assert.match(textOf(back.html), /This feature is paused[\s\S]*1 store won’t get it back after resume/);
   const store = (await ask('busy', '/stores/s4')).html;
-  assert.match(textOf(store), /Artwork after the order Off · not in Free, and we paused it Give /);
+  assert.match(textOf(store), /Artwork after the order Off · not in Free, paused by us Give /);
   assert.match(store, /href="\/give\?action=give&(?:amp;|#38;)feature=m5\.logo-later&(?:amp;|#38;)store=s4"/);
 });
 
@@ -663,7 +689,7 @@ test('ticked stores that can’t be changed together say why', async () => {
   const many = Array.from({ length: 101 }, (_, at) => `s${at}`).join(',');
   const says = async (path: string) => textOf(mainOf((await ask('quiet', path)).html));
   for (const page of ['/give', '/groups']) {
-    assert.match(await says(`${page}?store=${many}`), /at most 100 stores/);
+    assert.match(await says(`${page}?store=${many}`), /At most 100 stores/);
     assert.match(await says(page), /No store is ticked/);
     assert.match(await says(`${page}?store=s2,t1`), /isn’t in this view/);
   }
@@ -689,10 +715,10 @@ test('a group is made, offers its gifts to a store that joins, and leaves the fi
   assert.equal((await save({ store: 's7', to: 'new', name: ' ' })).status, 422);
   const taken = await save({ store: 's7', to: 'new', name: 'launch partners' });
   assert.equal(taken.status, 409);
-  assert.match(taken.html, /There is a group with this name already/);
+  assert.match(taken.html, /This name already exists/);
   const made = await save({ store: 's7', to: 'new', name: 'Try-out' });
   const id = /saved=made%3A(\w+)/.exec(made.to ?? '')?.[1] ?? '';
-  assert.match(textOf((await ask('stopped', made.to ?? '')).html), /“Try-out” is a group now/);
+  assert.match(textOf((await ask('stopped', made.to ?? '')).html), /Group “Try-out” made/);
   // Canal Street Caps was given one feature.
   const offer = await save({ store: 's4', to: id });
   assert.match(offer.to ?? '', /^\/groups\?added=/);

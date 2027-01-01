@@ -59,7 +59,7 @@ const handled =
         <div class="text">
           <h2 class="font-medium">{told ? issueStates[state] : issue.title}</h2>
           <p class="quiet small">
-            {told ? <Fragment><a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">{issue.title}</a>. {passed ? <PassedOn told={told} /> : `Message marked as sent ${ago(told.at, now)}`}. {passed ? reportReturns(first ?? null, new Date(told.at)) : 'This goes away once it’s solved.'}</Fragment> : <Fragment>{issue.todo}{' '}<a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">Details</a></Fragment>}
+            {told ? <Fragment><a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">{issue.title}</a>. {passed ? <PassedOn told={told} /> : `Message sent ${ago(told.at, now)}`}. {passed ? reportReturns(first ?? null, new Date(told.at)) : 'Goes away when solved.'}</Fragment> : <Fragment>{issue.todo}{' '}<a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap underline underline-offset-3">Details</a></Fragment>}
           </p>
         </div>
         {told && (

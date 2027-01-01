@@ -312,7 +312,7 @@ test('a refused second product counts only for a store on Free now', async () =>
   assert.deepEqual(said(await read({ a: on('free') }, { planUse: wanted })), ['second-product a']);
   const failed = await read(stores, { planUse: async () => ({ state: 'failed' }) });
   assert.deepEqual([said(failed), failed.missing], [[], ['plans']]);
-  assert.match(nothingText(failed), /which Free stores wanted a second product\./);
+  assert.match(nothingText(failed), /Missing: Free stores that wanted a second product\./);
 });
 
 test('one store with 40% of all orders stands out from 5 stores and 50 orders', async () => {

@@ -3,6 +3,7 @@ import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
 import { dollarsAndCents } from '../../lib/analytics.ts';
 import { fullDay } from '../../lib/days.ts';
+import { count } from '../../lib/format.ts';
 import type { StoresView } from '../../lib/stores.ts';
 import { planNames } from '../../lib/words.ts';
 import DayChart from '../DayChart.astro';
@@ -25,7 +26,7 @@ const { one, orders, selling, added, cart, income, plans, marks } = found;
 const DAYS = 7;
 const paying = income.plans.filter(({ stores }) => stores);
 const moved = added.now + (added.removed?.now ?? 0) > 0;
-const stayed = `No store came${added.removed ? ' or left' : ''} in these ${period} days.`;
+const stayed = `No new${added.removed ? ' or removed' : ''} stores in these ${period} days.`;
 const chart = { period, height: 200, words: false };
 ---
 
@@ -47,24 +48,24 @@ const chart = { period, height: 200, words: false };
     {show === 'cart' && (cart.state !== 'read' ? (
       <NotRead state={cart.state} />
     ) : !cart.added ? (
-      <p class="quiet">Statistics are off, so what shoppers do isn’t counted.</p>
+      <p class="quiet">Not counted: statistics are off.</p>
     ) : cart.days.length < DAYS ? (
-      <p class="quiet">Shoppers are counted since {fullDay(cart.since ?? '')}. The chart starts after {DAYS} days.</p>
+      <p class="quiet">Counted since {fullDay(cart.since ?? '')}. The chart appears after {DAYS} days.</p>
     ) : (
       <DayChart {...chart} days={cart.days} unit="design" compared={cart.added.before !== null} />
     ))}
     {
       show === 'income' && (
         <Fragment>
-          <h2 class="strong">What stores pay, at list price per 30 days</h2>
+          <h2 class="strong">Income per 30 days, at list price</h2>
           {paying.length ? (
             <ul class="list mt-2">
               {paying.map(({ plan, stores, total }) => <li><span>{planNames[plan]}</span><span class="n"><span class="quiet">{stores} × {dollarsAndCents(total / stores)}</span><span class="sum">{dollarsAndCents(total)}</span></span></li>)}
-              <li class="strong"><span>Together</span><span class="n">{dollarsAndCents(income.total)}</span></li>
+              <li class="strong"><span>Total</span><span class="n">{dollarsAndCents(income.total)}</span></li>
             </ul>
-          ) : <p class="quiet mt-2">None of these stores pays, as far as we know.</p>}
+          ) : <p class="quiet mt-2">No store pays.{income.unknown.length > 0 && ` ${count(income.unknown.length, 'plan')} unknown.`}</p>}
           <FreeOfCharge query={query} stores={plans.free} />
-          {paying.length > 0 && <p class="note">This is the list price. Discounts, trials and Shopify’s share make it less, and those aren’t known here.</p>}
+          {paying.length > 0 && <p class="note">Before discounts, trials and Shopify’s share.</p>}
         </Fragment>
       )
     }

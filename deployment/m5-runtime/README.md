@@ -174,7 +174,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
    Then set the password with `\password insignia_dashboard` in an interactive `psql`, so that no log or history has it.
 3. In infra's encrypted secrets, `DASHBOARD_DATABASE_URL` with that password.
 4. The host under `access:` in infra's `platform/cloudflare/domains.yaml`, before the container starts.
-5. Add `dashboard` to `COMPOSE_PROFILES`. Then log in once, and open the address in a private window: it must ask for a login. It says "Production" under the name Insignia; a strip "Not production" on top means that `INSIGNIA_DASHBOARD_ORIGIN` is wrong.
+5. Add `dashboard` to `COMPOSE_PROFILES`. Then log in once, and open the address in a private window: it must ask for a login. It says "Production" under the name Insignia; a strip "Not the real dashboard" on top means that `INSIGNIA_DASHBOARD_ORIGIN` is wrong.
 
 | Setting | Value |
 | --- | --- |

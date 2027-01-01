@@ -72,7 +72,7 @@ test('only what other screens do not list yet counts as a problem of the system'
   };
   assert.deepEqual(await count('busy'), []);
   assert.deepEqual(await count('quiet'), []);
-  assert.deepEqual(await count('stopped'), ['Work in the background', 'Messages from Shopify', 'Backup']);
+  assert.deepEqual(await count('stopped'), ['Background work', 'Messages from Shopify', 'Backup']);
 });
 
 test('the proposed end is two months later, also where that month is shorter', () => {

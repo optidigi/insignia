@@ -14,16 +14,12 @@ const { query, found } = Astro.props;
 const { nothingLive } = found;
 const { newStores, firstOrder } = found.parts;
 const sells = (sold: number, all: number) =>
-  all === 1
-    ? `The one new store ${sold ? 'sells already' : 'doesn’t sell yet'}.`
-    : sold
-      ? `${sold === all ? (all === 2 ? 'Both' : `All ${all}`) : `${sold} of the ${all}`} new stores ${sold === 1 ? 'sells' : 'sell'} already.`
-      : `None of the ${all} new stores sells yet.`;
+  `${sold} of ${all} new ${all === 1 ? 'store' : 'stores'} ${sold === 1 ? 'sells' : 'sell'}.`;
 ---
 
-<Panel title="Do new stores get going?">
+<Panel title="New stores">
   <Fragment slot="answer">
-    {newStores.state === 'read' ? <Fragment><b>{sells(newStores.sold.length, newStores.installed)}</b>{newStores.left > 0 && ` ${newStores.left} left again.`}</Fragment> : `No new store in these ${query.period} days.`}
+    {newStores.state === 'read' ? <Fragment><b>{sells(newStores.sold.length, newStores.installed)}</b>{newStores.left > 0 && ` ${newStores.left} removed Insignia.`}</Fragment> : `No new store in these ${query.period} days.`}
   </Fragment>
   {
     newStores.state === 'read' && (
@@ -43,7 +39,7 @@ const sells = (sold: number, all: number) =>
   {
     firstOrder.state === 'read' && firstOrder.median !== null && (
       <Fragment>
-        <h3 class="sub">Days to the first order. Half of the {firstOrder.days.length} stores that sold had it within {firstOrder.median}</h3>
+        <h3 class="sub">Days to the first order: {firstOrder.median} or less for half of the {firstOrder.days.length} stores that sold</h3>
         <FirstOrders days={firstOrder.days} median={firstOrder.median} />
       </Fragment>
     )

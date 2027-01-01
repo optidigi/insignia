@@ -18,9 +18,9 @@ const plans = [
 ---
 
 <Layout title="Number of products" parent="/features">
-  <Page title="Number of products" note="How many products a store can have live." back={{ href: '/features', name: 'Features' }}>
+  <Page title="Number of products" note="Live products per store" back={{ href: '/features', name: 'Features' }}>
     <div slot="act" class="acts"><a class="button primary" data-opens="dialog" href={inView('/choose?action=products')}>Change it for a store</a></div>
-    <Heading title="Who gets what" />
+    <Heading title="Per plan" />
     <div class="card figures facts">{plans.map(([limit, plan]) => <div><span class="font-medium"><b>{limit}</b> {plan}</span></div>)}</div>
     <Heading title="Stores with their own number" />
     {own.length ? (
@@ -34,14 +34,14 @@ const plans = [
                 <td title={shortDomain(store.domain)}><StoreName store={store} cover /><span class="quiet small phone">{ended ? end : until ? `until ${end}` : end}</span></td>
                 <td>{limitText(limit)}</td>
                 <td class="computer quiet">{end}</td>
-                <td class="n">{!ended && <a class="more tap" data-opens="dialog" href={inView(changeUrl({ action: 'products', storeId: store.id, to: 'default', until: null }))}>End<span class="sr-only"> the own number of {shortDomain(store.domain)}</span></a>}</td>
+                <td class="n">{!ended && <a class="more tap" data-opens="dialog" href={inView(changeUrl({ action: 'products', storeId: store.id, to: 'default', until: null }))}>Reset<span class="sr-only"> to plan: {shortDomain(store.domain)}</span></a>}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
     ) : (
-      <p class="card row quiet">None. Every store has what its plan gives.</p>
+      <p class="card row quiet">None</p>
     )}
   </Page>
 </Layout>

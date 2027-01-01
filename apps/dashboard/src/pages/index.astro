@@ -31,14 +31,9 @@ const running = requests.filter(({ state }) => state === 'waiting' || state === 
 const some = todo.count > 0 || unread;
 
 const says = [
-  todo.count
-    ? `${count(todo.count, 'thing')} need${todo.count === 1 ? 's' : ''} you.`
-    : unread
-      ? 'Not everything can be checked now.'
-      : 'Nothing needs you right now.',
-  pressing && 'Shopify’s deadline for a privacy request is close or over.',
-  stopped && view === 'test' && 'A part of Insignia itself needs you: look at Live.',
-  todo.count > 0 && !unread && !stopped && !pressing && 'Everything else runs.',
+  todo.count ? `${todo.count} to do.` : unread ? 'Some checks don’t work now.' : 'Nothing to do.',
+  pressing && 'Privacy request: deadline close or over.',
+  stopped && view === 'test' && 'Problem in Insignia itself: see Live.',
   `Checked at ${formatClock(now)}.`,
 ];
 const { length: waiting } = todo.wait;
@@ -55,13 +50,13 @@ const pay = paying.pro + paying.standard;
         </Heading>
         <ul class="card todo">
           <TodoRows todo={todo} back={inView('/')} />
-          {!some && <li><Empty title={pressing ? 'Nothing to do now' : 'You’re up to date'} good={!pressing}>New problems show up here.</Empty></li>}
+          {!some && <li><Empty title="Nothing to do" good={!pressing} /></li>}
           {(waiting > 0 || passed.length > 0 || running > 0) && (
             <li class="row rest quiet small">
               <p class="text">
-                {waiting > 0 && <a href={inView('/errors?show=waiting')} class="tap">{todo.count ? (waiting === 1 ? 'The other one solves itself.' : `The other ${waiting} solve themselves.`) : waiting === 1 ? 'One problem solves itself.' : `${waiting} problems solve themselves.`}</a>}
-                {' '}{passed.map((issue) => <Fragment><a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap">Passed on: {issueTitle(issue, now)}.</a>{' '}</Fragment>)}
-                {running > 0 && <a href={inView('/privacy')} class="tap">{count(running, 'privacy request')} {running === 1 ? 'runs by itself' : 'run by themselves'}.</a>}
+                {waiting > 0 && <a href={inView('/errors?show=waiting')} class="tap">{waiting === 1 ? '1 problem solves itself.' : `${waiting} problems solve themselves.`}</a>}
+                {' '}{passed.map((issue) => <Fragment><a href={inView(issueHref(issue.id))} data-opens="sheet" class="tap">Report sent: {issueTitle(issue, now)}.</a>{' '}</Fragment>)}
+                {running > 0 && <a href={inView('/privacy')} class="tap">{count(running, 'privacy request')} running.</a>}
               </p>
             </li>
           )}
@@ -72,12 +67,12 @@ const pay = paying.pro + paying.standard;
       <div class="card"><NoMerchants left={all.ever} /></div>
     ) : (
       <Fragment>
-        <Heading title="Last 30 days" note="next to the 30 days before" />
+        <Heading title="Last 30 days" note="compared with the 30 days before" />
         <div class="card figures four">
           <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={was(orders.before)} href={analyticsHref()} />
           <Figure value={selling.now} name={selling.now === 1 ? 'store sells' : 'stores sell'} note={was(selling.before)} href={analyticsHref({ show: 'selling' })} />
-          <Figure value={installed} name={installed === 1 ? 'store' : 'stores'} note={`${added.now || 'none'} new, ${removed?.now || 'none'} removed`} href={analyticsHref({ show: 'new' })} />
-          <Figure value={pay} name={pay === 1 ? 'pays' : 'pay'} note={pay ? [paying.pro && `${paying.pro} Pro`, paying.standard && `${paying.standard} Standard`].filter(Boolean).join(', ') : 'none on a paid plan'} href={analyticsHref({ show: 'income' })} />
+          <Figure value={installed} name={installed === 1 ? 'store' : 'stores'} note={`${added.now} new, ${removed?.now ?? 0} removed`} href={analyticsHref({ show: 'new' })} />
+          <Figure value={pay} name={pay === 1 ? 'store pays' : 'stores pay'} note={pay ? [paying.pro && `${paying.pro} Pro`, paying.standard && `${paying.standard} Standard`].filter(Boolean).join(', ') : 'no paid plans'} href={analyticsHref({ show: 'income' })} />
         </div>
       </Fragment>
     )}

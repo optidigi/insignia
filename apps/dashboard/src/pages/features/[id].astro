@@ -59,20 +59,20 @@ const facts = [
   by.plan > 0 && {
     stores: by.plan,
     says: `${by.plan === 1 ? 'store' : 'stores'} on ${plans}`,
-    about: 'it is in their plan',
+    about: '',
   },
   given.length > 0 && { stores: given.length, says: 'given by us', about: `${names(given)}, ${ends(given)}` },
   !paused &&
     typeof audience === 'number' && {
       stores: by.share,
-      says: `in a share of ${audience}%`,
-      about: 'of the stores without it in their plan',
+      says: `chosen: ${audience}% of other stores`,
+      about: '',
     },
   !paused &&
     audience === 'everyone' && {
       stores: by.everyone,
-      says: 'because every store gets it',
-      about: 'also on the other plans',
+      says: 'on other plans',
+      about: '',
     },
   taken.length > 0 && {
     stores: taken.length,
@@ -82,24 +82,21 @@ const facts = [
 ].filter((one) => !!one);
 const unknown = by['plan-unknown'];
 const asides = [
-  by.test_stores > 0 &&
-    `${count(by.test_stores, 'store')} ${by.test_stores === 1 ? 'has it because we marked it as a test store' : 'have it because we marked them as test stores'}.`,
-  detail.testStores > 0 &&
-    `${detail.testStores} of our test stores ${detail.testStores === 1 ? 'has' : 'have'} it too.`,
-  unknown > 0 &&
-    `We don’t know the plan of ${count(unknown, 'store')}: ${unknown === 1 ? 'it has' : 'they have'} it if that is ${plans}.`,
+  by.test_stores > 0 && `Marked as a test store: ${by.test_stores}.`,
+  detail.testStores > 0 && `Test stores with it: ${detail.testStores}.`,
+  unknown > 0 && `Plan unknown: ${count(unknown, 'store')}.`,
 ].filter((one) => !!one);
 
 const who = (choice: string) => `/features/who?${new URLSearchParams({ feature, to: choice })}`;
 const kind = typeof audience === 'number' ? 'share' : audience;
 const choices = [
-  ['share', 'A share of all stores'],
+  ['share', 'A percentage of stores'],
   ['everyone', 'Every store'],
-  ['plan', `Only the ${plans} plan`],
+  ['plan', `Only ${plans}`],
 ] as const;
 /** Only what we gave can be taken back or get another end date. */
 const hint = (stores: readonly FeatureStore[]) =>
-  stores.some((store) => store.given) && 'tick what we gave to take it back or change the end date';
+  stores.some((store) => store.given) && 'tick to take it back or change the end date';
 ---
 
 <Layout title={name} parent="/features">
@@ -111,7 +108,7 @@ const hint = (stores: readonly FeatureStore[]) =>
         <div class="menu one">
           {groups.some(({ storeIds }) => storeIds.length) && <ul aria-label="A group">{groups.filter(({ storeIds }) => storeIds.length).map((group) => <li><a data-opens="sheet" href={inView(giveHref({ action: 'give', feature, storeIds: group.storeIds, groupId: group.id }))}>{group.name}</a></li>)}</ul>}
           <ul aria-label="Other stores">
-            <li><a href={inView(storesHref({ give: feature }))}>Stores that I choose</a></li>
+            <li><a href={inView(storesHref({ give: feature }))}>Choose stores</a></li>
             {choices.map(([choice, says]) => <li><a data-opens="dialog" href={inView(who(choice))} aria-current={kind === choice ? 'true' : undefined}>{says}</a></li>)}
           </ul>
           <ul aria-label="Take it away"><li><a data-opens="dialog" href={inView(`/choose?${new URLSearchParams({ action: 'feature', feature })}`)}>Turn it off for one store</a></li></ul>
@@ -123,24 +120,24 @@ const hint = (stores: readonly FeatureStore[]) =>
       <section class="card mb-6">
         <div class="verdict">
           <span class="tile wait"><Pause class="icon" aria-hidden="true" /></span>
-          <div class="text"><p class="big">Paused{pause.since && ` ${since(pause.since)}`}</p><p class="quiet small">Only stores with it in their plan have it now. {pause.stores.length ? `${count(pause.stores.length, 'store')} ${pause.stores.length === 1 ? 'has' : 'have'} it again when you resume it.` : 'No store here lost it.'}</p></div>
+          <div class="text"><p class="big">Paused{pause.since && ` ${since(pause.since)}`}</p><p class="quiet small">Only {plans} has it. {pause.stores.length ? `Gets it back after resume: ${count(pause.stores.length, 'store')}.` : 'No store here lost it.'}</p></div>
         </div>
       </section>
     )}
 
-    <Heading title="Who gets it" note={count(has, 'store')} />
-    {facts.length ? <div class="card figures facts">{facts.map(({ stores, says, about }) => <div><span class="font-medium"><b>{stores.toLocaleString('en-GB')}</b> {says}</span><span class="quiet small wrap-anywhere">{about}</span></div>)}</div> : !has && <p class="card row quiet">No store here gets it now. It is in the {plans} plan.</p>}
+    <Heading title="Who has it" note={count(has, 'store')} />
+    {facts.length ? <div class="card figures facts">{facts.map(({ stores, says, about }) => <div><span class="font-medium"><b>{stores.toLocaleString('en-GB')}</b> {says}</span>{about && <span class="quiet small wrap-anywhere">{about}</span>}</div>)}</div> : !has && <p class="card row quiet">No store. It is in the {plans} plan.</p>}
     {asides.length > 0 && <p class="note">{asides.join(' ')}</p>}
 
     <Heading id="helped" title="Did it help?" />
     <Helped detail={detail} whole={input.get('helped') === 'all'} all={to({ helped: 'all' }, '#helped')} />
 
     <Heading id="list" title="Stores that have it" hint={hint(sorted)} />
-    {shown.length ? <FeatureStores feature={feature} stores={shown} more={sorted.slice(shown.length)} use={detail}>{shown.length < sorted.length && <a href={inView(to({ list: 'all' }, '#list'))} class="listing-foot">Show all {sorted.length.toLocaleString('en-GB')}</a>}</FeatureStores> : <p class="card row quiet">No store here has it now.</p>}
+    {shown.length ? <FeatureStores feature={feature} stores={shown} more={sorted.slice(shown.length)} use={detail}>{shown.length < sorted.length && <a href={inView(to({ list: 'all' }, '#list'))} class="listing-foot">Show all {sorted.length.toLocaleString('en-GB')}</a>}</FeatureStores> : <p class="card row quiet">No store</p>}
 
     {pause && pause.stores.length > 0 && (
       <Fragment>
-        <Heading title="Have it again when you resume it" hint={hint(pause.stores)} />
+        <Heading title="Get it back after resume" hint={hint(pause.stores)} />
         <FeatureStores feature={feature} stores={sort(pause.stores)} use={detail} />
       </Fragment>
     )}

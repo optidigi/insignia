@@ -20,11 +20,11 @@ const leaves = ({ part, percent }: Share) =>
 const was = before?.ended.percent ?? null;
 ---
 
-<Panel title="Where do shoppers stop?">
+<Panel title="Where shoppers stop">
   {(now || shoppers.state === 'early') && <Fragment slot="answer">
     {now ? (
-      <Fragment><b>{now.ended.percent} of every 100 openings end in the cart.</b>{was !== null && (was === now.ended.percent ? ' The same as before.' : ` Was ${was}.`)}</Fragment>
-    ) : 'Too early to say.'}
+      <Fragment><b>{now.ended.percent}% end in the cart.</b>{was !== null && (was === now.ended.percent ? ' Same as before.' : ` Was ${was}%.`)}</Fragment>
+    ) : 'Not enough data yet.'}
   </Fragment>}
   {(shoppers.state === 'off' || shoppers.state === 'failed') && <NotRead state={shoppers.state} />}
   {
@@ -33,14 +33,14 @@ const was = before?.ended.percent ?? null;
         label="How far shoppers got"
         query={query}
         items={[
-          { name: 'Opened', value: now.steps.opened, note: leaves(now.left.artwork) },
-          { name: 'Got to quantities', value: now.steps.quantities, note: leaves(now.left.quantities) },
-          { name: 'Got to review', value: now.steps.price, note: leaves(now.left.review) },
+          { name: 'Designer opened', value: now.steps.opened, note: leaves(now.left.artwork) },
+          { name: 'Quantities reached', value: now.steps.quantities, note: leaves(now.left.quantities) },
+          { name: 'Review reached', value: now.steps.price, note: leaves(now.left.review) },
           { name: 'In the cart', value: now.steps.added },
         ]}
       />
     )
   }
-  {!apart && failures.state === 'read' && <Fragment><h3 class="sub">What gets in their way, and how often</h3><Failures query={query} failures={failures} /></Fragment>}
-  {now && now.left.known > 0 && <p class="note mt-4!">Left here: of the {now.left.known.toLocaleString('en-GB')} we know of.{now.left.unknown > 0 && ` How ${now.left.unknown.toLocaleString('en-GB')} others ended isn’t known.`}</p>}
+  {!apart && failures.state === 'read' && <Fragment><h3 class="sub">Problems for shoppers</h3><Failures query={query} failures={failures} /></Fragment>}
+  {now && now.left.known > 0 && now.left.unknown > 0 && <p class="note mt-4!">Percentages are of {now.left.known.toLocaleString('en-GB')} known exits. Unknown how it ended: {now.left.unknown.toLocaleString('en-GB')}.</p>}
 </Panel>

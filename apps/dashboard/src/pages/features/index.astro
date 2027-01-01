@@ -22,30 +22,30 @@ const unread = overview.features.map(({ used }) => used.state).find((state) => s
 ---
 
 <Layout title="Features">
-  <Page title="Features" note="Who gets what.">
+  <Page title="Features">
     <ul class="card counted">
       <li class="row computer" aria-hidden="true">
         <span class="text"></span>
         <span class="gets quiet small">Who gets it</span>
-        <span class="number quiet small">Has it<br />today</span>
-        <span class="number quiet small">Used it in<br />30 days</span>
+        <span class="number quiet small">Stores<br />now</span>
+        <span class="number quiet small">Used in<br />30 days</span>
         <span class="icon"></span>
       </li>
       {rows.map(({ href, name, explains, who, has, used }) => (
         <Row title={name} href={href}>
-          <Fragment slot="about">{explains}<div class="phone text-foreground">{who}<br />{count(has, 'store')} {has === 1 ? 'has' : 'have'} it today<br />{used === null ? 'Use not known' : `${count(used, 'store')} used it in 30 days`}</div></Fragment>
+          <Fragment slot="about">{explains}<div class="phone text-foreground">{who}<br />Stores now: {has}<br />Used in 30 days: {used ?? 'unknown'}</div></Fragment>
           <span class="gets computer">{who}</span>
-          <span class="number computer"><span class="sr-only">Has it today: </span>{has}</span>
-          <span class="number computer"><span class="sr-only">Used it in 30 days: </span>{used ?? <Fragment><span aria-hidden="true">–</span><span class="sr-only">not known</span></Fragment>}</span>
+          <span class="number computer"><span class="sr-only">Stores now: </span>{has}</span>
+          <span class="number computer"><span class="sr-only">Used in 30 days: </span>{used ?? <Fragment><span aria-hidden="true">–</span><span class="sr-only">unknown</span></Fragment>}</span>
           <Chevron class="icon quiet" aria-hidden="true" />
         </Row>
       ))}
       <Row title="Number of products" href="/features/products">
-        <Fragment slot="about">Free has one live product. Standard and Pro have no limit.{own > 0 && ` ${count(own, 'store')} ${own === 1 ? 'has its own number' : 'have their own number'}.`}</Fragment>
+        <Fragment slot="about">Free: 1. Standard and Pro: no limit.{own > 0 && ` Own number: ${count(own, 'store')}.`}</Fragment>
         <Chevron class="icon quiet" aria-hidden="true" />
       </Row>
     </ul>
     {unread && <div class="note"><NotRead state={unread} /></div>}
-    {!unread && (view === 'test' ? <p class="note">What test stores use isn’t counted.</p> : overview.usedShort && <p class="note">Use is counted since {fullDay(overview.usedFrom)}.</p>)}
+    {!unread && (view === 'test' ? <p class="note">Use by test stores isn’t counted.</p> : overview.usedShort && <p class="note">Use counted since {fullDay(overview.usedFrom)}.</p>)}
   </Page>
 </Layout>

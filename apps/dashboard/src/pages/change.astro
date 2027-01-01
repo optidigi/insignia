@@ -13,7 +13,7 @@ import {
   readReason,
   returnPath,
 } from '../lib/change.ts';
-import { personName, shortDomain } from '../lib/format.ts';
+import { shortDomain } from '../lib/format.ts';
 import { viewPath } from '../lib/view.ts';
 import { explainChange, LAST_DAY } from '../lib/words.ts';
 
@@ -73,7 +73,7 @@ const parent = back.startsWith('/stores') ? '/stores' : '/errors';
       {store && <p slot="under" class="quiet wrap-anywhere">{shortDomain(store.domain)}</p>}
       <form method="post" action={inView(changeUrl(change))}>
         <div class="stack">
-          {failed && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{meanwhile ? 'Not saved: someone changed this in the meantime. Look at what it is now and save again.' : 'Not saved yet. Look at the marked field.'}</p>}
+          {failed && <p role="alert" tabindex="-1" class="border border-bad p-3 outline-none">{meanwhile ? 'Not saved: this has changed. Check it and save again.' : 'Not saved. Check the marked field.'}</p>}
           <p data-failed hidden role="alert" class="border border-bad p-3">Not sent: no connection. Try again.</p>
           <dl class="pairs">
             <dt>Now</dt><dd>{text.now}</dd>
@@ -90,15 +90,15 @@ const parent = back.startsWith('/stores') ? '/stores' : '/errors';
               {problems.number && <p id="number-error" class="wrong">Fill in a number from 1 to {MAX_PRODUCTS}.</p>}
             </fieldset>
           )}
-          <ul class="quiet text-pretty">{text.happens.map((line) => <li>{line}</li>)}</ul>
+          {text.happens.length > 0 && <ul class="quiet text-pretty">{text.happens.map((line) => <li>{line}</li>)}</ul>}
           {change.action === 'statistics' && (
-            <div class="boxed"><label><input type="checkbox" name="erase" value="yes" checked={change.erase} /><span>Also delete what we already measured<span class="quiet small block">Takes up to 12 days and can’t be undone.</span></span></label></div>
+            <div class="boxed"><label><input type="checkbox" name="erase" value="yes" checked={change.erase} /><span>Also delete the old statistics<span class="quiet small block">Takes up to 12 days and can’t be undone.</span></span></label></div>
           )}
           <div class="ask">
             <label for="reason">{reasonNeeded ? 'Why?' : 'Note'} {!reasonNeeded && <span class="quiet font-normal">(optional)</span>}</label>
             <input id="reason" name="reason" type="text" required={reasonNeeded} minlength="3" maxlength={MAX_REASON} value={reasonText} placeholder="For example: asked by email" autocomplete="off" class="field" aria-invalid={problems.reason ? 'true' : undefined} aria-describedby={problems.reason ? 'reason-error reason-hint' : 'reason-hint'} />
             {problems.reason && <p id="reason-error" class="wrong">Say in a few words why.</p>}
-            <p id="reason-hint" class="quiet small">Saved with your name, {personName(operator)}. No customer names.</p>
+            <p id="reason-hint" class="quiet small">Don’t use customer names.</p>
           </div>
           {withEnd && (
             <div class="ask">

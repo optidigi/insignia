@@ -31,7 +31,7 @@ const isOn = (item: StoresView['filter']) =>
 const kept = new URLSearchParams(href({ ...view, whole: false }).split('?')[1]);
 ---
 
-{chips.map(({ name, rest }) => <span class="chip"><span class="truncate">{name}</span><a href={to(rest)} aria-label={`Take off: ${name}`}><Close class="icon" aria-hidden="true" /></a></span>)}
+{chips.map(({ name, rest }) => <span class="chip"><span class="truncate">{name}</span><a href={to(rest)} aria-label={`Remove filter: ${name}`}><Close class="icon" aria-hidden="true" /></a></span>)}
 <details class="add" data-closes>
   <summary class="button" aria-label={chips.length ? 'Add a filter' : undefined}>
     {chips.length ? <Fragment><Plus aria-hidden="true" /><span class="computer">Add a filter</span></Fragment> : <Fragment><Filter aria-hidden="true" /><span>Filter stores</span></Fragment>}
@@ -47,7 +47,7 @@ const kept = new URLSearchParams(href({ ...view, whole: false }).split('?')[1]);
     }
     <form action={inView(href({}))} class="wide">
       {[...kept].map(([name, value]) => <input type="hidden" name={name} value={value} />)}
-      <label class="label" for="by-name">{filter.stores ? 'Or add a store by name' : 'Or choose stores by name'}</label>
+      <label class="label" for="by-name">{filter.stores ? 'Add a store by name' : 'Store name'}</label>
       <input id="by-name" class="field" name="store" list="names" maxlength="100" placeholder={`For example ${shortDomain(names[0] ?? 'ink-and-ivory')}`} autocomplete="off" />
       <datalist id="names">{names.map((name) => <option value={shortDomain(name)} />)}</datalist>
     </form>
@@ -56,7 +56,7 @@ const kept = new URLSearchParams(href({ ...view, whole: false }).split('?')[1]);
 <p class="count">
   {
     chips.length ? (
-      <Fragment><b>{installed.toLocaleString('en-GB')}</b> of {count(all, 'store')}{gone > 0 && ' and removed ones'} · <a href={to({})} class="link tap">Show all</a></Fragment>
+      <Fragment><b>{installed.toLocaleString('en-GB')}</b> of {count(all, 'store')}{gone > 0 && ' and removed stores'} · <a href={to({})} class="link tap">Show all</a></Fragment>
     ) : (
       all > 1 && `All ${count(all, 'store')}`
     )
