@@ -1,16 +1,16 @@
 import type { SiteProperties } from '@insignia/contracts';
 import { type Answer, choice, keep, report, stands, untold, version, visitorNumber } from './report';
 
-/** PostHog's own names. Ours go through the server. */
-function clear() {
-  const own = /^(__)?ph_/;
+/** What PostHog kept, apart from that of this number. Our own cookies go through the server. */
+function clear(number?: string) {
+  const old = (name = '') => /^(__)?ph_/.test(name) && !(number && name.includes(number));
   for (const entry of document.cookie.split('; ')) {
     const [name] = entry.split('=');
-    if (own.test(name)) document.cookie = `${name}=; Path=/; Max-Age=0`;
+    if (old(name)) document.cookie = `${name}=; Path=/; Max-Age=0`;
   }
   try {
     for (const storage of [localStorage, sessionStorage]) {
-      for (const name of Object.keys(storage)) if (own.test(name)) storage.removeItem(name);
+      for (const name of Object.keys(storage)) if (old(name)) storage.removeItem(name);
     }
   } catch {}
 }
@@ -21,6 +21,7 @@ function start() {
   const number = visitorNumber();
   const { statistics, marketing } = choice();
   if (!statistics || !number || untold() || visit) return;
+  clear(number);
   followed = [number, marketing];
   visit = import('./visitor');
   visit.then((module) => followed && module.start(...followed)).catch(() => {});

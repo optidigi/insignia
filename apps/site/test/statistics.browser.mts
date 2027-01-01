@@ -170,6 +170,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
       'web_demo_opened',
       'web_editor_reached',
       'web_section_seen',
+      '$web_vitals',
     ];
     await until(() => wanted.every((name) => events().includes(name)), `not all of ${wanted} in ${events()}`);
     await page.waitForTimeout(3000);
@@ -190,13 +191,13 @@ describe('statistics of the website', { concurrency: 3 }, () => {
       new Set(),
     );
     assert.ok(!JSON.stringify(site.counted).includes(number!));
-    assert.deepEqual((await stored(page)).map((name) => name.replace('phc_test', '…')).sort(), [
+    assert.deepEqual((await stored(page)).map((name) => name.replace(`${number}_posthog`, '…')).sort(), [
       'insignia_choice',
       'insignia_visitor',
-      'ph_…_posthog',
-      'ph_…_posthog',
-      'ph_…_posthog',
-      'ph_…_posthog_cpm',
+      'ph_…',
+      'ph_…',
+      'ph_…',
+      'ph_…_cpm',
       'ph_…_primary_window_exists',
       'ph_…_session_registered_properties',
       'ph_…_window_id',
@@ -262,6 +263,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await question(page).waitFor();
     await page.waitForTimeout(1000);
     assert.deepEqual([site.posthog.length, site.agreed.length], [held, 2]);
+    assert.deepEqual(await stored(page), ['insignia_choice'], 'Preferences stayed on');
   });
 
   test('keeps telling a withdrawal and an objection that the server missed', async () => {
@@ -443,6 +445,8 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await page.keyboard.press('Enter');
     const on = (name: string) => settings(page).getByRole('switch', { name }).isChecked();
     assert.equal(await page.evaluate(() => document.activeElement?.parentElement?.textContent), 'Voorkeuren');
+    // A screen reader only reads out a line that was there before its text.
+    assert.equal(await settings(page).getByRole('status').count(), 2);
     assert.deepEqual(
       [await on('Noodzakelijk'), await on('Voorkeuren'), await on('Statistieken')],
       [true, false, false],
@@ -491,6 +495,27 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.deepEqual([await stored(page), site.requests.includes(ours[1]!)], [[''], false]);
   });
 
+  test('closes after an answer in a browser that keeps nothing', async () => {
+    const { page, errors } = await open({}, '/support');
+    await page.addInitScript(() => {
+      Object.defineProperty(Document.prototype, 'cookie', { get: () => '', set: () => {} });
+      Object.defineProperty(window, 'localStorage', {
+        get: () => {
+          throw new DOMException('', 'SecurityError');
+        },
+      });
+    });
+    await page.reload();
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
+    await question(page).waitFor({ state: 'detached' });
+    await page.reload();
+    await question(page).getByRole('button', { name: 'Customise' }).click();
+    await choose(page, 'Marketing');
+    await settings(page).waitFor({ state: 'detached' });
+    assert.equal(await question(page).count(), 0);
+    assert.deepEqual(errors, []);
+  });
+
   test('without marketing keeps and sends nothing about where a visitor came from', async () => {
     const from = 'https://example.com/';
     const { site, page } = await open({}, '/?utm_source=pigeon&utm_campaign=pigeon', from);
@@ -505,6 +530,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await page.locator('#faq summary').first().click();
     await until(() => site.posthog.some(({ event }) => event === '$snapshot'), 'no recording');
     await until(() => got('web_question_opened', '/'), 'no event of ours');
+    await until(() => got('$web_vitals', '/'), 'no loading times');
     assert.doesNotMatch(await kept(), /pigeon|example\.com/);
     await page.goto(`${ADDRESS}/terms`);
     await until(() => got('$pageview', '/terms'), 'the next page was not followed');
@@ -536,6 +562,27 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.ok(after.every(({ properties }) => properties.distinct_id === site.agreed[1]));
     assert.doesNotMatch(JSON.stringify(after), /pigeon|example\.com/);
     assert.equal(site.marketing.length, 1);
+  });
+
+  test('a new number never gets the campaign of the one before, also when the server is slow', async () => {
+    const { site, page } = await open({}, '/support?utm_source=pigeon', 'https://example.com/');
+    await question(page).getByRole('button', { name: 'Allow all' }).click();
+    await until(() => JSON.stringify(site.posthog).includes('pigeon'), 'no campaign');
+    await page.goto(`${ADDRESS}/privacy`);
+    site.slow = new Promise((resolve) => setTimeout(resolve, 2500));
+    await page.getByRole('switch', { name: 'Count my visits' }).click();
+    await page.goto(`${ADDRESS}/support`);
+    await reopen(page);
+    await choose(page, 'Marketing');
+    await until(() => site.agreed.length === 2, 'no new number');
+    await settings(page).waitFor({ state: 'detached' });
+    await page.goto(`${ADDRESS}/terms`);
+    const after = () => site.posthog.filter(({ properties }) => properties.distinct_id === site.agreed[1]);
+    await until(() => after().length > 0, 'the statistics did not go on');
+    await page.waitForTimeout(3500);
+    assert.doesNotMatch(JSON.stringify(after()), /pigeon|example\.com/);
+    const names = (await stored(page)).filter((name) => name?.startsWith('ph_'));
+    assert.ok(names.length > 0 && names.every((name) => name!.includes(site.agreed[1]!)), `kept ${names}`);
   });
 
   test('keeps light or dark for this visit, and only with Preferences for the next', async () => {

@@ -81,14 +81,23 @@ export function start(number: string, marketing: boolean) {
     extensionClasses: { ...AnalyticsExtensions, ...SessionReplayExtensions },
     disable_external_dependency_loading: true,
     bootstrap: { distinctID: number },
+    // A new number finds nothing of the one before, such as its campaign.
+    persistence_name: `${number}_posthog`,
     person_profiles: 'always',
     cross_subdomain_cookie: false,
     cookie_expiration: 180,
-    before_send: (event) => (stands(number, marketing) ? event : null),
+    before_send(event) {
+      if (!event || !stands(number, marketing)) return null;
+      // The browser measures loading times under the address from before it was cleaned.
+      if (event.event === '$web_vitals')
+        for (const part of [event.properties, ...Object.values(event.properties)])
+          for (const name of ['$current_url', 'navigationURL']) if (part?.[name]) part[name] = location.href;
+      return event;
+    },
     autocapture: { css_selector_ignorelist: [ownLogo, editor] },
     capture_dead_clicks: { css_selector_ignorelist: [ownLogo, editor] },
     capture_heatmaps: true,
-    capture_performance: { web_vitals: true, network_timing: false },
+    capture_performance: { web_vitals: true, web_vitals_attribution: false, network_timing: false },
     enable_recording_console_log: false,
     session_recording: {
       maskAllInputs: true,

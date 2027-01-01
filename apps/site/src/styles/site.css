@@ -2495,24 +2495,22 @@ dialog.cookies[open] {
   overflow: auto;
 }
 .cookies > div {
+  --edge: 24px;
   display: grid;
-  padding: 24px;
+  padding: var(--edge);
   color: var(--muted);
   font-size: 14px;
   line-height: 20px;
 }
 .cookies h2 {
   margin-bottom: 8px;
-  padding-right: 32px;
+  padding-right: 48px;
   color: var(--text);
   font-size: 22px;
   line-height: 28px;
 }
-.cookies p {
+.cookies p:not(:empty) {
   margin-top: 8px;
-}
-.cookies p:empty {
-  display: none;
 }
 .cookies .unseen {
   position: absolute;
@@ -2523,12 +2521,14 @@ dialog.cookies[open] {
   margin-top: 16px;
 }
 #site .cookies .dismiss {
+  top: calc(var(--edge) - 8px);
+  right: var(--edge);
   width: 44px;
   height: 44px;
 }
 @media (max-width: 860px) {
   .cookies > div {
-    padding: 20px;
+    --edge: 20px;
   }
 }
 @media (max-width: 360px) {

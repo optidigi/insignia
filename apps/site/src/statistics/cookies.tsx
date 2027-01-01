@@ -34,7 +34,8 @@ function allow({ preferences, statistics, marketing }: Wanted) {
     { statistics: statistics && !refused(), marketing: marketing && !refused(), counting },
     made ? 'panel' : 'banner',
   );
-  show();
+  // Also when the browser keeps no cookies.
+  show({ asking: false });
 }
 /** The bar and the window differ only in the button in the middle. */
 function Answers(props: { allow: (wanted: Wanted) => void; children: ComponentChildren }) {
