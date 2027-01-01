@@ -24,6 +24,7 @@ import { analyticsHref, readStores, storesHref } from '../lib/stores.ts';
 import { readTheme, THEMES } from '../lib/theme.ts';
 import { todoOf } from '../lib/todo.ts';
 import { viewNames, viewPath } from '../lib/view.ts';
+import { websiteHref } from '../lib/website.ts';
 import '../styles/dashboard.css';
 
 interface Props {
@@ -39,17 +40,19 @@ const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
 const theme = readTheme(Astro.cookies);
 // A page never waits for PostHog to count.
 const errors = bare ? 0 : (await todoOf(Astro.locals, data.knownCrashes())).open;
-// Between Stores and Analytics the choice of stores and period goes along.
+// Between Stores and both parts of Analytics the choice of stores and period goes along.
 const { filter, period } = readStores(Astro.url.searchParams);
+const choosing = ['/stores', '/analytics', '/website', '/website/visitors'].includes(path);
+const from = (page: string) => choosing && path !== page;
 const screens: (Screen | ScreenGroup)[] = [
   { href: '/', name: 'Home', icon: Home },
-  { href: '/stores', to: path === '/analytics' && storesHref({ filter, period }), name: 'Stores', icon: Store },
+  { href: '/stores', to: from('/stores') && storesHref({ filter, period }), name: 'Stores', icon: Store },
   {
     name: 'Analytics',
     icon: Chart,
     parts: [
-      { href: '/analytics', to: path === '/stores' && analyticsHref({ filter, period }), name: 'App' },
-      { href: '/website', name: 'Website' },
+      { href: '/analytics', to: from('/analytics') && analyticsHref({ filter, period }), name: 'App' },
+      { href: '/website', to: from('/website') && websiteHref('overview', period), name: 'Website' },
     ],
   },
   { href: '/features', name: 'Features', icon: Toggle },

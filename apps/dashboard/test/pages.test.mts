@@ -200,6 +200,12 @@ test('the menu has App and Website under Analytics, open on both', async () => {
     (await menuOf('/test')).pages.map(([href]) => href),
     ['/test/analytics', '/test/website'],
   );
+  const linksOn = async (path: string) => (await menuOf(path)).pages.map(([href]) => href);
+  assert.deepEqual(await linksOn('/stores?days=7'), ['/analytics?days=7', '/website?days=7']);
+  assert.deepEqual(await linksOn('/analytics?days=90&plan=pro'), ['/analytics', '/website?days=90']);
+  for (const path of ['/website?days=7', '/website/visitors?days=7&show=clicked'])
+    assert.equal((await linksOn(path))[0], '/analytics?days=7');
+  assert.equal((await linksOn('/website/visitors?days=7'))[1], '/website?days=7');
 });
 
 test('the search finds both parts of Analytics by name', async () => {
