@@ -324,3 +324,65 @@ test('a picker that fails on the first press says so, and can be tried again', {
   assert.equal(await dialog.locator('s-banner').count(), 0);
   assert.equal(f.mutations.length, 0);
 });
+
+test('the copy review opened from Products shows an uploaded photo, and only an icon when it can’t be read', {
+  timeout: 40000,
+}, async (t) => {
+  const f = await fixture(t, { shopifyModal: true });
+  const picker = await pickerDouble(f.page);
+  await routeTarget(f.page);
+  const id = 'upload_11111111-1111-4111-8111-111111111111';
+  const url = `${f.base}/api/admin/products/111/media/${id}`;
+  const source = JSON.stringify(f.view()).replaceAll('product_111', id).replaceAll(String(product.imageUrl), url);
+  await f.page.route('**/api/admin/products/111/config', (route) => route.fulfill({ json: JSON.parse(source) }));
+  await f.page.route('**/api/admin/products?*', (route) =>
+    route.fulfill({ json: { products: [product], nextCursor: null } }),
+  );
+  let direct = 0;
+  await f.page.route(url, (route) => {
+    direct++;
+    return route.fulfill({ status: 401, json: { error: 'Unauthorized' } });
+  });
+  let stored = true;
+  await f.page.route('**/api/admin/products/111/media?*', (route) =>
+    stored
+      ? route.fulfill({
+          json: {
+            media: [
+              {
+                image: { id, url, width: 1000, height: 1000, alt: '' },
+                previewUrl: 'https://artwork.example.test/uploaded.svg',
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              },
+            ],
+          },
+        })
+      : route.fulfill({ status: 404, json: { error: 'Unavailable' } }),
+  );
+  await f.page.route('**/uploaded.svg', (route) =>
+    route.fulfill({
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
+      contentType: 'image/svg+xml',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    }),
+  );
+  const open = async () => {
+    await f.page.goto(`${f.base}/admin/products?locale=en`);
+    await f.page.getByRole('checkbox', { name: `Select ${product.title}` }).click();
+    await f.page.getByRole('button', { name: 'Copy setup to products' }).click();
+    await picker.answer(1, [target]);
+    await f.page.locator('.placement-setup-copy__review').waitFor();
+  };
+  await open();
+  await f.page.locator('.placement-setup-copy-review__image img[src^="blob:"]').waitFor();
+  await f.page.locator('.placement-setup-copy-review__source s-thumbnail[src^="blob:"]').waitFor({ state: 'attached' });
+  assert.equal(direct, 0, 'the address that needs a session is never asked');
+
+  stored = false;
+  await open();
+  const empty = f.page.getByRole('img', { name: 'Source image unavailable' });
+  await empty.waitFor();
+  const fits = (element: Element) =>
+    element.scrollHeight <= element.clientHeight && element.scrollWidth <= element.clientWidth;
+  assert.equal(await empty.evaluate(fits), true);
+});

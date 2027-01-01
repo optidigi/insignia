@@ -44,7 +44,7 @@ test('the editor previews the draft as it is on screen, unsaved changes included
   const tab = await press(f.page);
   const draft = await received(tab);
   assert.equal(draft.view?.placements[0]?.name, 'Not saved yet');
-  assert.equal(draft.notice, 'Preview of your draft. It can’t be ordered.');
+  assert.equal(draft.notice, 'This is a preview. It can’t be ordered.');
   assert.equal(f.mutations.length, 0);
 });
 

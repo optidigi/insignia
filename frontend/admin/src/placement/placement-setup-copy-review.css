@@ -153,14 +153,8 @@
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 4px;
   padding: 4px;
   opacity: 0.65;
-  text-align: center;
-}
-
-.placement-setup-copy-review__image-empty > s-text {
-  font-size: 0.75em;
 }
 
 .placement-setup-copy-review__overlay {

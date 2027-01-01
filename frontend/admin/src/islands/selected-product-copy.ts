@@ -10,7 +10,8 @@ import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { copyableBindings } from './selected-product-bindings.ts';
 import { createSelectedProductClient } from './selected-product-client.ts';
-import { isBlankSetup, selectedProductFromConfig } from './selected-product-view.ts';
+import { createSelectedProductMedia } from './selected-product-media.ts';
+import { isBlankSetup, selectedProductFromConfig, withoutGoneUploads } from './selected-product-view.ts';
 
 type Request = (path: string, init?: RequestInit) => Promise<unknown>;
 type Custody = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -111,6 +112,15 @@ export function createSelectedProductCopyPorts(input: {
         readiness: isConfigured(entry.view, value.views.length) ? 'configured' : 'ready',
         links: methodLinks(entry.view),
       };
+    },
+    showPhotos(product, show) {
+      const media = createSelectedProductMedia(product.id, null, { request });
+      show(withoutGoneUploads(product, []).product);
+      media.hydrate(product.images).then(
+        (stored) => show(media.display(withoutGoneUploads(product, stored).product)),
+        () => show(product),
+      );
+      return media.dispose;
     },
     async save(value, intent, links) {
       const product = placementProductSchema.parse(value);

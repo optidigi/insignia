@@ -70,8 +70,7 @@ function ViewImage({ view }: { view: EditorView }) {
                 : 'editor:placementSetupCopyReview.noSourceImageSelected',
             )}
           >
-            <s-icon type="image" />
-            {imageFailed && <s-text>{translateUi('editor:placementSetupCopyReview.imageUnavailable')}</s-text>}
+            <s-icon type={imageFailed ? 'image-none' : 'image'} />
           </span>
         )}
         {rectangles.length > 0 && (
