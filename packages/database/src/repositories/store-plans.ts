@@ -3,26 +3,31 @@ import { type Kysely, sql } from 'kysely';
 import { type Database, withTransaction } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
 
-/** `paid`: the plan costs money, also during a trial. */
-export type SeenPlan = { plan: UsagePlan; paid: boolean };
+/** `paid`: the plan costs money, also during a trial. `stopsAt`: when it ends, if the store doesn't go on paying. */
+export type SeenPlan = { plan: UsagePlan; paid: boolean; stopsAt: string | null };
 
 export function createStorePlanRepository(db: Kysely<Database>) {
   return {
     /**
      * Keeps the last plan of a store. Writes only a change, or once a day that it is still the same, and never an answer
-     * older than the known one. Returns the plan it replaces, once per change; null for the first plan or no change.
+     * older than the known one. The first answer of an installation is always written, because the uninstall before it
+     * ended the plan in `plan_changes`, to which the database adds each change. Returns the plan it replaces, once per
+     * change; null for the first plan or no change.
      */
-    async see(shopId: string, { plan, paid }: SeenPlan, seenAt: string): Promise<UsagePlan | null> {
+    async see(shopId: string, { plan, paid, stopsAt }: SeenPlan, seenAt: string): Promise<UsagePlan | null> {
       const known = await sql`SELECT 1 FROM store_plans WHERE shop_id=${shopId} AND seen_at >=
-        ${seenAt}::timestamptz - CASE WHEN plan=${plan} AND paid=${paid} THEN interval '1 day' ELSE interval '0' END`.execute(
-        db,
-      );
+        ${seenAt}::timestamptz - CASE WHEN plan=${plan} AND paid=${paid} AND stops_at IS NOT DISTINCT FROM ${stopsAt}
+          THEN interval '1 day' ELSE interval '0' END
+        AND seen_at >= (SELECT i.activated_at FROM shops s JOIN installation_generations i
+          ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=${shopId})`.execute(db);
       if (known.rows.length) return null;
       return withTransaction(db, async (tx) => {
         if (!(await holdLiveShop(tx, shopId))) return null;
         const written = await sql<{ from: UsagePlan | null }>`
-          INSERT INTO store_plans AS p (shop_id, plan, paid, seen_at) VALUES (${shopId}, ${plan}, ${paid}, ${seenAt})
-          ON CONFLICT (shop_id) DO UPDATE SET plan=EXCLUDED.plan, paid=EXCLUDED.paid, seen_at=EXCLUDED.seen_at
+          INSERT INTO store_plans AS p (shop_id, plan, paid, stops_at, seen_at)
+            VALUES (${shopId}, ${plan}, ${paid}, ${stopsAt}, ${seenAt})
+          ON CONFLICT (shop_id) DO UPDATE SET plan=EXCLUDED.plan, paid=EXCLUDED.paid, stops_at=EXCLUDED.stops_at,
+              seen_at=EXCLUDED.seen_at
             WHERE p.seen_at < EXCLUDED.seen_at
           RETURNING nullif(old.plan, new.plan) AS from`.execute(tx);
         return written.rows[0]?.from ?? null;

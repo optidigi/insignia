@@ -34,8 +34,8 @@ export type FindingWords = {
   /** All of whom it is about. */
   stores: readonly StoreRef[];
   order: Order;
-  /** The number that explains it. */
-  show: StoresView['show'];
+  /** Where Analytics explains it. */
+  at: Pick<Partial<StoresView>, 'part' | 'show'>;
 };
 /** A finding in words. `alone`: it is about the only store there is, so it needs no name. */
 export function findingWords(finding: Finding, alone: boolean): FindingWords {
@@ -52,7 +52,7 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
         })),
         stores,
         order: '-change',
-        show: 'selling',
+        at: { show: 'selling' },
       };
     }
     case 'orders-changed': {
@@ -71,7 +71,7 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
         about: `${text(orders.now)}, ${wasText(orders.before)}`,
         stores: spread ?? stores,
         order: up ? 'change' : '-change',
-        show: 'orders',
+        at: { show: 'orders' },
       };
     }
     case 'more-failures': {
@@ -84,7 +84,7 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
         about: `At ${count(at.length, 'store')}`,
         stores: at,
         order: 'orders',
-        show: 'cart',
+        at: { part: 'shoppers' },
       };
     }
     case 'last-step': {
@@ -97,7 +97,7 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
         about: `${text(share.part)} of ${text(share.of)} times`,
         stores,
         order: 'orders',
-        show: 'cart',
+        at: { part: 'shoppers' },
       };
     }
     case 'selling-less': {
@@ -112,7 +112,7 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
         })),
         stores,
         order: '-change',
-        show: 'orders',
+        at: { show: 'orders' },
       };
     }
     case 'nothing-live': {
@@ -125,7 +125,7 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
         about: `Installed ${count(stores[0]?.days ?? 0, 'day')} ago`,
         stores,
         order: 'installed',
-        show: 'new',
+        at: { part: 'growth' },
       };
     }
     case 'second-product': {
@@ -138,7 +138,7 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
         names: stores.map((store) => ({ store, note: '' })),
         stores,
         order: 'plan',
-        show: 'income',
+        at: { part: 'growth' },
       };
     }
     case 'biggest-store': {
@@ -152,7 +152,7 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
         })),
         stores,
         order: 'orders',
-        show: 'orders',
+        at: { show: 'orders' },
       };
     }
   }
@@ -172,16 +172,17 @@ const earlyNames: Record<keyof Parts, string> = {
   shoppers: 'Where shoppers stop',
   failures: 'Problems for shoppers',
   newStores: 'New stores',
+  refused: 'What stops publishing',
   firstOrder: 'Days to the first order',
   kept: 'Stores that keep selling',
   staying: 'Stores that stay',
   biggest: 'Biggest stores',
+  liveProducts: 'Live products per store',
   moves: 'Changed plan',
 };
 /** What is counted, for one and for more. */
 const needNames: Record<Need, [one: string, many: string]> = {
   openings: ['Designer opening', 'Designer openings'],
-  'refused files and errors': ['problem', 'problems'],
   'new stores': ['new store', 'new stores'],
   'stores installed over 30 days ago': ['store installed 30+ days ago', 'stores installed 30+ days ago'],
   'stores that sold before': ['store that sold before', 'stores that sold before'],
@@ -190,6 +191,7 @@ const needNames: Record<Need, [one: string, many: string]> = {
     'stores installed in the same month, 90+ days ago',
   ],
   'stores that sell': ['store that sells', 'stores that sell'],
+  stores: ['store', 'stores'],
   orders: ['order', 'orders'],
 };
 export const earlyText = ({ part, needs, of, has: now }: Early & { part: keyof Parts }) => ({

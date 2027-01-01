@@ -111,6 +111,7 @@ import {
 } from './repositories/tenant.js';
 import { createUninstallLifecycleRepository } from './repositories/uninstall-lifecycle.js';
 import { createUninstallPrivacyRepository } from './repositories/uninstall-privacy.js';
+import { createUninstallReasonRepository, type UninstallReasonRepository } from './repositories/uninstall-reasons.js';
 
 const transactionBrand: unique symbol = Symbol('insignia durable transaction');
 
@@ -180,6 +181,7 @@ export interface DurableCore {
     ): Promise<'chosen' | 'changed'>;
   };
   readonly storePlans: StorePlanRepository;
+  readonly uninstallReasons: UninstallReasonRepository;
   readonly storeSwitches: { read(shopId: string): Promise<StoreSwitches> };
   readonly customerPrivacy: CustomerPrivacyRepository;
   readonly siteVisitors: SiteVisitorsRepository;
@@ -479,6 +481,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
         chooseIncludedProducts(resolve(tx), scope, places, productIds, version),
     },
     storePlans: createStorePlanRepository(database),
+    uninstallReasons: createUninstallReasonRepository(database),
     storeSwitches: { read: (shopId) => readStoreSwitches(database, shopId) },
     customerPrivacy: createCustomerPrivacyRepository(database),
     siteVisitors: createSiteVisitorsRepository(database),

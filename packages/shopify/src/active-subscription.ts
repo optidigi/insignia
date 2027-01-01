@@ -64,7 +64,7 @@ export type ActiveSubscriptionSnapshot = {
   pendingUpdate: { billingPeriod: 'ANNUAL' | 'EVERY_30_DAYS'; itemHandles: string[] } | null;
 };
 export interface PartnerGraphqlTransport {
-  query(input: { query: string; variables: { appId: string; shopId: string } }): Promise<string>;
+  query(input: { query: string; variables: { appId: string; shopId: string; since?: string } }): Promise<string>;
 }
 
 export const ACTIVE_SUBSCRIPTION_QUERY = `query ActiveSubscription($appId: ID!, $shopId: ID!) {
@@ -82,6 +82,18 @@ export const ACTIVE_SUBSCRIPTION_QUERY = `query ActiveSubscription($appId: ID!, 
     pendingUpdate { billingPeriod items { handle } }
   }
 }`;
+/** `first`: the oldest since then. Without an end, Shopify looks 30 days ahead. Never ask for `reasonDescription`: those are
+ * the merchant's own words. */
+export const UNINSTALL_REASON_QUERY = `query UninstallReason($appId: ID!, $shopId: ID!, $since: DateTime!) {
+  events(
+    filter: { subjectId: $appId, shopId: $shopId, eventTypes: [RELATIONSHIP_UNINSTALLED], occurredAtMin: $since }
+    orderBy: OCCURRED_AT_ASC
+    first: 1
+  ) {
+    edges { node { ... on Relationship { reason } } }
+  }
+}`;
+const QUERIES = [ACTIVE_SUBSCRIPTION_QUERY, UNINSTALL_REASON_QUERY];
 const malformed = (): never => {
   throw new PartnerSubscriptionError('malformed_response');
 };
@@ -334,6 +346,30 @@ function classifyGraphql(errors: unknown): PartnerSubscriptionFailureKind {
   if (/access denied|forbidden|permission|unauthorized/i.test(message)) return 'auth_or_permission';
   return 'provider_error';
 }
+async function ask(transport: PartnerGraphqlTransport, input: Parameters<PartnerGraphqlTransport['query']>[0]) {
+  let body: string;
+  try {
+    body = await transport.query(input);
+  } catch (error) {
+    if (error instanceof PartnerSubscriptionError) throw error;
+    throw new PartnerSubscriptionError('network_or_timeout');
+  }
+  const envelope = record(parseProviderJson(body));
+  if (envelope.errors != null) throw new PartnerSubscriptionError(classifyGraphql(envelope.errors));
+  return record(envelope.data);
+}
+/** What the merchant chose at the first uninstall since then. Null when Shopify doesn't know it yet. */
+export async function readUninstallReason(
+  transport: PartnerGraphqlTransport,
+  input: { appId: string; shopId: string; since: string },
+): Promise<string | null> {
+  const { edges } = record((await ask(transport, { query: UNINSTALL_REASON_QUERY, variables: input })).events);
+  if (!Array.isArray(edges)) return malformed();
+  if (edges.length === 0) return null;
+  const { reason } = record(record(edges[0]).node);
+  if (reason != null && typeof reason !== 'string') return malformed();
+  return reason?.trim() || null;
+}
 export function createActiveSubscriptionClient(config: { transport: PartnerGraphqlTransport; now?: () => Date }) {
   return {
     async read(input: { appId: string; shopId: string }): Promise<ActiveSubscriptionSnapshot> {
@@ -341,16 +377,7 @@ export function createActiveSubscriptionClient(config: { transport: PartnerGraph
         throw new PartnerSubscriptionError('invalid_request');
       const observedAt = (config.now ?? (() => new Date()))();
       if (!Number.isFinite(observedAt.getTime())) throw new PartnerSubscriptionError('invalid_request');
-      let body: string;
-      try {
-        body = await config.transport.query({ query: ACTIVE_SUBSCRIPTION_QUERY, variables: input });
-      } catch (error) {
-        if (error instanceof PartnerSubscriptionError) throw error;
-        throw new PartnerSubscriptionError('network_or_timeout');
-      }
-      const envelope = record(parseProviderJson(body));
-      if (envelope.errors != null) throw new PartnerSubscriptionError(classifyGraphql(envelope.errors));
-      const data = record(envelope.data);
+      const data = await ask(config.transport, { query: ACTIVE_SUBSCRIPTION_QUERY, variables: input });
       const shared = {
         schemaVersion: ACTIVE_SUBSCRIPTION_SCHEMA_VERSION,
         sourceApiVersion: PARTNER_API_VERSION,
@@ -445,7 +472,7 @@ export function createPartnerGraphqlTransport(config: {
   return {
     async query(input) {
       if (
-        input.query !== ACTIVE_SUBSCRIPTION_QUERY ||
+        !QUERIES.includes(input.query) ||
         !/^gid:\/\/shopify\/App\/[0-9]+$/.test(input.variables.appId) ||
         !/^gid:\/\/shopify\/Shop\/[0-9]+$/.test(input.variables.shopId)
       )

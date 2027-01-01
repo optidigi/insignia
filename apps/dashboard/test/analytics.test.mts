@@ -73,11 +73,19 @@ async function read(
     erased: async () => [],
     countedSince: '2026-01-01',
     designerUse: async () => ({ state: 'read', stores: uses }),
-    planUse: async () => ({ state: 'read', moves: [], wanted: [] }),
+    planUse: async () => ({ state: 'read', moves: [], refused: [] }),
     ...more,
   };
   return createDashboard(source, 'live').analytics({ filter: {}, period: 30, ...query });
 }
+const second = ['FREE_PRODUCT_TAKEN'];
+const refusedAt =
+  (stores: Record<string, string[]>): Source['planUse'] =>
+  async () => ({
+    state: 'read',
+    moves: [],
+    refused: Object.entries(stores).map(([analyticsId, codes]) => ({ analyticsId, codes })),
+  });
 const ids = (stores: readonly StoreRef[] = []) => stores.map(({ id }) => id);
 const said = ({ findings }: Analytics) =>
   findings.map(({ rule, stores }) => [rule, ...stores.map(({ id }) => id)].join(' '));
@@ -306,13 +314,108 @@ test('nothing live is said from 14 until 90 days after the first installation', 
 
 test('a refused second product counts only for a store on Free now', async () => {
   const on = (plan: 'free' | 'pro'): Made => ({ plan: { plan, at: ago(0), paid: plan === 'pro' } });
-  const wanted = async () => ({ state: 'read', moves: [], wanted: ['a', 'b', 'gone', 'unknown'] }) as const;
+  const wanted = refusedAt({ a: second, b: second, c: ['DRAFT_INVALID'], gone: second, unknown: second });
   const stores = { a: on('free'), b: on('pro'), c: on('free'), gone: { ...on('free'), uninstalledAt: ago(1) } };
   assert.deepEqual(said(await read(stores, { planUse: wanted })), ['second-product a']);
   assert.deepEqual(said(await read({ a: on('free') }, { planUse: wanted })), ['second-product a']);
   const failed = await read(stores, { planUse: async () => ({ state: 'failed' }) });
   assert.deepEqual([said(failed), failed.missing], [[], ['plans']]);
   assert.match(nothingText(failed), /Missing: Free stores that wanted a second product\./);
+});
+
+test('what stops publishing counts each store once per reason, and a code without a name is Other', async () => {
+  const planUse = refusedAt({
+    a: ['NEW_CODE', 'PUBLICATION_INCOMPLETE', 'DRAFT_INVALID'],
+    b: ['LEAN_PRICING_INVALID', 'PLAN_FEATURE_REQUIRED', 'FREE_PRODUCT_TAKEN'],
+    c: ['PLAN_FEATURE_REQUIRED', 'GEOMETRY_INVALID'],
+    unknown: ['DRAFT_INVALID'],
+  });
+  const { refused } = (await read({ a: {}, b: {}, c: {}, d: {} }, { planUse })).parts;
+  assert.ok(refused.state === 'read');
+  assert.equal(refused.stores, 3);
+  assert.deepEqual(
+    refused.reasons.map(({ name, stores }) => [name, ...ids(stores)]),
+    [
+      ['Needs a higher plan', 'b', 'c'],
+      ['Setup isn’t finished', 'a'],
+      ['Wrong price', 'b'],
+      ['Other', 'a', 'c'],
+    ],
+  );
+  const failed = await read({ a: {} }, { planUse: async () => ({ state: 'failed' }) });
+  assert.deepEqual(failed.parts.refused, { state: 'failed' });
+});
+
+test('live products are of installed stores only, and orders of the stores and days that were counted', async () => {
+  const live = Object.fromEntries([0, 1, 1, 5, 6, 21].map((liveProducts, at) => [`s${at}`, { liveProducts }]));
+  const { liveProducts } = (await read({ ...live, gone: { liveProducts: 3, uninstalledAt: ago(1) } })).parts;
+  assert.ok(liveProducts.state === 'read');
+  assert.deepEqual(
+    liveProducts.groups.map(({ name, stores }) => [name, stores.length]),
+    [
+      ['None', 1],
+      ['1', 2],
+      ['2 to 5', 1],
+      ['6 to 20', 1],
+      ['Over 20', 1],
+    ],
+  );
+  const stores = {
+    counted: { orders: [7, 90], added: [9, 0], shoppers: { opened: 200 } },
+    off: { orders: [30, 0], statistics: false, analyticsId: null },
+  } satisfies Record<string, Made>;
+  const { shoppers } = (await read(stores)).parts;
+  assert.ok(shoppers.state === 'read');
+  assert.equal(shoppers.orders, 7);
+});
+
+test('orders after the cart stop at the last counted day of a store that turned statistics off', async () => {
+  const ordersOf = async (statistics: boolean, lastCounted: number) => {
+    const { shoppers } = (
+      await read(
+        { a: { statistics, orders: [40, 9] } },
+        {
+          designerUse: async () => ({
+            state: 'read',
+            stores: [
+              {
+                analyticsId: 'a',
+                added: { [ago(20).slice(0, 10)]: 3, [ago(lastCounted).slice(0, 10)]: 0 },
+                now: { ...none, opened: 5 },
+                before: none,
+              },
+            ],
+          }),
+        },
+      )
+    ).parts;
+    return shoppers.state === 'read' && shoppers.orders;
+  };
+  // All 40 are of yesterday.
+  assert.deepEqual([await ordersOf(false, 10), await ordersOf(false, 1), await ordersOf(true, 10)], [0, 40, 40]);
+});
+
+test('a new store’s Designer was opened when it was counted or sold, and isn’t known from before counting', async () => {
+  const came = (days: number, more: Made = {}): Made => ({
+    firstInstalledAt: ago(days),
+    installedAt: ago(days),
+    ...more,
+  });
+  const stores = {
+    opened: came(5, { shoppers: { opened: 1 } }),
+    sold: came(6, { firstAt: ago(4) }),
+    waits: came(7),
+    old: { shoppers: { opened: 9 } },
+  };
+  const openedAt = async (more: Partial<Source> = {}) => {
+    const { newStores } = (await read(stores, more)).parts;
+    return newStores.state === 'read' && newStores.opened && ids(newStores.opened);
+  };
+  assert.deepEqual(await openedAt(), ['opened', 'sold']);
+  assert.equal(await openedAt({ countedSince: ago(6).slice(0, 10) }), null);
+  assert.equal(await openedAt({ designerUse: async () => ({ state: 'failed' }) }), null);
+  const { newStores } = (await read({ off: came(5, { statistics: false, analyticsId: null }) })).parts;
+  assert.ok(newStores.state === 'read' && newStores.opened === null);
 });
 
 test('one store with 40% of all orders stands out from 5 stores and 50 orders', async () => {
@@ -336,7 +439,7 @@ test('at most three findings in a fixed order, and no store in two of them', asy
       waits: { firstInstalledAt: ago(20), installedAt: ago(20), liveProducts: 0, ...free },
       other: { orders: [10, 10] },
     },
-    { planUse: async () => ({ state: 'read', moves: [], wanted: ['stopped', 'waits'] }) },
+    { planUse: refusedAt({ stopped: second, waits: second }) },
   );
   // Most of the fall is at the store that is named already, so the second one names nobody.
   assert.deepEqual(said(found), ['stopped-selling stopped', 'orders-changed', 'selling-less half']);
@@ -463,13 +566,24 @@ test('what is too early says what it needs, and one store shows its own steps', 
   assert.deepEqual(
     found.early.map(({ part, needs, has }) => [part, needs, has]),
     [
-      ['shoppers', 100, 14],
-      ['failures', 20, 1],
       ['newStores', 1, 0],
       ['firstOrder', 10, 1],
       ['kept', 5, 1],
       ['staying', 10, 1],
       ['biggest', 5, 1],
+      ['liveProducts', 5, 1],
+    ],
+  );
+  assert.ok(found.parts.shoppers.state === 'read' && found.parts.failures.state === 'read');
+  assert.deepEqual(found.parts.shoppers.now.ended, { part: 0, of: 14, percent: null });
+  assert.deepEqual([found.parts.failures.times.now, found.parts.failures.per100.now], [1, null]);
+  assert.deepEqual(found.parts.refused, { state: 'read', stores: 0, reasons: [] });
+  const quiet = await read({ a: {} });
+  assert.deepEqual(
+    quiet.early.slice(0, 2).map(({ part, needs, has }) => [part, needs, has]),
+    [
+      ['shoppers', 1, 0],
+      ['newStores', 1, 0],
     ],
   );
   assert.deepEqual(found.one?.firstOrder, { at: ago(194), days: 6 });
@@ -497,7 +611,7 @@ test('income is the list price of who pays, and says of how many we don’t know
     { analyticsId: 'd', from: 'none', to: 'free' },
     { analyticsId: 'elsewhere', from: 'free', to: 'pro' },
   ] as const;
-  const planUse = async () => ({ state: 'read', moves, wanted: [] }) as const;
+  const planUse = async () => ({ state: 'read', moves, refused: [] }) as const;
   const { income, plans, parts } = await read(stores, { planUse });
   assert.deepEqual(
     [income.total, income.paying.part, income.paying.of, ids(income.unknown)],
