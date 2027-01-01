@@ -15,6 +15,10 @@
     "./browser-error": {
       "types": "./dist/v1/browser-error.d.ts",
       "default": "./dist/v1/browser-error.js"
+    },
+    "./site-source": {
+      "types": "./dist/v1/site-source.d.ts",
+      "default": "./dist/v1/site-source.js"
     }
   },
   "scripts": {

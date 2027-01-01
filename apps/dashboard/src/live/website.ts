@@ -1,4 +1,5 @@
 import { SITE_SECTIONS, type SiteEventName, type SiteProperties } from '@insignia/contracts';
+import { siteSource } from '@insignia/contracts/site-source';
 import type { Span } from '../data/numbers.ts';
 import type { AllowedUse, EventCount, Source, Stay, VisitGroup, Visitor, WebsiteUse } from '../data/website.ts';
 import { addDays } from '../lib/days.ts';
@@ -115,15 +116,6 @@ const oneOf = <Value extends string>(values: readonly Value[], text: Text) =>
   values.find((value) => value === text) ?? null;
 const readDevice = (text: Text): Visitor['device'] =>
   text === 'Desktop' ? 'computer' : text === 'Mobile' ? 'phone' : null;
-/** The same names as on the website (`apps/site/src/statistics/report.ts`), which tells the kind only in everyone's events. */
-const SOURCES: [Source, string][] = [
-  ['ai', 'chatgpt|openai|perplexity|claude|gemini|copilot'],
-  ['search', 'google|bing|duckduckgo|yahoo|ecosia|startpage|qwant|brave|baidu|yandex'],
-  ['social', 'facebook|instagram|threads|linkedin|lnkd|reddit|youtube|tiktok|pinterest|twitter|x\\.com|t\\.co'],
-  ['shopify', 'shopify'],
-];
-const readSource = (from: Text): Visitor['source'] =>
-  from ? (SOURCES.find(([, names]) => new RegExp(`(^|\\.)(${names})(\\.|$)`, 'i').test(from))?.[0] ?? 'other') : null;
 
 /** What visitors did on our own website: from everyone, and from those who allowed statistics. */
 export function createWebsiteReader(posthog: PostHog, site: PostHog, now = Date.now) {
@@ -160,7 +152,7 @@ export function createWebsiteReader(posthog: PostHog, site: PostHog, now = Date.
             country: country || null,
             city: city || null,
             device: readDevice(device),
-            source: readSource(from),
+            source: from ? siteSource(from) : null,
             visits,
             lastAt: new Date(last * 1000).toISOString(),
             step: clicked ? 'clicked' : prices ? 'prices' : demos ? 'demo' : 'visited',
