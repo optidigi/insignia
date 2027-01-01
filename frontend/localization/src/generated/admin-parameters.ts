@@ -361,7 +361,6 @@ export const adminParameterContracts = {
   'editor:placementSetupCopyReview.fromCurrentDraft': {},
   'editor:placementSetupCopyReview.fromSavedDraft': {},
   'editor:placementSetupCopyReview.hideCopiedSettingsDetails': {},
-  'editor:placementSetupCopyReview.imageUnavailable': {},
   'editor:placementSetupCopyReview.noPlacements': {},
   'editor:placementSetupCopyReview.noSourceImageSelected': {},
   'editor:placementSetupCopyReview.onlyForMethodsThatUseProductPricingOnBothProducts': {},

@@ -355,7 +355,6 @@ export interface AdminMessageTable {
   'editor:placementSetupCopyReview.fromCurrentDraft': object;
   'editor:placementSetupCopyReview.fromSavedDraft': object;
   'editor:placementSetupCopyReview.hideCopiedSettingsDetails': object;
-  'editor:placementSetupCopyReview.imageUnavailable': object;
   'editor:placementSetupCopyReview.noPlacements': object;
   'editor:placementSetupCopyReview.noSourceImageSelected': object;
   'editor:placementSetupCopyReview.onlyForMethodsThatUseProductPricingOnBothProducts': object;

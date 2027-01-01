@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { placementColor } from './placement-canvas-tools.mts';
+import { DestinationImage } from './placement-copy-destinations.js';
 import type { EditorView, PlacementProduct } from './placement-workflow-model.mts';
 
 export interface PlacementSetupCopyReviewProps {
@@ -70,8 +71,7 @@ function ViewImage({ view }: { view: EditorView }) {
                 : 'editor:placementSetupCopyReview.noSourceImageSelected',
             )}
           >
-            <s-icon type="image" />
-            {imageFailed && <s-text>{translateUi('editor:placementSetupCopyReview.imageUnavailable')}</s-text>}
+            <s-icon type={imageFailed ? 'image-none' : 'image'} />
           </span>
         )}
         {rectangles.length > 0 && (
@@ -213,13 +213,9 @@ export default function PlacementSetupCopyReview({
     <div class="placement-setup-copy-review" aria-busy={busy}>
       <div class="placement-setup-copy-review__context">
         <div class="placement-setup-copy-review__source">
-          {source.images[0] ? (
-            <s-thumbnail src={source.images[0].url} alt="" size="small" />
-          ) : (
-            <span class="placement-setup-copy-review__source-image" aria-hidden="true">
-              <s-icon type="image" />
-            </span>
-          )}
+          <span class="placement-setup-copy-review__source-image" aria-hidden="true">
+            <DestinationImage url={source.images[0]?.url} />
+          </span>
           <div class="placement-setup-copy-review__source-copy">
             <s-text type="strong">{sourceLabel}</s-text>
             <s-text color="subdued">

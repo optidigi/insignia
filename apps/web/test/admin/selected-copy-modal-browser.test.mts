@@ -324,3 +324,87 @@ test('a picker that fails on the first press says so, and can be tried again', {
   assert.equal(await dialog.locator('s-banner').count(), 0);
   assert.equal(f.mutations.length, 0);
 });
+
+test('the copy review opened from Products shows uploaded photos, and only an icon for one that can’t be read', {
+  timeout: 40000,
+}, async (t) => {
+  const f = await fixture(t, { shopifyModal: true });
+  const picker = await pickerDouble(f.page);
+  await routeTarget(f.page);
+  const uploads = [1, 2, 3].map((n) => `upload_${n}1111111-1111-4111-8111-111111111111`);
+  const [front, back, unused] = uploads as [string, string, string];
+  const address = (id: string) => `${f.base}/api/admin/products/111/media/${id}`;
+  const withPhoto = (value: unknown, id: string) =>
+    JSON.parse(JSON.stringify(value).replaceAll('product_111', id).replaceAll(String(product.imageUrl), address(id)));
+  const source = withPhoto(f.view(), front);
+  const { geometry, labels, selectedSetup } = source.config.draft;
+  labels.views.back = 'Back';
+  for (const views of [geometry.views, selectedSetup.product.views]) {
+    const copy = JSON.parse(JSON.stringify(views[0]).replaceAll(front, back));
+    views.push({ ...copy, id: 'back', ...(copy.name && { name: 'Back' }), placements: [] });
+  }
+  const [image] = selectedSetup.product.images;
+  selectedSetup.product.images.push(...[back, unused].map((id) => ({ ...image, id, url: address(id) })));
+  await f.page.route('**/api/admin/products/111/config', (route) => route.fulfill({ json: source }));
+  await f.page.route('**/api/admin/products?*', (route) =>
+    route.fulfill({ json: { products: [product], nextCursor: null } }),
+  );
+  let direct = 0;
+  await f.page.route('**/api/admin/products/111/media/*', (route) => {
+    direct++;
+    return route.fulfill({ status: 401, json: { error: 'Unauthorized' } });
+  });
+  const asked = new Set<string>();
+  let unreadable = back;
+  await f.page.route('**/api/admin/products/111/media?*', (route) => {
+    const ids = (new URL(route.request().url()).searchParams.get('ids') ?? '').split(',');
+    for (const id of ids) asked.add(id);
+    return route.fulfill({
+      json: {
+        media: ids.map((id) => ({
+          image: { ...image, id, url: address(id) },
+          previewUrl: `https://artwork.example.test/${id}.svg`,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        })),
+      },
+    });
+  });
+  await f.page.route('https://artwork.example.test/*.svg', (route) =>
+    route.request().url().includes(unreadable)
+      ? route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' } })
+      : route.fulfill({
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
+          contentType: 'image/svg+xml',
+          headers: { 'Access-Control-Allow-Origin': '*' },
+        }),
+  );
+  const open = async () => {
+    await f.page.goto(`${f.base}/admin/products?locale=en`);
+    await f.page.getByRole('checkbox', { name: `Select ${product.title}` }).click();
+    await f.page.getByRole('button', { name: 'Copy setup to products' }).click();
+    await picker.answer(1, [target]);
+    await f.page.locator('.placement-setup-copy__review').waitFor();
+  };
+  const top = f.page.locator('.placement-setup-copy-review__source-image');
+  const view = (name: string) =>
+    f.page.locator('.placement-setup-copy-review__view-row').filter({ has: f.page.getByText(name, { exact: true }) });
+  const photo = (name: string) => view(name).locator('img[src^="blob:"]');
+  const empty = (name: string) => view(name).getByRole('img', { name: 'Source image unavailable' });
+
+  await open();
+  await photo('Front').waitFor();
+  await empty('Back').waitFor();
+  await top.locator('s-thumbnail[src^="blob:"]').waitFor({ state: 'attached' });
+  const fits = (element: Element) =>
+    element.scrollHeight <= element.clientHeight && element.scrollWidth <= element.clientWidth;
+  assert.equal(await empty('Back').evaluate(fits), true);
+
+  unreadable = front;
+  await open();
+  await photo('Back').waitFor();
+  await empty('Front').waitFor();
+  await top.locator('s-icon').waitFor({ state: 'attached' });
+  assert.equal(await top.locator('s-thumbnail').count(), 0, 'no broken picture at the top');
+  assert.equal(direct, 0, 'an address that needs a session is never asked');
+  assert.deepEqual([...asked].sort(), [front, back], 'a photo that the review does not show is not read');
+});

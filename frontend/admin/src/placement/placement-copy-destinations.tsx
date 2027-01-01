@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import type { PlacementProduct } from './placement-workflow-model.mts';
 
-function DestinationImage({ url }: { url?: string }) {
+export function DestinationImage({ url }: { url?: string }) {
   const [failedUrl, setFailedUrl] = useState<string>();
   return url && url !== failedUrl ? (
     <s-thumbnail src={url} alt="" size="small" onError={() => setFailedUrl(url)} />
