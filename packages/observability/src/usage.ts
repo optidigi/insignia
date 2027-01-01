@@ -35,12 +35,12 @@ export interface UsageTracking {
   enabled: boolean;
   /** Returns at once and never throws. */
   track: TrackUsage;
+  /** Shows that events reach PostHog: the alert Worker warns when it hears none for 6 hours. About no store. */
+  pulse(): void;
   /** Adds one report of a shopper's page to the store's day. The worker sends the totals. */
   countDesigner(shopDomain: string, code: DesignerReport): void;
   /** Sends an event of the marketing site. It belongs to nobody: no visitor, no store. */
   trackSite(event: SiteEvent, context: SiteEventContext): void;
-  /** Shows that events reach PostHog: the alert Worker warns when it hears none for 6 hours. About no store. */
-  pulse(): void;
   /** Sends an error to PostHog's error tracking, each once an hour per store. `complete` may take work, so it runs only
    * for a report that is sent, one at a time. */
   reportError(report: ErrorReport, complete?: () => Promise<ErrorReport>): void;
