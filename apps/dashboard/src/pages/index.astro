@@ -6,6 +6,7 @@ import NoMerchants from '../components/NoMerchants.astro';
 import Page from '../components/Page.astro';
 import TodoRows from '../components/TodoRows.astro';
 import Layout from '../layouts/Layout.astro';
+import { wasText } from '../lib/analytics.ts';
 import { count, formatClock, greeting, personName } from '../lib/format.ts';
 import { issueHref, issueTitle } from '../lib/issues.ts';
 import { isPressing } from '../lib/problems.ts';
@@ -37,7 +38,6 @@ const says = [
   `Checked at ${formatClock(now)}.`,
 ];
 const { length: waiting } = todo.wait;
-const was = (before: number) => `was ${before.toLocaleString('en-GB')}`;
 const pay = paying.pro + paying.standard;
 ---
 
@@ -69,8 +69,8 @@ const pay = paying.pro + paying.standard;
       <Fragment>
         <Heading title="Last 30 days" note="compared with the 30 days before" />
         <div class="card figures four">
-          <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={was(orders.before)} href={analyticsHref()} />
-          <Figure value={selling.now} name={selling.now === 1 ? 'store sells' : 'stores sell'} note={was(selling.before)} href={analyticsHref({ show: 'selling' })} />
+          <Figure value={orders.now} name={`${orders.now === 1 ? 'order' : 'orders'} with a design`} note={wasText(orders.before)} href={analyticsHref()} />
+          <Figure value={selling.now} name={selling.now === 1 ? 'store sells' : 'stores sell'} note={wasText(selling.before)} href={analyticsHref({ show: 'selling' })} />
           <Figure value={installed} name={installed === 1 ? 'store' : 'stores'} note={`${added.now} new, ${removed?.now ?? 0} removed`} href={analyticsHref({ show: 'new' })} />
           <Figure value={pay} name={pay === 1 ? 'store pays' : 'stores pay'} note={pay ? [paying.pro && `${paying.pro} Pro`, paying.standard && `${paying.standard} Standard`].filter(Boolean).join(', ') : 'no paid plans'} href={analyticsHref({ part: 'income' })} />
         </div>

@@ -1819,6 +1819,16 @@
   }
   .listing.people {
     --columns: minmax(0, 1fr) 136px 184px 56px 80px;
+    /* Beside the menu all columns fit only from here. */
+    @media (width <= 1000px) {
+      --columns: minmax(0, 1fr) 40px 64px;
+      .computer {
+        display: none;
+      }
+      .phone {
+        display: block;
+      }
+    }
     tbody tr {
       min-height: 56px;
     }
@@ -2588,9 +2598,6 @@
     .drawing {
       width: clamp(64px, 24vw, 88px);
       padding: 6px 8px;
-    }
-    .listing.people {
-      --columns: minmax(0, 1fr) 40px 64px;
     }
     .toast {
       left: 16px;

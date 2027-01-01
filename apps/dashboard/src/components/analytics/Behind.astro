@@ -1,7 +1,8 @@
 ---
 import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery, StoreRow } from '../../data/numbers.ts';
-import { count, shortDay } from '../../lib/format.ts';
+import { chartDay } from '../../lib/days.ts';
+import { count } from '../../lib/format.ts';
 import type { StoresView } from '../../lib/stores.ts';
 import StoresLink from '../StoresLink.astro';
 import Movers from './Movers.astro';
@@ -20,7 +21,7 @@ const { data } = Astro.locals;
 const now = data.now();
 const { one, orders, selling, cart } = found;
 const movement = show === 'orders' ? orders.movement : cart.state === 'read' ? cart.movement : null;
-const gone = (store: StoreRow) => store.uninstalledAt && `removed ${shortDay(store.uninstalledAt, now)}`;
+const gone = (store: StoreRow) => store.uninstalledAt && `removed ${chartDay(store.uninstalledAt, now)}`;
 ---
 
 {one && <OneStore query={query} one={one} />}

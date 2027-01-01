@@ -236,3 +236,18 @@ test('a page that was stopped leaves no place for another one', async () => {
   assert.equal(await page.evaluate(() => scrollY), 0);
   await page.context().close();
 });
+
+test('the list of visitors fits beside the menu at every width', async () => {
+  const page = await open(computer);
+  await page.goto(`${app.base}/website/visitors`);
+  for (const width of [761, 768, 1000, 1001]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [spill, place] = await page.evaluate(() => [
+      document.documentElement.scrollWidth - innerWidth,
+      document.querySelector('.people td')?.getBoundingClientRect().width ?? 0,
+    ]);
+    assert.equal(spill, 0, `${width} wide`);
+    assert.ok(place && place > 150, `${width} wide: ${place} for the place`);
+  }
+  await page.context().close();
+});

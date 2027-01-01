@@ -1,5 +1,5 @@
-import type { CountedUse, FeatureId, FoundUse } from '../data/types.ts';
-import { keepAnswers, logUnavailable, type PostHog } from './posthog.ts';
+import type { CountedUse, FeatureId } from '../data/types.ts';
+import { createReader, type PostHog } from './posthog.ts';
 
 /** What shows that a store used a feature. One order's sheet or artwork is on every plan. */
 const USED: Record<FeatureId, string> = {
@@ -12,7 +12,7 @@ const used = Object.entries(USED);
 
 /** A day is a UTC day, whatever time zone the project has. An event that arrives twice changes nothing. What a store did
  * while it was a test store isn't a real store's use. */
-const question = (from: string, until: string) => `
+const question = ({ from, until }: { from: string; until: string }) => `
   SELECT multiIf(${used.map(([feature, when]) => `${when}, '${feature}'`).join(', ')}, '') AS feature,
     toString(properties.store) AS store,
     arraySort(groupUniqArray(toString(toDate(toTimeZone(timestamp, 'UTC'))))) AS days
@@ -25,21 +25,9 @@ const question = (from: string, until: string) => `
 type Row = [feature: FeatureId, store: string, days: string[]];
 
 /** Which stores used which features, from one UTC day until another. */
-export function createFeatureUseReader(posthog: PostHog, now = Date.now) {
-  async function read({ from, until }: { from: string; until: string }): Promise<FoundUse> {
-    if (!posthog) return { state: 'off' };
-    try {
-      const results = await posthog.query<Row>('feature_use', question(from, until));
-      const features = Map.groupBy(results, ([feature]) => feature);
-      const counted = ([, analyticsId, days]: Row): CountedUse => ({ analyticsId, days });
-      return {
-        state: 'read',
-        features: Object.fromEntries([...features].map(([feature, rows]) => [feature, rows.map(counted)])),
-      };
-    } catch (error) {
-      logUnavailable('dashboard_feature_use_unavailable', error);
-      return { state: 'failed' };
-    }
-  }
-  return keepAnswers(read, now);
-}
+export const createFeatureUseReader = (posthog: PostHog, now = Date.now) =>
+  createReader(posthog, now, 'feature_use', question, (rows: Row[]) => {
+    const features = Map.groupBy(rows, ([feature]) => feature);
+    const counted = ([, analyticsId, days]: Row): CountedUse => ({ analyticsId, days });
+    return { features: Object.fromEntries([...features].map(([feature, some]) => [feature, some.map(counted)])) };
+  });

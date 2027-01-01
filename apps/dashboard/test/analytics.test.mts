@@ -7,7 +7,7 @@ import type { Finding } from '../src/data/findings.ts';
 import { lastSteps, PERIODS, type Period, type StoreUse, sum, type UseSums } from '../src/data/numbers.ts';
 import type { Plan, PlanChange, Problem, StoreRef } from '../src/data/types.ts';
 import { nothingText } from '../src/lib/analytics.ts';
-import { addDays } from '../src/lib/days.ts';
+import { addDays, chartDay } from '../src/lib/days.ts';
 import { chosenHref, filterChoices } from '../src/lib/stores.ts';
 import { createSampleSource, SAMPLES, type SampleName } from '../src/sample/source.ts';
 
@@ -240,7 +240,7 @@ test('a failure stands out from 20 times, when it grew by itself and faster than
   assert.deepEqual(find(await read({ a: failing(200, 80) }), rule)?.stores, []);
   const short = await read({ a: failing(200, 0) }, { countedSince: '2026-12-01' });
   assert.equal(find(short, rule), undefined, 'the period before is not complete');
-  assert.ok(short.parts.failures.state === 'read' && short.parts.failures.times.before === null);
+  assert.ok(short.parts.failures.state === 'read' && short.parts.failures.per100.before === null);
 });
 
 test('most leave at one step only from 100, and 10 points ahead of the next', async () => {
@@ -528,7 +528,7 @@ test('how far new stores are, how fast they sell, who stays and how much hangs o
     firstOrder.days.map(({ days }) => days),
     [0, 1, 2, 3, 4, 5, 6, 7, 40],
   );
-  assert.equal(firstOrder.median, 4);
+  assert.deepEqual([firstOrder.of, firstOrder.median], [10, 4]);
   assert.ok(staying.state === 'read');
   assert.deepEqual(
     staying.months.map(({ month, here, stores: all, gone }) => [
@@ -579,7 +579,7 @@ test('what is too early says what it needs, and one store shows its own steps', 
   );
   assert.ok(found.parts.shoppers.state === 'read' && found.parts.failures.state === 'read');
   assert.deepEqual(found.parts.shoppers.now.ended, { part: 0, of: 14, percent: null });
-  assert.deepEqual([found.parts.failures.times.now, found.parts.failures.per100.now], [1, null]);
+  assert.deepEqual([found.parts.failures.times, found.parts.failures.per100.now], [1, null]);
   assert.deepEqual(found.parts.refused, { state: 'read', stores: 0, reasons: [] });
   const quiet = await read({ a: {} });
   assert.deepEqual(
@@ -809,4 +809,10 @@ test('a link names up to 50 stores, and above that opens all of them in that ord
   );
   assert.equal(chosenHref(query, stores, 'change'), '/stores?plan=pro&days=7&sort=change');
   assert.equal(chosenHref(query, stores, '-change'), '/stores?plan=pro&days=7&sort=-change');
+});
+
+test('a moment late in the evening is on the day of the charts, not on that of Amsterdam', () => {
+  assert.equal(chartDay('2026-12-20T23:30:00Z', now), '20 Dec');
+  assert.equal(chartDay('2026-12-21T00:00:00Z', now), '21 Dec');
+  assert.equal(chartDay('2025-12-20T23:30:00Z', now), '20 Dec 2025');
 });

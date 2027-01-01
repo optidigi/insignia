@@ -15,3 +15,8 @@ const month = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short'
 export const monthName = (yearMonth: string) => month.format(new Date(`${yearMonth}-01`));
 /** "29 Dec" */
 export const dayName = (day: string) => short.format(new Date(day));
+/** The day on which the charts count a moment, with the year when it is long ago. */
+export function chartDay(time: string, now: Date): string {
+  const day = utcDay(new Date(time));
+  return now.getTime() - Date.parse(day) < 300 * DAY ? dayName(day) : `${dayName(day)} ${day.slice(0, 4)}`;
+}

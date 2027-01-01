@@ -200,6 +200,13 @@ test('the menu has App and Website under Analytics, open on both', async () => {
     (await menuOf('/test')).pages.map(([href]) => href),
     ['/test/analytics', '/test/website'],
   );
+  assert.match((await ask('busy', '/stores')).html, /<a href="\/" class="brand" aria-label="Insignia, home"/);
+  const linksOn = async (path: string) => (await menuOf(path)).pages.map(([href]) => href);
+  assert.deepEqual(await linksOn('/stores?days=7'), ['/analytics?days=7', '/website?days=7']);
+  assert.deepEqual(await linksOn('/analytics?days=90&plan=pro'), ['/analytics', '/website?days=90']);
+  for (const path of ['/website?days=7', '/website/visitors?days=7&show=clicked'])
+    assert.equal((await linksOn(path))[0], '/analytics?days=7');
+  assert.equal((await linksOn('/website/visitors?days=7'))[1], '/website?days=7');
 });
 
 test('the search finds both parts of Analytics by name', async () => {
@@ -247,7 +254,7 @@ test('a link says how many stores only when it shows just those', async () => {
   assert.match(await partOf(''), /\d+\s*<a class="tap" href="\/stores\?sort=change">more up/);
   assert.match(
     textOf(await partOf('?part=growth')),
-    /Days to the first order Half sell within \d+ days\. \d+ stores that sold/,
+    /Days to the first order \d+ of \d+ stores sold\. Half of those within \d+ days\./,
   );
 });
 
@@ -284,7 +291,7 @@ test('Analytics says what it can’t know, and what is too early to say', async 
   assert.match(await read('busy', '/analytics?plan=pro'), /stores? left out ?: plan unknown/);
   assert.match(
     await read('busy', '/analytics?part=income'),
-    /\$1,480 per 30 days was \$1,\d+ List price, before discounts and Shopify’s share .* Change Started paying \d+ \+\$\d+ Upgraded 2 \+\$40 Downgraded \$0 Stopped paying \d −\$\d+ Total \+\$\d+ Plans 24 of 50 stores pay\. 7 plans unknown\. .* Stops paying soon 2 stores cancelled\. oak-street-aprons-sample −\$70 Pro until \d+ \w+ /,
+    /\$1,480 per 30 days was \$1,\d+ List price, before discounts and Shopify’s share .* Change Started paying \d+ \+\$\d+ Upgraded 2 \+\$40 Downgraded \$0 Stopped paying \d −\$\d+ Total \+\$\d+ Plans 24 of 50 stores pay\. 7 plans unknown\. .* Stops paying soon 2 stores stop paying\. oak-street-aprons-sample −\$70 Pro until \d+ \w+ /,
   );
   assert.match(
     await read('busy', '/analytics?store=quarry-climbing-sample&part=income'),
@@ -296,7 +303,7 @@ test('Analytics says what it can’t know, and what is too early to say', async 
   );
   assert.match(
     await read('busy', '/analytics?part=income&plan=pro'),
-    /\$980 per 30 days List price.* Change Unknown with this filter\. Stops paying soon 1 store cancelled/,
+    /\$980 per 30 days List price.* Change Unknown with this filter\. Stops paying soon 1 store stops paying/,
   );
   assert.match(
     await read('busy', '/analytics?part=growth'),

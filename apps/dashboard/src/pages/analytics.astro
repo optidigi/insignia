@@ -95,7 +95,7 @@ const names = { overview: 'Overview', growth: 'Growth', shoppers: 'Shoppers', in
                   {
                     parts.firstOrder.state === 'read' && parts.firstOrder.median !== null && (
                       <Panel title="Days to the first order">
-                        <Fragment slot="answer"><b>Half sell within {count(parts.firstOrder.median, 'day')}.</b> {count(parts.firstOrder.days.length, 'store')} that sold</Fragment>
+                        <Fragment slot="answer"><b>{parts.firstOrder.days.length.toLocaleString('en-GB')} of {count(parts.firstOrder.of, 'store')} sold.</b> {`${parts.firstOrder.days.length === 1 ? 'After' : 'Half of those within'} ${count(parts.firstOrder.median, 'day')}.`}</Fragment>
                         <FirstOrders days={parts.firstOrder.days} median={parts.firstOrder.median} />
                       </Panel>
                     )

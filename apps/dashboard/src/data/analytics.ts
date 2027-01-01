@@ -81,7 +81,7 @@ export type Parts = {
   shoppers: Part<{ now: ShopperNumbers; before: ShopperNumbers | null; orders: number }>;
   /** `per100`: how many per 100 openings, from 100 on. `most`: the five most frequent. */
   failures: Part<{
-    times: { now: number; before: number | null };
+    times: number;
     per100: { now: number | null; before: number | null };
     most: FailureCount[];
   }>;
@@ -99,9 +99,9 @@ export type Parts = {
   }>;
   /** At how many stores publishing was refused, and why. */
   refused: Part<{ stores: number; reasons: { name: string; stores: StoreRef[] }[] }>;
-  /** Of the stores that came over 30 days ago, without those that went away and came back. `days`: of each that sold, the fastest first.
-   * `median` is about those. */
-  firstOrder: Part<{ median: number | null; days: WaitingStore[] }>;
+  /** `of`: the stores that came over 30 days ago, without those that went away and came back. `days`: of each that sold,
+   * the fastest first. `median` is about those. */
+  firstOrder: Part<{ of: number; median: number | null; days: WaitingStore[] }>;
   /** Of the stores that sold in the period before. `removed`: how many of `stopped` left. `erased`: how many more left
    * since then and are erased, so that nobody knows whether they sold. */
   kept: Part<{ again: Share; stopped: StoreRow[]; removed: number; erased: number }>;
@@ -132,7 +132,7 @@ export type Analytics = Pick<StoreNumbers, 'span' | 'installed' | 'all' | 'planU
   added: Compared & { removed: Compared | null; days: StoreDay[]; here: StoreRow[]; left: StoreRow[] };
   cart: Exclude<Cart, { state: 'read' }> | ({ state: 'read'; movement: Movement | null } & CartNumbers);
   /** In USD per 30 days, at list price. It is "at most" only without `unknown`: installed stores of which we don't know
-   * whether they pay. `stopping`: they cancelled, the first to stop first. */
+   * whether they pay. `stopping`: they pay until a day that is known, the first to stop first. */
   income: { total: number; paying: Share; unknown: StoreRef[]; stopping: Stopping[]; history: IncomeHistory };
   /** Of the installed stores, also the empty ones. `free`: on a paid plan without paying. */
   plans: { stores: { plan: Plan | 'unknown'; stores: StoreRef[] }[]; free: StoreRef[] };
@@ -230,16 +230,15 @@ function shopperParts(
   const failures = countFailures(shoppers.map((one) => one.now));
   const earlier = countFailures(shoppers.map((one) => one.before));
   const times = sum(failures.map((one) => one.times));
-  const timesBefore = sum(earlier.map((one) => one.times));
   const per100 = (count: number, opened: number) => (opened >= 100 ? Math.round((1000 * count) / opened) / 10 : null);
   return {
     shoppers: now.steps.opened ? { state: 'read', now, before, orders } : early(1, 'openings', 0),
     failures: {
       state: 'read',
-      times: { now: times, before: before && timesBefore },
+      times,
       per100: {
         now: per100(times, now.steps.opened),
-        before: before && per100(timesBefore, before.steps.opened),
+        before: before && per100(sum(earlier.map((one) => one.times)), before.steps.opened),
       },
       most: failures.slice(0, 5).map(({ failure, times: count }) => ({
         failure,
@@ -432,6 +431,7 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
     const [low, high] = [days[Math.ceil(days.length / 2) - 1], days[Math.floor(days.length / 2)]];
     return {
       state: 'read',
+      of: old.length,
       median: low && high ? Math.round((low.days + high.days) / 2) : null,
       days,
     };

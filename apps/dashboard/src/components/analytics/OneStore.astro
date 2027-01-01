@@ -2,7 +2,8 @@
 import Done from '@lucide/astro/icons/check';
 import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
-import { count, shortDay } from '../../lib/format.ts';
+import { chartDay } from '../../lib/days.ts';
+import { count } from '../../lib/format.ts';
 import { planText } from '../../lib/words.ts';
 import StoresLink from '../StoresLink.astro';
 
@@ -17,12 +18,12 @@ const now = Astro.locals.data.now();
 const sold =
   firstOrder &&
   (firstOrder.days === null
-    ? shortDay(firstOrder.at, now)
+    ? chartDay(firstOrder.at, now)
     : firstOrder.days
       ? `after ${count(firstOrder.days, 'day')}`
       : 'the same day');
 const steps: [name: string, done: boolean, when?: string | null][] = [
-  ['Installed', true, shortDay(store.firstInstalledAt, now)],
+  ['Installed', true, chartDay(store.firstInstalledAt, now)],
   ['Set up', store.setUpProducts > 0],
   ['Product live', store.liveProducts > 0],
   ['First order', sold !== null, sold],
