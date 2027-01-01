@@ -18,6 +18,23 @@ async function toQuestion(page: Page) {
   await page.locator('#features').scrollIntoViewIfNeeded();
   await question(page).waitFor();
 }
+/** In a browser the cookie of another tab can come a few milliseconds after its message. */
+const delayCookies = (page: Page) =>
+  page.evaluate(() => {
+    const { get, set } = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie')!;
+    let known = get!.call(document);
+    const read = () => {
+      known = get!.call(document);
+    };
+    setInterval(read, 200);
+    Object.defineProperty(document, 'cookie', {
+      get: () => known,
+      set(value) {
+        set!.call(document, value);
+        read();
+      },
+    });
+  });
 async function openPanel(page: Page) {
   await page.locator('footer').getByRole('button', { name: 'Cookies' }).click();
   return page.getByRole('dialog', { name: 'Cookies and statistics' });
@@ -204,6 +221,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     const other = await site.context.newPage();
     await other.goto(ADDRESS);
     await toQuestion(other);
+    await delayCookies(other);
     await question(page).getByRole('button', { name: 'Accept' }).click();
     await until(() => site.posthog.length > 0, 'nothing followed the yes');
     await question(other).waitFor({ state: 'detached' });
@@ -211,12 +229,13 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     const from = (path: string) => site.posthog.filter(({ properties }) => properties.$pathname === path).length;
     await until(() => from('/terms') > 0, 'the other tab was not followed');
 
+    await delayCookies(page);
     const panel = await openPanel(other);
     await panel.getByRole('switch', { name: /Statistics/ }).click();
     await panel.getByRole('button', { name: 'Save' }).click();
     await panel.waitFor({ state: 'detached' });
     assert.deepEqual(site.withdrawn, site.agreed);
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1000);
     const before = site.posthog.length;
     await page.locator('footer').scrollIntoViewIfNeeded();
     await page.locator('h1').click();

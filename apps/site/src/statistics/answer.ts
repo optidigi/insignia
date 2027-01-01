@@ -86,16 +86,21 @@ export function resume() {
 }
 
 const tabs = new BroadcastChannel('insignia_choice');
-tabs.onmessage = () => {
-  if (sending) latest = choice();
+function look() {
   stopIfEnded();
   changed();
+}
+tabs.onmessage = ({ data }: MessageEvent<Answer>) => {
+  if (sending) latest = data;
+  look();
+  // The message can arrive a few milliseconds before the cookie.
+  setTimeout(look, 500);
 };
 export function answer(next: Answer, place: SiteProperties<'site_consent_chosen'>['place']) {
   const before = choice();
   const { statistics, recordings } = next;
   keep(next);
-  tabs.postMessage('');
+  tabs.postMessage({ statistics, recordings, counting: next.counting });
   stopIfEnded();
   if (!before.made || before.statistics !== statistics || before.recordings !== recordings) {
     const no = before.statistics ? 'withdrawn' : 'none';
