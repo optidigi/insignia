@@ -14,7 +14,8 @@ const unavailable = (): never => {
 };
 
 type Input = { env: NodeJS.ProcessEnv; fetch?: typeof fetch };
-function personsApi({ env, fetch: send = fetch }: Input, key: string | undefined, project: string | undefined) {
+function personsApi({ env, fetch: send = fetch }: Input, project: string | undefined) {
+  const key = env.POSTHOG_DELETION_KEY;
   if (!key || !project || !/^[1-9][0-9]*$/.test(project)) throw new Error('PostHog deletion is not configured');
   // PostHog takes events on another host than its API.
   const host = posthogHost(env).replace(/\.i\.posthog\.com$/, '.posthog.com');
@@ -78,7 +79,7 @@ export function createAnalyticsDeletion(
       const claimed = await store.claimDeletion();
       if (!claimed) return;
       const { analyticsId, personUuid } = claimed;
-      const call = personsApi(input, input.env.POSTHOG_DELETION_KEY, input.env.POSTHOG_PROJECT_ID);
+      const call = personsApi(input, input.env.POSTHOG_PROJECT_ID);
       const ids = await personsOf(call, analyticsId);
       const last = ids.at(-1);
       if (last) {
@@ -105,7 +106,7 @@ export function createVisitorDeletion(
       await visitors.forget();
       const ids = await visitors.claimDeletions(PAGE);
       if (!ids.length) return;
-      const call = personsApi(input, env.POSTHOG_SITE_KEY, env.POSTHOG_SITE_PROJECT_ID);
+      const call = personsApi(input, env.POSTHOG_SITE_PROJECT_ID);
       const answer = (await call('bulk_delete/', {
         method: 'POST',
         body: JSON.stringify({ distinct_ids: ids, delete_events: true, delete_recordings: true }),
