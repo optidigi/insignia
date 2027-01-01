@@ -203,6 +203,18 @@ test('all time begins where the chosen stores do, without a period before', asyn
   assert.deepEqual(await read(['fresh']), ['2026-12-20', 8, { now: 0, before: null }, 1]);
 });
 
+test('with all time designs in the cart begin where the chosen stores do, when that is after counting began', async () => {
+  const at = '2027-05-20T10:00:00Z';
+  const source = createSampleSource('busy', () => new Date('2027-06-15T12:00:00Z'));
+  const stores = (await source.stores()).slice(0, 1).map((store) => ({ ...store, firstInstalledAt: at }));
+  const board = createDashboard({ ...source, countedSince: '2026-12-29', stores: async () => stores }, 'live');
+  const query = { filter: { stores: [shortDomain(stores[0]?.domain ?? '')] }, period: 'all' } as const;
+  for (const cart of [await board.cart(query), (await board.analytics(query)).cart]) {
+    assert.ok(cart.state === 'read');
+    assert.deepEqual([cart.since, cart.days.length], ['2027-05-20', 26]);
+  }
+});
+
 test('a chart has a bar per day, week or month, and says when the last month isn’t over', () => {
   const bars = (first: string, until: string, single?: number) => {
     const { per, parts } = partsOf(

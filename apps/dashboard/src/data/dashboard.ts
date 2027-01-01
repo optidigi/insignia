@@ -356,10 +356,10 @@ export function createDashboard(source: Source, view: View): DashboardData {
   const useSpan = (period: Period) => countedSpan(spanOf(now(), period, source.countedSince), source.countedSince);
   const designerUse = async ({ before, from, until }: Span): Promise<DesignerUse> =>
     from < until ? source.designerUse({ before, from, until }) : { state: 'read', stores: [] };
-  function cartOf(matched: Match['matched'], use: DesignerUse, span: ReturnType<typeof countedSpan>): Cart {
+  function cartOf({ matched, span }: Pick<Match, 'matched' | 'span'>, use: DesignerUse): Cart {
     if (use.state !== 'read') return use;
     const stores = matched.map(({ store }) => store);
-    return { state: 'read', ...countCart(use.stores, stores, span) };
+    return { state: 'read', ...countCart(use.stores, stores, countedSpan(span, source.countedSince)) };
   }
   async function marksOf({ matched, span }: Pick<Match, 'matched' | 'span'>) {
     const [settings, events] = await Promise.all([switches(), history()]);
@@ -676,9 +676,8 @@ export function createDashboard(source: Source, view: View): DashboardData {
     changeGroup: (id, stores) => thenForget(source.changeGroup(id, stores)),
     stores: async (query) => (await countMatched(query)).numbers,
     async cart(query) {
-      const span = useSpan(query.period);
-      const [{ matched }, use] = await Promise.all([match(query), designerUse(span)]);
-      return cartOf(matched, use, span);
+      const [found, use] = await Promise.all([match(query), designerUse(useSpan(query.period))]);
+      return cartOf(found, use);
     },
     marks: async (query) => marksOf(await match(query)),
     async website(period) {
@@ -693,16 +692,17 @@ export function createDashboard(source: Source, view: View): DashboardData {
       return countWebsite(use, { ...newStores, from: added.from }, span);
     },
     async analytics(query): Promise<Analytics> {
-      const span = useSpan(query.period);
+      const asked = useSpan(query.period);
       const [{ matched, erased, numbers }, use, refusals, planChanges, problems] = await Promise.all([
         countMatched(query),
-        designerUse(span),
-        span.from < span.until
-          ? source.refusals({ from: span.from, until: span.until })
+        designerUse(asked),
+        asked.from < asked.until
+          ? source.refusals({ from: asked.from, until: asked.until })
           : ({ state: 'read', stores: [] } as const),
         source.planChanges(),
         everyProblem(),
       ]);
+      const { span } = numbers;
       return countAnalytics({
         filter: query.filter,
         numbers,
@@ -716,14 +716,14 @@ export function createDashboard(source: Source, view: View): DashboardData {
           uninstallReason: store.uninstallReason,
         })),
         erased,
-        cart: cartOf(matched, use, span),
+        cart: cartOf({ matched, span }, use),
         use,
-        useSpan: span,
+        useSpan: countedSpan(span, source.countedSince),
         refusals,
         planChanges: planChanges.filter(here),
-        planChangesSince: planChanges[0]?.at.slice(0, 10) ?? numbers.span.until,
+        planChangesSince: planChanges[0]?.at.slice(0, 10) ?? span.until,
         problems,
-        marks: await marksOf({ matched, span: numbers.span }),
+        marks: await marksOf({ matched, span }),
         now: now(),
       });
     },
