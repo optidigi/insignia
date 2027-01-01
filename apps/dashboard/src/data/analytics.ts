@@ -72,7 +72,7 @@ export type Early = { needs: number; of: Need; has: number };
 export type Part<Found> =
   ({ state: 'read' } & Found) | ({ state: 'early' } & Early) | { state: 'filter' } | { state: 'off' | 'failed' };
 export type Parts = {
-  /** `orders`: of the same stores on the same days. */
+  /** `orders`: of the same stores on the same days, so none from after a store turned statistics off. */
   shoppers: Part<{ now: ShopperNumbers; before: ShopperNumbers | null; orders: number }>;
   /** `per100`: how many per 100 openings, from 100 on. `most`: the five most frequent. */
   failures: Part<{
@@ -87,7 +87,7 @@ export type Parts = {
     came: StoreRef[];
     setUp: StoreRef[];
     live: StoreRef[];
-    /** Of whom a shopper opened the Designer. Null when that wasn't counted from their first day. */
+    /** Of whom a shopper opened the Designer. Null when that wasn't counted, or not from their first day. */
     opened: StoreRef[] | null;
     sold: StoreRef[];
     left: number;
@@ -148,6 +148,7 @@ export type AnalyticsFacts = {
     perDay: { [day: string]: number };
     firstOrderAt: string | null;
     analyticsId: string | null;
+    statistics: boolean;
   }[];
   erased: readonly ErasedStore[];
   cart: Cart;
@@ -370,8 +371,20 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
     return store ? [{ store, added: compareDays(added, useSpan), now, before }] : [];
   });
   const { complete } = useSpan;
-  const counted = new Set(shoppers.map(({ store }) => store.id));
-  const ordered = sum(stores.map(({ row, perDay }) => (counted.has(row.id) ? compareDays(perDay, useSpan).now : 0)));
+  const lastCounted = new Map<string | null, string>(
+    (use.state === 'read' ? use.stores : []).map((one) => [
+      one.analyticsId,
+      Object.keys(one.added).sort().at(-1) ?? '',
+    ]),
+  );
+  const ordered = sum(
+    stores.map(({ analyticsId, statistics, perDay }) => {
+      const last = lastCounted.get(analyticsId);
+      if (last === undefined) return 0;
+      const counted = Object.entries(perDay).filter(([day]) => statistics || day <= last);
+      return compareDays(Object.fromEntries(counted), useSpan).now;
+    }),
+  );
   const usedAt = new Set(shoppers.flatMap(({ store, now }) => (now.opened ? store.id : [])));
 
   const soldBefore = rows.filter((store) => store.orders.before);
@@ -402,7 +415,9 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
       setUp: names(freshHere.filter(({ row }) => row.setUpProducts)),
       live: names(freshHere.filter(({ row }) => row.liveProducts)),
       opened:
-        use.state === 'read' && freshHere.every(({ row }) => dayOf(row.firstInstalledAt) >= useSpan.from)
+        use.state === 'read' &&
+        freshHere.some(({ analyticsId, statistics }) => statistics || lastCounted.has(analyticsId)) &&
+        freshHere.every(({ row }) => dayOf(row.firstInstalledAt) >= useSpan.from)
           ? names(freshHere.filter(({ row, firstOrderAt }) => usedAt.has(row.id) || firstOrderAt))
           : null,
       sold: names(freshHere.filter(({ firstOrderAt }) => firstOrderAt)),

@@ -691,6 +691,7 @@ export function createDashboard(source: Source, view: View): DashboardData {
           perDay,
           firstOrderAt: store.orders.firstAt,
           analyticsId: store.analyticsId,
+          statistics: store.statistics,
         })),
         erased,
         cart: cartOf(matched, use, span),

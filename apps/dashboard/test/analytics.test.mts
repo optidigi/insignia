@@ -369,6 +369,32 @@ test('live products are of installed stores only, and orders of the stores and d
   assert.equal(shoppers.orders, 7);
 });
 
+test('orders after the cart stop at the last counted day of a store that turned statistics off', async () => {
+  const ordersOf = async (statistics: boolean, lastCounted: number) => {
+    const { shoppers } = (
+      await read(
+        { a: { statistics, orders: [40, 9] } },
+        {
+          designerUse: async () => ({
+            state: 'read',
+            stores: [
+              {
+                analyticsId: 'a',
+                added: { [ago(20).slice(0, 10)]: 3, [ago(lastCounted).slice(0, 10)]: 0 },
+                now: { ...none, opened: 5 },
+                before: none,
+              },
+            ],
+          }),
+        },
+      )
+    ).parts;
+    return shoppers.state === 'read' && shoppers.orders;
+  };
+  // All 40 are of yesterday.
+  assert.deepEqual([await ordersOf(false, 10), await ordersOf(false, 1), await ordersOf(true, 10)], [0, 40, 40]);
+});
+
 test('a new store’s Designer was opened when it was counted or sold, and isn’t known from before counting', async () => {
   const came = (days: number, more: Made = {}): Made => ({
     firstInstalledAt: ago(days),
@@ -388,6 +414,8 @@ test('a new store’s Designer was opened when it was counted or sold, and isn�
   assert.deepEqual(await openedAt(), ['opened', 'sold']);
   assert.equal(await openedAt({ countedSince: ago(6).slice(0, 10) }), null);
   assert.equal(await openedAt({ designerUse: async () => ({ state: 'failed' }) }), null);
+  const { newStores } = (await read({ off: came(5, { statistics: false, analyticsId: null }) })).parts;
+  assert.ok(newStores.state === 'read' && newStores.opened === null);
 });
 
 test('one store with 40% of all orders stands out from 5 stores and 50 orders', async () => {

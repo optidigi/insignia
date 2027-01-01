@@ -23,6 +23,7 @@ import Tabs from '../components/Tabs.astro';
 import type { Parts } from '../data/analytics.ts';
 import Layout from '../layouts/Layout.astro';
 import { earlyText } from '../lib/analytics.ts';
+import { dayName } from '../lib/days.ts';
 import { count } from '../lib/format.ts';
 import { analyticsHref, PARTS, readStores } from '../lib/stores.ts';
 
@@ -86,13 +87,13 @@ const names = { overview: 'Overview', growth: 'Growth', shoppers: 'Shoppers', in
                 <Fragment>
                   {one && <section class="card question"><OneStore query={view} one={one} /></section>}
                   {panels.newStores && <NewStores query={view} found={found} />}
-                  <Refused query={view} refused={parts.refused} />
+                  <Refused query={view} found={found} />
                   {panels.staying && <Staying query={view} found={found} />}
                   {parts.liveProducts.state === 'read' && <LiveProducts query={view} installed={installed} groups={parts.liveProducts.groups} biggest={parts.biggest} />}
                   {
                     parts.firstOrder.state === 'read' && parts.firstOrder.median !== null && (
                       <Panel title="Days to the first order">
-                        <Fragment slot="answer"><b>Half sell within {count(parts.firstOrder.median, 'day')}.</b> {count(parts.firstOrder.days.length, 'store')}</Fragment>
+                        <Fragment slot="answer"><b>Half sell within {count(parts.firstOrder.median, 'day')}.</b> {count(parts.firstOrder.days.length, 'store')} that sold</Fragment>
                         <FirstOrders days={parts.firstOrder.days} median={parts.firstOrder.median} />
                       </Panel>
                     )
@@ -116,6 +117,7 @@ const names = { overview: 'Overview', growth: 'Growth', shoppers: 'Shoppers', in
               </Fragment>
             )
           }
+          {part === 'shoppers' && cart.state === 'read' && cart.added && cart.since && <p class="note mt-4!">Counted since {dayName(cart.since)}.</p>}
           {planUnknown.length > 0 && <p class="note mt-4!"><CountLink query={{ filter: {}, period }} stores={planUnknown} order="-plan"><Fragment slot="count">{count(planUnknown.length, 'store')}</Fragment>left out</CountLink>: plan unknown.</p>}
           {notCounted && off.length > 0 && <p class="note mt-4!"><CountLink query={view} stores={off} order={null}><Fragment slot="count">{count(off.length, 'store')}</Fragment>{off.length === 1 ? 'has' : 'have'} statistics off</CountLink>: shoppers not counted.</p>}
         </Fragment>

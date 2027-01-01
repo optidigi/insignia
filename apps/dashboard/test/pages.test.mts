@@ -206,7 +206,10 @@ test('a link says how many stores only when it shows just those', async () => {
   assert.match(textOf(mainOf((await ask('many', link)).html)), new RegExp(`${amount} of [\\d,]+ stores`));
   assert.match(main, /<b>\d+<\/b>\s*<a class="tap" href="\/stores\?sort=-plan">Unknown/);
   assert.match(await partOf(''), /\d+\s*<a class="tap" href="\/stores\?sort=change">more up/);
-  assert.match(textOf(await partOf('?part=growth')), /Days to the first order Half sell within \d+ days\. \d+ stores/);
+  assert.match(
+    textOf(await partOf('?part=growth')),
+    /Days to the first order Half sell within \d+ days\. \d+ stores that sold/,
+  );
 });
 
 test('Analytics says what it can’t know, and what is too early to say', async () => {
@@ -226,15 +229,15 @@ test('Analytics says what it can’t know, and what is too early to say', async 
   assert.match(one, /No big changes in these 30 days\. Shoppers counted since/);
   assert.match(
     await read('one', '/analytics?part=shoppers'),
-    /Where shoppers stop 2 of 11 end in the cart\. .* Orders \d+ Unknown how it ended: \d+\. Problems for shoppers None known in these 30 days\./,
+    /Where shoppers stop 2 of 11 end in the cart\. .* Orders \d+ Unknown how it ended: \d+\. Problems for shoppers None known in these 30 days\. Counted since \d+ \w+\./,
   );
   assert.match(
     await read('one', '/analytics?part=growth'),
-    /This store Installed .* What stops publishing None known in these 30 days\. Not enough data yet New stores 0 new stores/,
+    /This store Installed .* What stops publishing None known in these 30 days\. Counted since \d+ \w+\. Not enough data yet New stores 0 new stores/,
   );
   assert.doesNotMatch(one, /Change per store/);
   assert.match(await read('busy', '/analytics?plan=pro&pays=no&orders=none'), /No stores found .*Show all stores/);
-  for (const choice of ['show=cart', 'part=shoppers'])
+  for (const choice of ['show=cart', 'part=shoppers', 'part=growth'])
     assert.match(
       await read('busy', `/analytics?store=quarry-climbing-sample&${choice}`),
       /Not counted: statistics are off/,
