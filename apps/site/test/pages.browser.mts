@@ -83,7 +83,7 @@ test('every internal link and fragment resolves and theme choice follows page na
     for (const href of await page
       .locator('a[href]')
       .evaluateAll((nodes) => nodes.map((node) => (node as HTMLAnchorElement).href))) {
-      if (href.startsWith(origin)) links.add(href.slice(origin.length));
+      if (href.startsWith(origin)) links.add(href.slice(origin.length).replace(/\?demo=\w+/, ''));
       assert.doesNotMatch(href, /apps\.shopify\.com/);
     }
   }

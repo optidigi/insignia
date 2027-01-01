@@ -8,7 +8,7 @@ import type { Order, Placed, Shown } from './designer';
 import { MerchantDemo } from './merchant/demo';
 import type { Store } from './merchant/model';
 import { lessMotion, motion, slide } from './motion';
-import { Footer, Header, I, type Lang, pathsFor } from './navigation';
+import { Footer, Header, I, type Lang, type OpenDemo, pathsFor } from './navigation';
 import {
   type Art,
   colorNames,
@@ -447,6 +447,19 @@ export function Home({ language }: { language: Lang }) {
     const { theme = 'light' } = document.documentElement.dataset;
     if (session.current?.lang !== lang || session.current.theme !== theme) setViewer(0);
   }
+  function openMerchant() {
+    showMerchant(true);
+  }
+  const openDemo: OpenDemo = { shopper: (event) => open('designer', event), store: openMerchant };
+  // A link on another page opens a demo on arrival.
+  useEffect(() => {
+    const address = new URL(location.href);
+    const demo = address.searchParams.get('demo');
+    if (demo !== 'shopper' && demo !== 'store') return;
+    address.searchParams.delete('demo');
+    history.replaceState(null, '', address);
+    openDemo[demo]();
+  }, []);
   function preview(chosen: Store, event: MouseEvent) {
     keyboard.current = event.detail === 0;
     requestPreviewClose.current = close;
@@ -514,12 +527,12 @@ export function Home({ language }: { language: Lang }) {
   }, []);
   return (
     <>
-      <Header {...{ lang, translated, switchLanguage }} />
+      <Header {...{ lang, translated, switchLanguage, openDemo }} />
       <main id="main">
         <Studio
           {...{ t, data, reset, change, setColor: chooseColor, colorsText, choose, moved, open, error, input, load }}
         />
-        <Sections {...{ t, data, open }} openMerchant={() => showMerchant(true)} />
+        <Sections {...{ t, data, open }} openMerchant={openMerchant} />
       </main>
       <Footer {...{ lang, translated, switchLanguage }} />
       {drop && (
