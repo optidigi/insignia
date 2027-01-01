@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { request } from 'node:http';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PRODUCTION, STAGING } from '../release/profile-fixture.mts';
@@ -48,6 +49,24 @@ test('built application entry preserves Shopify host context and opens merchant 
   const body = await page.text();
   assert.match(body, /shopifycloud\/polaris-2\.0\.js/);
   assert.doesNotMatch(body, /Development preview: draft saves are local/);
+});
+
+test('built application entry answers the website at its own address', async (t) => {
+  const base = await app(t);
+  const post = (path: string) =>
+    new Promise((resolve, reject) => {
+      const headers = {
+        Host: 'insigniacustomizer.com',
+        Origin: 'https://insigniacustomizer.com',
+        'X-Forwarded-Proto': 'https',
+        'Content-Type': 'application/json',
+      };
+      request(base + path, { method: 'POST', headers }, (response) => resolve(response.resume().statusCode))
+        .on('error', reject)
+        .end('{}');
+    });
+  assert.equal(await post('/api/site/events'), 204);
+  assert.equal(await post('/api/site/choice'), 400);
 });
 
 test('missing merchant configuration retains 503 with actual Polaris recovery and no invented host credentials', async (t) => {

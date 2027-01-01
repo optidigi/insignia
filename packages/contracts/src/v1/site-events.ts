@@ -7,7 +7,7 @@ export const SITE_QUESTION_VERSION = 1 as const;
 export const SITE_PAGES = ['home', 'support', 'privacy', 'terms'] as const;
 /** The parts of Home, from top to bottom. */
 export const SITE_SECTIONS = ['top', 'features', 'editor', 'pricing', 'questions', 'end'] as const;
-/** `own`: another page of ours, so the same visit goes on. `unknown`: typed, or the browser doesn't say. */
+/** `own`: another page of ours, a reload or Back, so the same visit goes on. `unknown`: typed, or the browser doesn't say. */
 export const SITE_SOURCES = ['own', 'search', 'ai', 'social', 'shopify', 'other', 'unknown'] as const;
 export const SITE_QUESTIONS = [
   'access',

@@ -129,10 +129,10 @@ const CLASSES: Record<RuntimeErrorClass, Story> = {
     next: 'Check the key in PostHog',
   },
   VISITOR_DELETION_UNAVAILABLE: {
-    title: 'PostHog didn’t delete a website visitor',
-    what: 'Someone withdrew their yes to cookies, and PostHog still has what they did on our website. It is tried again.',
+    title: 'Statistics of a website visitor not deleted',
+    what: 'Someone withdrew their yes to cookies, but their data is still at PostHog. Insignia tries again by itself.',
     state: 'bad',
-    todo: `Check in PostHog that the key of Insignia still works. If it does: ${COPY_REPORT}`,
+    todo: `Check Insignia’s key in PostHog. If it works: ${COPY_REPORT}`,
     next: 'Check the key in PostHog',
   },
   DESIGNER_DAYS_UNAVAILABLE: {
