@@ -1,7 +1,8 @@
 import type { Settings } from './settings.ts';
 
 export const HOST = 'https://eu.posthog.com';
-/** PostHog keeps events for a year on its free plan, and the website's visitors are deleted 12 months after their yes. */
+/** Our own limit on how far back we ask: PostHog keeps events at least this long on every plan, and the website's visitors
+ * are deleted 12 months after their yes. */
 export const KEPT_DAYS = 365;
 
 /** Asks PostHog something about our project. Null without a key; the question fails when it isn't answered in time. */
