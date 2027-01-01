@@ -141,33 +141,29 @@ document.addEventListener('click', (event) => {
 
 /* A choice on a page opens that page again: what was pressed stays on its spot, and so does the keyboard. */
 const PLACE = 'place';
-type Place = { top: number; pressed?: { bar: number | undefined; spot: [number, number] | false } };
-function keepPlace(pressed?: Element) {
-  const place: Place = { top: scrollY };
-  if (pressed) {
-    const { left, top, width, height } = pressed.getBoundingClientRect();
+type Place = { path: string; top: number; pressed?: { text: string | null; top: number; keys: boolean } };
+function keepPlace(link?: HTMLAnchorElement) {
+  const place: Place = { path: link?.pathname ?? location.pathname, top: scrollY };
+  // A cross has no text, and is gone on the next page.
+  if (link?.textContent)
     place.pressed = {
-      bar: pressed.closest('.bar')?.getBoundingClientRect().top,
-      spot: pressed.matches(':focus-visible') && [left + width / 2, top + height / 2],
+      text: link.textContent,
+      top: link.getBoundingClientRect().top,
+      keys: link.matches(':focus-visible'),
     };
-  }
   sessionStorage.setItem(PLACE, JSON.stringify(place));
 }
-function takePlace({ top, pressed }: Place) {
-  let least = top;
-  let to = top;
-  const bar = one('.bar');
-  if (bar && pressed?.bar !== undefined) {
-    // What is above the bar can be higher now. A bar that sticks keeps its spot further down too.
-    least = bar.getBoundingClientRect().top + scrollY - pressed.bar;
-    to = pressed.bar > Number.parseFloat(getComputedStyle(bar).top) + 1 ? least : Math.max(top, least);
-  }
-  // Also when there is less on the page now.
-  if (pressed) document.body.style.minHeight = `${least + innerHeight}px`;
-  scrollTo({ top: to, behavior: 'instant' });
-  if (!pressed?.spot) return;
-  const link = document.elementFromPoint(...pressed.spot)?.closest('a');
-  link?.focus({ preventScroll: true });
+function takePlace({ path, top, pressed }: Place) {
+  if (path !== location.pathname) return;
+  const link = pressed && all<HTMLAnchorElement>('main a').find(({ textContent }) => textContent === pressed.text);
+  scrollTo({ top, behavior: 'instant' });
+  if (!pressed || !link?.checkVisibility()) return;
+  // What is above it can be higher now, and there can be less below it.
+  const moved = () => link.getBoundingClientRect().top - pressed.top;
+  document.body.style.minHeight = `${scrollY + moved() + innerHeight}px`;
+  scrollTo({ top, behavior: 'instant' });
+  scrollBy({ top: moved(), behavior: 'instant' });
+  if (pressed.keys) link.focus({ preventScroll: true });
 }
 const pathOf = (address: string) => address.replace(/[?#].*/, '');
 document.addEventListener('click', (event) => {
@@ -194,7 +190,7 @@ document.addEventListener('submit', async (event) => {
         form.dataset.opens,
         form.closest('dialog'),
       );
-    } else if (form.closest('main') && form.getAttribute('action') === location.pathname) keepPlace(form);
+    } else if (form.closest('main') && form.getAttribute('action') === location.pathname) keepPlace();
     return;
   }
   if (form.dataset.appearance !== undefined && submitter instanceof HTMLButtonElement) {

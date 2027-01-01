@@ -6,7 +6,8 @@ import { type App, startApp } from './app.mts';
 let app: App;
 let browser: Browser;
 before(async () => {
-  [app, browser] = await Promise.all([startApp('astro.sample.config.ts'), chromium.launch()]);
+  app = await startApp('astro.sample.config.ts');
+  browser = await chromium.launch();
 });
 after(() => Promise.all([app?.stop(), browser?.close()]));
 
@@ -118,4 +119,41 @@ test('the keyboard, Back and Forward, and a shared address keep their place', as
   assert.equal(await figures(plain).nth(2).getAttribute('aria-current'), 'true');
   assert.equal(await figures(plain).nth(2).isVisible(), true);
   await plain.context().close();
+});
+
+test('a filter pressed far down a long list shows the short one', async () => {
+  const page = await open(computer);
+  await page.goto(`${app.base}/stores?list=all`);
+  await scrollPage(page, 10_000);
+  await press(page, page.locator('.listing td a', { hasText: /^Free$/ }).last());
+  const { y = 0, height = 0 } = (await page.locator('.listing').boundingBox()) ?? {};
+  assert.ok(y + height > 200, `the list ends at ${y + height}`);
+  await page.context().close();
+});
+
+test('a filter chosen with the keyboard puts the focus on nothing else', async () => {
+  const page = await open(computer);
+  await page.goto(`${app.base}/stores`);
+  await page.locator('.add summary').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.add .menu a', { hasText: /^Pro$/ }).focus();
+  const opened = page.waitForEvent('load');
+  await page.keyboard.press('Enter');
+  await opened;
+  assert.equal(new URL(page.url()).search, '?plan=pro');
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'BODY');
+  await page.context().close();
+});
+
+test('a page that was stopped leaves no place for another one', async () => {
+  const page = await open(computer);
+  await page.goto(`${app.base}/analytics`);
+  await scrollPage(page, 100);
+  await page.route('**/analytics?show=selling', () => {});
+  const asked = page.waitForRequest('**/analytics?show=selling');
+  await figures(page).nth(1).click({ noWaitAfter: true });
+  await asked;
+  await page.goto(`${app.base}/stores`);
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await page.context().close();
 });
