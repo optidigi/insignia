@@ -10,6 +10,7 @@ import {
   chooseVisitors,
   countryName,
   deviceNames,
+  ONLY,
   oneSourceNames,
   stepNames,
   WHO,
@@ -17,7 +18,7 @@ import {
   whoNames,
 } from '../../lib/website.ts';
 
-/** Everyone who allowed cookies, the last seen first. What one visitor did is in PostHog. */
+/** Everyone who allowed statistics, the last seen first. What one visitor did is in PostHog. */
 const { data, inView } = Astro.locals;
 const query = Astro.url.searchParams;
 const { period, whole } = readStores(query);
@@ -29,7 +30,8 @@ const chosen = chooseVisitors(read?.visitors ?? [], show);
 const MOST = 500;
 const shown = chosen.slice(0, whole ? MOST : 25);
 const note = [
-  'only with cookies',
+  ONLY,
+  shown.length && 'source: only with Marketing on',
   shown.length && 'opens in PostHog',
   whole && chosen.length > MOST && `newest ${MOST}`,
 ];
@@ -40,7 +42,7 @@ const text = (value: number) => value.toLocaleString('en-GB');
 
 <Frame found={found} period={period} part="visitors">
   {read ? <Fragment>
-  <Heading title={`${amountText(chosen.length, read.full)} ${chosen.length === 1 ? 'visitor' : 'visitors'}`} note={note.filter(Boolean).join(' · ')}>
+  <Heading title={read.visitors.length ? `${amountText(chosen.length, read.full)} ${chosen.length === 1 ? 'visitor' : 'visitors'}` : 'Visitors'} note={note.filter(Boolean).join(' · ')}>
     <nav aria-label="Which visitors" class="period">
       {WHO.map((who) => <a href={inView(websiteHref('visitors', period, { show: who }))} aria-current={who === show ? 'true' : undefined}>{whoNames[who]}</a>)}
     </nav>

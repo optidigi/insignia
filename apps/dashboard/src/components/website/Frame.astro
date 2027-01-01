@@ -30,7 +30,7 @@ const allowed = found.state === 'read' && found.allowed.state === 'read' ? found
       )
     }
     <Fragment slot="bar">
-      <Tabs label="Show" items={[{ href: websiteHref('overview', period), name: 'Overview', current: part === 'overview' }, { href: websiteHref('visitors', period), name: 'Visitors', count: allowed ? amountText(allowed.visitors.length, allowed.full) : undefined, current: part === 'visitors' }]} />
+      <Tabs label="Show" items={[{ href: websiteHref('overview', period), name: 'Overview', current: part === 'overview' }, { href: websiteHref('visitors', period), name: 'Visitors', count: allowed?.visitors.length ? amountText(allowed.visitors.length, allowed.full) : undefined, current: part === 'visitors' }]} />
       <Period period={period} link={(days) => websiteHref(part, days)} />
     </Fragment>
     {(found.state === 'off' || found.state === 'failed') && <div class="card plot"><NotRead state={found.state} /></div>}

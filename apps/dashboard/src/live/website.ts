@@ -1,4 +1,4 @@
-import { SITE_SECTIONS, SITE_SOURCES, type SiteEventName, type SiteProperties } from '@insignia/contracts';
+import { SITE_SECTIONS, type SiteEventName, type SiteProperties } from '@insignia/contracts';
 import type { Span } from '../data/numbers.ts';
 import type { AllowedUse, EventCount, Source, Stay, VisitGroup, Visitor, WebsiteUse } from '../data/website.ts';
 import { addDays } from '../lib/days.ts';
@@ -45,26 +45,29 @@ const eventsQuestion = (span: Span) => `
 const MOST = 5000;
 const ALLOWED = `match(distinct_id, '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')`;
 const short = (property: string) => `substring(toString(properties.${property}), 1, 80)`;
-/** Visitors are deleted after 13 months. */
-const KEPT_DAYS = 396;
+/** PostHog deletes visitors 12 months after their yes. */
+const KEPT_DAYS = 365;
 const SECONDS = [...SITE_SECTIONS, 'designer_demo', 'order_files_demo', 'editor_demo', 'page'];
 /** A visit reports what is new each time its tab is hidden, at most 5 minutes per part. */
 const staysQuestion = ({ from, until }: Span) => `
-  SELECT argMaxIf(ended, at, ended != ''),
+  SELECT argMaxIf(ended, at, notEmpty(ended)),
     ${SECONDS.map((name) => `sumIf(s_${name}, s_${name} >= 0 AND s_${name} <= 300)`).join(', ')}
   FROM (
     SELECT uuid, any(toString(properties.$session_id)) AS visit, any(timestamp) AS at, any(${short('last_section')}) AS ended,
       ${SECONDS.map((name) => `any(toInt(properties.seconds_${name})) AS s_${name}`).join(', ')}
     FROM events
-    WHERE event = 'web_sections_read' AND ${ALLOWED} AND toString(properties.$session_id) != '' AND ${during(from, until)}
+    WHERE event = 'web_sections_read' AND ${ALLOWED} AND notEmpty(toString(properties.$session_id)) AND ${during(from, until)}
     GROUP BY uuid
   )
   GROUP BY visit
   LIMIT ${MOST}`;
-const latest = (property: string) => `argMaxIf(${short(property)}, timestamp, toString(properties.${property}) != '')`;
+const latest = (property: string) =>
+  `argMaxIf(${short(property)}, timestamp, notEmpty(toString(properties.${property})))`;
+/** Which campaign or website brought them. PostHog has neither without Marketing. */
+const FROM = `if(notEmpty(toString(properties.utm_source)), ${short('utm_source')}, ${short('$referring_domain')})`;
 const visitorsQuestion = ({ from, until }: Span) => `
   SELECT distinct_id, ${latest('$geoip_country_code')}, ${latest('$geoip_city_name')}, ${latest('$device_type')},
-    argMinIf(${short('source')}, timestamp, toString(properties.source) NOT IN ('', 'own')),
+    argMinIf(${FROM}, timestamp, notEmpty(${FROM}) AND ${FROM} NOT IN ('$direct', 'insigniacustomizer.com')),
     uniq(properties.$session_id), toUnixTimestamp(max(timestamp)) AS newest,
     countIf(event = 'web_button_pressed' AND toString(properties.button) != 'email' AND timestamp >= ${moment(from)}),
     countIf(event = 'web_section_seen' AND toString(properties.section) = 'pricing' AND timestamp >= ${moment(from)}),
@@ -93,7 +96,7 @@ type VisitorRow = [
   country: Text,
   city: Text,
   device: Text,
-  source: Text,
+  from: Text,
   visits: number,
   last: number,
   clicked: number,
@@ -112,12 +115,17 @@ const oneOf = <Value extends string>(values: readonly Value[], text: Text) =>
   values.find((value) => value === text) ?? null;
 const readDevice = (text: Text): Visitor['device'] =>
   text === 'Desktop' ? 'computer' : text === 'Mobile' ? 'phone' : null;
-const readSource = (text: Text): Visitor['source'] => {
-  const source = oneOf(SITE_SOURCES, text);
-  return source === 'own' ? null : source;
-};
+/** The same names as on the website (`apps/site/src/statistics/report.ts`), which tells the kind only in everyone's events. */
+const SOURCES: [Source, string][] = [
+  ['ai', 'chatgpt|openai|perplexity|claude|gemini|copilot'],
+  ['search', 'google|bing|duckduckgo|yahoo|ecosia|startpage|qwant|brave|baidu|yandex'],
+  ['social', 'facebook|instagram|threads|linkedin|lnkd|reddit|youtube|tiktok|pinterest|twitter|x\\.com|t\\.co'],
+  ['shopify', 'shopify'],
+];
+const readSource = (from: Text): Visitor['source'] =>
+  from ? (SOURCES.find(([, names]) => new RegExp(`(^|\\.)(${names})(\\.|$)`, 'i').test(from))?.[0] ?? 'other') : null;
 
-/** What visitors did on our own website: from everyone, and from those who allowed cookies. */
+/** What visitors did on our own website: from everyone, and from those who allowed statistics. */
 export function createWebsiteReader(posthog: PostHog, site: PostHog, now = Date.now) {
   async function rows<Row extends readonly unknown[]>(
     from: NonNullable<PostHog>,
@@ -147,12 +155,12 @@ export function createWebsiteReader(posthog: PostHog, site: PostHog, now = Date.
           }),
         ),
         visitors: visitors.map(
-          ([id, country, city, device, source, visits, last, clicked, prices, demos]): Visitor => ({
+          ([id, country, city, device, from, visits, last, clicked, prices, demos]): Visitor => ({
             url: person(id),
             country: country || null,
             city: city || null,
             device: readDevice(device),
-            source: readSource(source),
+            source: readSource(from),
             visits,
             lastAt: new Date(last * 1000).toISOString(),
             step: clicked ? 'clicked' : prices ? 'prices' : demos ? 'demo' : 'visited',

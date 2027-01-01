@@ -7,7 +7,7 @@ export type Settings = {
   database: string;
   /** A key that may read error tracking and query events. */
   posthog: { key: string; project: string } | null;
-  /** The same key, for the project of our own website's visitors who allowed cookies. */
+  /** The same key, for the project of our own website's visitors who allowed statistics. */
   sitePosthog: { key: string; project: string } | null;
   /** Where the server's monitor writes its counts. */
   monitor: string | null;

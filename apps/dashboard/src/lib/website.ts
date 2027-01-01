@@ -5,6 +5,8 @@ import { fullDay } from './days.ts';
 
 /** What the main button of our website says. */
 export const GOAL = 'Request access';
+/** What the cookie question on our website calls it. */
+export const ONLY = 'only with Statistics on';
 export const partNames: Record<Part, string> = {
   top: 'Top',
   features: 'Features',

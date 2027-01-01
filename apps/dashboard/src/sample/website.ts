@@ -98,7 +98,7 @@ export function sampleWebsite(name: SampleName, { from, until }: Span): WebsiteU
       ...counts('site_editor_reached', { changed: 0.08, saved: 0.05, previewed: 0.045, published: 0.03 }),
       ...counts('site_button_pressed', { request_access: 0.025, ask_standard: 0.01, ask_pro: 0.004, email: 0.01 }),
       ...counts('site_question_opened', { access: 0.05, prices: 0.035, theme: 0.03, files: 0.02, production: 0.01 }),
-      ...counts('site_consent_chosen', { all: 0.5, statistics: 0.1, none: 0.24 }),
+      ...counts('site_consent_chosen', { statistics: 0.6, none: 0.24 }),
     ],
     allowed: {
       state: 'read',

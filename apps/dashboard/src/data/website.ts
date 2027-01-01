@@ -16,18 +16,18 @@ export type Named<Name = string> = { name: Name; value: number };
 /** What everyone's browser reports, without saying who: the only source of totals. */
 export type VisitGroup = Compared & { source: Source } & Pick<SiteEventContext, 'country' | 'device' | 'language'>;
 export type EventCount = Compared & { event: SiteEventName; code: string };
-/** One visit with cookies: where on Home it ended, if it came there, and its seconds on each part and in all. */
+/** One visit with statistics allowed: where on Home it ended, if it came there, and its seconds on each part and in all. */
 export type Stay = { last: Part | null; parts: { [part in Part]?: number }; seconds: number };
-/** Someone who allowed cookies. What the browser or the address doesn't tell is null. */
+/** Someone who allowed statistics. What the browser or the address doesn't tell is null. */
 export type Visitor = {
   /** This person in PostHog, with every visit. */
   url: string;
   country: string | null;
   city: string | null;
   device: SiteEventContext['device'] | null;
-  /** Of the first visit. */
+  /** Of the first visit. Known only with marketing allowed. */
   source: Source | null;
-  /** In the last 13 months. */
+  /** In the last 12 months. */
   visits: number;
   lastAt: string;
   /** The furthest in the period. */
@@ -65,7 +65,7 @@ export type WebsiteNumbers = {
   orderFiles: number;
   buttons: Named[];
   questions: Named[];
-  /** The answers to the cookie question. */
+  /** The first answers to the cookie question: how many allowed statistics. */
   cookies: { yes: number; of: number };
   allowed:
     | NotRead
@@ -146,7 +146,7 @@ export function countWebsite(use: WebsiteUse, newStores: Compared, now: Date, pe
   const buttons = of('site_button_pressed').filter(({ code }) => code !== 'email');
   const designer = (step: string) => count('site_designer_reached', step);
   const editor = (step: string) => count('site_editor_reached', step);
-  const yes = count('site_consent_chosen', 'all', 'statistics');
+  const yes = count('site_consent_chosen', 'statistics');
   return {
     state: 'read',
     since: span.complete ? null : since,

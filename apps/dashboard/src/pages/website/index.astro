@@ -20,6 +20,7 @@ import {
   GOAL,
   languageNames,
   nameOf,
+  ONLY,
   questionNames,
   sourceNames,
   timeText,
@@ -80,8 +81,8 @@ const details = read && [
     items: named(read.questions, questionNames),
   },
 ];
-const said = read?.cookies.of ? share(read.cookies.yes, read.cookies.of) : null;
-const agreed = said ? ` · ${partText(said)}${said.percent === null ? '' : ' of'} answers were yes` : '';
+const said = read?.cookies.of ? partText(share(read.cookies.yes, read.cookies.of)) : '';
+const agreed = said && ` · on in ${said}${said.endsWith('%') ? ' of' : ''} answers`;
 ---
 
 <Frame found={found} period={period} part="overview">
@@ -99,15 +100,15 @@ const agreed = said ? ` · ${partText(said)}${said.percent === null ? '' : ' of'
         </div>
         <div class="beside">
           <section>
-            <Heading title="Home page" note={`per page load${allowed.state === 'read' && allowed.ended ? ' · left here and time: only with cookies' : ''}`} />
+            <Heading title="Home page" note={`per page load${allowed.state === 'read' && allowed.ended ? ` · left here and time: ${ONLY}` : ''}`} />
             <Parts reached={read.reached} allowed={allowed} />
-            <Heading title="Visitors" note={`only with cookies${agreed}`} />
+            <Heading title="Visitors" note={`${ONLY}${agreed}`} />
             <div class="card">
               {
                 allowed.state !== 'read' ? (
                   <div class="plot"><NotRead state={allowed.state} /></div>
                 ) : !allowed.visitors.length ? (
-                  <Empty title="No visitors with cookies" />
+                  <Empty title="No visitors with Statistics on" />
                 ) : (
                   <Fragment>
                     <div class="figures">

@@ -36,7 +36,7 @@ export function storeEventsUrl(project: string, analyticsId: string): string {
   };
   return `${HOST}/project/${project}/activity/explore#q=${encodeURIComponent(JSON.stringify(query))}`;
 }
-/** What PostHog shows of our website: recordings, where visitors press, and one visitor by the number in the cookie. */
+/** What PostHog shows of our website: recordings, where visitors press, and one visitor by number. */
 export const websiteUrls = (project: string) => ({
   recordings: `${HOST}/project/${project}/replay/home`,
   heatmap: `${HOST}/project/${project}/heatmaps`,

@@ -43,8 +43,7 @@ const use = (more: Partial<Extract<WebsiteUse, { state: 'read' }>> = {}): Websit
     event('site_demo_opened', 'designer', 4, 1),
     event('site_demo_opened', 'editor', 2),
     event('site_designer_reached', 'cart', 3),
-    event('site_consent_chosen', 'all', 2),
-    event('site_consent_chosen', 'statistics', 1),
+    event('site_consent_chosen', 'statistics', 3),
     event('site_consent_chosen', 'none', 2),
     event('site_consent_chosen', 'withdrawn', 1),
   ],
@@ -52,8 +51,8 @@ const use = (more: Partial<Extract<WebsiteUse, { state: 'read' }>> = {}): Websit
   ...more,
 });
 const ID = '0b9c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3';
-const visitorRow = (device: string, source: string, visits: unknown = 3) => [
-  ...[ID, 'NL', 'Utrecht', device, source, visits, Date.parse('2027-02-20T10:00:00Z') / 1000],
+const visitorRow = (device: string, from: string | null, visits: unknown = 3) => [
+  ...[ID, 'NL', 'Utrecht', device, from, visits, Date.parse('2027-02-20T10:00:00Z') / 1000],
   ...[0, 1, 2],
 ];
 const links = { state: 'read', recordings: '', heatmap: '' } as const;
@@ -87,7 +86,7 @@ test('totals come from everyone, and our plain email address is no request', () 
   assert.deepEqual(found.allowed, { state: 'off' });
 });
 
-test('visitors, time and where they leave come only from those with cookies', () => {
+test('visitors, time and where they leave come only from those with statistics allowed', () => {
   const stay = (last: Stay['last'], top: number, seconds: number): Stay => ({ last, parts: { top }, seconds });
   const stays = [stay('top', 4, 10), stay('pricing', 0, 500), stay('top', 8, 30), stay(null, 0, 20)];
   const visitors = [visitor(1), visitor(3, { city: null }), visitor(2)];
@@ -137,7 +136,7 @@ test('a code that isn’t ours shows as itself, and one that isn’t a country h
   assert.deepEqual(['NL', 'T1', null].map(countryName), ['Netherlands', 'Unknown', 'Unknown']);
 });
 
-test('everyone’s events and those of visitors with cookies are asked in their own projects', async (t) => {
+test('everyone’s events and those of visitors with statistics allowed are asked in their own projects', async (t) => {
   t.mock.method(console, 'error', () => {});
   const asked: { project: string; question: string }[] = [];
   const good: Record<string, unknown[][]> = {
@@ -147,7 +146,7 @@ test('everyone’s events and those of visitors with cookies are asked in their 
     ],
     site_section_seen: [['site_section_seen', 'top', 5, 2]],
     web_sections_read: [['top', 12, null, 0, 0, 0, 0, 40, 0, 0, 0]],
-    distinct_id: [visitorRow('Mobile', 'own')],
+    distinct_id: [visitorRow('Mobile', 'www.google.com')],
   };
   let answers = good;
   const send = (async (url: string, init: RequestInit) => {
@@ -180,6 +179,7 @@ test('everyone’s events and those of visitors with cookies are asked in their 
         visitor(3, {
           url: `https://eu.posthog.com/project/8/person/${ID}`,
           device: 'phone',
+          source: 'search',
           lastAt: '2027-02-20T10:00:00.000Z',
           step: 'prices',
         }),
@@ -200,6 +200,7 @@ test('everyone’s events and those of visitors with cookies are asked in their 
   for (const question of [asked[2]?.question ?? '', asked[3]?.question ?? '']) {
     assert.match(question, /match\(distinct_id, '\^\[0-9a-f\]\{8\}/);
     assert.match(question, /LIMIT 5000$/);
+    assert.doesNotMatch(question, /properties\.source/);
   }
   // The same event can arrive twice, and a forged one can say any number.
   assert.match(
@@ -207,17 +208,19 @@ test('everyone’s events and those of visitors with cookies are asked in their 
     /any\(toInt\(properties\.seconds_top\)\) AS s_top.* GROUP BY uuid \) GROUP BY visit/,
   );
   assert.match(asked[2]?.question ?? '', /sumIf\(s_top, s_top >= 0 AND s_top <= 300\)/);
-  assert.match(asked[2]?.question ?? '', /toString\(properties\.\$session_id\) != ''/);
+  assert.match(asked[2]?.question ?? '', /notEmpty\(toString\(properties\.\$session_id\)\)/);
   assert.match(
     asked[3]?.question ?? '',
-    /\(event = '\$pageview' OR startsWith\(event, 'web_'\)\).*'2026-01-29 00:00:00'/,
+    /\(event = '\$pageview' OR startsWith\(event, 'web_'\)\).*'2026-03-01 00:00:00'/,
   );
+  // Only these events are read, so the trial event of the setup isn't.
+  for (const { question } of asked) assert.match(question, /WHERE \(?event (?:=|IN) /);
   // The events as they are sent, so that a new name or code there fails here.
   for (const one of [
     { name: 'site_page_opened', properties: {} },
     { name: 'site_section_seen', properties: { section: 'pricing' } },
     { name: 'site_button_pressed', properties: { button: 'email' } },
-    { name: 'site_consent_chosen', properties: { choice: 'all', place: 'banner', version: 1 } },
+    { name: 'site_consent_chosen', properties: { choice: 'statistics', place: 'banner', version: 1 } },
     ...['designer', 'order_files', 'editor'].map((demo) => ({ name: 'site_demo_opened', properties: { demo } })),
   ])
     assert.ok(SiteEventSchema.safeParse(one).success, one.name);
@@ -252,7 +255,18 @@ test('everyone’s events and those of visitors with cookies are asked in their 
       web_sections_read: [[text, ...Array(10).fill(1)]],
       distinct_id: [visitorRow(text, text)],
     });
-    assert.deepEqual([stays[0]?.last, visitors[0]?.device, visitors[0]?.source], [null, null, null]);
+    assert.deepEqual([stays[0]?.last, visitors[0]?.device, visitors[0]?.source], [null, null, 'other']);
+  }
+  // Without Marketing PostHog doesn't know the website or campaign.
+  for (const [from, source] of [
+    ['', null],
+    [null, null],
+    ['chatgpt.com', 'ai'],
+    ['t.co', 'social'],
+    ['newsletter', 'other'],
+  ] as const) {
+    const { visitors } = await forged({ distinct_id: [visitorRow('Mobile', from)] });
+    assert.equal(visitors[0]?.source, source);
   }
   assert.equal((await forged({ distinct_id: Array(4999).fill(visitorRow('Mobile', '')) })).full, false);
   assert.equal((await forged({ distinct_id: Array(5000).fill(visitorRow('Mobile', '')) })).full, true);
