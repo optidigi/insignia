@@ -152,7 +152,12 @@ export const customerWordingLabels = {
   'customer:quantities.selectionName': 'settings:translations.fields.customer_quantities_selectionName',
   'customer:quantities.removeUnavailableToContinue':
     'settings:translations.fields.customer_quantities_removeUnavailableToContinue',
-  'customer:quantities.cartOptionLimit': 'settings:translations.fields.customer_quantities_cartOptionLimit',
+  'customer:quantities.tooManySizes': 'settings:translations.fields.customer_quantities_tooManySizes',
+  'customer:quantities.tooManyColors': 'settings:translations.fields.customer_quantities_tooManyColors',
+  'customer:quantities.tooManyColorsAndSizes': 'settings:translations.fields.customer_quantities_tooManyColorsAndSizes',
+  'customer:quantities.tooManyOptions': 'settings:translations.fields.customer_quantities_tooManyOptions',
+  'customer:quantities.cartFull': 'settings:translations.fields.customer_quantities_cartFull',
+  'customer:quantities.clearFields': 'settings:translations.fields.customer_quantities_clearFields',
   'customer:quantities.checkQuantity': 'settings:translations.fields.customer_quantities_checkQuantity',
   'customer:quantities.useWholeNumbers': 'settings:translations.fields.customer_quantities_useWholeNumbers',
   'customer:quantities.fieldLabel': 'settings:translations.fields.customer_quantities_fieldLabel',

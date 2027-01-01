@@ -113,6 +113,7 @@ export function buildShopifyVariantMatrix(
   const rowSwatches = new Map<string, string | null>();
   const columns = new Map<string, ShopifyVariantMatrix['sizes'][number]>();
   const variantMatrix: VariantMatrixCell[] = [];
+  const unnamed = isDefaultVariant(variants);
   const ids = new Set<string>();
   const tuples = new Set<string>();
   for (const variant of variants) {
@@ -176,9 +177,10 @@ export function buildShopifyVariantMatrix(
       variantId: variant.id,
       available: variant.available,
       ...(variant.soldOut ? { soldOut: true } : {}),
+      ...(unnamed ? {} : { options: optionNames.map((name): [string, string] => [name, options.get(name)!]) }),
     });
   }
-  if (isDefaultVariant(variants)) for (const row of rows.values()) row.nameSource = 'default-variant';
+  if (unnamed) for (const row of rows.values()) row.nameSource = 'default-variant';
   const rowLabel = rowOptionNames.length ? rowOptionNames.join(' / ') : 'Selection';
   return {
     status: 'ready',

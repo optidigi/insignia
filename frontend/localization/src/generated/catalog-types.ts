@@ -2111,8 +2111,9 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_postOrder_title': object;
   'settings:translations.fields.customer_postOrder_unavailable': object;
   'settings:translations.fields.customer_quantities_addOption': object;
-  'settings:translations.fields.customer_quantities_cartOptionLimit': object;
+  'settings:translations.fields.customer_quantities_cartFull': object;
   'settings:translations.fields.customer_quantities_checkQuantity': object;
+  'settings:translations.fields.customer_quantities_clearFields': object;
   'settings:translations.fields.customer_quantities_decreaseQuantity': object;
   'settings:translations.fields.customer_quantities_fieldLabel': object;
   'settings:translations.fields.customer_quantities_heading': object;
@@ -2130,6 +2131,10 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_quantities_searchOptions': object;
   'settings:translations.fields.customer_quantities_selectionName': object;
   'settings:translations.fields.customer_quantities_soldOut': object;
+  'settings:translations.fields.customer_quantities_tooManyColors': object;
+  'settings:translations.fields.customer_quantities_tooManyColorsAndSizes': object;
+  'settings:translations.fields.customer_quantities_tooManyOptions': object;
+  'settings:translations.fields.customer_quantities_tooManySizes': object;
   'settings:translations.fields.customer_quantities_unavailableForSelection': object;
   'settings:translations.fields.customer_quantities_unavailableSelection': object;
   'settings:translations.fields.customer_quantities_unavailableSelections': object;
@@ -2503,8 +2508,9 @@ export interface CustomerMessageTable {
   'customer:postOrder.title': object;
   'customer:postOrder.unavailable': object;
   'customer:quantities.addOption': object;
-  'customer:quantities.cartOptionLimit': { formattedCount: string };
+  'customer:quantities.cartFull': object;
   'customer:quantities.checkQuantity': object;
+  'customer:quantities.clearFields': { count: number; formattedCount: string };
   'customer:quantities.decreaseQuantity': { quantityName: string };
   'customer:quantities.fieldLabel': { rowName: string; sizeLabel: string };
   'customer:quantities.heading': object;
@@ -2522,6 +2528,10 @@ export interface CustomerMessageTable {
   'customer:quantities.searchOptions': object;
   'customer:quantities.selectionName': { rowName: string; sizeLabel: string };
   'customer:quantities.soldOut': object;
+  'customer:quantities.tooManyColors': object;
+  'customer:quantities.tooManyColorsAndSizes': object;
+  'customer:quantities.tooManyOptions': object;
+  'customer:quantities.tooManySizes': object;
   'customer:quantities.unavailableForSelection': object;
   'customer:quantities.unavailableSelection': object;
   'customer:quantities.unavailableSelections': object;

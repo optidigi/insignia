@@ -102,6 +102,10 @@ export const configSchema = z
           variantId: z.string().regex(/^[1-9][0-9]{0,19}$/),
           available: z.boolean(),
           soldOut: z.boolean().optional(),
+          options: z
+            .array(z.tuple([label, label]))
+            .max(3)
+            .optional(),
         }),
       )
       .max(250)

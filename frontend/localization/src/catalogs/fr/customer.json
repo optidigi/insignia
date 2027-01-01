@@ -136,7 +136,14 @@
     "soldOut": "Épuisé",
     "noMatchingOptions": "Aucune option correspondante",
     "addOption": "+ Ajouter une option",
-    "cartOptionLimit": "Nombre maximal d’options atteint. Retirez-en {{formattedCount}} à commander séparément.",
+    "tooManySizes": "Vous avez choisi trop de tailles différentes.",
+    "tooManyColors": "Vous avez choisi trop de couleurs différentes.",
+    "tooManyColorsAndSizes": "Vous avez choisi trop de couleurs et de tailles différentes.",
+    "tooManyOptions": "Vous avez choisi trop d’options différentes.",
+    "cartFull": "Votre panier est plein.",
+    "clearFields_one": "Videz {{formattedCount}} champ et commandez-le séparément.",
+    "clearFields_many": "Videz {{formattedCount}} champs et commandez-les séparément.",
+    "clearFields_other": "Videz {{formattedCount}} champs et commandez-les séparément.",
     "noOptionsAvailable": "Aucune option n’est disponible pour le moment."
   },
   "options": {

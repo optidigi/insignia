@@ -133,7 +133,13 @@
     "soldOut": "Uitverkocht",
     "noMatchingOptions": "Geen overeenkomende opties",
     "addOption": "+ Optie toevoegen",
-    "cartOptionLimit": "Maximum aantal opties bereikt. Verwijder er {{formattedCount}} en bestel die apart.",
+    "tooManySizes": "Je hebt te veel verschillende maten gekozen.",
+    "tooManyColors": "Je hebt te veel verschillende kleuren gekozen.",
+    "tooManyColorsAndSizes": "Je hebt te veel verschillende kleuren en maten gekozen.",
+    "tooManyOptions": "Je hebt te veel verschillende opties gekozen.",
+    "cartFull": "Je winkelwagen is vol.",
+    "clearFields_one": "Maak {{formattedCount}} vakje leeg en bestel dat apart.",
+    "clearFields_other": "Maak {{formattedCount}} vakjes leeg en bestel die apart.",
     "noOptionsAvailable": "Er zijn momenteel geen opties beschikbaar."
   },
   "options": {

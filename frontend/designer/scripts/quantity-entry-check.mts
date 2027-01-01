@@ -7,7 +7,7 @@ const root = new URL('../', import.meta.url).pathname;
 const bundle = await build({
   stdin: {
     contents:
-      'export * from "./src/quantity-layout"; export * from "./src/designer-state"; export * from "./src/config"; export * from "./src/shopify-variant-matrix"; export { enteredQuantity } from "./src/model";',
+      'export * from "./src/quantity-layout"; export * from "./src/designer-state"; export * from "./src/config"; export * from "./src/shopify-variant-matrix"; export * from "./src/cart-limit"; export { createCustomerTranslator } from "@insignia/ui-localization/customer"; export { enteredQuantity } from "./src/model";',
     resolveDir: root,
   },
   bundle: true,
@@ -24,13 +24,17 @@ const {
   configSchema,
   buildShopifyVariantMatrix,
   enteredQuantity,
+  cartLimitCause,
+  createCustomerTranslator,
 } = (await import(
   `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0]!.text).toString('base64')}`
 )) as typeof import('../src/quantity-layout') &
   typeof import('../src/designer-state') &
   typeof import('../src/config') &
   typeof import('../src/shopify-variant-matrix') &
-  Pick<typeof import('../src/model'), 'enteredQuantity'>;
+  typeof import('../src/cart-limit') &
+  Pick<typeof import('../src/model'), 'enteredQuantity'> &
+  Pick<typeof import('@insignia/ui-localization/customer'), 'createCustomerTranslator'>;
 async function fixture(id: string) {
   return configSchema.parse(
     JSON.parse(await readFile(new URL(`../src/scenarios/${id}.json`, import.meta.url), 'utf8')),
@@ -350,4 +354,61 @@ test('a quantity may have the thousands separators of the page’s language, and
     ['fr', '500\n000'],
   ];
   for (const [locale, text] of refused) assert.ok(Number.isNaN(enteredQuantity(text, locale)), `${locale} ${text}`);
+});
+
+test('the cart limit says what differs between the filled fields, or that the cart is full', () => {
+  const says = (names: string[], filled: string[][], lines = 1, locale = 'nl', grouping?: string[]) => {
+    const matrix = buildShopifyVariantMatrix(
+      {
+        variants: filled.map((values, index) => ({
+          id: String(101 + index),
+          label: values.join(' / '),
+          available: true,
+          selectedOptions: names.map((name, option) => ({ name, value: values[option] })),
+        })),
+      },
+      grouping,
+    );
+    assert.ok(matrix.status === 'ready');
+    const quantities = Object.fromEntries(matrix.variantMatrix.map((cell) => [`${cell.rowId}:${cell.columnId}`, 1]));
+    const cartCapacity = { variants: lines, quantity: 500_000, cartLines: 200 };
+    return createCustomerTranslator(locale).message(cartLimitCause({ ...matrix, cartCapacity }, quantities));
+  };
+  const both = [
+    ['Wit', 'S'],
+    ['Zwart', 'M'],
+  ];
+  const oneColor = [
+    ['Wit', 'S'],
+    ['Wit', 'M'],
+  ];
+  const sizes = 'Je hebt te veel verschillende maten gekozen.';
+  const colorsAndSizes = 'Je hebt te veel verschillende kleuren en maten gekozen.';
+  const options = 'Je hebt te veel verschillende opties gekozen.';
+  assert.equal(says(['Maat'], [['S'], ['M']]), sizes);
+  assert.equal(says(['Kleur', 'Maat'], oneColor), sizes, 'all in one color');
+  assert.equal(says(['Kleur'], [['Wit'], ['Zwart']]), 'Je hebt te veel verschillende kleuren gekozen.');
+  assert.equal(says(['Kleur', 'Maat'], both), colorsAndSizes);
+  assert.equal(says(['Kleur', 'Maat'], both, 1, 'nl', ['Kleur', 'Maat']), colorsAndSizes, 'photos per variant');
+  assert.equal(says(['Model'], [['A'], ['B']]), options);
+  assert.equal(says(['Maat shirt'], [['S'], ['M']]), options, 'never guesses from a part of a name');
+  const material = (value: string, index: number) => [...both[index]!, value];
+  assert.equal(says(['Kleur', 'Maat', 'Materiaal'], ['Katoen', 'Wol'].map(material)), options);
+  assert.equal(says(['Kleur', 'Maat', 'Materiaal'], ['Katoen', 'Katoen'].map(material)), colorsAndSizes);
+  assert.equal(says(['Kleur', 'Maat'], both, 2), 'Je winkelwagen is vol.', 'this product alone fits');
+  assert.equal(says(['Title'], [['Default Title']]), 'Je winkelwagen is vol.', 'a product without options');
+  for (const name of ['SIZE', 'Größe', 'GRÖSSE', 'Taille', 'Talla', 'Tama\u006e\u0303o', ' Taglia '])
+    assert.equal(says([name], [['S'], ['M']]), sizes, name);
+  for (const name of ['Color', 'colour', 'Farbe', 'Couleur', 'Colore'])
+    assert.equal(says([name], [['A'], ['B']]), 'Je hebt te veel verschillende kleuren gekozen.', name);
+  assert.equal(says(['Kleur', 'Maat'], both, 1, 'en'), "You've chosen too many different colors and sizes.");
+});
+
+test('the cart limit says how many fields to clear, also for one', () => {
+  const clear = (locale: string, count: number) =>
+    createCustomerTranslator(locale).t('customer:quantities.clearFields', { count, formattedCount: String(count) });
+  assert.equal(clear('nl', 1), 'Maak 1 vakje leeg en bestel dat apart.');
+  assert.equal(clear('nl', 2), 'Maak 2 vakjes leeg en bestel die apart.');
+  assert.equal(clear('en', 1), 'Clear 1 field and order that separately.');
+  assert.equal(clear('en', 2), 'Clear 2 fields and order those separately.');
 });
