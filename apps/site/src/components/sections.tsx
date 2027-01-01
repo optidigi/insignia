@@ -303,7 +303,7 @@ function Plans({ t }: { t: Translate }) {
                   </li>
                 ))}
               </ul>
-              <Access t={t} plan={tiers[index]} white={index === 1} />
+              <Access t={t} plan={tiers[index]} />
             </article>
           ))}
         </div>
@@ -493,7 +493,7 @@ export function Sections(props: SectionProps & SetupProps) {
             <h2 class="headline">
               {t('What will your shoppers', 'Wat maken jouw klanten')} <em>{t('create?', 'ervan?')}</em>
             </h2>
-            <Access t={t} white />
+            <Access t={t} />
           </div>
           <div class="collection" aria-hidden="true">
             {samples.map((a, i) => (

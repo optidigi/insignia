@@ -268,15 +268,17 @@ header nav {
 #site .button {
   min-height: 44px;
   padding: 0 18px;
-  border-radius: 12px;
+  border-radius: 11px;
   background: var(--brand);
   color: #fff;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 680;
 }
 #site .button.white {
+  border-radius: 12px;
   background: #fff;
   color: #114bc2;
+  font-weight: 720;
 }
 #site .button svg {
   width: 17px;
@@ -402,7 +404,9 @@ h1 em:after {
 }
 #site .pick {
   height: 51px;
+  min-height: 0;
   width: 100%;
+  padding: 0;
   font-size: 16px;
   box-shadow: 0 5px 16px #04266c26;
 }
@@ -784,7 +788,7 @@ iframe[hidden] {
   height: 40px;
 }
 @media (hover: hover) {
-  #site .dismiss:hover {
+  #site .cookies .dismiss:hover {
     background: var(--tint);
     color: var(--link);
   }
@@ -1225,6 +1229,11 @@ dd {
 }
 #site .plans .button {
   margin-top: auto;
+}
+#site .plans article:nth-child(2) .button,
+#site .end .button {
+  background: white;
+  color: #134fc1;
 }
 summary {
   list-style: none;
@@ -2014,7 +2023,7 @@ td svg {
     transition-property: background-color, border-color, translate;
   }
   @media (hover: hover) {
-    #site :is(.button, .artworks button, #sheet):hover {
+    #site :is(.button:not(.launch), .artworks button, #sheet):hover {
       scale: 1.04;
     }
   }
@@ -2578,7 +2587,7 @@ footer {
   gap: 8px;
 }
 /* White on a white page. */
-:root:not([data-theme="dark"]) #site :is(.answers, article) .white {
+:root:not([data-theme="dark"]) #site :is(.answers, .reading) .white {
   border: 1px solid var(--line);
 }
 @media (max-width: 860px) {
@@ -2596,12 +2605,10 @@ footer {
     line-height: 18px;
   }
 }
-@media (max-width: 340px) {
-  .question .answers {
-    grid-template-columns: 1fr 1.5fr;
-  }
-  .question .button:first-child {
-    grid-column: 1 / -1;
+@media (max-width: 359px) {
+  #site .question .button {
+    padding: 0;
+    font-size: 13px;
   }
 }
 dialog.cookies[open] {
@@ -2634,7 +2641,7 @@ dialog.cookies[open] {
   opacity: 0;
 }
 /* Always in view, also when the rest has to scroll. */
-.cookies .answers {
+.finish {
   position: sticky;
   bottom: 0;
   margin: 0 calc(0px - var(--edge)) calc(0px - var(--edge));
@@ -2660,12 +2667,20 @@ dialog.cookies[open] {
   .cookies h2 {
     font-size: 22px;
   }
+  .finish {
+    padding-block: 16px;
+  }
   .cookies .answers {
     display: grid;
-    padding-block: 16px;
   }
   dialog.cookies[open] {
     scroll-padding-bottom: 196px;
+  }
+}
+/* No room for both. */
+@media (max-height: 400px) {
+  .finish {
+    position: static;
   }
 }
 .toggle {

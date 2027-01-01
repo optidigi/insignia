@@ -161,22 +161,21 @@ function Settings() {
     >
       <div>
         <h2 id="cookies-title">{t('Cookie settings', 'Cookie-instellingen')}</h2>
-        <Switch
-          on
-          use={t(
-            'The site needs these. They also remember your choice.',
-            'Nodig voor de website. Ze onthouden ook je keuze.',
-          )}
-        >
+        {refused() && (
+          <p>
+            {t(
+              'Your browser asks sites not to follow you, so statistics and marketing stay off.',
+              'Je browser vraagt sites om je niet te volgen. Daarom blijven statistieken en marketing uit.',
+            )}
+          </p>
+        )}
+        <Switch on use={t('Needed for the website to work.', 'Nodig om de website te laten werken.')}>
           {t('Necessary', 'Noodzakelijk')}
         </Switch>
         <Switch
           on={wanted.preferences}
           change={(on) => want({ ...wanted, preferences: on })}
-          use={t(
-            'Remembers if you chose the light or dark look.',
-            'Onthoudt of je de lichte of donkere weergave koos.',
-          )}
+          use={t('Remembers your settings.', 'Onthoudt je instellingen.')}
         >
           {t('Preferences', 'Voorkeuren')}
         </Switch>
@@ -189,10 +188,7 @@ function Settings() {
               link(!statistics && wanted.marketing ? t('Marketing is off too', 'Marketing staat nu ook uit') : '');
             })
           }
-          use={t(
-            'Shows us how visitors use the site, also with recordings.',
-            'Laat ons zien hoe bezoekers de website gebruiken, ook met opnames.',
-          )}
+          use={t('Helps us improve the website.', 'Helpt ons de website te verbeteren.')}
         >
           {t('Statistics', 'Statistieken')}
         </Switch>
@@ -205,37 +201,28 @@ function Settings() {
               link(marketing && !wanted.statistics ? t('Statistics is on too', 'Statistieken staat nu ook aan') : '');
             })
           }
-          use={t(
-            'Shows us which ad or website brought you here.',
-            'Laat ons zien via welke advertentie of website je hier kwam.',
-          )}
+          use={t('Shows us how you found us.', 'Laat ons zien hoe je ons hebt gevonden.')}
         >
           Marketing
         </Switch>
         <p role="status" class="unseen">
           {linked}
         </p>
-        {refused() && (
-          <p>
-            {t(
-              'Your browser asks sites not to follow you, so statistics and marketing stay off.',
-              'Je browser vraagt sites om je niet te volgen. Daarom blijven statistieken en marketing uit.',
-            )}
+        <div class="finish">
+          <p role="status">
+            {unfinished &&
+              late &&
+              t(
+                "It's off, but your choice hasn't reached us yet. We'll try again, also on your next visit. Then we'll delete your data.",
+                'Het staat uit, maar je keuze is nog niet bij ons binnen. We proberen het opnieuw, ook bij je volgende bezoek. Daarna verwijderen we je gegevens.',
+              )}
           </p>
-        )}
-        <p role="status">
-          {unfinished &&
-            late &&
-            t(
-              "It's off, but your choice hasn't reached us yet. We'll try again, also on your next visit. Then we'll delete your data.",
-              'Het staat uit, maar je keuze is nog niet bij ons binnen. We proberen het opnieuw, ook bij je volgende bezoek. Daarna verwijderen we je gegevens.',
-            )}
-        </p>
-        <Answers allow={save}>
-          <Button white onClick={() => save(wanted)}>
-            {t('Allow selection', 'Selectie toestaan')}
-          </Button>
-        </Answers>
+          <Answers allow={save}>
+            <Button white onClick={() => save(wanted)}>
+              {t('Allow selection', 'Selectie toestaan')}
+            </Button>
+          </Answers>
+        </div>
         <button
           type="button"
           class="dismiss"

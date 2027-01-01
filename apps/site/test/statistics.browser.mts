@@ -207,9 +207,9 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     const panel = await reopen(page);
     assert.equal(await panel.getByRole('switch', { name: 'Necessary' }).isDisabled(), true);
     for (const [name, description] of [
-      ['Preferences', /light or dark/],
-      ['Statistics', /recordings/],
-      ['Marketing', /ad or website/],
+      ['Preferences', /settings/],
+      ['Statistics', /improve/],
+      ['Marketing', /found us/],
     ] as const)
       assert.equal(await panel.getByRole('switch', { name, exact: true, description }).count(), 1, name);
     await choose(page, 'Statistics');
@@ -337,7 +337,11 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     site.slow = new Promise(() => {});
     const panel = await reopen(page);
     await choose(page, 'Statistics');
-    await panel.getByText("your choice hasn't reached us yet").waitFor({ timeout: 15_000 });
+    const message = panel.getByText("your choice hasn't reached us yet");
+    await message.waitFor({ timeout: 15_000 });
+    await page.setViewportSize({ width: 320, height: 568 });
+    const [text, answers] = [(await message.boundingBox())!, (await panel.locator('.answers').boundingBox())!];
+    assert.ok(text.y >= 0 && text.y + text.height <= answers.y, 'the answers cover the message');
     await choose(page, 'Statistics');
     await panel.waitFor({ state: 'detached' });
   });
@@ -363,6 +367,15 @@ describe('statistics of the website', { concurrency: 3 }, () => {
       await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
       await page.waitForTimeout(200);
       const top = (await question(page).boundingBox())!.y;
+      const sizes = await question(page)
+        .getByRole('button')
+        .evaluateAll((buttons) => buttons.map((button) => [button.clientWidth, button.scrollWidth]));
+      assert.ok(
+        sizes.every(([wide, needed]) => needed! <= wide!),
+        'a button is too small for its text',
+      );
+      // Refusing is as easy to see as allowing.
+      if (width < 720) assert.ok(sizes[2]![0]! >= sizes[0]![0]! - 2, 'the no is smaller than the yes');
       for (const last of ['[data-cookies]', '.company'].map((place) => page.locator(`footer ${place}`).last())) {
         const box = (await last.boundingBox())!;
         assert.ok(box.y + box.height <= top, `${last} is behind the question`);
