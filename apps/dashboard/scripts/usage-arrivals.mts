@@ -40,6 +40,8 @@ function expected(): Record<Project, Events> {
   return { app, website };
 }
 
+const MOST_VALUES = 10_000;
+
 /** Compares what we list with what PostHog has. Names no store and no visitor. */
 export async function usageArrivals(ask: Ask, since?: string): Promise<string[]> {
   if (since && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(since))
@@ -59,8 +61,10 @@ export async function usageArrivals(ask: Ask, since?: string): Promise<string[]>
       `select distinct event, pair.1, pair.2 from (
          select event, arrayJoin([${[...keys].map((key) => `('${key}', toString(properties.${key}))`)}]) as pair
          from events where ${after} and event in (${[...events.keys()].map((name) => `'${name}'`)})
-       ) where pair.2 is not null limit 10000`,
+       ) where pair.2 is not null limit ${MOST_VALUES}`,
     );
+    if (values.length >= MOST_VALUES)
+      lines.push(`PostHog gave ${MOST_VALUES} codes and no more, so some that arrived can be missing below.`, '');
     const seen = new Set<string>();
     const unknown = [...arrived.keys()].filter((name) => !events.has(name));
     for (const [name, key, value] of values.map((row) => row.map(String)) as [string, string, string][]) {
@@ -103,6 +107,7 @@ if (process.argv[1] === '-') {
     const id = project === 'app' ? POSTHOG_PROJECT_ID : POSTHOG_SITE_PROJECT_ID;
     const response = await fetch(`https://eu.posthog.com/api/projects/${id}/query/`, {
       method: 'POST',
+      signal: AbortSignal.timeout(30_000),
       headers: { Authorization: `Bearer ${POSTHOG_ERRORS_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh: 'force_blocking', query: { kind: 'HogQLQuery', query } }),
     });

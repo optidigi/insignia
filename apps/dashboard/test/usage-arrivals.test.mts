@@ -34,8 +34,12 @@ test('compares the list in the contracts with what arrived, and shows nothing th
   assert.match(app, / {2}site_button_pressed\n/);
   assert.match(website, / {2}web_button_pressed\n/);
   assert.match(website, /not on our list:\n {2}1 more, not shown\n/);
-  assert.doesNotMatch(text, /jan@/);
+  assert.doesNotMatch(text, /jan@|can be missing/);
   assert.ok(asked.every((query) => query.includes("toDateTime('2027-01-01T20:00:00Z')") && /limit \d+$/.test(query)));
+  const many = await usageArrivals(async (_, query) =>
+    query.includes('count()') ? [] : Array(10_000).fill(['screen_opened', 'screen', 'home']),
+  );
+  assert.match(many.join('\n'), /some that arrived can be missing/);
   await assert.rejects(
     usageArrivals(async () => [], "2027' or 1"),
     /Give a time/,

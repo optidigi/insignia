@@ -5,7 +5,7 @@ import { defaultNamesIn } from '../placement/placement-workflow-model.mts';
 import type { PlacementDialogState } from '../placement/placement-workflow-state.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { planUsedText } from '../shared/plan-products.ts';
-import { reportUsageOnce } from '../shared/usage';
+import { reportUsageOnce } from '../shared/usage.ts';
 import type { ProductEditorAdapter } from './SelectedProductEditor.tsx';
 import { publicationIssueAction, publicationIssueText } from './selected-product-notices.ts';
 import type { PlacementPublicationIssue } from './selected-product-publication.ts';
@@ -48,7 +48,7 @@ export default function ProductPublishDialog({
 }) {
   const { t: translateUi, formatLocale } = useAdminLocale();
   const choosing = useRef(false);
-  const stoppedByPlan = !review.issues.length && !!planFull && !planFull.refused;
+  const stoppedByPlan = !review.issues.length && !!planFull && !planFull.counted;
   useEffect(() => {
     if (stoppedByPlan) reportUsageOnce('publish_refused', { code: 'FREE_PRODUCT_TAKEN' });
   }, [stoppedByPlan]);

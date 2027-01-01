@@ -302,6 +302,41 @@ test('a publish refused because the plan is full says so, and the next publish r
   assert.deepEqual(refusals(), [], 'the server counted this one');
 });
 
+test('a plan that turns out to be full after the save counts once, also when the publish review opens again', {
+  timeout: 40000,
+}, async (t) => {
+  const { page, state, server, refusals } = await open(
+    t,
+    { published: 3, places: 4, plan: 'current', editor: 'draft' },
+    { knows: false },
+  );
+  await settled(page, state);
+  let saved: typeof draft | undefined;
+  await page.route('**/api/admin/products/111/config', (route: Route) => {
+    const request = route.request();
+    if (request.method() === 'GET') {
+      if (!saved) return route.fallback();
+      const view = selectedConfigView(saved, '2');
+      if (view.config) view.config.publishEligibility = { allowed: false, reason: 'Full.', code: 'FREE_PRODUCT_TAKEN' };
+      return route.fulfill({ json: view });
+    }
+    const body = request.postDataJSON();
+    if (body.action !== 'save') return route.fallback();
+    saved = body.draft;
+    return route.fulfill({ json: { kind: 'saved', draftVersion: '2' } });
+  });
+  state.chosen = ['1001', '1002', '1003', '1004'];
+  await editName(page, 'Full after the save');
+  await openReview(page);
+  await notice(page).getByText(used(4), { exact: true }).waitFor();
+  await until(() => refusals().length > 0);
+  await openReview(page);
+  await page.locator('[data-plan-full]').waitFor();
+  await page.waitForTimeout(300);
+  assert.deepEqual(refusals(), [{ code: 'FREE_PRODUCT_TAKEN' }]);
+  assert.equal(server.publishes, 0, 'the server had nothing to count');
+});
+
 test('customization taken off a product frees its place, without reading the page again (#1357)', {
   timeout: 45000,
 }, async (t) => {
