@@ -246,6 +246,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       listProducts: unexpected,
       hasPublished: unexpected,
       firstPublishedAt: unexpected,
+      publishedBefore: unexpected,
       inEffect: unexpected,
       certainlyOff: unexpected,
       listSelectedForMethod: async () => [],

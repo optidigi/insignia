@@ -87,6 +87,20 @@ export async function firstPublishedAt(db: DatabaseExecutor, shopId: string): Pr
   `.execute(db);
   return result.rows[0]?.at?.toISOString() ?? null;
 }
+/** Of this setup, also before a reinstall. */
+export async function publishedBefore(
+  db: DatabaseExecutor,
+  shopId: string,
+  configId: string,
+  revisionId: string,
+): Promise<boolean> {
+  const result = await sql<{ found: boolean }>`
+    SELECT EXISTS (SELECT 1 FROM publication_operations p
+      WHERE p.shop_id=${shopId} AND p.config_id=${configId} AND p.revision_id<>${revisionId}
+        AND p.activated_at IS NOT NULL AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional') AS found
+  `.execute(db);
+  return result.rows[0]?.found === true;
+}
 /** Looked up by key one by one: a plain join can compare every setup with every publication (4 s against 50 ms
  * at 800 products). */
 const publishedConfigs = sql`FROM product_configs c JOIN shops s ON s.shop_id=c.shop_id

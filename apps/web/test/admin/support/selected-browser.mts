@@ -255,15 +255,16 @@ async function startServer(extra: Record<string, string> = {}) {
   return { base, child, exited };
 }
 let monthlyServer: Promise<typeof server> | undefined;
+const PLANS = {
+  INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({ plans: [{ planHandle: 'insignia-pro' }] }),
+};
 function ensureMonthlyServer() {
-  monthlyServer ??= startServer({
-    INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({ plans: [{ planHandle: 'insignia-pro' }] }),
-  });
+  monthlyServer ??= startServer(PLANS);
   return monthlyServer;
 }
 let usageServer: Promise<typeof server> | undefined;
 function ensureUsageServer() {
-  usageServer ??= startServer({ POSTHOG_PROJECT_KEY: 'synthetic', POSTHOG_HOST: 'https://posthog.invalid' });
+  usageServer ??= startServer({ ...PLANS, POSTHOG_PROJECT_KEY: 'synthetic', POSTHOG_HOST: 'https://posthog.invalid' });
   return usageServer;
 }
 after(async () => {
@@ -296,7 +297,7 @@ type Scenario = {
 };
 async function fixture(t: TestContext, scenario: Scenario = {}) {
   await ensureBrowser();
-  const app = scenario.billing ? await ensureMonthlyServer() : scenario.usage ? await ensureUsageServer() : server;
+  const app = scenario.usage ? await ensureUsageServer() : scenario.billing ? await ensureMonthlyServer() : server;
   const context = await browser.newContext({
     viewport: { width: 1280, height: 696 },
     reducedMotion: 'reduce',

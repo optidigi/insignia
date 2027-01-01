@@ -75,6 +75,9 @@ export const STORE_PREVIEW_FAILURES = [
   'preview-not-started',
 ] as const;
 
+/** Why a link to the plans is shown: the `data-plan-reason` of that link. */
+const PLAN_REASONS = ['artwork_later', 'production_tools', 'product_limit', 'no_plan', 'plan_notice'] as const;
+
 /** Files the Designer refused, and errors it showed. Also the names of their totals in `designer_day_counted`. */
 const DESIGNER_FAILURES = [
   'refused_file_too_large',
@@ -253,11 +256,23 @@ export const BrowserUsageEventSchema = z.discriminatedUnion('name', [
   event('store_preview_failed', { reason: z.enum(STORE_PREVIEW_FAILURES) }),
   /** From where do stores go to Shopify's plan page? `automatic`: Home sent a store without a plan there. */
   event('plan_page_opened', { screen: z.enum(USAGE_SCREENS), automatic: z.boolean() }),
+  /** Which feature or limit makes stores look at the plans? At most once per reason per visit. */
+  event('plans_asked', { screen: z.enum(USAGE_SCREENS), reason: z.enum(PLAN_REASONS) }),
   /** Are the production files used, and for how many orders at once? `omitted`: orders or designs left out. */
   event('production_sheet_downloaded', { orders: count, omitted: count }),
   event('artwork_zip_downloaded', { orders: count, files: count, omitted: count }),
+  /** Are single files used next to the ZIP? `current`: the button at its place. `other`: as
+   * ordered, or from the history. */
+  event('artwork_file_downloaded', { version: z.enum(['current', 'other']) }),
   /** Do merchants need the search on Products? At most once per visit. */
   event('products_searched', {}),
+  /** Which search and filters do merchants need? Each at most once per visit. */
+  event('list_filtered', {
+    screen: z.enum(['orders', 'products']),
+    by: z.enum(['search', 'artwork', 'date', 'setup']),
+  }),
+  /** Is the list of products used outside Insignia, and for how many at once? */
+  event('product_list_downloaded', { products: count }),
 ]);
 export type BrowserUsageEvent = z.infer<typeof BrowserUsageEventSchema>;
 
@@ -280,7 +295,19 @@ export const UsageEventSchema = z.discriminatedUnion('name', [
   event('method_created', {}),
   event('method_deleted', {}),
   event('preview_photo_uploaded', {}),
-  event('product_published', {}),
+  /**
+   * How large is a setup when it goes live, and is this the product's first time? Only `first` is known of an older
+   * setup. `measured`: every photo with a placement has a real size.
+   */
+  event('product_published', {
+    first: z.boolean(),
+    placements: count.optional(),
+    methods: count.optional(),
+    sizes: count.optional(),
+    photos: count.optional(),
+    measured: z.boolean().optional(),
+    artwork_later: z.boolean().optional(),
+  }),
   event('product_taken_off', {}),
   /** What stops a store from publishing, and how often is that its plan? */
   event('publish_refused', { code: z.enum(CONFIG_REJECTION_CODES) }),
@@ -294,6 +321,10 @@ export const UsageEventSchema = z.discriminatedUnion('name', [
   /** Does missing artwork arrive, and who supplies it? */
   event('artwork_link_created', {}),
   event('missing_artwork_received', { source: z.enum(['customer', 'merchant']) }),
+  /** Does our email that asks a customer for artwork go out? Next to `missing_artwork_received` it says if it works. */
+  event('artwork_email_sent', {}),
+  /** How many stores see our card on Shopify's order page? At most once per store and UTC day. */
+  event('order_card_opened', {}),
   /** Do customized orders match what was signed? */
   event('order_recorded', {
     result: z.enum(ORDER_USAGE_RESULTS),

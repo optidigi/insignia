@@ -1,6 +1,6 @@
 import type { FoundCrashes } from '../data/dashboard.ts';
 import type { View } from '../lib/view.ts';
-import { HOST, logUnavailable, type PostHog } from './posthog.ts';
+import { checkRows, HOST, isCount, logUnavailable, type PostHog } from './posthog.ts';
 
 const MINUTE = 60_000;
 type Issue = {
@@ -31,12 +31,31 @@ async function readStores(posthog: NonNullable<PostHog>): Promise<Map<string, st
   return stores;
 }
 
+/** What the app held back, because it sends the same error of a store once an hour. */
+const repeats = (view: View) => `
+  SELECT toString(issue_id) AS issue, sum(toInt(properties.repeats)) AS repeats
+  FROM events
+  WHERE event = '$exception' AND timestamp >= now() - INTERVAL 30 DAY AND toInt(properties.repeats) > 0
+    AND ifNull(toString(properties.is_test_store), '') ${view === 'test' ? '=' : '!='} 'true'
+  GROUP BY issue
+  LIMIT 10000`;
+async function readRepeats(posthog: NonNullable<PostHog>, view: View): Promise<Map<string, number>> {
+  try {
+    const rows = await posthog.query<[issue: string, repeats: number]>('crash_repeats', repeats(view));
+    return new Map(checkRows(rows, ([, repeats]) => isCount(repeats)));
+  } catch (error) {
+    logUnavailable('dashboard_crash_repeats_unavailable', error);
+    return new Map();
+  }
+}
+
 function createViewReader(posthog: PostHog, view: View, now: () => number) {
   let known: FoundCrashes = { state: 'off' };
   let last: { at: number; crashes: Promise<FoundCrashes> } | undefined;
   async function read(posthog: NonNullable<PostHog>): Promise<FoundCrashes> {
     const { project, ask } = posthog;
     const stores = readStores(posthog);
+    const heldBack = readRepeats(posthog, view);
     try {
       const { results } = (await ask('error_tracking/query/issues/', {
         status: 'active',
@@ -52,13 +71,14 @@ function createViewReader(posthog: PostHog, view: View, now: () => number) {
         limit: 100,
       })) as { results: Issue[] };
       const analyticsIds = await stores;
+      const repeated = await heldBack;
       known = {
         state: 'read',
         groups: results.map(({ id, name, description, first_seen, last_seen, aggregations }) => ({
           id,
           title: name || 'Without a name',
           detail: description ?? '',
-          times: aggregations?.occurrences ?? 0,
+          times: (aggregations?.occurrences ?? 0) + (repeated.get(id) ?? 0),
           // Each error of a store is sent as that store's own person.
           stores: aggregations?.users ?? 0,
           firstSeenAt: new Date(first_seen).toISOString(),

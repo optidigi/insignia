@@ -1,16 +1,18 @@
 import {
   CREDENTIAL_MARGIN_MS,
+  type CustomerArtworkNotificationStore,
   createCustomerArtworkLinks,
   createCustomerArtworkNotificationDelivery,
 } from '@insignia/application';
 import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
-import { databasePoolErrorReporter } from '@insignia/observability';
+import { databasePoolErrorReporter, type TrackUsage } from '@insignia/observability';
 import { createCustomerArtworkRecipientReader } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { loadCredentialKeys } from '../../../../worker/src/config.ts';
 import { createCloudflareCustomerArtworkSender } from '../../../../worker/src/customer-artwork-email.ts';
 import { loadCustomerArtworkEmailProfile } from '../../../../worker/src/customer-artwork-email-profile.ts';
 import { webObservability } from '../observability.ts';
+import { webUsage } from '../usage.ts';
 import { inQualifiedScope, loadCustomerEmailQualification } from './notification-qualification.ts';
 import { createCustomerArtworkNotificationRunner } from './notification-runner.ts';
 import { createCustomerArtworkRuntimeView } from './view.ts';
@@ -45,6 +47,26 @@ export function developmentNoticeEligibility(
   return (notice) =>
     allowed.has(notice.notificationId) ||
     (since !== undefined && notice.createdAt instanceof Date && notice.createdAt.getTime() >= since);
+}
+
+/** Reports each email that was sent, for its store. */
+export function reportSentNotifications(
+  store: Pick<CustomerArtworkNotificationStore, 'pendingNotifications' | 'settleNotification'>,
+  track: TrackUsage,
+): Pick<CustomerArtworkNotificationStore, 'pendingNotifications' | 'settleNotification'> {
+  let shops = new Map<string, string>();
+  return {
+    async pendingNotifications(limit) {
+      const notices = await store.pendingNotifications(limit);
+      shops = new Map(notices.map(({ notificationId, shopId }) => [notificationId, shopId]));
+      return notices;
+    },
+    async settleNotification(notificationId, state, receipt) {
+      await store.settleNotification(notificationId, state, receipt);
+      const shopId = shops.get(notificationId);
+      if (state === 'SENT' && shopId) track({ shopId }, 'artwork_email_sent', {}, { once: notificationId });
+    },
+  };
 }
 
 type Runtime =
@@ -183,7 +205,7 @@ export function ensureCustomerArtworkNotificationRuntime(env: NodeJS.ProcessEnv 
         },
       };
       const delivery = createCustomerArtworkNotificationDelivery({
-        store,
+        store: { ...store, ...reportSentNotifications(store, webUsage.track) },
         links: readyLinks,
         sender,
         recipients: {

@@ -1117,6 +1117,35 @@ export function createMerchantConfigService(input: {
       geometry: geometry.value,
     });
   }
+  /** Never awaited and never fails: the publish is done. */
+  async function reportPublished(actor: Actor, configId: string, revisionId: string) {
+    if (!input.track) return;
+    const at = new Date();
+    try {
+      const [before, presentation] = await Promise.all([
+        core.configs.publishedBefore(actor.tenantShopId, configId, revisionId),
+        core.configs.getRevisionPresentation(actor.tenantShopId, revisionId),
+      ]);
+      const views = presentation?.selectedSetup?.product.views;
+      const placements = views?.flatMap((view) => view.placements) ?? [];
+      input.track(
+        subject(actor),
+        'product_published',
+        {
+          first: !before,
+          ...(views && {
+            placements: placements.length,
+            methods: new Set(placements.flatMap(({ methodIds }) => methodIds)).size,
+            sizes: placements.reduce((sum, { sizes }) => sum + sizes.length, 0),
+            photos: views.filter(({ imageUrl }) => imageUrl).length,
+            measured: views.every((view) => !view.placements.length || Boolean(view.calibration)),
+            artwork_later: placements.some(({ logoLaterAllowed }) => logoLaterAllowed),
+          }),
+        },
+        { once: revisionId, at },
+      );
+    } catch {}
+  }
   async function advancePublish(
     actor: Actor,
     {
@@ -1571,12 +1600,8 @@ export function createMerchantConfigService(input: {
       });
       if (outcome.kind === 'accepted' && outcome.state === 'ACTIVE') {
         // Answers above this line only repeat a publish that was live before. `once` covers two requests at once.
-        input.track?.(
-          subject(actor),
-          mode === 'required' ? 'product_published' : 'product_taken_off',
-          {},
-          { once: revisionId },
-        );
+        if (mode === 'required') void reportPublished(actor, data.configId, revisionId);
+        else input.track?.(subject(actor), 'product_taken_off', {}, { once: revisionId });
         // When this fails, the worker does it within a minute.
         await core.livePrices.settle(actor.tenantShopId, data.configId).catch(() => {});
       }

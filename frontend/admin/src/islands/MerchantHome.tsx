@@ -921,11 +921,18 @@ export default function MerchantHome({
               </s-paragraph>
               <s-stack direction="inline" gap="base" alignItems="center">
                 {model.notice.planSelectionUrl && (
-                  <s-button variant="primary" href={model.notice.planSelectionUrl} target="_top">
+                  <s-button
+                    variant="primary"
+                    href={model.notice.planSelectionUrl}
+                    target="_top"
+                    data-plan-reason="plan_notice"
+                  >
                     {t('home:notice.planRestriction.choosePlan')}
                   </s-button>
                 )}
-                <s-link href="/admin/settings/billing">{t('home:notice.planRestriction.action')}</s-link>
+                <s-link href="/admin/settings/billing" data-plan-reason="plan_notice">
+                  {t('home:notice.planRestriction.action')}
+                </s-link>
               </s-stack>
             </s-stack>
           </s-banner>

@@ -1293,7 +1293,7 @@ function SelectedProductContainer({
                   )}
             </s-paragraph>
             {planFull || place.full ? (
-              <s-button slot="secondary-actions" href="/admin/settings/billing">
+              <s-button slot="secondary-actions" href="/admin/settings/billing" data-plan-reason="product_limit">
                 {t('products:planProducts.seePlans')}
               </s-button>
             ) : (

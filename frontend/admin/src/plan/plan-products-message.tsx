@@ -15,7 +15,7 @@ export default function PlanProductsMessage({ view, onChoose }: { view: BillingV
         <s-stack gap="base">
           <s-paragraph>{t('products:planProducts.noPlan', { count: message.published })}</s-paragraph>
           <s-stack direction="inline">
-            <s-button variant="primary" {...plans}>
+            <s-button variant="primary" {...plans} data-plan-reason="no_plan">
               {t('home:notice.planRestriction.choosePlan')}
             </s-button>
           </s-stack>
@@ -51,7 +51,7 @@ export default function PlanProductsMessage({ view, onChoose }: { view: BillingV
               {t('products:planProducts.choose')}
             </s-button>
           )}
-          <s-button variant={canChoose ? 'tertiary' : 'secondary'} {...plans}>
+          <s-button variant={canChoose ? 'tertiary' : 'secondary'} {...plans} data-plan-reason="product_limit">
             {t('products:planProducts.seePlans')}
           </s-button>
         </s-stack>

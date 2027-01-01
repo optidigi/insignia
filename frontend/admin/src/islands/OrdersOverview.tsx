@@ -32,6 +32,7 @@ import { isOrderCursorStack, orderCursorTrail, orderDetailHref } from '../shared
 import { formatShopDateTime, PurchaseListViewSchema } from '../shared/purchase-presentation.ts';
 import { nothingToMake, orderItemCount } from '../shared/purchase-remaining.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view.js';
+import { reportUsageOnce } from '../shared/usage.ts';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 
 import { initialOrdersState, ordersReducer, type ServerQuery } from './orders-overview-state';
@@ -242,6 +243,7 @@ function OrdersOverview({
     clearSelection();
     filter.current = value;
     dispatch({ type: 'filter-changed', value });
+    if (value !== 'all') reportUsageOnce('list_filtered', { screen: 'orders', by: 'artwork' });
     rememberQuery(
       serverQueries ? [undefined] : (page?.cursors ?? requestedCursors.current),
       value,
@@ -255,6 +257,7 @@ function OrdersOverview({
     clearSelection();
     searchValue.current = value;
     dispatch({ type: 'search-changed', value });
+    if (value.trim()) reportUsageOnce('list_filtered', { screen: 'orders', by: 'search' });
     rememberQuery(
       serverQueries ? [undefined] : (page?.cursors ?? requestedCursors.current),
       filter.current,
@@ -266,6 +269,12 @@ function OrdersOverview({
   function changeServerQuery(value: ServerQuery) {
     if (!serverQueries) return;
     if (pending.current) return;
+    const { createdFrom, createdBefore } = queryRef.current;
+    if (
+      (value.createdFrom || value.createdBefore) &&
+      (value.createdFrom !== createdFrom || value.createdBefore !== createdBefore)
+    )
+      reportUsageOnce('list_filtered', { screen: 'orders', by: 'date' });
     queryRef.current = value;
     dispatch({ type: 'server-query-changed', value, request: generation.current });
     rememberQuery([undefined], filter.current, searchValue.current, value);
@@ -462,7 +471,9 @@ function OrdersOverview({
       {productionToolsUpgrade && hasLoaded && !firstRun && status !== 'denied' && (
         <s-paragraph id={PRODUCTION_TOOLS_NOTE_ID} color="subdued">
           {t('orders:actions.productionToolsProOnly')}{' '}
-          <s-link href="/admin/settings/billing">{t('orders:actions.seePlansInBilling')}</s-link>
+          <s-link href="/admin/settings/billing" data-plan-reason="production_tools">
+            {t('orders:actions.seePlansInBilling')}
+          </s-link>
         </s-paragraph>
       )}
       {firstRun && (
