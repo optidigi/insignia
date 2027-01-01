@@ -247,7 +247,7 @@ test('a link says how many stores only when it shows just those', async () => {
   assert.match(await partOf(''), /\d+\s*<a class="tap" href="\/stores\?sort=change">more up/);
   assert.match(
     textOf(await partOf('?part=growth')),
-    /Days to the first order Half sell within \d+ days\. \d+ stores that sold/,
+    /Days to the first order \d+ of \d+ stores sold\. Half of those within \d+ days\./,
   );
 });
 

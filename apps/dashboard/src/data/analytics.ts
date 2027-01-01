@@ -99,9 +99,9 @@ export type Parts = {
   }>;
   /** At how many stores publishing was refused, and why. */
   refused: Part<{ stores: number; reasons: { name: string; stores: StoreRef[] }[] }>;
-  /** Of the stores that came over 30 days ago, without those that went away and came back. `days`: of each that sold, the fastest first.
-   * `median` is about those. */
-  firstOrder: Part<{ median: number | null; days: WaitingStore[] }>;
+  /** `of`: the stores that came over 30 days ago, without those that went away and came back. `days`: of each that sold,
+   * the fastest first. `median` is about those. */
+  firstOrder: Part<{ of: number; median: number | null; days: WaitingStore[] }>;
   /** Of the stores that sold in the period before. `removed`: how many of `stopped` left. `erased`: how many more left
    * since then and are erased, so that nobody knows whether they sold. */
   kept: Part<{ again: Share; stopped: StoreRow[]; removed: number; erased: number }>;
@@ -432,6 +432,7 @@ export function countAnalytics(facts: AnalyticsFacts): Analytics {
     const [low, high] = [days[Math.ceil(days.length / 2) - 1], days[Math.floor(days.length / 2)]];
     return {
       state: 'read',
+      of: old.length,
       median: low && high ? Math.round((low.days + high.days) / 2) : null,
       days,
     };

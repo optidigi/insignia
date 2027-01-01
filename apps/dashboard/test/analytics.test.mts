@@ -532,7 +532,7 @@ test('how far new stores are, how fast they sell, who stays and how much hangs o
     firstOrder.days.map(({ days }) => days),
     [0, 1, 2, 3, 4, 5, 6, 7, 40],
   );
-  assert.equal(firstOrder.median, 4);
+  assert.deepEqual([firstOrder.of, firstOrder.median], [10, 4]);
   assert.ok(staying.state === 'read');
   assert.deepEqual(
     staying.months.map(({ month, here, stores: all, gone }) => [
