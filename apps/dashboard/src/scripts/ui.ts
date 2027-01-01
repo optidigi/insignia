@@ -141,20 +141,32 @@ document.addEventListener('click', (event) => {
 
 /* A choice on a page opens that page again: what was pressed stays on its spot, and so does the keyboard. */
 const PLACE = 'place';
-type Place = { path: string; top: number; pressed?: { text: string | null; top: number; keys: boolean } };
+type Place = {
+  path: string;
+  top: number;
+  numbers?: number;
+  pressed?: { text: string | null; top: number; keys: boolean };
+};
+const numbersRow = () => one('.figures.five');
 function keepPlace(link?: HTMLAnchorElement) {
-  const place: Place = { path: link?.pathname ?? location.pathname, top: scrollY };
+  const place: Place = {
+    path: link?.pathname ?? location.pathname,
+    top: scrollY,
+    numbers: numbersRow()?.scrollLeft,
+  };
   // A cross has no text, and is gone on the next page.
-  if (link?.textContent)
+  if (link?.textContent) {
     place.pressed = {
       text: link.textContent,
       top: link.getBoundingClientRect().top,
       keys: link.matches(':focus-visible'),
     };
+  }
   sessionStorage.setItem(PLACE, JSON.stringify(place));
 }
-function takePlace({ path, top, pressed }: Place) {
+function takePlace({ path, top, numbers, pressed }: Place) {
   if (path !== location.pathname) return;
+  numbersRow()?.scrollTo({ left: numbers, behavior: 'instant' });
   const link = pressed && all<HTMLAnchorElement>('main a').find(({ textContent }) => textContent === pressed.text);
   scrollTo({ top, behavior: 'instant' });
   if (!pressed || !link?.checkVisibility()) return;
@@ -329,6 +341,20 @@ if (here.searchParams.has('saved') || here.searchParams.has('missed')) {
 const kept = sessionStorage.getItem(PLACE);
 sessionStorage.removeItem(PLACE);
 if (kept) takePlace(JSON.parse(kept));
+
+/* On a phone the numbers are wider than the screen: the chosen one, and the one with the keyboard, is whole in view. */
+function showNumber(number: Element | null) {
+  const row = number?.closest('.figures.five');
+  if (!number || !row) return;
+  const [box, room] = [number.getBoundingClientRect(), row.getBoundingClientRect()];
+  if (box.left < room.left - 1 || box.right > room.right + 1)
+    row.scrollBy({ left: box.left - room.left, behavior: 'instant' });
+}
+showNumber(one('.figures.five > [aria-current]'));
+document.addEventListener('focusin', ({ target }) => {
+  if (target instanceof Element && target.matches(':focus-visible')) showNumber(target);
+});
+
 const toast = one<HTMLElement>('[data-toast]');
 if (toast) {
   one('[data-toast-close]', toast)?.addEventListener('click', (event) => {
