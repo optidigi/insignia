@@ -1,6 +1,7 @@
-import { SITE_SECTIONS, type SiteEventName, type SiteProperties } from '@insignia/contracts';
+import { SITE_SECTIONS, SITE_SOURCES, type SiteEventName, type SiteProperties } from '@insignia/contracts';
 import type { Span } from '../data/numbers.ts';
-import type { AllowedUse, EventCount, Part, Source, Stay, VisitGroup, Visitor, WebsiteUse } from '../data/website.ts';
+import type { AllowedUse, EventCount, Source, Stay, VisitGroup, Visitor, WebsiteUse } from '../data/website.ts';
+import { addDays } from '../lib/days.ts';
 import { checkRows, isCount, keepAnswers, logUnavailable, type PostHog, websiteUrls } from './posthog.ts';
 
 /** The events that the page counts, each with the property that tells them apart. */
@@ -39,61 +40,82 @@ const eventsQuestion = (span: Span) => `
   GROUP BY event, code
   LIMIT 50000`;
 
+/** Anyone can send events to the project of the website's visitors, so nothing there is taken as it comes: at most this
+ * many rows, short texts, and only visitors with a number like ours. */
+const MOST = 5000;
+const ALLOWED = `match(distinct_id, '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')`;
+const short = (property: string) => `substring(toString(properties.${property}), 1, 80)`;
+/** Visitors are deleted after 13 months. */
+const KEPT_DAYS = 396;
 const SECONDS = [...SITE_SECTIONS, 'designer_demo', 'order_files_demo', 'editor_demo', 'page'];
-/** A visit reports what is new each time its tab is hidden. */
+/** A visit reports what is new each time its tab is hidden, at most 5 minutes per part. */
 const staysQuestion = ({ from, until }: Span) => `
-  SELECT argMaxIf(toString(properties.last_section), timestamp, toString(properties.last_section) != '') AS last,
-    ${SECONDS.map((name) => `sum(toInt(properties.seconds_${name}))`).join(', ')}
-  FROM events
-  WHERE event = 'web_sections_read' AND ${during(from, until)}
-  GROUP BY properties.$session_id
-  LIMIT 50000`;
-const latest = (property: string) =>
-  `argMaxIf(toString(properties.${property}), timestamp, toString(properties.${property}) != '')`;
+  SELECT argMaxIf(ended, at, ended != ''),
+    ${SECONDS.map((name) => `sumIf(s_${name}, s_${name} >= 0 AND s_${name} <= 300)`).join(', ')}
+  FROM (
+    SELECT uuid, any(toString(properties.$session_id)) AS visit, any(timestamp) AS at, any(${short('last_section')}) AS ended,
+      ${SECONDS.map((name) => `any(toInt(properties.seconds_${name})) AS s_${name}`).join(', ')}
+    FROM events
+    WHERE event = 'web_sections_read' AND ${ALLOWED} AND toString(properties.$session_id) != '' AND ${during(from, until)}
+    GROUP BY uuid
+  )
+  GROUP BY visit
+  LIMIT ${MOST}`;
+const latest = (property: string) => `argMaxIf(${short(property)}, timestamp, toString(properties.${property}) != '')`;
 const visitorsQuestion = ({ from, until }: Span) => `
   SELECT distinct_id, ${latest('$geoip_country_code')}, ${latest('$geoip_city_name')}, ${latest('$device_type')},
-    argMinIf(toString(properties.source), timestamp, toString(properties.source) NOT IN ('', 'own')),
-    uniq(properties.$session_id), toUnixTimestamp(max(timestamp)) AS last,
+    argMinIf(${short('source')}, timestamp, toString(properties.source) NOT IN ('', 'own')),
+    uniq(properties.$session_id), toUnixTimestamp(max(timestamp)) AS newest,
     countIf(event = 'web_button_pressed' AND toString(properties.button) != 'email' AND timestamp >= ${moment(from)}),
     countIf(event = 'web_section_seen' AND toString(properties.section) = 'pricing' AND timestamp >= ${moment(from)}),
     countIf(event = 'web_demo_opened' AND timestamp >= ${moment(from)})
   FROM events
-  WHERE timestamp < ${moment(until)}
+  WHERE (event = '$pageview' OR startsWith(event, 'web_')) AND ${ALLOWED} AND ${during(addDays(until, -KEPT_DAYS), until)}
   GROUP BY distinct_id
   HAVING max(timestamp) >= ${moment(from)}
-  ORDER BY last DESC
-  LIMIT 50000`;
+  ORDER BY newest DESC
+  LIMIT ${MOST}`;
 
 type Text = string | null;
-type Amount = number | null;
 type VisitRow = [
   first: string,
   source: Source,
   country: Text,
   VisitGroup['device'],
   VisitGroup['language'],
-  now: Amount,
-  before: Amount,
+  now: number,
+  before: number,
 ];
-type EventRow = [SiteEventName, code: string, now: Amount, before: Amount];
-type StayRow = [last: Part | '' | null, ...seconds: Amount[]];
+type EventRow = [SiteEventName, code: string, now: number, before: number];
+type StayRow = [last: Text, ...seconds: (number | null)[]];
 type VisitorRow = [
   id: string,
   country: Text,
   city: Text,
   device: Text,
-  source: Source | '' | null,
-  visits: Amount,
+  source: Text,
+  visits: number,
   last: number,
-  clicked: Amount,
-  prices: Amount,
-  demos: Amount,
+  clicked: number,
+  prices: number,
+  demos: number,
 ];
+const isNumber = (value: unknown): boolean => typeof value === 'number';
 /** `texts`: how many columns come before the numbers. */
 const fits =
-  (texts: number, length: number) =>
+  (texts: number, length: number, isValue = isNumber) =>
   (row: readonly unknown[]): boolean =>
-    row.length === length && row.slice(texts).every(isCount);
+    row.length === length && row.slice(texts).every(isValue);
+
+/** A text that isn't one of ours is unknown. */
+const oneOf = <Value extends string>(values: readonly Value[], text: Text) =>
+  values.find((value) => value === text) ?? null;
+const readDevice = (text: Text): Visitor['device'] =>
+  text === 'Desktop' ? 'computer' : text === 'Mobile' ? 'phone' : null;
+const readSource = (text: Text): Visitor['source'] => {
+  const source = oneOf(SITE_SOURCES, text);
+  return source === 'own' ? null : source;
+};
 
 /** What visitors did on our own website: from everyone, and from those who allowed cookies. */
 export function createWebsiteReader(posthog: PostHog, site: PostHog, now = Date.now) {
@@ -110,15 +132,16 @@ export function createWebsiteReader(posthog: PostHog, site: PostHog, now = Date.
     const { person, ...links } = websiteUrls(site.project);
     try {
       const [stays, visitors] = await Promise.all([
-        rows<StayRow>(site, staysQuestion(span), fits(1, 1 + SECONDS.length)),
+        rows<StayRow>(site, staysQuestion(span), fits(1, 1 + SECONDS.length, isCount)),
         rows<VisitorRow>(site, visitorsQuestion(span), fits(5, 10)),
       ]);
       return {
         state: 'read',
         ...links,
+        full: stays.length >= MOST || visitors.length >= MOST,
         stays: stays.map(
           ([last, ...seconds]): Stay => ({
-            last: last || null,
+            last: oneOf(SITE_SECTIONS, last),
             parts: Object.fromEntries(SITE_SECTIONS.map((part, at) => [part, seconds[at] ?? 0])),
             seconds: seconds.reduce<number>((total, value) => total + (value ?? 0), 0),
           }),
@@ -128,9 +151,9 @@ export function createWebsiteReader(posthog: PostHog, site: PostHog, now = Date.
             url: person(id),
             country: country || null,
             city: city || null,
-            device: device || null,
-            source: source || null,
-            visits: visits ?? 0,
+            device: readDevice(device),
+            source: readSource(source),
+            visits,
             lastAt: new Date(last * 1000).toISOString(),
             step: clicked ? 'clicked' : prices ? 'prices' : demos ? 'demo' : 'visited',
           }),
@@ -157,15 +180,15 @@ export function createWebsiteReader(posthog: PostHog, site: PostHog, now = Date.
           country: country || null,
           device,
           language,
-          now: now ?? 0,
-          before: before ?? 0,
+          now,
+          before,
         })),
         events: events.map(
           ([event, code, now, before]): EventCount => ({
             event,
             code,
-            now: now ?? 0,
-            before: before ?? 0,
+            now,
+            before,
           }),
         ),
         allowed,

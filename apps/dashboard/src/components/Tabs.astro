@@ -1,7 +1,7 @@
 ---
 interface Props {
   label: string;
-  items: { href: string; name: string; count?: number | undefined; current: boolean }[];
+  items: { href: string; name: string; count?: number | string | undefined; current: boolean }[];
 }
 const { label, items } = Astro.props;
 ---

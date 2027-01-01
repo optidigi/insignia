@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { SiteEventSchema } from '@insignia/contracts';
 import { createDashboard } from '../src/data/dashboard.ts';
 import { countWebsite, type EventCount, type Stay, type Visitor, type WebsiteUse } from '../src/data/website.ts';
-import { countryName } from '../src/lib/website.ts';
+import { amountText, countryName, nameOf, sourceNames } from '../src/lib/website.ts';
 import { createPostHog } from '../src/live/posthog.ts';
 import { createWebsiteReader } from '../src/live/website.ts';
 import { createSampleSource } from '../src/sample/source.ts';
@@ -51,6 +51,12 @@ const use = (more: Partial<Extract<WebsiteUse, { state: 'read' }>> = {}): Websit
   allowed: { state: 'off' },
   ...more,
 });
+const ID = '0b9c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3';
+const visitorRow = (device: string, source: string, visits: unknown = 3) => [
+  ...[ID, 'NL', 'Utrecht', device, source, visits, Date.parse('2027-02-20T10:00:00Z') / 1000],
+  ...[0, 1, 2],
+];
+const links = { state: 'read', recordings: '', heatmap: '' } as const;
 const read = (given: WebsiteUse) => {
   const found = countWebsite(given, { now: 0, before: 0 }, now, 30);
   assert.ok(found.state === 'read');
@@ -85,9 +91,11 @@ test('visitors, time and where they leave come only from those with cookies', ()
   const stay = (last: Stay['last'], top: number, seconds: number): Stay => ({ last, parts: { top }, seconds });
   const stays = [stay('top', 4, 10), stay('pricing', 0, 500), stay('top', 8, 30), stay(null, 0, 20)];
   const visitors = [visitor(1), visitor(3, { city: null }), visitor(2)];
-  const { allowed, visits } = read(use({ allowed: { state: 'read', stays, visitors, recordings: '', heatmap: '' } }));
+  const { allowed, visits } = read(use({ allowed: { ...links, full: false, stays, visitors } }));
   assert.ok(allowed.state === 'read');
   assert.equal(visits.now, 7);
+  // One of the four visits never opened Home.
+  assert.equal(allowed.ended, 3);
   assert.equal(allowed.returned, 2);
   assert.equal(allowed.seconds, 30);
   assert.deepEqual(allowed.parts.top, { left: 2, seconds: 8 });
@@ -96,6 +104,16 @@ test('visitors, time and where they leave come only from those with cookies', ()
     { name: 'Utrecht', value: 2 },
     { name: null, value: 1 },
   ]);
+});
+
+test('with more visitors than are read, nothing is shown as if it were complete', () => {
+  const stays: Stay[] = [{ last: 'top', parts: { top: 4 }, seconds: 10 }];
+  const { allowed } = read(use({ allowed: { ...links, full: true, stays, visitors: [visitor(2)] } }));
+  assert.ok(allowed.state === 'read');
+  const { ended, seconds, parts, cities, returned } = allowed;
+  assert.deepEqual({ ended, seconds, cities, returned }, { ended: 0, seconds: null, cities: [], returned: 1 });
+  assert.deepEqual(parts.top, { left: 0, seconds: null });
+  assert.deepEqual([amountText(5000, true), amountText(5000, false)], ['5,000+', '5,000']);
 });
 
 test('a period before that wasn’t counted whole is no comparison, and today is no number yet', () => {
@@ -114,7 +132,8 @@ test('Website is the same in both views, with the new real stores of Analytics',
   assert.deepEqual(found.newStores, (await live.stores({ filter: {}, period: 30 })).added);
 });
 
-test('a code that isn’t a country has no name', () => {
+test('a code that isn’t ours shows as itself, and one that isn’t a country has no name', () => {
+  for (const code of ['valueOf', 'constructor']) assert.equal(nameOf(sourceNames, code), code);
   assert.deepEqual(['NL', 'T1', null].map(countryName), ['Netherlands', 'Unknown', 'Unknown']);
 });
 
@@ -128,7 +147,7 @@ test('everyone’s events and those of visitors with cookies are asked in their 
     ],
     site_section_seen: [['site_section_seen', 'top', 5, 2]],
     web_sections_read: [['top', 12, null, 0, 0, 0, 0, 40, 0, 0, 0]],
-    distinct_id: [['v 1', 'NL', 'Utrecht', 'Mobile', '', 3, Date.parse('2027-02-20T10:00:00Z') / 1000, 0, 1, 2]],
+    distinct_id: [visitorRow('Mobile', 'own')],
   };
   let answers = good;
   const send = (async (url: string, init: RequestInit) => {
@@ -151,6 +170,7 @@ test('everyone’s events and those of visitors with cookies are asked in their 
     events: [event('site_section_seen', 'top', 5, 2)],
     allowed: {
       state: 'read',
+      full: false,
       recordings: 'https://eu.posthog.com/project/8/replay/home',
       heatmap: 'https://eu.posthog.com/project/8/heatmaps',
       stays: [
@@ -158,8 +178,8 @@ test('everyone’s events and those of visitors with cookies are asked in their 
       ],
       visitors: [
         visitor(3, {
-          url: 'https://eu.posthog.com/project/8/person/v%201',
-          device: 'Mobile',
+          url: `https://eu.posthog.com/project/8/person/${ID}`,
+          device: 'phone',
           lastAt: '2027-02-20T10:00:00.000Z',
           step: 'prices',
         }),
@@ -177,6 +197,21 @@ test('everyone’s events and those of visitors with cookies are asked in their 
   }
   assert.match(asked[0]?.question ?? '', /event = 'site_page_opened' AND toString\(properties\.source\) != 'own'/);
   assert.match(asked[1]?.question ?? '', /event != 'site_consent_chosen' OR toString\(properties\.place\) = 'banner'/);
+  for (const question of [asked[2]?.question ?? '', asked[3]?.question ?? '']) {
+    assert.match(question, /match\(distinct_id, '\^\[0-9a-f\]\{8\}/);
+    assert.match(question, /LIMIT 5000$/);
+  }
+  // The same event can arrive twice, and a forged one can say any number.
+  assert.match(
+    asked[2]?.question ?? '',
+    /any\(toInt\(properties\.seconds_top\)\) AS s_top.* GROUP BY uuid \) GROUP BY visit/,
+  );
+  assert.match(asked[2]?.question ?? '', /sumIf\(s_top, s_top >= 0 AND s_top <= 300\)/);
+  assert.match(asked[2]?.question ?? '', /toString\(properties\.\$session_id\) != ''/);
+  assert.match(
+    asked[3]?.question ?? '',
+    /\(event = '\$pageview' OR startsWith\(event, 'web_'\)\).*'2026-01-29 00:00:00'/,
+  );
   // The events as they are sent, so that a new name or code there fails here.
   for (const one of [
     { name: 'site_page_opened', properties: {} },
@@ -190,7 +225,8 @@ test('everyone’s events and those of visitors with cookies are asked in their 
   const without = (name: string) => Object.fromEntries(Object.entries(good).filter(([one]) => one !== name));
   for (const broken of [
     without('web_sections_read'),
-    { ...good, distinct_id: [['v', 'NL', null, null, '', '3', 1, 0, 0, 0]] },
+    { ...good, distinct_id: [visitorRow('Mobile', '', '3')] },
+    { ...good, distinct_id: [visitorRow('Mobile', '', null)] },
   ]) {
     answers = broken;
     const found = await createWebsiteReader(ours, site)(span);
@@ -200,10 +236,27 @@ test('everyone’s events and those of visitors with cookies are asked in their 
   for (const broken of [
     without('site_page_opened'),
     { ...good, site_section_seen: [['site_section_seen', 'top', 5]] },
+    { ...good, site_section_seen: [['site_section_seen', 'top', null, 2]] },
   ]) {
     answers = broken;
     assert.deepEqual(await createWebsiteReader(ours, site)(span), { state: 'failed' });
   }
+  const forged = async (more: typeof good) => {
+    answers = { ...good, ...more };
+    const found = await createWebsiteReader(ours, site)(span);
+    assert.ok(found.state === 'read' && found.allowed.state === 'read');
+    return found.allowed;
+  };
+  for (const text of ['valueOf', 'constructor']) {
+    const { stays, visitors } = await forged({
+      web_sections_read: [[text, ...Array(10).fill(1)]],
+      distinct_id: [visitorRow(text, text)],
+    });
+    assert.deepEqual([stays[0]?.last, visitors[0]?.device, visitors[0]?.source], [null, null, null]);
+  }
+  assert.equal((await forged({ distinct_id: Array(4999).fill(visitorRow('Mobile', '')) })).full, false);
+  assert.equal((await forged({ distinct_id: Array(5000).fill(visitorRow('Mobile', '')) })).full, true);
+  assert.equal((await forged({ web_sections_read: Array(5000).fill(good.web_sections_read?.[0]) })).full, true);
   answers = good;
   const alone = await createWebsiteReader(ours, null)(span);
   assert.ok(alone.state === 'read');

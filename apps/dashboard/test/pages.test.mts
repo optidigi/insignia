@@ -233,10 +233,10 @@ test('Analytics says what it can’t know, and what is too early to say', async 
 test('Website labels what only visitors with cookies tell, and says when it has no numbers', async () => {
   const read = async (sample: string, path: string) => textOf(mainOf((await ask(sample, path)).html));
   const busy = await read('busy', '/website');
-  assert.match(busy, /12 clicks on Request access was 8 312 visits was 214/);
-  assert.match(busy, /Home page left here and time: only with cookies/);
-  assert.match(busy, /Visitors only with cookies · 71% said yes/);
-  assert.match(await read('one', '/website'), /Counted since .* 14 visits .* 8 of 11 said yes/);
+  assert.match(busy, /12 clicks on Request access was 8 312 visits was 214 .* price views/);
+  assert.match(busy, /Home page per page load · left here and time: only with cookies/);
+  assert.match(busy, /Visitors only with cookies · 71% of answers were yes/);
+  assert.match(await read('one', '/website'), /Counted since .* 14 visits .* 8 of 11 answers were yes/);
   const clicked = (await ask('busy', '/website/visitors?show=clicked')).html;
   assert.match(textOf(mainOf(clicked)), /6 visitors only with cookies/);
   assert.match(clicked, /href="https:\/\/eu\.posthog\.com\/project\/0\/person\/sample-2"/);

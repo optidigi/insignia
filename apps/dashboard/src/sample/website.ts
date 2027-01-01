@@ -50,7 +50,7 @@ export function sampleWebsite(name: SampleName, { from, until }: Span): WebsiteU
       since: null,
       visits: [],
       events: [],
-      allowed: { state: 'read', stays: [], visitors: [], ...links },
+      allowed: { state: 'read', full: false, stays: [], visitors: [], ...links },
     };
   const first = name === 'one';
   const counted = first ? FIRST.days : COUNTED_DAYS;
@@ -103,13 +103,15 @@ export function sampleWebsite(name: SampleName, { from, until }: Span): WebsiteU
     allowed: {
       state: 'read',
       ...links,
+      full: false,
       stays: Array.from({ length: allowed }, (_, at): Stay => {
-        const reached = [1, 4, 6, 2, 6, 1, 3, 5, 1, 4, 6, 3, 2][at % 13] ?? 1;
+        // Some never open Home.
+        const reached = [1, 4, 6, 2, 6, 1, 3, 5, 0, 4, 6, 3, 2][at % 13] ?? 1;
         const seconds = [22, 9, 14, 17, 11, 4].slice(0, reached).map((usual) => usual + ((at * 7) % 11));
         return {
           last: SITE_SECTIONS[reached - 1] ?? null,
           parts: Object.fromEntries(seconds.map((value, part) => [SITE_SECTIONS[part], value])),
-          seconds: sum(seconds) + (at % 4 ? 0 : 95),
+          seconds: sum(seconds) + (reached && at % 4 ? 0 : 95),
         };
       }),
       visitors: Array.from({ length: people }, (_, at): Visitor => {
@@ -118,7 +120,7 @@ export function sampleWebsite(name: SampleName, { from, until }: Span): WebsiteU
           url: person(`sample-${at}`),
           country,
           city,
-          device: at % 8 === 7 ? null : at % 3 === 1 ? 'Mobile' : 'Desktop',
+          device: at % 8 === 7 ? null : at % 3 === 1 ? 'phone' : 'computer',
           source: at % 9 === 4 ? null : (SOURCES[(at * 4) % SOURCES.length] ?? null),
           visits: at % 6 === 2 ? 2 + (at % 4) : 1,
           lastAt: new Date(Date.parse(until) - HOUR * (2 + (at / people) * (24 * days - 12))).toISOString(),

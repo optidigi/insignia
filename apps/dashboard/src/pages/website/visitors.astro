@@ -6,8 +6,10 @@ import Frame from '../../components/website/Frame.astro';
 import { count, shortDay } from '../../lib/format.ts';
 import { readStores } from '../../lib/stores.ts';
 import {
+  amountText,
   chooseVisitors,
   countryName,
+  deviceNames,
   oneSourceNames,
   stepNames,
   WHO,
@@ -22,19 +24,23 @@ const { period, whole } = readStores(query);
 const show = WHO.find((who) => who === query.get('show')) ?? 'all';
 const found = await data.website(period);
 const allowed = found.state === 'read' ? found.allowed : null;
-const visitors = allowed?.state === 'read' ? allowed.visitors : [];
-const chosen = chooseVisitors(visitors, show);
-const SHOWN = 25;
-const shown = whole ? chosen : chosen.slice(0, SHOWN);
+const read = allowed?.state === 'read' ? allowed : null;
+const chosen = chooseVisitors(read?.visitors ?? [], show);
+const MOST = 500;
+const shown = chosen.slice(0, whole ? MOST : 25);
+const note = [
+  'only with cookies',
+  shown.length && 'opens in PostHog',
+  whole && chosen.length > MOST && `newest ${MOST}`,
+];
 const placeText = (city: string | null, country: string | null) =>
   country ? [city, countryName(country)].filter(Boolean).join(', ') : 'Unknown place';
 const text = (value: number) => value.toLocaleString('en-GB');
-const devices: Record<string, string> = { Desktop: 'Computer', Mobile: 'Phone' };
 ---
 
 <Frame found={found} period={period} part="visitors">
-  {allowed?.state === 'read' ? <Fragment>
-  <Heading title={count(chosen.length, 'visitor')} note={`only with cookies${shown.length ? ' · opens in PostHog' : ''}`}>
+  {read ? <Fragment>
+  <Heading title={`${amountText(chosen.length, read.full)} ${chosen.length === 1 ? 'visitor' : 'visitors'}`} note={note.filter(Boolean).join(' · ')}>
     <nav aria-label="Which visitors" class="period">
       {WHO.map((who) => <a href={inView(websiteHref('visitors', period, { show: who }))} aria-current={who === show ? 'true' : undefined}>{whoNames[who]}</a>)}
     </nav>
@@ -51,7 +57,7 @@ const devices: Record<string, string> = { Desktop: 'Computer', Mobile: 'Phone' }
               <tr>
                 <td>
                   <a href={url} rel="noreferrer" class="cover">{placeText(city, country)}</a>
-                  <p class="quiet small">{device ? (devices[device] ?? device) : 'Unknown device'}</p>
+                  <p class="quiet small">{device ? deviceNames[device] : 'Unknown device'}</p>
                   <p class="quiet small phone">{oneSourceNames[source ?? 'unknown']} · {stepNames[step]}</p>
                 </td>
                 <td class="computer">{oneSourceNames[source ?? 'unknown']}</td>
@@ -65,6 +71,6 @@ const devices: Record<string, string> = { Desktop: 'Computer', Mobile: 'Phone' }
       </table>
     ) : <div class="card"><Empty title="No visitors" /></div>
   }
-  {shown.length < chosen.length && <a href={inView(websiteHref('visitors', period, { show, whole: true }))} class="listing-foot">Show all {count(chosen.length, 'visitor')}</a>}
-  </Fragment> : allowed && <div class="card plot"><NotRead state={allowed.state} /></div>}
+  {!whole && shown.length < chosen.length && <a href={inView(websiteHref('visitors', period, { show, whole: true }))} class="listing-foot">Show {chosen.length > MOST ? `the newest ${MOST} visitors` : `all ${count(chosen.length, 'visitor')}`}</a>}
+  </Fragment> : allowed && allowed.state !== 'read' && <div class="card plot"><NotRead state={allowed.state} /></div>}
 </Frame>

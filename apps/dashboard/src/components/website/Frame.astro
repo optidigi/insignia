@@ -3,7 +3,7 @@ import Out from '@lucide/astro/icons/arrow-up-right';
 import type { Period as Days } from '../../data/numbers.ts';
 import type { Website } from '../../data/website.ts';
 import Layout from '../../layouts/Layout.astro';
-import { earlyText, sinceText, websiteHref } from '../../lib/website.ts';
+import { amountText, earlyText, sinceText, websiteHref } from '../../lib/website.ts';
 import NotRead from '../NotRead.astro';
 import Page from '../Page.astro';
 import Period from '../Period.astro';
@@ -30,7 +30,7 @@ const allowed = found.state === 'read' && found.allowed.state === 'read' ? found
       )
     }
     <Fragment slot="bar">
-      <Tabs label="Show" items={[{ href: websiteHref('overview', period), name: 'Overview', current: part === 'overview' }, { href: websiteHref('visitors', period), name: 'Visitors', count: allowed?.visitors.length, current: part === 'visitors' }]} />
+      <Tabs label="Show" items={[{ href: websiteHref('overview', period), name: 'Overview', current: part === 'overview' }, { href: websiteHref('visitors', period), name: 'Visitors', count: allowed ? amountText(allowed.visitors.length, allowed.full) : undefined, current: part === 'visitors' }]} />
       <Period period={period} link={(days) => websiteHref(part, days)} />
     </Fragment>
     {(found.state === 'off' || found.state === 'failed') && <div class="card plot"><NotRead state={found.state} /></div>}

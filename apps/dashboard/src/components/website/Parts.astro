@@ -14,8 +14,8 @@ interface Props {
 const { reached, allowed } = Astro.props;
 const most = Math.max(...Object.values(reached), 1);
 const wide = (value: number) => ((100 * value) / most).toFixed(1);
-const stays = allowed.state === 'read' && allowed.stays ? allowed : null;
-const left = (part: (typeof SITE_SECTIONS)[number]) => stays && share(stays.parts[part].left, stays.stays);
+const stays = allowed.state === 'read' && allowed.ended ? allowed : null;
+const left = (part: (typeof SITE_SECTIONS)[number]) => stays && share(stays.parts[part].left, stays.ended);
 ---
 
 <table class:list={['card parts', stays && 'timed']}>

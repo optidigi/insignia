@@ -52,13 +52,16 @@ const regions = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' }
 /** `of` throws at what isn't shaped like a code. */
 export const countryName = (code: string | null) => (code && /^[A-Z]{2}$/.test(code) && regions.of(code)) || 'Unknown';
 /** A code that is newer than this page shows as itself. */
-export const nameOf = (names: Record<string, string>, code: string) => names[code] ?? code;
+export const nameOf = (names: Record<string, string>, code: string) =>
+  Object.hasOwn(names, code) ? (names[code] ?? code) : code;
 export const stepNames: Record<Visitor['step'], string> = {
-  clicked: `Clicked ${GOAL}`,
+  clicked: 'Clicked a request button',
   prices: 'Saw prices',
   demo: 'Tried a demo',
   visited: 'Only looked',
 };
+/** "5,000+" when there are more than we read. */
+export const amountText = (value: number, full: boolean) => `${value.toLocaleString('en-GB')}${full ? '+' : ''}`;
 /** "1 min 27 s" */
 export function timeText(seconds: number | null): string {
   if (seconds === null) return '–';

@@ -13,6 +13,7 @@ import { partText, wasText } from '../../lib/analytics.ts';
 import { count } from '../../lib/format.ts';
 import { analyticsHref, readStores } from '../../lib/stores.ts';
 import {
+  amountText,
   buttonNames,
   countryName,
   deviceNames,
@@ -79,7 +80,8 @@ const details = read && [
     items: named(read.questions, questionNames),
   },
 ];
-const agreed = read?.cookies.of ? ` · ${partText(share(read.cookies.yes, read.cookies.of))} said yes` : '';
+const said = read?.cookies.of ? share(read.cookies.yes, read.cookies.of) : null;
+const agreed = said ? ` · ${partText(said)}${said.percent === null ? '' : ' of'} answers were yes` : '';
 ---
 
 <Frame found={found} period={period} part="overview">
@@ -92,12 +94,12 @@ const agreed = read?.cookies.of ? ` · ${partText(share(read.cookies.yes, read.c
           <Figure value={read.clicks.now} name={`${read.clicks.now === 1 ? 'click' : 'clicks'} on ${GOAL}`} note={was(read.clicks)} />
           <Figure value={read.visits.now} name={read.visits.now === 1 ? 'visit' : 'visits'} note={was(read.visits)} />
           <Figure value={read.demos.now} name={`${read.demos.now === 1 ? 'demo' : 'demos'} opened`} note={was(read.demos)} />
-          <Figure value={read.prices.now} name="saw prices" note={was(read.prices)} />
+          <Figure value={read.prices.now} name={`price ${read.prices.now === 1 ? 'view' : 'views'}`} note={was(read.prices)} />
           <Figure value={read.newStores.now} name={read.newStores.now === 1 ? 'new store' : 'new stores'} note={wasText(read.newStores.before)} href={view === 'live' ? analyticsHref({ period, show: 'new' }) : undefined} goes={view === 'live'} />
         </div>
         <div class="beside">
           <section>
-            <Heading title="Home page" note={allowed.state === 'read' && allowed.stays ? 'left here and time: only with cookies' : undefined} />
+            <Heading title="Home page" note={`per page load${allowed.state === 'read' && allowed.ended ? ' · left here and time: only with cookies' : ''}`} />
             <Parts reached={read.reached} allowed={allowed} />
             <Heading title="Visitors" note={`only with cookies${agreed}`} />
             <div class="card">
@@ -109,14 +111,14 @@ const agreed = read?.cookies.of ? ` · ${partText(share(read.cookies.yes, read.c
                 ) : (
                   <Fragment>
                     <div class="figures">
-                      <Figure value={allowed.visitors.length} name={allowed.visitors.length === 1 ? 'visitor' : 'visitors'} note="" />
-                      <Figure value={allowed.returned} name="came back" note="" />
+                      <Figure value={amountText(allowed.visitors.length, allowed.full)} name={allowed.visitors.length === 1 ? 'visitor' : 'visitors'} note="" />
+                      <Figure value={amountText(allowed.returned, allowed.full)} name="came back" note="" />
                       <Figure value={timeText(allowed.seconds)} name="on the site" note="typical visit" />
                     </div>
-                    <div class="plot border-t">
+                    {allowed.cities.length > 0 && <div class="plot border-t">
                       <h3 class="sub mt-0!">Cities</h3>
                       <Ranks label="Visitors per city" query={query} items={top(allowed.cities.map(({ name, value }) => ({ name: name ?? 'Unknown', value })))} />
-                    </div>
+                    </div>}
                   </Fragment>
                 )
               }

@@ -16,7 +16,7 @@ export type Named<Name = string> = { name: Name; value: number };
 /** What everyone's browser reports, without saying who: the only source of totals. */
 export type VisitGroup = Compared & { source: Source } & Pick<SiteEventContext, 'country' | 'device' | 'language'>;
 export type EventCount = Compared & { event: SiteEventName; code: string };
-/** One visit with cookies: where it ended, and its seconds on each part and in all. */
+/** One visit with cookies: where on Home it ended, if it came there, and its seconds on each part and in all. */
 export type Stay = { last: Part | null; parts: { [part in Part]?: number }; seconds: number };
 /** Someone who allowed cookies. What the browser or the address doesn't tell is null. */
 export type Visitor = {
@@ -24,19 +24,20 @@ export type Visitor = {
   url: string;
   country: string | null;
   city: string | null;
-  device: string | null;
+  device: SiteEventContext['device'] | null;
   /** Of the first visit. */
   source: Source | null;
-  /** Since counting started. */
+  /** In the last 13 months. */
   visits: number;
   lastAt: string;
   /** The furthest in the period. */
   step: 'visited' | 'demo' | 'prices' | 'clicked';
 };
 type NotRead = { state: 'off' | 'failed' };
-/** From a project of its own in PostHog, so each of the two can be missing. */
+/** From a project of its own in PostHog, so each of the two can be missing. `full`: there are more visits or visitors
+ * than we read. */
 export type AllowedUse =
-  NotRead | { state: 'read'; stays: Stay[]; visitors: Visitor[]; recordings: string; heatmap: string };
+  NotRead | { state: 'read'; full: boolean; stays: Stay[]; visitors: Visitor[]; recordings: string; heatmap: string };
 /** `since`: the first UTC day with a visit, null before the first one. */
 export type WebsiteUse =
   NotRead | { state: 'read'; since: string | null; visits: VisitGroup[]; events: EventCount[]; allowed: AllowedUse };
@@ -69,7 +70,8 @@ export type WebsiteNumbers = {
   allowed:
     | NotRead
     | (Omit<Extract<AllowedUse, { state: 'read' }>, 'stays'> & {
-        stays: number;
+        /** Visits of which we know where on Home they ended. This, `seconds` and `cities` are empty when `full`. */
+        ended: number;
         /** The middle one of all visits, null without any. */
         seconds: number | null;
         parts: Record<Part, { left: number; seconds: number | null }>;
@@ -106,17 +108,18 @@ export const cameBack = ({ visits }: Visitor) => visits > 1;
 
 function countAllowed(use: AllowedUse): WebsiteNumbers['allowed'] {
   if (use.state !== 'read') return use;
-  const { stays, visitors } = use;
+  const { full, visitors } = use;
+  const stays = full ? [] : use.stays;
   return {
     ...use,
-    stays: stays.length,
+    ended: stays.filter(({ last }) => last).length,
     seconds: median(stays.map(({ seconds }) => seconds)),
     parts: perPart((part) => ({
       left: stays.filter(({ last }) => last === part).length,
       seconds: median(stays.flatMap(({ parts }) => parts[part] || [])),
     })),
     returned: visitors.filter(cameBack).length,
-    cities: tally(visitors, ({ city }) => city),
+    cities: tally(full ? [] : visitors, ({ city }) => city),
   };
 }
 export function countWebsite(use: WebsiteUse, newStores: Compared, now: Date, period: Period): Website {
