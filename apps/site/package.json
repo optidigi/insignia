@@ -15,7 +15,7 @@
     "@insignia/contracts": "workspace:*",
     "@insignia/designer": "workspace:*",
     "@insignia/visualizer": "workspace:*",
-    "astro": "7.5.4",
+    "astro": "7.5.5",
     "posthog-js": "1.467.14",
     "preact": "11.3.0"
   },
