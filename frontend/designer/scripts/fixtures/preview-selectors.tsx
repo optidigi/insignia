@@ -58,6 +58,7 @@ const config = configSchema.parse({
   garment: 'tshirt',
   preview: 'illustration',
   maxQuantity: 99,
+  cartCapacity: { variants: Number(parameters.get('cartLines') ?? 32), quantity: 99, cartLines: 200 },
   artworkLater: false,
   artworkOnly: parameters.has('artworkOnly'),
   optionPresentation: oneOption
