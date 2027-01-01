@@ -491,7 +491,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       for (let report = 0; report < 2; report++) await core.storeAnalytics.countDesigner(shopDomain, 'opened');
       expect((await web.query('SELECT counts FROM designer_days')).rows).toEqual([{ counts: { opened: 2 } }]);
       await web.query('DELETE FROM designer_days');
-      const visitor = await core.siteVisitors.agree({ version: 1, language: 'nl', recordings: true });
+      const visitor = await core.siteVisitors.agree({ version: 1, language: 'nl' });
       await core.siteVisitors.withdraw(visitor);
       await core.tenants.keepDevelopmentStore(shopId, generation, true);
       expect(await core.storeAnalytics.identity(shopId)).toMatchObject({

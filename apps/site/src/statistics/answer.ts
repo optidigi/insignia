@@ -15,20 +15,17 @@ function clear() {
   } catch {}
 }
 let visit: Promise<typeof import('./visitor')> | undefined;
-let followed: Parameters<typeof stands> | undefined;
+let followed: string | undefined;
 /** A second yes on the same page starts on the next one. */
 function start() {
-  const { statistics, recordings } = choice();
   const number = visitorNumber();
-  if (!statistics || !number || untold() || visit) return;
-  followed = [number, recordings];
-  visit = Promise.all([import('./visitor'), recordings && import('posthog-js/dist/posthog-recorder')]).then(
-    ([module]) => module,
-  );
-  visit.then((module) => followed && module.start(number, recordings)).catch(() => {});
+  if (!choice().statistics || !number || untold() || visit) return;
+  followed = number;
+  visit = import('./visitor');
+  visit.then((module) => followed && module.start(number)).catch(() => {});
 }
 function stopIfEnded() {
-  if (followed && !stands(...followed)) {
+  if (followed && !stands(followed)) {
     followed = undefined;
     visit
       ?.then(({ stop }) => {
@@ -58,8 +55,8 @@ const alone = (work: () => Promise<boolean>) =>
   navigator.locks ? navigator.locks.request('insignia_choice', work) : work();
 /** Our server keeps the answer and the proof of a yes, and has what was collected deleted after a no. */
 async function tell() {
-  const { statistics, recordings, counting } = choice();
-  latest = { statistics, recordings, counting };
+  const { statistics, counting } = choice();
+  latest = { statistics, counting };
   if (sending) return;
   sending = true;
   let sent = latest;
@@ -110,13 +107,13 @@ tabs.onmessage = ({ data }: MessageEvent<Answer>) => {
 };
 export function answer(next: Answer, place: SiteProperties<'site_consent_chosen'>['place']) {
   const before = choice();
-  const { statistics, recordings } = next;
+  const { statistics, counting } = next;
   keep(next);
-  tabs.postMessage({ statistics, recordings, counting: next.counting });
+  tabs.postMessage({ statistics, counting });
   stopIfEnded();
-  if (!before.made || before.statistics !== statistics || before.recordings !== recordings) {
+  if (!before.made || before.statistics !== statistics) {
     const no = before.statistics ? 'withdrawn' : 'none';
-    report('site_consent_chosen', { choice: recordings ? 'all' : statistics ? 'statistics' : no, place, version });
+    report('site_consent_chosen', { choice: statistics ? 'statistics' : no, place, version });
   }
   tries = 0;
   void tell();

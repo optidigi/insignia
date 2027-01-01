@@ -2405,7 +2405,7 @@ footer {
     scroll-behavior: auto !important;
   }
 }
-/* The cookie question and the Cookies panel. */
+/* The cookie question, the Cookies panel and the switch on the privacy page. */
 :root:not([data-statistics]) [data-cookies] {
   display: none !important;
 }
@@ -2440,7 +2440,9 @@ footer {
   color: var(--muted);
 }
 .question b {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 4px;
   color: var(--text);
   font-size: 17px;
@@ -2496,7 +2498,7 @@ dialog.cookies[open] {
   line-height: 22px;
   color: var(--muted);
 }
-.cookies :is(h2, h3, b) {
+:is(.cookies h2, .switch b) {
   color: var(--text);
 }
 .cookies h2 {
@@ -2504,18 +2506,14 @@ dialog.cookies[open] {
   font-size: 22px;
   line-height: 28px;
 }
-.cookies h3 {
-  margin-top: 6px;
-  font-size: 15px;
-}
-.cookies label {
+.switch {
   display: grid;
-  grid-template-columns: 1fr auto 24px;
+  grid-template-columns: 1fr auto 2em;
   align-items: center;
   gap: 12px;
   cursor: pointer;
 }
-.cookies input {
+.switch input {
   appearance: none;
   width: 44px;
   height: 26px;
@@ -2524,7 +2522,7 @@ dialog.cookies[open] {
   border-radius: 13px;
   cursor: inherit;
 }
-.cookies input::before {
+.switch input::before {
   content: "";
   display: block;
   width: 14px;
@@ -2533,23 +2531,28 @@ dialog.cookies[open] {
   border-radius: 50%;
   background: var(--muted);
 }
-.cookies input:checked {
+.switch input:checked {
   border-color: var(--brand);
   background: var(--brand);
 }
-.cookies input:checked::before {
+.switch input:checked::before {
   margin-left: 22px;
   background: #fff;
 }
-.cookies label:has(:disabled) {
+.switch :disabled {
   cursor: default;
   opacity: 0.6;
 }
+#counting {
+  width: fit-content;
+  min-height: 28px;
+  margin-block: 12px 18px;
+}
+#visitor-number {
+  overflow-wrap: anywhere;
+}
 .cookies p:empty {
   display: none;
-}
-.cookies code {
-  overflow-wrap: anywhere;
 }
 @media print {
   .question,

@@ -8,7 +8,6 @@ CREATE TABLE public.site_visitors (
   visitor_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   question_version smallint NOT NULL CHECK (question_version > 0),
   language text NOT NULL CHECK (language IN ('en', 'nl')),
-  recordings boolean NOT NULL,
   agreed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   withdrawn_at timestamptz,
   delete_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '12 months',
@@ -19,7 +18,7 @@ REVOKE ALL ON public.site_visitors FROM PUBLIC;
 DO $$ BEGIN
   -- Same grants as deployment/m8-journey/web-runtime-grants.sql and scripts/worker/queue-roles.sql.
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_runtime') THEN
-    GRANT SELECT, INSERT(question_version, language, recordings), UPDATE(withdrawn_at, delete_at)
+    GRANT SELECT, INSERT(question_version, language), UPDATE(withdrawn_at, delete_at)
       ON public.site_visitors TO insignia_runtime;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_queue_consume') THEN

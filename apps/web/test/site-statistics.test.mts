@@ -11,26 +11,26 @@ const opened = {
   source: 'search',
   consent: 'open',
 };
-const yes = { version: 1, language: 'nl', statistics: true, recordings: true, counting: true };
-const no = { ...yes, statistics: false, recordings: false };
+const yes = { version: 1, language: 'nl', statistics: true, counting: true };
+const no = { ...yes, statistics: false };
 
 function setup({ enabled = true, broken = false } = {}) {
   const sent: unknown[] = [];
   const calls: string[] = [];
-  const held = new Map<string, boolean>();
+  const held = new Set<string>();
   let time = Date.parse('2027-01-01T12:00:00Z');
   const site = createSiteStatistics({
     usage: { enabled, trackSite: (event, context) => void sent.push({ ...event, ...context }) },
     visitors: async () => {
       if (broken) throw new Error('no database');
       return {
-        agree: async ({ recordings }) => {
+        agree: async () => {
           const id = `00000000-0000-4000-8000-${String(held.size + 1).padStart(12, '0')}`;
-          held.set(id, recordings);
+          held.add(id);
           calls.push('agree');
           return id;
         },
-        holds: async (id, { recordings }) => held.get(id) === recordings,
+        holds: async (id) => held.has(id),
         withdraw: async (id) => {
           held.delete(id);
           calls.push(`withdraw ${id.slice(-1)}`);
@@ -144,27 +144,25 @@ test('unusable reports take no place in the list of addresses', async () => {
 test('a yes gives a number for six months, and a no only keeps the answer', async () => {
   const { choose, calls } = setup();
   const rules = '; Path=/; Max-Age=15552000; Secure; SameSite=Lax';
-  assert.deepEqual(await choose(no), { status: 204, cookies: [`insignia_choice=1.001${rules}`] });
+  assert.deepEqual(await choose(no), { status: 204, cookies: [`insignia_choice=1.01${rules}`] });
   assert.deepEqual(calls, []);
   assert.deepEqual(await choose(yes), {
     status: 204,
-    cookies: [`insignia_visitor=00000000-0000-4000-8000-000000000001${rules}`, `insignia_choice=1.111${rules}`],
+    cookies: [`insignia_visitor=00000000-0000-4000-8000-000000000001${rules}`, `insignia_choice=1.11${rules}`],
   });
 });
 
-test('withdrawing ends the number; an objection to counting alone keeps it; another consent makes a new one', async () => {
+test('withdrawing ends the number; an objection to counting alone keeps it', async () => {
   const { choose, calls } = setup();
   const id = (number: number) => `00000000-0000-4000-8000-00000000000${number}`;
   await choose(yes);
   const objected = await choose({ ...yes, counting: false }, id(1));
   assert.deepEqual(
     objected.cookies.map((cookie) => cookie.split(';')[0]),
-    ['insignia_choice=1.110'],
+    ['insignia_choice=1.10'],
     'six months count from the yes',
   );
-  const fewer = await choose({ ...yes, recordings: false }, id(1));
-  assert.equal(fewer.cookies[0]?.split(';')[0], `insignia_visitor=${id(1)}`, 'the made-up list reuses its numbers');
-  assert.deepEqual(calls.splice(0), ['agree', 'withdraw 1', 'agree']);
+  assert.deepEqual(calls.splice(0), ['agree']);
   const withdrawn = await choose(no, id(1));
   assert.deepEqual(withdrawn.cookies[0], 'insignia_visitor=; Path=/; Max-Age=0; Secure; SameSite=Lax');
   assert.deepEqual(calls, ['withdraw 1']);
@@ -172,7 +170,7 @@ test('withdrawing ends the number; an objection to counting alone keeps it; anot
 
 test('an unknown answer, too many yeses and a database that is away store nothing', async () => {
   const { choose, calls } = setup();
-  for (const body of [{ ...yes, version: 2 }, { ...yes, statistics: false }, { ...yes, name: 'Jan' }, {}])
+  for (const body of [{ ...yes, version: 2 }, { ...yes, recordings: true }, { ...yes, name: 'Jan' }, {}])
     assert.deepEqual(await choose(body), { status: 400, cookies: [] });
   for (let index = 0; index < 50; index++) assert.equal((await choose(yes)).status, 204);
   assert.deepEqual(await choose(yes), { status: 429, cookies: [] });
@@ -185,10 +183,9 @@ test('an unknown answer, too many yeses and a database that is away store nothin
 
 test('a withdrawal and an objection always come through, also past the limits', async () => {
   const { choose, calls } = setup();
-  const last = '00000000-0000-4000-8000-000000000050';
   for (let index = 0; index < 50; index++) await choose(yes);
   calls.splice(0);
-  const refused = await choose({ ...yes, recordings: false }, last);
+  const refused = await choose(yes, '00000000-0000-4000-8000-000000000051');
   assert.deepEqual(refused, {
     status: 429,
     cookies: ['insignia_visitor=; Path=/; Max-Age=0; Secure; SameSite=Lax'],

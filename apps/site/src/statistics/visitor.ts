@@ -1,4 +1,5 @@
 import 'posthog-js/dist/dead-clicks-autocapture';
+import 'posthog-js/dist/posthog-recorder';
 import 'posthog-js/dist/web-vitals';
 import { AnalyticsExtensions, SessionReplayExtensions } from 'posthog-js/dist/extension-bundles';
 import posthog from 'posthog-js/dist/module.slim.no-external';
@@ -64,7 +65,7 @@ function cleanAddresses() {
 
 const ends: ((() => void) | undefined)[] = [];
 /** The statistics of a visitor who said yes (specification §13.3). */
-export function start(number: string, recordings: boolean) {
+export function start(number: string) {
   cleanAddresses();
   posthog.init(key, {
     api_host: 'https://e.insigniacustomizer.com',
@@ -76,12 +77,11 @@ export function start(number: string, recordings: boolean) {
     person_profiles: 'always',
     cross_subdomain_cookie: false,
     cookie_expiration: 180,
-    before_send: (event) => (stands(number, recordings) ? event : null),
+    before_send: (event) => (stands(number) ? event : null),
     autocapture: { css_selector_ignorelist: [ownLogo, editor] },
     capture_dead_clicks: { css_selector_ignorelist: [ownLogo, editor] },
     capture_heatmaps: true,
     capture_performance: { web_vitals: true, network_timing: false },
-    disable_session_recording: !recordings,
     enable_recording_console_log: false,
     session_recording: {
       maskAllInputs: true,

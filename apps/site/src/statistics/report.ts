@@ -10,30 +10,27 @@ export const active =
   !navigator.webdriver;
 
 export const version: typeof SITE_QUESTION_VERSION = 1;
-export type Answer = Pick<SiteChoice, 'statistics' | 'recordings' | 'counting'>;
+export type Answer = Pick<SiteChoice, 'statistics' | 'counting'>;
 /** Global Privacy Control: the browser already says no to cookies. */
 export const refused = () => (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
 export const visitorNumber = () => document.cookie.match(/(?:^|; )insignia_visitor=([\w-]+)/)?.[1];
-const kept = () => document.cookie.match(`(?:^|; )insignia_choice=${version}\\.([01]{3})(-?)`);
+const kept = () => document.cookie.match(`(?:^|; )insignia_choice=${version}\\.([01]{2})(-?)`);
 /** The page marks its own cookie with a dash. The one that our server sends back has none. */
 export const untold = () => kept()?.[2] === '-';
 export function keep(next: Answer) {
-  const code = [next.statistics, next.recordings, next.counting].map(Number).join('');
+  const code = [next.statistics, next.counting].map(Number).join('');
   document.cookie = `insignia_choice=${version}.${code}-; Path=/; Max-Age=${180 * 24 * 60 * 60}; Secure; SameSite=Lax`;
 }
 /** What the visitor chose. After a yes whose number has expired, the question comes again. */
 export function choice(): Answer & { made: boolean } {
   const cookie = kept();
-  const [statistics, recordings, counting] = Array.from(cookie?.[1] ?? '001', (digit) => digit === '1');
+  const [statistics, counting] = Array.from(cookie?.[1] ?? '01', (digit) => digit === '1');
   const expired = statistics && !untold() && !visitorNumber();
-  if (refused() || expired) return { made: refused(), statistics: false, recordings: false, counting };
-  return { made: cookie !== null, statistics, recordings, counting };
+  if (refused() || expired) return { made: refused(), statistics: false, counting };
+  return { made: cookie !== null, statistics, counting };
 }
 /** Whether the yes that gave this number still stands, also after an answer in another tab. */
-export function stands(number: string, recordings: boolean) {
-  const now = choice();
-  return now.statistics && now.recordings === recordings && visitorNumber() === number;
-}
+export const stands = (number: string) => choice().statistics && visitorNumber() === number;
 
 const pages: Record<string, SiteReport['page'] | undefined> = {
   '/': 'home',

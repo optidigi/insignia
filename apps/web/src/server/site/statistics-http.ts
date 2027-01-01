@@ -75,22 +75,22 @@ export function createSiteStatistics(input: {
       if (request.method !== 'POST') return answer(405);
       const body = SiteChoiceSchema.safeParse(await readRequestJsonObject(request, MAX_BYTES));
       if (!body.success) return answer(400);
-      const { version, language, statistics, recordings, counting } = body.data;
+      const { version, language, statistics, counting } = body.data;
       const known = cookieOf(request, 'insignia_visitor') ?? '';
       const before = UUID.test(known) ? known : null;
-      const code = [statistics, recordings, counting].map(Number).join('');
+      const code = [statistics, counting].map(Number).join('');
       const kept = cookie('insignia_choice', `${version}.${code}`);
       if (!before && !statistics) return answer(204, [kept]);
       try {
         const visitors = await input.visitors();
         if (before) {
-          if (statistics && (await visitors.holds(before, { version, recordings }))) return answer(204, [kept]);
+          if (statistics && (await visitors.holds(before, version))) return answer(204, [kept]);
           await visitors.withdraw(before);
         }
         const ended = cookie('insignia_visitor', '', 0);
         if (!statistics) return answer(204, [ended, kept]);
         if (!visitorYes(request) || !siteYes('')) return answer(429, before ? [ended] : []);
-        return answer(204, [cookie('insignia_visitor', await visitors.agree({ version, language, recordings })), kept]);
+        return answer(204, [cookie('insignia_visitor', await visitors.agree({ version, language })), kept]);
       } catch {
         return answer(503);
       }

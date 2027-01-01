@@ -136,7 +136,7 @@ DO $$ BEGIN
   -- Visitors of the marketing site who said yes to cookies, or withdrew it. Their deletion is the worker's.
   IF to_regclass('public.site_visitors') IS NOT NULL THEN
     REVOKE ALL ON public.site_visitors FROM insignia_runtime;
-    GRANT SELECT, INSERT(question_version, language, recordings), UPDATE(withdrawn_at, delete_at)
+    GRANT SELECT, INSERT(question_version, language), UPDATE(withdrawn_at, delete_at)
       ON public.site_visitors TO insignia_runtime;
   END IF;
 END $$;

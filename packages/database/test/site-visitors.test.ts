@@ -12,7 +12,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('visitors of the marketing sit
   });
   afterAll(async () => db?.destroy());
   beforeEach(() => sql`DELETE FROM site_visitors`.execute(db));
-  const agree = () => visitors.agree({ version: 1, language: 'nl', recordings: true });
+  const agree = () => visitors.agree({ version: 1, language: 'nl' });
   const pass = (time: string) =>
     sql`UPDATE site_visitors SET agreed_at=agreed_at-${time}::interval, delete_at=delete_at-${time}::interval,
       withdrawn_at=withdrawn_at-${time}::interval, deleted_at=deleted_at-${time}::interval`.execute(db);
@@ -44,11 +44,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('visitors of the marketing sit
 
   it('knows what a visitor agreed to, until they withdraw', async () => {
     const visitor = await agree();
-    expect(await visitors.holds(visitor, { version: 1, recordings: true })).toBe(true);
-    expect(await visitors.holds(visitor, { version: 1, recordings: false })).toBe(false);
-    expect(await visitors.holds(visitor, { version: 2, recordings: true })).toBe(false);
+    expect(await visitors.holds(visitor, 1)).toBe(true);
+    expect(await visitors.holds(visitor, 2)).toBe(false);
     await visitors.withdraw(visitor);
-    expect(await visitors.holds(visitor, { version: 1, recordings: true })).toBe(false);
+    expect(await visitors.holds(visitor, 1)).toBe(false);
   });
 
   it('deletes everyone 12 months after the yes', async () => {

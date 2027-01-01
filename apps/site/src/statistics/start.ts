@@ -17,5 +17,6 @@ if (active) {
   resume();
   addEventListener('pageshow', ({ persisted }) => persisted && resume());
   document.addEventListener('visibilitychange', () => document.hidden || resume());
-  if (!choice().made) void import('./cookies').then(({ ask }) => ask());
+  const asking = !choice().made;
+  if (asking || document.querySelector('#counting')) void import('./cookies').then(({ show }) => show({ asking }));
 }

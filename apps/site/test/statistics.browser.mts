@@ -198,9 +198,8 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     ]);
 
     const panel = await openPanel(page);
-    await panel.getByText(number!).waitFor();
+    assert.equal(await panel.getByRole('switch', { name: /Necessary/ }).isDisabled(), true);
     await panel.getByRole('switch', { name: /Statistics/ }).click();
-    assert.equal(await panel.getByRole('switch', { name: /Recordings/ }).isChecked(), false);
     await panel.getByRole('button', { name: 'Save' }).click();
     await until(() => site.withdrawn.includes(number!), 'the number was not withdrawn');
     const before = site.posthog.length;
@@ -269,10 +268,10 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     site.down = true;
     const panel = await openPanel(page);
     await panel.getByRole('switch', { name: /Statistics/ }).click();
-    await panel.getByRole('switch', { name: /Counting/ }).click();
     await panel.getByRole('button', { name: 'Save' }).click();
     await panel.getByText("your choice hasn't reached us yet").waitFor();
-    await page.goto(ADDRESS + '/terms');
+    await page.goto(ADDRESS + '/privacy');
+    await page.getByRole('switch', { name: 'Count my visits' }).click();
     await openPanel(page);
     await panel.getByText("your choice hasn't reached us yet").waitFor();
     assert.deepEqual(site.withdrawn, []);
@@ -281,7 +280,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await until(() => site.withdrawn.length === 1, 'the withdrawal was not told again');
     await panel.getByText("your choice hasn't reached us yet").waitFor({ state: 'detached' });
     assert.deepEqual(site.withdrawn, site.agreed);
-    assert.match(await page.evaluate(() => document.cookie), /^insignia_choice=1\.000$/);
+    assert.match(await page.evaluate(() => document.cookie), /^insignia_choice=1\.00$/);
     assert.equal(site.counted.length, counted);
   });
 
@@ -302,7 +301,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await panel.waitFor({ state: 'detached' });
     arrive();
     await page.waitForTimeout(1000);
-    assert.equal(await page.evaluate(() => document.cookie), 'insignia_choice=1.001');
+    assert.equal(await page.evaluate(() => document.cookie), 'insignia_choice=1.01');
   });
 
   test('makes one number when two tabs tell a missed yes', async () => {
@@ -322,27 +321,18 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.equal(site.agreed.length, 1);
   });
 
-  test('says that a choice is not finished only after something was switched off', async () => {
+  test('says after 10 seconds that a withdrawal is not finished, and nothing after a new yes', async () => {
     const { site, page } = await open({}, '/support');
-    const panel = page.getByRole('dialog', { name: 'Cookies' });
-    const change = async (...names: RegExp[]) => {
-      if (!(await panel.isVisible())) await openPanel(page);
-      for (const name of names) await panel.getByRole('switch', { name }).click();
-      await panel.getByRole('button', { name: 'Save' }).click();
-    };
-    await change(/Statistics/);
+    await question(page).getByRole('button', { name: 'Accept' }).click();
     await until(() => site.posthog.length > 0, 'nothing followed the yes');
-    site.down = true;
-    await change(/Counting/);
-    await panel.waitFor({ state: 'detached' });
-    await change(/Recordings/);
-    await panel.waitFor({ state: 'detached' });
-    site.down = false;
-    await page.goto(ADDRESS + '/terms');
-    await page.waitForFunction(() => /insignia_choice=1\.110(;|$)/.test(document.cookie));
     site.slow = new Promise(() => {});
-    await change(/Recordings/);
+    const panel = await openPanel(page);
+    await panel.getByRole('switch', { name: /Statistics/ }).click();
+    await panel.getByRole('button', { name: 'Save' }).click();
     await panel.getByText("your choice hasn't reached us yet").waitFor({ timeout: 15_000 });
+    await panel.getByRole('switch', { name: /Statistics/ }).click();
+    await panel.getByRole('button', { name: 'Save' }).click();
+    await panel.waitFor({ state: 'detached' });
   });
 
   for (const [width, height] of [
@@ -386,19 +376,27 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.deepEqual(await stored(page), ['']);
   });
 
-  test('stops counting a visitor who objects', async () => {
-    const { site, page } = await open({}, '/support');
-    const panel = await openPanel(page);
-    await panel.getByRole('switch', { name: /Counting/ }).click();
-    await panel.getByRole('button', { name: 'Save' }).click();
-    await until(() => site.requests.includes(ours[1]!), 'the choice was not told');
+  test('stops counting a visitor who objects on the privacy page, and shows a number only after a yes', async () => {
+    const { site, page } = await open({}, '/privacy');
+    const number = page.locator('#visitor-number');
+    await number.getByText('none').waitFor();
+    await question(page).getByRole('button', { name: 'Accept' }).click();
+    await until(() => site.posthog.length > 0, 'nothing followed the yes');
+    await number.getByText(site.agreed[0]!).waitFor();
+    const counting = page.getByRole('switch', { name: 'Count my visits' });
+    assert.equal(await counting.isChecked(), true);
+    await counting.click();
+    await page.waitForFunction(() => /insignia_choice=1\.10(;|$)/.test(document.cookie));
     const counted = site.counted.length;
     await page.goto(ADDRESS);
     await page.locator('#faq').scrollIntoViewIfNeeded();
     await page.waitForTimeout(1000);
-    assert.equal(site.counted.length, counted);
-    assert.equal(site.requests.at(-1), ours[1]);
-    assert.equal(await question(page).count(), 0);
+    assert.deepEqual([site.counted.length, site.withdrawn], [counted, []]);
+    await page.goto(ADDRESS + '/privacy');
+    await page.locator('#counting').getByText('Off').waitFor();
+    await counting.click();
+    await page.goto(ADDRESS);
+    await until(() => site.counted.length > counted, 'not counted again');
   });
 
   test('tells a yes again when the server could not be reached', async () => {
@@ -413,11 +411,10 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     assert.equal(site.agreed.length, 1);
   });
 
-  test('measures time without a recording when only statistics are on', async () => {
+  test('measures how long each part was looked at', async () => {
     const { site, page } = await open();
-    const panel = await openPanel(page);
-    await panel.getByRole('switch', { name: /Statistics/ }).click();
-    await panel.getByRole('button', { name: 'Save' }).click();
+    await toQuestion(page);
+    await question(page).getByRole('button', { name: 'Accept' }).click();
     await until(() => site.posthog.length > 0, 'nothing followed the yes');
     await page.locator('#pricing h2').hover();
     await page.waitForTimeout(2500);
@@ -429,8 +426,6 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await until(() => time() !== undefined, 'no time was sent');
     assert.ok(Number(time()!.seconds_pricing) >= 1);
     assert.equal(time()!.last_section, 'pricing');
-    await page.waitForTimeout(3000);
-    assert.ok(site.posthog.every(({ event }) => event !== '$snapshot'));
     assert.ok(site.counted.some(([, properties]) => (properties as { choice?: string }).choice === 'statistics'));
   });
 
@@ -444,10 +439,10 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
     const panel = page.getByRole('dialog', { name: 'Cookies' });
-    await panel.getByRole('switch', { name: /Opnames/ }).focus();
+    const statistics = panel.getByRole('switch', { name: /Statistieken/ });
+    await statistics.focus();
     await page.keyboard.press('Space');
-    assert.equal(await panel.getByRole('switch', { name: /Statistieken/ }).isChecked(), true);
-    await panel.getByText('Die staan nu ook aan').waitFor();
+    assert.equal(await statistics.isChecked(), true);
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'detached' });
     assert.equal(await question(page).count(), 1);
