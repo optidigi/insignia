@@ -78,6 +78,8 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
     <meta name="robots" content="noindex, nofollow" />
     <meta name="color-scheme" content={theme === 'device' ? 'light dark' : theme} />
     <link rel="icon" href={logo} type="image/png" />
+    {/* The page before stays until all of this one is there, so that staying in place shows no jump. */}
+    <link rel="expect" href="#said" blocking="render" />
     <link rel="preload" href={inter} as="font" type="font/woff2" crossorigin />
     <title>{strip && `${strip} · `}{testing && 'Test · '}{title} · Insignia dashboard</title>
   </head>
@@ -163,9 +165,9 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
       )
     }
     {!bare && <Toast here={here} />}
-    <p id="said" role="status" class="sr-only"></p>
     <script>
       import '../scripts/ui.ts';
     </script>
+    <p id="said" role="status" class="sr-only"></p>
   </body>
 </html>
