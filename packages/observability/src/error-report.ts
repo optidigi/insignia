@@ -3,8 +3,8 @@ import type { BrowserError } from '@insignia/contracts';
 import type { ErrorEvent } from './error-words.js';
 import { describeUnexpectedError, type ErrorStore } from './errors.js';
 
-/** `designer`: a shopper's page. */
-type Surface = 'server' | 'worker' | 'admin' | 'designer';
+/** `designer`: a shopper's page. `site`: our website. */
+type Surface = 'server' | 'worker' | 'admin' | 'designer' | 'site';
 export type ErrorPlace = {
   file: string;
   line: number;
@@ -110,11 +110,13 @@ export function browserErrorReport(
   source?: ErrorPlace | null,
 ): ErrorReport {
   const { function: _source, ...place } = source ?? { file, line, column };
+  // Anyone can make up a crash of our website, and each place would be another error in the owners' list.
+  const where = surface === 'site' ? '' : source ? stablePlace(source) : `${file} ${line} ${column}`;
   return {
     surface,
     type,
     value: errorValue('page_crashed', surface, [], place),
-    fingerprint: fingerprint(surface, type, source ? stablePlace(source) : `${file} ${line} ${column}`),
+    fingerprint: fingerprint(surface, type, where),
     place: source ?? { file, line, column },
     crashed: true,
     release,

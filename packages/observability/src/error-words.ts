@@ -209,6 +209,7 @@ export type ErrorEvent = keyof typeof EVENTS;
 const CRASHES: Record<string, Story> = {
   designer: { title: 'Crash in the Designer', what: 'The page stopped working for a shopper.' },
   admin: { title: 'Crash on a page for stores', what: 'The page stopped working for a store.' },
+  site: { title: 'Crash on our website', what: 'A part of the page stopped working for a visitor.' },
   server: { title: 'Crash on our server', what: 'It starts again by itself.' },
   worker: { title: 'Crash in the background', what: 'Background work stopped. It starts again by itself.' },
 };

@@ -100,7 +100,7 @@ export function Support({ lang }: { lang: Lang }) {
               <p>{one}</p>
               <p>{two}</p>
               {href && (
-                <a class="guide-link" href={href}>
+                <a class="guide-link" href={href} data-link={'help_' + id}>
                   {label}
                   <I n="arrow" />
                 </a>

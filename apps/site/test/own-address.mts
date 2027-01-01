@@ -99,6 +99,7 @@ export async function openSite(
     /** Every address outside the page's own files. */
     requests: [] as string[],
     counted: [] as [name: string, properties: unknown, context: unknown][],
+    crashes: [] as string[],
     agreed: [] as string[],
     /** The numbers that were given with marketing. */
     marketing: [] as string[],
@@ -109,6 +110,7 @@ export async function openSite(
     usage: {
       enabled: true,
       trackSite: ({ name, properties }, more) => site.counted.push([name, properties, more]),
+      reportError: ({ value }) => site.crashes.push(value),
     },
     visitors: async () => {
       if (site.down) throw new Error();

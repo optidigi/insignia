@@ -1,5 +1,6 @@
 import type { ComponentType } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { report } from '../../statistics/report';
 // Vite builds it apart from the page.
 import merchantStyle from '../../styles/merchant.css?url';
 import { useBackEntry } from '../artwork';
@@ -43,7 +44,10 @@ export function MerchantDemo({
     fail(false);
     load().then(
       (module) => setEditor(() => module.MerchantEditor),
-      () => fail(true),
+      () => {
+        fail(true);
+        report('site_demo_failed', { demo: 'editor' });
+      },
     );
   }, [active]);
   useBackEntry(active, () => dialog.current?.close());
