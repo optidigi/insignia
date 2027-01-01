@@ -129,6 +129,24 @@ const DESIGNER_REPORTS = [
 const DesignerCodeSchema = z.strictObject({ code: z.enum(DESIGNER_REPORTS) });
 export type DesignerReport = z.infer<typeof DesignerCodeSchema>['code'];
 
+const DESIGNER_DEVICES = ['phone', 'computer'] as const;
+const DESIGNER_LANGUAGES = ['en', 'nl', 'de', 'fr', 'es', 'it'] as const;
+const DESIGNER_TIMES = ['under_2s', '2_to_5s', 'over_5s'] as const;
+/** `language`: none for one that isn't ours. `took`: from the press until the Designer shows. */
+const DesignerOpenedSchema = z.strictObject({
+  code: z.literal('opened'),
+  device: z.enum(DESIGNER_DEVICES),
+  language: z.enum(DESIGNER_LANGUAGES).optional(),
+  took: z.enum(DESIGNER_TIMES).optional(),
+  from: z.enum(['saved_design', 'cart']).optional(),
+});
+/** `low_resolution`: the note showed in this opening. `started_new`: instead of going on with a saved design. */
+const DesignerEndedSchema = z.strictObject({
+  code: z.enum(['left_artwork', 'left_quantities', 'left_review', 'added_to_cart']),
+  device: z.enum(DESIGNER_DEVICES),
+  used: z.array(z.enum(['several_placements', 'artwork_later', 'low_resolution', 'started_new'])).max(4),
+});
+
 /** A crash that a page reports: a listed name and a place in a file that is called as our builds call theirs. Anyone can
  * forge one, so a short made-up file name can still pass. */
 const crash = {
@@ -145,8 +163,11 @@ export const BrowserErrorReportSchema = z.strictObject({
       .regex(/^[A-Za-z][\w-]{0,39}(?:\.module|\.astro_astro_type_script_index_\d{1,2}_lang)?\.[\w-]{8}\.js$/),
   }),
 });
+/** With a `device` only to a server that asks for it (`X-Insignia-Usage: 2`). */
 export const DesignerReportSchema = z.union([
   DesignerCodeSchema,
+  DesignerOpenedSchema,
+  DesignerEndedSchema,
   z.strictObject({
     error: z.strictObject({
       ...crash,
@@ -158,9 +179,62 @@ export const DesignerReportSchema = z.union([
     }),
   }),
 ]);
+export type DesignerPageReport = z.infer<typeof DesignerReportSchema>;
+
+/** Totals that only reports with a device add to. Also their names in `designer_day_counted`. */
+const DESIGNER_DETAILS = [
+  ...DESIGNER_DEVICES.flatMap((device) => DESIGNER_TIMES.map((took) => `${device}_opened_${took}` as const)),
+  ...DESIGNER_LANGUAGES.map((language) => `language_${language}` as const),
+  'opened_saved_design',
+  'opened_from_cart',
+  'low_resolution_seen',
+  'low_resolution_added',
+  'started_new',
+  'added_several_placements',
+  'added_artwork_later',
+] as const;
+export type DesignerCount =
+  | DesignerReport
+  | `${(typeof DESIGNER_DEVICES)[number]}_${'opened' | z.infer<typeof DesignerEndedSchema>['code']}`
+  | (typeof DESIGNER_DETAILS)[number];
+
+/** What one report adds one to. Each name once. */
+export function designerCounts(report: DesignerPageReport): DesignerCount[] {
+  if ('error' in report) return ['error_crashed'];
+  if (!('device' in report)) return [report.code];
+  const { device } = report;
+  if (report.code === 'opened') {
+    const { took, language, from } = report;
+    return [
+      'opened',
+      `${device}_opened`,
+      ...(took ? [`${device}_opened_${took}` as const] : []),
+      ...(language ? [`language_${language}` as const] : []),
+      ...(from ? [from === 'cart' ? ('opened_from_cart' as const) : ('opened_saved_design' as const)] : []),
+    ];
+  }
+  const { code, used } = report;
+  const added = code === 'added_to_cart';
+  const lowResolution = used.includes('low_resolution');
+  const counts: [boolean, DesignerCount][] = [
+    [lowResolution, 'low_resolution_seen'],
+    [lowResolution && added, 'low_resolution_added'],
+    [used.includes('started_new'), 'started_new'],
+    [added && used.includes('several_placements'), 'added_several_placements'],
+    [added && used.includes('artwork_later'), 'added_artwork_later'],
+  ];
+  return [code, `${device}_${code}`, ...counts.flatMap(([counted, name]) => (counted ? [name] : []))];
+}
 
 const count = z.number().int().min(0).max(100_000);
 const total = z.number().int().min(0);
+/** The same property for each of these names. */
+const each = <Name extends string, Value>(names: readonly Name[], value: (name: Name) => Value) =>
+  Object.fromEntries(names.map((name) => [name, value(name)])) as Record<Name, Value>;
+const DESIGNER_STEPS = ['opened', 'reached_quantities', 'reached_review', 'added_to_cart', 'left'] as const;
+const DESIGNER_DEVICE_STEPS = DESIGNER_DEVICES.flatMap((device) =>
+  DESIGNER_STEPS.map((step) => `${device}_${step}` as const),
+);
 
 /** What only an admin page knows. A browser may report these and nothing else (`POST /api/admin/events`). */
 export const BrowserUsageEventSchema = z.discriminatedUnion('name', [
@@ -230,36 +304,45 @@ export const UsageEventSchema = z.discriminatedUnion('name', [
    * Where do shoppers stop in the Designer, and what gets in their way? One store's totals of one UTC day. `opened`
    * starts at the artwork step; `left` can be missed when a page ends suddenly.
    * `refused_*` counts files. `error_*` counts the openings that met the error, and each failed attempt to open.
+   * Older Designers don't say `phone_` or `computer_`, nor the details. So divide those by `phone_` and `computer_`
+   * together, never by `opened` or `added_to_cart`. Only a page's first opening has a time.
    */
   event('designer_day_counted', {
-    opened: total,
-    reached_quantities: total,
-    reached_review: total,
-    added_to_cart: total,
-    left: total,
-    ...(Object.fromEntries(DESIGNER_FAILURES.map((code) => [code, total])) as Record<
-      (typeof DESIGNER_FAILURES)[number],
-      typeof total
-    >),
+    ...each(DESIGNER_STEPS, () => total),
+    ...each(DESIGNER_DEVICE_STEPS, () => total),
+    ...each(DESIGNER_DETAILS, () => total),
+    ...each(DESIGNER_FAILURES, () => total),
   }),
 ]);
 export type UsageEvent = z.infer<typeof UsageEventSchema>;
 export type UsageEventName = UsageEvent['name'];
 export type UsageProperties<Name extends UsageEventName> = Extract<UsageEvent, { name: Name }>['properties'];
 
-/** The properties of `designer_day_counted`, from how often each code was reported. Ignores codes it doesn't know. */
+/** The properties of `designer_day_counted`, from its `designerCounts`. Ignores names it doesn't know. */
 export function designerDay(counts: Readonly<Record<string, number>>): UsageProperties<'designer_day_counted'> {
-  const of = (code: DesignerReport) => counts[code] ?? 0;
-  const reachedReview = of('left_review') + of('added_to_cart');
+  const of = (name: DesignerCount) => counts[name] ?? 0;
+  const steps = (device: '' | `${(typeof DESIGNER_DEVICES)[number]}_`) => {
+    const [artwork, quantities, review, added_to_cart] = [
+      of(`${device}left_artwork`),
+      of(`${device}left_quantities`),
+      of(`${device}left_review`),
+      of(`${device}added_to_cart`),
+    ];
+    return {
+      opened: of(`${device}opened`),
+      reached_quantities: quantities + review + added_to_cart,
+      reached_review: review + added_to_cart,
+      added_to_cart,
+      left: artwork + quantities + review,
+    };
+  };
+  const perDevice = DESIGNER_DEVICES.flatMap((device) =>
+    Object.entries(steps(`${device}_`)).map(([step, times]) => [`${device}_${step}`, times]),
+  );
   return {
-    opened: of('opened'),
-    reached_quantities: of('left_quantities') + reachedReview,
-    reached_review: reachedReview,
-    added_to_cart: of('added_to_cart'),
-    left: of('left_artwork') + of('left_quantities') + of('left_review'),
-    ...(Object.fromEntries(DESIGNER_FAILURES.map((code) => [code, of(code)])) as Record<
-      (typeof DESIGNER_FAILURES)[number],
-      number
-    >),
+    ...steps(''),
+    ...(Object.fromEntries(perDevice) as Record<(typeof DESIGNER_DEVICE_STEPS)[number], number>),
+    ...each(DESIGNER_DETAILS, of),
+    ...each(DESIGNER_FAILURES, of),
   };
 }

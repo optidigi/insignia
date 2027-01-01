@@ -177,7 +177,11 @@ export async function readBuyerConfig(
   signal?: AbortSignal,
   fetchImpl = fetch,
 ): Promise<BuyerConfig> {
-  if (response.headers.has('X-Insignia-Usage')) globalThis.insigniaUsage = proxyBase;
+  const usage = response.headers.get('X-Insignia-Usage');
+  if (usage) {
+    globalThis.insigniaUsage = proxyBase;
+    globalThis.insigniaUsageDetails = Number(usage) >= 2;
+  }
   signal?.throwIfAborted();
   const config = await decodeBuyerResponse<BuyerConfig>(response, 'config', body);
   if (!companyLocationId) return config;

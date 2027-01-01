@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { grantedAccess, PLAN_FEATURES } from '@insignia/application';
-import type { DesignerReport, StoreSwitches, UsagePlan } from '@insignia/contracts';
+import type { DesignerCount, StoreSwitches, UsagePlan } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
 import type { Database, DatabaseExecutor } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
@@ -79,21 +79,21 @@ export function createStoreAnalyticsRepository(db: Kysely<Database>) {
         SELECT shop_id FROM inbox_messages WHERE id=${inboxId}`.execute(db);
       return inbox.rows[0]?.shop_id ?? null;
     },
-    /** Adds one to the store's day of now, in UTC. */
-    async countDesigner(shopDomain: string, code: DesignerReport): Promise<void> {
+    /** Adds one to each of these names, in the store's day of now, in UTC. No name may be there twice. */
+    async countDesigner(shopDomain: string, names: readonly DesignerCount[]): Promise<void> {
       const shopId = await shopIdOf(shopDomain);
       if (!shopId || !(await identity(shopId))) return;
       await db.transaction().execute(async (tx) => {
         // Turning statistics off takes this lock before it removes the counts, so no count can follow the removal.
         await lockDesignerDays(tx, shopId);
         await sql`INSERT INTO designer_days AS d (shop_id, day, counts)
-          SELECT a.shop_id, (clock_timestamp() AT TIME ZONE 'UTC')::date, jsonb_build_object(${code}::text, 1)
+          SELECT a.shop_id, (clock_timestamp() AT TIME ZONE 'UTC')::date,
+            (SELECT jsonb_object_agg(name, 1) FROM unnest(${[...names]}::text[]) name)
           FROM store_analytics a WHERE a.shop_id=${shopId}
             AND NOT EXISTS (SELECT 1 FROM merchant_preferences p WHERE p.shop_id=a.shop_id AND NOT p.usage_statistics)
           ON CONFLICT (shop_id, day) DO UPDATE
-            SET counts=d.counts || jsonb_build_object(${code}::text, coalesce((d.counts->>${code}::text)::int, 0)+1)`.execute(
-          tx,
-        );
+            SET counts=d.counts || (SELECT jsonb_object_agg(name, coalesce((d.counts->>name)::int, 0)+1)
+              FROM jsonb_object_keys(EXCLUDED.counts) name)`.execute(tx);
       });
     },
     /**
