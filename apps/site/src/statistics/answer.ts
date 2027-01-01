@@ -1,5 +1,5 @@
 import type { SiteProperties } from '@insignia/contracts';
-import { type Answer, choice, follow, keep, report, stands, untold, version, visitorNumber } from './report';
+import { type Answer, choice, context, follow, keep, report, stands, untold, version, visitorNumber } from './report';
 
 /** What PostHog kept, apart from that of this number. Our own cookies go through the server. */
 function clear(number?: string) {
@@ -20,7 +20,8 @@ let followed: Parameters<typeof stands> | undefined;
 function start() {
   const number = visitorNumber();
   const { statistics, marketing } = choice();
-  if (!statistics || !number || untold() || visit) return;
+  // PostHog would keep the address of a missing page, and someone can have typed anything there.
+  if (!statistics || !number || untold() || visit || context().page === 'missing') return;
   clear(number);
   followed = [number, marketing];
   visit = import('./visitor');

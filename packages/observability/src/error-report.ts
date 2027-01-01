@@ -110,11 +110,13 @@ export function browserErrorReport(
   source?: ErrorPlace | null,
 ): ErrorReport {
   const { function: _source, ...place } = source ?? { file, line, column };
+  // Anyone can make up a crash of our website, and each place would be another error in the owners' list.
+  const where = surface === 'site' ? '' : source ? stablePlace(source) : `${file} ${line} ${column}`;
   return {
     surface,
     type,
     value: errorValue('page_crashed', surface, [], place),
-    fingerprint: fingerprint(surface, type, source ? stablePlace(source) : `${file} ${line} ${column}`),
+    fingerprint: fingerprint(surface, type, where),
     place: source ?? { file, line, column },
     crashed: true,
     release,
