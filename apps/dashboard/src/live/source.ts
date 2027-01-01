@@ -2,6 +2,7 @@ import type { DashboardChange, DashboardFacts, OperatorChange, Switchboard } fro
 import { type FoundCrashes, PRODUCTS, type Seen, type Source } from '../data/dashboard.ts';
 import type { DesignerUse, Span } from '../data/numbers.ts';
 import type { Change, FoundUse, LoggedChange, PlanUse, ProblemKind } from '../data/types.ts';
+import type { WebsiteUse } from '../data/website.ts';
 import { toldTo } from '../lib/messages.ts';
 import type { View } from '../lib/view.ts';
 import { readMonitor } from './monitor.ts';
@@ -75,6 +76,7 @@ export function createLiveSource(from: {
   designerUse: (span: Span) => Promise<DesignerUse>;
   featureUse: (period: { from: string; until: string }) => Promise<FoundUse>;
   planUse: (period: { from: string; until: string }) => Promise<PlanUse>;
+  website: (span: Span) => Promise<WebsiteUse>;
   eventsUrl: (analyticsId: string) => string | null;
   monitor: string | null;
   release: { commit: string; migrations: readonly string[] };
@@ -134,6 +136,7 @@ export function createLiveSource(from: {
     designerUse: from.designerUse,
     featureUse: from.featureUse,
     planUse: from.planUse,
+    website: from.website,
     eventsUrl: from.eventsUrl,
     async switches() {
       const { audiences, paused, exceptions } = await board.list();

@@ -7,6 +7,8 @@ export type Settings = {
   database: string;
   /** A key that may read error tracking and query events. */
   posthog: { key: string; project: string } | null;
+  /** The same key, for the project of our own website's visitors who allowed cookies. */
+  sitePosthog: { key: string; project: string } | null;
   /** Where the server's monitor writes its counts. */
   monitor: string | null;
 };
@@ -33,15 +35,15 @@ export function readSettings(env: NodeJS.ProcessEnv): Settings | string[] {
     if (!ACCESS[name].test(value)) wrong.push(names[name]);
     return value;
   };
+  const project = (number = '') =>
+    env.POSTHOG_ERRORS_KEY && /^\d+$/.test(number) ? { key: env.POSTHOG_ERRORS_KEY, project: number } : null;
   const settings: Settings = {
     access: { team: read('team'), audience: read('audience') },
     operators: new Set(read('operators').toLowerCase().split(',')),
     origin: read('origin'),
     database: read('database'),
-    posthog:
-      env.POSTHOG_ERRORS_KEY && /^\d+$/.test(env.POSTHOG_PROJECT_ID ?? '')
-        ? { key: env.POSTHOG_ERRORS_KEY, project: env.POSTHOG_PROJECT_ID ?? '' }
-        : null,
+    posthog: project(env.POSTHOG_PROJECT_ID),
+    sitePosthog: project(env.POSTHOG_SITE_PROJECT_ID),
     monitor: env.INSIGNIA_DASHBOARD_MONITOR_DIR || null,
   };
   return wrong.length ? wrong : settings;

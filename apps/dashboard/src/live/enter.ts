@@ -12,6 +12,7 @@ import { createPlanUseReader } from './plan-use.ts';
 import { createPostHog, storeEventsUrl } from './posthog.ts';
 import { readSettings } from './settings.ts';
 import { createLiveSource } from './source.ts';
+import { createWebsiteReader } from './website.ts';
 
 const log = (event: string, facts: Record<string, unknown>) =>
   console.error(JSON.stringify({ level: 40, event, ...facts }));
@@ -42,6 +43,7 @@ function open() {
       designerUse: createDesignerReader(posthog),
       featureUse: createFeatureUseReader(posthog),
       planUse: createPlanUseReader(posthog),
+      website: createWebsiteReader(posthog, createPostHog(settings.sitePosthog)),
       eventsUrl: (analyticsId) => posthog && storeEventsUrl(posthog.project, analyticsId),
       monitor: settings.monitor,
       release: { commit: __COMMIT__, migrations: __MIGRATIONS__ },

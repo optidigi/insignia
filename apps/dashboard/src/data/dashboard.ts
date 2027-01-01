@@ -24,6 +24,7 @@ import { featureMarks } from './marks.ts';
 import {
   type Cart,
   compareDays,
+  compareTimes,
   countCart,
   countedSpan,
   countStores,
@@ -64,6 +65,7 @@ import {
   type StoresPreview,
   type SystemOverview,
 } from './types.ts';
+import { countWebsite, type WebsiteUse } from './website.ts';
 
 /** A store whose data isn't erased. */
 export type StoreFacts = StoreRef & {
@@ -143,6 +145,8 @@ export interface Source {
   featureUse(period: { from: string; until: string }): Promise<FoundUse>;
   /** What happened to plans, from one UTC day until another. */
   planUse(period: { from: string; until: string }): Promise<PlanUse>;
+  /** What visitors did on our own website. */
+  website(span: Span): Promise<WebsiteUse>;
   /** Newest first. `view`: what isn't about a store, such as a feature's setting, is in Live. */
   changes(about: {
     store?: string;
@@ -663,6 +667,12 @@ export function createDashboard(source: Source, view: View): DashboardData {
       return cartOf(matched, use, span);
     },
     marks: async (query) => marksOf(await match(query)),
+    async website(period) {
+      const span = spanOf(now(), period);
+      const [use, every, erased] = await Promise.all([source.website(span), everyStore(), source.erased()]);
+      const added = [...every, ...erased].filter(({ test }) => !test).map(({ firstInstalledAt }) => firstInstalledAt);
+      return countWebsite(use, compareTimes(added, span), now(), period);
+    },
     async analytics(query): Promise<Analytics> {
       const span = useSpan(query);
       const [{ matched, erased, numbers }, use, plans, problems] = await Promise.all([

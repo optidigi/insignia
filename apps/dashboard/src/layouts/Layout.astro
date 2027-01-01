@@ -4,6 +4,7 @@ import Activity from '@lucide/astro/icons/activity';
 import Chart from '@lucide/astro/icons/chart-column';
 import Both from '@lucide/astro/icons/chevrons-up-down';
 import Warning from '@lucide/astro/icons/circle-exclamation-point';
+import Globe from '@lucide/astro/icons/globe';
 import Home from '@lucide/astro/icons/house';
 import Out from '@lucide/astro/icons/log-out';
 import Menu from '@lucide/astro/icons/menu';
@@ -26,7 +27,7 @@ import '../styles/dashboard.css';
 interface Props {
   title: string;
   /** The page that this one belongs to, when it isn't in the menu itself. */
-  parent?: '/' | '/stores' | '/features' | '/errors' | '/privacy';
+  parent?: '/' | '/stores' | '/features' | '/errors' | '/privacy' | '/website';
   /** Without anything from the database, for when that doesn't answer. */
   bare?: boolean;
 }
@@ -43,6 +44,7 @@ const screens: Screen[] = [
   { href: '/', name: 'Home', icon: Home },
   { href: '/stores', to: path === '/analytics' && storesHref({ filter, period }), name: 'Stores', icon: Store },
   { href: '/analytics', to: path === '/stores' && analyticsHref({ filter, period }), name: 'Analytics', icon: Chart },
+  { href: '/website', name: 'Website', icon: Globe },
   { href: '/features', name: 'Features', icon: Toggle },
   { href: '/errors', name: 'Errors', icon: Warning, open: errors },
 ];
@@ -50,9 +52,9 @@ const foot: Screen[] = [{ href: '/system', name: 'System', icon: Activity }];
 const home = parent ?? path;
 /** Privacy requests open from Home. */
 const chosen = home === '/privacy' ? '/' : home;
-const shared = ['/features', '/system'].some((href) => home.startsWith(href));
-/** These are about the stores of both views. */
-const both = home === '/system' || ['/features/who', '/features/pause'].includes(path);
+const shared = ['/features', '/system', '/website'].some((href) => home.startsWith(href));
+/** These are about both views. */
+const both = ['/system', '/website'].includes(home) || ['/features/who', '/features/pause'].includes(path);
 const testing = view === 'test' && !both;
 // The same page in the other view. What is about one store or problem isn't there, so that leads to its list.
 const kept = new URLSearchParams(Astro.url.searchParams);

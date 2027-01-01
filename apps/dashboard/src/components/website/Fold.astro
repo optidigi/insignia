@@ -1,0 +1,25 @@
+---
+import Chevron from '@lucide/astro/icons/chevron-right';
+import type { Period } from '../../data/numbers.ts';
+import Ranks from '../Ranks.astro';
+
+/** A name with its number on one line, and what it is made of under it, if anything. */
+interface Props {
+  title: string;
+  says: string;
+  items: { name: string; value: number }[];
+  period: Period;
+}
+const { title, says, items, period } = Astro.props;
+---
+
+{
+  items.length ? (
+    <details class="job fold">
+      <summary class="row"><div class="text"><h3 class="font-medium">{title}</h3></div><span class="quiet">{says}</span><Chevron class="icon turn" aria-hidden="true" /></summary>
+      <div class="px-4 pt-1 pb-6"><Ranks label={title} query={{ filter: {}, period }} items={items} /></div>
+    </details>
+  ) : (
+    <div class="row fold"><div class="text"><h3 class="font-medium">{title}</h3></div><span class="quiet">{says}</span></div>
+  )
+}

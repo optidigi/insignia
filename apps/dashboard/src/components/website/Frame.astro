@@ -1,0 +1,40 @@
+---
+import Out from '@lucide/astro/icons/arrow-up-right';
+import type { Period as Days } from '../../data/numbers.ts';
+import type { Website } from '../../data/website.ts';
+import Layout from '../../layouts/Layout.astro';
+import { earlyText, sinceText, websiteHref } from '../../lib/website.ts';
+import NotRead from '../NotRead.astro';
+import Page from '../Page.astro';
+import Period from '../Period.astro';
+import Tabs from '../Tabs.astro';
+
+/** Both parts of Website: the numbers, and the visitors behind them. The slot is for when there are numbers. */
+interface Props {
+  found: Website;
+  period: Days;
+  part: 'overview' | 'visitors';
+}
+const { found, period, part } = Astro.props;
+const allowed = found.state === 'read' && found.allowed.state === 'read' ? found.allowed : null;
+---
+
+<Layout title="Website" parent="/website">
+  <Page title="Website" class="tabbed" note={sinceText(found)}>
+    {
+      allowed && (
+        <div slot="act" class="acts">
+          <a class="button" href={allowed.recordings} rel="noreferrer"><span>Recordings</span><Out class="out" aria-hidden="true" /></a>
+          <a class="button" href={allowed.heatmap} rel="noreferrer"><span>Heatmap</span><Out class="out" aria-hidden="true" /></a>
+        </div>
+      )
+    }
+    <Fragment slot="bar">
+      <Tabs label="Show" items={[{ href: websiteHref('overview', period), name: 'Overview', current: part === 'overview' }, { href: websiteHref('visitors', period), name: 'Visitors', count: allowed?.visitors.length, current: part === 'visitors' }]} />
+      <Period period={period} link={(days) => websiteHref(part, days)} />
+    </Fragment>
+    {(found.state === 'off' || found.state === 'failed') && <div class="card plot"><NotRead state={found.state} /></div>}
+    {found.state === 'early' && <div class="card empty"><p class="strong">{earlyText(found.since)}</p></div>}
+    {found.state === 'read' && <slot />}
+  </Page>
+</Layout>
