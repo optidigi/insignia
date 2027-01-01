@@ -643,6 +643,15 @@ describe('statistics of the website', { concurrency: 3 }, () => {
       await leave();
       await settings(page).waitFor({ state: 'detached' });
     }
+    await customise.click();
+    await customise.evaluate((button: HTMLElement) => {
+      document.querySelector<HTMLDialogElement>('dialog.cookies')!.close();
+      button.click();
+    });
+    await page.waitForTimeout(300);
+    assert.equal(await settings(page).count(), 1, 'not opened again right after it closed');
+    await page.keyboard.press('Escape');
+    await settings(page).waitFor({ state: 'detached' });
     await customise.dblclick();
     await page.waitForTimeout(300);
     assert.equal(await settings(page).count(), 1, 'closed by a double click');

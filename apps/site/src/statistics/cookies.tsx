@@ -155,7 +155,7 @@ function Settings() {
       ref={dialog}
       class="cookies"
       aria-labelledby="cookies-title"
-      onClose={() => show({ choosing: false })}
+      onClose={(e) => e.currentTarget.isConnected && show({ choosing: false })}
       // Beside the window. Not the second half of a double click on the button that opened it.
       onClick={(e) => e.target === e.currentTarget && e.detail < 2 && e.currentTarget.close()}
     >
@@ -276,4 +276,8 @@ export function show(change: Partial<typeof shown> = {}) {
   if (number) render(<VisitorNumber />, number);
 }
 onChange(show);
-export const openSettings = () => show({ choosing: true });
+export function openSettings() {
+  // The browser tells a little later that a window closed. Until then the closed one is still here.
+  if (root.querySelector('dialog:not([open])')) show({ choosing: false });
+  show({ choosing: true });
+}

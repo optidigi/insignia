@@ -50,10 +50,10 @@ export const websiteUrls = (project: string) => ({
   person: (id: string) => `${HOST}/project/${project}/person/${encodeURIComponent(id)}`,
 });
 const KEPT = 5 * 60_000;
-const FAILURE_KEPT = 5000;
+const FAILURE_KEPT = 60_000;
 type Kept = { state: string; allowed?: { state: string } };
 const failed = ({ state, allowed }: Kept) => state === 'failed' || allowed?.state === 'failed';
-/** Asks once per period of UTC days, and keeps each answer for some minutes, but a failure only for seconds. */
+/** Asks once per period of UTC days, and keeps each answer for some minutes, but a failure only for one. */
 export function keepAnswers<Days extends { from: string; until: string }, Answer extends Kept>(
   read: (days: Days) => Promise<Answer>,
   now: () => number,

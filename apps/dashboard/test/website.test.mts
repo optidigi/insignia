@@ -271,7 +271,7 @@ test('everyone’s events and those of visitors with statistics allowed are aske
   answers = without('web_sections_read');
   await kept(span);
   answers = good;
-  at = 6000;
+  at = 61_000;
   const again = await kept(span);
   assert.ok(again.state === 'read' && again.allowed.state === 'read', 'kept a failure of one project');
   const forged = async (more: typeof good) => {

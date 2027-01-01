@@ -262,7 +262,7 @@ test('the use of the Designer is kept for some minutes per period, and a failure
     answer = broken;
     assert.deepEqual(await read(week), { state: 'failed' });
     const before: number = asked.length;
-    at += 4000;
+    at += 59_000;
     await read(week);
     assert.equal(asked.length, before, 'asked again at once');
     at += 2000;
