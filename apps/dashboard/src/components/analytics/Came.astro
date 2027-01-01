@@ -1,7 +1,8 @@
 ---
 import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery, StoreRow } from '../../data/numbers.ts';
-import { count, shortDay } from '../../lib/format.ts';
+import { chartDay } from '../../lib/days.ts';
+import { count } from '../../lib/format.ts';
 import { lackText } from '../../lib/stores.ts';
 import StoresLink from '../StoresLink.astro';
 import NameList from './NameList.astro';
@@ -30,7 +31,7 @@ const lack = (store: StoreRow) => lackText(store, new Set(kinds.get(store.id)?.m
   <div>
     <h2 class="strong">Removed stores</h2>
     {!added.removed ? <p class="quiet mt-2">Unknown with this filter</p> : added.left.length === 0 && <p class="quiet mt-2">{added.removed.now ? 'Only deleted stores' : 'None'}</p>}
-    <NameList period={period} stores={added.left.map((store) => ({ store, note: shortDay(store.uninstalledAt ?? '', now) }))} />
+    <NameList period={period} stores={added.left.map((store) => ({ store, note: chartDay(store.uninstalledAt ?? '', now) }))} />
     <p class="goes"><StoresLink query={query} stores={added.left} order="installed" text="Show removed stores" /></p>
   </div>
 </div>

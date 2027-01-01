@@ -3,7 +3,8 @@ import Empty from '../../components/Empty.astro';
 import Heading from '../../components/Heading.astro';
 import NotRead from '../../components/NotRead.astro';
 import Frame from '../../components/website/Frame.astro';
-import { count, shortDay } from '../../lib/format.ts';
+import { chartDay } from '../../lib/days.ts';
+import { count } from '../../lib/format.ts';
 import { readStores } from '../../lib/stores.ts';
 import {
   amountText,
@@ -65,7 +66,7 @@ const text = (value: number) => value.toLocaleString('en-GB');
                 <td class="computer">{oneSourceNames[source ?? 'unknown']}</td>
                 <td class:list={['computer', step === 'clicked' ? 'font-medium' : 'quiet']}>{stepNames[step]}</td>
                 <td class:list={['n', visits === 1 && 'quiet']}>{text(visits)}</td>
-                <td class="n quiet">{shortDay(lastAt, data.now())}</td>
+                <td class="n quiet">{chartDay(lastAt, data.now())}</td>
               </tr>
             ))
           }

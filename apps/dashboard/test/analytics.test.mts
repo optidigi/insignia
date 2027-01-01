@@ -7,7 +7,7 @@ import type { Finding } from '../src/data/findings.ts';
 import { lastSteps, PERIODS, type Period, type StoreUse, sum, type UseSums } from '../src/data/numbers.ts';
 import type { Plan, PlanChange, Problem, StoreRef } from '../src/data/types.ts';
 import { findingWords, nothingText } from '../src/lib/analytics.ts';
-import { addDays } from '../src/lib/days.ts';
+import { addDays, chartDay } from '../src/lib/days.ts';
 import { chosenHref, filterChoices } from '../src/lib/stores.ts';
 import { createSampleSource, SAMPLES, type SampleName } from '../src/sample/source.ts';
 
@@ -813,4 +813,10 @@ test('a link names up to 50 stores, and above that opens all of them in that ord
   );
   assert.equal(chosenHref(query, stores, 'change'), '/stores?plan=pro&days=7&sort=change');
   assert.equal(chosenHref(query, stores, '-change'), '/stores?plan=pro&days=7&sort=-change');
+});
+
+test('a moment late in the evening is on the day of the charts, not on that of Amsterdam', () => {
+  assert.equal(chartDay('2026-12-20T23:30:00Z', now), '20 Dec');
+  assert.equal(chartDay('2026-12-21T00:00:00Z', now), '21 Dec');
+  assert.equal(chartDay('2025-12-20T23:30:00Z', now), '20 Dec 2025');
 });
