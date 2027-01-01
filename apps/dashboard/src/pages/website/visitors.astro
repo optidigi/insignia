@@ -5,7 +5,15 @@ import NotRead from '../../components/NotRead.astro';
 import Frame from '../../components/website/Frame.astro';
 import { count, shortDay } from '../../lib/format.ts';
 import { readStores } from '../../lib/stores.ts';
-import { chooseVisitors, countryName, oneSourceNames, stepNames, WHO, websiteHref, whoNames } from '../../lib/website.ts';
+import {
+  chooseVisitors,
+  countryName,
+  oneSourceNames,
+  stepNames,
+  WHO,
+  websiteHref,
+  whoNames,
+} from '../../lib/website.ts';
 
 /** Everyone who allowed cookies, the last seen first. What one visitor did is in PostHog. */
 const { data, inView } = Astro.locals;
