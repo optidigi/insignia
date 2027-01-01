@@ -183,10 +183,10 @@ test('the limits that the configuration names decide', async () => {
   }
 });
 
-test('a cart still holding the old lines beside 64 new ones gets its next quote', async () => {
+test('more than 64 customized lines in the cart, such as an old and a new set, get no quote', async () => {
   for (const [customized, asked] of [
-    [128, true],
-    [129, false],
+    [64, true],
+    [65, false],
   ] as const) {
     const app = fixture([retained(63)], { customized, cartCapacity: BUYER_CART_CAPACITY });
     const prepared = app.live.ports.review!.prepare(request([{ variantId: '101', quantity: 1 }]));

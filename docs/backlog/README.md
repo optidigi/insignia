@@ -21,6 +21,10 @@ Built: 64 customized lines of 500,000 pieces each ([limits](../architecture/CART
 
 - **Once no rollback target has `maxLines` 32,** remove `EARLIER_CART_CAPACITY` and `maxLines`. Take the two unread numbers out of the published configuration too.
 - **A draft with 65 filled-in fields or 500,001 pieces isn't saved.** The shopper sees the limit, not that.
+- **After an interrupted Add to cart, the cart holds the old and the new set.** An exact answer needs a signal from the server.
+  - Quantities counts both, so it can say too early that the cart is full. It also does so for one set that a discount split.
+  - After the next Add, the cart page says that the replaced lines "can't be ordered anymore", though the same designs are still there.
+  - If the shopper removes some of the new lines first, the old ones don't count again: the next Add drops those designs.
 - **More lines, only if shoppers really reach the limit.** The dashboard counts it as "Too many designs in the cart". One signed list per cart instead of a proof per line fits 120 to 150 lines, but rebuilds the price protection.
 
 ## Server refactor input (Insignia)
