@@ -8,7 +8,7 @@ import StoreName from '../StoreName.astro';
 import StoresLink from '../StoresLink.astro';
 import Panel from './Panel.astro';
 
-/** They cancelled, and pay until that day. */
+/** They pay until that day. Then they have no plan, or Free. */
 interface Props {
   query: StoreQuery;
   stores: readonly Stopping[];
@@ -19,7 +19,7 @@ const FIRST = 5;
 ---
 
 <Panel title="Stops paying soon">
-  <Fragment slot="answer">{stores.length ? <b>{count(stores.length, 'store')} cancelled.</b> : 'None'}</Fragment>
+  <Fragment slot="answer">{stores.length ? <b>{count(stores.length, 'store')} {stores.length === 1 ? 'stops' : 'stop'} paying.</b> : 'None'}</Fragment>
   {stores.length > 0 && <ul class="list two">{stores.slice(0, FIRST).map(({ store, plan, at, price }) => <li><StoreName store={store} period={query.period} cut /><span class="n">−{dollars(price)}<span class="quiet small block">{planNames[plan]} until {shortDay(at, now)}</span></span></li>)}</ul>}
   {stores.length > FIRST && <StoresLink slot="go" query={query} stores={stores.map(({ store }) => store)} order="plan" />}
 </Panel>

@@ -132,7 +132,7 @@ export type Analytics = Pick<StoreNumbers, 'span' | 'installed' | 'all' | 'planU
   added: Compared & { removed: Compared | null; days: StoreDay[]; here: StoreRow[]; left: StoreRow[] };
   cart: Exclude<Cart, { state: 'read' }> | ({ state: 'read'; movement: Movement | null } & CartNumbers);
   /** In USD per 30 days, at list price. It is "at most" only without `unknown`: installed stores of which we don't know
-   * whether they pay. `stopping`: they cancelled, the first to stop first. */
+   * whether they pay. `stopping`: they pay until a day that is known, the first to stop first. */
   income: { total: number; paying: Share; unknown: StoreRef[]; stopping: Stopping[]; history: IncomeHistory };
   /** Of the installed stores, also the empty ones. `free`: on a paid plan without paying. */
   plans: { stores: { plan: Plan | 'unknown'; stores: StoreRef[] }[]; free: StoreRef[] };

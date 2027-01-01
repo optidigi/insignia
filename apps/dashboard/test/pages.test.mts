@@ -284,7 +284,7 @@ test('Analytics says what it can’t know, and what is too early to say', async 
   assert.match(await read('busy', '/analytics?plan=pro'), /stores? left out ?: plan unknown/);
   assert.match(
     await read('busy', '/analytics?part=income'),
-    /\$1,480 per 30 days was \$1,\d+ List price, before discounts and Shopify’s share .* Change Started paying \d+ \+\$\d+ Upgraded 2 \+\$40 Downgraded \$0 Stopped paying \d −\$\d+ Total \+\$\d+ Plans 24 of 50 stores pay\. 7 plans unknown\. .* Stops paying soon 2 stores cancelled\. oak-street-aprons-sample −\$70 Pro until \d+ \w+ /,
+    /\$1,480 per 30 days was \$1,\d+ List price, before discounts and Shopify’s share .* Change Started paying \d+ \+\$\d+ Upgraded 2 \+\$40 Downgraded \$0 Stopped paying \d −\$\d+ Total \+\$\d+ Plans 24 of 50 stores pay\. 7 plans unknown\. .* Stops paying soon 2 stores stop paying\. oak-street-aprons-sample −\$70 Pro until \d+ \w+ /,
   );
   assert.match(
     await read('busy', '/analytics?store=quarry-climbing-sample&part=income'),
@@ -296,7 +296,7 @@ test('Analytics says what it can’t know, and what is too early to say', async 
   );
   assert.match(
     await read('busy', '/analytics?part=income&plan=pro'),
-    /\$980 per 30 days List price.* Change Unknown with this filter\. Stops paying soon 1 store cancelled/,
+    /\$980 per 30 days List price.* Change Unknown with this filter\. Stops paying soon 1 store stops paying/,
   );
   assert.match(
     await read('busy', '/analytics?part=growth'),
