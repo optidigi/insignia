@@ -111,7 +111,7 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
     </div>
     <div class="frame">
       <div class="side">
-        <a href={inView('/')} class="brand"><img src={logo} alt="" width="28" height="28" /><span>Insignia{environment === 'production' && <span class="quiet small block font-normal">Production</span>}</span></a>
+        <a href={inView('/')} class="brand" aria-label="Home"><img src={logo} alt="" width="28" height="28" /><span>Insignia{environment === 'production' && <span class="quiet small block font-normal">Production</span>}</span></a>
         <ul aria-label="Live or test" class="segment">
           {(['live', 'test'] as const).map((one) => <li><a href={viewPath(one, twin)} aria-current={one === view ? 'true' : undefined}>{viewNames[one]}</a></li>)}
         </ul>
