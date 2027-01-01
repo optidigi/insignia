@@ -330,6 +330,27 @@
       font-variant-numeric: tabular-nums;
     }
   }
+  .folding {
+    .turn {
+      margin-left: auto;
+      transition: rotate 0.15s;
+    }
+    > ul {
+      display: grid;
+      gap: 4px;
+      margin-top: 4px;
+      .nav {
+        padding-left: 32px;
+      }
+    }
+    /* Its chosen page has the mark then. */
+    &[open] > summary {
+      background: none;
+      > .turn {
+        rotate: 180deg;
+      }
+    }
+  }
   .who {
     position: relative;
     margin-top: 12px;
@@ -1211,8 +1232,14 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
     margin-top: 16px;
+    &:first-child {
+      margin-top: 0;
+    }
     &:empty {
       display: none;
+      + .heading {
+        margin-top: 0;
+      }
     }
     > :last-child:nth-child(odd) {
       grid-column: 1 / -1;
@@ -1667,6 +1694,32 @@
     flex: none;
     margin-left: auto;
   }
+  /* Analytics has both. With a filter on, as on a phone, the parts have their own row. */
+  .tabbed.filtered > .bar {
+    min-height: var(--bar);
+    padding-block: 0;
+    gap: 0 8px;
+    .tabs {
+      margin-right: auto;
+      margin-bottom: 0;
+      padding-right: 16px;
+    }
+    .period {
+      margin-left: 8px;
+    }
+    &:has(.chip) {
+      padding-bottom: 8px;
+      gap: 8px;
+      .tabs {
+        width: calc(100% + 2 * var(--gutter));
+        margin-right: calc(-1 * var(--gutter));
+        border-bottom: 1px solid var(--border);
+      }
+      .period {
+        margin-left: auto;
+      }
+    }
+  }
   .heading:has(> .period) {
     align-items: center;
   }
@@ -2046,6 +2099,7 @@
 
   @media (hover: hover) {
     .nav:not([aria-current]):hover,
+    .folding > summary:hover,
     .who > summary:hover,
     .button:hover,
     .find:hover {
@@ -2459,6 +2513,21 @@
       .period {
         width: 100%;
       }
+    }
+    .tabbed.filtered > .bar {
+      padding-bottom: 8px;
+      gap: 8px;
+      .tabs {
+        width: calc(100% + 2 * var(--gutter));
+        margin-right: calc(-1 * var(--gutter));
+        border-bottom: 1px solid var(--border);
+      }
+      .period {
+        margin-left: 0;
+      }
+    }
+    .figures .to ~ .spark {
+      width: calc(100% - 32px);
     }
     :is(.tabbed > .bar, .heading) .period a {
       flex: 1;

@@ -3,7 +3,9 @@ import type { Parts } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
 import { wasText } from '../../lib/analytics.ts';
 import { failureNames } from '../../lib/designer-words.ts';
+import { count } from '../../lib/format.ts';
 import Ranks from '../Ranks.astro';
+import Panel from './Panel.astro';
 
 /** Refused files and errors, with the stores where they came up. */
 interface Props {
@@ -11,6 +13,19 @@ interface Props {
   failures: Extract<Parts['failures'], { state: 'read' }>;
 }
 const { query, failures } = Astro.props;
+const { times, per100 } = failures;
 ---
 
-<Ranks label="Problems for shoppers" query={query} items={failures.most.map(({ failure, now, before, stores }) => ({ name: failureNames[failure], value: now, stores, ...(before !== null && { note: wasText(before) }) }))} />
+<Panel title="Problems for shoppers">
+  <Fragment slot="answer">
+    {
+      times.now ? (
+        <Fragment>
+          <b>{per100.now === null ? count(times.now, 'problem') : `${per100.now} problems per 100 Designer openings`}.</b>
+          {per100.now !== null && per100.before !== null && (per100.before === per100.now ? ' Same as before.' : ` Was ${per100.before}.`)}
+        </Fragment>
+      ) : `None known in these ${query.period} days.`
+    }
+  </Fragment>
+  {times.now > 0 && <Ranks label="Problems for shoppers" query={query} items={failures.most.map(({ failure, now, before, stores }) => ({ name: failureNames[failure], value: now, stores, ...(before !== null && { note: wasText(before) }) }))} />}
+</Panel>

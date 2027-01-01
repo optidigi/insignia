@@ -58,7 +58,7 @@ const moved = added.now + (removed?.now ?? 0) > 0;
   </Figure>
   {
     found && (
-      <Figure value={dollars(found.income.total)} name="per 30 days" note={paysText(found.income)} {...to('income')}>
+      <Figure value={dollars(found.income.total)} name="per 30 days" note={paysText(found.income)} href={analyticsHref({ filter, period, part: 'income' })} goes>
         {found.income.total > 0 && <Shares class="spark" height={8} parts={found.income.plans.map(({ plan, stores }) => ({ name: planNames[plan], value: stores, shade: plan === 'pro' ? 1 : 3 }))} />}
       </Figure>
     )

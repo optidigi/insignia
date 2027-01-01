@@ -16,7 +16,8 @@ const asked = Astro.url.searchParams;
 const view = readStores(asked);
 const { filter, period } = view;
 // The numbers were explained here before.
-if (NUMBERS.some((name) => name === asked.get('show'))) return Astro.redirect(inView(analyticsHref(view)), 301);
+if ([...NUMBERS, 'income'].some((name) => name === asked.get('show')))
+  return Astro.redirect(inView(analyticsHref(view)), 301);
 const [numbers, every, cart, groups] = await Promise.all([
   data.stores(view),
   data.stores({ filter: {}, period }),

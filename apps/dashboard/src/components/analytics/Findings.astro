@@ -29,14 +29,14 @@ const findings = found.findings.map((finding) => findingWords(finding, alone));
 
 <section class:list={['card findings', `of-${findings.length}`]} aria-label="What stands out">
   {
-    findings.map(({ icon, tone, says, short = says, names, about, stores, order, show }) => {
+    findings.map(({ icon, tone, says, short = says, names, about, stores, order, at }) => {
       const Mark = icons[icon];
-      const href = stores.length && canName(stores) && !alone ? chosenHref(query, stores, order) : `${analyticsHref({ filter, period, show })}#numbers`;
+      const href = stores.length && canName(stores) && !alone ? chosenHref(query, stores, order) : `${analyticsHref({ filter, period, ...at })}${at.show ? '#numbers' : ''}`;
       return (
         <div>
           <span class:list={['tile', tone]}><Mark class="icon" aria-hidden="true" /></span>
           <div class="min-w-0">
-            <h2 class="strong"><span class="computer">{says}</span><a class="cover phone" href={inView(href)}>{short}</a></h2>
+            <h2 class="strong"><span class="computer">{says}</span><a class="cover phone" href={inView(href)} data-jumps>{short}</a></h2>
             <div class="computer">
               {names.length && !alone ? (
                 <ul>{names.slice(0, 3).map(({ store, note }) => <li><StoreName store={store} period={period} cut /><span>{note}</span></li>)}</ul>

@@ -2,9 +2,9 @@
 import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
 import Activity from '@lucide/astro/icons/activity';
 import Chart from '@lucide/astro/icons/chart-column';
+import Down from '@lucide/astro/icons/chevron-down';
 import Both from '@lucide/astro/icons/chevrons-up-down';
 import Warning from '@lucide/astro/icons/circle-exclamation-point';
-import Globe from '@lucide/astro/icons/globe';
 import Home from '@lucide/astro/icons/house';
 import Out from '@lucide/astro/icons/log-out';
 import Menu from '@lucide/astro/icons/menu';
@@ -16,8 +16,10 @@ import Sun from '@lucide/astro/icons/sun';
 import Tube from '@lucide/astro/icons/test-tube';
 import Toggle from '@lucide/astro/icons/toggle-right';
 import logo from '../../../site/public/logo.png?url';
+import ScreenLink from '../components/ScreenLink.astro';
 import Toast from '../components/Toast.astro';
 import { personName } from '../lib/format.ts';
+import type { Screen, ScreenGroup } from '../lib/screens.ts';
 import { analyticsHref, readStores, storesHref } from '../lib/stores.ts';
 import { readTheme, THEMES } from '../lib/theme.ts';
 import { todoOf } from '../lib/todo.ts';
@@ -37,14 +39,19 @@ const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
 const theme = readTheme(Astro.cookies);
 // A page never waits for PostHog to count.
 const errors = bare ? 0 : (await todoOf(Astro.locals, data.knownCrashes())).open;
-type Screen = { href: string; to?: string | false; name: string; icon: typeof Home; open?: number };
 // Between Stores and Analytics the choice of stores and period goes along.
 const { filter, period } = readStores(Astro.url.searchParams);
-const screens: Screen[] = [
+const screens: (Screen | ScreenGroup)[] = [
   { href: '/', name: 'Home', icon: Home },
   { href: '/stores', to: path === '/analytics' && storesHref({ filter, period }), name: 'Stores', icon: Store },
-  { href: '/analytics', to: path === '/stores' && analyticsHref({ filter, period }), name: 'Analytics', icon: Chart },
-  { href: '/website', name: 'Website', icon: Globe },
+  {
+    name: 'Analytics',
+    icon: Chart,
+    parts: [
+      { href: '/analytics', to: path === '/stores' && analyticsHref({ filter, period }), name: 'App' },
+      { href: '/website', name: 'Website' },
+    ],
+  },
   { href: '/features', name: 'Features', icon: Toggle },
   { href: '/errors', name: 'Errors', icon: Warning, open: errors },
 ];
@@ -52,6 +59,7 @@ const foot: Screen[] = [{ href: '/system', name: 'System', icon: Activity }];
 const home = parent ?? path;
 /** Privacy requests open from Home. */
 const chosen = home === '/privacy' ? '/' : home;
+const currentOf = (href: string) => (path === href ? 'page' : chosen === href ? 'true' : undefined);
 const shared = ['/features', '/system', '/website'].some((href) => home.startsWith(href));
 /** These are about both views. */
 const both = ['/system', '/website'].includes(home) || ['/features/who', '/features/pause'].includes(path);
@@ -78,6 +86,8 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
     <meta name="robots" content="noindex, nofollow" />
     <meta name="color-scheme" content={theme === 'device' ? 'light dark' : theme} />
     <link rel="icon" href={logo} type="image/png" />
+    {/* The page before stays until all of this one is there, so that staying in place shows no jump. */}
+    <link rel="expect" href="#said" blocking="render" />
     <link rel="preload" href={inter} as="font" type="font/woff2" crossorigin />
     <title>{strip && `${strip} · `}{testing && 'Test · '}{title} · Insignia dashboard</title>
   </head>
@@ -109,14 +119,19 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
             {
               [screens, foot].map((part) => (
                 <ul class:list={['grid gap-1 max-wide:gap-2', part === foot && 'foot mt-auto']}>
-                  {part.map(({ href, to, name, icon: Mark, open = 0 }) => (
-                    <li>
-                      <a href={inView(to || href)} aria-current={path === href ? 'page' : chosen === href ? 'true' : undefined} class="nav">
-                        <Mark class="icon" aria-hidden="true" />{name}
-                        {open > 0 && <b>{open}<span class="sr-only"> open</span></b>}
-                      </a>
-                    </li>
-                  ))}
+                  {part.map((screen) => {
+                    if (!('parts' in screen)) return <ScreenLink {...screen} current={currentOf(screen.href)} />;
+                    const { name, icon: Mark, parts } = screen;
+                    const inside = parts.some(({ href }) => chosen === href);
+                    return (
+                      <li>
+                        <details class="folding" open={inside}>
+                          <summary class="nav" aria-current={inside ? 'true' : undefined}><Mark class="icon" aria-hidden="true" />{name}<Down class="icon turn" aria-hidden="true" /></summary>
+                          <ul>{parts.map((one) => <ScreenLink {...one} current={currentOf(one.href)} />)}</ul>
+                        </details>
+                      </li>
+                    );
+                  })}
                 </ul>
               ))
             }
@@ -163,9 +178,9 @@ const themeIcons = { light: Sun, dark: Moon, device: Device };
       )
     }
     {!bare && <Toast here={here} />}
-    <p id="said" role="status" class="sr-only"></p>
     <script>
       import '../scripts/ui.ts';
     </script>
+    <p id="said" role="status" class="sr-only"></p>
   </body>
 </html>

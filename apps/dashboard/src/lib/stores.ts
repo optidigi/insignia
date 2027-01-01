@@ -5,11 +5,14 @@ import { shortDomain } from './format.ts';
 import { featureNames, planNames, problemWords } from './words.ts';
 
 /** The address of Stores and of Analytics: which stores, which period, and how they are shown. */
-export const NUMBERS = ['orders', 'selling', 'new', 'cart', 'income'] as const;
+export const NUMBERS = ['orders', 'selling', 'new', 'cart'] as const;
+export const PARTS = ['overview', 'growth', 'shoppers', 'income'] as const;
 export const SORTS = ['orders', 'change', 'name', 'plan', 'installed'] as const;
 export type Sort = (typeof SORTS)[number];
 export type StoresView = StoreQuery & {
-  /** The number that Analytics explains. */
+  /** Of Analytics. */
+  part: (typeof PARTS)[number];
+  /** The number that its overview explains. */
   show: (typeof NUMBERS)[number];
   sort: Sort;
   /** The other way around. */
@@ -22,6 +25,7 @@ export type StoresView = StoreQuery & {
 const PLAIN: StoresView = {
   filter: {},
   period: 30,
+  part: 'overview',
   show: 'orders',
   sort: 'orders',
   turned: false,
@@ -34,12 +38,13 @@ const MOST_CHIPS = 3;
 export const storeHref = (id: string, period = PLAIN.period) =>
   `/stores/${encodeURIComponent(id)}${period === PLAIN.period ? '' : `?days=${period}`}`;
 export function storesQuery(view: Partial<StoresView>) {
-  const { filter, period, show, sort, turned, whole, give } = { ...PLAIN, ...view };
+  const { filter, period, part, show, sort, turned, whole, give } = { ...PLAIN, ...view };
   const query = new URLSearchParams();
   const { stores = [], ...choices } = filter;
   for (const [name, value] of Object.entries(choices)) query.set(name, value);
   for (const name of stores) query.append('store', name);
   if (period !== PLAIN.period) query.set('days', String(period));
+  if (part !== PLAIN.part) query.set('part', part);
   if (show !== PLAIN.show) query.set('show', show);
   if (sort !== PLAIN.sort || turned) query.set('sort', `${turned ? '-' : ''}${sort}`);
   if (whole) query.set('list', 'all');
@@ -48,10 +53,18 @@ export function storesQuery(view: Partial<StoresView>) {
 }
 const address = (path: string, query: URLSearchParams) => `${path}${query.size ? `?${query}` : ''}`;
 export const storesHref = (view: Partial<StoresView> = {}) =>
-  address('/stores', storesQuery({ ...view, show: 'orders' }));
-/** Its stores, period and number; how a list is shown means nothing there. */
-export const analyticsHref = ({ filter = {}, period = PLAIN.period, show = PLAIN.show }: Partial<StoresView> = {}) =>
-  address('/analytics', storesQuery({ filter, period, show }));
+  address('/stores', storesQuery({ ...view, part: PLAIN.part, show: PLAIN.show }));
+/** Its stores, period, part and number; how a list is shown means nothing there. */
+export const analyticsHref = ({ filter, period, part, show }: Partial<StoresView> = {}) =>
+  address(
+    '/analytics',
+    storesQuery({
+      filter: filter ?? {},
+      period: period ?? PLAIN.period,
+      part: part ?? PLAIN.part,
+      show: show ?? PLAIN.show,
+    }),
+  );
 /** The way that a list is sorted when it is too long to name its stores. */
 export type Order = Sort | '-change' | '-orders' | '-plan';
 export const canName = (stores: readonly StoreRef[]) => stores.length <= MOST_NAMES;
@@ -89,6 +102,8 @@ export function readStores(input: URLSearchParams): StoresView {
       ...(stores.length && { stores }),
     },
     period: PERIODS.find((days) => String(days) === input.get('days')) ?? PLAIN.period,
+    // Income was a number before.
+    part: choice('part', PARTS) ?? (input.get('show') === 'income' ? 'income' : PLAIN.part),
     show: choice('show', NUMBERS) ?? PLAIN.show,
     ...readSort(input.get('sort') ?? ''),
     whole: input.get('list') === 'all',

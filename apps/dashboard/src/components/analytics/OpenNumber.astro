@@ -1,16 +1,12 @@
 ---
 import type { Analytics } from '../../data/analytics.ts';
 import type { StoreQuery } from '../../data/numbers.ts';
-import { dollarsAndCents } from '../../lib/analytics.ts';
 import { fullDay } from '../../lib/days.ts';
-import { count } from '../../lib/format.ts';
 import type { StoresView } from '../../lib/stores.ts';
-import { planNames } from '../../lib/words.ts';
 import DayChart from '../DayChart.astro';
 import NotRead from '../NotRead.astro';
 import Behind from './Behind.astro';
 import Came from './Came.astro';
-import FreeOfCharge from './FreeOfCharge.astro';
 import Installs from './Installs.astro';
 
 /** The chosen number: its chart, and beside it who is behind it. */
@@ -21,10 +17,9 @@ interface Props {
 }
 const { query, show, found } = Astro.props;
 const { period } = query;
-const { one, orders, selling, added, cart, income, plans, marks } = found;
+const { one, orders, selling, added, cart, marks } = found;
 /** Fewer days make no chart. */
 const DAYS = 7;
-const paying = income.plans.filter(({ stores }) => stores);
 const moved = added.now + (added.removed?.now ?? 0) > 0;
 const stayed = `No new${added.removed ? ' or removed' : ''} stores in these ${period} days.`;
 const chart = { period, height: 200, words: false };
@@ -54,21 +49,6 @@ const chart = { period, height: 200, words: false };
     ) : (
       <DayChart {...chart} days={cart.days} unit="design" compared={cart.added.before !== null} />
     ))}
-    {
-      show === 'income' && (
-        <Fragment>
-          <h2 class="strong">Income per 30 days, at list price</h2>
-          {paying.length ? (
-            <ul class="list mt-2">
-              {paying.map(({ plan, stores, total }) => <li><span>{planNames[plan]}</span><span class="n"><span class="quiet">{stores} × {dollarsAndCents(total / stores)}</span><span class="sum">{dollarsAndCents(total)}</span></span></li>)}
-              <li class="strong"><span>Total</span><span class="n">{dollarsAndCents(income.total)}</span></li>
-            </ul>
-          ) : <p class="quiet mt-2">No store pays.{income.unknown.length > 0 && ` ${count(income.unknown.length, 'plan')} unknown.`}</p>}
-          <FreeOfCharge query={query} stores={plans.free} />
-          {paying.length > 0 && <p class="note">Before discounts, trials and Shopify’s share.</p>}
-        </Fragment>
-      )
-    }
   </div>
   <div><Behind query={query} show={show} found={found} /></div>
 </div>}

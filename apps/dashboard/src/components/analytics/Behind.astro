@@ -8,7 +8,7 @@ import Movers from './Movers.astro';
 import NameList from './NameList.astro';
 import OneStore from './OneStore.astro';
 
-/** Beside the chart: which stores are behind the number, or what we don't know of it. */
+/** Beside the chart: which stores are behind the number. */
 interface Props {
   query: StoreQuery;
   show: StoresView['show'];
@@ -18,7 +18,7 @@ const { query, show, found } = Astro.props;
 const { period } = query;
 const { data } = Astro.locals;
 const now = data.now();
-const { one, orders, selling, cart, income } = found;
+const { one, orders, selling, cart } = found;
 const movement = show === 'orders' ? orders.movement : cart.state === 'read' ? cart.movement : null;
 const gone = (store: StoreRow) => store.uninstalledAt && `removed ${shortDay(store.uninstalledAt, now)}`;
 ---
@@ -44,16 +44,6 @@ const gone = (store: StoreRow) => store.uninstalledAt && `removed ${shortDay(sto
         <StoresLink query={query} stores={selling.stopped} order="-change" text="Show who stopped" />
         <StoresLink query={query} stores={selling.idle} order="-orders" text={`Show the ${selling.idle.length} that don’t sell`} />
       </p>
-    </Fragment>
-  )
-}
-{
-  !one && show === 'income' && (
-    <Fragment>
-      <h2 class="strong">Plan unknown</h2>
-      <NameList title={count(income.unknown.length, 'store')} period={period} stores={income.unknown.map((store) => ({ store, note: '' }))} />
-      {income.unknown.length === 0 && <p class="quiet mt-2">None</p>}
-      <p class="goes"><StoresLink query={query} stores={income.unknown} order="-plan" /></p>
     </Fragment>
   )
 }
