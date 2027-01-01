@@ -1,6 +1,5 @@
 import { type PurchaseView, PurchaseViewSchema } from '@insignia/contracts';
 import { adminMessage } from '@insignia/ui-localization/admin';
-import { formatExactCount } from '@insignia/ui-localization/core';
 import { useId, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { authenticatedJson } from '../shared/admin-request';
@@ -15,7 +14,7 @@ import {
   productionSheetOrderPath,
 } from '../shared/production-sheet';
 import type { ProductionSheetResult } from '../shared/production-sheet-render';
-import { designsToMake, quantitiesOutdated, remainingTotal } from '../shared/purchase-remaining.ts';
+import { designsToMake, orderItemCount, quantitiesOutdated } from '../shared/purchase-remaining.ts';
 import { reportUsage } from '../shared/usage';
 import AdminSkeleton from './AdminSkeleton';
 import ProductionSheetPreview from './ProductionSheetPreview';
@@ -112,11 +111,7 @@ export default function PurchaseProductionSheet({
   }
   const source = sheet?.source ?? purchase;
   const sheetVariants = source.groups.flatMap((group) => group.variants);
-  const formattedQuantity = formatExactCount(remainingTotal(sheetVariants), localization.formatLocale);
-  const itemSummary =
-    formattedQuantity.kind === 'plural'
-      ? localization.t('common:counts.items', { count: formattedQuantity.count })
-      : localization.t('common:counts.exactTotal', { formattedCount: formattedQuantity.formatted });
+  const itemSummary = orderItemCount(sheetVariants, localization.t, localization.formatLocale);
   const orderContext = localization.message(productionOrderMessage(source));
   return (
     <>

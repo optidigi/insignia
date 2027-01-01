@@ -1,11 +1,11 @@
 import {
-  BUYER_CART_CAPACITY,
   BUYER_CART_ITEMS_QUERY,
   type BuyerCartCapacity,
   type BuyerCartItems,
   buyerCartCapacityExceeded,
   currencyExponent,
   EARLIER_CART_CAPACITY,
+  OBSERVED_CART_LINES,
 } from '@insignia/contracts';
 import type { Design } from '../../../../frontend/designer/src/model';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
@@ -272,7 +272,7 @@ export function createLiveDesignerPorts(input: {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const { customized: lines } = observed;
     if (!lines.length) return { cart: observed, groups: [], labels: {} };
-    if (lines.length > BUYER_CART_CAPACITY.variants) throw capacityError();
+    if (lines.length > OBSERVED_CART_LINES) throw capacityError();
     const answer = await api
       .private<Pick<BuyerCartItems, 'groups' | 'labels'> & Partial<Pick<BuyerCartItems, 'items'>>>(
         `cart-state?${BUYER_CART_ITEMS_QUERY}`,

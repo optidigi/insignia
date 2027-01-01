@@ -14,12 +14,13 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
     locale: string,
     server: boolean,
     lines: boolean,
+    full: boolean,
     cartCapacity: BuyerCartCapacity,
   ) => `<!doctype html><html><body><p>Shopify product page</p><script type="module">
  import {createDesignerFrame} from '/host.js';
  window.preparations=0;
  const limit=()=>Object.assign(new Error(${server ? "'Your cart has reached the customization limit.'" : "'Cart customization limit reached'"}),${server ? "{status:422,code:'CAPACITY_EXCEEDED'" : "{code:'CAPACITY_EXCEEDED'"}${lines ? ',cartLines:true}' : '}'});
- createDesignerFrame({config:${JSON.stringify({ ...designerProduct, cartCapacity })},locale:'${locale}',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},review:{prepare:async()=>{window.preparations++;throw limit()}},cart:{commit:async(request)=>{request.onPreparing?.();throw limit()}}},onClose(){}});
+ createDesignerFrame({config:${JSON.stringify({ ...designerProduct, cartCapacity })},locale:'${locale}',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},review:{prepare:async()=>{window.preparations++;throw limit()}},cart:{commit:async(request)=>{request.onPreparing?.();throw limit()},otherLines:async()=>${full ? cartCapacity.variants : 0}}},onClose(){}});
  </script></body></html>`;
   const { browser, origin } = await openShop(
     t,
@@ -29,6 +30,7 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
         url.searchParams.get('locale') ?? 'en',
         url.searchParams.has('server'),
         url.searchParams.has('lines'),
+        url.searchParams.has('full'),
         url.searchParams.has('larger') ? BUYER_CART_CAPACITY : EARLIER_CART_CAPACITY,
       ),
     await designerScripts(),
@@ -71,6 +73,12 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
     message: 'Your cart has too many items to add this customization. Remove items from your cart to continue.',
     action: 'Edit quantities',
   });
+
+  // Quantities already says how many fields to clear: the refusal would say it twice.
+  assert.deepEqual(await review('locale=en&server&full'), english);
+  await frame.locator('.panel-footer .primary-button').click();
+  await frame.locator('.quantity-cart-limit').waitFor();
+  assert.equal(await frame.locator('.cart-submit-error').count(), 0);
 });
 
 async function quantitiesFollow(t: TestContext, cartCapacity: BuyerCartCapacity) {

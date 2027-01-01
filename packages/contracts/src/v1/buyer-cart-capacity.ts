@@ -24,6 +24,8 @@ export const BUYER_CART_CAPACITY = {
   quantity: 500_000,
   cartLines: 200,
 } as const satisfies BuyerCartCapacity;
+/** Add to cart adds the new signed set before it removes the old one, so a cart can hold two. */
+export const OBSERVED_CART_LINES = 2 * BUYER_CART_CAPACITY.variants;
 /** For Functions that read at most 32 lines. Also what a server without `cartCapacity` in its configuration takes. */
 export const EARLIER_CART_CAPACITY = {
   variants: 32,

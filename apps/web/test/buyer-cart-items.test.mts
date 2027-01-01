@@ -271,3 +271,47 @@ test('a line that is not exactly as it was signed stays named after a take-off (
     ['other variant named', 'altered named', 'unknown set named', 'unreadable named'],
   );
 });
+
+test('a cart still holding the old lines beside 64 new ones keeps only the new ones', { skip }, async (t) => {
+  const f = await fixture(t);
+  f.release(64);
+  const groups = Array.from({ length: 64 }, (_, index) => ({
+    ...f.group,
+    design: {
+      placements: [
+        {
+          placementId: 'front',
+          methodId: 'print',
+          stepId: 'small',
+          artwork: { kind: 'deferred', intentId: `later-${index}` },
+        },
+      ],
+      options: [],
+    },
+    variants: [{ variantId: '222', quantity: 2 }],
+  }));
+  const before = await added(f, 'old', { groups });
+  f.advance(1000);
+  const cart = [...before, ...(await added(f, 'new', { groups }))];
+  const answer = await ask(f, cart);
+  assert.deepEqual(
+    states(answer),
+    cart.map(({ key }) => `${key} ${key.startsWith('new') ? 'keep' : 'named'}`),
+  );
+  assert.equal(answer.groups.length, 64);
+  assert.deepEqual(answer.groups, (await ask(f, cart.slice(64))).groups, 'the old lines don’t count twice');
+  f.advance(3 * DAY);
+  assert.equal((await ask(f, cart)).renewable, false, 'two sets never get new prices');
+  // A discount can split every line of one set.
+  const split = cart
+    .slice(64)
+    .flatMap((line) => ['a', 'b'].map((part) => ({ ...line, key: line.key + part, quantity: 1 })));
+  const expired = await ask(f, split);
+  assert.equal(expired.renewable, true);
+  assert.deepEqual(expired.groups, answer.groups);
+  const more = await f.http('cart-state?items=1', {
+    capability: f.session.capability,
+    lines: [...cart, { ...cart[0], key: 'one more' }],
+  });
+  assert.equal(more.status, 400);
+});

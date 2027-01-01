@@ -786,7 +786,7 @@ Every Add signs all customized items of the cart as one set, so an item that can
 
 - The country and currency never make an item `gone`, because the buyer can switch back.
 - Taken off counts only when the live publication is `optional` and no publish or take-off of the product is unfinished. It is decided per line, from the set that signed that line.
-- Two sets of one session are an interrupted update: the newest counts, so quantities don't double.
+- Two sets of one session are an interrupted update: the newest counts, so quantities don't double. This read takes two full sets, 128 lines; a new set stays within the [cart limit](architecture/CART-LINE-V3.md#limits).
 - What the browser learns from Shopify (sold out, no price here) also makes an item leave. If the cart changed after Review, Review shows the new terms first.
 - After a confirmed Add, the first view of the cart page in that tab says once what left: "Blue shirt was removed from your cart. It can't be ordered anymore." or "2 items were removed from your cart. They can't be ordered anymore." The Designer itself says nothing about other items. A notice that needs the buyer goes first.
 - A failed read removes nothing.

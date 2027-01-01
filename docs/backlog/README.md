@@ -20,12 +20,7 @@ From the first real merchant on, a new Shopify version must first be tried with 
 Built: 64 customized lines of 500,000 pieces each ([limits](../architecture/CART-LINE-V3.md#limits)). Open:
 
 - **Once no rollback target has `maxLines` 32,** remove `EARLIER_CART_CAPACITY` and `maxLines`. Take the two unread numbers out of the published configuration too.
-- **Seen in the store tests of 1 January:**
-  - A shopper can upload 30 files in 24 hours, so a different design on each of 64 lines doesn't fit in a day.
-  - **Add to cart** from about 40 lines in an existing cart logs a 400; the lines are still added.
-  - After going back from Review with too much in the cart, Quantities shows two messages.
-  - A draft with 65 filled-in fields or 500,001 pieces isn't saved. The shopper sees the limit, not that.
-  - The production sheet window writes "10064 items" without a comma.
+- **A draft with 65 filled-in fields or 500,001 pieces isn't saved.** The shopper sees the limit, not that.
 - **More lines, only if shoppers really reach the limit.** The dashboard counts it as "Too many designs in the cart". One signed list per cart instead of a proof per line fits 120 to 150 lines, but rebuilds the price protection.
 
 ## Server refactor input (Insignia)

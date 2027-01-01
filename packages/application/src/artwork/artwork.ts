@@ -5,7 +5,7 @@ import { localDay, type QuoteArtworkPort } from '../quote/accept-quote.js';
 export const ARTWORK_POLICY = {
   maxBytes: 20 * 1024 * 1024,
   /** An upload is unfinished while its link is valid or its completed bytes await inspection. */
-  owner: { unfinished: 5, dailyUploads: 30, dailyBytes: 300 * 1024 * 1024 },
+  owner: { unfinished: 5, dailyUploads: 100, dailyBytes: 300 * 1024 * 1024 },
   shop: {
     unfinished: 200,
     dailyUploads: 5_000,
