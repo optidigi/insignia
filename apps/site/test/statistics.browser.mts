@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test, { after, before, describe } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { BrowserErrorReportSchema } from '@insignia/contracts';
-import type { Browser, Page, Route } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import { ADDRESS, buildSite, launch, openPostHog, openSite, POSTHOG } from './own-address.mts';
 
 type Site = Awaited<ReturnType<typeof openSite>>;
@@ -625,21 +625,16 @@ describe('statistics of the website', { concurrency: 3 }, () => {
       [],
     );
     const { site, page } = await open({}, '/privacy');
-    const breakPage = async () => {
-      const spoil = async (route: Route) => {
-        const script = await readFile(join(built.files, new URL(route.request().url()).pathname), 'utf8');
-        const body = `${script}\nsetTimeout(() => { throw new TypeError('secret') }, 500);`;
-        await route.fulfill({ body, contentType: 'text/javascript' });
-      };
-      await page.route(/\/navigation\.[\w-]+\.js$/, spoil, { times: 1 });
-      await page.reload();
-    };
-    await breakPage();
+    const navigation = scripts.find((file) => file.startsWith('navigation.'))!;
+    const broken = await readFile(join(built.files, '_astro', navigation), 'utf8');
+    const body = `${broken}\nsetTimeout(() => { throw new TypeError('secret') }, 500);`;
+    await page.route(`**/${navigation}`, (route) => route.fulfill({ body, contentType: 'text/javascript' }));
+    await page.reload();
     await until(() => site.crashes.length > 0, 'the crash was not told');
     assert.match(site.crashes.join(), /^page_crashed site at navigation\.js \d+$/);
     await page.getByRole('switch', { name: 'Count my visits' }).click();
     const crashed = page.waitForEvent('pageerror');
-    await breakPage();
+    await page.reload();
     await crashed;
     await page.waitForTimeout(500);
     assert.equal(site.crashes.length, 1);
