@@ -19,12 +19,17 @@ async function start(t: TestContext, path: string, options: BrowserContextOption
     owner: page.getByRole('link', { name: 'Try as a store owner' }),
     designer: page.getByRole('dialog', { name: 'Insignia Designer' }),
     editor: page.getByRole('dialog', { name: 'Demo of the merchant editor' }),
+    /** A demo is open for the Back button a moment after it shows. */
+    back: async () => {
+      await page.waitForFunction(() => history.state?.insigniaDesigner);
+      await page.goBack();
+    },
     focused: () => page.evaluate(() => document.activeElement?.id || document.activeElement?.textContent),
   };
 }
 
 test('Demo offers both demos by mouse, and a closed demo returns to it', async (t) => {
-  const { page, origin, summary, shopper, owner, designer, editor, focused } = await start(t, '/');
+  const { page, origin, summary, shopper, owner, designer, editor, focused, back } = await start(t, '/');
   for (const [choice, demo] of [
     [shopper, designer],
     [owner, editor],
@@ -33,7 +38,7 @@ test('Demo offers both demos by mouse, and a closed demo returns to it', async (
     await choice.click();
     await demo.waitFor();
     assert.equal(await shopper.isVisible(), false);
-    await page.goBack();
+    await back();
     await demo.waitFor({ state: 'hidden' });
     assert.equal(await focused(), 'Demo');
     assert.equal(page.url(), origin + '/');
@@ -69,14 +74,21 @@ test('a demo opens from another page, and Back returns there', async (t) => {
   await owner.click();
   await editor.getByRole('button', { name: 'Publish' }).waitFor();
   assert.equal(page.url(), origin + '/#setup');
+  await page.waitForFunction(() => history.state?.insigniaDesigner);
   await editor.getByRole('button', { name: 'Close demo' }).click();
   await editor.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => !history.state?.insigniaDesigner);
   await page.goBack();
   await page.waitForURL('**/support');
+  await visit(page, origin + '/?utm_source=news&demo=store#setup');
+  await editor.waitFor();
+  assert.equal(page.url(), origin + '/?utm_source=news#setup');
 });
 
 test('the menu on a phone is a list with both demos, and fits on a low screen', async (t) => {
-  const { page, shopper, owner, editor, focused } = await start(t, '/', { viewport: { width: 390, height: 844 } });
+  const { page, shopper, owner, editor, focused, back } = await start(t, '/', {
+    viewport: { width: 390, height: 844 },
+  });
   const menu = page.locator('#menu');
   await menu.click();
   for (const link of await page.locator('header nav').locator('a, summary').all())
@@ -88,7 +100,7 @@ test('the menu on a phone is a list with both demos, and fits on a low screen', 
   await owner.click();
   await editor.waitFor();
   assert.equal(await shopper.isVisible(), false);
-  await page.goBack();
+  await back();
   await editor.waitFor({ state: 'hidden' });
   await page.setViewportSize({ width: 640, height: 320 });
   await menu.click();

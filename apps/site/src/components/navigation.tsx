@@ -132,10 +132,13 @@ export function Header({ lang, translated, switchLanguage, openDemo }: Navigatio
       t('Set up a product', 'Stel een product in'),
     ],
   ] as const;
-  /** Closes what is open and puts the focus on its button. */
-  function leave() {
+  function close() {
     toggle(false);
     demos.current!.open = false;
+  }
+  /** Also puts the focus on the button of what was open. */
+  function leave() {
+    close();
     (menu ? menuButton.current : demos.current!.querySelector('summary'))!.focus();
   }
   // The list on a phone shows both demos at once.
@@ -152,10 +155,13 @@ export function Header({ lang, translated, switchLanguage, openDemo }: Navigatio
       if (!e.target.closest('header')) toggle(false);
       if (!menu && !demos.current!.contains(e.target)) demos.current!.open = false;
     }
+    const phone = matchMedia('(max-width: 860px)');
+    phone.addEventListener('change', close);
     document.addEventListener('keydown', dismiss);
     document.addEventListener('pointerdown', outside);
     document.addEventListener('focusin', outside);
     return () => {
+      phone.removeEventListener('change', close);
       document.removeEventListener('keydown', dismiss);
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('focusin', outside);
@@ -179,10 +185,11 @@ export function Header({ lang, translated, switchLanguage, openDemo }: Navigatio
                 <a
                   href={`${routes.home}?demo=${demo}#${section}`}
                   onClick={(e) => {
-                    if (!openDemo || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                    e.preventDefault();
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                     // First, because a closing demo gives the focus back to where it was.
                     leave();
+                    if (!openDemo) return;
+                    e.preventDefault();
                     openDemo[demo](e);
                   }}
                 >

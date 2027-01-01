@@ -453,9 +453,11 @@ export function Home({ language }: { language: Lang }) {
   const openDemo: OpenDemo = { shopper: (event) => open('designer', event), store: openMerchant };
   // A link on another page opens a demo on arrival.
   useEffect(() => {
-    const demo = new URLSearchParams(location.search).get('demo');
+    const address = new URL(location.href);
+    const demo = address.searchParams.get('demo');
     if (demo !== 'shopper' && demo !== 'store') return;
-    history.replaceState(null, '', location.pathname + location.hash);
+    address.searchParams.delete('demo');
+    history.replaceState(null, '', address);
     openDemo[demo]();
   }, []);
   function preview(chosen: Store, event: MouseEvent) {
