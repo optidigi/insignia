@@ -14,6 +14,7 @@ export const wasText = (before: number) => `was ${text(before)}`;
 export const dollars = (value: number) => `$${Math.round(value).toLocaleString('en-US')}`;
 export const partText = ({ part, of, percent }: Share) =>
   percent === null ? `${text(part)} of ${text(of)}` : `${percent}%`;
+const has = (stores: readonly unknown[]) => `${count(stores.length, 'store')} ${stores.length === 1 ? 'has' : 'have'}`;
 
 /** Under the income: what it was, or as long as that isn't known, what the number leaves out. */
 export function incomeNote({ paying, unknown, history }: Analytics['income']): string {
@@ -120,9 +121,7 @@ export function findingWords(finding: Finding, alone: boolean): FindingWords {
       return {
         icon: 'clock',
         tone: 'wait',
-        says: alone
-          ? 'Nothing is live after 14 days'
-          : `${count(stores.length, 'store')} from the last 90 days ${stores.length === 1 ? 'has' : 'have'} nothing live after 14 days`,
+        says: alone ? 'Nothing is live after 14 days' : `${has(stores)} nothing live after 14 days`,
         names: stores.map(({ days, ...store }) => ({ store, note: count(days, 'day') })),
         about: `Installed ${count(stores[0]?.days ?? 0, 'day')} ago`,
         stores,

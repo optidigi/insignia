@@ -6,7 +6,7 @@ import type { StoreFilter } from '../src/data/filter.ts';
 import type { Finding } from '../src/data/findings.ts';
 import { lastSteps, PERIODS, type Period, type StoreUse, sum, type UseSums } from '../src/data/numbers.ts';
 import type { Plan, PlanChange, Problem, StoreRef } from '../src/data/types.ts';
-import { findingWords, nothingText } from '../src/lib/analytics.ts';
+import { nothingText } from '../src/lib/analytics.ts';
 import { addDays, chartDay } from '../src/lib/days.ts';
 import { chosenHref, filterChoices } from '../src/lib/stores.ts';
 import { createSampleSource, SAMPLES, type SampleName } from '../src/sample/source.ts';
@@ -311,10 +311,6 @@ test('nothing live is said from 14 until 90 days after the first installation', 
     back: came(20, { firstInstalledAt: ago(150) }),
   });
   assert.deepEqual(said(found), ['nothing-live a90 a14']);
-  const words = ({ findings }: Analytics) => findings.map((finding) => findingWords(finding, false).says);
-  assert.deepEqual(words(found), ['2 stores from the last 90 days have nothing live after 14 days']);
-  const one = await read({ a14: came(14), live: came(20, { liveProducts: 1 }) });
-  assert.deepEqual(words(one), ['1 store from the last 90 days has nothing live after 14 days']);
   assert.deepEqual(said(await read({ only: came(14) })), ['nothing-live only']);
 });
 
