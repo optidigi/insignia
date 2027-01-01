@@ -37,7 +37,7 @@ const delayCookies = (page: Page) =>
   });
 async function openPanel(page: Page) {
   await page.locator('footer').getByRole('button', { name: 'Cookies' }).click();
-  return page.getByRole('dialog', { name: 'Cookies and statistics' });
+  return page.getByRole('dialog', { name: 'Cookies' });
 }
 async function until(done: () => boolean, what: string) {
   for (let tries = 0; !done(); tries++) {
@@ -324,7 +324,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
 
   test('says that a choice is not finished only after something was switched off', async () => {
     const { site, page } = await open({}, '/support');
-    const panel = page.getByRole('dialog', { name: 'Cookies and statistics' });
+    const panel = page.getByRole('dialog', { name: 'Cookies' });
     const change = async (...names: RegExp[]) => {
       if (!(await panel.isVisible())) await openPanel(page);
       for (const name of names) await panel.getByRole('switch', { name }).click();
@@ -371,7 +371,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
         assert.ok(box.y + box.height <= top, `${last} is behind the question`);
       }
       await page.locator('footer').getByRole('button', { name: 'Cookies' }).click();
-      await page.getByRole('dialog', { name: 'Cookies and statistics' }).waitFor();
+      await page.getByRole('dialog', { name: 'Cookies' }).waitFor();
     });
 
   test('takes Global Privacy Control as a no', async () => {
@@ -380,7 +380,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     const panel = await openPanel(page);
     assert.equal(await question(page).count(), 0);
     assert.equal(await panel.getByRole('switch', { name: /Statistics/ }).isDisabled(), true);
-    await panel.getByText('Global Privacy Control').waitFor();
+    await panel.getByText('Your browser asks sites not to follow you').waitFor();
     assert.deepEqual(new Set(site.requests), new Set([ours[0]]));
     assert.ok(site.counted.every(([, , context]) => (context as { consent: string }).consent === 'no'));
     assert.deepEqual(await stored(page), ['']);
@@ -443,7 +443,7 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
-    const panel = page.getByRole('dialog', { name: 'Cookies en statistieken' });
+    const panel = page.getByRole('dialog', { name: 'Cookies' });
     await panel.getByRole('switch', { name: /Opnames/ }).focus();
     await page.keyboard.press('Space');
     assert.equal(await panel.getByRole('switch', { name: /Statistieken/ }).isChecked(), true);

@@ -57,8 +57,8 @@ function Question() {
       <p>
         <b>{t('May we use cookies?', 'Mogen we cookies gebruiken?')}</b>{' '}
         {t(
-          'They show us how you use this site and if you come back. We also record your visit. PostHog processes this for us. You can change your choice any time under Cookies at the bottom of the page.',
-          'Zo zien we hoe je deze site gebruikt en of je terugkomt. We nemen je bezoek ook op. PostHog verwerkt dit voor ons. Je keuze aanpassen kan altijd via Cookies onderaan de pagina.',
+          'They help us improve this site: we see how you use it and record your visits. You can change this any time at the bottom of the page.',
+          'Daarmee verbeteren we deze site: we zien hoe je hem gebruikt en nemen je bezoeken op. Je kunt dit altijd aanpassen onderaan de pagina.',
         )}{' '}
         <a href={privacy}>Privacy</a>
       </p>
@@ -71,7 +71,7 @@ function Question() {
         </button>
       </div>
       <button type="button" class="own" onClick={openPanel}>
-        {t('Choose myself', 'Zelf kiezen')}
+        {t('Let me choose', 'Zelf kiezen')}
       </button>
     </section>
   );
@@ -128,22 +128,22 @@ function Panel() {
           show();
         }}
       >
-        <h2 id="cookies-title">{t('Cookies and statistics', 'Cookies en statistieken')}</h2>
-        <h3>{t('With your consent', 'Met je toestemming')}</h3>
+        <h2 id="cookies-title">Cookies</h2>
+        <h3>{t('Only if you agree', 'Alleen als je het goedvindt')}</h3>
         {refused() && (
           <p>
             {t(
-              'Your browser tells sites not to track you (Global Privacy Control), so these stay off.',
-              'Je browser vraagt sites om je niet te volgen (Global Privacy Control). Daarom blijven deze uit.',
+              'Your browser asks sites not to follow you, so these stay off.',
+              'Je browser vraagt sites om je niet te volgen. Daarom blijven deze uit.',
             )}
           </p>
         )}
         {row(
           'statistics',
-          t('Statistics and recognising you.', 'Statistieken en herkennen.'),
+          t('Statistics.', 'Statistieken.'),
           t(
-            'We see how you use this website, now and on later visits.',
-            'We zien hoe je deze website gebruikt, nu en bij volgende bezoeken.',
+            'We see how you use this site and recognise you when you come back.',
+            'We zien hoe je deze site gebruikt en herkennen je als je terugkomt.',
           ),
           (on) => {
             choose({ statistics: on, recordings: on && recordings, counting });
@@ -154,8 +154,8 @@ function Panel() {
           'recordings',
           t('Recordings.', 'Opnames.'),
           t(
-            'We can replay your visits to this website. What you type is hidden.',
-            'We kunnen je bezoeken aan deze website terugkijken. Wat je typt is verborgen.',
+            'We can play back your visits. What you type is hidden.',
+            'We kunnen je bezoeken terugkijken. Wat je typt is verborgen.',
           ),
           (on) => {
             choose({ statistics: on || statistics, recordings: on, counting });
@@ -169,13 +169,13 @@ function Panel() {
               'Opnames kunnen niet zonder statistieken. Die staan nu ook aan.',
             )}
         </p>
-        <h3>{t('On unless you object', 'Aan, tenzij je bezwaar maakt')}</h3>
+        <h3>{t('On, unless you turn it off', 'Aan, tenzij je het uitzet')}</h3>
         {row(
           'counting',
-          t('Counting without cookies.', 'Tellen zonder cookies.'),
+          t('Counting visits.', 'Bezoeken tellen.'),
           t(
-            'We count visits without recognising you. Switch this off to object.',
-            'We tellen bezoeken zonder je te herkennen. Zet dit uit om bezwaar te maken.',
+            "Without cookies, and we don't recognise you. If you object, turn this off.",
+            'Zonder cookies, en we herkennen je niet. Heb je bezwaar? Zet dit dan uit.',
           ),
           (on) => choose({ ...chosen, counting: on }),
         )}
@@ -191,8 +191,8 @@ function Panel() {
           {unfinished &&
             late &&
             t(
-              "What you switched off has stopped, but your choice hasn't reached us yet. We keep trying, also on your next visit. Only then can we delete your data.",
-              'Wat je uitzette is gestopt, maar je keuze is nog niet bij ons aangekomen. We blijven het proberen, ook bij je volgende bezoek. Pas daarna kunnen we je gegevens verwijderen.',
+              "It's off, but your choice hasn't reached us yet. We'll try again, also on your next visit. Then we'll delete your data.",
+              'Het staat uit, maar je keuze is nog niet bij ons binnen. We proberen het opnieuw, ook bij je volgende bezoek. Daarna verwijderen we je gegevens.',
             )}
         </p>
         <button type="submit" class="save">
