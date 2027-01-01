@@ -13,7 +13,7 @@ if (active) {
     if (!(target instanceof Element)) return;
     const mail = target.closest<HTMLElement>('a[href^="mailto:"]');
     if (mail) report('site_button_pressed', { button: (mail.dataset.button as Button | undefined) ?? 'email' });
-    if (target.closest('[data-cookies]')) void import('./cookies').then(({ reopen }) => reopen());
+    if (target.closest('[data-cookies]')) void import('./cookies').then(({ openSettings }) => openSettings());
   });
   // Before the question existed, everyone's theme was kept for a next visit.
   if (!preferences()) keepPreferences(false);

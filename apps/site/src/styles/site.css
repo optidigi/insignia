@@ -2405,7 +2405,7 @@ footer {
     scroll-behavior: auto !important;
   }
 }
-/* The cookie question and the switch on the privacy page. */
+/* The cookie question, the window with its settings and the switch on the privacy page. */
 :root:not([data-statistics]) [data-cookies] {
   display: none !important;
 }
@@ -2435,38 +2435,27 @@ footer {
   color: var(--muted);
   font-size: 14px;
   line-height: 20px;
-  outline: none !important;
 }
 .question.waiting {
   visibility: hidden;
 }
-.question > * {
-  grid-column: 1;
-}
-.question p:empty {
-  display: none;
-}
-.question .unseen {
-  position: absolute;
-  opacity: 0;
+.question h2 {
+  margin-bottom: 2px;
+  color: var(--text);
+  font-size: 16px;
+  line-height: 20px;
 }
 #site .question a {
   color: var(--link);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.switches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 36px;
-}
 .answers {
   display: grid;
-  grid-area: 1 / 2;
   grid-template-columns: repeat(3, 152px);
   gap: 8px;
 }
-#site .answers button {
+#site :is(.answers button, article [data-cookies]) {
   min-height: 44px;
   padding: 0 6px;
   border: 1px solid var(--muted);
@@ -2476,39 +2465,22 @@ footer {
   font-weight: 680;
   line-height: 16px;
 }
+#site article [data-cookies] {
+  padding: 0 16px;
+}
 #site .answers .all {
   border-color: var(--brand);
   background: var(--brand);
   color: #fff;
 }
-#site .question .dismiss {
-  top: 16px;
-}
 @media (max-width: 860px) {
   .question {
     grid-template-columns: 1fr;
-    gap: 10px;
     padding: 14px 16px;
     line-height: 19px;
   }
-  .question:has(.dismiss) > :first-child {
-    padding-right: 32px;
-  }
-  .switches {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0 12px;
-    margin-block: -4px;
-  }
-  .question .switch {
-    min-height: 44px;
-  }
-  .answers {
-    grid-area: auto;
+  .question .answers {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  #site .question .dismiss {
-    top: 2px;
   }
 }
 @media (max-width: 360px) {
@@ -2517,7 +2489,54 @@ footer {
     font-size: 13px;
   }
 }
-.switch {
+dialog.cookies[open] {
+  display: block;
+  width: 520px;
+  overflow: auto;
+}
+.cookies > div {
+  display: grid;
+  padding: 24px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.cookies h2 {
+  margin-bottom: 8px;
+  padding-right: 32px;
+  color: var(--text);
+  font-size: 22px;
+  line-height: 28px;
+}
+.cookies p {
+  margin-top: 8px;
+}
+.cookies p:empty {
+  display: none;
+}
+.cookies .unseen {
+  position: absolute;
+  opacity: 0;
+}
+.cookies .answers {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 16px;
+}
+#site .cookies .dismiss {
+  width: 44px;
+  height: 44px;
+}
+@media (max-width: 860px) {
+  .cookies > div {
+    padding: 20px;
+  }
+}
+@media (max-width: 360px) {
+  .cookies .answers {
+    grid-template-columns: 1fr;
+  }
+}
+.toggle {
   display: inline-flex;
   align-items: center;
   gap: 9px;
@@ -2525,7 +2544,14 @@ footer {
   color: var(--text);
   cursor: pointer;
 }
-.switch input {
+.cookies .toggle {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  min-height: 48px;
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+}
+.toggle input {
   appearance: none;
   flex: none;
   width: 44px;
@@ -2535,7 +2561,7 @@ footer {
   border-radius: 13px;
   cursor: inherit;
 }
-.switch input::before {
+.toggle input::before {
   content: "";
   display: block;
   width: 14px;
@@ -2544,11 +2570,11 @@ footer {
   border-radius: 50%;
   background: var(--muted);
 }
-.switch input:checked {
+.toggle input:checked {
   border-color: var(--brand);
   background: var(--brand);
 }
-.switch input:checked::before {
+.toggle input:checked::before {
   content: "✓";
   margin-left: 22px;
   background: #fff;
@@ -2556,7 +2582,7 @@ footer {
   font: 800 11px / 14px system-ui;
   text-align: center;
 }
-.switch :disabled {
+.toggle :disabled {
   cursor: default;
   opacity: 0.6;
 }

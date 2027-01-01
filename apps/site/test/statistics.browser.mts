@@ -7,7 +7,8 @@ import { ADDRESS, buildSite, openSite } from './own-address.mts';
 type Site = Awaited<ReturnType<typeof openSite>>;
 const ours = [`${ADDRESS}/api/site/events`, `${ADDRESS}/api/site/choice`];
 const names = (site: Site) => site.counted.map(([name]) => name);
-const question = (page: Page) => page.getByRole('region', { name: 'Cookies' });
+const question = (page: Page) => page.getByRole('region', { name: /We use cookies|We gebruiken cookies/ });
+const settings = (page: Page) => page.getByRole('dialog', { name: /Cookie settings|Cookie-instellingen/ });
 const stored = (page: Page) =>
   page.evaluate(() => [
     ...document.cookie.split('; ').map((entry) => entry.split('=')[0]),
@@ -37,11 +38,11 @@ const delayCookies = (page: Page) =>
   });
 async function reopen(page: Page) {
   await page.locator('footer').getByRole('button', { name: 'Cookies' }).click();
-  return question(page);
+  return settings(page);
 }
 async function choose(page: Page, ...switches: string[]) {
-  for (const name of switches) await question(page).getByRole('switch', { name }).click();
-  await question(page).getByRole('button', { name: 'Allow selection' }).click();
+  for (const name of switches) await settings(page).getByRole('switch', { name }).click();
+  await settings(page).getByRole('button', { name: 'Allow selection' }).click();
 }
 async function until(done: () => boolean, what: string) {
   for (let tries = 0; !done(); tries++) {
@@ -359,9 +360,9 @@ describe('statistics of the website', { concurrency: 3 }, () => {
         assert.ok(box.y + box.height <= top, `${last} is behind the question`);
       }
       await reopen(page);
-      for (const button of await question(page).getByRole('button').all()) {
+      for (const button of await settings(page).getByRole('button').all()) {
         const { y, height: tall } = (await button.boundingBox())!;
-        assert.ok(y >= 0 && y + tall <= height && tall >= 40, `${button} is not in view`);
+        assert.ok(y >= 0 && y + tall <= height && tall >= 44, `${button} is not in view`);
       }
     });
 
@@ -433,15 +434,14 @@ describe('statistics of the website', { concurrency: 3 }, () => {
 
   test('can be used with a keyboard, in both languages', async () => {
     const { site, page } = await open({}, '/nl/privacy');
-    await question(page).waitFor();
+    await question(page).getByRole('heading', { name: 'We gebruiken cookies' }).waitFor();
     const focused = () => page.evaluate(() => document.activeElement?.textContent);
-    await page.keyboard.press('Escape');
     for (const name of ['Privacy', 'Alles toestaan', 'Aanpassen']) {
       await page.keyboard.press('Tab');
       assert.equal(await focused(), name);
     }
     await page.keyboard.press('Enter');
-    const on = (name: string) => question(page).getByRole('switch', { name }).isChecked();
+    const on = (name: string) => settings(page).getByRole('switch', { name }).isChecked();
     assert.equal(await page.evaluate(() => document.activeElement?.parentElement?.textContent), 'Voorkeuren');
     assert.deepEqual(
       [await on('Noodzakelijk'), await on('Voorkeuren'), await on('Statistieken')],
@@ -451,30 +451,44 @@ describe('statistics of the website', { concurrency: 3 }, () => {
     await page.keyboard.press('Tab');
     await page.keyboard.press('Space');
     assert.deepEqual([await on('Marketing'), await on('Statistieken')], [true, true]);
-    await question(page).getByText('Statistieken staat nu ook aan').waitFor();
+    await settings(page).getByText('Statistieken staat nu ook aan').waitFor();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Space');
     assert.deepEqual([await on('Marketing'), await on('Statistieken')], [false, false]);
     await page.keyboard.press('Escape');
-    assert.equal(await question(page).count(), 1, 'the first question needs an answer');
-    await question(page).getByRole('button', { name: 'Alleen noodzakelijk' }).click();
-    await question(page).waitFor({ state: 'detached' });
+    await settings(page).waitFor({ state: 'detached' });
+    assert.equal(await focused(), 'Aanpassen');
 
-    await page.locator('footer').getByRole('button', { name: 'Cookies' }).focus();
+    await page.locator('article [data-cookies]').focus();
     await page.keyboard.press('Enter');
-    assert.deepEqual([await on('Voorkeuren'), await on('Statistieken'), await on('Marketing')], [false, false, false]);
-    await page.keyboard.press('Escape');
-    await question(page).waitFor({ state: 'detached' });
-    assert.equal(await focused(), 'Cookies');
+    await settings(page).getByRole('button', { name: 'Alleen noodzakelijk' }).click();
+    await settings(page).waitFor({ state: 'detached' });
+    assert.equal(await question(page).count(), 0);
+    assert.equal(await focused(), 'Cookie-instellingen');
     assert.deepEqual(site.agreed, []);
   });
 
-  test('opens the switches on a double click, and refuses nothing with it', async () => {
+  test('closing the settings without an answer leaves the question open and stores nothing', async () => {
     const { site, page } = await open({}, '/support');
-    await question(page).getByRole('button', { name: 'Customise' }).dblclick();
-    await question(page).getByRole('switch', { name: 'Statistics' }).waitFor();
+    const customise = question(page).getByRole('button', { name: 'Customise' });
+    const ways = [
+      () => page.keyboard.press('Escape'),
+      () => page.mouse.click(5, 5),
+      () => settings(page).getByRole('button', { name: 'Close' }).click(),
+    ];
+    for (const leave of ways) {
+      await customise.click();
+      await settings(page).getByRole('switch', { name: 'Marketing' }).click();
+      await leave();
+      await settings(page).waitFor({ state: 'detached' });
+    }
+    await customise.dblclick();
     await page.waitForTimeout(300);
-    assert.equal(site.requests.includes(ours[1]!), false);
+    assert.equal(await settings(page).count(), 1, 'closed by a double click');
+    assert.equal(await settings(page).getByRole('switch', { name: 'Marketing' }).isChecked(), false);
+    await page.keyboard.press('Escape');
+    await question(page).waitFor();
+    assert.deepEqual([await stored(page), site.requests.includes(ours[1]!)], [[''], false]);
   });
 
   test('without marketing keeps and sends nothing about where a visitor came from', async () => {
