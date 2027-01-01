@@ -91,22 +91,38 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production monitor counts', (
     );
     expect(await counts()).toEqual({ stalled: 2, overdue: 7 });
 
+    await client.query(
+      `INSERT INTO site_visitors(question_version,language,marketing,agreed_at,withdrawn_at,delete_at,deleted_at)
+       SELECT 1,'nl',false,now()-agreed::interval,now()-withdrawn::interval,now()+interval '1 hour',now()-deleted::interval
+       FROM (VALUES ('20 days','15 days',NULL),('20 days','13 days',NULL),('20 days','15 days','1 day'),
+         ('12 months 15 days',NULL,NULL),('12 months 13 days',NULL,NULL)) v(agreed,withdrawn,deleted)`,
+    );
+    expect(await counts(), 'one who withdrew and one whose year is over').toEqual({ stalled: 2, overdue: 9 });
+
     const grants = await readFile(new URL('../../../deployment/alerts/monitor-grants.sql', import.meta.url), 'utf8');
     await client.query(`CREATE ROLE ${role} NOLOGIN`);
     await client.query(grants.replaceAll(':"monitor_role"', role));
     await client.query(`SET ROLE ${role}`);
     try {
-      expect(await counts()).toEqual({ stalled: 2, overdue: 7 });
+      expect(await counts()).toEqual({ stalled: 2, overdue: 9 });
       expect(await unreachable()).toBe(0);
       for (const query of [
         'SELECT payload FROM inbox_messages LIMIT 0',
         'UPDATE inbox_messages SET state=state WHERE false',
         'SELECT page_cursor FROM purchase_reconciliation_cursors LIMIT 0',
+        'SELECT visitor_id FROM site_visitors LIMIT 0',
       ])
         await expect(client.query(query)).rejects.toMatchObject({ code: '42501' });
+      await client.query('RESET ROLE');
+      await client.query(`REVOKE SELECT (agreed_at,withdrawn_at,deleted_at) ON site_visitors FROM ${role}`);
+      await client.query(`SET ROLE ${role}`);
+      expect(await counts(), 'before the grant').toEqual({ stalled: 2, overdue: 7 });
     } finally {
       await client.query('RESET ROLE');
     }
+    await client.query('ALTER TABLE site_visitors RENAME TO later');
+    expect(await counts(), 'before the table').toEqual({ stalled: 2, overdue: 7 });
+    await client.query('ALTER TABLE later RENAME TO site_visitors');
   });
 
   it('reports Shopify as unreachable only for many stores and over 10 minutes', async () => {

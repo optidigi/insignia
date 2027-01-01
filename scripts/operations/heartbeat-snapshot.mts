@@ -62,6 +62,9 @@ SELECT (SELECT sum(n)::text FROM stalled) AS stalled_count,
 // Early enough to help before the 30 days that Shopify gives for an erasure are over.
 const usageDeletionSql =
   "SELECT count(requested_at)::text AS late FROM public.analytics_deletions WHERE requested_at<statement_timestamp()-interval '14 days'";
+// The deadlines by which the worker deletes them. Not `delete_at`: each attempt moves it.
+const visitorDeletionSql = `SELECT count(*)::text AS late FROM public.site_visitors WHERE deleted_at IS NULL
+ AND (withdrawn_at<statement_timestamp()-interval '14 days' OR agreed_at<statement_timestamp()-interval '12 months 14 days')`;
 
 // The worker reads each store's changed orders every 5 minutes. `window_until` stays at the first failed reading until one
 // succeeds. A store that is no longer read, such as one without a valid login, counts on neither side. One that is frozen or
@@ -95,6 +98,13 @@ export async function collectDatabaseSnapshot(client: AggregateDatabase, now = D
     // Absent before migration 109.
     const found = await client.query("SELECT to_regclass('public.analytics_deletions') IS NOT NULL AS exists");
     const late = found.rows[0]?.exists ? boundedCount((await client.query(usageDeletionSql)).rows[0]?.late) : 0;
+    // Not granted before migration 20270101000300.
+    const visitors = await client.query(
+      "SELECT has_column_privilege(to_regclass('public.site_visitors'),'deleted_at','SELECT') AS granted",
+    );
+    const lateVisitors = visitors.rows[0]?.granted
+      ? boundedCount((await client.query(visitorDeletionSql)).rows[0]?.late)
+      : 0;
     // Not granted before migration 20261231000100.
     const readable = await client.query(
       "SELECT has_column_privilege('public.purchase_reconciliation_cursors','last_error_class','SELECT') AS granted",
@@ -107,7 +117,7 @@ export async function collectDatabaseSnapshot(client: AggregateDatabase, now = D
       unreachableCount = failing >= UNREACHABLE_STORES && failing * 4 >= boundedCount(row?.stores) ? failing : 0;
     }
     const processing = { observedAt, stalledCount: boundedCount(row?.stalled_count) };
-    const deletion = { observedAt, overdueCount: boundedCount(row?.overdue_count) + late };
+    const deletion = { observedAt, overdueCount: boundedCount(row?.overdue_count) + late + lateVisitors };
     await client.query('COMMIT');
     return { processing, deletion, shopify: { observedAt, unreachableCount } };
   } catch (error) {

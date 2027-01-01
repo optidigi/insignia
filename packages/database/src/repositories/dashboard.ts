@@ -1,4 +1,4 @@
-import { STORE_STOPS, type UninstallReason } from '@insignia/contracts';
+import { STORE_STOPS, type UninstallReason, type UsagePlan } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
@@ -8,7 +8,6 @@ import { changeLiveStore, type OperatorChange, recordChange } from './store-swit
 import { isDevelopmentStore, isMarkedTest, isTestStore } from './test-store.js';
 
 type StoreRef = { id: string; domain: string };
-type DashboardPlan = 'none' | 'free' | 'standard' | 'pro';
 export type DashboardStore = StoreRef & {
   /** Marked by us or a development store, as everywhere here. */
   test: boolean;
@@ -18,7 +17,7 @@ export type DashboardStore = StoreRef & {
   firstInstalledAt: string;
   installedAt: string;
   uninstalledAt: string | null;
-  plan: { plan: DashboardPlan; at: string; paid: boolean | null } | null;
+  plan: { plan: UsagePlan; at: string; paid: boolean | null } | null;
   /** When a paid plan ends by itself. */
   stopsAt: string | null;
   /** Why it left. Null too when Shopify didn't tell. */
@@ -43,9 +42,9 @@ export type DashboardErasedStore = Pick<
 export type DashboardPlanChange = {
   at: string;
   storeId: string | null;
-  from: DashboardPlan | null;
+  from: UsagePlan | null;
   fromPaid: boolean | null;
-  to: DashboardPlan;
+  to: UsagePlan;
   toPaid: boolean;
   test: boolean;
 };

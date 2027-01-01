@@ -264,8 +264,6 @@ export const BrowserUsageEventSchema = z.discriminatedUnion('name', [
   /** Are single files used next to the ZIP? `current`: the button at its place. `other`: as
    * ordered, or from the history. */
   event('artwork_file_downloaded', { version: z.enum(['current', 'other']) }),
-  /** Do merchants need the search on Products? At most once per visit. */
-  event('products_searched', {}),
   /** Which search and filters do merchants need? Each at most once per visit. */
   event('list_filtered', {
     screen: z.enum(['orders', 'products']),

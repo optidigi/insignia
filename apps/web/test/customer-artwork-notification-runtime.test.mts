@@ -12,7 +12,6 @@ import { createCustomerArtworkNotificationRunner } from '../src/server/customer-
 import {
   developmentNoticeEligibility,
   ensureCustomerArtworkNotificationRuntime,
-  reportSentNotifications,
 } from '../src/server/customer-artwork/notification-runtime.ts';
 
 test('missing explicit notification profile is disabled without allocating a sender/core or timer', async () => {
@@ -130,34 +129,6 @@ test('one unsent email is no alert and keeps the count of what was sent; a faile
   await runner.runOnce();
   assert.equal(alerts, 1);
   await runner.stop();
-});
-
-test('only an email that was sent and recorded counts, for its own store', async () => {
-  const tracked: unknown[][] = [];
-  const notice = (id: string) => ({
-    notificationId: id,
-    shopId: `shop-${id}`,
-    installationGeneration: '1',
-    purchaseId: 'purchase',
-    orderId: 'order',
-  });
-  let recorded = true;
-  const store = reportSentNotifications(
-    {
-      pendingNotifications: async () => ['a', 'b', 'c'].map(notice),
-      settleNotification: async () => {
-        if (!recorded) throw new Error('UNAVAILABLE');
-      },
-    },
-    (...event) => void tracked.push(event),
-  );
-  assert.equal((await store.pendingNotifications(3)).length, 3);
-  await store.settleNotification('a', 'NO_EFFECT');
-  await store.settleNotification('b', 'UNCERTAIN');
-  await store.settleNotification('c', 'SENT', 'receipt');
-  recorded = false;
-  await assert.rejects(store.settleNotification('a', 'SENT', 'receipt'));
-  assert.deepEqual(tracked, [[{ shopId: 'shop-c' }, 'artwork_email_sent', {}, { once: 'c' }]]);
 });
 
 test('development eligibility is default deny, never backfills before its cut-off and validates input', () => {

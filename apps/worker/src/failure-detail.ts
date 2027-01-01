@@ -122,7 +122,7 @@ export function credentialFailure(
   );
 }
 
-/** PostHog gave no answer. The job stays and is tried again; after 14 days the monitor mails about it. */
+/** PostHog gave no answer. The job stays and is tried again; after 14 days the monitor mails about it, for stores and website visitors. */
 export class AnalyticsUnavailableError extends Error {
   override readonly name = 'AnalyticsUnavailableError';
 }

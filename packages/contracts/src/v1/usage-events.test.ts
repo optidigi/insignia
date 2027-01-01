@@ -41,7 +41,6 @@ describe('usage events', () => {
       'production_sheet_downloaded',
       'artwork_zip_downloaded',
       'artwork_file_downloaded',
-      'products_searched',
       'list_filtered',
       'product_list_downloaded',
     ]);

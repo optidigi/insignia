@@ -142,7 +142,7 @@ test('a search on Products counts once per visit, never with its text', { timeou
     await until(() => reads.at(-1) === text);
   }
   await settle(f.page);
-  assert.deepEqual(named('products_searched'), [{}]);
+  assert.deepEqual(named('list_filtered'), [{ screen: 'products', by: 'search' }]);
   assert.equal(events.length, 2);
 });
 

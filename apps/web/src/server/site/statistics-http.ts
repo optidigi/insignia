@@ -3,6 +3,7 @@ import { BrowserErrorReportSchema, SITE_PHONE, SiteChoiceSchema, SiteReportSchem
 import type { SiteVisitorsRepository } from '@insignia/database';
 import { browserErrorReport, type UsageTracking } from '@insignia/observability';
 import { connectingAddress, createVisitorKey } from '../buyer/visitor-address.ts';
+import { recordSystemFailure, type SystemFailureRecorder } from '../observability.ts';
 import { readRequestJsonObject } from '../request-body.ts';
 import { createRequestLimit, createVisitorLimit } from '../request-limit.ts';
 
@@ -39,6 +40,7 @@ const answer = (status: number, cookies: string[] = []) => {
 export function createSiteStatistics(input: {
   usage: Pick<UsageTracking, 'enabled' | 'trackSite' | 'reportError'>;
   visitors: () => Promise<Pick<SiteVisitorsRepository, 'agree' | 'holds' | 'withdraw'>>;
+  recordSystemFailure?: SystemFailureRecorder;
   now?: () => number;
 }) {
   const { usage } = input;
@@ -102,7 +104,8 @@ export function createSiteStatistics(input: {
         if (!statistics) return answer(204, [ended, kept]);
         if (!visitorYes(request) || !siteYes('')) return answer(429, before ? [ended] : []);
         return answer(204, [cookie('insignia_visitor', await visitors.agree(consent)), kept]);
-      } catch {
+      } catch (error) {
+        recordSystemFailure(input.recordSystemFailure, 'site-choice', error);
         return answer(503);
       }
     },

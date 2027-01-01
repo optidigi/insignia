@@ -24,6 +24,8 @@ GRANT SELECT ON public.unfinished_publications TO :"monitor_role";
 GRANT SELECT (retain_private_until) ON public.quote_proposals TO :"monitor_role";
 -- Erased stores that PostHog still has to delete: only since when.
 GRANT SELECT (requested_at) ON public.analytics_deletions TO :"monitor_role";
+-- Website visitors whom PostHog still has to delete: only since when.
+GRANT SELECT (agreed_at,withdrawn_at,deleted_at) ON public.site_visitors TO :"monitor_role";
 -- Stores for which Shopify can't be reached: only when their orders were last read.
 GRANT SELECT (shop_id,installation_generation,window_until,next_attempt_at,last_error_class) ON public.purchase_reconciliation_cursors TO :"monitor_role";
 

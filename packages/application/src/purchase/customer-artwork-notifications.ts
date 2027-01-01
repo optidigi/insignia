@@ -36,6 +36,8 @@ export function createCustomerArtworkNotificationDelivery(input: {
       expiresAt: string;
     }): Promise<CustomerArtworkDeliveryOutcome>;
   };
+  /** After the email was sent and that is stored. */
+  onSent?: (notice: CustomerArtworkNotification) => void;
 }) {
   return {
     async deliverPending(limit = 20) {
@@ -102,6 +104,7 @@ export function createCustomerArtworkNotificationDelivery(input: {
           } else {
             await input.store.settleNotification(notice.notificationId, 'SENT', outcome.receipt);
             sent++;
+            input.onSent?.(notice);
           }
         } else {
           await input.store.settleNotification(

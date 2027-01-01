@@ -137,7 +137,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   function changeSearch(value: string) {
     dispatch({ type: 'search-typed', value, request: cancelSearch() });
     searchTimer.current = setTimeout(() => void load(value.trim(), [null]), 300);
-    if (value.trim()) reportUsageOnce('products_searched', {});
+    if (value.trim()) reportUsageOnce('list_filtered', { screen: 'products', by: 'search' });
   }
   useAdminPageReady(state.kind !== 'loading');
   function changeConfigurationFilter(value: ConfigurationFilter, refresh = true) {
