@@ -57,7 +57,7 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 - **Queue schema.** Web and worker accept exactly one, now 49. Every rollback target runs it.
 - **Theme binding.** An image older than the binding of the running profile can't start with it: put the profile and then Shopify back first ([rollback](#activate-a-production-shopify-version)).
 
-**The server can go back to `5ab15465`** under the running profile, and to `5a8326e2` (release 47) once web runs `prod-release47-15a81e94-20270101`. No further: orders of more than 10,000 pieces are stored since 1 January 2027, and older images can't read them. Put the right profile first. Before `5a8326e2`, also [end the watch on the pulse](../alerts/README.md#a-pulse-through-posthog), because its worker sends none. Then [release](#release-channels) the older commit. The migrations stay.
+**The server can go back** to the commit that added the running profile's binding, and to `5ab15465` once web runs `prod-release55-f5de6c5c-20270101`. No further: older images know neither profile. Put the right profile first, then [release](#release-channels) the older commit. The migrations stay.
 
 If a merged infra change fails to deploy, the server is back on its old settings but infra's `main` still has the bad ones, and every deploy tries them again: revert that pull request first.
 
@@ -543,8 +543,6 @@ Additive migrations stay applied when images roll back, so the `production ledge
 
 The [operating model](../../docs/delivery/operating-model.md#permissions) says who may do this and names the versions that must never be released. Record the basis first; it covers going back to the current Active version too. Take the candidate's identities from its release binding, and those of the Active version and its rollback from [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
-To read the rollback to release 47 back: the identities in [its binding](prod-release47-15a81e94-20270101-release-binding.json).
-
 **Before activating:**
 1. Release the images that carry the binding to `:stable` under the current profile ([Promote to production](#promote-to-production)), and read production back.
 2. Run the promote check with `--release-profile <candidate profile>`. Its `release profile` line must name the candidate version.
@@ -570,7 +568,7 @@ To read the rollback to release 47 back: the identities in [its binding](prod-re
 - Record the activation in [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
 **Rollback:**
-- **Shopify and profile.** To release 47, whose Functions and limits are the same, so either order works. From the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-release47-15a81e94-20270101 --allow-updates`. Then revert the infra pull request that selected `prod-release55-f5de6c5c-20270101`, with the current image pins, and wait until `/var/lib/infra/last-sync.json` names a commit that has it, with an empty `failed`, and web runs `prod-release47-15a81e94-20270101`. Also do this when the switch failed: a later sync would select the new profile again.
+- **Shopify and profile.** To the version under "Shopify rollback" in [Deployed identities](../../docs/delivery/state.md#deployed-identities). From the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version <its tag> --allow-updates`. Then revert the infra pull request that selected the newer profile, with the current image pins, and wait until `/var/lib/infra/last-sync.json` names a commit that has it, with an empty `failed`, and web runs the older profile. With the same Functions and limits either order works. Also do this when the switch failed: a later sync would select the new profile again.
 - **To a version without an extension that the Active one has:** the command also needs `--allow-deletes`.
 - **Server.** See [Rollback limits](#rollback-limits).
 - **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, web runs the restored profile, and web and worker are healthy.
