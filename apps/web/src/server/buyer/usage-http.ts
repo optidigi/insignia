@@ -11,9 +11,9 @@ const PER_VISITOR = 30;
 const PER_STORE = 600;
 
 /**
- * What only a shopper's page knows about its use of the Designer (specification §13.3): a code with a few details from
- * closed lists, added to the store's day, or the place of a crash. The answer is always 204 and empty. It stays off the
- * buyer's session, limits and database connections.
+ * What only a shopper's page knows about its use of the Designer (docs/architecture/usage-statistics.md): a code
+ * with a few details from closed lists, added to the store's day, or the place of a crash. The answer is always 204 and
+ * empty. It stays off the buyer's session, limits and database connections.
  */
 export function createDesignerReports(input: {
   usage: Pick<UsageTracking, 'enabled' | 'countDesigner' | 'reportError'>;

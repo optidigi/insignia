@@ -48,7 +48,7 @@ Mount `Designer` with a product configuration (`configSchema` in `src/config.ts`
 - An expired quote keeps its total and button. Pressing Add fetches a new quote: the same terms (`material hash`) continue in that click, other terms are shown and need another click. Returning to the tab renews an expired quote once. There is no periodic refresh, because each quote uses one of the session's limited number.
 - While an add is pending, the design cannot be edited or sent twice.
 - After a confirmed add the window stays as it was while the cart page opens. If the page is still there after 4 seconds, the button opens the cart by hand. After an unknown or failed add the buyer stays where they are.
-- What happens when [the product changed](../../docs/specification.md#product-changed) or [cart items can't stay](../../docs/specification.md#cart-items-that-cant-stay) is in the specification.
+- What happens when [the product changed](../../docs/specification.md#the-product-changes-while-customizing) or [cart items can't stay](../../docs/specification.md#cart-items-that-cant-stay) is in the specification.
 
 ## Editing and closing
 

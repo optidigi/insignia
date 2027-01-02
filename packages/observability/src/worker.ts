@@ -14,7 +14,6 @@ export const RUNTIME_ERROR_CLASSES = [
   'CUSTOMER_EMAIL_RUNTIME_UNAVAILABLE',
   'QueueStartupError',
   'ProcessingError',
-  'RefreshError',
   'TransientPayloadExpired',
   'WebhookQueueExhausted',
   'TransientPayloadExpiredUnresolved',
@@ -173,8 +172,7 @@ export function safeDetails(input: RuntimeLogDetails): RuntimeLogDetails {
     if (typeof value === 'string' && UUID.test(value)) result[key] = value;
   }
   if (input.topic === 'app/uninstalled') result.topic = input.topic;
-  if (input.queue === 'insignia.shopify-webhook.v1' || input.queue === 'insignia.token-refresh.v1')
-    result.queue = input.queue;
+  if (input.queue === 'insignia.shopify-webhook.v1') result.queue = input.queue;
   if (RUNTIME_ERROR_CLASSES.includes(input.errorClass as RuntimeErrorClass)) result.errorClass = input.errorClass;
   for (const key of ['installationGeneration', 'credentialVersion'] as const) {
     const value = input[key];

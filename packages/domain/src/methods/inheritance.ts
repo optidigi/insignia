@@ -1,8 +1,7 @@
 /** Inheritance belongs to mutable drafts, never published revisions. */
 export type MethodField = { source: 'catalog' | 'product'; value: string };
 export type MethodReview = {
-  /** `unassigned` is a legacy stored reason only. */
-  reason: 'unassigned' | 'deleted';
+  reason: 'deleted';
   catalogVersion: string;
   decision: 'pending' | 'keep';
   assignmentKey?: string;
@@ -43,15 +42,14 @@ const inherited = (field: MethodField, value: string): MethodField => ({
   value: field.source === 'catalog' ? value : field.value,
 });
 
-/** Every live library Method is available on every product, so only deletion asks for a keep/remove review.
- * A legacy `unassigned` review resolves once its Method is live. */
+/** Every live library Method is available on every product, so only deletion asks for a keep/remove review. */
 export function reconcileMethodBinding(
   previous: MethodDraftBinding,
   current: CurrentMethod | null,
   updatePrices = true,
 ): MethodDraftBinding {
   // A kept copy of a deleted Method stays independent, even if its UUID is later reused.
-  const deleted = previous.review?.reason === 'deleted' ? previous.review : null;
+  const deleted = previous.review;
   if (deleted) current = null;
   if (current && current.configuration.id !== previous.catalogMethodId)
     throw new Error('Method catalog identity mismatch');

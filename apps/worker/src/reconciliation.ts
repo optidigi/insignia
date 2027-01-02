@@ -1,4 +1,3 @@
-import type { createArtworkService } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import type { RuntimeErrorClass } from '@insignia/observability';
 import { createWorkerFailureReporter } from './failure-detail.js';
@@ -15,7 +14,6 @@ import type { PgBossRuntime } from './runtime.js';
 export function createWorkerReconciliation(input: {
   core: DurableCore;
   queue: PgBossRuntime;
-  artwork?: Pick<ReturnType<typeof createArtworkService>, 'cleanup'>;
   purchases?: {
     recover(): Promise<unknown>;
     discoverChanges(): Promise<unknown>;
@@ -23,7 +21,6 @@ export function createWorkerReconciliation(input: {
   };
   /** Resolves with the store that was enrolled, if any. */
   lifecycle?: { runOnce(): Promise<{ shopId: string; installationGeneration: string } | undefined> };
-  signingKeys?: { destroyExpired?(maximumRows?: number): Promise<number> };
   productPresence?: { runOnce(): Promise<unknown> };
   leftoverProductFields?: { runOnce(stopping?: () => boolean): Promise<unknown> };
   analyticsDeletion?: { runOnce(): Promise<void> };
@@ -33,7 +30,7 @@ export function createWorkerReconciliation(input: {
 }) {
   let stopped = false;
   const clock = input.clock ?? (() => new Date());
-  const signingKeys = input.signingKeys ?? input.core.signingKeys;
+  const signingKeys = input.core.signingKeys;
   const held = createHeldRowReporter(() => clock().getTime());
   const reportFailure = createWorkerFailureReporter({
     core: input.core,
@@ -95,7 +92,6 @@ export function createWorkerReconciliation(input: {
     },
     { errorClass: 'PURCHASE_PAYLOAD_CLEANUP_UNAVAILABLE', run: () => input.core.purchases?.cleanupDue(100) },
     { errorClass: 'ORDER_FILE_RELEASE_UNAVAILABLE', run: () => input.core.purchases?.releaseEndedFiles(1000) },
-    { errorClass: 'ARTWORK_CLEANUP_UNAVAILABLE', run: () => input.artwork?.cleanup(20) },
     {
       errorClass: 'BUYER_PAYLOAD_CLEANUP_UNAVAILABLE',
       run: () => input.core.buyers?.cleanupDue(100),

@@ -1,16 +1,18 @@
 # Shopify review resubmission
 
-This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases.
+The owner decides when to resubmit ([active assignment](state.md#active-assignment)). [Deployed identities](state.md#deployed-identities) has the live releases.
 
-Done at Shopify on 30 December, in the draft or its settings: the listing text, the pictures and video, and reviewer instructions v12. No country or currency limits are set, and the emergency contact is there. The protected customer data request stands as it was: order data for the app's own work, which covers the order note on a production sheet, and email addresses for the upload links. That form has no field for backups or PostHog. The old approval for `read_all_orders` shows "Access granted" without a way to give it back; the app doesn't ask for that scope.
+Ready at Shopify, in the draft or its settings: the listing text, the pictures and video, and reviewer instructions v12. No country or currency limits are set, and the emergency contact is there. The protected customer data request stands as it was: order data for the app's own work, which covers the order note on a production sheet, and email addresses for the upload links. That form has no field for backups or PostHog. The old approval for `read_all_orders` shows "Access granted" without a way to give it back; the app doesn't ask for that scope.
 
-**Left to do (owner): resubmit.** Shopify's automatic check passed on 30 December and expires after 30 days. After the new Shopify version of 1 January it still counts as passed, and the page offers no way to run it again. Review the evidence and submit in the Partner Dashboard ([release record](#release-record)). The protected customer data request goes in with the submission.
+**Left to do.**
+- **Agent:** repeat the [checks below](#what-the-last-reviewer-found) on the live Shopify version; the last full pass was on production release 37.
+- **Owner:** then resubmit, before about 29 January 2027, when Shopify's automatic check of 30 December expires. It still counts as passed after a newer Shopify version, and the page offers no way to run it again. Review the evidence and submit in the Partner Dashboard ([release record](#release-record)). The protected customer data request goes in with the submission.
 
 **Separate from the review (owner): terms update.** The terms promise 30 days' notice, by email or in the app, before any change. The fuller text on deletion and return is ready but not published: the item "Deletion and return" in `terms.html` and `voorwaarden.html` in [`b7ab8cdc`](https://github.com/optidigi/insignia/commit/b7ab8cdcea09212654e1cea97774d36a06ef50ad). Announce it first, then publish it.
 
 ## What the last reviewer found
 
-Shopify reported this on 9 December. Every fault is fixed and live in production. Check each again on the version that goes in, as a reviewer would.
+Every fault is fixed and live in production. Check each again on the version that goes in, as a reviewer would.
 
 | Requirement | The reviewer saw | Check |
 | --- | --- | --- |
@@ -18,7 +20,7 @@ Shopify reported this on 9 December. Every fault is fixed and live in production
 | 2.1.1 Artwork | **Browse files** closed the uploader without a usable file chooser | The chooser opens, cancelling keeps the uploader open, and a chosen file lands on the design |
 | 4.5.4, 4.5.5 Reviewer access | | Follow the instructions from an independent session, in the Shopify admin and in the store. Nothing outside Shopify may ask for a login |
 
-**Last full checks:** on 23 December, part A of the instructions and a paid EUR test order on production, and part B with the test app in a new pound store. On 29 December, on production release 31: the table above, part A up to checkout, and part B with a paid test order in a new euro store (`insignia-review-1229`), except a reviewer's own login. Release 32 of the same day changed only the cart lines in Horizon 4.1 to 4.2 and one library; on it, part A up to checkout with the design saved in release 31, and a paid EUR test order with a new upload. On 30 December, on release 37: the table above, part A up to checkout, part B in `insignia-review-1229` without a fresh install or first publish, with paid test order #1002 (USD 828.41 including USD 11.00 shipping), Shopify's AI self review without a clear failure, and its automatic check: passed.
+**Last full pass:** on production release 37, 30 December: the table above, part A up to checkout, and part B in `insignia-review-1229` with a paid test order, but without a fresh install or first publish. Shopify's AI self review showed no clear failure, and its automatic check passed. The last part B with a fresh install was on release 31.
 
 **Not checked:** the native Safari file chooser on macOS and iOS (the same steps passed in Playwright's WebKit; the owner chose to skip Safari unless a Mac or iPhone becomes available), and opening the Shopify admin with a reviewer's own login.
 
@@ -26,7 +28,7 @@ Shopify reported this on 9 December. Every fault is fixed and live in production
 
 Shopify's draft has **v12**. A copy is outside Git because it is private: `~/insignia-qa/shopify-review/block-v12.txt` on the operator host. The store password is only in Shopify. Part A uses the product on `insignia-rewrite-dev`, which sells in the United States only and has no country selector: USD 10.00 plus USD 5.00 for a print, two pieces for USD 30.00. Part B uses the reviewer's own store and covers countries, orders and plans.
 
-It describes what production runs since 30 December, with artwork up to 20 MB. The walk-through of 30 December followed v11; v12 adds the order of the parts, the language of the button names and that a print is a chosen product option, not a fee.
+The last walk-through followed v11; v12 adds the order of the parts, the language of the button names and that a print is a chosen product option, not a fee.
 
 ## During the next review
 
@@ -40,7 +42,7 @@ Write down when the reviewer reinstalls and watch minutes 15–30. Compare the w
 | --- | --- |
 | 1.1.9 Buyer consent | The buyer sees item price, customization and total before **Add to cart**, and cart and checkout charge the same. **Open:** Shopify has yet to confirm how it classifies the Cart Transform price under its fee guidance |
 | 1.2.2, 1.2.3 Billing and plan changes | Approve, decline, reinstall and every switch between Free, Standard (USD 49.99 per 30 days) and Pro (USD 69.99) work on development stores, at no charge. **Open:** no invoice was ever paid |
-| 3.2.1 Older orders | The app asks for `read_orders`, which covers 60 days, and never `read_all_orders`. `unauthenticated_read_product_listings` only checks whether a Market sells the variant. Evidence for the reviewer: the [public page](https://insigniacustomizer.com/review-943780e899a39a0fa1664d29/order-scopes) ([source](../../apps/site/public/review-943780e899a39a0fa1664d29/order-scopes.html)). Keep it online |
+| 3.2.1 Older orders | The app asks for `read_orders`, which covers 60 days, and never `read_all_orders`; installations from before 19 November 2026 may still hold that one. `unauthenticated_read_product_listings` only checks whether a Market sells the variant. Evidence for the reviewer: the [public page](https://insigniacustomizer.com/review-943780e899a39a0fa1664d29/order-scopes) ([source](../../apps/site/public/review-943780e899a39a0fa1664d29/order-scopes.html)). Keep it online |
 | Speed | Home, product and collection pages stay within Shopify's limit of 10 Lighthouse points on both test stores (version 14, 21 December, in a lab). Real shoppers' loading times are not measured |
 | Erasure | Shop erasure runs by itself. What may remain is in the [retention decision](shopify-erasure-retention.md) |
 

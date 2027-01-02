@@ -24,7 +24,7 @@ import { installQueue } from '../../../scripts/database/install-queue.mts';
 import * as durableHandlers from '../dist/handlers.js';
 import { createHeldRowReporter } from '../dist/held-rows.js';
 import type { JobContext, PgBossRuntime } from '../dist/runtime.js';
-import { createPgBossRuntime, REFRESH_QUEUE, WEBHOOK_QUEUE } from '../dist/runtime.js';
+import { createPgBossRuntime, WEBHOOK_QUEUE } from '../dist/runtime.js';
 
 const connectionString = process.env.DATABASE_URL;
 const postgres = { skip: !connectionString && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1', timeout: 30_000 };
@@ -138,11 +138,7 @@ test('bounded recovery advances past100 settled quarantines after an independent
       older.push(receipt.id);
       await f.queue.ensureWebhookEnqueued(receipt.id);
     }
-    const handlers = durableHandlers.createDurableWorkerHandlers(f.core, {
-      async refresh() {
-        throw new Error('no provider requests');
-      },
-    });
+    const handlers = durableHandlers.createDurableWorkerHandlers(f.core);
     const jobs = await f.boss.fetch(WEBHOOK_QUEUE, { batchSize: 100, includeMetadata: true });
     assert.equal(jobs.length, 100);
     for (const job of jobs) {
@@ -1197,7 +1193,6 @@ test(
     const f = await fixture();
     try {
       await f.queue.ensureWebhookEnqueued(f.receipt.id);
-      const refreshId = await f.queue.enqueueRefresh(randomUUID(), 1);
       const unrelatedId = randomUUID();
       await f.boss.send(WEBHOOK_QUEUE, { inboxId: unrelatedId }, { id: unrelatedId });
       await f.pool.query(
@@ -1211,7 +1206,6 @@ test(
       assert.ok(result.unresolvedExpiredIds.includes(f.receipt.id));
       assert.ok(result.cleanedIds.includes(f.receipt.id));
       assert.deepEqual(await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id }), []);
-      assert.equal(required(await f.boss.findJobs(REFRESH_QUEUE, { id: refreshId })).length, 1);
       assert.equal(required(await f.boss.findJobs(WEBHOOK_QUEUE, { id: unrelatedId })).length, 1);
       assert.equal(
         required(
@@ -1220,11 +1214,7 @@ test(
         0,
       );
       await assert.rejects(f.queue.ensureWebhookEnqueued(f.receipt.id), /expired/);
-      const handlers = durableHandlers.createDurableWorkerHandlers(f.core, {
-        async refresh() {
-          throw new Error('unexpected refresh');
-        },
-      });
+      const handlers = durableHandlers.createDurableWorkerHandlers(f.core);
       assert.equal(
         await handlers.processInbox(f.receipt.id, {
           jobId: f.receipt.id,
@@ -1246,9 +1236,6 @@ test('real pg-boss worker failure output excludes arbitrary payload-bearing erro
     await f.queue.work({
       async processInbox() {
         throw new Error('synthetic-body-SECRET');
-      },
-      async refreshCredential() {
-        throw new Error('unexpected refresh');
       },
     });
     let failed: JobWithMetadata<unknown> | undefined;

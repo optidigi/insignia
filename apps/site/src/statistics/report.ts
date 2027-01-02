@@ -85,7 +85,7 @@ const send = (body: object) =>
     body: JSON.stringify(body),
   }).catch(() => {});
 const sent = new Set<string>();
-/** Counts something without cookies, once until the page is reloaded (specification §13.3). */
+/** Counts something without cookies, once until the page is reloaded (docs/architecture/usage-statistics.md). */
 export const report: Report = (name, properties) => {
   if (!page) return;
   const { made, statistics, counting } = choice();

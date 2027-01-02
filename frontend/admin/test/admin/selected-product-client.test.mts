@@ -449,7 +449,7 @@ test('a newly required Method keep/remove review is adopted before any publicati
     },
   });
   const persisted = structuredClone(candidate);
-  persisted.methodBindings.print!.review = { reason: 'unassigned', catalogVersion: '1', decision: 'pending' };
+  persisted.methodBindings.print!.review = { reason: 'deleted', catalogVersion: '1', decision: 'pending' };
   const f = fixture();
   let saved = false,
     publishes = 0;

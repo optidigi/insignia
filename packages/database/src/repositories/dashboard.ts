@@ -2,7 +2,9 @@ import { STORE_STOPS, type UninstallReason, type UsagePlan } from '@insignia/con
 import { type Kysely, sql } from 'kysely';
 import { type Database, type DatabaseExecutor, withTransaction } from '../client/database.js';
 import { holdLiveShop } from './live-shop.js';
+import { DISCOVERY_SKIP_RETRY } from './purchase-cursors.js';
 import { cancelledAt, RETIRED_PAYMENT_EXCEPTIONS } from './purchase-list.js';
+import { PRIVACY_TOPICS } from './shopify-webhooks.js';
 import { joinStorePlan } from './store-plans.js';
 import { changeLiveStore, type OperatorChange, recordChange } from './store-switches.js';
 import { isDevelopmentStore, isMarkedTest, isTestStore } from './test-store.js';
@@ -106,7 +108,6 @@ type ToldKind<Whom> = {
 export type AskedProblemKind = ToldKind<'store'>;
 export type ReportedProblemKind = ToldKind<'report'>;
 const toldTo = (kind: DashboardProblem['kind']) => (kind in TOLD ? TOLD[kind as keyof typeof TOLD] : null);
-const PRIVACY_TOPICS = ['customers/data_request', 'customers/redact', 'shop/redact'];
 /** Errors that only PostHog has. Their lines in the log are about no store. */
 const POSTHOG_ERROR = 'posthog-error';
 /** `told`: the last time that its report was passed on, also when that no longer holds. */
@@ -203,7 +204,7 @@ async function findProblems(db: DatabaseExecutor): Promise<DashboardProblem[]> {
           AND (y.source_updated_at, y.observed_at, y.observation_id)>(x.source_updated_at, x.observed_at, x.observation_id))
       UNION ALL (SELECT DISTINCT ON (k.shop_id, k.order_id) 'skip:'||k.shop_id||':'||k.order_id, 'order-unread',
         k.shop_id, 'Shopify ID '||split_part(k.order_id, '/', 5), k.skipped_at, k.failure_kind,
-        k.skipped_at<=now()-interval '7 days', k.skipped_at+interval '7 days'
+        k.skipped_at<=now()-interval ${DISCOVERY_SKIP_RETRY}, k.skipped_at+interval ${DISCOVERY_SKIP_RETRY}
       FROM purchase_discovery_skips k JOIN installed n ON n.shop_id=k.shop_id AND n.generation=k.installation_generation
       WHERE k.resolved_at IS NULL ORDER BY k.shop_id, k.order_id, k.order_updated_at DESC)
       UNION ALL SELECT 'publish:'||u.operation_id,

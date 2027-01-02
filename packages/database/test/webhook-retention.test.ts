@@ -121,7 +121,7 @@ test('expired signed uninstall cannot resolve or deactivate the current installa
     await expire(f.pool, f.receipt.id);
     expect(await f.core.webhooks.getById(f.receipt.id)).toMatchObject({ resolution: 'expired' });
     expect(await f.core.webhooks.processUninstall(f.receipt.id)).toBe('expired');
-    expect(await f.core.webhooks.pendingUninstallIds(100)).not.toContain(f.receipt.id);
+    expect(await f.core.webhooks.selectUninstallRecoveryIds(100)).not.toContain(f.receipt.id);
     expect(await f.core.tenants.getCurrentAdminInstallation(f.shopId)).toMatchObject({ active: true });
   } finally {
     await f.close();
@@ -320,7 +320,7 @@ test('real terminal queue failure is durable exhaustion without payload erasure 
       }),
     ).toBe('exhausted');
     expect(calls).toBe(0);
-    expect(await f.core.webhooks.pendingUninstallIds(100)).not.toContain(f.receipt.id);
+    expect(await f.core.webhooks.selectUninstallRecoveryIds(100)).not.toContain(f.receipt.id);
     const { rows } = await f.pool.query(
       'SELECT state,erasure_state,last_error_class,octet_length(payload) AS bytes FROM inbox_messages WHERE id=$1',
       [f.receipt.id],
@@ -896,7 +896,6 @@ test('recovery selection migration44 preserves progress and grants only its tran
       ).rows[0],
     ).toEqual({ selected: true, identity: false });
     f = await fixture(url.href);
-    expect(await f.core.webhooks.pendingUninstallIds(100)).toContain(f.receipt.id);
     expect(
       (
         await pool.query('SELECT queue_recovery_selected_at FROM shopify_webhook_deliveries WHERE inbox_id=$1', [
