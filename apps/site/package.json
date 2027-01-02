@@ -16,7 +16,7 @@
     "@insignia/designer": "workspace:*",
     "@insignia/visualizer": "workspace:*",
     "astro": "7.5.4",
-    "posthog-js": "1.467.14",
+    "posthog-js": "1.467.18",
     "preact": "11.3.0"
   },
   "devDependencies": {
