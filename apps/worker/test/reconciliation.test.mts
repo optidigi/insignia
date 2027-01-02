@@ -11,7 +11,7 @@ import type { PgBossRuntime } from '../dist/runtime.js';
 import { durableCoreFixture } from './support/durable-core-fixture.mts';
 import { queueFixture } from './support/queue-fixture.mts';
 
-test('buyer payload expiry runs independently when artwork erasure fails', async () => {
+test('buyer payload expiry runs independently when erasing order designs fails', async () => {
   const input = fixture();
   let erased = 0;
   input.core.buyers.cleanupDue = async (limit) => {
@@ -19,8 +19,8 @@ test('buyer payload expiry runs independently when artwork erasure fails', async
     erased++;
     return 0;
   };
-  input.artwork.cleanup = async () => {
-    throw new Error('storage unavailable');
+  input.core.purchases.cleanupDue = async () => {
+    throw new Error('database unavailable');
   };
   await createWorkerReconciliation(input).runOnce();
   assert.equal(erased, 1);
@@ -73,7 +73,6 @@ test('erasing order designs does not depend on releasing the files of uninstalle
 type Input = Parameters<typeof createWorkerReconciliation>[0];
 function fixture(): Omit<Input, 'queue'> & {
   queue: { -readonly [K in keyof PgBossRuntime]: PgBossRuntime[K] };
-  artwork: NonNullable<Input['artwork']>;
   seen: string[];
   errors: { event: RuntimeEvent; metadata?: RuntimeLogDetails }[];
 } {
@@ -87,6 +86,7 @@ function fixture(): Omit<Input, 'queue'> & {
     },
     buyers: {
       async cleanupDue() {
+        seen.push('buyer-cleanup');
         return 0;
       },
     },
@@ -190,17 +190,10 @@ function fixture(): Omit<Input, 'queue'> & {
       },
     },
   });
-  const artwork = {
-    async cleanup(limit: number) {
-      assert.equal(limit, 20);
-      seen.push('artwork-cleanup');
-      return 1;
-    },
-  };
-  return { core, queue, artwork, seen, errors };
+  return { core, queue, seen, errors };
 }
 
-test('privacy cleanup failure cannot suppress ordinary transport retention or independent artwork work', async () => {
+test('privacy cleanup failure cannot suppress ordinary transport retention or independent buyer payload expiry', async () => {
   const input = fixture();
   input.core.customerPrivacy.cleanupInboxes = async () => {
     throw new Error('privacy capability unavailable');
@@ -208,7 +201,7 @@ test('privacy cleanup failure cannot suppress ordinary transport retention or in
   input.queue.removeExpiredWebhookJob = async () => true;
   await createWorkerReconciliation(input).runOnce();
   assert.ok(input.seen.includes('payload-erasure'));
-  assert.ok(input.seen.includes('artwork-cleanup'));
+  assert.ok(input.seen.includes('buyer-cleanup'));
   assert.ok(input.seen.includes('shop-privacy-finalization'));
   assert.ok(input.errors.some((entry) => entry.metadata?.errorClass === 'CUSTOMER_PRIVACY_CLEANUP_UNAVAILABLE'));
 });
@@ -286,7 +279,7 @@ test('privacy receipt recovery runs every pass, logs each failure by class and r
   await maintenance.stop();
 });
 
-test('persistent expired-job removal failure never blocks independent uninstall recovery or artwork erasure', async () => {
+test('persistent expired-job removal failure never blocks independent uninstall recovery or buyer payload expiry', async () => {
   const input = fixture(),
     maintenance = createWorkerReconciliation(input);
   await maintenance.runOnce();
@@ -296,13 +289,13 @@ test('persistent expired-job removal failure never blocks independent uninstall 
     'queue-removal',
     'uninstall-recovery',
     'uninstall-enqueued',
-    'artwork-cleanup',
+    'buyer-cleanup',
     'shop-privacy-finalization',
     'payload-erasure',
     'queue-removal',
     'uninstall-recovery',
     'uninstall-enqueued',
-    'artwork-cleanup',
+    'buyer-cleanup',
     'shop-privacy-finalization',
   ]);
   assert.deepEqual(input.errors, [
@@ -312,16 +305,16 @@ test('persistent expired-job removal failure never blocks independent uninstall 
   await maintenance.stop();
 });
 
-test('uninstall and artwork failures are reported independently and a later pass remains possible', async () => {
+test('uninstall and buyer payload failures are reported independently and a later pass remains possible', async () => {
   const input = fixture();
   input.queue.removeExpiredWebhookJob = async () => true;
   input.core.webhooks.selectUninstallRecoveryIds = async () => {
     input.seen.push('uninstall-recovery');
     throw new Error('database failure');
   };
-  input.artwork.cleanup = async () => {
-    input.seen.push('artwork-cleanup');
-    throw new Error('private storage path');
+  input.core.buyers.cleanupDue = async () => {
+    input.seen.push('buyer-cleanup');
+    throw new Error('private database detail');
   };
   const maintenance = createWorkerReconciliation(input);
   await maintenance.runOnce();
@@ -329,20 +322,20 @@ test('uninstall and artwork failures are reported independently and a later pass
   assert.deepEqual(input.seen, [
     'payload-erasure',
     'uninstall-recovery',
-    'artwork-cleanup',
+    'buyer-cleanup',
     'shop-privacy-finalization',
     'payload-erasure',
     'uninstall-recovery',
-    'artwork-cleanup',
+    'buyer-cleanup',
     'shop-privacy-finalization',
   ]);
   assert.deepEqual(
     input.errors.map((entry) => entry.metadata?.errorClass),
     [
       'UNINSTALL_RECOVERY_UNAVAILABLE',
-      'ARTWORK_CLEANUP_UNAVAILABLE',
+      'BUYER_PAYLOAD_CLEANUP_UNAVAILABLE',
       'UNINSTALL_RECOVERY_UNAVAILABLE',
-      'ARTWORK_CLEANUP_UNAVAILABLE',
+      'BUYER_PAYLOAD_CLEANUP_UNAVAILABLE',
     ],
   );
   await maintenance.stop();
@@ -355,7 +348,7 @@ test('a failed logger cannot suppress unrelated retention work', async () => {
   };
   const maintenance = createWorkerReconciliation(input);
   await maintenance.runOnce();
-  assert.ok(input.seen.includes('artwork-cleanup'));
+  assert.ok(input.seen.includes('buyer-cleanup'));
   await maintenance.stop();
 });
 
@@ -414,9 +407,6 @@ test('purchase discovery and storage failures never suppress purchase private cl
     assert.equal(limit, 100);
     cleaned++;
     return 0;
-  };
-  input.artwork.cleanup = async () => {
-    throw new Error('private storage');
   };
   await createWorkerReconciliation(input).runOnce();
   assert.equal(cleaned, 1);
@@ -490,17 +480,12 @@ test('signing key destruction runs once per UTC day, logs only a count, and retr
   const calls: number[] = [];
   let fail = true;
   const batches = [100, 3, 0];
-  const reconciliation = createWorkerReconciliation({
-    ...input,
-    clock: () => new Date(now),
-    signingKeys: {
-      async destroyExpired(limit) {
-        calls.push(limit ?? -1);
-        if (fail) throw new Error('database unavailable');
-        return batches.shift() ?? 0;
-      },
-    },
-  });
+  input.core.signingKeys.destroyExpired = async (limit) => {
+    calls.push(limit ?? -1);
+    if (fail) throw new Error('database unavailable');
+    return batches.shift() ?? 0;
+  };
+  const reconciliation = createWorkerReconciliation({ ...input, clock: () => new Date(now) });
   await reconciliation.runOnce();
   assert.deepEqual(
     input.errors.filter((entry) => entry.metadata?.errorClass === 'SIGNING_KEY_DESTRUCTION_UNAVAILABLE').length,
@@ -595,16 +580,14 @@ test('every class reconciliation reports reaches the operator through the real l
   input.core.purchases.releaseEndedFiles = fail;
   input.core.buyers.cleanupDue = fail;
   input.core.outbox.eraseExpiredPayloads = fail;
-  input.artwork.cleanup = fail;
   input.purchases = { recover: fail, discoverChanges: fail };
   input.lifecycle = { runOnce: fail };
   let keysFail = true;
-  input.signingKeys = { destroyExpired: async () => (keysFail ? fail() : 0) };
+  input.core.signingKeys.destroyExpired = async () => (keysFail ? fail() : 0);
   const maintenance = createWorkerReconciliation(input);
   await maintenance.runOnce();
   const clean = fixture();
   Object.assign(input.core, clean.core);
-  input.artwork.cleanup = clean.artwork.cleanup;
   input.purchases = { recover: async () => undefined, discoverChanges: async () => undefined };
   input.lifecycle = { runOnce: async () => undefined };
   keysFail = false;
@@ -629,7 +612,7 @@ test('every class reconciliation reports reaches the operator through the real l
   await maintenance.runOnce();
   await maintenance.stop();
 
-  assert.equal(emitted.length, 21);
+  assert.equal(emitted.length, 20);
   assert.ok(emitted.every((errorClass) => typeof errorClass === 'string'));
   assert.deepEqual(
     lines.filter((line) => line.level === 50).map((line) => [line.event, line.errorClass]),

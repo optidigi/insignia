@@ -115,8 +115,8 @@ test('worker core and pinned queue complete overlapping demand within a four-ses
     }
     assert.ok(blocked >= 2, 'core reads reached the database gate');
     const queue = worker.queue;
-    const sends = Array.from({ length: 6 }, () => queue.enqueueRefresh(randomUUID(), 1));
-    const results = await Promise.allSettled(sends);
+    const removals = Array.from({ length: 6 }, () => queue.removeExpiredWebhookJob(randomUUID()));
+    const results = await Promise.allSettled(removals);
     assert.deepEqual(
       results.filter((r) => r.status === 'rejected'),
       [],
@@ -128,14 +128,11 @@ test('worker core and pinned queue complete overlapping demand within a four-ses
       async processInbox() {
         return undefined;
       },
-      async refreshCredential() {
-        return undefined;
-      },
     });
     const overlap = await Promise.all([
       worker.queue.ensureWebhookEnqueued(receipt.id),
       worker.core.tenants.getActiveProviderScope({ shopId, installationGeneration: '1' }),
-      ...Array.from({ length: 6 }, () => queue.enqueueRefresh(randomUUID(), 1)),
+      ...Array.from({ length: 6 }, () => queue.removeExpiredWebhookJob(randomUUID())),
     ]);
     assert.deepEqual(overlap[0], { inboxId: receipt.id, status: 'enqueued' });
     assert.equal(overlap[1]?.shopId, shopId);

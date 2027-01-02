@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { MethodConfigurationSchema, MethodDraftBindingSchema } from './method-catalog.js';
+import { MethodConfigurationSchema } from './method-catalog.js';
 
 const method = {
   id: 'cc756ade-f50a-4f5c-94b7-fd320a7a75e6',
@@ -24,18 +24,4 @@ it('validates rich Methods and exact decimal prices, still accepting stored lega
     expect(MethodConfigurationSchema.safeParse({ ...method, amount }).success).toBe(false);
   expect(MethodConfigurationSchema.safeParse({ ...method, tenantShopId: 'other' }).success).toBe(false);
   expect(MethodConfigurationSchema.safeParse({ ...method, explanation: 'x'.repeat(241) }).success).toBe(false);
-});
-
-it('still parses stored drafts that carry a legacy unassigned review', () => {
-  const field = { source: 'catalog', value: 'Print' };
-  const binding = {
-    catalogMethodId: method.id,
-    observedVersion: '2',
-    name: field,
-    explanation: field,
-    translations: {},
-    prices: {},
-    review: { reason: 'unassigned', catalogVersion: '2', decision: 'pending', assignmentKey: 'a'.repeat(64) },
-  };
-  expect(MethodDraftBindingSchema.parse(binding).review?.reason).toBe('unassigned');
 });

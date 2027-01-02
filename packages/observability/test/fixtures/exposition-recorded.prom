@@ -14,10 +14,6 @@ insignia_queue_attempt_total{outcome="retry"} 1
 # TYPE insignia_credential_refresh_total counter
 insignia_credential_refresh_total{outcome="reauth_required"} 1
 
-# HELP insignia_refresh_claim_contention_total Serialized refresh claim contention
-# TYPE insignia_refresh_claim_contention_total counter
-insignia_refresh_claim_contention_total 1
-
 # HELP insignia_inbox_ingress_resolution_total Inbox resolution observed after accepted ingress
 # TYPE insignia_inbox_ingress_resolution_total counter
 insignia_inbox_ingress_resolution_total{outcome="failed"} 1

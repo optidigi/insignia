@@ -99,8 +99,7 @@ export const MethodDraftBindingSchema = z.strictObject({
   prices: z.record(z.string().min(1).max(256), MethodDraftFieldSchema),
   review: z
     .strictObject({
-      // `unassigned` is a legacy stored reason: treated as resolved, never blocks publication.
-      reason: z.enum(['unassigned', 'deleted']),
+      reason: z.literal('deleted'),
       catalogVersion: version,
       decision: z.enum(['pending', 'keep']),
       assignmentKey: z

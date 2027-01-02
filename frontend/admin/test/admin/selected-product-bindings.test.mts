@@ -192,14 +192,6 @@ test('library methods need no assignment review; only a deletion asks keep/remov
   });
   const bindings = { [methodId]: original };
   assert.equal(currentProductMethodReviews(bindings, [tagged]), bindings);
-  const legacy = {
-    ...original,
-    review: { reason: 'unassigned' as const, catalogVersion: '1', decision: 'pending' as const },
-  };
-  const resolved = currentProductMethodReviews({ [methodId]: legacy }, [tagged]);
-  assert.equal(resolved[methodId]?.review, null);
-  assert.deepEqual(resolved[methodId]?.prices, original.prices);
-  assert.equal(legacy.review.decision, 'pending');
   const deleted = currentProductMethodReviews(bindings, []);
   assert.equal(deleted[methodId]?.review?.reason, 'deleted');
   assert.equal(deleted[methodId]?.review?.decision, 'pending');

@@ -368,8 +368,6 @@ export function selectedPublicationProblems(draft: MerchantDraft, catalog?: Cata
   const configuredMethods = new Set(
     product.views.flatMap((view) => view.placements.flatMap((placement) => placement.methodIds)),
   );
-  // A stored legacy `unassigned` review is resolved: every library Method is available on every
-  // product.
   for (const [localId, binding] of Object.entries(setup.methodBindings))
     if (configuredMethods.has(localId) && binding.review?.reason === 'deleted' && binding.review.decision === 'pending')
       add('method-review-required', 'Review the deleted method before publication.');

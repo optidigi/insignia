@@ -8,11 +8,11 @@ name: Release image custody
 # everything (lookup timeout or error, expired or missing merge-group archives, or a batched queue merge
 # whose last entry took the docs route).
 # A marked run that no longer qualifies, or a full-route push without its archives, fails; only a
-# docs-route push publishes nothing. Each gets the tag sha-<commit>; the app images also keep the
-# plain <commit> tag. Manifest digests must match their qualified archives. The inspector's
-# qualified host tar is wrapped without changing its bytes. Runs only from the default branch's
-# workflow file. The main job then points :main at the newest main commit that has
-# all five images; it is serialized and converges, so overlapping runs cannot split or rewind :main.
+# docs-route push publishes nothing. Each gets the tag sha-<commit>. Manifest digests must match
+# their qualified archives. The inspector's qualified host tar is wrapped without changing its bytes.
+# Runs only from the default branch's workflow file. The main job then points :main at the newest main
+# commit that has all five images; it is serialized and converges, so overlapping runs cannot split or
+# rewind :main.
 # release.yml later tags the same digests :stable (prod follows it); nothing is rebuilt.
 on:
   workflow_run:
@@ -137,29 +137,25 @@ jobs:
             fi
             echo "$digest"
           }
-          # push NAME ARCHIVE TAG...: copy one qualified archive to each tag, digest preserved and checked.
+          # push NAME ARCHIVE: copy one qualified archive to its sha-<commit> tag, digest preserved and checked.
           push() {
-            local name="$1" file="$2" archive expected pushed ref tag
-            shift 2
+            local name="$1" file="$2" tag="sha-$SOURCE_SHA" archive expected pushed ref
             archive=$(find "$dir" -path "*/$file" -print)
             test "$(printf '%s\n' "$archive" | grep -c .)" = 1
             # Each archive is an OCI layout holding exactly one image manifest: the qualified identity.
             expected=$(tar -xOf "$archive" index.json | jq -er 'select(.manifests | length == 1) | .manifests[0].digest')
-            for tag in "$@"; do
-              ref="ghcr.io/$owner/insignia-$name:$tag"
-              skopeo copy --preserve-digests --retry-times 2 "oci-archive:$archive" "docker://$ref"
-              pushed=$(pushed_digest "$ref" "$expected")
-              if [ "$pushed" != "$expected" ]; then
-                echo "::error::insignia-$name:$tag pushed $pushed, archive holds $expected"
-                exit 1
-              fi
-              echo "| insignia-$name | $tag | $expected |" >> "$GITHUB_STEP_SUMMARY"
-            done
+            ref="ghcr.io/$owner/insignia-$name:$tag"
+            skopeo copy --preserve-digests --retry-times 2 "oci-archive:$archive" "docker://$ref"
+            pushed=$(pushed_digest "$ref" "$expected")
+            if [ "$pushed" != "$expected" ]; then
+              echo "::error::insignia-$name:$tag pushed $pushed, archive holds $expected"
+              exit 1
+            fi
+            echo "| insignia-$name | $tag | $expected |" >> "$GITHUB_STEP_SUMMARY"
           }
-          app_tags=("sha-$SOURCE_SHA" "$SOURCE_SHA") # the plain <commit> tag is kept for older readers
-          push web web-image.tar "${app_tags[@]}"
-          push worker worker-image.tar "${app_tags[@]}"
-          push heartbeat heartbeat-image.tar "${app_tags[@]}"
+          push web web-image.tar
+          push worker worker-image.tar
+          push heartbeat heartbeat-image.tar
           # The host inspector package (deployment/artwork-inspector) travels as a minimal image that only
           # carries the CI tar, its sha256 and receipt, so the server installs it with the same pull access.
           # Nothing in it runs as a container. The tar is verified against CI's own checksum first.
@@ -181,14 +177,14 @@ jobs:
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             -f "$idir/Containerfile" -t "$image" "$idir" >/dev/null
           skopeo copy "docker-daemon:$image" "oci-archive:$idir/artwork-inspector-image.tar:$image"
-          push inspector-host artwork-inspector-image.tar "${app_tags[@]}"
+          push inspector-host artwork-inspector-image.tar
           anonymous_status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$inspector_token_url")
           if [[ "$anonymous_status" != 401 ]]; then
             echo "::error::Expected authentication for $inspector_package after publishing, got HTTP $anonymous_status"
             exit 1
           fi
           # The marketing site (apps/site), built and smoke-tested in the same CI run.
-          push site site-image.tar "sha-$SOURCE_SHA"
+          push site site-image.tar
           skopeo logout ghcr.io
       - name: Require the packages to stay private
         # GHCR gives an anonymous pull token only for public packages. Visibility is set per package

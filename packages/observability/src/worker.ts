@@ -14,7 +14,6 @@ export const RUNTIME_ERROR_CLASSES = [
   'CUSTOMER_EMAIL_RUNTIME_UNAVAILABLE',
   'QueueStartupError',
   'ProcessingError',
-  'RefreshError',
   'TransientPayloadExpired',
   'WebhookQueueExhausted',
   'TransientPayloadExpiredUnresolved',

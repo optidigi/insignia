@@ -9,16 +9,6 @@ const decimal = z
   .regex(/^-?(0|[1-9][0-9]*)(?:\.[0-9]{1,3})?$/);
 const positiveQuantity = z.number().int().positive().refine(Number.isSafeInteger);
 
-export const MoneyDtoSchema = z.strictObject({
-  version: z.literal('m2-money-v1'),
-  currency,
-  minor: z
-    .string()
-    .max(20)
-    .regex(/^(0|[1-9][0-9]*)$/)
-    .refine((value) => /^(0|[1-9][0-9]*)$/.test(value) && BigInt(value) <= (1n << 64n) - 1n),
-});
-
 export const ComponentAmountSchema = z.strictObject({
   shopDecimal: decimal,
   presentmentOverrides: z.array(z.strictObject({ currency, decimal })),

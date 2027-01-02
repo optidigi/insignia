@@ -8,11 +8,7 @@ import { withTransaction } from '../src/client/database.js';
 import { createDurableCore } from '../src/index.js';
 import { CONFIG_DRAFT_STORAGE_VERSION, createConfigRepositoryInternal } from '../src/repositories/config.js';
 import { hasPublishedConfig } from '../src/repositories/config-summary.js';
-import {
-  createProductPresenceRepository,
-  isShopifyProductDeleted,
-  markShopifyProductDeleted,
-} from '../src/repositories/product-presence.js';
+import { createProductPresenceRepository, markShopifyProductDeleted } from '../src/repositories/product-presence.js';
 import { createPublicationRepository } from '../src/repositories/publication.js';
 import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
@@ -152,7 +148,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
     const { productId } = await draftConfig(target);
     await draftConfig(other, productId);
     const before = await row(target.shopId, productId);
-    expect(await isShopifyProductDeleted(database, target.shopId, productId)).toBe(false);
+    expect(before?.shopify_deleted_at).toBeNull();
     expect(await markShopifyProductDeleted(database, target.shopId, productId)).toBe(true);
     const first = await row(target.shopId, productId);
     expect(first?.shopify_deleted_at).toBeInstanceOf(Date);
@@ -160,7 +156,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
     const again = await row(target.shopId, productId);
     expect(again?.shopify_deleted_at).toEqual(first?.shopify_deleted_at);
     expect([again?.draft_version, again?.updated_at]).toEqual([before?.draft_version, before?.updated_at]);
-    expect(await isShopifyProductDeleted(database, target.shopId, productId)).toBe(true);
     expect((await row(other.shopId, productId))?.shopify_deleted_at).toBeNull();
     expect(await markShopifyProductDeleted(database, target.shopId, productNumber())).toBe(false);
   });
@@ -199,7 +194,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
       ),
     ).rejects.toThrow(/active merchant upload authority required/);
     expect(await markShopifyProductDeleted(database, target.shopId, productId)).toBe(true);
-    expect(await isShopifyProductDeleted(database, target.shopId, productId)).toBe(true);
+    expect((await row(target.shopId, productId))?.shopify_deleted_at).toBeInstanceOf(Date);
   });
 
   test('the migration rolls down and up, and up grants the worker role the two columns', async () => {
@@ -241,7 +236,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('product presence in Shopify',
         throw rollback;
       }),
     ).rejects.toBe(rollback);
-    expect(await isShopifyProductDeleted(database, target.shopId, productId)).toBe(true);
+    expect((await row(target.shopId, productId))?.shopify_deleted_at).toBeInstanceOf(Date);
   });
 
   describe('products/delete receipts', () => {

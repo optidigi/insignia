@@ -143,15 +143,7 @@ test(
           },
         },
       });
-      const handlers = createDurableWorkerHandlers(
-        core,
-        {
-          async refresh() {
-            throw new Error('no provider requests');
-          },
-        },
-        runner,
-      );
+      const handlers = createDurableWorkerHandlers(core, runner);
       await queue.ensureWebhookEnqueued(received.id);
       await queue.work(handlers);
 
@@ -204,9 +196,6 @@ test(
         async processInbox() {
           calls++;
           throw new Error('inbox read unavailable');
-        },
-        async refreshCredential() {
-          throw new Error('no refresh jobs');
         },
       });
       const last = await settle();

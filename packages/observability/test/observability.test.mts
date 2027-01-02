@@ -70,10 +70,8 @@ test('metric labels are fixed outcomes and never contain tenant or delivery IDs'
   metrics.inbox('failure');
   metrics.queue('retry');
   metrics.queue('failure');
-  metrics.refresh('success');
   metrics.refresh('transient');
   metrics.refresh('reauth_required');
-  metrics.refreshContention();
   metrics.resolution('resolved');
   metrics.resolution('unresolved');
   metrics.unresolvedBacklog(3);
@@ -103,7 +101,6 @@ test('metrics exposition stays byte-compatible with the recorded snapshot', asyn
   metrics.inbox('deferred');
   metrics.queue('retry');
   metrics.refresh('reauth_required');
-  metrics.refreshContention();
   metrics.resolution('failed');
   metrics.artworkCleanupReview(2);
   metrics.unresolvedBacklog(3);

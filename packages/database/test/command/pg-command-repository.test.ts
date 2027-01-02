@@ -51,7 +51,7 @@ describe('durable commands on PostgreSQL 18', () => {
           draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
           draftValue: { label: 'scoped' },
         });
-        expect((await core.configs.getConfigInTransaction(transaction, shopId, configId))?.draftValue).toEqual({
+        expect((await core.configs.getConfigForUpdate(transaction, shopId, configId))?.draftValue).toEqual({
           label: 'scoped',
         });
       });
@@ -99,7 +99,7 @@ describe('durable commands on PostgreSQL 18', () => {
             draftValue: { label: 'uncommitted' },
           });
           expect(result.kind).toBe('updated');
-          expect((await core.configs.getConfigInTransaction(transaction, shopId, configId))?.draftVersion).toBe('2');
+          expect((await core.configs.getConfigForUpdate(transaction, shopId, configId))?.draftVersion).toBe('2');
           await core.outbox.add(transaction, event(shopId, identity.key));
           throw new Error('synthetic command failure');
         }),

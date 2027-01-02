@@ -1,6 +1,7 @@
 import {
   buildProductPolicyProjection,
   buildPublicConfig,
+  MAX_DURABLE_PAYLOAD_RETENTION_MS,
   newOutboxEvent,
   type ProductPolicyMode,
   publicKeyFingerprint,
@@ -471,7 +472,7 @@ export class PgProductionPublication {
           occurredAt: now,
           availableAt: now,
           retentionClass: 'publication-intent',
-          purgeAfter: new Date(now.getTime() + 180 * 86400000),
+          purgeAfter: new Date(now.getTime() + MAX_DURABLE_PAYLOAD_RETENTION_MS),
         }),
       );
       return { operationId: input.operationId, phase: 'prepared' as const };

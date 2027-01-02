@@ -117,7 +117,7 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
 export type WebhookOutcome = 'received' | 'duplicate' | 'rejected' | 'enqueue_failure';
 export type InboxOutcome = 'success' | 'failure' | 'deferred';
 export type QueueOutcome = 'retry' | 'failure';
-export type RefreshOutcome = 'success' | 'transient' | 'reauth_required';
+export type RefreshOutcome = 'transient' | 'reauth_required';
 export type ResolutionOutcome = 'resolved' | 'unresolved' | 'failed';
 
 function checkedOutcome<T extends string>(allowed: readonly T[], value: T): T {
@@ -191,11 +191,6 @@ export function createObservability(options: { stream?: Writable; level?: 'debug
     labelNames: ['outcome'],
     registers: [registry],
   });
-  const refreshContention = new Counter({
-    name: 'insignia_refresh_claim_contention_total',
-    help: 'Serialized refresh claim contention',
-    registers: [registry],
-  });
   const resolution = new Counter({
     name: 'insignia_inbox_ingress_resolution_total',
     help: 'Inbox resolution observed after accepted ingress',
@@ -224,10 +219,7 @@ export function createObservability(options: { stream?: Writable; level?: 'debug
       queue.labels(checkedOutcome(['retry', 'failure'], outcome)).inc();
     },
     refresh(outcome: RefreshOutcome) {
-      refresh.labels(checkedOutcome(['success', 'transient', 'reauth_required'], outcome)).inc();
-    },
-    refreshContention() {
-      refreshContention.inc();
+      refresh.labels(checkedOutcome(['transient', 'reauth_required'], outcome)).inc();
     },
     resolution(outcome: ResolutionOutcome) {
       resolution.labels(checkedOutcome(['resolved', 'unresolved', 'failed'], outcome)).inc();

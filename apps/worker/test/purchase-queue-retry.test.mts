@@ -93,15 +93,7 @@ test('#794: a failed order receipt is retried by its queue job once due, not def
         },
       },
     });
-    const handlers = createDurableWorkerHandlers(
-      core,
-      {
-        async refresh() {
-          throw new Error('no provider requests');
-        },
-      },
-      runner,
-    );
+    const handlers = createDurableWorkerHandlers(core, runner);
     const outcomes: unknown[] = [];
     await queue.ensureWebhookEnqueued(received.id);
     await queue.work({
@@ -110,7 +102,6 @@ test('#794: a failed order receipt is retried by its queue job once due, not def
         outcomes.push(outcome);
         return outcome;
       },
-      refreshCredential: handlers.refreshCredential,
     });
 
     const waitFor = async (state: string, ms: number) => {
