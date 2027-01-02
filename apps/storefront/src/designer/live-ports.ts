@@ -96,8 +96,8 @@ export type CartObservation = {
   /** This session's designs in the cart, to open and edit, also those that can't stay as they are. */
   groups: DesiredGroup[];
   labels: Record<string, string>;
-  /** Per customized line. A server from before this question has none: all its lines can stay, or it refuses. */
-  items?: BuyerCartItems['items'];
+  /** Per customized line. */
+  items: BuyerCartItems['items'];
 };
 export function createLiveDesignerPorts(input: {
   source: BuyerConfig;
@@ -265,38 +265,32 @@ export function createLiveDesignerPorts(input: {
     const observed = await cart.read(signal);
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const { customized: lines } = observed;
-    if (!lines.length) return { cart: observed, groups: [], labels: {} };
+    if (!lines.length) return { cart: observed, groups: [], labels: {}, items: [] };
     if (lines.length > BUYER_CART_CAPACITY.variants) throw capacityError();
-    const answer = await api
-      .private<Pick<BuyerCartItems, 'groups' | 'labels'> & Partial<Pick<BuyerCartItems, 'items'>>>(
-        `cart-state?${BUYER_CART_ITEMS_QUERY}`,
-        { lines },
-        signal,
-      )
-      .catch((error: { code?: unknown }) => {
-        // Only a server from before this question refuses a whole cart. Which items it means stays unknown.
-        throw error.code === 'REVIEW_REQUIRED' ? new Error('Cart items could not be checked') : error;
-      });
-    const { groups, labels = {}, items } = answer;
+    const {
+      groups,
+      labels = {},
+      items,
+    } = await api.private<BuyerCartItems>(`cart-state?${BUYER_CART_ITEMS_QUERY}`, { lines }, signal);
     // An item without an answer, or that stays without its design, would leave the cart unseen.
     const answered = (key: string) => {
-      const item = items?.find((candidate) => candidate.key === key);
+      const item = items.find((candidate) => candidate.key === key);
       return !!item && (item.state !== 'keep' || !!groups[item.group ?? -1]);
     };
-    if (items && !lines.every(({ key }) => answered(key))) throw new Error('Cart items could not be checked');
-    return { cart: observed, groups, labels, ...(items ? { items } : {}) };
+    if (!lines.every(({ key }) => answered(key))) throw new Error('Cart items could not be checked');
+    return { cart: observed, groups, labels, items };
   }
   /** The cart's designs with `edited` in the place of its own one (`own`), and the lines that can't stay beside them. */
   function besides({ cart: { customized }, groups, items }: CartObservation, own: number, edited: DesiredGroup) {
     const kept = groups.flatMap((group, index) =>
       index === own
         ? [edited]
-        : (items?.find((item) => item.group === index)?.state ?? 'keep') === 'keep'
+        : (items.find((item) => item.group === index)?.state ?? 'keep') === 'keep'
           ? [group]
           : [],
     );
     const leaving = customized.filter(({ key }) => {
-      const item = items?.find((candidate) => candidate.key === key);
+      const item = items.find((candidate) => candidate.key === key);
       return item && item.state !== 'keep' && (own < 0 || item.group !== own);
     });
     return { groups: own < 0 ? [...kept, edited] : kept, leaving };
@@ -886,15 +880,10 @@ export function createLiveDesignerPorts(input: {
      * The observed design one signed line belongs to. `null` when the line is no longer in the cart; `undefined` when
      * the design isn't this session's to change.
      */
-    async designOf(line: string, { cart: { customized }, groups, items }: CartObservation, signal?: AbortSignal) {
+    designOf(line: string, { cart: { customized }, groups, items }: CartObservation) {
       const lines = customized.filter(({ properties }) => properties[LINE] === line);
       if (!lines.length) return null;
-      if (items) return groups[items.find(({ key }) => key === lines[0]?.key)?.group ?? -1];
-      if (groups.length === 1) return groups[0];
-      // A server from before the answer per line names the design for that line alone.
-      const [own] = (await api.private<{ groups: DesiredGroup[] }>('cart-state', { lines }, signal)).groups;
-      const key = own && desiredGroupKey(own, false, false);
-      return groups.find((group) => desiredGroupKey(group, false, false) === key);
+      return groups[items.find(({ key }) => key === lines[0]?.key)?.group ?? -1];
     },
     selectionFor: (id: string) => reviewSelections.get(id) ?? cartSelections.get(id),
     /** The observed cart's designs, to open another one than `current`. */

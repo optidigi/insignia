@@ -1067,48 +1067,6 @@ export function createBuyerServices(input: {
       if (!(await store.getApplication(scope, id, clock()))) return notFound();
       return store.confirmApplication(scope, { id, observedFingerprint: vectorHash(body.vector), now: clock() });
     },
-    async cartState(scope: BuyerScope, lines: ObservedLine[]) {
-      if (!lines.length) return { groups: [], repairRequired: false };
-      if (buyerCartCapacityExceeded([{ variants: lines }])) return review();
-      const observed = observedGroups(),
-        sets = new Set<string>(),
-        quoteIds = new Set<string>();
-      let expired = false;
-      for (const line of lines) {
-        if (line.sellingPlan) return review();
-        const signed = signedLine(line);
-        if (!signed) return review();
-        const { header, quoteId: id, setId } = signed;
-        sets.add(setId);
-        quoteIds.add(id);
-        // The Functions verify a single signed set per cart.
-        if (sets.size > 1) return review();
-        const owned = await ownedSet(scope, signed);
-        // Ownership is not relaxed, and nothing about the set is disclosed beyond its own signed
-        // header.
-        if (!owned)
-          throw new BuyerRejectedError(
-            'REVIEW_REQUIRED',
-            'cart set not owned by this session',
-            (await checkoutRejects(scope, header)) ? 'NOT_OWNED_EXPIRED' : 'NOT_OWNED',
-          );
-        if (localDay(clock(), owned.quote.shopTimezone).ordinal > header.validThroughDay) expired = true;
-        const design = await lineDesign(scope, owned, signed, line);
-        if (!design) return review();
-        observed.add(design, line);
-      }
-      // The Functions add up the split parts of a line.
-      if (buyerCartCapacityExceeded(observed.groups)) return review();
-      const result = BuyerDesiredGroupsSchema.parse(observed.groups);
-      // A subset or changed quantities stays valid under v3: only expiry needs a buyer action.
-      return {
-        groups: result,
-        ...(await productTitles(scope, result)),
-        quoteId: [...quoteIds][0],
-        repairRequired: expired,
-        renewable: expired,
-      };
-    },
     /**
      * Only a line that checkout certainly refuses and this session can't renew is `gone`. Country
      * and currency never count: the shopper can switch back.

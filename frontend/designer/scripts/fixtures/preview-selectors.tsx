@@ -7,7 +7,6 @@ import type { DesignerPorts } from '../../src/runtime';
 import { buildShopifyVariantMatrix } from '../../src/shopify-variant-matrix';
 import '../../src/style.css';
 import '../../src/theme.css';
-import '../../src/polish.css';
 import '../../src/review.css';
 
 const parameters = new URLSearchParams(location.search);

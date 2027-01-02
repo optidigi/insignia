@@ -1,5 +1,5 @@
 import type { BuyerConfig } from './buyer.ts';
-import { adoptTabSession, readBuyerSession, sharedBuyerStorage } from './buyer-session.ts';
+import { readBuyerSession, sharedBuyerStorage } from './buyer-session.ts';
 
 type Buyer = HTMLElement & { undoUnavailable?: () => void; line?: string };
 
@@ -35,8 +35,7 @@ export async function noteAnswer(
 /** A product being published again is closed too, and its items stay. */
 async function isItemGone(element: Buyer): Promise<boolean> {
   const proxyBase = element.getAttribute('proxy-base') ?? '/apps/insignia';
-  const storage = sharedBuyerStorage();
-  if (!(readBuyerSession(storage, proxyBase) ?? adoptTabSession(storage, proxyBase))) return false;
+  if (!readBuyerSession(sharedBuyerStorage(), proxyBase)) return false;
   try {
     const { isLineGone } = await import('./renewal.ts');
     return await isLineGone(

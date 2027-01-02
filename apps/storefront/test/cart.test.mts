@@ -273,14 +273,19 @@ test('oversized vectors are rejected before dispatch', async () => {
   assert.equal(remote.requests.length, 0);
 });
 
-test('uncertain dispatch persists across adapter recreation without storing cart or authorization', async () => {
-  let unresolved = false;
+function memoryJournal() {
   const journal = {
-    readUnresolved: () => unresolved,
-    writeUnresolved: (value: boolean) => {
-      unresolved = value;
+    state: null as CartMutationIntent | null,
+    readIntent: () => journal.state,
+    writeIntent: (value: CartMutationIntent | null) => {
+      journal.state = structuredClone(value);
     },
   };
+  return journal;
+}
+
+test('uncertain dispatch persists across adapter recreation without storing cart or authorization', async () => {
+  const journal = memoryJournal();
   const remote = provider([], ({ url }) => {
     if (url.endsWith('cart/add.js')) throw new Error('unknown delivery');
     return undefined;
@@ -291,7 +296,7 @@ test('uncertain dispatch persists across adapter recreation without storing cart
     (await first.apply(desired, { expectedFingerprint: initial.fingerprint })).reason,
     'mutation_unresolved',
   );
-  assert.equal(unresolved, true);
+  assert.equal(journal.state?.phase, 'pending');
   const reloaded = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   assert.equal(
     (await reloaded.apply(desired, { expectedFingerprint: initial.fingerprint })).reason,
@@ -300,14 +305,14 @@ test('uncertain dispatch persists across adapter recreation without storing cart
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, 1);
 });
 
-test('an unwritable uncertainty journal prevents dispatch; acknowledged application clears the flag', async () => {
+test('an unwritable uncertainty journal prevents dispatch; acknowledged application clears the intent', async () => {
   const remote = provider([]);
   const denied = createAjaxCartAdapter({
     root: '/',
     fetchImpl: remote.fetchImpl,
     journal: {
-      readUnresolved: () => false,
-      writeUnresolved: () => {
+      readIntent: () => null,
+      writeIntent: () => {
         throw new Error('storage denied');
       },
     },
@@ -315,21 +320,21 @@ test('an unwritable uncertainty journal prevents dispatch; acknowledged applicat
   const initial = await denied.read();
   assert.equal((await denied.apply(desired, { expectedFingerprint: initial.fingerprint })).status, 'review_required');
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, 0);
-  const journalWrites: boolean[] = [];
+  const journalWrites: (string | undefined)[] = [];
   const acknowledged = createAjaxCartAdapter({
     root: '/',
     fetchImpl: remote.fetchImpl,
-    journal: { readUnresolved: () => false, writeUnresolved: (value) => journalWrites.push(value) },
+    journal: { readIntent: () => null, writeIntent: (value) => journalWrites.push(value?.phase) },
   });
   assert.equal((await acknowledged.apply(desired, { expectedFingerprint: initial.fingerprint })).status, 'applied');
-  assert.deepEqual(journalWrites, [true, false]);
+  assert.deepEqual(journalWrites, ['pending', undefined]);
 });
 
 test('real HTTP lost-response reconciliation observes effect and persists the no-redispatch latch', async () => {
   const { createServer } = await import('node:http');
   const items: AjaxItem[] = [];
   let writes = 0;
-  let unresolved = false;
+  const journal = memoryJournal();
   const server = createServer(async (request, response) => {
     if (request.url === '/nl/cart/add.js') {
       let text = '';
@@ -354,18 +359,13 @@ test('real HTTP lost-response reconciliation observes effect and persists the no
     const cart = createAjaxCartAdapter({
       root: '/nl/',
       fetchImpl: (path, init) => fetch(base + path, init),
-      journal: {
-        readUnresolved: () => unresolved,
-        writeUnresolved: (value) => {
-          unresolved = value;
-        },
-      },
+      journal,
     });
     const initial = await cart.read();
     const result = await cart.apply(desired, { expectedFingerprint: initial.fingerprint });
     assert.equal(result.reason, 'mutation_unresolved');
     assert.equal(required(required(result.cart).customized[0]).quantity, 1);
-    assert.equal(unresolved, true);
+    assert.equal(journal.state?.phase, 'pending');
     await cart.apply(desired, { expectedFingerprint: required(result.cart).fingerprint });
     assert.equal(writes, 1);
   } finally {
@@ -607,7 +607,7 @@ test('an Add into a cart without customization is one read, one add and one witn
 
 for (const drift of ['currency', 'ordinary', 'foreign attribute', 'line'] as const) {
   test(`a witness read with a changed ${drift}: only owned lines decide the outcome, nothing stays in flight`, async () => {
-    let pending = false;
+    const journal = memoryJournal();
     const remote = provider([ordinary], ({ url, items, attributes, requests }) => {
       if (!url.endsWith('cart.js') || !requests.some((r) => r.url.endsWith('cart/add.js'))) return undefined;
       if (drift === 'ordinary') required(items[0]).quantity++;
@@ -618,16 +618,11 @@ for (const drift of ['currency', 'ordinary', 'foreign attribute', 'line'] as con
     const adapter = createAjaxCartAdapter({
       root: '/',
       fetchImpl: remote.fetchImpl,
-      journal: {
-        readUnresolved: () => pending,
-        writeUnresolved: (value) => {
-          pending = value;
-        },
-      },
+      journal,
     });
     const before = await adapter.read();
     const result = await adapter.apply(desired, { expectedFingerprint: before.fingerprint });
-    assert.equal(pending, false, 'every write was acknowledged: nothing is left in flight');
+    assert.equal(journal.state, null, 'every write was acknowledged: nothing is left in flight');
     if (drift === 'ordinary' || drift === 'foreign attribute') {
       assert.equal(result.status, 'applied');
       return;
@@ -661,18 +656,7 @@ test('malformed witness read reconciles the actual effect without redispatch', a
 });
 
 test('lost add acknowledgement settles the exact full goal after reload without another mutation', async () => {
-  let state: CartMutationIntent | null = null,
-    flag = false;
-  const journal = {
-    readUnresolved: () => flag,
-    writeUnresolved: (v: boolean) => {
-      flag = v;
-    },
-    readIntent: () => state,
-    writeIntent: (v: CartMutationIntent | null) => {
-      state = structuredClone(v);
-    },
-  };
+  const journal = memoryJournal();
   let lose = true;
   const remote = provider([ordinary], ({ url, body, items }) => {
     if (lose && url.endsWith('cart/add.js')) {
@@ -694,23 +678,12 @@ test('lost add acknowledgement settles the exact full goal after reload without 
     'applied',
   );
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, writes);
-  assert.equal(flag, false);
+  assert.equal(journal.state, null);
 });
 
 test('partial unknown delivery permits explicit observed removal, retains tombstone and rejects late effects or old replay', async () => {
-  let state: CartMutationIntent | null = null,
-    flag = false,
-    late: (() => void) | undefined;
-  const journal = {
-    readUnresolved: () => flag,
-    writeUnresolved: (v: boolean) => {
-      flag = v;
-    },
-    readIntent: () => state,
-    writeIntent: (v: CartMutationIntent | null) => {
-      state = structuredClone(v);
-    },
-  };
+  const journal = memoryJournal();
+  let late: (() => void) | undefined;
   const remote = provider([ordinary], ({ url, body, items }) => {
     if (url.endsWith('cart/add.js') && !late) {
       late = () =>
@@ -739,10 +712,9 @@ test('partial unknown delivery permits explicit observed removal, retains tombst
   assert.equal(remove.recovery, 'late_effects_possible');
   assert.equal(required(remove.cart).customized.length, 0);
   assert.equal(required(required(remove.cart).ordinary[0]).quantity, 3);
-  assert.equal(required<CartMutationIntent>(state).phase, 'abandoned');
-  assert.equal(flag, true);
-  assert.ok(!JSON.stringify(state).includes(carrier.slice(0, 236)));
-  assert.ok(!JSON.stringify(state).includes('Gift'));
+  assert.equal(journal.state?.phase, 'abandoned');
+  assert.ok(!JSON.stringify(journal.state).includes(carrier.slice(0, 236)));
+  assert.ok(!JSON.stringify(journal.state).includes('Gift'));
   const count = remote.requests.filter((r) => r.method === 'POST').length;
   const reloaded = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   assert.equal(
@@ -764,19 +736,8 @@ test('partial unknown delivery permits explicit observed removal, retains tombst
 });
 
 test('restart settles a witnessed complete goal after both acknowledgement and first observation were lost', async () => {
-  let state: CartMutationIntent | null = null,
-    flag = false,
-    failRead = false;
-  const journal = {
-    readUnresolved: () => flag,
-    writeUnresolved: (v: boolean) => {
-      flag = v;
-    },
-    readIntent: () => state,
-    writeIntent: (v: CartMutationIntent | null) => {
-      state = structuredClone(v);
-    },
-  };
+  const journal = memoryJournal();
+  let failRead = false;
   const remote = provider([ordinary], ({ url, body, items }) => {
     if (url.endsWith('cart/add.js')) {
       const added = required(required(body.items)[0]);
@@ -796,25 +757,13 @@ test('restart settles a witnessed complete goal after both acknowledgement and f
   const writes = remote.requests.filter((r) => r.method === 'POST').length;
   const reload = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   assert.equal((await reload.apply(desired, { expectedFingerprint: before.fingerprint })).status, 'applied');
-  assert.equal(flag, false);
-  assert.equal(state, null);
+  assert.equal(journal.state, null);
   assert.equal(remote.requests.filter((r) => r.method === 'POST').length, writes);
 });
 
 test('unchanged before-state is not delivery proof; explicit removal permits fresh review while retaining old uncertainty', async () => {
-  let state: CartMutationIntent | null = null,
-    flag = false,
-    failAdd = true;
-  const journal = {
-    readUnresolved: () => flag,
-    writeUnresolved: (v: boolean) => {
-      flag = v;
-    },
-    readIntent: () => state,
-    writeIntent: (v: CartMutationIntent | null) => {
-      state = structuredClone(v);
-    },
-  };
+  const journal = memoryJournal();
+  let failAdd = true;
   const remote = provider([ordinary], ({ url }) => {
     if (failAdd && url.endsWith('cart/add.js')) throw new Error('dispatch outcome unknown');
     return undefined;
@@ -831,8 +780,8 @@ test('unchanged before-state is not delivery proof; explicit removal permits fre
   const applied = await first.apply(freshDesired(), { expectedFingerprint: required(remove.cart).fingerprint });
   assert.equal(applied.status, 'applied');
   assert.equal(applied.recovery, 'late_effects_possible');
-  assert.equal(required<CartMutationIntent>(state).phase, 'abandoned');
-  assert.equal(required<CartMutationIntent>(state).abandoned.length, 1);
+  assert.equal(journal.state?.phase, 'abandoned');
+  assert.equal(journal.state?.abandoned.length, 1);
 });
 
 test('a currency changing during application prevents success; a cart attribute does not', async () => {
@@ -862,55 +811,6 @@ test('a currency changing during application prevents success; a cart attribute 
   }
 });
 
-test('legacy boolean-only uncertainty survives observed removal and restart without permitting new dispatch', async () => {
-  for (const initial of [[ordinary], [ordinary, old]]) {
-    let unresolved = true;
-    let state: CartMutationIntent | null = null;
-    const journal = {
-      readUnresolved: () => unresolved,
-      writeUnresolved: (value: boolean) => {
-        unresolved = value;
-      },
-      readIntent: () => state,
-      writeIntent: (value: CartMutationIntent | null) => {
-        state = value;
-      },
-    };
-    const remote = provider(initial);
-    const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
-    const before = await cart.read();
-    const removal = await cart.apply([], { expectedFingerprint: before.fingerprint, repair: true });
-    assert.equal(removal.status, 'applied');
-    assert.equal(removal.recovery, 'late_effects_possible');
-    assert.equal(required<CartMutationIntent>(state).phase, 'abandoned');
-    assert.equal(unresolved, true);
-    const reloaded = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
-    const removed = await reloaded.read();
-    const posts = remote.requests.filter((r) => r.method === 'POST').length;
-    assert.equal(
-      (await reloaded.apply(desired, { expectedFingerprint: removed.fingerprint })).reason,
-      'mutation_unresolved',
-    );
-    assert.equal(remote.requests.filter((r) => r.method === 'POST').length, posts);
-    assert.deepEqual(remote.items, [ordinary]);
-  }
-});
-
-function memoryJournal() {
-  const journal = {
-    state: null as CartMutationIntent | null,
-    flag: false,
-    readUnresolved: () => journal.flag,
-    writeUnresolved: (value: boolean) => {
-      journal.flag = value;
-    },
-    readIntent: () => journal.state,
-    writeIntent: (value: CartMutationIntent | null) => {
-      journal.state = structuredClone(value);
-    },
-  };
-  return journal;
-}
 const existing = { key: '42:existing', variant_id: 42, quantity: 2, properties: { [LINE]: carrier } };
 const posts = (requests: ProviderCall[]) =>
   requests.filter((r) => r.method === 'POST').map((r) => [r.url, r.body] as const);
@@ -932,7 +832,6 @@ test('a refused add keeps the existing customized lines and does not block a lat
   assert.equal(refused.detail, 'Not enough stock');
   assert.deepEqual(remote.items, [ordinary, existing], 'the buyer keeps the lines they already had');
   assert.equal(journal.state, null, 'a definite refusal leaves no pending intent');
-  assert.equal(journal.flag, false);
   refuse = false;
   const retried = await cart.apply(seven, { expectedFingerprint: required(refused.cart).fingerprint });
   assert.equal(retried.status, 'applied');
@@ -1001,7 +900,6 @@ test('an ordinary edit racing the removal does not undo exactly landed customize
   );
   assert.equal(required(required(result.cart).ordinary[0]).quantity, 8, 'the foreign edit is kept');
   assert.equal(journal.state, null);
-  assert.equal(journal.flag, false);
   const later = await cart.apply(desired, { expectedFingerprint: required(result.cart).fingerprint });
   assert.equal(later.status, 'applied');
 });
@@ -1074,7 +972,6 @@ test('a partially refused add removes the lines it did add and settles only back
   assert.equal(result.detail, undefined, "Shopify's explanation no longer describes the cart");
   assert.deepEqual(customizedOf(remote.items), customizedOf([line42]), 'one signed set, as before the Add');
   assert.equal(journal.state, null);
-  assert.equal(journal.flag, false);
 });
 
 test('a refused removal after a successful add takes the added lines out again (B1)', async () => {
@@ -1172,7 +1069,6 @@ test('removes the old lines by the keys the witness read shows, not by the keys 
     [43, 3, b43],
   ]);
   assert.equal(journal.state, null);
-  assert.equal(journal.flag, false);
 });
 
 test('the stock fallback replaces each old line by its current key', async () => {
@@ -1321,7 +1217,6 @@ test('an added signed line that the discount splits still applies, compared by i
     [43, 3, b43],
   ]);
   assert.equal(journal.state, null);
-  assert.equal(journal.flag, false);
 });
 
 test('re-signing a split old line onto a new line that is split again applies', async () => {
@@ -1398,7 +1293,7 @@ test('a resize of a split line whose update is cut off halfway fails closed', as
       .map(([, q]) => q),
     [7, 1],
   );
-  assert.equal(journal.flag, true);
+  assert.equal(journal.state?.phase, 'pending');
 });
 
 test('when the in-place replacement is refused too, every swapped line gets its old carrier back (B2)', async () => {
@@ -1411,7 +1306,6 @@ test('when the in-place replacement is refused too, every swapped line gets its 
   assert.equal(result.detail, 'Only 3 of variant 43 in stock.');
   assert.deepEqual(customizedOf(remote.items), customizedOf([line42, line43]));
   assert.equal(journal.state, null);
-  assert.equal(journal.flag, false);
 });
 
 /**
@@ -1535,7 +1429,6 @@ test('a 422 on an in-place replacement that Shopify still wrote is undone: the o
     assert.deepEqual(customizedOf(remote.items), customizedOf([...start]), name);
     assert.deepEqual(labelsOf(remote.items), labelsOf(initial), name);
     assert.equal(journal.state, null, name);
-    assert.equal(journal.flag, false, name);
   }
 });
 
@@ -1790,7 +1683,7 @@ test('wherever Shopify stops answering, the buyer goes on with the cart as it is
 test('an intent that an older theme file left open for a refused write is retired by an explicit repair', async () => {
   const journal = memoryJournal();
   const digest = 'a'.repeat(64);
-  journal.writeIntent?.({
+  journal.writeIntent({
     version: 2,
     phase: 'pending',
     before: digest,
@@ -1798,7 +1691,6 @@ test('an intent that an older theme file left open for a refused write is retire
     quote: 'c'.repeat(64),
     abandoned: [],
   });
-  journal.writeUnresolved(true);
   const remote = provider([ordinary, existing]);
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   const { fingerprint } = await cart.read();
@@ -1974,18 +1866,17 @@ test('an oversized refusal body is not read beyond the response cap (NB4)', asyn
 const DAY = 86_400_000;
 const setDigest = (value: string) => createHash('sha256').update(value).digest('hex');
 const tombstoneOf = (lineCarrier: string) => setDigest(lineCarrier.slice(0, 236));
-const LEGACY_TOMBSTONE = setDigest('');
-function undatedJournal(tombstones: string[]) {
+function abandonedJournal(tombstones: string[], at = Date.now()) {
   const journal = memoryJournal();
-  journal.flag = true;
+  const [first] = tombstones;
   journal.state = {
-    version: 1,
+    version: 2,
     phase: 'abandoned',
-    before: required(tombstones[0]),
-    goal: required(tombstones[0]),
-    quote: required(tombstones[0]),
-    abandoned: tombstones,
-  } as unknown as CartMutationIntent;
+    before: required(first),
+    goal: required(first),
+    quote: required(first),
+    abandoned: tombstones.map((set) => ({ set, at })),
+  };
   return journal;
 }
 const otherSets = [3, 4, 5, 6].map((set) =>
@@ -1993,7 +1884,7 @@ const otherSets = [3, 4, 5, 6].map((set) =>
 );
 
 test('four tombstones then a successful repair: a later Add works (#371)', async () => {
-  const journal = undatedJournal(otherSets.map(tombstoneOf));
+  const journal = abandonedJournal(otherSets.map(tombstoneOf));
   const remote = provider([ordinary, existing]);
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
   const before = await cart.read();
@@ -2006,14 +1897,13 @@ test('four tombstones then a successful repair: a later Add works (#371)', async
   assert.equal(repair.status, 'applied');
   assert.equal(required(repair.cart).customized.length, 0);
   assert.equal(journal.state, null, 'every tombstone written before the repair, with no line in the cart, is cleared');
-  assert.equal(journal.flag, false);
   const added = await cart.apply(freshDesired(), { expectedFingerprint: required(repair.cart).fingerprint });
   assert.equal(added.status, 'applied');
 });
 
 test('a repair whose own outcome is unknown clears no tombstone; the next successful one does (#371)', async () => {
   let interrupt = true;
-  const journal = undatedJournal(otherSets.map(tombstoneOf));
+  const journal = abandonedJournal(otherSets.map(tombstoneOf));
   const remote = provider([ordinary, existing], ({ url }) => {
     if (interrupt && url.endsWith('cart/update.js')) throw new Error('network');
     return undefined;
@@ -2037,29 +1927,10 @@ test('a repair whose own outcome is unknown clears no tombstone; the next succes
   );
 });
 
-test('a legacy tombstone then a successful repair: a later Add works (#371)', async () => {
-  const journal = undatedJournal([LEGACY_TOMBSTONE]);
-  const remote = provider([ordinary]);
-  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
-  const before = await cart.read();
-  assert.equal(
-    (await cart.apply(freshDesired(), { expectedFingerprint: before.fingerprint })).reason,
-    'mutation_unresolved',
-  );
-  const repair = await cart.apply([], { expectedFingerprint: before.fingerprint, repair: true });
-  assert.equal(repair.status, 'applied');
-  assert.equal(journal.state, null, 'the repair observed no customized line at all');
-  assert.equal(journal.flag, false);
-  assert.equal(
-    (await cart.apply(freshDesired(), { expectedFingerprint: required(repair.cart).fingerprint })).status,
-    'applied',
-  );
-});
-
 test('a tombstone is kept while its set has a line in the cart, even past its lifetime (#371)', async () => {
   let now = Date.UTC(2026, 10, 12);
   const late = { key: '42:late', variant_id: 42, quantity: 1, properties: { [LINE]: required(otherSets[0]) } };
-  const journal = undatedJournal([tombstoneOf(required(otherSets[0]))]);
+  const journal = abandonedJournal([tombstoneOf(required(otherSets[0]))], now);
   const remote = provider([ordinary, late]);
   const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal, now: () => now });
   const before = await cart.read();
@@ -2091,32 +1962,21 @@ test('a tombstone is kept while its set has a line in the cart, even past its li
   assert.ok(journal.state?.abandoned.some((entry) => entry.set === tombstoneOf(required(otherSets[0]))));
 });
 
-test('a tombstone expires three days after it was written; an undated one counts from its first read (#371)', async () => {
-  for (const tombstones of [otherSets.map(tombstoneOf), [LEGACY_TOMBSTONE]]) {
-    let now = Date.UTC(2026, 10, 12, 9);
-    const journal = undatedJournal(tombstones);
-    const remote = provider([ordinary]);
-    const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal, now: () => now });
-    const before = await cart.read();
-    assert.equal(
-      (await cart.apply(freshDesired(), { expectedFingerprint: before.fingerprint })).reason,
-      'mutation_unresolved',
-    );
-    assert.deepEqual(
-      journal.state?.abandoned,
-      tombstones.map((set) => ({ set, at: now })),
-      'the first read dates each entry',
-    );
-    now += 3 * DAY - 1;
-    assert.equal(
-      (await cart.apply(freshDesired(), { expectedFingerprint: before.fingerprint })).reason,
-      'mutation_unresolved',
-    );
-    now += 1;
-    const added = await cart.apply(freshDesired(), { expectedFingerprint: before.fingerprint });
-    assert.equal(added.status, 'applied');
-    assert.equal(journal.state, null);
-  }
+test('a tombstone expires three days after it was written (#371)', async () => {
+  let now = Date.UTC(2026, 10, 12, 9);
+  const journal = abandonedJournal(otherSets.map(tombstoneOf), now);
+  const remote = provider([ordinary]);
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal, now: () => now });
+  const before = await cart.read();
+  now += 3 * DAY - 1;
+  assert.equal(
+    (await cart.apply(freshDesired(), { expectedFingerprint: before.fingerprint })).reason,
+    'mutation_unresolved',
+  );
+  now += 1;
+  const added = await cart.apply(freshDesired(), { expectedFingerprint: before.fingerprint });
+  assert.equal(added.status, 'applied');
+  assert.equal(journal.state, null);
 });
 
 test('a late add of a tombstoned set within its lifetime is still refused (#371)', async () => {
@@ -2160,7 +2020,7 @@ test('a late add of a tombstoned set within its lifetime is still refused (#371)
 test('an explicit removal clears earlier tombstones; an ordinary Add does not (#371)', async () => {
   const tombstone = tombstoneOf(required(otherSets[0]));
   for (const removal of [false, true]) {
-    const journal = undatedJournal([tombstone]);
+    const journal = abandonedJournal([tombstone]);
     const remote = provider([ordinary, existing]);
     const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
     const before = await cart.read();
@@ -2219,7 +2079,6 @@ test('a sold-out add whose witness read meets a transient bot check is still a d
   assert.equal(refused.refusal, 422);
   assert.equal(refused.detail, 'Already sold out.');
   assert.equal(journal.state, null, 'nothing is left pending');
-  assert.equal(journal.flag, false);
   refuse = false;
   const retried = await cart.apply(freshDesired(), { expectedFingerprint: required(refused.cart).fingerprint });
   assert.equal(retried.status, 'applied', 'the next Add to cart dispatches the add again');
@@ -2246,7 +2105,6 @@ test('a refused add whose cart stays unreadable is reported as unknown and leave
       const refused = await cart.apply(lines(), { expectedFingerprint: before.fingerprint });
       assert.equal(refused.reason, 'mutation_unresolved', 'a refused add can land in part, so it is never "refused"');
       assert.equal(journal.state, null, 'no tombstone either');
-      assert.equal(journal.flag, false);
     }
     blocked = false;
     soldOutNow = false;
@@ -2254,7 +2112,6 @@ test('a refused add whose cart stays unreadable is reported as unknown and leave
     assert.equal(next.status, 'applied', 'the next Add proceeds with no repair');
     assert.equal(posts(remote.requests).filter(([url]) => url.endsWith('cart/add.js')).length, 7);
     assert.equal(journal.state, null);
-    assert.equal(journal.flag, false);
   }
 });
 
@@ -2308,7 +2165,6 @@ test('after a refused add that landed in part and met an unreadable cart, the ne
   const result = await cart.apply(freshDesired(), { expectedFingerprint: before.fingerprint });
   assert.equal(result.reason, 'mutation_unresolved', 'never reported as a refusal while a signed line may be there');
   assert.equal(journal.state, null, 'Shopify answered every write');
-  assert.equal(journal.flag, false);
   blocked = false;
   const seen = await cart.read();
   assert.equal(required(seen.customized[0]).quantity, 50, 'the buyer sees the landed line');

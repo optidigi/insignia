@@ -1,6 +1,6 @@
 import { LANGUAGE_OPTIONS, parseLanguagePreference, type SupportedLanguage } from '@insignia/ui-localization/core';
 import { useLocale } from './customer-locale';
-import { IconChevronDown, IconGlobe } from './legacy-icons';
+import { IconChevronDown, IconGlobe } from './icons';
 
 interface CustomerLanguagePickerProps {
   preference: SupportedLanguage | null;

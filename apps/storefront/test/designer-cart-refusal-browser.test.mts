@@ -7,6 +7,7 @@ import { blueShirtConfig } from './buyer-configs.mts';
 import {
   type AjaxItem,
   ajaxBody,
+  cartAnswer,
   createStorefrontTestServer as createServer,
   lineCarriers,
   previewPhoto,
@@ -188,7 +189,9 @@ async function withRefusedAdd(
         const quantity = items.reduce((sum, item) => sum + item.quantity, 0);
         const [group] = required(lastProposal).groups;
         return route.fulfill({
-          json: { groups: [{ ...group, variants: [{ variantId: '222', quantity }] }], repairRequired: false },
+          json: cartAnswer(body.lines as { key: string; variantId: string }[], [
+            { ...group, variants: [{ variantId: '222', quantity }] },
+          ]),
         });
       }
       if (path.endsWith('/quote-proposals')) {

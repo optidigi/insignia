@@ -255,18 +255,9 @@ export const BuyerAcceptedCartSchema = z.strictObject({
   buckets: z.array(BuyerCartBucketSchema).min(1).max(BUYER_CART_CAPACITY.variants),
   desired: BuyerDesiredGroupsSchema,
 });
-export const BuyerCartRestorationSchema = z.strictObject({
-  groups: z.array(BuyerDesiredGroupSchema).max(BUYER_CART_CAPACITY.variants),
-  quoteId: BuyerIdSchema.optional(),
-  repairRequired: z.boolean(),
-  /** Unchanged but past its valid-through day: renewal may restore it. */
-  renewable: z.boolean().optional(),
-  labels: z.record(z.string().max(128), label).optional(),
-});
 /** keep: this session can sign it again. gone: checkout refuses it and this session can't renew it.
  * named: anything else that can't be kept, also when the server isn't sure. */
 export const BUYER_CART_ITEM_STATES = ['keep', 'gone', 'named'] as const;
-/** Only on request: an older browser refuses these fields and would take a partial answer as the whole. */
 export const BuyerCartItemsSchema = z.strictObject({
   items: z
     .array(
@@ -290,7 +281,7 @@ export const BuyerCartItemsSchema = z.strictObject({
   renewable: z.boolean(),
 });
 export type BuyerCartItems = z.infer<typeof BuyerCartItemsSchema>;
-/** A server that doesn't know it answers for the whole cart. */
+/** Servers up to cddf4ee6 answer per item only when asked. Goes once no such server is a rollback target. */
 export const BUYER_CART_ITEMS_QUERY = 'items=1';
 export const BuyerConfirmationResultSchema = z.strictObject({
   id: BuyerIdSchema,
@@ -335,10 +326,7 @@ export function parseBuyerResponse(route: string, value: unknown): unknown {
   if (route === 'quote-proposals') return BuyerProposalSchema.parse(value);
   if (/^(?:quote-proposals\/[a-f0-9-]+\/accept|quotes\/[a-f0-9-]+\/renew)$/.test(route))
     return BuyerAcceptedCartSchema.parse(value);
-  if (route === 'cart-state')
-    return value !== null && typeof value === 'object' && 'items' in value
-      ? BuyerCartItemsSchema.parse(value)
-      : BuyerCartRestorationSchema.parse(value);
+  if (route === 'cart-state') return BuyerCartItemsSchema.parse(value);
   if (/^cart-applications\/[a-f0-9-]+\/confirm$/.test(route)) return BuyerConfirmationResultSchema.parse(value);
   if (/^designs\/[a-f0-9-]+\/restore$/.test(route)) return BuyerDesignRestorationSchema.parse(value);
   if (/^designs\/[a-f0-9-]+$/.test(route)) return BuyerDesignResultSchema.parse(value);

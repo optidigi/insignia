@@ -1,5 +1,5 @@
 import { useLocale } from './customer-locale';
-import { IconAlertTriangle } from './legacy-icons';
+import { IconAlertTriangle } from './icons';
 
 export function PrintQualityNote({ notes }: { notes: readonly string[] }) {
   const { t } = useLocale();

@@ -61,27 +61,6 @@ export function forgetBuyerSession(storage: BuyerSessionStorage | undefined, pro
   } catch {}
 }
 
-/**
- * Moves an unexpired per-tab session from `sessionStorage`, so its tab keeps owning the cart. Call
- * under the lock when the shared store is empty.
- */
-export function adoptTabSession(storage: BuyerSessionStorage | undefined, proxyBase: string) {
-  if (!storage || storage !== sharedBuyerStorage()) return undefined;
-  let tab: BuyerSessionStorage;
-  try {
-    tab = globalThis.sessionStorage;
-  } catch {
-    return undefined;
-  }
-  const value = readBuyerSession(tab, proxyBase);
-  if (!value) return undefined;
-  writeBuyerSession(storage, proxyBase, value);
-  try {
-    tab.removeItem(buyerSessionKey(proxyBase));
-  } catch {}
-  return value;
-}
-
 export async function withBuyerSessionLock<T>(proxyBase: string, work: () => Promise<T>): Promise<T> {
   const locks = typeof navigator === 'object' ? navigator.locks : undefined;
   return locks ? await locks.request(buyerSessionKey(proxyBase), work) : work();

@@ -240,7 +240,7 @@ test('required cart review is diagnosed as a finite expected class without leaki
           admitRequest: async () => {},
         },
       }).buyers,
-      cartState: async () => {
+      cartItems: async () => {
         throw Object.assign(new BuyerRejectedError('REVIEW_REQUIRED'), { cause: new Error(secret), payload: secret });
       },
     }),
@@ -273,7 +273,7 @@ test('only committed acceptance decline adds the finite outcome to compatible re
           admitRequest: async () => {},
         },
       }).buyers,
-      cartState: async () => {
+      cartItems: async () => {
         throw new BuyerAcceptanceDeclinedError();
       },
     }),
@@ -595,13 +595,13 @@ test('buyer-actionable conditions are specific 4xx responses logged at info as e
 });
 
 test('a rejection reason is public detail of the same mapped code, never the rejected data (#340)', async () => {
-  assert.deepEqual(await failure(new BuyerRejectedError('REVIEW_REQUIRED', 'set 1234 owned elsewhere', 'NOT_OWNED')), {
-    status: 409,
-    code: 'REVIEW_REQUIRED',
+  assert.deepEqual(await failure(new BuyerRejectedError('CAPACITY_EXCEEDED', '129 lines of set 1234', 'CART_LINES')), {
+    status: 422,
+    code: 'CAPACITY_EXCEEDED',
     retryable: undefined,
     retryAfter: null,
-    logged: [{ errorClass: 'ReviewRequired', level: 'info' }],
-    details: { reason: 'NOT_OWNED' },
+    logged: [{ errorClass: 'CapacityExceeded', level: 'info' }],
+    details: { reason: 'CART_LINES' },
   });
 });
 

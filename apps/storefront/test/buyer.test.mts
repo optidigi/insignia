@@ -4,6 +4,7 @@ import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import { createArtworkUpload } from '../../web/src/islands/artwork-upload.ts';
 import { createBuyerApi, readBuyerConfig } from '../src/buyer.ts';
 import { fetchBuyerConfig } from '../src/buyer-request.ts';
+import type { CartMutationIntent } from '../src/cart.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { jsonRecord, record, requestUrl, required } from './support.mts';
 
@@ -153,7 +154,7 @@ test('buyer and artwork API use one private capability and locale proxy prefix',
               sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
               expiresAt: new Date(Date.now() + 60000).toISOString(),
             }
-          : { groups: [], repairRequired: false },
+          : { groups: [], items: [], renewable: false },
       );
     },
   });
@@ -278,7 +279,7 @@ test('private session survives another instance without persisting design or URL
             sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
             expiresAt: new Date(Date.now() + 60000).toISOString(),
           }
-        : { groups: [], repairRequired: false },
+        : { groups: [], items: [], renewable: false },
     );
   await createBuyerApi({ proxyBase: '/apps/insignia', productId: '12', fetchImpl, storage }).private('cart-state', {});
   await createBuyerApi({ proxyBase: '/en/apps/insignia', productId: '13', fetchImpl, storage }).private(
@@ -316,7 +317,7 @@ test('a tab whose unused session expired server-side mints one replacement and r
     used.push(capability);
     return capability === 'stale.def'
       ? Response.json({ code: 'UNAUTHORIZED', message: 'Unauthorized' }, { status: 401 })
-      : Response.json({ groups: [], repairRequired: false });
+      : Response.json({ groups: [], items: [], renewable: false });
   };
   const api = createBuyerApi({ proxyBase: '/apps/insignia', productId: '12', fetchImpl, storage });
   await api.private('cart-state', {});
@@ -362,7 +363,7 @@ test('simultaneous product controls share one owner session before any private r
       });
     }
     caps.push(jsonRecord(String(init.body)).capability);
-    return Response.json({ groups: [], repairRequired: false });
+    return Response.json({ groups: [], items: [], renewable: false });
   };
   await Promise.all(
     [12, 13].map((id) =>
@@ -390,7 +391,7 @@ test('tabs opening together create one shared session, and every tab follows the
       });
     }
     used.push(jsonRecord(String(init.body)).capability);
-    return Response.json({ groups: [], repairRequired: false });
+    return Response.json({ groups: [], items: [], renewable: false });
   };
   const [first, second] = [tabStorage(values), tabStorage(values)].map((storage) =>
     createBuyerApi({ proxyBase: '/apps/insignia', productId: '12', fetchImpl, storage }),
@@ -424,7 +425,7 @@ test('an expired or malformed stored session is removed and replaced', async () 
             expiresAt: new Date(Date.now() + 60000).toISOString(),
           });
         used.push(jsonRecord(String(init.body)).capability);
-        return Response.json({ groups: [], repairRequired: false });
+        return Response.json({ groups: [], items: [], renewable: false });
       },
     });
     await api.private('cart-state', {});
@@ -455,7 +456,7 @@ test('an exhausted session quota keeps its reason on the port error; other 429s 
     assert.equal(error.reason, reason, JSON.stringify(body));
   }
 });
-test('advisory cart fingerprints are bounded hashes and uncertainty persists across locales', async () => {
+test('advisory cart fingerprints are bounded hashes, and a running cart change is known in every locale', async () => {
   const { advisoryFingerprint, cartJournal } = await import('../src/buyer.ts');
   assert.equal(await advisoryFingerprint('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   const values = new Map<string, string>();
@@ -463,8 +464,20 @@ test('advisory cart fingerprints are bounded hashes and uncertainty persists acr
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),
   };
-  cartJournal(storage, '/nl/').writeUnresolved(true);
-  assert.equal(cartJournal(storage, '/en/').readUnresolved(), true);
+  // The flag that Shopify versions 47 and 55 also read, as they leave it during a write.
+  values.set('insignia-cart-unresolved-v2', '1');
+  const digest = 'a'.repeat(64);
+  const intent: CartMutationIntent = {
+    version: 2,
+    phase: 'pending',
+    before: digest,
+    goal: digest,
+    quote: digest,
+    abandoned: [{ set: digest, at: 1 }],
+  };
+  cartJournal(storage, '/nl/').writeIntent(intent);
+  assert.deepEqual(cartJournal(storage, '/en/').readIntent(), intent);
+  assert.equal(values.get('insignia-cart-unresolved-v2'), '0', 'it can’t block a page of an earlier version later on');
 });
 test('browser rejects malformed successful responses and validates geometry before state', async () => {
   const api = createBuyerApi({
