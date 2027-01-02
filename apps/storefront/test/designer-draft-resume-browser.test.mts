@@ -4,6 +4,7 @@ import type { BrowserContext, FrameLocator, Page } from 'playwright';
 import { chromium } from 'playwright';
 import { blueShirtConfig as config } from './buyer-configs.mts';
 import {
+  cartAnswer,
   createStorefrontTestServer as createServer,
   lineCarriers,
   previewPhoto,
@@ -13,6 +14,7 @@ import {
   serverPort,
 } from './support.mts';
 
+type CartGroup = { variants: { variantId: string; quantity: number }[]; [field: string]: unknown };
 const SESSION_KEY = 'insignia-buyer-session:/apps/insignia';
 const LATEST_KEY = 'insignia:selected-design-latest:v1:/apps/insignia:111';
 
@@ -24,7 +26,7 @@ async function withStorefront(
     drafts: Map<string, { capability: string; value: unknown; compatibility?: string }>;
     restores: string[];
     previews: string[];
-    cartGroups: unknown[];
+    cartGroups: CartGroup[];
   }) => Promise<void>,
   offered = config,
 ) {
@@ -54,7 +56,7 @@ async function withStorefront(
     const drafts = new Map<string, { capability: string; value: unknown; compatibility?: string }>();
     const restores: string[] = [];
     const previews: string[] = [];
-    const cartGroups: unknown[] = [];
+    const cartGroups: CartGroup[] = [];
     const carrier = required(lineCarriers([{ variantId: '222', unitMinor: '3000' }], { set: 9 }).carriers[0]);
     await context.route('**/*', (route) =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort('blockedbyclient'),
@@ -104,7 +106,8 @@ async function withStorefront(
           },
         });
       }
-      if (path.endsWith('/cart-state')) return route.fulfill({ json: { groups: cartGroups, repairRequired: false } });
+      if (path.endsWith('/cart-state'))
+        return route.fulfill({ json: cartAnswer(body.lines as { key: string; variantId: string }[], cartGroups) });
       if (path.endsWith('/quote-proposals')) {
         const groups = (body.groups as unknown[]) ?? [];
         return route.fulfill({
@@ -592,7 +595,7 @@ test('a design whose Add to cart reached Shopify, but not its answer, is not off
     const page = await openPage();
     await buildToReview(await openDesigner(page));
     await expectEventually(() => drafts.size > 0, 'the eager review saves the draft');
-    cartGroups.push(required([...drafts.values()].at(-1)).value);
+    cartGroups.push(required([...drafts.values()].at(-1)).value as CartGroup);
     assert.notEqual(await page.evaluate((key) => localStorage.getItem(key), LATEST_KEY), null);
     const other = await context.newPage();
     await other.goto(page.url());
@@ -615,7 +618,7 @@ test('a design one tab added is not offered again after another tab continued an
       await prompt(ui).waitFor({ state: 'detached' });
     }
     assert.equal(drafts.size, 1);
-    cartGroups.push(required([...drafts.values()].at(-1)).value);
+    cartGroups.push(required([...drafts.values()].at(-1)).value as CartGroup);
     const ui = second.frameLocator('iframe:not([hidden])');
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await ui.getByRole('button', { name: 'Review', exact: true }).last().click();

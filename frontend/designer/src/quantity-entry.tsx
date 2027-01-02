@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
+import { IconX } from './icons';
 import { itemCount } from './item-count';
-import { IconX } from './legacy-icons';
 import { LiveMessage } from './live-message';
 import { enteredQuantity, isValidQuantity, type Quantities } from './model';
 import { type QuantityCell, quantityLayout } from './quantity-layout';

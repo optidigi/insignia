@@ -260,15 +260,10 @@ test('the authoritative draft save rejects dropped/rebound review links and sele
   }
 });
 
-test('a fabricated deleted review cannot detach a live unassigned Method from future inherited defaults', async () => {
+test('a fabricated deleted review cannot detach a live Method from future inherited defaults', async () => {
   const prior = selected();
-  required(required(prior.methodBindings.print).review).reason = 'unassigned';
-  required(required(prior.methodBindings.print).review).assignmentKey = sha256CanonicalJson({
-    assignment: 'manual',
-    assigned: false,
-  });
   const proposed = structuredClone(prior);
-  required(required(proposed.methodBindings.print).review).reason = 'deleted';
+  required(prior.methodBindings.print).review = null;
   required(required(proposed.methodBindings.print).review).decision = 'keep';
   const core = fixtureCore({
     methodCatalog: {
@@ -297,7 +292,7 @@ test('a fabricated deleted review cannot detach a live unassigned Method from fu
   );
 });
 
-test('a library Method publishes on any product whatever its legacy tag rule, and a stored unassigned review never blocks publication', {
+test('a library Method publishes on any product whatever its legacy tag rule', {
   skip: !process.env.DATABASE_URL,
 }, async () => {
   const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
@@ -391,54 +386,7 @@ test('a library Method publishes on any product whatever its legacy tag rule, an
       /Complete customer previews are unavailable/,
     );
     assert.equal(captures, 1);
-    const legacy = structuredClone(draft);
-    required(required(legacy.selectedSetup).methodBindings.print).review = {
-      reason: 'unassigned',
-      catalogVersion: '1',
-      decision: 'pending',
-      assignmentKey: 'a'.repeat(64),
-    };
-    await core.transactions.run(async (tx) =>
-      assert.equal(
-        (
-          await core.configs.updateDraft(tx, {
-            shopId: tenant,
-            configId,
-            expectedVersion: '1',
-            schemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
-            draftValue: legacy,
-          })
-        ).kind,
-        'updated',
-      ),
-    );
-    assert.deepEqual(
-      selectedPublicationProblems(legacy).map(({ message }) => message),
-      [],
-    );
-    await assert.rejects(
-      service.publish(actor, 'gid://shopify/Product/111', {
-        configId,
-        draftVersion: '2',
-        idempotencyKey: 'publish-legacy-unassigned-review',
-        authority: sha256CanonicalJson(scope),
-      }),
-      /Complete customer previews are unavailable/,
-    );
-    assert.equal(captures, 2);
     assert.equal(preparations, 0);
-    assert.deepEqual(
-      await service.save(actor, 'gid://shopify/Product/111', {
-        configId,
-        draftVersion: '2',
-        draft: legacy,
-        idempotencyKey: 'save-legacy-unassigned-review',
-        authority: sha256CanonicalJson(scope),
-      }),
-      { kind: 'saved', draftVersion: '3' },
-    );
-    const saved = MerchantDraftSchema.parse(required(await core.configs.getConfig(tenant, configId)).draftValue);
-    assert.equal(saved.selectedSetup?.methodBindings.print?.review, null);
   } finally {
     await core.close();
   }

@@ -29,10 +29,6 @@ const message = {
   title: 'A message from Shopify wasn’t processed',
   what: 'It failed or came too late.',
 };
-const access = {
-  title: 'Access to a store wasn’t renewed',
-  what: 'Insignia can’t read orders or change products at this store.',
-};
 const refused = {
   title: 'Insignia lost access to a store',
   what: 'Shopify refuses our access, or a permission is missing.',
@@ -94,7 +90,6 @@ const CLASSES: Record<RuntimeErrorClass, Story> = {
   },
   QueueStartupError: start,
   ProcessingError: message,
-  RefreshError: access,
   TransientPayloadExpired: message,
   WebhookQueueExhausted: message,
   TransientPayloadExpiredUnresolved: message,
@@ -186,7 +181,6 @@ const EVENTS = {
   worker_queue_fault: background,
   worker_queue_fault_exit: background,
   webhook_process_failed: message,
-  refresh_process_failed: access,
   queue_job_rejected: { title: 'Background work failed', what: 'A regular task didn’t finish.' },
   offline_credential_reauth_required: refused,
   offline_credential_refresh_refused_fleet: {

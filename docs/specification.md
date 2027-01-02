@@ -8,7 +8,7 @@ Insignia is a public Shopify app for product customization. The merchant chooses
 
 **Supported:** one-time purchases from the Online Store cart, for stores on any Shopify plan, in every active Market and every currency Shopify offers. A company buyer pays the company's own Shopify garment price ([§5.3](#company-buyers-shopify-b2b)).
 
-**Not supported:** Buy-now and other express buttons on the product page, POS, headless storefronts, subscriptions, quote requests, volume prices or quantity rules for companies, and new prices after an order was edited. An unsupported route must never sell a product that requires customization without it, or at another price than the signed one.
+**Not supported:** Buy-now and other express buttons on the product page, POS, headless storefronts, subscriptions, quote requests, volume prices or quantity rules for companies, and new prices after an order was edited. Shopify's **Buy again** on a past order adds the plain product, without its customization, and checkout refuses it while it requires customization. An unsupported route must never sell a product that requires customization without it, or at another price than the signed one.
 
 Shopify owns payments, fulfillment, cancellations, refunds, returns and inventory. Insignia has no production management.
 
@@ -85,13 +85,15 @@ Signing in to the admin isn't permission for every action. A valid App Proxy sig
 
 **Trust in Shopify's fields.** Checkout trusts the app-owned policy in Shopify and correct Function inputs, never a mark from the buyer. A policy that is incomplete, malformed, pending, contradictory or of another installation refuses that product, and only that product. If all of a product's Insignia fields disappear, or go back to older values together, outside a publish, a required product can be sold plain until that is noticed. Accepted: such an incident is prevented, detected and contained, but a sale isn't undone. Asking for a publish, recording it, Shopify's acknowledgement, the read-back and going live are separate states; only the last makes a revision effective, and prices already accepted keep their terms.
 
+**Limits of a setup:** 16 views, 32 placements, 32 methods, 64 decoration sizes and 250 variants. A larger one can't be published.
+
 ### 3.2 Geometry
 
 A placement is stored as a rectangle in normalized image coordinates: its center and its largest width and height, never pixels or Konva nodes. The whole rectangle must fit in the image. Invalid geometry is refused when it is written, never silently corrected.
 
 A decoration size is scaled to fit inside the rectangle, per view and variant, and then the artwork is fitted with its own aspect ratio.
 
-**Measuring is optional.** A view without a measurement, or whose image changed after it was measured, publishes no physical size, and nothing shows or claims one. The Designer, the upload page and the order page then show position and relative size on the photo, and the production sheet gives the size's name and says that the photo wasn't measured. A physical size is never kept from an earlier draft or publication.
+**Measuring is optional.** It is done on the view's main photo, also when variants have photos of their own. A view without a measurement, or whose image changed after it was measured, publishes no physical size, and nothing shows or claims one. The Designer, the upload page and the order page then show position and relative size on the photo, and the production sheet gives the size's name and says that the photo wasn't measured. A physical size is never kept from an earlier draft or publication.
 
 The renderer tells a missing image, missing geometry and a valid empty placement apart.
 
@@ -134,13 +136,13 @@ A purchase snapshot holds what was made and paid, tied to one Shopify order and 
 
 Amounts and quantities that identify nobody are kept apart from the design and the artwork, which can be erased. Erasing leaves a mark and never changes the amounts, nor asks for new artwork.
 
-An order's design is `PENDING_ARTWORK` until every placement has usable artwork, then `READY`. `ARTWORK_LOCKED` exists only on old orders: they refuse new artwork, nothing locks an order anymore, and there is no unlock.
+An order's design is `PENDING_ARTWORK` until every placement has usable artwork, then `READY`. `ERASED` means that its design was deleted ([§10.4](#104-retention-and-erasure)). `ARTWORK_LOCKED` exists only on old orders: they refuse new artwork, nothing locks an order anymore, and there is no unlock.
 
-Customers can add missing artwork, and change what they sent until the store has taken it, through a [private link](architecture/customer-artwork-integration.md). Later replacements are the merchant's. A replacement never overwrites: earlier originals stay visible until they are deleted ([§10.4](#104-retention-and-erasure)).
+Customers can add and change artwork [after the order](#artwork-after-the-order). A replacement never overwrites: earlier originals stay visible until they are deleted ([§10.4](#104-retention-and-erasure)).
 
 ## 4. Pricing engine
 
-The price of one unit is the garment's Shopify price plus the decoration price of every chosen placement, all in the buyer's currency. Ten garments of €20 with a €3 front and a €6 back cost €290, before Shopify's discounts, tax and shipping. There are no setup costs, quantity tiers or prices per currency.
+The price of one unit is the garment's Shopify price plus the decoration price of every chosen placement, all in the buyer's currency. Ten garments of €20 with a €3 front and a €6 back cost €290, before Shopify's discounts, tax and shipping. There are no setup costs, quantity tiers or prices per currency. The calculation can be simplified, but the stored prices of older quotes and their checks stay.
 
 **Every active Market and currency is allowed.** Which countries a store sells to is Shopify's business. The garment price is Shopify's price for the buyer's country; country, Market and currency are signed with it. The browser only claims a country: a set for another country is refused at checkout unless the garments cost the same there ([§5.4](#54-expiry-replay-and-renewal)). A currency Insignia doesn't know, or one without a rate, fails clearly and leaves ordinary lines alone.
 
@@ -155,19 +157,19 @@ The merchant enters decoration prices in the store's currency. A buyer who pays 
 **The rate** is Shopify's own. It comes from the `auditTrail` of a contextual price, which lists how Shopify made that price: the Market's percentage, then the conversion, then the conversion fee, then a rounding. Only that order is accepted.
 - The conversion is the one multiplication that changes the currency.
 - The fee is the multiplication directly after it, from 1 up to 1.05. No such step means no fee.
-- Any other shape gives no rate. Neither does a rate that doesn't explain the converted amount beside it, apart from rounding: Shopify then shows the rate itself rounded.
+- Any other shape gives no rate. Neither does a rate that doesn't explain the converted amount beside it, apart from rounding: Shopify then shows the rate itself rounded. A garment with a price of zero can't confirm a rate, so its rate is accepted unchecked; refusing it would stop stores that sell a free garment with paid decoration.
 - A Market's percentage and its rounding apply to Shopify's price only, never to a decoration price.
 
 **Where it is read.** First from the price that the quote or configuration reads anyway. A garment with a fixed price in the buyer's currency shows no rate, and a company's prices are skipped because a catalog markup looks like the fee. Then one more read looks at up to 50 other products for the same country. Its answer is shared for 60 seconds per installation and country, also when it shows no rate, because the read is expensive and any visitor can cause it.
 - **No rate:** the buyer gets `UNSUPPORTED_MARKET`, and the log says `CURRENCY_RATE_UNAVAILABLE`.
-- **Different rates in one read:** the rate just changed, nothing is chosen and the buyer gets the retryable `BUSY`.
+- **Different rates in one read:** the rate just changed, nothing is chosen and the buyer gets the retryable `BUSY`, for up to a minute because that answer is shared too.
 - **A failed read** is a temporary failure, never a missing rate.
 
 There is no other source, no stored rate and no rate for the merchant to enter.
 
 **Rounding.** Each decoration price is converted by itself (price × rate × fee, exactly) and rounded once, half up, as Shopify rounds. After that amounts are only added, so what the Designer shows adds up to what is signed and paid. Zero stays zero. Example: €5.00 and €3.50 at 0.837687 with a fee of 1.02 are £4.27 and £2.99; with a garment of £105.48 the unit costs £112.74.
 
-**One calculation.** The public configuration already holds converted amounts, by the same function as the quote; the Designer never converts. They are reused with the prices for 30 seconds per product, country and Market. Acceptance and renewal read price and rate again and compare the resulting amounts: a new rate that changes no amount needs no new review. A signed line keeps its price until it expires.
+**One calculation.** The public configuration already holds converted amounts, by the same function as the quote; the Designer never converts. Acceptance and renewal read price and rate again and compare the resulting amounts: a new rate that changes no amount needs no new review. A signed line keeps its price until it expires.
 
 **The record.** A quote and its order keep both currencies, each decoration price as entered and as paid, the rate, the fee and where the rate came from. The order page shows a conversion as "Customization: EUR 5.00 at 0.854441 = GBP 4.27".
 
@@ -182,7 +184,7 @@ One Ed25519 signature covers a header that commits to all lines of the set. Ever
 **The signer is separate.** Only its process holds the wrapping keys and reads private keys. It is a container of its own, reachable only through a Unix socket that web mounts read-only.
 - It signs only an exact v3 header, for the installation's active key within that key's window, issued within one day of today (UTC).
 - It creates pending keys and returns only the public half, and wraps stored keys again under a new wrapping key.
-- It limits the rate per shop, and logs only scope, key, outcome and duration.
+- It signs at most 120 times a minute per shop, with bursts of 60, and logs only scope, key, outcome and duration.
 - When it is unavailable there are no quotes: the buyer gets an error that can be retried.
 
 ### 5.2 Adopted v3 wire contract
@@ -200,7 +202,7 @@ Both Functions check every customized line:
 3. **One set per cart.** Every customized line carries the same header.
 4. **The line:** exact encoding, an index within the set and proof of membership. An index repeats only when checkout [split one line](architecture/CART-LINE-V3.md#split-lines).
 5. **The variant** must be the signed one, without a selling plan.
-6. **Bounds:** at most 64 customized lines, 500,000 units of each, and 200 cart lines once one is customized, with checked arithmetic. While the live Functions are earlier ones, the [earlier limits](architecture/CART-LINE-V3.md#limits) hold.
+6. **Bounds:** the [limits](architecture/CART-LINE-V3.md#limits) on customized lines, units and cart lines, with checked arithmetic.
 7. **The price.** Validation also compares the price that actually resulted, before discounts, with the signed price.
 
 Quantity isn't signed: any part of the set, at any quantity within the bounds, is valid at the signed unit prices. A buyer who removes the marker from an optional product simply buys it plain. A required product can't be bought without a signature.
@@ -213,8 +215,8 @@ A customer who buys for a company pays the company's own garment price from Shop
 
 - **The Functions decide.** A set is signed for one company location, or for buyers without one, and is refused for anyone else ([company prices](architecture/CART-LINE-V3.md#company-prices)).
 - **The server** asks Shopify for the price at the location the storefront names. That name proves nothing, so the storefront also sends the garment prices the page showed, and the server quotes only when they equal Shopify's exactly. Otherwise it refuses without saying why. A right guess is confirmed, so a session gets at most 20 refusals ([limits](#82-state-model)).
-- **The storefront** gets `company-location` from the theme's Liquid, never who the customer or company is. The prices come from Shopify's `/products/<handle>.js` in the company's own session. The configuration names the handle only when the page asks for it (`company=1`) and the release profile's `maxLineFlags` is 3.
-- **Refused:** a product with volume prices or a quantity rule for that company, a product outside its catalog, and every product while the handle is missing. Customize then explains it in its own sentence, before any session; Settings doesn't offer that sentence for editing. The product editor doesn't name this limit (owner, 25 December 2026: no rare cases there). When such a product is already in the cart, the Designer names it as the item to remove, because the whole cart is signed together.
+- **The storefront** gets `company-location` from the theme's Liquid, never who the customer or company is. The prices come from Shopify's `/products/<handle>.js` in the company's own session. The configuration names the handle only when the page asks for it (`company=1`).
+- **Refused:** a product with volume prices or a quantity rule for that company, a product outside its catalog, and every product while the handle is missing. Customize then explains it in its own sentence, before any session; Settings doesn't offer that sentence for editing. The product editor doesn't name this limit. When such a product is already in the cart, the Designer names it as the item to remove, because the whole cart is signed together.
 - **Cart.** Items signed for another location, or added before logging in as a company, need a review, which signs them at the right prices. They are never renewed.
 - **Limits.** Shopify's page gives hundredths, so a company price with a third decimal counts as shown when it is less than one hundredth away; quote and checkout use the exact price. A product sold only to companies stays unavailable, because the stock check asks as a visitor.
 - **Payment terms.** The order is recorded with its design at creation. The automatic email about missing artwork waits for full payment; the merchant can share the upload link before that.
@@ -240,7 +242,7 @@ Within those days a set can be used again, for several orders. Nothing marks it 
 
 **Another country or Market.** Checkout accepts a set in every country where Shopify's price for each customized garment is the signed one, to the last smallest unit; the Market isn't compared. [Other countries at the same garment price](architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price) owns this rule and its one accepted gap. Elsewhere checkout refuses and the cart asks for a review. An expired set may be renewed for the new country if the currency and everything else are unchanged and the items are available there. The new header then records the new country, and the order is matched against that.
 
-**The cart notice** names the country or currency when the cart's currency isn't the signed one, because checkout then refuses at any price. Otherwise it looks at the price in the cart: when that isn't the signed one and the buyer is in another country, it names the country as the likely cause. A set whose days are over in every time zone gets the notice too.
+**The cart notice** names the country or currency when the cart's currency isn't the signed one, because checkout then refuses at any price. Otherwise it looks at the price in the cart: when that isn't the signed one and the buyer is in another country, it names the country as the likely cause. A set whose days are over in every time zone gets the notice too. Just after the last valid day Shopify can still show the saved price, so the first visit to the cart can say nothing. Checkout refuses, and the next visit renews the prices.
 
 When the browser shows a page as it was left, such as with Back from checkout, the storefront reads the cart again and reloads the page if it needs a review, because the page may still have the old country. It doesn't while the Designer is open or a renewal runs.
 
@@ -297,7 +299,7 @@ Shopify manages the installation, with the scopes from the app TOMLs. The embedd
 
 A web process may reuse an online grant for one staff session for at most five minutes, and only while at least 30 seconds of it remain. It may reuse what it knows about the installation for less than 30 seconds, so an uninstall or scope change in Shopify works within that time. Every reuse is also compared with the installation in the database, and a difference drops both. A staff-sensitive (`fresh`) request reuses neither.
 
-A request that reuses a check of at least 20 seconds old also starts one new check in the background, so an active session rarely waits for it. A failed background check changes nothing and isn't taken as an uninstall, because Shopify can refuse a token for other reasons. A request past the 30 seconds always checks for itself. Nothing runs without requests.
+A request that reuses a check of at least 20 seconds old also starts one new check in the background, so an active session rarely waits for it. A failed background check changes nothing and isn't taken as an uninstall, because Shopify can refuse a token for other reasons. A request past the 30 seconds always checks for itself. Nothing runs without requests. An idle editor asks every 25 seconds, so its checks stay in the background; coming back to its tab can still make it wait for one.
 
 #### The shop's offline token
 
@@ -326,7 +328,7 @@ Web creates it when it is first needed and the scope is granted, at most once pe
 | `write_app_proxy` | The storefront's connection to the server |
 | `unauthenticated_read_product_listings` | The stock check per country. Until a store's staff approve it, the shop-wide Admin check is used |
 
-There are no optional scopes. Insignia doesn't ask for scopes that write orders, inventory, fulfillment, themes or subscriptions. It doesn't ask for `read_all_orders` either: the normal access covers the last 60 days, which is enough for webhooks and the catch-up read. Later events on an older order therefore depend on the webhook alone, and a refused read never means that the order was deleted. Access to protected customer data is a separate Shopify approval.
+There are no optional scopes. Insignia doesn't ask for scopes that write orders, inventory, fulfillment, themes or subscriptions. It doesn't ask for `read_all_orders` either, though installations from before 19 November 2026 may still hold it: the normal access covers the last 60 days, which is enough for webhooks and the catch-up read. Later events on an older order therefore depend on the webhook alone, and a refused read never means that the order was deleted. Access to protected customer data is a separate Shopify approval.
 
 ### 6.2 Function installation and projections
 
@@ -397,7 +399,7 @@ The app TOMLs own the webhook list: orders created, paid and updated, refunds cr
 
 **Payment.** Only Shopify's status `PAID` means paid, not a sum of payments. The first read that finds it stores the time of first full payment once: the last successful payment between the order's creation and that read, or else the creation. That time plans the one email about missing artwork. An order first read after a refund therefore has none.
 
-**Refunds and edits.** Refunds add facts and never change recorded prices or lines. A staff edit that keeps every recorded line is stored with the current count per line. Any other edit, and an order edited before it was matched, needs review. An edit never counts as a newly approved customization.
+**Refunds and edits.** Refunds add facts and never change recorded prices or lines. A staff edit that keeps every recorded line is stored with the current count per line. Any other edit, and an order edited before it was matched, needs review. An edit never counts as a newly approved customization. In Shopify's **Edit order** staff can remove units of an Insignia line or the line itself, but "+" does nothing on it.
 
 #### 6.5.1 Product presence marking
 
@@ -421,7 +423,7 @@ Insignia sells three monthly plans through Shopify App Pricing. There are no usa
 
 Downloading original artwork and a production sheet per order are on every plan. There is no trial, because Free is the way to try the app.
 
-Shopify's managed pricing holds the prices and listing texts. The repository holds which plan has which features ([entitlement policy](../deployment/m8-journey/monthly-plan-entitlement-policy-candidate.json)) and the shown names and prices ([Billing reader](../apps/web/src/server/admin/billing.ts)), so a new price must change in both places ([rollout](../deployment/m8-journey/monthly-plan-rollout.md)). The merchant changes plan on Shopify's own page, opened from Settings → Billing. The current subscription counts until Shopify says that the change is effective; coming back from that page proves nothing. An older contract, such as a yearly one, keeps its terms.
+Shopify's managed pricing holds the prices and listing texts. The repository holds which plan has which features ([entitlement policy](../deployment/m8-journey/monthly-plan-entitlement-policy-candidate.json)), the plans' names ([Billing reader](../apps/web/src/server/admin/billing.ts)) and the shown prices (`LIST_PRICES` in [`billing-view.ts`](../packages/contracts/src/v1/billing-view.ts)), so a new price must change in Shopify and there ([rollout](../deployment/m8-journey/monthly-plan-rollout.md)). The merchant changes plan on Shopify's own page, opened from Settings → Billing. The current subscription counts until Shopify says that the change is effective; coming back from that page proves nothing. An older contract, such as a yearly one, keeps its terms.
 
 #### Features given or taken per store
 
@@ -431,24 +433,11 @@ Insignia's owners can give or take artwork after checkout, copying a setup, batc
 2. Otherwise the plan, when it has the feature.
 3. Otherwise who else gets the feature: nobody (the default), the stores we marked as test stores, a share of stores, or everyone.
 
-- **Paused.** The dashboard names who loses a feature before it is paused, and who gets it back before it is resumed. While a feature is paused, only a plan gives it: a store that has it by its own exception, a share, everyone or our mark doesn't have it then. Nothing else is changed, so resuming it gives it back to exactly the stores that would have it now. An exception that takes the feature away still does.
-- **Nothing without a plan.** This changes what a current, recognized subscription gives. An inactive, unknown or outdated one still gives nothing.
-- **A share** is a whole percentage from 1 to 99. Each store has a fixed place from 0 to 99 per feature, calculated from the feature's name and the store's internal ID, and has the feature when its place is below the share. So a larger share only adds stores, each feature picks others, a new store can fall into it, and a store that leaves the plan has the same place as before. The stores we marked have the feature too. A store that only Shopify calls a development store is never part of a share.
-- **Taking a feature away is a downgrade.** Live products, signed carts and orders behave as after a smaller plan. A change counts from the next request, because only the subscription is read from memory. An end date gives merchants no notice beforehand.
-- **Many stores at once.** The dashboard gives a feature to at most 100 chosen stores, changes its end date, or takes it back. One function says beforehand what that does to each store ([`storeOutcome`](../packages/application/src/entitlement/feature-stores.ts)). It is one transaction over all of them, refused as a whole when a store, the feature or the group is no longer as it was shown.
-  - Giving writes one exception per store. It leaves alone a store that has the feature by its plan, that has its own exception, that has no plan or whose plan we don't know, and one that removed Insignia.
-  - Taking back ends what was given. An exception that takes the feature away stays.
-  - An end date is proposed when the feature belongs to a plan, two months ahead. The stores get no message.
-- **Groups.** A group is a name on hand-picked stores, for the dashboard only (`store_groups`, `store_group_members`). It gives nothing by itself: a store that joins or leaves one keeps what it has. The dashboard only offers to give a new store what the others in the group have from us. Changes of a group aren't in the log, and groups never go to PostHog. A store's erasure takes it out, but doesn't delete a group that it leaves empty, so a group's name should not name a store or a person.
-- **Since when** a store has a feature, and with which group it was given, is read from `operator_changes` ([`featureStart`](../packages/application/src/entitlement/feature-stores.ts)). Another end date doesn't start it again, and a pause in between is told apart. Earlier plans aren't kept with their features, so for a feature by plan nobody knows, nor when the log doesn't lead to what is stored now.
-- **Billing** names the plan and its price only, never a feature given on top. Its answer to the admin's screens says what the store may use.
-- **Records.** `feature_settings`, `store_exceptions` and `test_stores` are changed only from the dashboard, never by web or worker. Each change adds a line to `operator_changes`: who, what, the old and new value, why, and the group when stores were given a feature by group. The line has only the group's ID: a new name shows there too, and a deleted group shows none. No reason is asked for what we do about a problem, nor for giving a feature, its end date and taking it back: there the stores or their group say enough. What is about a store goes with its [erasure](architecture/shop-erasure-reinstalled-shops.md).
-- **Test stores.** A store is a test store when we marked it (`test_stores`) or Shopify says it is a development store. Shopify tells this each time the app reads its installation (`shop.plan.partnerDevelopment`), and the newest answer counts, because a store built for a client can become a real one. No answer changes nothing and stops nothing. Shopify says no for some development stores and for its reviewers' stores, so our mark stays needed. Only our mark gives early access to a feature: other agencies' development stores don't get it.
-  - `installation_generations.development_store` holds Shopify's answer. An erasure deletes our mark and keeps one yes/no there: whether the store was a test store. After a reinstall that counts until Shopify's next answer.
-- **Last known plan.** `store_plans` keeps the last plan Shopify told us per store and when, for the dashboard and usage events. Web writes it when Billing, publishing or the buyer path asks Shopify: a change at once, the same plan once a day. A store that nobody asked about for a day is looked at in the background, one store every 30 seconds per web process and each store at most once a day. It also keeps whether the plan costs money: not with a price of zero or a full discount without an end, but yes during a trial of a paid plan. It grants nothing, and usage statistics being off doesn't stop it. While it isn't known, also after a reinstall until Shopify answers again, the dashboard says so and never shows a feature as on.
-  - *Until when it pays.* `stops_at` is the end of the period when Shopify says that a paid plan is cancelled (`cancelAtEndOfCycle`) or becomes Free (`pendingUpdate`). It is empty again once the store goes on.
-- **Plan changes.** `plan_changes` keeps one row per real change, for the income of the past: when, from and to which plan, and whether each costs money. The database adds it in the transaction that saves the plan. A paying store that uninstalls gets one to no plan; one that returns starts again from no plan. A store that had a plan when counting began, with migration 124, has a first row without a "from". Erasing the store empties its ID in these rows and leaves the day and whether it was a test store, so the sums stay.
-- **Why a store left.** `installation_generations.uninstall_reason` holds the merchant's choice in Shopify's list as one of [our codes](../packages/contracts/src/v1/uninstall-reason.ts). What the merchant wrote is never asked for. Web asks Shopify's Partner API within a minute after the uninstall, and then every 6 hours until it knows, the store is erased or 30 days passed. That is apart from the uninstall and the erasure, which never wait for it. Words that we don't know count as "other".
+**Nothing without a plan.** This changes what a current, recognized subscription gives. An inactive, unknown or outdated one still gives nothing.
+
+**Taking a feature away is a downgrade.** Live products, signed carts and orders behave as after a smaller plan. A change counts from the next request, because only the subscription is read from memory. An end date gives merchants no notice beforehand. Billing names the plan and its price only, never a feature given on top; its answer to the admin's screens says what the store may use.
+
+[The owners' dashboard](architecture/owners-dashboard.md#features-per-store) has the rules for a share, a pause, groups and many stores at once, what a [test store](architecture/owners-dashboard.md#test-stores) is, and [what is kept](architecture/owners-dashboard.md#plans-and-why-stores-leave) about a store's plans and why it left.
 
 The server enforces this at publishing, new quotes, acceptance and renewal. Copying a setup and batch exports are conveniences that only the admin's screens limit. Signed carts, orders and stored artwork keep working after a plan change.
 
@@ -465,22 +454,6 @@ A plan can include a limited number of customizable products (`includedProducts`
 **What the merchant sees.** Home and Products show one message while the plan leaves published products out: before a smaller plan starts, with the day in the store's time zone, and afterwards until the store owner has chosen, or again when a chosen product was deleted or taken off. Without a plan it offers one. When everything fits, or Shopify didn't answer, nothing is shown. The Products list says "Stays available", "Available until" with the day, or "Unavailable".
 
 **Choosing.** One window lists the published products, best sellers first, with a search over all. It opens from the message, from a selection on Products, and from the publish dialog when the plan is full, with the editor's product in it. Only the store owner sees it and can choose. A save names the choice it started from, so a choice made meanwhile is never overwritten.
-
-#### Order counts and the production sheet
-
-**What is counted.** The order page and the sheet count what was ordered minus the units Shopify refunded or removed, per line and variant. Shipped units still count, because Insignia doesn't read them; so the number is called "items". The orders list and Home show the same from the worker's last read. A line or design with nothing left is marked as not to be made and asks for no artwork. The sheet and the card on Shopify's order page leave out a color or design with nothing left; only when nothing is left at all do they stay complete, marked as such. An order under review shows no counts.
-
-**Edited orders.** When staff edited an order in Shopify and every recorded line is still on it, Shopify's current counts are shown. The order page and every page of the sheet name the day of the last edit.
-
-**No sheet.** The order page asks Shopify for counts and edits on every read. When Shopify doesn't confirm them there is no sheet: a failed read, a missing line, an unknown edit date, or an edit that the worker hasn't checked. An order older than 60 days, which Shopify no longer returns, keeps the stored counts unless an edit is known.
-
-**Hold for a payment check.** The sheet says so until Shopify calls the order paid, and after a refund unless three things hold: the first full payment was stored, the counts include exactly the refunded units, and Shopify calls the order partially refunded (or refunded with nothing left). An edited order is held again once money went back. A refund of only an amount changes no count; the sheet says "Refunded" with the sum. Two things are accepted: a later refund whose money is still pending doesn't bring the hold back, and neither does one that returns more than its units cost. An artwork ZIP has no counts, so it keeps the warning while one of its designs has nothing left to make.
-
-**The sheet's layout.** Each product starts on its own page with its variants, quantities and total. Then follows each side: the photo with its prints, and for each print the place, method, "Decoration size:" and "Artwork size:". The artwork size is the logo's own, in centimetres, or "Not measured. Check the size." A side isn't split over pages unless its prints don't fit. Product numbers match the artwork files, and a hold or edit is named on every page. In the ZIP, one logo used on several placements of a design is one file that names each of them.
-
-**The order note** of the customer stands on the first page, as plain text. After 300 characters or 12 lines it says "Read the full note in Shopify." The note is read for each sheet and never stored or logged. When that fails, the sheet still prints and says "Order note not loaded. Check Shopify."
-
-**Low resolution.** A PNG or JPEG that prints below 72 pixels per inch gets a yellow **Low resolution** label on the order page and a line on the sheet, with its own pixels and those for a sharp print (100 per inch). It is judged on the size that is really printed. There is none without a measured size or for a vector file. It blocks nothing.
 
 ### 6.7 Trial, inactive contract and historical access
 
@@ -529,7 +502,7 @@ Astro owns routing, authorization and rendering: every page is a file, and there
 
 **Reading ahead.** While the online exchange runs, a publish already starts reads that change nothing: the subscription, and the first photos for the preview. They count only when the exchange confirms the same person with edit rights, for the same shop, installation, product and draft version. A subscription read is used for at most 30 seconds. A refusal can wait up to about 13 seconds for a read that can't be cut short. A read-ahead never makes another photo inspection fail as busy.
 
-**Saving and publishing in the editor.** Publish sends the save and then the publish, without a read between them. The save asks for the saved view (`X-Insignia-Save-Result: view`), and the editor checks in it the draft version, the stored setup and whether publishing is allowed. Only the answer `202 {kind:'accepted', state:'ACTIVE', revisionId}` settles the publish at once. After any other answer the editor reads the state first, so it never shows Published too early.
+**Saving and publishing in the editor.** Publish sends the save and then the publish, without a read between them. So a publish that is refused, for a full plan for example, still leaves the draft saved. The save asks for the saved view (`X-Insignia-Save-Result: view`), and the editor checks in it the draft version, the stored setup and whether publishing is allowed. Only the answer `202 {kind:'accepted', state:'ACTIVE', revisionId}` settles the publish at once. After any other answer the editor reads the state first, so it never shows Published too early.
 
 **One look at the store per publish.** Before its first write a publish makes the [store check](#store-check), with the shop's offline token (§6.1). That look serves every step that starts while it stays valid for another 7 seconds (`PUBLICATION_STEP_RELEASE_LEAD_MS`), more than the largest step takes; the latency test enforces that. A later step looks again first. Without a good look nothing is written: the request prepares the store once more and tries again, and if that doesn't help the merchant gets the reason.
 
@@ -537,7 +510,7 @@ Astro owns routing, authorization and rendering: every page is a file, and there
 
 ### 7.2 Screens and use cases
 
-**Limited staff.** What someone can't use at all is left out, and what they may see but not change is grey. The screens only follow the server's answers and are never the security boundary; while a right is unknown, everything shows as for full staff.
+**Limited staff.** What someone can't use at all is left out, and what they may see but not change is grey. The screens only follow the server's answers and are never the security boundary; while a right is unknown, everything shows as for full staff. For up to 5 minutes after a permission was taken away, a page can say that it couldn't be loaded instead of naming the permission; Shopify refuses the data at once.
 - **Without the Products permission** (403 `READ_PERMISSION_REQUIRED`) Home, Products, the product editor, Methods, Translations and Billing show one calm notice (`ProductAccessNotice`): which permission is missing and that the store owner can give it. Home has no storefront setup, and Settings has only the personal language and Help. There is no retry and no way to start a product setup.
 - **Without the Orders permission** (403 `ORDERS_PERMISSION_REQUIRED`) Home, Orders and the order page show the same kind of notice.
 - **With permission to view but not edit products** Configure product is grey on Home, with the reason above it, and on Products, where copying and removing a setup are gone.
@@ -575,7 +548,7 @@ The **App permissions** page is not listed in Settings; Home links to it when ac
 
 **Requests.** The browser never decides the tenant, the staff member or a private file name. The server derives production data and prices itself instead of trusting what the page sends. A 401 is tried once more with a fresh token. A failure without an answer is held back for up to 5 seconds while the page is leaving, because a navigation cancels its requests.
 
-**Saving.** Leaving or discarding with unsaved work asks first. A save whose result is unknown stays tied to its exact request until that is settled, and discarding can't clear it. Version checks and idempotency keys keep this right across reloads, conflicts and lost answers.
+**Saving.** Leaving or discarding with unsaved work asks first. Shopify stops a click on a link while its save bar shows, before the app sees it, so after Discard the merchant clicks the link again. A save whose result is unknown stays tied to its exact request until that is settled, and discarding can't clear it. Version checks and idempotency keys keep this right across reloads, conflicts and lost answers.
 
 **Look.** New ordinary controls use Polaris. The approved editor, table and chart controls keep their own HTML. The storefront and Designer never import Polaris.
 
@@ -588,6 +561,18 @@ The [Designer README](../frontend/designer/README.md) owns the parts, the ports,
 ### 8.1 Bootstrap and visual reference
 
 The app embed places Customize automatically for every published product that requires customization, and shows cart review and repair. The merchant turns it on once; the theme's code isn't edited. The section block is an optional other place for the button. Neither gives permission to buy: the server and the Functions decide.
+
+#### Customize in place of the buy buttons
+
+**Customize takes the place of buying.** For a published product the embed replaces that product's Add to cart, Buy now, sticky and quick-add controls with one Customize button. It changes only that product's own forms, follows variant changes and sections that the theme editor replaces, and puts everything back when it no longer applies. A temporary failure never brings the plain purchase back. Ordinary products keep their controls, and other lines and the normal checkout stay as they are.
+
+**A manual block wins** over automatic placement, and there is never a second button. It is the way out for a theme whose controls the embed can't place in with certainty; Horizon and Dawn are the reference themes. Insignia doesn't claim to work on every custom surface.
+
+**Style.** The button looks like the theme's own main button. The theme editor can change its text, style, width, colours, border and spacing, and those choices are kept.
+
+**After Add to cart** the Designer closes and the cart page in the buyer's language opens, only when Shopify confirmed the change. The same goes for a confirmed removal. Closing by hand, or a pending or unclear change, never opens it, and checkout is never started.
+
+**Showing isn't selling.** What the Designer needs to open is separate from permission to buy: it opens without reading signing keys or the store's app and Functions, and quote, acceptance, renewal and cart changes make their own checks. A published product without complete prices and variants can't be opened. The text for a product that isn't set up differs from the one for a cart that needs repair.
 
 #### When Customize is available
 
@@ -623,11 +608,13 @@ Escape does exactly what Close does. An open dialog closes first. An edited desi
 
 #### In the Designer
 
-**Start.** A new design starts with the variant and quantity from the product form: 1 when the theme has no readable quantity, 0 when no variant is chosen or it isn't for sale. The quantity stays within the theme's `min` and `max`. Until the buyer changes it, it isn't unsaved work, follows the product page, and moves along to another colour. A resumed design or one from the cart keeps its own quantities.
+**Start.** A new design starts with the variant and quantity from the product form: 1 when the theme has no readable quantity, 0 when no variant is chosen or it isn't for sale. The quantity stays within the theme's `min` and `max`. Until the buyer changes it, it isn't unsaved work, follows the product page, and moves along to another colour. A resumed design or one from the cart keeps its own quantities. Start a new customization begins from the product page again.
+
+The product form is read by what themes have in common: `form[action*="/cart/add"] [name=id]`, and otherwise `?variant=` in the address. A theme without either starts on the first colour, or on that of a draft that the buyer just discarded.
 
 **Sold out in Quantities.** A choice says **Sold out** only when Shopify reports the variant unavailable for the whole store. One that only the theme reports as unavailable may just not be offered in this Market: it shows a dash, or "Unavailable" in the short list. A combination that doesn't exist shows a dash.
 
-**Cart limit in Quantities.** A cart holds 64 customized lines ([32 with earlier Functions](architecture/CART-LINE-V3.md#limits)), and each option with a quantity is one. Over that, Quantities says what there is too much of and how many fields to clear, counting the designs already in the cart. It says colors, sizes or both when only those differ between the filled fields, options for anything else, and that the cart is full when this product alone would fit. It never blocks a step. One option takes at most 500,000 pieces, typed with or without the thousands separators of the page's language.
+**Cart limit in Quantities.** A cart holds 64 customized lines ([limits](architecture/CART-LINE-V3.md#limits)), and each option with a quantity is one. Over that, Quantities says what there is too much of and how many fields to clear, counting the designs already in the cart. It says colors, sizes or both when only those differ between the filled fields, options for anything else, and that the cart is full when this product alone would fit. It never blocks a step. One option takes at most 500,000 pieces, typed with or without the thousands separators of the page's language.
 
 **Printed size.** When the product was measured, the Designer shows the printed size of the buyer's artwork ("30 × 18 cm"), or "Up to 30 × 24 cm" without artwork. It is the same calculation as the production sheet (`@insignia/visualizer/fit`), rounded to half a centimetre; "Up to" rounds down. A size below half a centimetre and a product that wasn't measured show nothing.
 
@@ -643,7 +630,7 @@ A decoration that costs nothing says **Included**, not zero.
 - The row names its line by Shopify's key or number. When one contradicts the cart, no row gets a link.
 - Otherwise the theme must show the cart's variants in the cart's order, with as many rows per variant as there are lines, or all those lines are one signed line that a discount split.
 
-When the line has left the cart meanwhile, the page loads again, so a link never opens another design.
+When the line has left the cart meanwhile, the page loads again, so a link never opens another design. An edit that wasn't applied comes back with its quantities, unless the quantity in the cart changed since: then the cart's count.
 
 **Without a link** on the cart page, one button **Edit customized items** stands above checkout. Other pages have no such button. When something needs attention, every page shows a box with the reason and **Review customized items**.
 
@@ -667,9 +654,8 @@ The server keeps an unfinished design, so a reload, another page or another tab 
 
 **Limits:** a refusal for too many requests a minute pauses saving for a minute, or for the time that `Retry-After` gives, up to five minutes. Only the session's lifetime limit, or a 429 that isn't clearly the temporary one, stops saving until the page is reloaded, so that saving never uses up what a quote or Add to cart needs.
 
-**Continue your customization?** A new design asks this when the session's latest draft for the product has artwork or a quantity. Continue restores it; Start a new customization discards it. A draft whose choices are no longer offered is discarded, and the Designer says so. Opening again on the same page keeps the open design without asking.
+**Continue your customization?** A new design asks this when the session's latest draft for the product has artwork or a quantity. Continue restores it; Start a new customization discards it. Drafts store IDs only, so outside the tab that knows the file name a restored artwork is called "Artwork", in the buyer's language. A draft whose choices are no longer offered is discarded, and the Designer says so. Opening again on the same page keeps the open design without asking.
 
-<a id="product-changed"></a>
 #### The product changes while customizing
 
 Preparing a price and Add to cart read the product as it is now. When it was published again, or its price or stock changed, the open Designer follows it.
@@ -707,7 +693,7 @@ A session is an unguessable value for one shop and its own designs. The server s
 | POST `/v1/quote-proposals` | All customized items of the cart → a quote with its hash, amounts and end |
 | POST `/v1/quote-proposals/:id/accept` | The hash and an idempotency key → the accepted quote and the signed lines |
 | POST `/v1/quotes/:id/renew` | New signatures for the original accepted request in the current country, or 409 `REVIEW_REQUIRED`. The storefront puts them on the cart's current lines and quantities |
-| POST `/v1/cart-state` | Whether the signed lines in the cart need repair (expired, invalid, more than one set) and whether they can be renewed. With `?items=1` an answer per line ([below](#cart-items-that-cant-stay)). The cart page offers Renew only when this answer says so |
+| POST `/v1/cart-state` | An answer per signed line in the cart ([below](#cart-items-that-cant-stay)) and whether the cart can be renewed. The cart page offers Renew only when this answer says so |
 | POST `/v1/cart-applications/:id/confirm` | What the cart holds after a change. Never proof of payment |
 
 **Uploads.** The client lets an upload run as long as it makes progress. It tries one that stalled for 20 seconds or dropped again, three attempts in all; a refusal is final. It also repeats its requests to Insignia after no answer, a 5xx or `BUSY`, three attempts in all. Asking for an upload address has no idempotency key and counts toward the limits, so without an answer it is repeated only once.
@@ -719,7 +705,6 @@ Shopify's app proxy replaces every 5xx with a bare 500, while 4xx answers pass t
 | Condition | Status | `code` |
 |---|---|---|
 | Product published again, price or selection changed, sold out | 409 | `REVIEW_REQUIRED`; with `acceptanceOutcome: "declined"` after a stored refusal |
-| `cart-state`: this session doesn't own the line's set, or can't read it as its own anymore | 409 | `REVIEW_REQUIRED`, reason `NOT_OWNED`, or `NOT_OWNED_EXPIRED` when checkout certainly refuses the line: another generation or epoch, an unknown, revoked or closed key, or its last day has passed in the shop's time zone. It never says whether the set exists |
 | Unknown country, Market ID or currency, or no exchange rate ([§4.1](#41-decoration-prices-in-another-currency)) | 422 | `UNSUPPORTED_MARKET` |
 | Artwork expired, refused, or not usable for as long as the quote | 409 | `ARTWORK_EXPIRED` |
 | Position not allowed, or outside the movement area of a chosen variant | 422 | `POSITION_INVALID` |
@@ -727,7 +712,7 @@ Shopify's app proxy replaces every 5xx with a bare 500, while 4xx answers pass t
 | Configuration without a country | 400 | `COUNTRY_REQUIRED` |
 | The plan doesn't allow it | 403 | `ENTITLEMENT_DENIED`; the configuration adds reason `NOT_IN_PLAN` when that is certain ([§8.1](#81-bootstrap-and-visual-reference)) |
 | More customized lines or pieces than [the limits](architecture/CART-LINE-V3.md#limits), or 200 cart lines in total; or a cart with more than 256 different artworks or about 120 kB of design data | 422 | `CAPACITY_EXCEEDED`; reason `CART_LINES` except for the first |
-| Too many uploads by this owner | 429 + `Retry-After` | `RATE_LIMITED` |
+| Too many uploads by this buyer session or upload link ([§12.2](#122-verification-policy)) | 429 + `Retry-After` | `RATE_LIMITED` |
 | More than 60 writes a minute in this session | 429 | `RATE_LIMITED` |
 | A lifetime limit of this session ([§8.2](#82-state-model)) | 429 | `RATE_LIMITED`, reason `SESSION_QUOTA` |
 | Too many sessions for this visitor | 429 + `Retry-After` | `SESSION_RATE_LIMITED` |
@@ -753,7 +738,7 @@ Only Retry repeats a request: after a failed review a new quote, after a failed 
 | `RATE_LIMITED` | Too many requests, with the wait when known | Retry, after the wait. At upload: the upload limit and its wait, or from an hour on the 24 hours that an upload counts, with Close |
 | `SESSION_QUOTA` | The limit of this session is reached | Close |
 | `SESSION_RATE_LIMITED` | The session limit and the wait | Close |
-| `REVIEW_REQUIRED` | The product changed, check your choices | Retry prepares the quote again. At Add to cart nothing was stored, and the new terms are shown at once. With a sold-out variant: Edit quantities. A new publication is followed in place ([above](#product-changed)) |
+| `REVIEW_REQUIRED` | The product changed, check your choices | Retry prepares the quote again. At Add to cart nothing was stored, and the new terms are shown at once. With a sold-out variant: Edit quantities. A new publication is followed in place ([above](#the-product-changes-while-customizing)) |
 | Another tab is changing the cart | The cart is being updated elsewhere | Retry, without signing again unless the cart changed |
 | Shopify refused the cart change | Shopify's explanation, or that this quantity isn't available, or a neutral text | Retry, with a new quote |
 | Shopify refused and Insignia undid a part of the change, or couldn't confirm the change and undid it | Our own text: this quantity isn't available and nothing was added, or we couldn't confirm the update and undid it | Retry, with a new quote |
@@ -776,7 +761,6 @@ When the signed country of the cart differs from the storefront's, the cart noti
 
 The configuration's prices and texts are reused for 30 seconds per product, country and Market, so shown prices can be that old; quote and acceptance read them again. Reads that aren't reused are limited per shop (60 at once, then 2 per second; more gives 429).
 
-<a id="cart-items-that-cant-stay"></a>
 #### Cart items that can't stay
 
 Every Add signs all customized items of the cart as one set, so an item that can't be signed again leaves the cart. The server answers per customized line:
@@ -802,7 +786,7 @@ A failed draft save never blocks the review; the buyer can then only reopen an e
 
 #### Admin requests
 
-**While Shopify is busy** the admin answers 409 `BUSY` only when nothing can have happened: while signing in, or for a read. A command that may have had an effect answers 503. The pages repeat a `BUSY` request by themselves after 2 and then 5 seconds. A write that stays busy forgets its key, so the merchant can simply save again.
+**While Shopify is busy** the admin answers 409 `BUSY` only when nothing can have happened: while signing in, or for a read. A read is safe to repeat, so an error inside Shopify counts as busy there too. A command that may have had an effect answers 503. The pages repeat a `BUSY` request by themselves after 2 and then 5 seconds. A write that stays busy forgets its key, so the merchant can simply save again.
 
 **A save without an answer** is sent once more after 2 seconds, with the same key and content. Publishing and taking customization off never are. If that fails too, the edits stay on the page and it says so.
 - The next save or publish first settles the open save with its own key and then stores the newer edits. A 409 means that someone else saved; nothing is overwritten.
@@ -830,7 +814,7 @@ Acceptance checks the quote's hash and end, the live publication, the plan, the 
 
 <a id="store-check"></a>
 
-**Store check.** Signing and publishing each read the store's own Admin API and compare the answer with the selected release profile ([`runtime-release-profile.ts`](../packages/shopify/src/runtime-release-profile.ts)). One request returns everything. All of this must hold, in an answer at most 30 seconds old at the moment of signing or writing:
+**Store check.** Signing and publishing each read the store's own Admin API and compare the answer with the selected release profile ([`runtime-release-profile.ts`](../packages/shopify/src/runtime-release-profile.ts)). One request returns everything. All of this must hold, in an answer at most 30 seconds old at the moment of signing or writing. That limit is deliberate; don't stretch it for speed:
 
 - **Installation:** the profile's app (ID and client ID), and the installation this shop is stored with.
 - **Scopes:** every scope in `REQUIRED_SCOPES`. Extra ones don't matter.
@@ -856,7 +840,7 @@ The storefront changes only customized lines, one application at a time across t
 
 1. **Add first.** It adds the new lines in one request, reads the cart to see that exactly those arrived, and only then removes or resizes the old ones. A refused or interrupted add therefore never costs the buyer an item. Old and new lines side by side are allowed for a moment; checkout requires one set.
 2. **Name lines by their latest key.** Shopify's line key changes when a discount starts or stops, and a write with an old key lands on another line of that variant. So every write takes the key from the last answer, and no two writes name the same line.
-3. **Not enough stock for both.** Adding first needs the stock twice. After a 422 the storefront replaces old lines of the same variant in place, adds the rest, and then removes what is left. No line is removed before its replacement exists.
+3. **Not enough stock for both.** Adding first needs the stock twice. After a 422 the storefront replaces old lines of the same variant in place, adds the rest, and then removes what is left. No line is removed before its replacement exists. When stock is tight, Shopify can still refuse.
 
 **Refused.** A 4xx means that Shopify refused. The storefront compares the cart with how it was and undoes what Shopify kept of the write. It reports a refusal only when the customized lines are back as they were. What Shopify does, as measured:
 - `cart/change.js` above the stock answers 422 and still writes: the line gets the new properties and what stock is left, and older lines of the variant can leave the cart, ordinary ones too. It can also answer 200 while other lines of the variant left.
@@ -898,7 +882,7 @@ PostgreSQL is the record of everything Insignia decides. Code uses Kysely with e
 
 - **Tenants.** Every tenant table has `shop_id`, and foreign keys prevent links across shops. There is no schema or database per merchant.
 - **Installations.** A shop has one identity and a generation per installation, of which at most one is active.
-- **Secrets** are stored only encrypted, with the version of their wrapping key. The secret behind usage IDs ([§13.3](#133-usage-events)) opens nothing and is stored as it is. Buyer sessions are stored as a hash with an end.
+- **Secrets** are stored only encrypted, with the version of their wrapping key. The secret behind [usage IDs](architecture/usage-statistics.md#events-of-stores) opens nothing and is stored as it is. Buyer sessions are stored as a hash with an end.
 - **Configuration.** One per product, with a versioned draft. A published revision never changes and holds copies of the method's defaults, not links.
 - **Artwork.** Merchant photos and buyers' artwork are stored and kept separately.
 - **Quotes.** An accepted quote, its signed claims and its bytes never change, so an answer can be repeated. A cart change is only a state, never proof of a price.
@@ -930,6 +914,7 @@ The database itself enforces what must be unique: a product's configuration, a r
 | Unfinished upload | 24 hours |
 | Drafts and artwork that nobody ordered | 7 days |
 | A design that was added to a cart, with its artwork | 90 days, because a company's draft order can be approved weeks later. An order on the last day still leaves about three months to make it |
+| Webhook bodies; their minimal facts | 7 days; 180 days ([details](delivery/shopify-erasure-retention.md#webhook-bodies)) |
 | Backups | Every night, encrypted before they leave the server, at most seven days. What passed its deadline since then is removed again after a restore |
 
 - A signed offer never outlives its artwork. When the artwork ends too soon, the buyer uploads it again or, where allowed, chooses to send it later.
@@ -943,17 +928,18 @@ The database itself enforces what must be unique: a product's configuration, a r
 
 **Erasure can be repeated** in the database and in R2 without harm. Sessions of an ended installation can't be used from that moment and are deleted in small steps. A restored backup stays closed until every erasure and deadline since then was applied again.
 
-**Visitor addresses.** The limit of 60 new sessions an hour per visitor uses only the last entry of `X-Insignia-Client-Chain`. A Cloudflare rule sets that header from what Shopify's proxy sent, and removes any copy from the client. IPv6 counts per /64. Only a keyed hash is stored per shop, with the times of the last hour; the row goes one hour after its last session. The address itself is never stored, logged or shown. Without a trusted address there is no limit per visitor, but the shop's ceilings still apply.
+**Visitor addresses.** The limit of 60 new sessions an hour per visitor uses only the last entry of `X-Insignia-Client-Chain`. A Cloudflare rule sets that header from what Shopify's proxy sent, and removes any copy from the client. IPv6 counts per /64. Only a keyed hash is stored per shop, with the times of the last hour; the row goes one hour after its last session. The address itself is never stored, logged or shown. Without a trusted address there is no limit per visitor, but the shop's limits still apply: 600 new sessions a minute and 100,000 active ones.
 
 ## 11. Worker and job method
 
-Three things do the background work:
+Four things do the background work:
 
-- **Two queues,** for Shopify webhooks and offline-token refreshes; [`queue-contract.ts`](../apps/worker/src/queue-contract.ts) holds their policy.
-- **The reconciliation loop** ([`reconciliation.ts`](../apps/worker/src/reconciliation.ts)), every 30 seconds: maintenance, order recovery and discovery, and the check for deleted products, each as its own pass.
+- **One queue,** for Shopify webhooks; [`queue-contract.ts`](../apps/worker/src/queue-contract.ts) holds its policy.
+- **The reconciliation loop** ([`reconciliation.ts`](../apps/worker/src/reconciliation.ts)), every 30 seconds, in four separate passes: maintenance; order recovery and discovery; deleted products and leftover product fields; and statistics at PostHog.
 - **The artwork inspector** on the host ([`artwork-main.ts`](../apps/worker/src/artwork-main.ts)), apart from the rest so that uploads never delay orders.
+- **Timers in web:** the [email about missing artwork](../deployment/customer-artwork-email/README.md), at most one a minute; the [last known plans and the reasons for leaving](architecture/owners-dashboard.md#plans-and-why-stores-leave); and the cleanup of the visitor limit.
 
-Web itself reconciles the subscription, the Functions and the installation when a request needs them.
+Web also checks the subscription, the Functions and the installation when a request needs them.
 
 | Work | Counts once per | When it fails |
 |---|---|---|
@@ -976,7 +962,7 @@ Jobs carry IDs and versions, never artwork, secrets or customer data. They check
 
 ### 12.1 Upload and immutable promotion
 
-1. Check the session, the declared type and size, the limits per owner and the shop's ceilings. An upload counts as unfinished until its address ends.
+1. Check the session, the declared type and size, and the [limits on uploads](#122-verification-policy). An upload counts as unfinished while its address is valid or its file waits for inspection.
 2. Give an address for one new private file in quarantine. Browser checks and CORS are no protection.
 3. After the upload, queue the inspection and read the file into an isolated place.
 4. Inspect **those exact bytes**: length, hash, real type, size in pixels, SVG policy, decoding and a preview.
@@ -996,6 +982,18 @@ Accepted are SVG, PNG and JPEG. The original is kept byte for byte and never rep
 | Inspection | 20 seconds, 15 seconds of CPU, 1024 MiB of memory without swap |
 
 The heaviest valid files at 50 megapixels need about 630 MiB: progressive CMYK JPEG, interlaced 16-bit PNG and an SVG around a photo. An ordinary JPEG needs about 220 MiB and one second. A change of these limits never changes artwork that was already accepted.
+
+**How much can be uploaded:**
+
+| | By one buyer session, or through one [upload link](#artwork-after-the-order) | By a whole shop |
+|---|---|---|
+| Files in 24 hours | 100 | 5,000 |
+| Size in 24 hours | 300 MiB | 5 GiB |
+| Unfinished at once | 5 | 200 |
+| Stored | | 200 GiB |
+| Over it | 429 `RATE_LIMITED` | 503 `UNAVAILABLE` |
+
+The artwork that a merchant adds to orders counts only toward the shop's limits.
 
 **SVG** is refused when it has entities, scripts, event handlers, references to files or other sites, external fonts or styles, or unlimited expansion. References inside the file are allowed within limits. One DOCTYPE is allowed before the first element, only as plain `svg` or with W3C's public name and address, without an internal part; nothing opens that address. Embedded images count toward the same limits, and one above about 7 MB is refused. Drawing uses a restricted copy.
 
@@ -1048,94 +1046,21 @@ Health checks separate a running process, the database, a recent worker pass and
 
 ### 13.3 Usage events
 
-Insignia reports to PostHog (EU) which steps stores take, and how often shoppers use the Designer per store and day, to see where they stop. Only the server does this; an admin page reports what it alone knows to `POST /api/admin/events`. [`usage-events.ts`](../packages/contracts/src/v1/usage-events.ts) is the closed list of events, each with the question it answers.
+Insignia reports to PostHog (EU) which steps stores take, and how often shoppers use the Designer per store and day, to see where they stop. Only the server does this. [Usage statistics](architecture/usage-statistics.md) has the rules: what counts, shoppers, [errors](architecture/usage-statistics.md#errors), limits and deletion.
 
-- **What is sent:** fixed codes, counts and yes/no. Never a name, address, domain, Shopify or shop ID, title, order detail, file, artwork, wording or token, nor a hash of one. The only exception is the staff member's hash below.
-- **Who it is about.** A store has a random ID and a random secret in `store_analytics`. A staff member is a hash made with that secret. Events without staff belong to the store itself. PostHog gets no visitor address and looks up no location.
-- **No effect on the work.** An event never delays, fails or changes a request or a job. Events wait in limited memory and may be lost; losses are logged at most once an hour, with the number of failures and not of events: one can be a whole batch. Without a project key nothing is sent.
-- **Once.** An event is reported when the change is stored. A repeated request or an order that is read again doesn't count. A filter, a search and the reason of a link to the plans (`plans_asked`) count once until the page is loaded again, and our card on Shopify's order page once per store and UTC day.
-- **A publish** (`product_published`) also says whether it is the first of that product, how many placements, methods, sizes and photos it has, whether its photos are measured, and whether artwork can follow after checkout. These are read after the publish is done; when they can't be read, the event is lost.
-- **From an admin page** the server accepts only the page's own events, one per request, and takes the store and staff member from the session. The answer is always the same and empty. The page waits for nothing, tries nothing again and stores nothing. While the server doesn't track, it sends nothing. When the server refuses one of our events, the log gets its name (`usage_event_refused`), for each event at most once an hour and never what was in it. The same goes for [the website](#the-website).
-- **Shoppers.** Except for a crash of the Designer (below), only daily totals per store (`designer_day_counted`): how often the Designer opened, which step was reached, how often it ended in the cart or was left, and refused files and errors by reason. Opening, steps, cart and leaving are also counted for phones and for computers (an iPad is a computer). Further totals: the time to open of a page's first opening, in three groups; the Designer's language, when it is one of our six; openings with a saved design or from the cart; openings that showed the low-resolution note, and how many of those ended in the cart; starting new instead of continuing; and designs added with several placements or with artwork to follow. The Designer sends one code from a closed list, with these details from closed lists, or the place of a crash, to `POST /v1/usage` under the app proxy: no ID, product, cart, price, storage or cookie of ours, so nothing links two reports. The page waits for nothing and never tries again. It reports only after a configuration answer with `X-Insignia-Usage`, so an older server gets none, and with details only when that says 2. An older Designer sends none, so a share of these details is taken of the phone and computer totals together. The answer is always empty. A visitor may make 30 reports a minute and a store 600, counted only in memory. Merchants' previews and the theme editor don't count. `designer_days` holds the totals per UTC day. The worker takes a finished day out before it sends it, so a day can get lost but is never sent twice.
-- **Test stores.** Each event says whether the store is a [test store](#features-given-or-taken-per-store). Web saves Shopify's answer before it reports an install.
-- **Features.** With a known plan, each event also says yes or no for `feature_artwork_after_checkout`, `feature_copy_setup` and `feature_production_tools`: what the store may use when the event is sent, by its [last known plan, the feature's setting and its exception](#features-given-or-taken-per-store). A store without a plan has none of them. While its plan isn't known, they are left out.
-- **What counts as an error.** Shopify or PostHog not answering (throttled, a timeout, a network failure or a 5xx) in work that is tried again by itself is a warning in the log, and an error once it lasts: 10 minutes for reading new orders. So is a refused token (401), because at an uninstall Shopify revokes it just before we hear of it. Any other refusal is an error at once, also a 403, which can mean a blocked store but also our own access. A store that is itself out of use never is, however long it lasts: Shopify's 402 (frozen), 423 (locked) or 404 (closed). The dashboard shows it. An error at once is also a merchant's or shopper's action that failed.
-- **Errors.** Every error-level log line of web and worker, a crash of either, and a crash of our own script in an admin page or the Designer goes to PostHog's error tracking ([`error-report.ts`](../packages/observability/src/error-report.ts)). It has the kind of error, our fixed codes, the place in our code (file, function, line; in an admin page also that line of our source), the time, the app version and, where it is known, the store's random ID, plan, features and whether it is a test store. Never the error message, an address, a staff ID or anything of a shopper. With a store it follows that store's choice. What fails before the store is known, or is about no single store, goes without a store and without its choice, and belongs to nobody. A browser reports each place once per page and five at most, and only for a file of ours on the stack: a theme's or another app's error is not ours. **A Designer crash is an event of its own**, apart from the daily totals, which also count it as `error_crashed`. It says that a crash happened in this store at this time and where in our code, with the ID of Shopify's theme asset version, and has no shopper ID: two crashes can't be linked to one shopper. Each error goes out once an hour per store, at most 10 different ones per store and 100 per part of the app. When the same error goes out again, `repeats` says how often it was held back since, and the dashboard adds these up. So its number is a minimum: what was held back after the last report, or before a restart, isn't in it.
-- **Off.** A store can turn it off in Settings; it is on by default. The sender reads that choice (`merchant_preferences.usage_statistics`) together with the store's ID, for every event from web and worker. So nothing is sent and no row is made while it is off or can't be read, also not for an event that was still waiting there. Events that the PostHog client already has can still leave in the next seconds, or once PostHog can be reached again. On again uses the same ID, and what happened in between is never reported, with two exceptions: a changed plan that Insignia first sees afterwards, and, when it is on again within the hour, how often an error was held back. Turning it off also deletes the daily totals that weren't sent yet. Earlier events stay in PostHog for about two years, and the store's random IDs until its erasure.
-- **Erasure.** [Shop erasure](architecture/shop-erasure-reinstalled-shops.md) deletes the row with its daily totals and records the random ID for deletion in the same transaction. A day later the worker has PostHog delete the store's persons and their events; PostHog deletes only events that arrived before that request. The persons go soon, the events about 9 days later. The job ends when PostHog lists no person of the store and no longer reports the events of the last request as pending. It doesn't search for the events itself. An event that a process could only send after more than a day stays there without a person; that small risk is accepted. The monitor reports a job that takes over 14 days. A store that returns before its erasure keeps its ID; after it, it gets a new one.
-- **Whether it still works.** Error mails go through PostHog, so when nothing arrives there, no mail says so. The worker therefore sends `statistics_pulse` at its start and every hour, about no store. PostHog passes it on to the [alert Worker](../deployment/alerts/README.md#a-pulse-through-posthog), which mails when it hears none for 6 hours.
-- **Shoppers who get stuck.** When the worker sends a store's finished day, it also logs the error `designer_day_stuck` for that store if the Designer opened 100 times or more and nothing reached the cart, or if it failed to open 20 times or more and more often than it opened. Quiet stores and stores with statistics off never give one. All stores share one issue in PostHog, so while it is open a second store sends no mail.
+- **What is sent:** fixed codes, counts and yes/no. Never a name, address, domain, Shopify or shop ID, title, order detail, file, artwork, wording or token, nor a hash of one. The only exception is a hash of the staff member, made with a secret of that store.
+- **Shoppers** are only daily totals per store, and a crash of the Designer without a shopper ID. Nothing links two reports.
+- **No effect on the work.** An event never delays, fails or changes a request or a job, and may be lost. Without a project key nothing is sent.
+- **A store can turn it off** in Settings; it is on by default. While it is off nothing is sent, and what happened then isn't reported later, with [two small exceptions](architecture/usage-statistics.md#turning-it-off).
+- **Erasing a store** also deletes its events at PostHog.
 
 #### The website
 
-insigniacustomizer.com is counted in two ways, never added together. Without the build setting `PUBLIC_STATISTICS_KEY` there is neither: no question, no cookie, nothing sent. The same holds at any other address than our own.
-
-- **Everyone: counts without a cookie or ID.** The page sends one code from a closed list ([`site-events.ts`](../packages/contracts/src/v1/site-events.ts)) to `POST /api/site/events`, each once until it is reloaded, with the page, language, kind of website they came from, and whether statistics were allowed. Among them are the links in the menu and on the help page, our email address being copied, and a demo that doesn't open. An address that doesn't exist counts as the page `missing`, without the address; PostHog doesn't start there, also after a yes. Our server adds phone or computer and the country. They go to the stores' project as `site_…`, without a store, so no number of a store, error or mail reads them. The answer is always empty. One address may make 60 a minute and 1,000 a day, all together 300 a minute and 20,000 a day, so that they can't push out the stores' events and errors. That is counted only in memory; bots don't count. The switch on the privacy page, to object, stops them.
-- **A crash of our own script on the website** goes to the same address, without a page or visitor: the kind of error and the place in our code. It follows the same limits and switch, and the road of all [errors](#133-usage-events), without a store. Crashes of one kind are one error, because anyone can make one up.
-- **Only after a yes: PostHog in the browser,** in a PostHog project of its own, because its key is public: with the stores' key anyone could put errors in the owners' list. Both projects are in one organization and share its limits. That is accepted: a flood can stop the counting and the error reports of both, never the app. The code comes from our own address and the data goes through `e.insigniacustomizer.com`. It follows pages, clicks, click maps, loading times, time per section (`web_sections_read`) and the codes above as `web_…`, and records the visit. Only with Marketing it also gets the `utm_…` of an address and the website that the visitor came from; without it they are taken away before PostHog starts. No surveys, feature flags or error reports.
-- **Never in it:** what a visitor types, their own logo with its file name, and anything else after the `?` in an address. The editor demo is recorded with its text masked and its clicks are left out. The Designer demo is an empty box in a recording.
-- **The question** is a bar at the bottom, the same for everyone, and the answer holds 6 months. Allow all is the blue button (owner, 1 January 2027); Only necessary is as large and always in view. Customise opens a window with four switches, each with a line on what it is for, which are off at first except Necessary, and the same three answers; closing it without one leaves the question open. Cookies, at the bottom of every page, and the privacy page open that window directly. Marketing switches Statistics on, and Statistics off switches Marketing off, because without PostHog there is nothing to keep a campaign with. Global Privacy Control is a no to both without a question. A new purpose or recipient needs a new `SITE_QUESTION_VERSION`, which asks everyone again.
-- **Preferences** keeps light or dark for a next visit, in the browser only. Without it the choice holds until the browser closes, in every tab.
-- **The answer** goes to `POST /api/site/choice`, which sets `insignia_choice` and, after a yes, `insignia_visitor`, a random number. `site_visitors` keeps the number, the version and language of the question, whether marketing was allowed, and when. Another answer about marketing ends the number and gives a new one. The number holds 6 months from the yes; then the question comes again. Only our own domain reaches these two addresses, and nothing else of the app.
-- **A no after a yes,** to statistics or marketing, stops PostHog at once, in every open tab, and removes its cookies and storage. Nothing is recorded after it; what was still waiting is sent once more at that moment and then forgotten. A request that was already under way and fails, within a minute, is sent once more too. A tab that was asleep does this when it wakes up; if that is after the deletion below, what it still held stays at PostHog. That small risk is accepted. Clicks in the cookie question and its window are left out of the followed clicks; the click map can have their place on the page. A day later the worker has PostHog delete the person, events and recordings, as it does 12 months after the yes, so that all is gone within 13. The row goes a year after that.
-- **An answer that our server missed** keeps a mark in the page's cookie until our server's own cookie replaces it. The page tries again a few times, when it is looked at again, and on every later visit, one tab at a time; the window says so after a withdrawal. Our server takes a withdrawal and an objection past every limit.
+insigniacustomizer.com counts everyone without a cookie or ID. Only after a visitor's yes does PostHog follow the visit in the browser, never with what they type or their own logo. A no stops it at once, and a day later everything about that visitor is deleted. [The website](architecture/usage-statistics.md#the-website) has the rules, limits and periods.
 
 ### 13.4 The owners' dashboard
 
-One place where Insignia's owners see how stores are doing, give or take a feature ([§6.6](#features-given-or-taken-per-store)), and handle problems and data requests. Merchants and shoppers never see it.
-
-- **Who gets in.** Cloudflare Access asks for the login. The dashboard checks Access's token itself on every page (signature, issuer, end, and the dashboard's own audience) and then its own list of owners. Without all of its settings it lets nobody in.
-- **What it can read.** Its own database role, `insignia_dashboard`, has only the columns that the screens show: never a token, key, payload, design, or a shopper's name or address. It has no Shopify access and no signing or credential keys.
-- **What it can change.** Features, the number of products, test stores, turning a store's statistics off, trying a failed order or file deletion again, marking a problem as handled, noting that an owner wrote to a store about a problem, and noting that a report was sent. Trying again and "I've sent it" take one press; every other change shows first what will happen. Each is refused when something changed in between, and is stored in one transaction with its line in `operator_changes`. It can't change or remove such a line.
-- **Home is the list of what to do**, worst first, each with its one button. A part of Insignia that stopped comes first, then a crash that grows and a deadline of Shopify that is close or over, then what stops a store and the errors of the last two days, then later deadlines, then the rest. An error from PostHog stands there by name, with how many stores had it. The last line says how many solve themselves, of which deadline the report was sent, and how many privacy requests run by themselves. When PostHog or a part of the server's monitor can't be read, Home names what is missing and never says that there is nothing to do. Under the list are four numbers of the last 30 days: the orders with a design, the stores that sell, the stores that have Insignia with how many are new and removed, and the stores that pay. Each opens Analytics on that number.
-- **Analytics in the menu** is a group of two pages: App, which is Analytics (`/analytics`), and Website (`/website`). Pressing its name only opens or closes it. It is open on both pages and closed on every other.
-- **One count.** The menu has a number only at Errors: everything open there, so what needs us and what solves itself. Home's To do, Errors and the menu read the same list. A deletion of data that is stuck counts there too and keeps its days, on Privacy as well.
-- **Features** lists per feature who gets it, how many stores of the view have it and how many used it. A feature's own page says who gets it and why, whether it helped, and which stores have it. From there it is given, paused and resumed, and the stores that we gave it can be ticked to take it back or change the end date, also while it is paused. Choosing who gets one, and a pause, first name every store of both views that gets or loses it, by the same function as [§6.6](#features-given-or-taken-per-store), and also the stores that may, because we don't know their plan. Saving is refused when the setting or those stores changed in between.
-  - *Did it help* compares only stores that got the feature from us and still have it, each with itself: its orders with a design in the N whole UTC days before the day it was given, and in the first N since. N is the number of whole days since, at most 28, and the day itself is in neither ([`countHelp`](../apps/dashboard/src/data/helped.ts)). Before 28 days it says that it is too early. A store that was installed less than N days before has no number for "before", and the page says why. A pause in between is said. A store of which nobody knows since when isn't in it, and the page says how many. No percentages, averages or winners.
-  - *Use* is asked from PostHog ([§13.3](#133-usage-events)) for the last 30 whole UTC days, for real stores only: on which days each store used it. Days before a store was given the feature don't count as use of the gift. Copying a setup counts when a product got a copy, and downloads for many orders with more than one order. Artwork after the order counts with an order whose artwork was to follow, test orders left out. What a store did while it was a test store isn't counted. Such an order is counted again when a later change of it is read, so its last use can be later than the order, and on how many days a store used it isn't known: the page only says whether it did.
-  - What can't be read or isn't known is never shown as 0. The page says of how many stores we don't know the plan, which stores' use isn't counted, and from which day use was counted. The number of products has no use.
-- **Stores** has the filter, four numbers and the list on one page, and they are always about the same stores. A number opens Analytics, with the same filter and period. One function chooses those stores before anything is counted, and Home counts in the same way, so the numbers agree everywhere.
-  - *The filter* is in the address: plan, pays or not, installed for the first time in the last 90 days or longer ago, sells or not in the period, has a feature, group, and stores by name. A store has to fit all of them, and one of the names. A store whose plan we don't know is left out where the plan is asked, and the page says how many. Removed stores are counted only without a plan, payment, feature, group or orders in the filter, because those say how a store is now.
-  - *The period* is the last 7, 30 or 90 whole UTC days up to yesterday, beside as many days before, or all time. An order counts on the day it was placed. A store sells when it had an order with a design in the period. New is a store's first installation, in the filter as in the number, and removed is a store that is gone now; one that came back is neither. An erased store stays in new and removed, as a real or a test store, because its installation dates and that one yes/no remain; its orders are gone from both periods. No percentages or averages.
-  - *All time* begins on the day that the first of the chosen stores came. What is counted only since a later day begins there, and the page says so. What PostHog counts goes back 365 days at most. That is our own limit: PostHog keeps events at least that long, and visitors of the website are deleted after 12 months. There is no period before it, so everything that compares is left out: what a number was, who made the change, who started or stopped or kept selling, and the findings about a change.
-  - *A chart* has a bar per day up to 31 days, per week up to half a year and per month above that ([`chart.ts`](../apps/dashboard/src/lib/chart.ts)). A month that isn't over has an open bar and is named ("Jan 2027 so far"). How many stores had an order on a day can't be added up: that chart keeps its days up to 90, and a longer bar is the most on one day.
-  - *Marks.* The chart of orders, on Analytics and at a store, marks each day that we changed who gets a feature: with a tick under the day, and at a store with a dotted line and a label when the labels all fit. The marks come from our own log, and only for a change that touched one of these stores: its own exception, or a setting or pause that changed whether it has the feature, judged with its plan of now. Another end date, or a gift that ends by itself, has no mark. The list behind "Feature changed by us" names them all.
-  - *Ticking* stores in the list gives them a feature or puts them in a group; "Tick all" also takes the ones that aren't shown yet. A removed store can't be ticked. Before a feature is given, taken back or gets another end date, the panel names each store with what happens to it and why. It says when more than 100 are ticked, and has no button when nothing would change. With a group in the filter it can be renamed and deleted there, and ticked stores can be taken out.
-  - *Designs in the cart*, where shoppers stop and what gets in their way add up `designer_day_counted` ([§13.3](#133-usage-events)) from PostHog, from 29 December 2026, when counting began, and kept for five minutes, a failure for one minute. When the period before isn't complete, the page says since when is counted. The steps say where shoppers arrived, not what they chose. An event counts once per `uuid`. The dashboard finds the store by its random ID in `store_analytics`; it may not read the secret beside that ID. A store that is erased, or whose earlier statistics were deleted, isn't counted. When PostHog doesn't answer, the page says so and shows the rest.
-- **Analytics** says what changed and which stores are behind it, for the filter and period of Stores; the menu and the links between the two keep that choice. It has four parts, in the address, which keep the filter and period. *Overview* has the findings, then five numbers. The chosen one, also in the address, has its chart and beside it who is behind it: which stores make up the change, started or stopped, or came or left. The income opens its own part, as its address from before does. *Growth* has how far new stores are, why stores left, what stops publishing, the days to the first order, who stays and the live products per store. *Shoppers* has where they stop and their problems, and *Income* the amount over time and why it changed, the plans and who stops paying soon. Growth and Shoppers end with what there isn't enough data for yet. A number with stores behind it opens them: by name up to 50, and above that a filter that fits just them, or else Stores sorted so that they come first, and then the number is no part of the link. One store has its own setup and plan there instead of comparisons.
-  - *One count.* [`countAnalytics`](../apps/dashboard/src/data/analytics.ts) gives everything, so the page counts nothing itself. Orders, selling, new and removed, and designs in the cart come from the functions that Stores uses.
-  - *Percentages* are given from 30 of what they are a share of, and else only the two numbers, such as "8 of 11". On Stores there are still none. Problems for shoppers are given per 100 openings from 100 openings, and else counted. A part with too little data gives the number it has now and the number it is shown from ("1 store · shown from 5"): 1 opening for where shoppers stop, 1 new store, 1 removed store, 5 installed stores for the live products per store, 10 stores installed over 30 days ago for the days to the first order, 5 stores that sold in the period before for how many kept selling, 10 stores of one month that all came at least 90 days ago for who is still installed, and 5 selling stores with 50 orders together for the share of the biggest five.
-  - *What a filter hides.* Still installed and kept selling need a filter without plan, payment, feature, group or orders, because those leave out stores that left; so does why stores left. The income over time needs one without any of these and without when a store was installed: an erased store's changes fit none. The days to the first order leave out a store that went away and came back.
-  - *What stops publishing* counts each store once per reason, whether or not it published later. [`refusals.ts`](../apps/dashboard/src/data/refusals.ts) has the words for the codes of `publish_refused`; any other code is "Other". It means a try to publish that was refused, by the server or, for a full plan, by the page itself: when it finds that out after saving, or in the publish window of a finished setup, where Publish is then off. The page counts a full plan once until it is loaded again, and not after the server already refused a publish for it. A setup that isn't finished has no Publish button and doesn't count. *Designer opened*, of new stores, also holds for a store with an order, and is left out when one of them came before counting began or when all of them have statistics off. *Orders*, after the cart, are those of the stores and days that the Designer was counted for, so up to the last counted day of a store that turned statistics off. When all chosen stores have statistics off, the page says that this isn't counted. An order can have more than one design, so there is no percentage.
-  - *The last step before leaving* is about the openings that the Designer could report as left: artwork is `left` less the openings that got to quantities and not into the cart, quantities is who got there and not to review, and review is who got there and not into the cart. None goes below zero, and how the other openings ended is not known.
-  - *Income* is Standard and Pro at the list price in [`billing-view.ts`](../packages/contracts/src/v1/billing-view.ts), which Billing shows too, for the installed stores whose plan costs money. It is before discounts and Shopify's share, which the page says. The plans beside it say of how many stores we don't know whether they pay.
-  - *Income over time* adds up [`plan_changes`](#66-recurring-only-commercial-contract), counted in [`income.ts`](../apps/dashboard/src/data/income.ts). Like the amount itself it goes until now, so today is in its chart. Each change is one of four causes: started paying, upgraded, downgraded or stopped paying, by what the store paid before and after; together they are the change in income. A cause counts a store once and an erased store per change. The plan that a store had when counting began is part of the income and no cause. What it was before is given once counting began before the period; until then the page says since when is counted, and a chart needs 7 days. The list keeps no amounts, so a changed list price must keep the old one with its last day.
-  - *Stops paying soon* is every installed store that pays and has a last day at Shopify that is still to come, at most a day old.
-  - *Why stores left* is about the same stores as "removed": those that are gone now, erased or not, each with the reason that Shopify gave for its last uninstall and the days since it installed. More than five are counted per reason. "Reason not known" is not "Other", which the merchant chose.
-  - *Findings* are at most three short lines by [fixed rules](../apps/dashboard/src/data/findings.ts), in this order, and each store is named in one of them only: stores that sold and sell nothing now, unless a problem of theirs is in To do; orders clearly up or down, and at which stores; a refusal or error that came up more, also per opening; the step where most leave; stores that sell less than half; stores that are new in the period and have nothing live after 14 days; Free stores that were refused a second product; one store with 40% of all orders. A clear change is at least 10, at least a fifth, and 3 times the square root of both counts together. They say what happened and where, never why.
-  - *From PostHog* come two questions, asked at the same time and each kept as long as the designs in the cart: the one that Stores asks too, and one for `publish_refused`. When one fails, the rest is still given with what is missing. A period before that wasn't counted on all of its days is no comparison. Refusals are "at least": an event can get lost, and a store with statistics off sends none.
-- **Website** says what visitors do on insigniacustomizer.com, over the same periods, which the menu keeps, and is the same page in both views. Its two kinds of numbers come from two PostHog projects and are never added together.
-  - *Everyone.* All totals, sources, countries, devices, languages, how far down Home is read, the demos, questions and clicks count the `site_…` events ([`site-events.ts`](../packages/contracts/src/v1/site-events.ts)), which name no visitor. A visit is a page opened from outside the website. The rest counts once per page load, so it is no share of visits. Seeing the prices counts the same way, so it is called price views. Clicks on Request access include asking about a plan, not the plain email address.
-  - *Only with Statistics on*, and labelled so: visitors, who came back, time, where visits end, cities and the list of visitors. Time is the middle one of all visits, never an average. Where visits end is a share of those that came to Home. A visitor is one visitor number, so someone who gets a [new number](#the-website) is a new visitor, and the visits are those of the last 12 months. Time in a tab that was left open belongs to the visit that opened it, and isn't a visit of its own. The source is the campaign or website of the first visit, known only with Marketing on, and otherwise Unknown. Anyone can send events to this project, so a text that isn't one of ours is unknown, except a city, which is shown as sent without control characters. At most 5,000 visits and 5,000 visitors are read. With more visits the page shows no times and not where they end; with more visitors it says "5,000+" and shows no cities. A visitor opens in PostHog, which also has the recordings and the heatmap.
-  - New stores stand beside them as in Analytics in Live, without a claim that a visit led to one. With all time they say from which day, because that is before visits were counted.
-  - Everything on both pages begins on 3 January 2027 (UTC), one fixed day ([`WEBSITE_SINCE`](../apps/dashboard/src/live/website.ts)). What came before was our own testing and isn't read: no visit, event, visitor, earlier visit or first source of theirs. Before that day the page only says when counting starts, and on the day itself that it started. When the project of the visitors with statistics allowed isn't connected or can't be read, everyone's numbers are still shown.
-- **A store's page** has what is wrong, its orders, features with the reason, products and setup; what we rarely change is folded away at the end. It links to the store's events of the last 30 days in PostHog, unless it has no random ID, its statistics are off or the dashboard has no key for PostHog. The old addresses of Merchants lead to Stores, and those of Stores with a chosen number to that number on Analytics, with the same choice.
-- **The page stays where it is** when a choice on it opens it again: a number, period, filter, tab, order or "Show all". What was pressed keeps its place on the screen, also when there is less below it, and so does the keyboard. On a phone the five numbers of Analytics and Website are one row to swipe, where a number that was half in view comes whole in view. Only a finding on a phone goes to the number that it is about. The menu opens a page at its top.
-- **Without JavaScript** every page and change works: a detail or a change is then its own page instead of a panel, the text of a message can be selected, and a chosen number or list opens at its own place on the page.
-- **Light or dark** follows the device until someone chooses. The choice is a cookie on that device for a year, and nothing else is stored about it.
-- **Short words.** A text on the dashboard is a label with a number where that is enough, in everyday words, and the same thing has the same word everywhere. A block has at most one line of help.
-- **Whose data it is** shows on every page. Production says so quietly beside the name. Any other address, and the build with made-up data, has a strip over the full width that says so. The real dashboard decides it from its own configured address: only `https://dashboard.insigniacustomizer.com` is production.
-- **"Changes by us"** on System has one line for all stores that were changed at once.
-- **Handled** only takes a problem off the list. The same problem on a later change of the order comes back.
-- **"I've sent it"** notes that an owner wrote to the store. The dashboard has a ready message for a lost connection, a store that Shopify may have blocked, an order without its design or changed in Shopify, a stopped or failed publish, and an uncertain artwork email. The dashboard sends nothing itself, and copying the message notes nothing. The problem then waits for the store: it stays listed, but no count of what needs us has it. That holds only for this occurrence. When the same problem starts again, or turns into another one, it needs us again; for an order, a later change of it in Shopify is a new problem. "Put back in To do" takes it back with a new line, and the newest line counts. The alert mails don't look at it.
-- **"I've sent it" for a report** notes in the same way that the report of a held erasure, an unprocessed message from Shopify or an error from PostHog went to the developer; for any other problem neither can be noted. It then stands under Handled as "Report sent" and no count has it. For an error that is in both views this is noted in each. It needs us again when it is still seen more than 7 days later. A held erasure, and a failed message in which Shopify asks to delete or copy data, have Shopify's 30 days. Sent before the last 7 of them, it needs us again when those begin; sent later, after 7 days. Home's last line keeps showing its days. In the last 7 of them and after, Home never says that there is nothing to do until it is solved.
-- **Live and Test are separate views.** Live has real stores only and is how the dashboard opens. Test has the same pages for test stores ([§6.6](#features-given-or-taken-per-store)), under `/test`, with a bar on top that says so. The address alone decides the view, so links, forms and bookmarks stay in it, and the address of a store or problem of the other view leads there. Home, Stores, Analytics, Features, Errors and Privacy requests are separate, also in what the menu counts; the search only says how many stores the other view has. What is set for a feature holds for both views, so choosing who gets it and pausing it name the stores of both. System is the same page in both, so "Changes by us" there lists both. A part of Insignia that stopped is listed and counted in Live; Home in Test points there. A change that isn't about a store, what PostHog still has to delete, and an error that names no store belong to Live. A store's page says who calls it a test store: Shopify, we, or both. Only our mark can be changed there, also after the store removed Insignia and until its data is erased, and it moves the store unless Shopify calls it a development store.
-- **Orders** leave out cancelled ones, by the order's newest reading, as in the merchant's own count. Test orders count only for a test store. The setup step "First order (or test order)" counts both.
-- **On a paid plan** counts the stores whose plan costs money. A plan without charge says so at the store.
-- **A store that Shopify froze (402), locked (423), blocked (403) or closed (404)** says that instead of "Shopify can't be reached", and is read as often as others. It needs nothing from us, except a blocked one after an hour: a 403 can also mean that our access is refused or a permission is missing. The mail about Shopify being unreachable leaves out frozen and locked stores only: many blocked or closed at once can mean that the fault is Insignia's.
-- **An error says what it asks for.** "Solves itself": something outside Insignia gave no answer, and it is tried again. "Needs you": something has to be done, and it says what: write to the store, try again, or send a report when work of ours is stuck. "Bug in Insignia": our own code failed, and its report has to be sent, so it needs us too. A report has the codes, place, counts and times for the developer.
-- **Errors from PostHog's error tracking** stand between the problems from the database. Each has a plain title; the codes stay visible under "Code". [`error-words.ts`](../packages/observability/src/error-words.ts) has the words, also for the mails, and a code can't be added without them. What the database already shows isn't listed twice, and an outage that wasn't seen for a day is over. PostHog is asked per view, by the event's `is_test_store`; the same error can be in both, and its "first seen" is then the first time in either. An error is marked as solved in PostHog. An error names at most ten installed stores of the view where it happened, found by their random ID in `store_analytics`, and none when PostHog doesn't say. When PostHog can't be read, the screen says so and everything else works.
-- **Privacy requests** shows what Shopify asked us to delete or copy, and which stores have statistics off. Home leads to it while something runs, and System always.
+Insignia's owners see here how stores are doing, give or take features, and handle problems and data requests. Merchants and shoppers never see it. Cloudflare Access and the dashboard's own list of owners decide who gets in. Its database role reads only the columns that the screens show, and every change is logged in `operator_changes`. [The owners' dashboard](architecture/owners-dashboard.md) has the rules.
 
 ## 14. What must be proven
 
@@ -1145,7 +1070,7 @@ One place where Insignia's owners see how stores are doing, give or take a featu
 - **The cart-line format** is tested with the same vectors in TypeScript and Rust, valid and forged.
 - **Transactions** are tested on a real PostgreSQL. A mock can't prove a race, a crash or tenant isolation.
 - **The Functions** are measured as the release build, at their limits and beside ordinary carts. More than they were measured for is refused.
-- **The buying route,** G1 in older text, is Cart Transform's `lineExpand` on real variants, for stores on every plan. If garments, prices or stock ever turn out wrong there, the route itself is reconsidered; separate fee products or replacement variants are no fallback.
+- **The buying route** is Cart Transform's `lineExpand` on real variants, for stores on every plan. If garments, prices or stock ever turn out wrong there, the route itself is reconsidered; separate fee products or replacement variants are no fallback.
 - A development store shows neither that every plan is supported nor that Shopify approved the app.
 
 ## 15. Product setup, orders and Settings
@@ -1163,7 +1088,7 @@ One place where Insignia's owners see how stores are doing, give or take a featu
 
 ### Photos, sizes and positions
 
-- Uploaded product photos belong to Insignia only and are never added to Shopify's media. Photos in Shopify stay selectable.
+- Uploaded product photos belong to Insignia only and are never added to Shopify's media. Photos in Shopify stay selectable. A photo may have 40 megapixels, fewer than the 50 of artwork.
 - **Removing a photo from Shopify** doesn't change what is published: shoppers see it until the merchant publishes again. The editor says so and opens the choice of another photo.
 - A setup whose uploaded photo is gone still opens and saves, names the view, and can't be published until another photo is chosen.
 - **Measuring** is offered as optional, with what it adds; publishing never asks for it. While a view is measured, the real size stands under each percentage of a decoration size ("4.8 × 4.1 cm"), from the same calculation as the production sheet. A photo that changed after it was measured says so.
@@ -1177,6 +1102,7 @@ One place where Insignia's owners see how stores are doing, give or take a featu
 ### Publishing a setup
 
 - **Every published product requires customization.** There is no optional setting. **Publish** starts at once: a window opens only when there is something to answer (what is left to set up, default names at the first publish, a full plan, the wait for a new store) or when publishing takes longer than ten seconds. After the first publish the message says that customers now have to customize the product to buy it. A first draft changes nothing for shoppers, and later drafts don't change what is live.
+- While a first publish or a take-off runs, Shopify can answer 404 for the product's page for some seconds.
 - The review lists every problem at once, and each button opens the step that solves it. The outline marks each view and placement from the same list: red when something stopped working, grey for a step not taken yet.
 - For a product that is Draft or Archived in Shopify the editor says that customers can't see it; publishing is allowed.
 - Every publish that goes live is confirmed, also when its window was closed earlier.
@@ -1205,6 +1131,22 @@ One place where Insignia's owners see how stores are doing, give or take a featu
 - **Orders** search and filters cover all customized orders, never only one page.
 - **Home's numbers** cover 30 days, count test and unpaid orders and leave out cancelled ones. The setup guide is the same for all staff; "Test a customization" is ticked by the first recorded order, test orders included, or by hand.
 
+### Order counts and the production sheet
+
+**What is counted.** The order page and the sheet count what was ordered minus the units Shopify refunded or removed, per line and variant. Shipped units still count, because Insignia doesn't read them; so the number is called "items". The orders list and Home show the same from the worker's last read. A line or design with nothing left is marked as not to be made and asks for no artwork. The sheet and the card on Shopify's order page leave out a color or design with nothing left; only when nothing is left at all do they stay complete, marked as such. An order under review shows no counts.
+
+**Edited orders.** When staff edited an order in Shopify and every recorded line is still on it, Shopify's current counts are shown. The order page and every page of the sheet name the day of the last edit.
+
+**No sheet.** The order page asks Shopify for counts and edits on every read. When Shopify doesn't confirm them there is no sheet: a failed read, a missing line, an unknown edit date, or an edit that the worker hasn't checked. An order older than 60 days, which Shopify no longer returns, keeps the stored counts unless an edit is known.
+
+**Hold for a payment check.** The sheet says so until Shopify calls the order paid, and after a refund unless three things hold: the first full payment was stored, the counts include exactly the refunded units, and Shopify calls the order partially refunded (or refunded with nothing left). An edited order is held again once money went back. A refund of only an amount changes no count; the sheet says "Refunded" with the sum. Two things are accepted: a later refund whose money is still pending doesn't bring the hold back, and neither does one that returns more than its units cost. An artwork ZIP has no counts, so it keeps the warning while one of its designs has nothing left to make.
+
+**The sheet's layout.** Each product starts on its own page with its variants, quantities and total. Then follows each side: the photo with its prints, and for each print the place, method, "Decoration size:" and "Artwork size:". The artwork size is the logo's own, in centimetres, or "Not measured. Check the size." A side isn't split over pages unless its prints don't fit. Product numbers match the artwork files, and a hold or edit is named on every page. In the ZIP, one logo used on several placements of a design is one file that names each of them.
+
+**The order note** of the customer stands on the first page, as plain text. After 300 characters or 12 lines it says "Read the full note in Shopify." The note is read for each sheet and never stored or logged. When that fails, the sheet still prints and says "Order note not loaded. Check Shopify."
+
+**Low resolution.** By the same rule as [in the Designer](#in-the-designer), such a file gets a yellow **Low resolution** label on the order page and a line on the sheet, with its own pixels and those for a sharp print. It blocks nothing.
+
 ### Artwork after the order
 
 - Customers can fill in missing artwork through a private link, and change what they sent until the store has taken it. The store takes a file by downloading it, making a sheet with it or replacing it, per placement; opening the order takes nothing. The taking is recorded before the store gets the file, so either the change or the taking is first.
@@ -1219,15 +1161,7 @@ Production choices such as thread colour stay in setups that have them, in the s
 
 ## 16. Storefront placement
 
-**Customize takes the place of buying.** For a published product the embed replaces that product's Add to cart, Buy now, sticky and quick-add controls with one Customize button. It changes only that product's own forms, follows variant changes and sections that the theme editor replaces, and puts everything back when it no longer applies. A temporary failure never brings the plain purchase back. Ordinary products keep their controls, and other lines and the normal checkout stay as they are.
-
-**A manual block wins** over automatic placement, and there is never a second button. It is the way out for a theme whose controls the embed can't place in with certainty; Horizon and Dawn are the reference themes. Insignia doesn't claim to work on every custom surface.
-
-**Style.** The button looks like the theme's own main button. The theme editor can change its text, style, width, colours, border and spacing, and those choices are kept.
-
-**After Add to cart** the Designer closes and the cart page in the buyer's language opens, only when Shopify confirmed the change. The same goes for a confirmed removal. Closing by hand, or a pending or unclear change, never opens it, and checkout is never started.
-
-**Showing isn't selling.** What the Designer needs to open is separate from permission to buy: it opens without reading signing keys or the store's app and Functions, and quote, acceptance, renewal and cart changes make their own checks. A published product without complete prices and variants can't be opened. The text for a product that isn't set up differs from the one for a cart that needs repair.
+[Customize in place of the buy buttons](#customize-in-place-of-the-buy-buttons) has the rules.
 
 ## 17. Evolution and operation
 

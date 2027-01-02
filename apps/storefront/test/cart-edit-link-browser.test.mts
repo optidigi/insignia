@@ -147,13 +147,15 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
       }
       // As the server: each line by its signed property, the lines of one design together.
       const { lines } = route.request().postDataJSON() as {
-        lines: { variantId: string; quantity: number; properties: Record<string, string> }[];
+        lines: { key: string; variantId: string; quantity: number; properties: Record<string, string> }[];
       };
       const groups = new Map<string, { variantId: string; quantity: number }[]>();
-      for (const { variantId, quantity, properties } of lines) {
+      const answers = [];
+      for (const { key, variantId, quantity, properties } of lines) {
         const index = carriers.indexOf(properties._insignia_line_v3 ?? '');
         const design = items.find((item, at) => (item.line ?? at) === index)?.design ?? '';
         groups.set(design, [...(groups.get(design) ?? []), { variantId, quantity }]);
+        answers.push({ key, state: 'keep', group: [...groups.keys()].indexOf(design) });
       }
       return route.fulfill({
         json: {
@@ -174,7 +176,8 @@ async function shop(t: TestContext, options: { items: Item[]; path?: string; pho
             },
             variants,
           })),
-          repairRequired: false,
+          items: answers,
+          renewable: false,
         },
       });
     }

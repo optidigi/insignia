@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import type { AcceptedQuoteResult, EntitlementPolicyConfig, QuoteRequest } from '@insignia/application';
 import { acceptQuote, BuyerRejectedError, EntitlementObservationUnavailableError } from '@insignia/application';
 import { verifyLineSetV3 } from '@insignia/cart-authorization';
-import { releaseCartCapacity } from '@insignia/contracts';
 import type { CustomizationGroup, PublishedConfig } from '@insignia/domain';
 import { createQuoteAuthorityPorts } from '../src/server/quote-composition.ts';
 import { artworkManifest, artworkRow, coreFixture, required } from './http-fixtures.mts';
@@ -99,7 +98,14 @@ test('production quote composition rejects unsupported prices and signs complete
   const entitlementPolicy: EntitlementPolicyConfig = {
     policyVersion: 'synthetic-v1',
     maxAgeMs: 300000,
-    plans: [{ planHandle: 'synthetic-plan', billing: 'recurring-only', policyId: 'synthetic', features: [] }],
+    plans: [
+      {
+        planHandle: 'synthetic-plan',
+        billing: 'recurring-only',
+        policyId: 'synthetic',
+        features: ['m5.unlimited-products'],
+      },
+    ],
   };
   const composition: Parameters<typeof createQuoteAuthorityPorts>[0] = {
     core,
@@ -210,8 +216,6 @@ test('production quote composition rejects unsupported prices and signs complete
       },
     },
     readiness: { assertReady: async () => {} },
-    maxLineFlags: 1,
-    cartCapacity: releaseCartCapacity(32),
   };
   const ports = createQuoteAuthorityPorts(composition);
   const request: QuoteRequest = {
@@ -333,12 +337,7 @@ test('production quote composition rejects unsupported prices and signs complete
   const company = { ...request, companyLocationId: '5210341642' };
   signatures = 0;
   saved = null;
-  await assert.rejects(acceptQuote(company, ports), { code: 'REVIEW_REQUIRED' });
-  assert.equal(signatures, 0);
-  const bought = await acceptQuote(company, createQuoteAuthorityPorts({ ...composition, maxLineFlags: 3 }));
-  signatures = 0;
-  await assert.rejects(ports.authorization.issue({ quote: bought.quote }), { code: 'REVIEW_REQUIRED' });
-  assert.equal(signatures, 0);
+  const bought = await acceptQuote(company, ports);
   const signed = verifyLineSetV3(
     bought.authorization.members.map((item) => item.carrier),
     raw,
@@ -368,8 +367,6 @@ test('default artwork composition binds verified guest authority and denies unsc
   };
   const input: Parameters<typeof createQuoteAuthorityPorts>[0] = {
     core: coreFixture({ artwork: { readUsability: async () => [row] } }),
-    maxLineFlags: 1,
-    cartCapacity: releaseCartCapacity(32),
     clock: () => now,
     appId: 'gid://shopify/App/1',
     entitlementPolicy: { policyVersion: 'test', maxAgeMs: 1000, plans: [] },

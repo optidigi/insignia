@@ -10,7 +10,7 @@ import { Pool } from 'pg';
 import { PgBoss } from 'pg-boss';
 import { installQueue } from '../../../scripts/database/install-queue.mts';
 import { createDurableWorkerHandlers } from '../dist/handlers.js';
-import { createPgBossRuntime, REFRESH_QUEUE, WEBHOOK_QUEUE } from '../dist/runtime.js';
+import { createPgBossRuntime, WEBHOOK_QUEUE } from '../dist/runtime.js';
 import { queueBoundaryHandoff } from './queue-handoff-fixture.mts';
 import { barrier } from './support/barrier.mts';
 
@@ -57,9 +57,6 @@ test('PostgreSQL pg-boss starts, retries, settles and replays after restart', {
         if (attempts === 1) throw new Error('synthetic crash');
         return undefined;
       },
-      async refreshCredential() {
-        throw new Error('unexpected refresh job');
-      },
     });
     const deadline = Date.now() + 35_000;
     while (Date.now() < deadline) {
@@ -95,7 +92,7 @@ test('PostgreSQL pg-boss starts, retries, settles and replays after restart', {
   }
 });
 
-test('shutdown drains a blocked webhook without taking new refresh work', {
+test('shutdown drains a blocked webhook without taking a new one', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 30_000,
 }, async (t) => {
@@ -110,96 +107,60 @@ test('shutdown drains a blocked webhook without taking new refresh work', {
   const replacement = createPgBossRuntime({ ...options, credentialKeysReady: true });
   const webhookStarted = barrier();
   const webhookMayFinish = barrier();
-  const refreshStarted = barrier();
-  const refreshMayFinish = barrier();
-  const inboxId = randomUUID();
-  const shopId = randomUUID();
-  let webhookAttempts = 0;
-  let refreshAttemptsWhileStopping = 0;
-  let refreshAttemptsAfterRestart = 0;
+  const activeId: string = randomUUID();
+  const waitingId: string = randomUUID();
+  const handled: string[] = [];
   let stopping: Promise<void> | undefined;
   let stopped = false;
-  const jobState = async (queue: string, id: string) => (await observer.findJobs(queue, { id }))[0]?.state;
+  const jobState = async (id: string) => (await observer.findJobs(WEBHOOK_QUEUE, { id }))[0]?.state;
   t.after(async () => {
-    refreshMayFinish.release();
     webhookMayFinish.release();
     const shutdown = await Promise.allSettled([stopping ?? worker.stop(), replacement.stop(), producer.stop()]);
     for (const result of shutdown) if (result.status === 'rejected') throw result.reason;
   });
   await producer.start();
   await worker.start();
-  await producer.ensureWebhookEnqueued(inboxId);
-  const activeRefreshId = await producer.enqueueRefresh(shopId, 1);
+  await producer.ensureWebhookEnqueued(activeId);
   await worker.work({
-    async processInbox() {
-      webhookAttempts++;
+    async processInbox(id) {
+      handled.push(id);
       webhookStarted.release();
       await webhookMayFinish.reached;
     },
-    async refreshCredential(_shopId, _generation, { jobId }) {
-      if (jobId === activeRefreshId) {
-        refreshStarted.release();
-        await refreshMayFinish.reached;
-        return;
-      }
-      refreshAttemptsWhileStopping++;
-      return 'contention';
-    },
   });
-  // Both claims have returned. Hold their handlers so neither consumer has a fetch in flight at stop.
+  // The claim has returned. Hold its handler so the consumer has no fetch in flight at stop.
   await Promise.race([
-    Promise.all([webhookStarted.reached, refreshStarted.reached]),
-    delay(10_000, undefined, { ref: false }).then(() => assert.fail('The initial queue handlers did not start')),
+    webhookStarted.reached,
+    delay(10_000, undefined, { ref: false }).then(() => assert.fail('The webhook handler did not start')),
   ]);
   stopping = worker.stop().then(() => {
     stopped = true;
   });
-  const refreshId = await producer.enqueueRefresh(shopId, 1);
-  refreshMayFinish.release();
-  await waitForQueueCondition(
-    () => !queueClient.getWipData().some(({ name }) => name === REFRESH_QUEUE),
-    'The refresh consumer did not stop while the webhook was still running',
-  );
-  assert.equal(await jobState(REFRESH_QUEUE, activeRefreshId), 'completed');
+  await producer.ensureWebhookEnqueued(waitingId);
+  // Longer than a normal consumer polling interval.
+  await delay(3_000);
   assert.equal(stopped, false, 'shutdown must still be draining the active webhook');
   webhookMayFinish.release();
   await stopping;
-  const stateAfterStop = await jobState(REFRESH_QUEUE, refreshId);
+  assert.equal(await jobState(activeId), 'completed');
+  assert.equal(await jobState(waitingId), 'created');
+  assert.deepEqual(handled, [activeId]);
 
   await replacement.start();
   await replacement.work({
-    async processInbox() {
-      webhookAttempts++;
-    },
-    async refreshCredential(_shopId, _generation, { attempt }) {
+    async processInbox(id, { attempt }) {
       assert.equal(attempt, 0);
-      refreshAttemptsAfterRestart++;
+      handled.push(id);
     },
   });
   await waitForQueueCondition(
-    async () => (await jobState(REFRESH_QUEUE, refreshId)) === 'completed',
-    'The new refresh did not complete after restart',
+    async () => (await jobState(waitingId)) === 'completed',
+    'The new webhook did not complete after restart',
   );
-  const results = {
-    webhookState: await jobState(WEBHOOK_QUEUE, inboxId),
-    webhookAttempts,
-    stateAfterStop,
-    refreshState: await jobState(REFRESH_QUEUE, refreshId),
-    refreshAttemptsWhileStopping,
-    refreshAttemptsAfterRestart,
-  };
-  t.diagnostic(JSON.stringify(results));
-  assert.deepEqual(results, {
-    webhookState: 'completed',
-    webhookAttempts: 1,
-    stateAfterStop: 'created',
-    refreshState: 'completed',
-    refreshAttemptsWhileStopping: 0,
-    refreshAttemptsAfterRestart: 1,
-  });
+  assert.deepEqual(handled, [activeId, waitingId]);
 });
 
-test('shutdown drains a refresh claim already in progress', {
+test('shutdown drains a webhook claim already in progress', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 30_000,
 }, async () => {
@@ -212,33 +173,31 @@ test('shutdown drains a refresh claim already in progress', {
   const worker = createPgBossRuntime({ ...options, credentialKeysReady: true });
   const pool = new Pool({ connectionString, statement_timeout: 15_000 });
   const gate = await pool.connect();
-  const refreshMayFinish = barrier();
-  const refreshStarted = barrier<{ jobId: string; attempt: number }>();
+  const webhookMayFinish = barrier();
+  const webhookStarted = barrier<{ jobId: string; attempt: number }>();
   let stopping: Promise<void> | undefined;
   let stopped = false;
   try {
     await installQueue(connectionString, schema);
     await gate.query(`
-      CREATE FUNCTION ${schema}.block_refresh_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+      CREATE FUNCTION ${schema}.block_webhook_claim() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
         PERFORM pg_advisory_xact_lock(717116);
         RETURN NEW;
       END $$;
-      CREATE TRIGGER block_refresh_claim BEFORE UPDATE OF state ON ${schema}.job_common
-        FOR EACH ROW WHEN (NEW.name = '${REFRESH_QUEUE}' AND NEW.state = 'active')
-        EXECUTE FUNCTION ${schema}.block_refresh_claim();
+      CREATE TRIGGER block_webhook_claim BEFORE UPDATE OF state ON ${schema}.job_common
+        FOR EACH ROW WHEN (NEW.name = '${WEBHOOK_QUEUE}' AND NEW.state = 'active')
+        EXECUTE FUNCTION ${schema}.block_webhook_claim();
       SELECT pg_advisory_lock(717116);
     `);
     await producer.start();
-    const refreshId = await producer.enqueueRefresh(randomUUID(), 1);
+    const inboxId = randomUUID();
+    await producer.ensureWebhookEnqueued(inboxId);
     await worker.start();
     await worker.work({
-      async processInbox() {
-        assert.fail('Unexpected webhook job');
-      },
-      async refreshCredential(_shopId, _generation, { jobId, attempt }) {
-        refreshStarted.release({ jobId, attempt });
-        await refreshMayFinish.reached;
+      async processInbox(_inboxId, { jobId, attempt }) {
+        webhookStarted.release({ jobId, attempt });
+        await webhookMayFinish.reached;
       },
     });
     await waitForQueueCondition(async () => {
@@ -249,28 +208,28 @@ test('shutdown drains a refresh claim already in progress', {
         ) AS waiting
       `);
       return rows[0].waiting === true;
-    }, 'The refresh claim did not reach the database gate');
+    }, 'The webhook claim did not reach the database gate');
 
     stopping = worker.stop().then(() => {
       stopped = true;
     });
-    const [beforeClaim] = await observer.findJobs(REFRESH_QUEUE, { id: refreshId });
+    const [beforeClaim] = await observer.findJobs(WEBHOOK_QUEUE, { id: inboxId });
     assert.equal(beforeClaim?.state, 'created');
     assert.equal(stopped, false, 'shutdown must wait for the in-flight claim');
     await gate.query('SELECT pg_advisory_unlock(717116)');
     const context = await Promise.race([
-      refreshStarted.reached,
-      delay(10_000, undefined, { ref: false }).then(() => assert.fail('The claimed refresh did not start')),
+      webhookStarted.reached,
+      delay(10_000, undefined, { ref: false }).then(() => assert.fail('The claimed webhook did not start')),
     ]);
-    assert.deepEqual(context, { jobId: refreshId, attempt: 0 });
+    assert.deepEqual(context, { jobId: inboxId, attempt: 0 });
     assert.equal(stopped, false, 'shutdown must wait for the handler');
-    refreshMayFinish.release();
+    webhookMayFinish.release();
     await stopping;
-    const [settled] = await observer.findJobs(REFRESH_QUEUE, { id: refreshId });
+    const [settled] = await observer.findJobs(WEBHOOK_QUEUE, { id: inboxId });
     assert.equal(settled?.state, 'completed');
     assert.equal(settled.retryCount, 0);
   } finally {
-    refreshMayFinish.release();
+    webhookMayFinish.release();
     try {
       await gate.query('SELECT pg_advisory_unlock_all()');
       await Promise.all([stopping ?? worker.stop(), producer.stop()]);
@@ -282,88 +241,79 @@ test('shutdown drains a refresh claim already in progress', {
   }
 });
 
-test('shutdown keeps the application pool open for expired queue handlers', {
+test('shutdown keeps the application pool open for an expired queue handler', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 30_000,
-}, async (t) => {
+}, async () => {
   const connectionString = process.env.DATABASE_URL;
   assert.ok(connectionString);
-  for (const name of [WEBHOOK_QUEUE, REFRESH_QUEUE]) {
-    await t.test(name, async () => {
-      const schema = `pgboss_drain_${randomUUID().replaceAll('-', '')}`;
-      const observer = new PgBoss({ connectionString, schema, migrate: false, schedule: false, supervise: false });
-      const worker = createPgBossRuntime({
-        connectionString,
-        schema,
-        webhookHandoff: queueBoundaryHandoff,
-        credentialKeysReady: true,
-      });
-      const applicationPool = new Pool({ connectionString });
-      const started = barrier<AbortSignal>();
-      const mayFinish = barrier();
-      const read = barrier<PromiseSettledResult<undefined>>();
-      let closingPool: Promise<void> | undefined;
-      let shutdown: Promise<void> | undefined;
-      const closePool = () => (closingPool ??= applicationPool.end());
-      const handler = async (signal: AbortSignal) => {
-        started.release(signal);
-        await mayFinish.reached;
-        try {
-          await applicationPool.query('SELECT 1');
-          read.release({ status: 'fulfilled', value: undefined });
-          return undefined;
-        } catch (reason) {
-          read.release({ status: 'rejected', reason });
-          throw reason;
-        }
-      };
-      try {
-        await installQueue(connectionString, schema);
-        await observer.start();
-        const id = randomUUID();
-        const data = name === WEBHOOK_QUEUE ? { inboxId: id } : { shopId: randomUUID(), installationGeneration: 1 };
-        assert.equal(await observer.send(name, data, { id, expireInSeconds: 1 }), id);
-        const state = async () => (await observer.findJobs(name, { id }))[0]?.state;
-        await worker.start();
-        await worker.work({
-          processInbox: async (_id, { signal }) => handler(signal),
-          refreshCredential: async (_id, _generation, { signal }) => handler(signal),
-        });
-        const signal = await Promise.race([
-          started.reached,
-          delay(10_000, undefined, { ref: false }).then(() => assert.fail('The queue handler did not start')),
-        ]);
-        assert.equal(signal.aborted, false);
-        shutdown = worker
-          .stopWork()
-          .then(() => worker.stop())
-          .then(closePool);
-        await waitForQueueCondition(
-          async () => signal.aborted && (await state()) === 'retry',
-          'The job did not expire',
-        );
-        // Give the queue time to finish stopping while the callback is still gated.
-        await Promise.race([shutdown, delay(250)]);
-        mayFinish.release();
-        assert.deepEqual(await read.reached, { status: 'fulfilled', value: undefined });
-        await shutdown;
-        assert.equal(await state(), 'retry');
-      } finally {
-        mayFinish.release();
-        await Promise.allSettled([shutdown ?? worker.stop(), observer.stop()]);
-        await closePool();
-        const cleanupPool = new Pool({ connectionString, statement_timeout: 5_000 });
-        try {
-          await cleanupPool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-        } finally {
-          await cleanupPool.end();
-        }
-      }
+  const schema = `pgboss_drain_${randomUUID().replaceAll('-', '')}`;
+  const observer = new PgBoss({ connectionString, schema, migrate: false, schedule: false, supervise: false });
+  const worker = createPgBossRuntime({
+    connectionString,
+    schema,
+    webhookHandoff: queueBoundaryHandoff,
+    credentialKeysReady: true,
+  });
+  const applicationPool = new Pool({ connectionString });
+  const started = barrier<AbortSignal>();
+  const mayFinish = barrier();
+  const read = barrier<PromiseSettledResult<undefined>>();
+  let closingPool: Promise<void> | undefined;
+  let shutdown: Promise<void> | undefined;
+  const closePool = () => (closingPool ??= applicationPool.end());
+  const handler = async (signal: AbortSignal) => {
+    started.release(signal);
+    await mayFinish.reached;
+    try {
+      await applicationPool.query('SELECT 1');
+      read.release({ status: 'fulfilled', value: undefined });
+      return undefined;
+    } catch (reason) {
+      read.release({ status: 'rejected', reason });
+      throw reason;
+    }
+  };
+  try {
+    await installQueue(connectionString, schema);
+    await observer.start();
+    const id = randomUUID();
+    assert.equal(await observer.send(WEBHOOK_QUEUE, { inboxId: id }, { id, expireInSeconds: 1 }), id);
+    const state = async () => (await observer.findJobs(WEBHOOK_QUEUE, { id }))[0]?.state;
+    await worker.start();
+    await worker.work({
+      processInbox: async (_id, { signal }) => handler(signal),
     });
+    const signal = await Promise.race([
+      started.reached,
+      delay(10_000, undefined, { ref: false }).then(() => assert.fail('The queue handler did not start')),
+    ]);
+    assert.equal(signal.aborted, false);
+    shutdown = worker
+      .stopWork()
+      .then(() => worker.stop())
+      .then(closePool);
+    await waitForQueueCondition(async () => signal.aborted && (await state()) === 'retry', 'The job did not expire');
+    // Give the queue time to finish stopping while the callback is still gated.
+    await Promise.race([shutdown, delay(250)]);
+    mayFinish.release();
+    assert.deepEqual(await read.reached, { status: 'fulfilled', value: undefined });
+    await shutdown;
+    assert.equal(await state(), 'retry');
+  } finally {
+    mayFinish.release();
+    await Promise.allSettled([shutdown ?? worker.stop(), observer.stop()]);
+    await closePool();
+    const cleanupPool = new Pool({ connectionString, statement_timeout: 5_000 });
+    try {
+      await cleanupPool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    } finally {
+      await cleanupPool.end();
+    }
   }
 });
 
-test('SIGTERM leaves unfinished webhook and refresh jobs for expiry when failure writes are rejected', {
+test('SIGTERM leaves an unfinished webhook job for expiry when failure writes are rejected', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 55_000,
 }, async () => {
@@ -389,23 +339,18 @@ test('SIGTERM leaves unfinished webhook and refresh jobs for expiry when failure
     await producer.start();
     const inboxId = randomUUID();
     await producer.ensureWebhookEnqueued(inboxId);
-    const refreshId = await producer.enqueueRefresh(randomUUID(), 1);
-    const jobStates = async () => {
-      const [webhook] = await observer.findJobs(WEBHOOK_QUEUE, { id: inboxId });
-      const [refresh] = await observer.findJobs(REFRESH_QUEUE, { id: refreshId });
-      return { webhook: webhook?.state, refresh: refresh?.state };
-    };
+    const jobState = async () => (await observer.findJobs(WEBHOOK_QUEUE, { id: inboxId }))[0]?.state;
     const child = fork(fileURLToPath(new URL('./shutdown-process.mts', import.meta.url)), [schema], {
       env: { ...process.env, DATABASE_URL: connectionString },
     });
     const exited = once(child, 'close');
     try {
       const [message] = await once(child, 'message', { signal: AbortSignal.timeout(10_000) });
-      assert.equal(message, 'both handlers started');
-      assert.deepEqual(await jobStates(), { webhook: 'active', refresh: 'active' });
+      assert.equal(message, 'handler started');
+      assert.equal(await jobState(), 'active');
       assert.ok(child.kill('SIGTERM'));
       const [code, signal] = await once(child, 'exit', { signal: AbortSignal.timeout(42_000) });
-      assert.deepEqual(await jobStates(), { webhook: 'active', refresh: 'active' });
+      assert.equal(await jobState(), 'active');
       assert.deepEqual({ code, signal }, { code: 1, signal: null });
     } finally {
       child.kill('SIGKILL');
@@ -419,7 +364,7 @@ test('SIGTERM leaves unfinished webhook and refresh jobs for expiry when failure
       UPDATE ${schema}.queue SET monitor_on = NULL;
     `);
     await observer.supervise();
-    assert.deepEqual(await jobStates(), { webhook: 'retry', refresh: 'retry' });
+    assert.equal(await jobState(), 'retry');
   } finally {
     try {
       await producer.stop();
@@ -470,13 +415,7 @@ test('pg-boss retry after quarantine retains pending receipt and active installa
       rawBody: Buffer.from(JSON.stringify({ id: Number(shopifyShopId), myshopify_domain: domain })),
     };
     const receipt = await core.webhooks.receive(input);
-    let providerCalls = 0;
-    const actual = createDurableWorkerHandlers(core, {
-      async refresh() {
-        providerCalls++;
-        throw new Error('provider unavailable');
-      },
-    });
+    const actual = createDurableWorkerHandlers(core);
     let attempts = 0;
     await queue.start();
     started = true;
@@ -515,7 +454,6 @@ test('pg-boss retry after quarantine retains pending receipt and active installa
     const retained = await core.webhooks.getById(receipt.id);
     assert(retained);
     assert.equal(retained.resolution, 'unqualified');
-    assert.equal(providerCalls, 0, 'uninstall quarantine must not dispatch provider IO');
   } finally {
     if (started) await queue.stop();
     await core.close();
@@ -546,9 +484,6 @@ test('after dropped pg-boss connections, readiness and fault recovery require sc
     await queue.work({
       async processInbox() {
         throw new Error('unexpected webhook job');
-      },
-      async refreshCredential() {
-        throw new Error('unexpected refresh job');
       },
     });
     assert.equal(queue.durableReady, true);
@@ -607,9 +542,6 @@ test('a pg-boss error raised while a probe runs keeps the queue faulted', {
     await queue.work({
       async processInbox() {
         throw new Error('unexpected webhook job');
-      },
-      async refreshCredential() {
-        throw new Error('unexpected refresh job');
       },
     });
     assert.equal(queue.durableReady, true);

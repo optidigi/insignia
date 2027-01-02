@@ -46,7 +46,14 @@ export const paidPlan = (clock: () => Date): Pick<ProductionBuyerInputs, 'entitl
   entitlementPolicy: {
     policyVersion: 'synthetic',
     maxAgeMs: 300_000,
-    plans: [{ billing: 'recurring-only', planHandle: 'paid', policyId: 'paid', features: ['m5.logo-later'] }],
+    plans: [
+      {
+        billing: 'recurring-only',
+        planHandle: 'paid',
+        policyId: 'paid',
+        features: ['m5.logo-later', 'm5.unlimited-products'],
+      },
+    ],
   },
   readSubscription: async ({ appId, shopId }) => ({
     schemaVersion: 'm4-active-subscription-v1',
@@ -137,7 +144,7 @@ export function buyerEnvironment() {
           planHandle: 'synthetic-flat',
           billing: 'recurring-only',
           policyId: 'synthetic-exact-policy',
-          features: ['base'],
+          features: ['base', 'm5.unlimited-products'],
         },
       ],
     }),
@@ -161,7 +168,6 @@ export function buyerFixture(
     accept: deny,
     renew: deny,
     confirm: deny,
-    cartState: deny,
     cartItems: deny,
     ...overrides,
     guest: {

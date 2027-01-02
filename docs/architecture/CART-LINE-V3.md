@@ -66,9 +66,7 @@ Both Functions, independently, once per cart:
 
 The server signs only prices where `line total = quantity × unit`, with one line per design and variant: no setup cost and nothing that depends on the quantity. It refuses anything else before signing. The signed base price must add up with the accepted surcharge to the signed unit price. Every Add signs all customized items in the cart as one set, and renewal signs every line of the accepted request again as a new set.
 
-It signs for a company only when the running Functions read `flags = 3`, as the active release profile says (`maxLineFlags` in `packages/shopify/src/runtime-release-profile.ts`). While that is 1, a company's buyer is refused, and renewing a company's set asks for a review.
-
-The profile's `maxLines` does the same for the [limits](#limits).
+The server signs only for releases whose Functions read `flags = 3` and the [limits](#limits) below ([adding one](../../deployment/m5-runtime/README.md#adding-a-release-profile)).
 
 ## What the signature guarantees
 
@@ -84,15 +82,15 @@ So prices that depend on quantity (tiers, minimums, setup costs, volume discount
 
 ## Limits
 
-| | Functions that read 64 lines | Earlier Functions |
-|---|---|---|
-| Customized lines per cart | 64 | 32 |
-| Units | 500,000 per line | 10,000 in the cart |
-| All lines, in a cart with a customized one | 200 | 200, also in a cart with only plain Insignia products |
+| | |
+|---|---|
+| Customized lines per cart | 64 |
+| Units per customized line | 500,000 |
+| All lines, in a cart with a customized one | 200 |
 
 - **One source each.** `BUYER_CART_CAPACITY` (`packages/contracts/src/v1/buyer-cart-capacity.ts`) and `crates/cart-authorization/src/capacity.rs`. The shared vectors hold the numbers, and a test on each side compares them.
-- **What the server signs** follows the active release profile: `maxLines` 64 or 32 (`releaseCartCapacity`). The browser gets the same limits with the configuration, when it asks for them (`limits=1`), so its texts agree. Without them it uses the earlier ones. What reads existing carts, sets and orders always takes the higher limits.
-- **The published configuration keeps the earlier numbers** (`maxBuckets` 32, `maxPhysicalQuantity` 10,000). The new Functions don't read them. Earlier Functions refuse every customized cart when a number is higher than their own.
+- **The Designer has the limits built in.** Releases 47 and 55 ask the server for them (`limits=1` in the configuration request), and without an answer take 32 lines and 10,000 pieces.
+- **The published configuration keeps two numbers that nothing reads** (`maxBuckets` 32, `maxPhysicalQuantity` 10,000). A server signs only when a store's copy equals its own, byte for byte, and the rollback servers expect them.
 - **Why not more.** The heaviest cart that is accepted (64 designs with labels, 136 plain Insignia products, four keys, a company buyer) takes 9.5 of Shopify's 11 million instructions in Transform and 9.1 in Validation. Transform reads 118 kB and writes 30 kB as JSON; Shopify allows 128,000 and 40,000 bytes of MessagePack, which is always smaller. Above 200 lines Shopify's limits grow with the cart. Shopify's limits were measured on a store on 31 December 2026; our own numbers come from its function-runner (`scripts/functions/replay.mts`).
 
 ## Split lines
@@ -164,7 +162,7 @@ The last two name the products: the first three in cart order, equal titles once
 
 **Over the limit** Shopify doesn't run Validation, for any cart, also one without Insignia products. A shopper can also cause this with long made-up `_insignia_line_v3` properties. Shopify's answer is then a 422, as measured with another app's Validation.
 
-- With `blockOnFailure` on, as on every store that sells customized products, checkout is blocked with Shopify's own error (accepted by the owner).
+- With `blockOnFailure` on, as on every store that sells customized products, checkout is blocked with Shopify's own error. Accepted.
 - With `blockOnFailure` off, checkout continues unchecked: a plain product could be bought that must be customized, and a line whose signature is no longer valid, without its surcharge. A new store has it off while it waits, but can't publish then. Later only a merchant can turn it off, in Shopify's checkout settings. Signing then stops: both Functions are read before every acceptance and renewal, that reading is at most 30 seconds old at the signature, and the next publish turns blocking on again. A set signed before that keeps its signed price in Transform until its last day.
 
 ## Implementation owners and vectors

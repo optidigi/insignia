@@ -204,7 +204,6 @@
     "invalidRecordDescription": "De opgeslagen tekst kon niet veilig worden gelezen. Herstel deze alleen als je die door de standaardtekst wilt vervangen.",
     "saveFailed": "Tekst kon niet worden opgeslagen",
     "saveFailedDescription": "Je wijzigingen staan er nog. Probeer ze opnieuw op te slaan.",
-    "readOnly": "Je hebt alleen-lezen toegang. Vraag de winkeleigenaar om de vertalingen bij te werken.",
     "retry": "Opnieuw proberen",
     "addDescription": "Kies de taal waarvoor je tekst wilt schrijven. Talen publiceer je in Shopify.",
     "languageCode": "Taalcode",

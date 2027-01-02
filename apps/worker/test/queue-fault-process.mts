@@ -22,7 +22,7 @@ const queue = queueFixture({
 Object.defineProperty(queue, 'durableReady', { get: () => ready });
 await startWorkerProcess({
   queue,
-  handlers: { processInbox: async () => undefined, refreshCredential: async () => undefined },
+  handlers: { processInbox: async () => undefined },
   port: 0,
   queueFault: {
     cleanup: async () => console.log('pool.close'),

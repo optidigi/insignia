@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { releaseCartCapacity } from '@insignia/contracts';
+import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { artworkManifest, artworkRow } from '../../test/artwork-fixtures.js';
 import { config, group, now, quoteFixture, request } from '../../test/quote-fixture.js';
@@ -919,53 +919,39 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
     await expect(acceptQuote({ ...request, country: 'us' }, ports)).rejects.toThrow(/invalid quote request/);
   });
 
-  it.each([32, 64] as const)(
-    'a cart over the capacity of a release with %i lines is refused before provider reads (#335)',
-    async (maxLines) => {
-      const cartCapacity = releaseCartCapacity(maxLines);
-      const fixture = () => {
-        const { ports } = quoteFixture();
-        return Object.assign(ports, { cartCapacity });
-      };
-      const variants = (count: number, quantity: number) =>
-        Array.from({ length: count }, (_, index) => ({ variantId: `variant-${index}`, quantity }));
-      const groupsOf = (...lists: { variantId: string; quantity: number }[][]) =>
-        lists.map((entries) => ({ group: { ...group, variants: entries } }));
-      const tooMany = groupsOf(variants(maxLines - 16, 1), variants(17, 1));
-      for (const groups of [
-        tooMany,
-        groupsOf(variants(1, cartCapacity.quantity + 1)),
-        groupsOf(...Array.from({ length: maxLines + 1 }, () => variants(1, 1))),
-        // Only the earlier release bounds the pieces of the whole cart.
-        ...(maxLines === 32 ? [groupsOf(variants(2, 6000)), groupsOf(variants(1, 10_000), variants(1, 1))] : []),
-      ]) {
-        const ports = fixture();
-        const refused = { ...rejected('CAPACITY_EXCEEDED'), reason: undefined };
-        await expect(proposeQuote({ ...request, groups }, ports)).rejects.toMatchObject(refused);
-        await expect(acceptQuote({ ...request, groups }, ports)).rejects.toMatchObject(refused);
-        expect(ports.tenant.getActive).not.toHaveBeenCalled();
-      }
-      // The largest carts get past the bounds, to the first provider read.
-      for (const groups of [
-        groupsOf(variants(maxLines - 16, 1), variants(16, 1)),
-        groupsOf(variants(1, cartCapacity.quantity)),
-        ...(maxLines === 64 ? [groupsOf(variants(64, 500_000))] : []),
-      ]) {
-        const ports = fixture();
-        vi.mocked(ports.tenant.getActive).mockRejectedValue(new Error('reached'));
-        await expect(proposeQuote({ ...request, groups }, ports)).rejects.toThrow('reached');
-      }
-      const ports = fixture();
-      for (const ordinaryLineCount of [200, 201])
-        await expect(
-          acceptQuote({ ...request, capacity: { ordinaryLineCount, inputBytes: 100 } }, ports),
-        ).rejects.toMatchObject({ ...rejected('CAPACITY_EXCEEDED'), reason: 'CART_LINES' });
-      expect(ports.authorization.issue).not.toHaveBeenCalled();
+  it('a cart over the capacity is refused before provider reads (#335)', async () => {
+    const { variants: lines, quantity: pieces } = BUYER_CART_CAPACITY;
+    const variants = (count: number, quantity: number) =>
+      Array.from({ length: count }, (_, index) => ({ variantId: `variant-${index}`, quantity }));
+    const groupsOf = (...lists: { variantId: string; quantity: number }[][]) =>
+      lists.map((entries) => ({ group: { ...group, variants: entries } }));
+    for (const groups of [
+      groupsOf(variants(lines - 16, 1), variants(17, 1)),
+      groupsOf(variants(1, pieces + 1)),
+      groupsOf(...Array.from({ length: lines + 1 }, () => variants(1, 1))),
+    ]) {
+      const { ports } = quoteFixture();
+      const refused = { ...rejected('CAPACITY_EXCEEDED'), reason: undefined };
+      await expect(proposeQuote({ ...request, groups }, ports)).rejects.toMatchObject(refused);
+      await expect(acceptQuote({ ...request, groups }, ports)).rejects.toMatchObject(refused);
+      expect(ports.tenant.getActive).not.toHaveBeenCalled();
+    }
+    // The largest carts get past the bounds, to the first provider read.
+    for (const groups of [groupsOf(variants(lines - 16, 1), variants(16, 1)), groupsOf(variants(lines, pieces))]) {
+      const { ports } = quoteFixture();
+      vi.mocked(ports.tenant.getActive).mockRejectedValue(new Error('reached'));
+      await expect(proposeQuote({ ...request, groups }, ports)).rejects.toThrow('reached');
+    }
+    const { ports } = quoteFixture();
+    for (const ordinaryLineCount of [200, 201])
       await expect(
-        acceptQuote({ ...request, capacity: { ordinaryLineCount: -1, inputBytes: 100 } }, ports),
-      ).rejects.not.toMatchObject(rejected('CAPACITY_EXCEEDED'));
-    },
-  );
+        acceptQuote({ ...request, capacity: { ordinaryLineCount, inputBytes: 100 } }, ports),
+      ).rejects.toMatchObject({ ...rejected('CAPACITY_EXCEEDED'), reason: 'CART_LINES' });
+    expect(ports.authorization.issue).not.toHaveBeenCalled();
+    await expect(
+      acceptQuote({ ...request, capacity: { ordinaryLineCount: -1, inputBytes: 100 } }, ports),
+    ).rejects.not.toMatchObject(rejected('CAPACITY_EXCEEDED'));
+  });
 
   it('a republished product configuration requires review; an unpublished product is unavailable', async () => {
     const { ports } = quoteFixture();

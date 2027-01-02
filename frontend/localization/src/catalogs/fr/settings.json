@@ -205,7 +205,6 @@
     "invalidRecordDescription": "Impossible de lire les textes enregistrés en toute sécurité. Rétablissez-les uniquement si vous souhaitez les remplacer par les valeurs par défaut.",
     "saveFailed": "Impossible d’enregistrer les textes",
     "saveFailedDescription": "Vos modifications sont toujours présentes. Réessayez de les enregistrer.",
-    "readOnly": "Vous avez un accès en lecture seule. Demandez au propriétaire de la boutique de modifier les traductions.",
     "retry": "Réessayer",
     "addDescription": "Choisissez la langue dans laquelle vous voulez rédiger les textes. Les langues sont publiées dans Shopify.",
     "languageCode": "Code de langue",

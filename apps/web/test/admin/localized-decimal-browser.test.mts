@@ -113,7 +113,7 @@ test('German scale and position fields accept either separator', { timeout: 3000
   assert.equal(f.read().selectedSetup?.product.views[0]?.placements[0]?.rect.centerX, 0.405);
 });
 
-test('undoing a typed position without leaving the field restores its exact value', { timeout: 30000 }, async (t) => {
+test('undoing a typed position with the button restores its exact value', { timeout: 30000 }, async (t) => {
   const initialDraft = germanDraft();
   const placement = required(required(initialDraft.selectedSetup).product.views[0]?.placements[0]);
   placement.rect.centerX = 0.38047;
@@ -122,7 +122,7 @@ test('undoing a typed position without leaving the field restores its exact valu
   const centerX = f.page.locator('s-text-field[name="area-centerX"]').getByRole('textbox');
   await centerX.fill('45');
   await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'show');
-  await f.page.locator('s-button[data-editor-control="undo"]').evaluate((button: HTMLElement) => button.click());
+  await f.page.locator('s-button[data-editor-control="undo"]').getByRole('button').click();
   await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');
   await centerX.blur();
   await f.page.waitForTimeout(300);

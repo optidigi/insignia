@@ -8,7 +8,7 @@ const queue = queueFixture({ durableReady: false, start: async () => {}, work: a
 try {
   await startWorkerProcess({
     queue,
-    handlers: { processInbox: async () => undefined, refreshCredential: async () => undefined },
+    handlers: { processInbox: async () => undefined },
     port: 0,
     stopTimeoutMs: 300,
   });

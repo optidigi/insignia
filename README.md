@@ -13,6 +13,7 @@ background jobs, and Rust implements the Shopify Functions.
 apps/
   web/          Embedded merchant app and buyer API
   dashboard/    Our own dashboard, not for merchants
+  site/         Marketing site
   storefront/   Theme integration, Designer host, and cart operations
   worker/       Webhook processing, recovery, and background jobs
 frontend/       Merchant UI, buyer Designer, and translations

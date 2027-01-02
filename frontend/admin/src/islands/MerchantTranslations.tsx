@@ -22,11 +22,7 @@ import { createMerchantPreferencesClient } from '../shared/merchant-preferences-
 import { scrollInPage } from '../shared/scroll-in-page.ts';
 import { initialTranslationEditorState, translationEditorReducer } from './customer-translations-editor-state';
 import { createRemoteCustomerTranslationsStorage } from './customer-translations-remote';
-import {
-  type CustomerTranslationsStoragePort,
-  createBrowserCustomerTranslationsStorage,
-  createCustomerTranslationsWorkflow,
-} from './customer-translations-workflow';
+import { createCustomerTranslationsWorkflow } from './customer-translations-workflow';
 import '../styles/merchant-translations.css';
 
 // Not offered: what the storefront says before it has read the shop's wording.
@@ -85,21 +81,6 @@ const sectionId = (entry: CustomerWordingManifestEntry) =>
   entry.group.id.startsWith('common.') ? 'common' : (entry.group.id.split('.')[1] ?? 'chrome');
 type Confirmation = { kind: 'switch'; locale: string } | { kind: 'reset' | 'remove' | 'clear' };
 
-function localPreviewOptions(): { demo?: boolean; storagePort?: CustomerTranslationsStoragePort; readOnly?: boolean } {
-  if (typeof window === 'undefined') return {};
-  const url = new URL(window.location.href);
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || !url.searchParams.has('__translations_example'))
-    return {};
-  return {
-    demo: true,
-    ...((
-      window as unknown as {
-        __insigniaCustomerTranslationsPreview?: { storagePort?: CustomerTranslationsStoragePort; readOnly?: boolean };
-      }
-    ).__insigniaCustomerTranslationsPreview ?? {}),
-  };
-}
-
 function MerchantTranslations({
   initialSection,
   initialWordingLocale,
@@ -108,18 +89,8 @@ function MerchantTranslations({
   initialWordingLocale?: string | null;
 }) {
   const { t, formatLocale } = useAdminLocale();
-  const previewOptions = useMemo(localPreviewOptions, []);
   const [serverReadOnly, setServerReadOnly] = useState(false);
   const workflow = useMemo(() => {
-    if (previewOptions.demo)
-      return createCustomerTranslationsWorkflow({
-        validateOverlay: validateCustomerWordingOverlay,
-        shop:
-          typeof window === 'undefined'
-            ? null
-            : (window as unknown as { shopify?: { config?: { shop?: unknown } } }).shopify?.config?.shop,
-        storage: previewOptions.storagePort ?? createBrowserCustomerTranslationsStorage(),
-      });
     const client = createMerchantPreferencesClient();
     return createCustomerTranslationsWorkflow({
       validateOverlay: validateCustomerWordingOverlay,
@@ -246,7 +217,7 @@ function MerchantTranslations({
   entries.sort((left, right) => (navigationOrder.get(left.key) ?? 100) - (navigationOrder.get(right.key) ?? 100));
   const currentPage = Math.min(page, Math.max(0, Math.ceil(entries.length / pageSize) - 1));
   const visibleEntries = entries.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
-  const editable = ready && !busy && !previewOptions.readOnly && !serverReadOnly;
+  const editable = ready && !busy && !serverReadOnly;
   const errors = current ? workflow.validateCurrent() : [];
   const errorFor = (key: string, form: CustomerWordingForm, variables: string) => {
     if (!showErrors && !touched.has(`${selectedLocale}:${key}:${form}`)) return undefined;
@@ -410,13 +381,6 @@ function MerchantTranslations({
         </div>
       ) : (
         <>
-          {previewOptions.readOnly && (
-            <div class="translations-notice">
-              <s-banner>
-                <s-paragraph>{t('settings:translations.readOnly')}</s-paragraph>
-              </s-banner>
-            </div>
-          )}
           {state.saveError && (
             <div id="translation-save-error" class="translations-notice" tabIndex={-1}>
               <s-banner tone="critical" heading={t('settings:translations.saveFailed')}>

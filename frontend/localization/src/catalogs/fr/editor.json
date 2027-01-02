@@ -422,7 +422,6 @@
     "copySetupToProducts": "Copier la configuration vers des produits",
     "copySetupToProductsProOnly": "Copier la configuration vers des produits (Insignia Pro)",
     "discardChanges": "Abandonner les modifications",
-    "saveDraft": "Enregistrer le brouillon",
     "undo": "Annuler",
     "redo": "Rétablir",
     "editorPanels": "Panneaux de l’éditeur",
@@ -475,8 +474,6 @@
     "viewName": "Nom de la vue",
     "shownToCustomersForExampleFrontOrBack": "Les clients voient ce nom tel qu’il est écrit, par exemple « Devant » ou « Dos ».",
     "removeView": "Supprimer la vue",
-    "publishPreview": "Publier l’aperçu",
-    "localPreviewOnlyShopifyIsnTUpdated": "Aperçu local uniquement. Shopify n’est pas modifié.",
     "discardChanges2": "Abandonner les modifications ?",
     "yourChangesSinceTheLastSaveWillBeLost": "Vos modifications depuis le dernier enregistrement seront perdues.",
     "leaveWithoutSaving": "Quitter sans enregistrer ?",
@@ -583,9 +580,6 @@
       "geometryInputBeforeSelection": "Saisissez une position ou une taille avant de changer de sélection.",
       "geometryInputRequired": "Saisissez une position ou une taille.",
       "invalidSetup": "Vérifiez les paramètres signalés avant d’enregistrer.",
-      "storageSaveFailed": "Votre navigateur n’a pas pu enregistrer ce brouillon. Gardez cette page ouverte et réessayez.",
-      "draftSaved": "Brouillon enregistré dans cet onglet du navigateur.",
-      "publishSucceeded": "Publié dans l’aperçu. Votre boutique Shopify n’a pas été modifiée.",
       "changesDiscarded": "Modifications abandonnées.",
       "positionReverted": "La position saisie a été rétablie.",
       "placementCopied": "Emplacement copié avec ses paramètres. Vérifiez l’alignement dans cette vue."
@@ -626,7 +620,6 @@
     "priceForSize": "Prix pour {{sizeName}}",
     "setPricesForEachSize": "Définissez un prix pour chaque taille de visuel.",
     "status": {
-      "previewPublished": "Aperçu publié",
       "draftChanges": "Modifications du brouillon",
       "draft": "Brouillon"
     },
@@ -707,10 +700,6 @@
     "publishHeadings": {
       "finishSetup": "Terminer la configuration avant de publier",
       "publishSetup": "Publier la personnalisation ?"
-    },
-    "publishQuestions": {
-      "replacePublishedPreview": "Remplacer l’aperçu publié par cette configuration ? Les modifications suivantes resteront dans un brouillon jusqu’à leur publication.",
-      "publishPreview": "Publier cette configuration comme aperçu ? Les modifications suivantes resteront dans un brouillon jusqu’à leur publication."
     },
     "removeDialog": {
       "viewHeading": "Supprimer la vue ?",

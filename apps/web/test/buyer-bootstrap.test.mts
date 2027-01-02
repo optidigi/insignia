@@ -2,7 +2,7 @@ type Dependencies = NonNullable<Parameters<typeof createBuyerBootstrap>[1]>;
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { STAGING } from '../../../scripts/release/profile-fixture.mts';
+import { RUNTIME_RELEASE_PROFILES } from '@insignia/shopify';
 import { createBuyerBootstrap } from '../src/server/buyer/bootstrap.ts';
 import { createProductionBuyerServices } from '../src/server/buyer/production.ts';
 import { runSigningFence } from '../src/server/buyer/signing-fence.ts';
@@ -153,15 +153,16 @@ test('bootstrap uses the configured Partner transport', async () => {
 
 test('buyer services get the selected release profile, and no server starts on a version instead of a profile name', async () => {
   const controls = seam();
-  const env = { ...environment(), INSIGNIA_RELEASE_PROFILE: STAGING.name };
+  const rollback = required(RUNTIME_RELEASE_PROFILES.at(-1));
+  const env = { ...environment(), INSIGNIA_RELEASE_PROFILE: rollback.name };
   assert.equal(await createBuyerBootstrap(env, controls.dependencies), controls.services);
   const input = required(controls.getComposition());
-  assert.deepEqual(input.releaseProfile, STAGING);
+  assert.deepEqual(input.releaseProfile, rollback);
   await input.core.close();
   const denied = seam();
   assert.equal(
     await createBuyerBootstrap(
-      { ...environment(), INSIGNIA_RELEASE_PROFILE: STAGING.activeVersionRef },
+      { ...environment(), INSIGNIA_RELEASE_PROFILE: rollback.activeVersionRef },
       denied.dependencies,
     ),
     undefined,
@@ -186,7 +187,7 @@ test('bootstrap admits an explicit recurring-only policy and rejects mixed meter
         billing: 'recurring-only',
         planHandle: 'synthetic-flat-only',
         policyId: 'synthetic-recurring',
-        features: ['base'],
+        features: ['base', 'm5.unlimited-products'],
       },
     ],
   };
@@ -202,7 +203,9 @@ test('bootstrap admits an explicit recurring-only policy and rejects mixed meter
   const limited = seam();
   const three = {
     ...policy,
-    plans: [{ ...policy.plans[0], includedProducts: 3, name: 'Insignia Three', monthlyAmount: '9.99' }],
+    plans: [
+      { ...policy.plans[0], features: ['base'], includedProducts: 3, name: 'Insignia Three', monthlyAmount: '9.99' },
+    ],
   };
   await createBuyerBootstrap(
     { ...environment(), INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify(three) },
@@ -210,8 +213,8 @@ test('bootstrap admits an explicit recurring-only policy and rejects mixed meter
   );
   assert.deepEqual(required(limited.getComposition()).entitlementPolicy, three);
   for (const fields of [
-    { includedProducts: 0 },
-    { includedProducts: 3, features: ['m5.one-product'] },
+    { features: ['base'] },
+    { includedProducts: 3 },
     { usageHandle: 'meter' },
     { includedUsage: 100 },
     { billing: 'unknown' },

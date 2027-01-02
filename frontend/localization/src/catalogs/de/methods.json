@@ -103,8 +103,6 @@
       "details": "Verfahrensdetails",
       "name": "Verfahrensname",
       "nameHelp": "Wird der Kundschaft bei der Auswahl eines Veredelungsverfahrens angezeigt.",
-      "explanation": "Bibliotheksnotiz (optional)",
-      "explanationHelp": "Wird nur in dieser Verfahrensbibliothek angezeigt.",
       "defaultPricing": "Preisvorgaben",
       "pricing": "Preise",
       "productAvailability": "Für Produkte verfügbar",
@@ -127,20 +125,16 @@
       "nameRequired": "Geben Sie einen Verfahrensnamen mit höchstens 80 Zeichen ein.",
       "duplicateWarning": "Ein Verfahren mit diesem Namen ist bereits vorhanden. Verwenden Sie einen anderen Namen, damit die Kundschaft die Verfahren unterscheiden kann.",
       "duplicateWarningShort": "Ein Verfahren mit diesem Namen ist bereits vorhanden. Verwenden Sie einen anderen Namen, wenn die Kundschaft die Verfahren unterscheiden muss.",
-      "defaultsDescription": "Preisvorgaben werden übernommen, wenn Sie ein Verfahren zu einem Produkt hinzufügen. Preise vorhandener Produkte bleiben unverändert.",
       "productPricingDescription": "Legen Sie Preise für die Veredelungspositionen und Veredelungsgrößen jedes Produkts fest.",
-      "fixedPriceDescription": "Verwenden Sie für neue Produkteinrichtungen denselben Preis für jede Position und Größe.",
       "productSpecificDescription": "Verwalten Sie die Preise für jedes Produkt einzeln. Positionen ohne Preis können der Kundschaft nicht angeboten werden.",
       "duplicateDescription": "Kopiert die Beschreibung und Preiseinstellungen. Produktpositionen und produktspezifische Preise müssen separat eingerichtet werden.",
       "leaveHeading": "Nicht gespeicherte Änderungen verwerfen?",
       "leaveDescription": "Ihre nicht gespeicherten Änderungen am Verfahren gehen verloren.",
-      "leaveSavedData": "Vorhandene Produkteinrichtungen und Bestellungen bleiben unverändert.",
       "leaveCurrentChanges": "Ihre nicht gespeicherten Änderungen an diesem Verfahren werden ebenfalls verworfen.",
       "setupLimitReached": "Limit von {{formattedCount}} Verfahren erreicht. Löschen Sie ein Verfahren, bevor Sie ein weiteres erstellen.",
       "needsSetupCount_one": "{{formattedCount}} Produkt muss noch eingerichtet werden",
       "needsSetupCount_other": "{{formattedCount}} Produkte müssen noch eingerichtet werden",
       "productPageRange": "{{first}}–{{last}} von {{formattedCount}}",
-      "unsavedChanges": "Nicht gespeicherte Änderungen am Verfahren",
       "removeOneHeading": "{{methodName}} löschen?",
       "removeManyHeading_one": "{{formattedCount}} ausgewähltes Verfahren löschen?",
       "removeManyHeading_other": "{{formattedCount}} ausgewählte Verfahren löschen?",
@@ -204,8 +198,5 @@
     "backToMethods": "Zurück zu den Verfahren",
     "previousProducts": "Vorherige Produktergebnisse",
     "nextProducts": "Nächste Produktergebnisse"
-  },
-  "library": {
-    "loading": "Veredelungsverfahren werden geladen"
   }
 }

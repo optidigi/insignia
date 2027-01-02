@@ -204,7 +204,6 @@
     "invalidRecordDescription": "The saved text couldn’t be read safely. Reset it only if you want to replace it with the defaults.",
     "saveFailed": "Text couldn’t be saved",
     "saveFailedDescription": "Your changes are still here. Try saving again.",
-    "readOnly": "You have view-only access. Ask the store owner to update translations.",
     "retry": "Try again",
     "addDescription": "Choose the language you want to write text for. Languages are published in Shopify.",
     "languageCode": "Language code",

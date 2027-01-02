@@ -8,7 +8,6 @@ import {
   SigningKeyLifecycle,
 } from '@insignia/application';
 import { COMPANY_FLAGS_V3, decodePrefixV3 } from '@insignia/cart-authorization';
-import { releaseCartCapacity } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -91,8 +90,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
     };
     let signatures = 0;
     const composition: Parameters<typeof createQuoteAuthorityPorts>[0] = {
-      maxLineFlags: companyLocationId ? 3 : 1,
-      cartCapacity: releaseCartCapacity(32),
       core,
       appId: 'gid://shopify/App/7',
       entitlementPolicy: { policyVersion: 'synthetic', maxAgeMs: 60000, plans: [] },
@@ -340,10 +337,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
           companyLocationId: '5210341642',
         });
       }
-      f.composition.maxLineFlags = 1;
       const signed = f.signatures();
       expect((await f.renew('company-renewal')).authorization).toEqual(renewed.authorization);
-      await expect(f.renew('company-renewal-later')).rejects.toMatchObject({ code: 'REVIEW_REQUIRED' });
       expect([f.signatures(), await f.renewals()]).toEqual([signed, 1]);
     } finally {
       await core.close();

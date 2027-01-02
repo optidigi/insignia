@@ -14,12 +14,6 @@ import { createPublicationRepository } from '../../../packages/database/dist/rep
 import { cleanupAt } from '../../../packages/database/test/support/buyer-cleanup.ts';
 import { fixture } from './support/buyer-fixture.mts';
 
-function alterLastChar(value: string): string {
-  const altered = `${value.slice(0, -1)}${value.endsWith('A') ? 'B' : 'A'}`;
-  assert.notEqual(altered, value);
-  return altered;
-}
-
 const connectionString = process.env.DATABASE_URL;
 
 test('durable admission rejects saturated commands before signing and completed replay retains its application', {
@@ -193,14 +187,7 @@ test('buyer HTTP qualifies real durable proposal, acceptance replay, owned resto
   const restored = await restoredResponse.json();
   assert.deepEqual(restored.groups, [f.group]);
   assert.equal(restored.quoteId, accepted.quoteId);
-  assert.equal(restored.repairRequired, false);
   assert.equal(restored.renewable, false);
-  const paid = await f.http('cart-state', {
-    capability: f.session.capability,
-    lines: lines.map((line) => ({ ...line, sellingPlan: '99' })),
-  });
-  assert.equal(paid.status, 409);
-  assert.equal((await paid.json()).details, undefined, 'only an unowned set is reported as another session');
   assert.equal(f.signings(), 1);
   const confirm = await f.http(`cart-applications/${accepted.applicationId}/confirm`, {
     capability: f.session.capability,
@@ -279,7 +266,7 @@ test('a buyer who moves to another country or Market renews the same offer there
   assert.deepEqual((await quotes()).rows, before, 'the accepted quote keeps its own country and Market');
   const lines = german.buckets.map((bucket, index) => ({ ...bucket, key: `key${index}`, sellingPlan: null }));
   const state = await (await f.http('cart-state', { capability: f.session.capability, lines })).json();
-  assert.deepEqual([state.quoteId, state.repairRequired], [accepted.quoteId, false]);
+  assert.deepEqual([state.quoteId, state.renewable], [accepted.quoteId, false]);
   assert.equal((await (await renew(germany, key)).json()).setId, german.setId);
   assert.notEqual((await renew({ country: 'BE', marketId: '7' }, key)).status, 200);
   const back = BuyerAcceptedCartSchema.parse(await (await renew({})).json());
@@ -306,7 +293,7 @@ test('a buyer who moves to another country or Market renews the same offer there
 test("a company buys and renews at its own location's price, and a wrong price tells a guesser neither price nor reason", {
   skip: !connectionString,
 }, async (t) => {
-  const f = await fixture(t, { maxLineFlags: 3 });
+  const f = await fixture(t);
   const locationId = '5210341642';
   f.amountIn(locationId, '8.00');
   const propose = (minor: string | undefined, location = locationId) =>
@@ -517,11 +504,11 @@ test('concurrent acceptance is one immutable quote/set and expired review permit
   const owner2 = await (await f.http('sessions', {})).json();
   const lines = first.buckets.map((b, index) => ({ ...b, key: `line${index}`, sellingPlan: null }));
   const foreign = await f.http('cart-state', { capability: owner2.capability, lines });
-  assert.equal(foreign.status, 409);
-  const foreignBody = await foreign.json();
-  assert.equal(foreignBody.code, 'REVIEW_REQUIRED');
-  assert.deepEqual(foreignBody.details, { reason: 'NOT_OWNED' });
-  assert.equal(foreignBody.groups, undefined);
+  assert.deepEqual(
+    await foreign.json(),
+    { items: lines.map(({ key }) => ({ key, state: 'named' })), groups: [], renewable: false },
+    "nothing is told about another session's items",
+  );
   const ownedRestore = await f.http('cart-state', { capability: f.session.capability, lines });
   assert.equal(ownedRestore.status, 200);
   assert.deepEqual((await ownedRestore.json()).groups, [f.group]);
@@ -758,7 +745,6 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
   }));
   const state = async (body: typeof lines) => f.http('cart-state', { capability: f.session.capability, lines: body });
   const edited = await (await state(lines.map((line) => ({ ...line, quantity: line.quantity + 2 })))).json();
-  assert.equal(edited.repairRequired, false);
   assert.equal(edited.renewable, false);
   assert.equal(
     edited.groups
@@ -767,50 +753,33 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
     lines.reduce((sum, line) => sum + line.quantity + 2, 0),
     'observed quantities feed Designer repair and editing',
   );
-  const subset = await (await state(lines.slice(0, 1))).json();
-  assert.equal(subset.repairRequired, false);
   const first = lines[0];
   assert.ok(first);
-  const carrier = String(first.properties._insignia_line_v3);
+  const subset = await (await state([first])).json();
+  assert.deepEqual(subset.items, [{ key: first.key, state: 'keep', group: 0 }]);
   const split = await state([first, { ...first, key: 'split', quantity: 1 }]);
   assert.equal(split.status, 200, await split.clone().text());
   const splitState = await split.json();
-  assert.equal(splitState.repairRequired, false);
+  assert.deepEqual(splitState.items, [
+    { key: first.key, state: 'keep', group: 0 },
+    { key: 'split', state: 'keep', group: 0 },
+  ]);
   assert.deepEqual(
     splitState.groups.flatMap((group: { variants: unknown[] }) => group.variants),
     [{ variantId: first.variantId, quantity: first.quantity + 1 }],
   );
   assert.equal(
-    (await state([first, { ...first, key: 'split', properties: { _insignia_line_v3: alterLastChar(carrier) } }]))
-      .status,
-    409,
-    'different carrier on a split index',
-  );
-  assert.equal((await state([first, { ...first, key: 'split', variantId: '999' }])).status, 409, 'different variant');
-  assert.equal(
-    (await state([first, { ...first, key: 'split', sellingPlan: 'gid://shopify/SellingPlan/1' }])).status,
-    409,
-    'a split part with a selling plan',
-  );
-  assert.equal(
     (
       await state([
-        { ...first, quantity: 5000 },
-        { ...first, key: 'split', quantity: 5001 },
+        { ...first, quantity: 250_000 },
+        { ...first, key: 'split', quantity: 250_001 },
       ])
     ).status,
-    409,
-    'split parts summed over 10,000 customized units',
+    422,
+    'split parts summed over 500,000 customized units',
   );
-  assert.equal(
-    (await state([{ ...first, properties: { _insignia_line_v3: alterLastChar(carrier) } }])).status,
-    409,
-    'altered carrier',
-  );
-  assert.equal((await state([{ ...first, variantId: '999' }])).status, 409, 'other variant');
   f.advance(3 * 86400000);
   const lapsed = await (await state(lines.map((line) => ({ ...line, quantity: line.quantity + 1 })))).json();
-  assert.equal(lapsed.repairRequired, true);
   assert.equal(lapsed.renewable, true);
   assert.equal(lapsed.quoteId, accepted.quoteId);
   const renewal = await f.http(`quotes/${lapsed.quoteId}/renew`, {
@@ -833,15 +802,6 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
   });
   assert.equal(confirm.status, 200);
   assert.equal((await confirm.json()).status, 'APPLIED');
-  const renewedLine = { ...first, key: 'renewed', properties: { ...renewed.buckets[0]?.properties } };
-  assert.equal((await state([renewedLine, first])).status, 409, 'two sets');
-  assert.equal((await state([renewedLine])).status, 200, 'the renewed set alone is owned');
-  f.advance(86400000);
-  const other = await (await f.http('sessions', {})).json();
-  const foreign = async (body: typeof lines) =>
-    (await f.http('cart-state', { capability: other.capability, lines: body })).json();
-  assert.deepEqual((await foreign([first])).details, { reason: 'NOT_OWNED_EXPIRED' });
-  assert.deepEqual((await foreign([renewedLine])).details, { reason: 'NOT_OWNED' });
 });
 
 test('buyer-actionable conditions reach the storefront as specific 4xx responses (#336)', {
@@ -881,14 +841,14 @@ async function earlierSessionLines(f: Fixture): Promise<CartLine[]> {
   const accepted = BuyerAcceptedCartSchema.parse(await response.json());
   return accepted.buckets.map((b, index) => ({ ...b, key: `line${index}`, sellingPlan: null }));
 }
-async function notOwnedReason(f: Fixture, lines: CartLine[]): Promise<unknown> {
+/** What another session is told about these lines. */
+async function stateElsewhere(f: Fixture, lines: CartLine[]): Promise<unknown> {
   const other = await (await f.http('sessions', {})).json();
-  const response = await f.http('cart-state', { capability: other.capability, lines });
-  assert.equal(response.status, 409, await response.clone().text());
-  const body = await response.json();
-  assert.equal(body.code, 'REVIEW_REQUIRED');
-  assert.equal(body.groups, undefined);
-  return body.details?.reason;
+  const answer = await (await f.http('cart-state', { capability: other.capability, lines })).json();
+  assert.deepEqual(answer.groups, []);
+  const states = new Set(answer.items.map(({ state }: { state: string }) => state));
+  assert.equal(states.size, 1);
+  return [...states][0];
 }
 const headerOf = (lines: CartLine[]) =>
   decodeHeaderV3(Buffer.from(String(lines[0]?.properties._insignia_line_v3), 'base64url').subarray(0, HEADER_V3_BYTES));
@@ -907,12 +867,12 @@ test('an earlier session keeps lines checkout still accepts; a forged or unknown
 }, async (t) => {
   const f = await fixture(t);
   const lines = await earlierSessionLines(f);
-  assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED');
-  assert.equal(await notOwnedReason(f, forged(lines, otherSet())), 'NOT_OWNED');
+  assert.equal(await stateElsewhere(f, lines), 'named');
+  assert.equal(await stateElsewhere(f, forged(lines, otherSet())), 'named');
   const header = headerOf(lines);
   assert.equal(
-    await notOwnedReason(f, forged(lines, { ...otherSet(), validThroughDay: header.validThroughDay - 3 })),
-    'NOT_OWNED_EXPIRED',
+    await stateElsewhere(f, forged(lines, { ...otherSet(), validThroughDay: header.validThroughDay - 3 })),
+    'gone',
   );
 });
 
@@ -922,21 +882,21 @@ test('earlier-session lines under a revoked or unknown key, an older epoch or an
   const f = await fixture(t);
   const lines = await earlierSessionLines(f);
   const header = headerOf(lines);
-  assert.equal(await notOwnedReason(f, forged(lines, { ...otherSet(), keyId: 8 })), 'NOT_OWNED_EXPIRED', 'unknown key');
+  assert.equal(await stateElsewhere(f, forged(lines, { ...otherSet(), keyId: 8 })), 'gone', 'unknown key');
   assert.equal(
-    await notOwnedReason(f, forged(lines, { ...otherSet(), generationHex: randomUUID().replaceAll('-', '') })),
-    'NOT_OWNED_EXPIRED',
+    await stateElsewhere(f, forged(lines, { ...otherSet(), generationHex: randomUUID().replaceAll('-', '') })),
+    'gone',
     'other authorization generation',
   );
   assert.equal(
-    await notOwnedReason(f, forged(lines, { ...otherSet(), epoch: header.epoch + 1 })),
-    'NOT_OWNED_EXPIRED',
+    await stateElsewhere(f, forged(lines, { ...otherSet(), epoch: header.epoch + 1 })),
+    'gone',
     'other epoch',
   );
-  assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED');
+  assert.equal(await stateElsewhere(f, lines), 'named');
   await f.core.signingKeys.revoke(f.authorizationScope, 7, randomUUID(), 'synthetic leak');
-  assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED_EXPIRED', 'revoked key');
-  assert.equal(await notOwnedReason(f, forged(lines, otherSet())), 'NOT_OWNED_EXPIRED', 'revoked key, unknown set');
+  assert.equal(await stateElsewhere(f, lines), 'gone', 'revoked key');
+  assert.equal(await stateElsewhere(f, forged(lines, otherSet())), 'gone', 'revoked key, unknown set');
 });
 
 test('earlier-session lines whose signing key window ended before the shop day are removal only (#371)', {
@@ -946,7 +906,7 @@ test('earlier-session lines whose signing key window ended before the shop day a
   const lines = await earlierSessionLines(f);
   const day = Math.floor(+f.now() / 86400000);
   await f.pool.query('UPDATE signing_keys SET last_valid_day=$2 WHERE shop_id=$1 AND key_id=7', [f.shopId, day - 1]);
-  assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED_EXPIRED');
+  assert.equal(await stateElsewhere(f, lines), 'gone');
 });
 
 test('earlier-session lines signed under an older authorization epoch are removal only (#371)', {
@@ -959,7 +919,7 @@ test('earlier-session lines signed under an older authorization epoch are remova
     commandKey: randomUUID(),
     requestDigest: 'a'.repeat(64),
   });
-  assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED_EXPIRED');
+  assert.equal(await stateElsewhere(f, lines), 'gone');
 });
 
 test('earlier-session lines expired in the shop time zone are removal only before UTC-12 catches up (#371)', {
@@ -968,9 +928,9 @@ test('earlier-session lines expired in the shop time zone are removal only befor
   const f = await fixture(t, { timezone: 'Pacific/Kiritimati' });
   const lines = await earlierSessionLines(f);
   f.advance(2 * 86400000);
-  assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED');
+  assert.equal(await stateElsewhere(f, lines), 'named');
   f.advance(86400000);
-  assert.equal(await notOwnedReason(f, lines), 'NOT_OWNED_EXPIRED');
+  assert.equal(await stateElsewhere(f, lines), 'gone');
 });
 
 test("the release decides how large a cart is signed, and a store that goes back refuses what its Functions don't read", {
@@ -998,11 +958,6 @@ test("the release decides how large a cart is signed, and a store that goes back
     const response = await propose(groups);
     assert.deepEqual([response.status, (await response.json()).code], [422, 'CAPACITY_EXCEEDED']);
   };
-  await refused(designs(33));
-  await refused(designs(2, 5001));
-  assert.equal((await propose(designs(32, 312))).status, 200);
-
-  f.release(64);
   await refused(designs(65));
   await refused(designs(1, 500_001));
   const response = await propose(designs(64, 500_000));
@@ -1025,12 +980,6 @@ test("the release decides how large a cart is signed, and a store that goes back
   );
   assert.equal(accepted.buckets.length, 64);
   const lines = accepted.buckets.map((bucket, index) => ({ ...bucket, key: `line-${index}`, sellingPlan: null }));
-  const read = () => f.http('cart-state', { capability: f.session.capability, lines });
-  const state = await (await read()).json();
+  const state = await (await f.http('cart-state', { capability: f.session.capability, lines })).json();
   assert.equal(state.groups.length, 64);
-
-  f.release(32);
-  assert.equal((await read()).status, 409);
-  const renewal = { ...f.body, groups: designs(64, 500_000), idempotencyKey: randomUUID() };
-  assert.equal((await f.http(`quotes/${accepted.quoteId}/renew`, renewal)).status, 422);
 });

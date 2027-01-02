@@ -86,7 +86,7 @@ function cleanAddresses(marketing: boolean) {
   return clean;
 }
 
-/** The statistics of a visitor who said yes (specification §13.3). */
+/** The statistics of a visitor who said yes (docs/architecture/usage-statistics.md). */
 export function start(number: string, marketing: boolean) {
   const clean = cleanAddresses(marketing);
   const ownAddress = new RegExp(`${location.origin}/[^\\s"\\\\]*`, 'g');

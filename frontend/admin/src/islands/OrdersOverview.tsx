@@ -60,7 +60,7 @@ function orderReference(
   return orderName ?? t('orders:order.reference', { orderNumber: orderId.slice(orderId.lastIndexOf('/') + 1) });
 }
 
-function restoreQuery(supportsServerQueries: boolean) {
+function restoreQuery() {
   const query = new URLSearchParams(location.search);
   const parsed = PurchaseViewSchema.shape.purchaseId.safeParse(query.get('before'));
   const before = parsed.success ? parsed.data : undefined;
@@ -82,15 +82,12 @@ function restoreQuery(supportsServerQueries: boolean) {
     artwork: parseArtworkFilter(query.get('artwork')),
     search: (query.get('q') ?? '').slice(0, 128),
     server: {
-      sort: supportsServerQueries && query.get('sort') === 'date-asc' ? ('date-asc' as const) : ('date-desc' as const),
-      ...(supportsServerQueries ? (['createdFrom', 'createdBefore'] as const) : []).reduce<OrderDateRange>(
-        (range, key) => {
-          const parsed = PurchaseViewSchema.shape.orderCreatedAt.safeParse(query.get(key));
-          if (parsed.success) range[key] = parsed.data;
-          return range;
-        },
-        {},
-      ),
+      sort: query.get('sort') === 'date-asc' ? ('date-asc' as const) : ('date-desc' as const),
+      ...(['createdFrom', 'createdBefore'] as const).reduce<OrderDateRange>((range, key) => {
+        const parsed = PurchaseViewSchema.shape.orderCreatedAt.safeParse(query.get(key));
+        if (parsed.success) range[key] = parsed.data;
+        return range;
+      }, {}),
     },
   };
 }
@@ -118,21 +115,12 @@ function rememberQuery(cursors: (string | undefined)[], artwork: string, search 
   history.replaceState({ ...state, insigniaOrderCursors: cursors[0] === undefined ? cursors.slice(1) : null }, '', url);
 }
 
-function OrdersOverview({
-  supportsServerQueries = true,
-  monthlyBilling = false,
-}: {
-  supportsServerQueries?: boolean;
-  monthlyBilling?: boolean;
-}) {
+function OrdersOverview({ monthlyBilling = false }: { monthlyBilling?: boolean }) {
   const { productionTools, productionToolsUpgrade } = useMonthlyBilling(
     monthlyBilling,
     '/api/admin/billing?for=orders',
   );
   const productionToolsNoteId = productionToolsUpgrade ? PRODUCTION_TOOLS_NOTE_ID : undefined;
-  const serverQueries =
-    supportsServerQueries ||
-    (typeof document !== 'undefined' && document.documentElement.dataset.previewOrderQueries === 'true');
   const { t, formatLocale } = useAdminLocale();
   const selectionControl = useRef<HTMLElementTagNameMap['s-checkbox']>(null);
   const selectionToolbar = useRef<HTMLDivElement>(null);
@@ -181,13 +169,10 @@ function OrdersOverview({
     dispatch({ type: 'read-started', request });
     try {
       const before = cursors[cursors.length - 1];
-      const query = new URLSearchParams({ limit: '20' });
-      if (serverQueries) {
-        query.set('sort', queryRef.current.sort);
-        if (searchValue.current.trim()) query.set('q', searchValue.current.trim());
-        if (filter.current !== 'all') query.set('artwork', filter.current);
-      }
-      for (const key of serverQueries ? (['createdFrom', 'createdBefore'] as const) : []) {
+      const query = new URLSearchParams({ limit: '20', sort: queryRef.current.sort });
+      if (searchValue.current.trim()) query.set('q', searchValue.current.trim());
+      if (filter.current !== 'all') query.set('artwork', filter.current);
+      for (const key of ['createdFrom', 'createdBefore'] as const) {
         const value = queryRef.current[key];
         if (value) query.set(key, value);
       }
@@ -208,7 +193,7 @@ function OrdersOverview({
     }
   }
   useEffect(() => {
-    const query = restoreQuery(serverQueries);
+    const query = restoreQuery();
     queryRef.current = query.server;
     dispatch({ type: 'query-restored', server: query.server, artwork: query.artwork, search: query.search });
     filter.current = query.artwork;
@@ -244,13 +229,8 @@ function OrdersOverview({
     filter.current = value;
     dispatch({ type: 'filter-changed', value });
     if (value !== 'all') reportUsageOnce('list_filtered', { screen: 'orders', by: 'artwork' });
-    rememberQuery(
-      serverQueries ? [undefined] : (page?.cursors ?? requestedCursors.current),
-      value,
-      searchValue.current,
-      queryRef.current,
-    );
-    if (serverQueries) void load();
+    rememberQuery([undefined], value, searchValue.current, queryRef.current);
+    void load();
   }
 
   function changeSearch(value: string) {
@@ -258,16 +238,10 @@ function OrdersOverview({
     searchValue.current = value;
     dispatch({ type: 'search-changed', value });
     if (value.trim()) reportUsageOnce('list_filtered', { screen: 'orders', by: 'search' });
-    rememberQuery(
-      serverQueries ? [undefined] : (page?.cursors ?? requestedCursors.current),
-      filter.current,
-      value,
-      queryRef.current,
-    );
-    if (serverQueries) void load();
+    rememberQuery([undefined], filter.current, value, queryRef.current);
+    void load();
   }
   function changeServerQuery(value: ServerQuery) {
-    if (!serverQueries) return;
     if (pending.current) return;
     const { createdFrom, createdBefore } = queryRef.current;
     if (
@@ -289,8 +263,8 @@ function OrdersOverview({
     filter.current = 'all';
     searchValue.current = '';
     dispatch({ type: 'query-restored', server, artwork: 'all', search: '' });
-    rememberQuery(serverQueries ? [undefined] : (page?.cursors ?? requestedCursors.current), 'all', '', server);
-    if (serverQueries) void load();
+    rememberQuery([undefined], 'all', '', server);
+    void load();
     document.getElementById('orders-index-query')?.focus({ preventScroll: true });
   }
   const visibleColumns = columnOrder.filter((key) => shownColumns.includes(key));
@@ -538,20 +512,17 @@ function OrdersOverview({
                           </s-choice>
                         ))}
                       </s-choice-list>
-                      {serverQueries && (
-                        <OrdersDateFilter
-                          timeZone={timeZone}
-                          busy={busy}
-                          {...serverQuery}
-                          onApply={(range) => changeServerQuery({ sort: queryRef.current.sort, ...range })}
-                        />
-                      )}
+                      <OrdersDateFilter
+                        timeZone={timeZone}
+                        busy={busy}
+                        {...serverQuery}
+                        onApply={(range) => changeServerQuery({ sort: queryRef.current.sort, ...range })}
+                      />
                     </>
                   ),
                 }}
                 actions={
                   <OrdersDisplayOptions
-                    canSort={serverQueries}
                     columnOrder={columnOrder}
                     shownColumns={shownColumns}
                     sort={serverQuery.sort}

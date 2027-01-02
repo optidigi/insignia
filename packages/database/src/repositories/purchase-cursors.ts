@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { StoreStop } from '@insignia/contracts';
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
+
+/** How long an order that can't be read is retried. */
+export const DISCOVERY_SKIP_RETRY = sql.lit('7 days');
 export type PurchaseDiscoveryClaim = {
   shopId: string;
   installationGeneration: string;
@@ -125,7 +128,7 @@ export function createPurchaseCursorRepository(db: Kysely<Database>) {
         SET failure_kind=EXCLUDED.failure_kind,last_attempt_at=clock_timestamp(),resolved_at=NULL`.execute(tx);
       });
     },
-    /** A claimed skip isn't claimed again for an hour. Retries stop a week later; the row stays for review. */
+    /** A claimed skip isn't claimed again for an hour. Retries stop after DISCOVERY_SKIP_RETRY; the row stays for review. */
     async claimPurchaseDiscoverySkips(limit = 5): Promise<PurchaseDiscoverySkipRetry[]> {
       if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Error('INVALID_DISCOVERY_BUDGET');
       const result = await sql<{
@@ -139,7 +142,7 @@ export function createPurchaseCursorRepository(db: Kysely<Database>) {
         JOIN installation_generations i ON i.shop_id=k.shop_id AND i.generation=k.installation_generation
         JOIN shop_credentials c ON c.shop_id=k.shop_id AND c.installation_generation=k.installation_generation
         WHERE k.resolved_at IS NULL AND k.last_attempt_at<=clock_timestamp()-interval '1 hour'
-         AND k.skipped_at>clock_timestamp()-interval '7 days'
+         AND k.skipped_at>clock_timestamp()-interval ${DISCOVERY_SKIP_RETRY}
          AND i.deactivated_at IS NULL AND c.state IN ('active','refresh-in-progress') AND 'read_orders'=ANY(string_to_array(c.scopes,','))
         ORDER BY k.last_attempt_at LIMIT ${limit} FOR UPDATE OF k SKIP LOCKED)
       UPDATE purchase_discovery_skips k SET last_attempt_at=clock_timestamp() FROM due

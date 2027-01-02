@@ -7,7 +7,15 @@ import type { CartReceipt, CartRequest } from '../../../frontend/designer/src/ru
 import type { DesiredGroup } from '../src/buyer.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
-import { type AjaxBody, type AjaxItem, fetchBody, lineCarriers, requestUrl, v3Carrier } from './support.mts';
+import {
+  type AjaxBody,
+  type AjaxItem,
+  cartAnswer,
+  fetchBody,
+  lineCarriers,
+  requestUrl,
+  v3Carrier,
+} from './support.mts';
 
 type Hooks = {
   onAccept?(call: number, items: AjaxItem[]): Response | undefined | void;
@@ -81,15 +89,9 @@ function fixture(hooks: Hooks = {}) {
       if (path.endsWith('/cart-state')) {
         const answer = hooks.onCartState?.();
         if (answer) return answer;
-        const lines: { properties: Record<string, string> }[] = JSON.parse(String(init.body)).lines;
-        if (new Set(lines.map((line) => line.properties._insignia_line_v3?.slice(0, 236))).size > 1)
-          return Response.json({ code: 'REVIEW_REQUIRED', message: 'Review the customized cart' }, { status: 409 });
-        return Response.json({
-          groups: hooks.company ? [cap, ...proposedGroups] : [],
-          labels: {},
-          quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-          repairRequired: false,
-        });
+        return Response.json(
+          cartAnswer(JSON.parse(String(init.body)).lines, hooks.company ? [cap, ...proposedGroups] : []),
+        );
       }
       if (path.endsWith('/quote-proposals')) {
         const proposalId = `11111111-1111-4111-8111-${String(proposed.length + 1).padStart(12, '0')}`;
@@ -273,26 +275,52 @@ test('an unknown cart outcome offers repair in the Designer even with no customi
   assert.equal(app.customized().length, 1);
 });
 
-test('a tab holding four tombstones or a legacy one can Add again after the buyer confirms the repair (#371)', async () => {
-  const digest = (value: string) => createHash('sha256').update(value).digest('hex');
-  for (const tombstones of [[5, 6, 7, 8].map((set) => digest(v3Carrier('101', set).slice(0, 236))), [digest('')]]) {
-    const first = tombstones[0] ?? '';
-    const app = fixture({
-      storage: {
-        'insignia-cart-unresolved-v2': '1',
-        'insignia-cart-intent-v1': JSON.stringify({
-          version: 1,
-          phase: 'abandoned',
-          before: first,
-          goal: first,
-          quote: first,
-          abandoned: tombstones,
-        }),
-      },
-    });
+const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+const setDigest = (set: number) => digest(v3Carrier('101', set).slice(0, 236));
+/** What a page of Shopify version 47 or 55 leaves in the tab: the flag and the intent. */
+const leftBehind = (intent: object | null, flag = '1') => ({
+  'insignia-cart-unresolved-v2': flag,
+  'insignia-cart-intent-v1': JSON.stringify(
+    intent && {
+      version: 2,
+      phase: 'pending',
+      before: digest('before'),
+      goal: digest('goal'),
+      abandoned: [],
+      ...intent,
+    },
+  ),
+});
+
+test('a tab holding four tombstones can Add again after the buyer confirms the repair (#371)', async () => {
+  const app = fixture({
+    storage: leftBehind({
+      phase: 'abandoned',
+      quote: setDigest(5),
+      abandoned: [5, 6, 7, 8].map((set) => ({ set: setDigest(set), at: Date.now() })),
+    }),
+  });
+  await app.live.ports.review!.prepare(app.request);
+  await assert.rejects(withWindow(() => app.live.ports.cart.commit(app.request)));
+  assert.equal(app.unresolved.length, 1, 'the blocked tab offers the repair');
+  await app.live.prepareRemoval();
+  await withWindow(() => app.live.confirmRemoval());
+  await assert.rejects(
+    withWindow(() => app.live.ports.cart.commit(app.request)),
+    reviewRequired,
+  );
+  const receipt = await withWindow(() => app.live.ports.cart.commit(app.request));
+  assert.equal((receipt as CartReceipt).kind, 'applied', 'the tab is no longer blocked');
+  assert.equal(app.customized().length, 1);
+});
+
+for (const quote of [setDigest(5), digest('')])
+  test(`an unanswered ${quote === digest('') ? 'removal' : 'Add'} of an earlier version is repaired by this one`, async () => {
+    const app = fixture({ storage: leftBehind({ quote }) });
     await app.live.ports.review!.prepare(app.request);
     await assert.rejects(withWindow(() => app.live.ports.cart.commit(app.request)));
-    assert.equal(app.unresolved.length, 1, 'the blocked tab offers the repair');
+    assert.equal(app.unresolved.length, 1, 'it may still land, so the repair comes first');
+    assert.deepEqual(app.items, [], 'nothing is written before that');
     await app.live.prepareRemoval();
     await withWindow(() => app.live.confirmRemoval());
     await assert.rejects(
@@ -300,9 +328,16 @@ test('a tab holding four tombstones or a legacy one can Add again after the buye
       reviewRequired,
     );
     const receipt = await withWindow(() => app.live.ports.cart.commit(app.request));
-    assert.equal((receipt as CartReceipt).kind, 'applied', 'the tab is no longer blocked');
+    assert.equal((receipt as CartReceipt).kind, 'applied');
     assert.equal(app.customized().length, 1);
-  }
+  });
+
+test('the flag of an earlier version without an intent blocks nothing', async () => {
+  const app = fixture({ storage: leftBehind(null) });
+  await app.live.ports.review!.prepare(app.request);
+  const receipt = await withWindow(() => app.live.ports.cart.commit(app.request));
+  assert.equal((receipt as CartReceipt).kind, 'applied');
+  assert.equal(app.customized().length, 1);
 });
 
 test('a foreign edit racing the final removal still reports the exactly landed lines as applied', async () => {
@@ -323,23 +358,6 @@ test('a foreign edit racing the final removal still reports the exactly landed l
     ['line-1-1'],
     'the old line was replaced by the accepted one',
   );
-});
-
-test('a server from before the answer per item that refuses the cart removes nothing and offers another try', async () => {
-  const app = fixture({
-    initial: [
-      { key: 'line-a', variant_id: 101, quantity: 1, properties: { _insignia_line_v3: v3Carrier('101', 8) } },
-      { key: 'line-b', variant_id: 101, quantity: 1, properties: { _insignia_line_v3: v3Carrier('101', 9) } },
-    ],
-  });
-  await assert.rejects(app.live.ports.review!.prepare(app.request), (error) => {
-    assert.deepEqual(portFailure(error), {}, "not this product's fault, and no code that says otherwise");
-    return true;
-  });
-  await assert.rejects(app.live.ports.cart.commit(app.request));
-  assert.deepEqual(app.unresolved, []);
-  assert.equal(app.proposed.length, 0);
-  assert.equal(app.items.length, 2);
 });
 
 for (const company of ['volume-price', 'outside-catalog'] as const)

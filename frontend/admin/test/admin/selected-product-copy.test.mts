@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchantDraftSchema, type MethodDraftBinding, placementProductSchema } from '@insignia/contracts';
-import { createDemoPlacementSetupCopyPorts } from '../../examples/admin/support/placement-setup-copy-demo.mts';
 import { createSelectedProductCopyPorts } from '../../src/islands/selected-product-copy.ts';
 import { copyPlacementSetup } from '../../src/placement/placement-setup-copy.mts';
 
@@ -501,50 +500,6 @@ test('a removed setup that was published before can be copied to, one still in e
     else await assert.rejects(ports.save(prepare(snapshot.product), intent, {}), /already configured/);
     assert.equal(f.writes.length, ready ? 1 : 0);
   }
-});
-
-test('demo hydration and inspection use saved or example state exactly once', async (t) => {
-  const memory = new Map<string, string>([['insignia-placement-example', 'copy-ready']]);
-  const storage = {
-    getItem: (key: string) => memory.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      memory.set(key, value);
-    },
-    removeItem: (key: string) => {
-      memory.delete(key);
-    },
-  };
-  const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
-  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: storage });
-  t.after(() => {
-    if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous);
-    else Reflect.deleteProperty(globalThis, 'sessionStorage');
-  });
-  const id = 'gid://shopify/Product/15468473450880';
-  const original = { ...source, id };
-  t.mock.method(globalThis, 'fetch', async () => Response.json([original]));
-  const ports = createDemoPlacementSetupCopyPorts();
-  const readiness = async () => {
-    await ports.load(new AbortController().signal);
-    const [snapshot] = await ports.hydrate([id], new AbortController().signal);
-    assert.ok(snapshot?.product);
-    return ports.inspect(snapshot.product).readiness;
-  };
-  assert.equal(await readiness(), 'ready');
-  const saved = { ...original, views: original.views.map((view) => ({ ...view, id: 'saved-front' })) };
-  await ports.save(saved, intent, {});
-  assert.equal(await readiness(), 'configured');
-  const [snapshot] = await ports.hydrate([id], new AbortController().signal);
-  assert.equal(snapshot?.product?.views[0]?.id, 'saved-front');
-  memory.set('insignia-placement-example', 'many-methods');
-  const many = createDemoPlacementSetupCopyPorts();
-  await many.load(new AbortController().signal);
-  const [expanded] = await many.hydrate([id], new AbortController().signal);
-  assert.ok(expanded?.product);
-  assert.ok(expanded.product.methods.length > original.methods.length);
-  const reviewed = many.inspect(expanded.product);
-  assert.equal(reviewed.readiness, 'configured');
-  assert.equal(reviewed.product.methods.length, expanded.product.methods.length);
 });
 
 test('cancelled hydration drains dispatched siblings and cannot replace a later review snapshot', async () => {

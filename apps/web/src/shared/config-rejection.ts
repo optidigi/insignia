@@ -1,19 +1,9 @@
-import type { ConfigRejectionCode } from '@insignia/contracts';
-
-export { CONFIG_REJECTION_CODES, type ConfigRejectionCode } from '@insignia/contracts';
-
-/** The admin translates the code; the English `reason` is only for logs and API clients. */
-export const PUBLISH_ELIGIBILITY_CODES = [
-  'PLAN_FEATURE_REQUIRED',
-  'LOGO_LATER_PLAN_REQUIRED',
-  'FREE_PRODUCT_TAKEN',
-  'PUBLICATION_UNAVAILABLE',
-  'REQUIRED_MODE_REQUIRED',
-  'SHOP_CURRENCY_CHANGED',
-  'LEAN_PRICING_INVALID',
-  'GIFT_CARD_UNSUPPORTED',
-] as const satisfies readonly ConfigRejectionCode[];
-export type PublishEligibilityCode = (typeof PUBLISH_ELIGIBILITY_CODES)[number];
+export {
+  CONFIG_REJECTION_CODES,
+  type ConfigRejectionCode,
+  PUBLISH_ELIGIBILITY_CODES,
+  type PublishEligibilityCode,
+} from '@insignia/contracts';
 
 export const PUBLICATION_PROBLEM_CODES = [
   'product-identity-changed',

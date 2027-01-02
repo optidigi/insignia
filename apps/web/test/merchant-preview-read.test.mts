@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ArtworkStorage, MerchantPreviewRecord } from '@insignia/application';
-import { releaseCartCapacity } from '@insignia/contracts';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import { createFrozenPreviewReader } from '../src/server/merchant-preview/read.ts';
 import {
@@ -77,7 +76,6 @@ test('buyer configuration uses the server-selected immutable revision rather tha
     target: Parameters<ReturnType<typeof createFrozenPreviewReader>>[1];
   }[] = [];
   const services = createBuyerServices({
-    cartCapacity: releaseCartCapacity(32),
     storeConversions: async () => [],
     core: coreFixture({
       buyers: {},
@@ -321,7 +319,6 @@ test('an optional preview lookup failure degrades through buyer and purchase pro
     clock: () => now,
   });
   const buyer = createBuyerServices({
-    cartCapacity: releaseCartCapacity(32),
     storeConversions: async () => [],
     core: coreFixture({
       buyers: {},

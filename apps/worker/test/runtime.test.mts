@@ -11,7 +11,7 @@ import { Pool } from 'pg';
 import { PgBoss } from 'pg-boss';
 import { installQueue } from '../../../scripts/database/install-queue.mts';
 import { isolatedDatabase } from '../../web/test/support/isolated-database.mts';
-import { REFRESH_QUEUE, WEBHOOK_QUEUE } from '../dist/runtime.js';
+import { WEBHOOK_QUEUE } from '../dist/runtime.js';
 
 const entry = new URL('../dist/main.js', import.meta.url);
 const workerEnvironment = {
@@ -68,7 +68,7 @@ test('configured worker serves liveness and durable readiness, then closes on SI
   await assert.rejects(fetch(`${address}/live`));
 });
 
-test('SIGTERM stops both consumers while a reconciliation pass can still enqueue its receipt', {
+test('SIGTERM stops the consumer while a reconciliation pass can still enqueue its receipt', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 30_000,
 }, async () => {
@@ -140,23 +140,18 @@ test('SIGTERM stops both consumers while a reconciliation pass can still enqueue
 
         const inboxId = randomUUID();
         assert.equal(await observer.send(WEBHOOK_QUEUE, { inboxId }, { id: inboxId }), inboxId);
-        const refreshId = await observer.send(REFRESH_QUEUE, { shopId, installationGeneration: 1 });
-        assert.ok(refreshId);
-        const jobStates = async () => ({
-          webhook: (await observer.findJobs(WEBHOOK_QUEUE, { id: inboxId }))[0]?.state,
-          refresh: (await observer.findJobs(REFRESH_QUEUE, { id: refreshId }))[0]?.state,
-        });
+        const jobState = async () => (await observer.findJobs(WEBHOOK_QUEUE, { id: inboxId }))[0]?.state;
         // Keep the pass blocked for more than a normal consumer polling interval.
         await delay(3_000);
         assert.ok(await blocking(), 'reconciliation finished before the admission check');
-        assert.deepEqual(await jobStates(), { webhook: 'created', refresh: 'created' });
+        assert.equal(await jobState(), 'created');
 
         const [exit] = await Promise.all([
           once(child, 'exit', { signal: AbortSignal.timeout(8_000) }),
           gate.query('SELECT pg_advisory_unlock(717117)'),
         ]);
         assert.deepEqual(exit, [0, null], stderr);
-        assert.deepEqual(await jobStates(), { webhook: 'created', refresh: 'created' });
+        assert.equal(await jobState(), 'created');
         const [recovered] = await observer.findJobs(WEBHOOK_QUEUE, { id: receipt.id });
         assert.equal(recovered?.state, 'created', 'the draining pass must still be able to hand off its receipt');
       } finally {

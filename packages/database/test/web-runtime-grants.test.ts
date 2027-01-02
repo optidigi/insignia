@@ -2,7 +2,6 @@ import { createHmac, randomBytes, randomUUID, sign } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { ArtworkError, createArtworkUsabilityPort, createMerchantPreviewCapture } from '@insignia/application';
 import type { BuyerDesired } from '@insignia/contracts';
-import { releaseCartCapacity } from '@insignia/contracts';
 import { verifyShopifyWebhook } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { expect, it } from 'vitest';
@@ -114,7 +113,6 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
   const services = (pool: Pool) => {
     const core = createWebDurableCore(pool);
     return createBuyerServices({
-      cartCapacity: releaseCartCapacity(32),
       core,
       clock,
       guest: createArtworkGuestAuthority({ core, verifyProxy: unusedProvider, secret: 'synthetic' }),
@@ -122,8 +120,6 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
       catalog: async () => ({ variants: [{ id: '1', label: 'Fixture garment', available: true }], imageUrls: {} }),
       ports(authority) {
         const ports = createQuoteAuthorityPorts({
-          maxLineFlags: 1,
-          cartCapacity: releaseCartCapacity(32),
           core,
           clock,
           appId: 'gid://shopify/App/7',
@@ -319,8 +315,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(125);
-      expect(names.slice(-66)).toEqual([
+      expect(names).toHaveLength(126);
+      expect(names.slice(-67)).toEqual([
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
@@ -387,6 +383,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20270101000100_site_visitors.sql',
         '20270101000200_plan_history.sql',
         '20270101000300_monitor_site_visitors.sql',
+        '20270102000100_one_included_products_column.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -476,10 +473,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await owner.query(script);
       await owner.query(script); // Reapplication must retain the same bounded authority.
       expect((await web.query('SELECT current_user')).rows[0].current_user).toBe(login);
-      await web.query(
-        'SELECT guidance,overlays,free_product_id,free_product_generation FROM merchant_preferences LIMIT 0',
-      );
-      await web.query('UPDATE merchant_preferences SET free_product_id=free_product_id WHERE false');
+      await web.query('SELECT guidance,overlays,included_products FROM merchant_preferences LIMIT 0');
+      await web.query('UPDATE merchant_preferences SET included_products=included_products WHERE false');
       await web.query('UPDATE merchant_preferences SET updated_at=updated_at WHERE false');
       await web.query('SELECT order_name FROM purchase_order_labels LIMIT 0');
       await web.query('UPDATE purchase_order_labels SET observed_at=observed_at WHERE false');

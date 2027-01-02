@@ -132,7 +132,7 @@ async function press(
               config: { publication: { activeRevisionId: live ? 'revision' : null } },
             } as never;
           },
-          t: (() => 'Preview of your draft. It can’t be ordered.') as never,
+          t: (() => 'This is a preview. It can’t be ordered.') as never,
           onError: (reason) => host.previewErrors.push(reason),
         }),
       );
@@ -159,7 +159,7 @@ test('a draft opens in the Designer on the product page, can be tried but not or
 }, async (t) => {
   const { context, requests } = await stores(t);
   const { admin, tab } = await press(context);
-  const notice = designer(tab).getByText('Preview of your draft. It can’t be ordered.', { exact: true });
+  const notice = designer(tab).getByText('This is a preview. It can’t be ordered.', { exact: true });
   await notice.waitFor();
   assert.equal(tab.url(), `${storeDomain}/products/shirt`);
   assert.equal(await hasOpener(tab), false, 'the store page drops its link to the admin');
@@ -230,7 +230,7 @@ test('a draft opens for a customer who buys for a company, and nothing asks for 
   const { context, page, requests } = await stores(t);
   page(productPage().replace('page-product-id="111" ', '$&company-location="9" '));
   const { admin, tab } = await press(context);
-  await designer(tab).getByText('Preview of your draft. It can’t be ordered.', { exact: true }).waitFor();
+  await designer(tab).getByText('This is a preview. It can’t be ordered.', { exact: true }).waitFor();
   assert.equal(await tab.locator('insignia-cart-repair[company-location="9"]').count(), 1);
   assert.deepEqual(
     requests.filter((request) => /\.js(\?|$)|\/apps\/insignia/.test(request) && !request.includes('/cdn/')),

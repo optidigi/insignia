@@ -10,10 +10,6 @@
 # HELP insignia_credential_refresh_total Credential refresh outcomes
 # TYPE insignia_credential_refresh_total counter
 
-# HELP insignia_refresh_claim_contention_total Serialized refresh claim contention
-# TYPE insignia_refresh_claim_contention_total counter
-insignia_refresh_claim_contention_total 0
-
 # HELP insignia_inbox_ingress_resolution_total Inbox resolution observed after accepted ingress
 # TYPE insignia_inbox_ingress_resolution_total counter
 

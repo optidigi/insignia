@@ -27,8 +27,8 @@ async function send(report: { name: Name; properties: object } | { error: Browse
   });
 }
 
-/** Usage event (specification §13.3). Returns at once and never throws. It bypasses `authenticatedJson`, which asks
- * for a new session and tries again. */
+/** Usage event (docs/architecture/usage-statistics.md). Returns at once and never throws. It bypasses
+ * `authenticatedJson`, which asks for a new session and tries again. */
 export function reportUsage<Event extends Name>(name: Event, properties: Properties<Event>): void {
   if (currentScreen()) send({ name, properties }).catch(() => {});
 }

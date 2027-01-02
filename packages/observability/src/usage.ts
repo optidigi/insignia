@@ -95,7 +95,7 @@ export function posthogHost(env: NodeJS.ProcessEnv): string {
   return url.origin;
 }
 
-/** Usage events for PostHog (specification §13.3). Without `POSTHOG_PROJECT_KEY` it does nothing. */
+/** Usage events for PostHog (docs/architecture/usage-statistics.md). Without `POSTHOG_PROJECT_KEY` it does nothing. */
 export function createUsageTracking(input: {
   env: NodeJS.ProcessEnv;
   store: () => UsageStore;

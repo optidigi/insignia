@@ -1,6 +1,6 @@
 import type { ComponentChildren, RefObject } from 'preact';
 import { useId, useRef } from 'preact/hooks';
-import { IconX } from './legacy-icons';
+import { IconX } from './icons';
 
 interface FloatingSearchProps {
   label: string;

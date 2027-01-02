@@ -95,10 +95,6 @@ export function createVisualizerWithKonva(options: VisualizerOptions, konva: Kon
   let imageRequest = 0;
   let imageUrl: string | undefined;
   let browserImage: HTMLImageElement | undefined;
-  let artworkRequest = 0;
-  let artworkUrl: string | undefined;
-  let browserArtwork: HTMLImageElement | undefined;
-  let artworkLoaded = false;
   let destroyed = false;
   let placementInteractionActive = false;
   const stage = new konva.Stage({ container: options.element, width: viewport.width, height: viewport.height });
@@ -113,23 +109,9 @@ export function createVisualizerWithKonva(options: VisualizerOptions, konva: Kon
     listening: false,
   });
   const image = new konva.Image({ listening: false, visible: false });
-  const artwork = new konva.Rect({ listening: false, visible: false });
-  const artworkRaster = new konva.Image({ listening: false, visible: false });
-  const logoLater = new konva.Text({
-    text: 'LOGO',
-    fill: '#17212b',
-    fontStyle: 'bold',
-    align: 'center',
-    verticalAlign: 'middle',
-    listening: false,
-    visible: false,
-  });
   const message = new konva.Text({ text: '', fill: '#5b6470', fontSize: 14, listening: false });
   background.add(fallback);
   background.add(image);
-  artworkLayer.add(artwork);
-  artworkLayer.add(artworkRaster);
-  artworkLayer.add(logoLater);
   artworkLayer.add(message);
   const transformer = new konva.Transformer({
     rotateEnabled: false,
@@ -205,9 +187,6 @@ export function createVisualizerWithKonva(options: VisualizerOptions, konva: Kon
       contentRect,
       placements: scene.placements.map((item) => ({ ...item, bounds: mapRect(item.bounds, from, contentRect) })),
       artworks: scene.artworks?.map((item) => ({ ...item, bounds: mapRect(item.bounds, from, contentRect) })),
-      artwork: scene.artwork
-        ? { ...scene.artwork, bounds: mapRect(scene.artwork.bounds, from, contentRect) }
-        : undefined,
     };
   }
 
@@ -271,42 +250,6 @@ export function createVisualizerWithKonva(options: VisualizerOptions, konva: Kon
     candidate.onerror = () => {
       if (destroyed || request !== imageRequest) return;
       image.visible(false);
-      draw();
-      options.onStatus('image-error');
-    };
-    candidate.src = url;
-  }
-
-  function loadArtwork(scene: RenderScene): void {
-    const url = scene.artwork?.kind === 'raster' ? scene.artwork.url : undefined;
-    if (url === artworkUrl) return;
-    artworkRequest += 1;
-    const request = artworkRequest;
-    if (browserArtwork) {
-      browserArtwork.onload = null;
-      browserArtwork.onerror = null;
-    }
-    browserArtwork = undefined;
-    artworkUrl = url;
-    artworkLoaded = false;
-    artworkRaster.visible(false);
-    artworkRaster.image(undefined);
-    if (!url || !safeRasterUrl(url)) return;
-    const candidate = options.imageFactory?.() ?? new globalThis.Image();
-    browserArtwork = candidate;
-    candidate.onload = () => {
-      if (destroyed || request !== artworkRequest) return;
-      artworkLoaded = true;
-      artworkRaster.image(candidate);
-      artworkRaster.visible(true);
-      artwork.visible(false);
-      draw();
-    };
-    candidate.onerror = () => {
-      if (destroyed || request !== artworkRequest) return;
-      artworkLoaded = false;
-      artworkRaster.visible(false);
-      artwork.visible(true);
       draw();
       options.onStatus('image-error');
     };
@@ -415,26 +358,8 @@ export function createVisualizerWithKonva(options: VisualizerOptions, konva: Kon
     fillViewport();
     if (content) image.setAttrs({ x: content.x, y: content.y, width: content.width, height: content.height });
     loadBackground(scene);
-    const legacyArtwork = scene.artworks === undefined ? scene.artwork : undefined;
-    loadArtwork({ ...scene, artwork: legacyArtwork });
     renderPlacementArtworks(scene.artworks ?? []);
     if (scene.status !== 'ready') options.onStatus(scene.status);
-    if (legacyArtwork) {
-      artwork.setAttrs({
-        ...legacyArtwork.bounds,
-        fill: legacyArtwork.kind === 'logo-later' ? '#d4d7dc' : '#a9b7ca',
-        stroke: '#52616f',
-        dash: legacyArtwork.kind === 'logo-later' ? [6, 4] : [],
-        visible: legacyArtwork.kind === 'logo-later' || !artworkLoaded,
-      });
-      artworkRaster.setAttrs({ ...legacyArtwork.bounds });
-      logoLater.setAttrs({
-        ...legacyArtwork.bounds,
-        fontSize: Math.max(8, Math.min(legacyArtwork.bounds.width / 4, legacyArtwork.bounds.height / 2)),
-        visible: legacyArtwork.kind === 'logo-later',
-      });
-    } else artwork.visible(false);
-    if (!legacyArtwork) logoLater.visible(false);
     message.setAttrs({
       text:
         scene.status === 'missing-geometry'
@@ -576,11 +501,6 @@ export function createVisualizerWithKonva(options: VisualizerOptions, konva: Kon
       if (browserImage) {
         browserImage.onload = null;
         browserImage.onerror = null;
-      }
-      artworkRequest += 1;
-      if (browserArtwork) {
-        browserArtwork.onload = null;
-        browserArtwork.onerror = null;
       }
       for (const nodes of artworkNodes.values()) releasePlacementArtwork(nodes);
       artworkNodes.clear();

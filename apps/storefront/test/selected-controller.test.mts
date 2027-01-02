@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import type { DesiredGroup } from '../src/buyer.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { bundleDesignerModule, openShop } from './designer-support.mts';
-import { v3Carrier } from './support.mts';
+import { cartAnswer, v3Carrier } from './support.mts';
 
 async function failedOpening(
   t: Parameters<typeof openShop>[0],
@@ -72,8 +72,9 @@ test('a failed read of the cart item’s product never shows another product’s
   const outcome = await failedOpening(t, (path, url) => {
     if (path.endsWith('/cart-state'))
       return {
-        json: {
-          groups: [
+        json: cartAnswer(
+          [{ key: 'custom', variantId: '202' }],
+          [
             {
               productId: '222',
               configRevisionId: 'y-revision',
@@ -82,8 +83,7 @@ test('a failed read of the cart item’s product never shows another product’s
               variants: [{ variantId: '202', quantity: 1 }],
             },
           ],
-          repairRequired: false,
-        },
+        ),
       };
     if (!path.endsWith('/config')) return;
     configReads++;
@@ -92,13 +92,4 @@ test('a failed read of the cart item’s product never shows another product’s
   });
   assert.deepEqual(outcome, { status: 503 });
   assert.equal(configReads, 1);
-});
-
-test('a cart that a server from before the answer per item refuses says nothing about an item (#1301)', async (t) => {
-  const outcome = await failedOpening(t, (path) => {
-    if (path.endsWith('/cart-state'))
-      return { status: 409, json: { code: 'REVIEW_REQUIRED', details: { reason: 'CART_STATE' } } };
-    if (path.endsWith('/config')) return { json: shirtConfig };
-  });
-  assert.deepEqual(outcome, {}, 'no reason, so the page offers another try');
 });

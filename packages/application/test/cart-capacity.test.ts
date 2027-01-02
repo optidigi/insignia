@@ -1,9 +1,8 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { EARLIER_CART_CAPACITY } from '@insignia/contracts';
 import { expect, test } from 'vitest';
 import { buildPublicConfig } from '../src/keys/public-config.js';
 
-test('the published Function limits stay the ones that earlier Functions accept', () => {
+test('the published configuration keeps its two unread numbers, which every server compares', () => {
   const publicKey = generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
   const config = JSON.parse(
     buildPublicConfig({
@@ -17,7 +16,7 @@ test('the published Function limits stay the ones that earlier Functions accept'
     }).value,
   );
   expect({ maxBuckets: config.maxBuckets, maxPhysicalQuantity: config.maxPhysicalQuantity }).toEqual({
-    maxBuckets: EARLIER_CART_CAPACITY.variants,
-    maxPhysicalQuantity: EARLIER_CART_CAPACITY.cartQuantity,
+    maxBuckets: 32,
+    maxPhysicalQuantity: 10_000,
   });
 });

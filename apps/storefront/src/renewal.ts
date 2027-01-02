@@ -54,10 +54,7 @@ async function readRenewal(input: RenewalInput) {
   });
   const baseline = await cart.read();
   const state = baseline.customized.length
-    ? // An older server leaves `items` out, and may leave `renewable` out.
-      await api.private<Partial<BuyerCartItems>>(`cart-state?${BUYER_CART_ITEMS_QUERY}`, {
-        lines: baseline.customized,
-      })
+    ? await api.private<BuyerCartItems>(`cart-state?${BUYER_CART_ITEMS_QUERY}`, { lines: baseline.customized })
     : undefined;
   return { api, cart, baseline, state };
 }
@@ -68,7 +65,7 @@ type StandingInput = RenewalInput & {
   signedLine: typeof signedLine;
 };
 const goneLines = ({ baseline, state }: Awaited<ReturnType<typeof readRenewal>>) =>
-  baseline.customized.filter(({ key }) => state?.items?.find((item) => item.key === key)?.state === 'gone');
+  baseline.customized.filter(({ key }) => state?.items.find((item) => item.key === key)?.state === 'gone');
 /** Whether the server says that the item of this signed line can't be ordered anymore; without one, that none can. */
 export async function isLineGone(input: RenewalInput, line?: string): Promise<boolean> {
   const read = await readRenewal(input);
@@ -86,7 +83,7 @@ async function readStanding(input: StandingInput) {
       cart,
       baseline,
       gone,
-      renewable: state?.renewable === true && !!state.quoteId,
+      renewable: !!state?.renewable && !!state.quoteId,
     };
   }
   const cart = createAjaxCartAdapter({
@@ -170,7 +167,7 @@ export async function renewCartPrices(
   const { api, cart, baseline, state } = await readRenewal(input);
   // Another tab renewed or changed this cart meanwhile: the page only has to show it.
   if (own && !baseline.customized.some(({ properties }) => String(properties[LINE]).startsWith(own.set))) return true;
-  if (state?.renewable !== true || !state.quoteId || !state.groups) return false;
+  if (!state?.renewable || !state.quoteId) return false;
   const renewed = await api.private<AcceptedCart>(`quotes/${state.quoteId}/renew`, {
     country: input.country,
     marketId: input.marketId,

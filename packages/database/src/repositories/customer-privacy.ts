@@ -1,5 +1,6 @@
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
+import { PRIVACY_TOPICS } from './shopify-webhooks.js';
 
 export type CustomerPrivacyProcessing = {
   kind: 'DATA_REQUEST_PENDING_EXPORT' | 'ERASURE_STAGED' | 'SHOP_ERASURE_STAGED' | 'SHOP_ERASURE_BLOCKED';
@@ -27,7 +28,7 @@ export type CustomerPrivacyRecovery = {
 };
 
 /** Topic only routes; the definer rederives purpose from the signed body. */
-const PRIVACY_TOPICS = sql.join(['customers/data_request', 'customers/redact', 'shop/redact'].map((t) => sql.lit(t)));
+const TOPICS = sql.join(PRIVACY_TOPICS.map((t) => sql.lit(t)));
 /** Recovery starts after the queue's own retries (6 attempts, up to 120 s each). */
 const RECOVERY_GRACE = sql.lit('15 minutes');
 const RECOVERY_OVERDUE = sql.lit('1 hour');
@@ -70,7 +71,7 @@ export function createCustomerPrivacyRepository(db: Kysely<Database>) {
         const rows = await sql<{ inbox_id: string }>`
           SELECT delivery.inbox_id FROM shopify_webhook_deliveries delivery
           JOIN inbox_messages inbox ON inbox.id=delivery.inbox_id
-          WHERE delivery.topic IN (${PRIVACY_TOPICS}) AND inbox.source='shopify'
+          WHERE delivery.topic IN (${TOPICS}) AND inbox.source='shopify'
             AND inbox.retention_class='shopify-webhook' AND ${UNPROCESSED} AND inbox.erasure_state='retained'
             AND isfinite(inbox.purge_after) AND inbox.purge_after>clock_timestamp()
             AND inbox.received_at<=clock_timestamp()-${RECOVERY_GRACE}::interval
@@ -100,7 +101,7 @@ export function createCustomerPrivacyRepository(db: Kysely<Database>) {
       const overdue = await sql<{ count: string }>`
         SELECT count(*) AS count FROM shopify_webhook_deliveries delivery
         JOIN inbox_messages inbox ON inbox.id=delivery.inbox_id
-        WHERE delivery.topic IN (${PRIVACY_TOPICS}) AND inbox.source='shopify'
+        WHERE delivery.topic IN (${TOPICS}) AND inbox.source='shopify'
           AND inbox.retention_class='shopify-webhook' AND ${UNPROCESSED} AND inbox.erasure_state='retained'
           AND isfinite(inbox.purge_after) AND inbox.purge_after>clock_timestamp()
           AND inbox.received_at<=clock_timestamp()-${RECOVERY_OVERDUE}::interval`.execute(db);

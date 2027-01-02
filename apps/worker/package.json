@@ -15,7 +15,6 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node -e \"require('node:fs').cpSync('fonts','dist/artwork/fonts',{recursive:true})\"",
     "test": "node --test test/*.test.mts",
-    "diagnostic": "node dist/main.js --diagnostic",
     "start": "node dist/main.js"
   },
   "dependencies": {

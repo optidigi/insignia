@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { useLocale } from './customer-locale';
 import type { DesignerState } from './designer-state';
 import { ArtworkFile, FileName } from './file-name';
-import { IconAlertTriangle, IconArrowRight, IconCloudUpload } from './legacy-icons';
+import { IconAlertTriangle, IconArrowRight, IconCloudUpload } from './icons';
 import type { Artwork } from './model';
 
 export function ArtworkDialogBody({

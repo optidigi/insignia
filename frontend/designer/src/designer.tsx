@@ -1,4 +1,4 @@
-import { ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_MEGAPIXELS, ARTWORK_MAX_MIB } from '@insignia/contracts';
+import { ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_MEGAPIXELS, ARTWORK_MAX_MIB, BUYER_CART_CAPACITY } from '@insignia/contracts';
 import type { SupportedLanguage } from '@insignia/ui-localization/core';
 import { selectedLanguagePreference } from '@insignia/ui-localization/core';
 import { type CustomerWordingOverlay, customerMessage } from '@insignia/ui-localization/customer';
@@ -29,9 +29,6 @@ import {
 } from './designer-state';
 import { FileName, useArtworkName } from './file-name';
 import { GarmentIllustration, swatchInk } from './garment-preview';
-import { InlineArtwork, InlinePositionControls } from './inline-positioning';
-import { itemCount } from './item-count';
-import { CustomerLanguagePicker } from './language-picker';
 import {
   IconAlertTriangle,
   IconArrowLeft,
@@ -42,7 +39,10 @@ import {
   IconFrame,
   IconShoppingCart,
   IconX,
-} from './legacy-icons';
+} from './icons';
+import { InlineArtwork, InlinePositionControls } from './inline-positioning';
+import { itemCount } from './item-count';
+import { CustomerLanguagePicker } from './language-picker';
 import { LiveMessage } from './live-message';
 import type { Artwork, ColorId, Design, Position, PositionId, Print, ProductPageSelection, View } from './model';
 import { createProductModel, isValidQuantity } from './model';
@@ -765,7 +765,7 @@ function DesignerSession({
   }, [step, designerOpen, suspended, editing, ports]);
   /** Every option with a quantity becomes one line in the cart. */
   const cartLines = otherCartLines + Object.values(quantities).filter((value) => (value ?? 0) > 0).length;
-  const cartLinesOver = cartLines - config.cartCapacity.variants;
+  const cartLinesOver = cartLines - BUYER_CART_CAPACITY.variants;
   const cartLimitText =
     step === 1 && cartLinesOver > 0
       ? `${message(cartLimitCause(config, quantities))} ${t('customer:quantities.clearFields', itemCount(cartLinesOver, formatLocale))}`

@@ -1,9 +1,8 @@
 import {
-  type BuyerCartCapacity,
+  BUYER_CART_CAPACITY,
   type BuyerDesiredGroup,
   type BuyerDraftGroup,
   type CustomerCanonicalProduct,
-  EARLIER_CART_CAPACITY,
   readSelectedStepIdentity,
   type SelectedProductSetup,
   selectedStepIdentity,
@@ -36,7 +35,6 @@ export type PublishedDesignerSource = {
     baseUnitMinor?: string;
   }[];
   decorationPrices?: { placementId: string; methodId: string; stepId: string; minor: string }[];
-  cartCapacity?: BuyerCartCapacity | undefined;
 };
 export function designerAlias(value: string): string {
   if (!value) throw new Error('Missing stable designer identity');
@@ -260,7 +258,6 @@ export function buildPublishedDesigner(
       positionOverrides[row.id] = overrides;
     }
   }
-  const { cartCapacity = EARLIER_CART_CAPACITY } = source;
   const config = configSchema.parse({
     id: designerAlias(`${source.productId}:${source.revisionId}`),
     name: product.title,
@@ -274,8 +271,7 @@ export function buildPublishedDesigner(
     currency: source.shopCurrency,
     locale: options.locale,
     preview: 'photo',
-    maxQuantity: cartCapacity.quantity,
-    cartCapacity,
+    maxQuantity: BUYER_CART_CAPACITY.quantity,
     artworkLater: false,
     sizes: matrix.sizes,
     colors,

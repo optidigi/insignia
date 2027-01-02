@@ -2,6 +2,7 @@ import { PURCHASE_RECEIPT_RETRY_BASE_SECONDS } from '@insignia/database';
 
 export const QUEUE_SCHEMA_VERSION = 49;
 export const WEBHOOK_QUEUE = 'insignia.shopify-webhook.v1';
+/** Unused, but images up to cddf4ee6 refuse to start without it. */
 export const REFRESH_QUEUE = 'insignia.token-refresh.v1';
 export const QUEUE_POLICY = Object.freeze({
   policy: 'standard' as const,

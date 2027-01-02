@@ -68,12 +68,7 @@ import { createLivePriceRepository, type LivePriceRepository } from './repositor
 import { createMerchantPreferencesRepository } from './repositories/merchant-preferences.js';
 import { createMerchantPreviewRepository } from './repositories/merchant-preview.js';
 import { createMethodCatalogRepository } from './repositories/method-catalog.js';
-import {
-  createProductPresenceRepository,
-  isShopifyProductDeleted,
-  markShopifyProductDeleted,
-  type ProductPresenceRepository,
-} from './repositories/product-presence.js';
+import { createProductPresenceRepository, type ProductPresenceRepository } from './repositories/product-presence.js';
 import { createProductionActivation, type ProductionActivationOptions } from './repositories/production-activation.js';
 import { createPurchaseRepository, type PurchaseRepository } from './repositories/purchase.js';
 import { PgQuoteRenewalRepository } from './repositories/quote-renewal.js';
@@ -244,16 +239,8 @@ export interface DurableCore {
     inEffect(shopId: string, configId: string, transaction?: DurableTransaction): Promise<boolean>;
     /** Those of these product numbers whose customization is certainly off: nothing of them is published. */
     certainlyOff(shopId: string, productNumbers: readonly string[]): Promise<string[]>;
-    isShopifyDeleted(shopId: string, productNumber: string): Promise<boolean>;
-    /** Draft and history stay. */
-    markShopifyDeleted(transaction: DurableTransaction, shopId: string, productNumber: string): Promise<boolean>;
     createConfig(transaction: DurableTransaction, input: ConfigInput): Promise<ConfigRecord>;
     getConfig(shopId: string, configId: string): Promise<ConfigRecord | null>;
-    getConfigInTransaction(
-      transaction: DurableTransaction,
-      shopId: string,
-      configId: string,
-    ): Promise<ConfigRecord | null>;
     getConfigForUpdate(transaction: DurableTransaction, shopId: string, configId: string): Promise<ConfigRecord | null>;
     getByProduct(shopId: string, productId: string): Promise<ConfigRecord | null>;
     getByProductForUpdate(
@@ -372,7 +359,6 @@ export interface DurableCore {
     cleanupExpiredQueueJobs(limit: number, remove: (id: string) => Promise<boolean>): Promise<string[]>;
     eraseExpiredPayloads(limit: number): Promise<WebhookPayloadErasure>;
     unresolvedBacklogCount(): Promise<number>;
-    pendingUninstallIds(limit: number): Promise<string[]>;
     selectUninstallRecoveryIds(limit: number): Promise<string[]>;
     receive(input: VerifiedShopifyDelivery): Promise<ShopifyWebhookReceipt>;
     getById(id: string): Promise<ShopifyWebhookState | null>;
@@ -568,13 +554,8 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       inEffect: async (shopId, configId, handle) =>
         isConfigInEffect(handle ? resolve(handle) : database, shopId, configId),
       certainlyOff: (shopId, productNumbers) => certainlyOff(database, shopId, productNumbers),
-      isShopifyDeleted: (shopId, productNumber) => isShopifyProductDeleted(database, shopId, productNumber),
-      markShopifyDeleted: async (handle, shopId, productNumber) =>
-        markShopifyProductDeleted(resolve(handle), shopId, productNumber),
       createConfig: async (handle, input) => createConfigRepository(resolve(handle)).createConfig(input),
       getConfig: (shopId, configId) => configs.getConfig(shopId, configId),
-      getConfigInTransaction: async (handle, shopId, configId) =>
-        createConfigRepository(resolve(handle)).getConfig(shopId, configId),
       getConfigForUpdate: async (handle, shopId, configId) =>
         createConfigRepositoryInternal(resolve(handle)).getConfigForUpdate(shopId, configId),
       getByProduct: (shopId, productId) => configs.getByProduct(shopId, productId),

@@ -176,13 +176,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
                 planHandle: 'synthetic-plan',
                 billing: 'recurring-only',
                 policyId: 'synthetic',
-                features: [],
+                features: ['m5.unlimited-products'],
               },
             ],
           },
           credentials,
           maxObservationAgeMs: 30000,
-          releaseProfile: { functions, maxLineFlags: 1, maxLines: 32 },
+          releaseProfile: { functions },
           clock: () => new Date(Date.now() + elapsedMs),
           readSubscription: async () => {
             noteRead('subscription');
