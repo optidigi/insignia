@@ -2250,33 +2250,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             </s-banner>
           </div>
         )}
-        <div data-preview-editor-chrome hidden>
-          <s-button
-            data-editor-control="panels"
-            icon="layout-sidebar-left"
-            accessibilityLabel={translateUi(
-              outlineHidden
-                ? 'editor:placementWorkflowPreview.showViewsAndPlacements'
-                : 'editor:placementWorkflowPreview.hideViewsAndPlacements',
-            )}
-            disabled={!view}
-            onClick={() => setOutlineHidden((hidden) => !hidden)}
-          />
-          <s-button
-            data-editor-control="undo"
-            icon="undo"
-            accessibilityLabel={translateUi('editor:placementWorkflowPreview.undo')}
-            disabled={movementEditing || calibrationEditing || (!geometryInput && !draft.past.length)}
-            onClick={() => restoreHistory('undo')}
-          />
-          <s-button
-            data-editor-control="redo"
-            icon="redo"
-            accessibilityLabel={translateUi('editor:placementWorkflowPreview.redo')}
-            disabled={movementEditing || calibrationEditing || !!geometryInput || !draft.future.length}
-            onClick={() => restoreHistory('redo')}
-          />
-        </div>
         {/* s-page is hidden here (App Bridge shows its title and actions), so this is the main landmark. */}
         <main
           class={`placement-editor ${!view ? 'is-empty' : ''} ${view && outlineHidden ? 'is-outline-hidden' : ''}`}
@@ -2616,6 +2589,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                   />
                 )}
                 <s-button
+                  data-editor-control="undo"
                   variant="tertiary"
                   icon="undo"
                   interestFor="placement-undo-help"
@@ -2630,6 +2604,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                   onClick={() => restoreHistory('undo')}
                 />
                 <s-button
+                  data-editor-control="redo"
                   variant="tertiary"
                   icon="redo"
                   interestFor="placement-redo-help"
