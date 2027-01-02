@@ -1,6 +1,6 @@
 # Production runbook
 
-[Optidigi/infra](https://github.com/Optidigi/infra/tree/main/apps/insignia) owns the live Compose file, image pins, settings and secrets. This runbook owns Insignia's own procedures on top of it. [Delivery state](../../docs/delivery/state.md#deployed-identities) records what runs now, and the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do what.
+[Optidigi/infra](https://github.com/Optidigi/infra/tree/main/apps/insignia) owns the live Compose file, image pins, settings and secrets. This runbook owns Insignia's own procedures on top of it. [Delivery state](../../docs/delivery/state.md#deployed-identities) records what runs now, and the [operating model](../../docs/delivery/operating-model.md#permissions) says who may do what.
 
 | You need to | Go to |
 | --- | --- |
@@ -10,21 +10,22 @@
 | Find a publish that did not finish | [Unfinished publishes](#unfinished-publishes) |
 | Respond to a suspected signing-key leak | [Emergency run](#emergency-run) |
 | Rotate a key, resume a stopped rotation, or replace the wrapping key | [Signing keys](#signing-wrapping-key-kek-custody) |
-| Turn the owners' dashboard on, or find out why it refuses | [Owners' dashboard](#owners-dashboard) |
+| Set up the owners' dashboard, or find out why it refuses | [Owners' dashboard](#owners-dashboard) |
 | Understand a log line or a worker switch | [Worker switches and triage](#worker-switches-and-triage) |
 | Apply a migration | [Guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) |
 | Recover from a failed deploy, or restore the database | [Recovery](#recovery) |
+| Find a copy of the data | [The copies that exist](#restore-the-production-database) · [The nightly backup](#the-nightly-backup) |
 | Rotate credentials | [Credential rotation](#credential-rotation-procedure) |
 
 ## Live layout
 
 - **Configuration.** `/srv/stacks` on the host is a read-only checkout of infra's `validated` branch, which CI moves once `validate` passes on `main`; local edits are thrown away. The app is `/srv/stacks/apps/insignia/compose.yaml` with `prod.env` beside it. `infra-sync` runs every minute and calls `bin/deploy` for what changed.
-- **Project.** `insignia-prod` runs `db`, `signer`, `web`, `worker`, `heartbeat` and `snapshot`. Containers are named `insignia-prod-<service>-1`.
+- **Project.** `insignia-prod` runs `db`, `signer`, `web`, `dashboard`, `worker`, `heartbeat` and `snapshot`. Containers are named `insignia-prod-<service>-1`.
 - **Data.** `/srv/data/insignia/prod` with `postgres/`, `runtime-state/`, `monitor/` and `artwork-inspector/`. It is the LUKS2 volume `/dev/mapper/insignia`. Every bind uses `create_host_path: false`, so an unmounted volume stops container creation instead of creating empty folders.
 - **Secrets.** `/srv/secrets/insignia/prod`: `app.env`, and `files/` for the profiles and keys. Infra keeps them encrypted under `secrets/insignia/`. Do not create substitute credentials.
 - **Database.** Database and owner role `insignia`: `docker exec -it insignia-prod-db-1 psql -U insignia -d insignia`. It keeps the address `10.0.7.250` for the host inspector.
 - **Artwork inspector.** A separate consumer with its own role and user unit, `insignia-prod-inspector.service`. Infra's `apps/insignia/install-inspector` installs its package from GHCR ([inspector README](../artwork-inspector/README.md)).
-- **Artwork bucket.** `insignia-production` (EU), prefix `artwork`.
+- **Artwork bucket.** `insignia-production` (EU jurisdiction), prefix `artwork`. CORS allows any origin for GET, PUT and HEAD with `Content-Type`; signed URLs authorize each request. Objects under `artwork/quarantine/` are deleted 1 day after upload, and unfinished multipart uploads after 7 days.
 - **Compose by hand.** Deploys go through infra. When a step here needs Compose itself, run it as root exactly as `bin/deploy` does:
   ```sh
   export APP=insignia ENV=prod DATA_DIR=/srv/data/insignia/prod SECRETS_DIR=/srv/secrets/insignia/prod
@@ -32,7 +33,7 @@
   dc() { docker compose -p insignia-prod --project-directory "$D" -f "$D/compose.yaml" --env-file "$D/prod.env" --env-file "$SECRETS_DIR/app.env" "$@"; }
   ```
   Never print `dc config` without `-q`: it renders the secrets. Never run `down -v` or change the project name.
-- **Shopify Admin API by hand.** Shopify accepts only `65.109.22.104/32` for both apps and the host prefers IPv6, so force IPv4 (`curl -4`).
+- **Shopify Admin API by hand.** For both apps Shopify accepts only the production host's IPv4 address, and the host prefers IPv6, so force IPv4 (`curl -4`).
 - **Logs.** Web and worker write to the host's persistent journal, which survives container replacement: `journalctl CONTAINER_NAME=insignia-prod-web-1 --since '48 hours ago'`.
 
 ## Current state
@@ -55,55 +56,17 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 
 - **Queue schema.** Web and worker accept exactly one, now 49. Every rollback target runs it.
 - **Theme binding.** An image older than the binding of the running profile can't start with it: put the profile and then Shopify back first ([rollback](#activate-a-production-shopify-version)).
-- **Sets with header flags 1 or 3**, for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price) and [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices). Images and Functions from before a value can't read such a set. Once one exists, prefer fixing forward. To go back anyway:
-  - First select a profile with a lower `maxLineFlags` and wait three days, until the last set has expired and no cart holds one.
-  - Roll the worker back only when no order used such a set. A payment, refund or edit weeks later makes an older worker read the order again and record `INVALID_ORDER_CARRIERS`.
-  - Count the sets per value. No row for a value means that no order can have one:
 
-  ```sql
-  SELECT get_byte(decode(translate(left(envelope_carrier, 8), '-_', '+/'), 'base64'), 5) AS flags, count(*)
-  FROM quote_authorization_sets
-  WHERE length(envelope_carrier) = 236
-  GROUP BY 1;
-  ```
-- **More than 32 lines or 10,000 customized items.** An image from before migration 122 can't read such a set or order.
-  - **Sets** exist only under a profile with `maxLines` 64. To go back, first select a profile with `maxLines` 32 and wait three days, as above.
-  - **Orders of more than 10,000 items** can come under any profile once the [Functions that read 64 lines](../../docs/architecture/CART-LINE-V3.md#limits) are live: the quantity isn't signed, so a shopper can raise it in the cart. The same goes for more than 32 order lines, when a discount splits lines. So before that Shopify version is released, migration 122 and web and worker images that have it must run.
-  - Roll the worker back only after [release 37](#activate-a-production-shopify-version) is live again, and when all of these are 0:
-
-  ```sql
-  SELECT (SELECT count(*) FROM accepted_quotes WHERE customized_quantity > 10000) AS quotes,
-    (SELECT count(*) FROM quote_authorization_sets WHERE jsonb_array_length(member_carriers) > 32) AS sets,
-    (SELECT count(*) FROM (SELECT FROM purchase_lines GROUP BY purchase_id
-      HAVING sum(quantity) > 10000 OR count(*) > 32) AS larger) AS orders;
-  ```
-
-**The server can go back to `5a8326e2`** (release 47) once web and worker run `prod-release47-15a81e94-20270101`: older images don't know `prod-release55-f5de6c5c-20270101`. It can go to `4cfe9c8d` (release 46) once production is [back on release 37](#activate-a-production-shopify-version) with its profile: older images don't know `prod-release47-15a81e94-20270101` either. No further: orders of more than 10,000 pieces are stored since 1 January. Once web and worker run the right profile, [release](#release-channels) the older commit. The migrations stay.
+**The server can go back to `5ab15465`** under the running profile, and to `5a8326e2` (release 47) once web runs `prod-release47-15a81e94-20270101`. No further: orders of more than 10,000 pieces are stored since 1 January 2027, and older images can't read them. Put the right profile first. Before `5a8326e2`, also [end the watch on the pulse](../alerts/README.md#a-pulse-through-posthog), because its worker sends none. Then [release](#release-channels) the older commit. The migrations stay.
 
 If a merged infra change fails to deploy, the server is back on its old settings but infra's `main` still has the bad ones, and every deploy tries them again: revert that pull request first.
 
-What each earlier migration does to old images is in Git: [up to 108](https://github.com/optidigi/insignia/blob/ef49b91dfd761219ca7716644de2c6c2e96c78fd/deployment/m5-runtime/README.md#rollback-limits).
-
-Every later rollback target has the first 108 migrations. Old images keep working on newer schemas except as listed. Migrate down only through the [guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner), and only after the old images are back.
+Every rollback target has migrations up to 122. Old images keep working on newer schemas except as listed. Migrate down only through the [guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner), and only after the old images are back. What the earlier migrations do to older images is in Git ([up to 108](https://github.com/optidigi/insignia/blob/ef49b91dfd761219ca7716644de2c6c2e96c78fd/deployment/m5-runtime/README.md#rollback-limits), [109 to 122](https://github.com/optidigi/insignia/blob/36dca6ede035c44ee5a8793f766eec73cc7faeb6/deployment/m5-runtime/README.md#rollback-limits)).
 
 | Migration | Images from before it | Migrating down |
 | --- | --- | --- |
-| 109 usage events | Keep working, and send none. | Refuses once a store has an ID or a deletion waits: these rows are the only way to find a store in PostHog. Leave the tables in place. |
-| 110 usage statistics switch | Ignore it, and **an image with 109 sends for stores that turned it off**: clear `POSTHOG_PROJECT_KEY` in web and worker first. | Refuses while a store has it off. |
-| 111 Designer totals | Keep working, and count nothing. | Drops the days that weren't sent yet. |
-| 112 features per store | Ignore them: every store has what its plan gives. | Refuses while a store has an exception or a change is on record. |
-| 113 monitor reads Shopify failures | Keep working. | First remove `aggregateFiles.shopify` from the heartbeat's configuration. Otherwise the signal becomes unknown, which mails, also with an older `snapshot`. |
-| 114 dashboard | Ignore it, but **a web image from before the dashboard has no program for its service**: take `dashboard` out of `COMPOSE_PROFILES` first. | Stop the dashboard first: it can't show anything without it. |
-| 115 dashboard analytics | Keep working. Apply it before a newer web image: without it Home, Merchants and Analytics fail. | First an older web image, for the same reason. |
-| 116 development stores | Keep working, and know only the stores we marked: erased test stores count as merchants again. Apply it before newer images: without it the dashboard fails and no usage event is sent. | First older images, for the same reason. Refuses once an erased store is known as a test store: nothing else remembers that. |
-| 117 cost of a plan | Keep working, but an older web image doesn't update `paid` when a plan changes. Apply it before the new images: without it web saves no plans and the dashboard's stores fail. | First older web images, for the same reason. The costs are read from Shopify again. |
-| 118 stores we wrote to | Keep working, but an older dashboard fails on pages that list a "sent" line. Apply it before a newer web image: without it "I've sent it" fails. | First an older web image. Refuses once such a line exists. |
-| 119 worker reads features per store | Keep working. Apply it before a newer worker image: without it the worker's usage events and error reports are lost (`usage_events_failed`). | First older images, for the same reason. |
-| 120 share of stores | Keep working. **Once a feature went to a share, go back only to an image that has 120**: older ones take the feature from every store that has it by the share or as our test store, and their dashboard fails on System, whose list names the share, and when that feature is changed. Apply it before newer images: without it no Designer opens and nothing can be bought or published. | First older images, for the same reason. Refuses while a feature has a share. |
-| 121 groups, giving to many stores, pause | Keep working, and leave groups alone. What was given to many stores are ordinary exceptions, so those stay. **They don't know a pause: while a feature is paused, an older image gives it back at once to every store that had it by us.** First [end the pause](#before-going-back-to-an-image-without-121). Once a feature was ever paused, an older dashboard also fails on System and on the handled problems of Live, whose lists name the pause. Apply it before newer images: without it no Designer opens and nothing can be bought or published. | First older images, for the same reason. Refuses while a feature is paused, while there is a group, and once the log names a pause or has a change of chosen stores, which has no reason. |
-| 122 larger orders | Keep working while no set or order has more than 32 lines or 10,000 customized items ([count them](#rollback-limits)). Apply it, and run web and worker images that have it, before the Shopify version whose Functions read 64 lines. | First release 37's profile and Shopify version. Refuses once a larger order or set is stored. |
 | 123 visitors of the website | Keep working, but an older web image stores no answers and **an older worker deletes nobody who withdrew**: [see to that](#the-websites-statistics-off-or-an-older-worker). Apply it before newer images: without it the worker logs `VISITOR_DELETION_UNAVAILABLE`, and a yes to cookies on the website isn't stored. | First older images. Refuses once someone said yes: the rows are the proof, and the only way to find those visitors in PostHog. |
-| 124 plan history | Keep working, and their plan changes are kept too: the database adds them. A store that returns within a day with the same plan is counted again up to a day later. They don't keep until when a store pays nor why it left, so a store that goes on paying can still be listed as stopping until a newer image sees it. **First the [privacy page](https://insigniacustomizer.com/privacy) has to say what is kept:** the migration starts keeping it at once. Then apply it before newer images: without it web saves no plans and the dashboard can't show them. | First older images, for the same reason. Refuses once a plan changed or a reason is known: nothing else has the income of the past. |
+| 124 plan history | Keep working, and their plan changes are kept too: the database adds them. A store that returns within a day with the same plan is counted again up to a day later. They don't keep until when a store pays nor why it left, so a store that goes on paying can still be listed as stopping until a newer image sees it. Apply it before newer images: without it web saves no plans and the dashboard can't show them. | First older images, for the same reason. Refuses once a plan changed or a reason is known: nothing else has the income of the past. |
 | 125 monitor and website visitors | Keep working. Before or after the images: without it the monitor leaves out [website visitors](../alerts/README.md#aggregate-sources) that are deleted too late. | Any time; they are left out again. |
 
 #### The website's statistics off, or an older worker
@@ -113,15 +76,6 @@ Who withdrew has to be deleted in PostHog within 30 days, whatever we run.
 - **Off:** remove the repository variable `PUBLIC_STATISTICS_KEY` and release the site. Keep the worker, `POSTHOG_SITE_PROJECT_ID` and `POSTHOG_DELETION_KEY`. The cookie question is gone then, so nobody can withdraw there. If it stays off, delete everyone: `UPDATE site_visitors SET delete_at=now() WHERE deleted_at IS NULL`. Remove `POSTHOG_SITE_PROJECT_ID`, not the key, once `SELECT count(*) FROM site_visitors WHERE deleted_at IS NULL` is 0.
 - **Older web image:** it can't store a withdrawal, so remove the variable and release the site too. Nobody is followed then. An answer that was missed in between stays in the visitor's browser, and arrives on their first visit after both are back. If that takes more than three weeks, delete everyone as above.
 - **Older worker:** nothing is lost, the rows wait. If a newer one isn't back within three weeks, delete by hand: in PostHog, Persons, search each `visitor_id` of `SELECT visitor_id FROM site_visitors WHERE deleted_at IS NULL AND delete_at < now()`, and delete the person with events and recordings. Then `UPDATE site_visitors SET deleted_at=now() WHERE visitor_id='<number>'`.
-
-#### Before going back to an image without 121
-
-As the schema owner: `SELECT feature FROM feature_settings WHERE paused`. No row: nothing to do. Otherwise, for each feature, in the dashboard while the newer images still run:
-
-- **Stores may have it again:** resume it.
-- **They may not:** set who gets it to "Only the plan", and take it back from every store that was given it. The pause itself can stay. This forgets who had it, so first keep the answer of `SELECT shop_id, ends_at FROM store_exceptions WHERE name = '<feature>' AND allowed AND (ends_at IS NULL OR ends_at > now())`; afterwards it must have no row.
-
-If the new dashboard itself is why you go back, do the same as the schema owner: `UPDATE feature_settings SET paused = false WHERE feature = '<feature>'` to resume, or else `UPDATE feature_settings SET audience = 'plan', share = NULL WHERE feature = '<feature>'` and `DELETE FROM store_exceptions WHERE name = '<feature>' AND allowed`.
 
 ## Production artifact custody
 
@@ -173,17 +127,13 @@ Creating the candidate changes nothing at runtime. In step 5 signing and publish
 
 What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard). It is the service `dashboard` in infra's Compose file, from the web image, with `/srv/insignia/web/dashboard/server/entry.mjs` as its program. The Compose profile `dashboard` turns it on.
 
-**Turning it on:**
+**Its database role.** Run this file as the schema owner whenever it changes; it keeps the password. Set a password with `\password insignia_dashboard` in an interactive `psql`, so that no log or history has it, and put it in `DASHBOARD_DATABASE_URL` in infra's encrypted secrets.
 
-1. Migrations up to 124, and a web image that has the dashboard.
-2. Its role, as the schema owner. Run the file again whenever it changes; it keeps the password.
-   ```sh
-   ssh -o BatchMode=yes prod "docker exec -i insignia-prod-db-1 psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql
-   ```
-   Then set the password with `\password insignia_dashboard` in an interactive `psql`, so that no log or history has it.
-3. In infra's encrypted secrets, `DASHBOARD_DATABASE_URL` with that password.
-4. The host under `access:` in infra's `platform/cloudflare/domains.yaml`, before the container starts.
-5. Add `dashboard` to `COMPOSE_PROFILES`. Then log in once, and open the address in a private window: it must ask for a login. It says "Production" under the name Insignia; a strip "Not the real dashboard" on top means that `INSIGNIA_DASHBOARD_ORIGIN` is wrong.
+```sh
+ssh -o BatchMode=yes prod "docker exec -i insignia-prod-db-1 psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia" < scripts/database/dashboard-role.sql
+```
+
+**Its login** is the host under `access:` in infra's `platform/cloudflare/domains.yaml`. After a change there, open the address in a private window: it must ask for a login.
 
 | Setting | Value |
 | --- | --- |
@@ -196,6 +146,7 @@ What it does: [spec §13.4](../../docs/specification.md#134-the-owners-dashboard
 | `POSTHOG_SITE_PROJECT_ID` | Optional: the number of PostHog's project Website, with the visitors of our website who allowed statistics. It is read with the same key. Without it the page Website shows everyone's numbers, and says that PostHog isn't connected where the visitors' would be |
 | `INSIGNIA_DASHBOARD_MONITOR_DIR` | Optional: the monitor's `aggregates` directory, read-only, for the last backup and overdue deletions |
 
+- **"Not the real dashboard" in a strip on top:** `INSIGNIA_DASHBOARD_ORIGIN` is wrong.
 - **503 on every page:** a required setting is missing or wrong. The log line `dashboard_not_set_up` names it, without its value.
 - **403:** `dashboard_refused` has the reason. After a login that worked, look at the audience and the list of owners; when only a change is refused, at the origin.
 - **Taking a person's access away:** remove the address from `INSIGNIA_DASHBOARD_OPERATORS` and from the Access policy.
@@ -221,15 +172,11 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 
 **Product presence** (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables). Marks setups whose product was deleted in Shopify, and logs `product_presence` with a count. `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is a failed read of one shop: nothing is written, and it is tried again after an hour. No answer from Shopify or a refused token (401) is a warning the first time and an error the second.
 
-**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. Before you switch them off, or go back to a worker without the hourly pulse, [end its watch](../alerts/README.md#a-pulse-through-posthog). To switch on:
+**Usage events** ([spec §13.3](../../docs/specification.md#133-usage-events)). Off without `POSTHOG_PROJECT_KEY`. Before you switch them off, or go back to a worker without the hourly pulse, [end its watch](../alerts/README.md#a-pulse-through-posthog).
 
-1. The privacy texts are live, and the owner has checked again whether merchants need 30 days' notice.
-2. A PostHog project in the EU for production only, with **Discard client IP data** on; otherwise it stores our server's address with each event. Turn error tracking on there, with a monthly spending limit for it.
-3. Migrations 109 to 113, 116 and 119 to 121, then the images. Without 109 or 111 the worker logs `ANALYTICS_DELETION_UNAVAILABLE` or `DESIGNER_DAYS_UNAVAILABLE` every minute, also without a key; without 110 web can't read store preferences, and without 112, 120 or 121 no Designer opens and nothing can be bought or published. Mark our own stores as test stores in the dashboard. 113 is only for the [monitor's signal about Shopify](../alerts/README.md#aggregate-sources), which works without PostHog.
-4. The settings below. The API key goes into infra's encrypted secrets as `POSTHOG_API_KEY`, the rest into its `apps/insignia/prod.env`. Recreate the worker first or web and worker together, because a worker without the project key deletes finished days of Designer use unsent.
-5. With a test store of our own on the app version whose Designer reports use:
-   - Open the Designer on a product page. Shopify's proxy must pass `X-Insignia-Usage: 2` on the configuration answer, and an empty 204 on `POST …/v1/usage`.
-   - Turn its statistics off on its page in the dashboard, with the deletion in PostHog. A day later its persons disappear from PostHog, and days after that its events and the row.
+- Keep **Discard client IP data** on in PostHog; otherwise it stores our server's address with each event. Keep a monthly spending limit on error tracking there.
+- When you change the key, recreate the worker first, or web and worker together: a worker without the key deletes finished days of Designer use unsent.
+- The API key is in infra's encrypted secrets as `POSTHOG_API_KEY`, the rest in its `apps/insignia/prod.env`.
 
 | Setting | Where | Value |
 | --- | --- | --- |
@@ -247,7 +194,7 @@ Run the queries as the schema owner; none selects a token. Change a switch in in
 - `usage_events_failed` (warn, at most hourly per process) has the number of failures since the last line. A batch of up to 100 events that failed counts as one. Nothing else is affected.
 - `usage_event_refused` (warn, with `usageEvent`, at most hourly per event and process): a page sent this event of ours with something in it that the server doesn't know, so it isn't counted. Expected shortly after a release, from pages that were already open; otherwise the page and [the list](../../packages/contracts/src/v1/usage-events.ts) differ. For a `site_…` event, a stranger can have sent it.
 - `ANALYTICS_DELETION_UNAVAILABLE` (`queue_job_rejected`): an erased store is not deleted in PostHog yet. As an error: a setting is missing, the key was refused or migration 109 is not applied. As a warning: PostHog gives no answer. It is tried again after 5 minutes, later once a day. Keep both worker settings also when you stop sending events. What still waits: `SELECT * FROM analytics_deletions ORDER BY next_attempt_at`. A job normally takes 10 to 12 days. After 14 it counts in the monitor's [`overdueCount`](../alerts/README.md#aggregate-sources), which sends a mail.
-- `VISITOR_DELETION_UNAVAILABLE` (`queue_job_rejected`): a visitor of the website who withdrew, or said yes 12 months ago, is not deleted in PostHog yet, for the same reasons (here migration 123 and `POSTHOG_SITE_PROJECT_ID`). It is tried again after an hour. What still waits: `SELECT * FROM site_visitors WHERE deleted_at IS NULL AND (withdrawn_at IS NOT NULL OR agreed_at < now() - interval '12 months')`. 14 days after the withdrawal, or after those 12 months, it counts in the same `overdueCount`, once migration 125 is applied.
+- `VISITOR_DELETION_UNAVAILABLE` (`queue_job_rejected`): a visitor of the website who withdrew, or said yes 12 months ago, is not deleted in PostHog yet, for the same reasons (here migration 123 and `POSTHOG_SITE_PROJECT_ID`). It is tried again after an hour. What still waits: `SELECT * FROM site_visitors WHERE deleted_at IS NULL AND (withdrawn_at IS NOT NULL OR agreed_at < now() - interval '12 months')`. 14 days after the withdrawal, or after those 12 months, it counts in the same `overdueCount`.
 - `site_visitors_not_found` (warn, with a count): PostHog knew fewer visitors than we asked it to delete. Normal for someone who left right after their yes, before anything was sent. If it is as high as the number of withdrawals, check that `POSTHOG_SITE_PROJECT_ID` is the project of `PUBLIC_STATISTICS_KEY`.
 - **What arrived.** [`usage-arrivals.mts`](../../apps/dashboard/scripts/usage-arrivals.mts) compares the events and codes in our contracts with what PostHog has in both projects: what arrived and when last, what never did, and what we don't know. It only reads, and prints no key, store or visitor. It runs in the dashboard's container, which has the key, with the list of the release that is live. The time is optional; PostHog can need a few minutes before it shows an event, and a day in the Designer is sent after it ended. On the server, from a checkout:
 
@@ -283,7 +230,7 @@ SELECT shop_id,installation_generation,credential_version,state,forced_refresh_a
 FROM shop_credentials WHERE shop_id='<shopId>' OR forced_refresh_at>clock_timestamp()-interval '1 hour';
 ```
 
-**Failed order receipts.** A failed order webhook is tried 12 times, 5 seconds to 15 minutes apart. After that the receipt stays `failed` and recurring discovery reconciles the order. When the installation ends, its open order receipts are closed as `INSTALLATION_ENDED`. Don't reset attempts or place a second order to repair it.
+**Failed order receipts.** A failed order webhook is tried 12 times, 5 seconds to 15 minutes apart. After that the receipt stays `failed` and recurring discovery reconciles the order. When the installation ends, its open order receipts are closed as `INSTALLATION_ENDED`. Don't reset attempts or place a second order to repair it. Only this runner counts `attempts`: a processed `products/delete` row in `inbox_messages` still shows 0, so read its `state`.
 
 **`UnsupportedPayloadRetentionBlocked`.** A webhook's payload was erased before its effect was seen. List what still counts:
 ```sql
@@ -320,7 +267,7 @@ The optional `market` object in `buyer_request_timing` shows only the last recor
 
 Web probes product visibility when it stores a newly created or reused token, including when it replaces a rejected stored token. Web copies the probe's `true` or `false` into `market.seesProducts` if it is ready when the Market read returns normally within budget. A failed or timed-out read can omit the field. `seesProducts: false` means Shopify returned an empty product list for that token. Web uses a valid country-specific stock answer immediately and drops late probe results without a follow-up log.
 
-**`OUTBOX_PAYLOAD_EXPIRY_UNAVAILABLE`.** A pass could not erase expired payloads. The heartbeat's `deletion.overdueCount` shows what is left.
+**`OUTBOX_PAYLOAD_EXPIRY_UNAVAILABLE`.** A pass could not erase expired payloads, which starts on 15 May 2027. The heartbeat's `deletion.overdueCount` shows what is left.
 
 **`schema_ledger_drift`** (level 40). The database and the worker don't have the same migrations: `missingVersions` are not applied, `unexpectedVersions` are not in the image. One line is expected between a production migration and its images. `schema_ledger_unavailable` means that the worker role lacks its read grant: run [schema-ledger-grants.sql](schema-ledger-grants.sql) once as the schema owner.
 
@@ -339,8 +286,9 @@ Both refuse an active or unknown generation. Public keys stay, so recorded order
 
 Insignia's origin admits only traffic that came through Cloudflare. Infra enforces it for every app on the host:
 
-- The host publishes no web port. Cloudflare Tunnel is the only way in and hands requests to Traefik on the `edge` network.
-- Both Insignia routers (`insignia-web` and `insignia-uninstall-private`) carry the middleware `cloudflare-only@file`, which matches the TCP peer, so a client-supplied `X-Forwarded-For` can't satisfy it ([middlewares.yml](https://github.com/Optidigi/infra/blob/main/platform/traefik/dynamic/middlewares.yml)).
+- The host publishes no web port. Cloudflare ends TLS at its edge (Full (strict)). Its tunnel is the only way in and hands requests to Traefik on the `edge` network as plain HTTP, so Traefik has no certificate resolver.
+- A Transform Rule on the zone supplies `X-Insignia-Client-Chain`, which the limit per visitor needs. Cloudflare also allows 30 cookie choices per 10 seconds from one address on the website.
+- All four Insignia routers (`insignia-web`, `insignia-uninstall-private`, `insignia-site-statistics` and `insignia-dashboard`) carry the middleware `cloudflare-only@file`, which matches the TCP peer, so a client-supplied `X-Forwarded-For` can't satisfy it ([middlewares.yml](https://github.com/Optidigi/infra/blob/main/platform/traefik/dynamic/middlewares.yml)).
 - The uninstall router keeps access logs and tracing off.
 
 After a change in infra, check that a storefront app-proxy request succeeds and that the host answers no web request sent to its own address.
@@ -352,6 +300,7 @@ Signing keys don't expire ([spec §5.5](../../docs/specification.md#55-keyconfig
 **The signer** (service `signer`, container `insignia-prod-signer-1`) is the only process that has the KEK. It runs the worker image with `node /srv/insignia/worker/dist/signer-main.js`, as `10101:1000`, on the `private` network.
 - Web asks it for signatures over `/run/insignia/signer/signer.sock` (host: `/srv/data/insignia/prod/runtime-state/signer-socket`, mode 0710), which web mounts read-only.
 - It logs one JSON line per request (`signer_sign`, `signer_provision`) and hourly counts, never key material.
+- It signs at most 120 times per minute per shop, with bursts of 60.
 - When it is down, quotes fail with a retryable 503 (`SignerUnavailable`).
 
 **The KEK file.**
@@ -455,7 +404,7 @@ The first value is the binding, ready to paste; the second lists the keys. Leave
 
 ### Emergency run
 
-For a suspected leak. It revokes the named keys, can raise the authorization epoch, and publishes the stricter configuration with an exact read-back.
+For a suspected leak. It needs a staff session in that shop's embedded admin; there is no way without one. It revokes the named keys, can raise the authorization epoch, and publishes the stricter configuration with an exact read-back.
 
 1. Write the plan file from the [current binding](#write-the-plan-file) and [arm](#arm-and-disarm-an-owner-signing-run) with it and a new empty run root:
    ```json
@@ -512,7 +461,7 @@ Treat every shop with a pending or active key as affected ([query](#write-the-pl
 
 ## Image custody (GHCR)
 
-After every successful [CI](../../.github/workflows/ci.yml) run on `main`, [Release image custody](../../.github/workflows/images.yml) copies that commit's archives to GHCR without rebuilding, and checks the digests ([which CI run it takes them from](../../docs/delivery/operating-model.md#ci-checks-and-artifacts)). A docs-only commit has no images. The four app packages are private; `insignia-site` is public on purpose.
+After every successful [CI](../../.github/workflows/ci.yml) run on `main`, [Release image custody](../../.github/workflows/images.yml) copies that commit's archives to GHCR without rebuilding, and checks the digests (the header of [ci.yml](../../.github/workflows/ci.yml) says from which run). A docs-only commit has no images. The four app packages are private; `insignia-site` is public on purpose.
 
 | Package, tag `sha-<full commit>` | Holds |
 | --- | --- |
@@ -536,7 +485,7 @@ docker logout ghcr.io
 App and marketing site are one product with one release and one Git tag.
 
 - **`:main`.** Image custody moves it to the newest commit whose five images all exist. Nothing is deployed from it.
-- **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) tags the five images of one commit as `:stable`, without a rebuild, and moves the Git tag `stable`. For a commit without a full set it takes the newest earlier one that has all five. It runs when started by hand, by a `v*` tag, or on its [weekday schedule](#automatic-releases). A tag is for a new release only, because it runs the `release.yml` of the tagged commit; release an older commit through Actions. The infra tracker then pins the new digests, and once infra's `validate` passes the server deploys them: about 10 minutes.
+- **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) tags the five images of one commit as `:stable`, without a rebuild, and moves the Git tag `stable`. For a commit without a full set it takes the newest earlier one that has all five. It runs when started by hand, by a `v*` tag, or on its [weekday schedule](#automatic-releases). A tag is for a new release only, because it runs the `release.yml` of the tagged commit; release an older commit through Actions. The infra tracker then pins the new digests, and once infra's `validate` passes the server deploys them: about 10 minutes. One tracker commit moves app and site together. The deploy runs the app containers first, then the host inspector (every new commit restarts it, because its unit path names the release's source tree), then the site; both trail web by about a minute.
 - **Rollback.** Release an older commit (Actions → release, `commit=<sha>`); app and site go back together and stay there until someone releases again: a release of anything but the newest `main` pauses the schedule. First check the [rollback limits](#rollback-limits) and run the [promote check for a rollback](#promote-check-for-a-rollback).
 
 **Migrations** are separate from the images. Write them by the [migration rules](../../packages/database/README.md#writing-a-migration), and apply each one [by hand](#apply-a-migration-through-the-guarded-schema-owner), before or after the images as its notes say. The migrator refuses two kinds:
@@ -591,7 +540,7 @@ Additive migrations stay applied when images roll back, so the `production ledge
 
 ### Activate a production Shopify version
 
-The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may do this and names the versions that must never be released. Record the basis first; it covers going back to the current Active version too. Take the candidate's identities from its release binding, and those of the Active version and its rollback from [Deployed identities](../../docs/delivery/state.md#deployed-identities).
+The [operating model](../../docs/delivery/operating-model.md#permissions) says who may do this and names the versions that must never be released. Record the basis first; it covers going back to the current Active version too. Take the candidate's identities from its release binding, and those of the Active version and its rollback from [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
 To read the rollback to release 47 back: `maxLineFlags` 3, `maxLines` 64 and the identities in [its binding](prod-release47-15a81e94-20270101-release-binding.json).
 
@@ -620,12 +569,7 @@ To read the rollback to release 47 back: `maxLineFlags` 3, `maxLines` 64 and the
 - Record the activation in [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
 **Rollback:**
-- **Shopify and profile.** To release 47, whose Functions and limits are the same, so either order works. From the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-release47-15a81e94-20270101 --allow-updates`. Then revert the infra pull request that selected `prod-release55-f5de6c5c-20270101`, with the current image pins, and wait until `/var/lib/infra/last-sync.json` names a commit that has it, with an empty `failed`, and web and worker run `prod-release47-15a81e94-20270101`. Also do this when the switch failed: a later sync would select the new profile again.
-- **Further back, to release 37,** in this order, because its Functions refuse more than 32 customized lines or 10,000 pieces:
-  1. Select `prod-release37-c8f1665a-20261230` in an infra pull request, with the current image pins, and wait for it in the same way.
-  2. At once after that, run the command above with `--version prod-release37-c8f1665a-20261230`.
-
-  A shopper with a larger cart can't check out any more and has to make it smaller. Going back with the images has [its own limits](#rollback-limits).
+- **Shopify and profile.** To release 47, whose Functions and limits are the same, so either order works. From the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-release47-15a81e94-20270101 --allow-updates`. Then revert the infra pull request that selected `prod-release55-f5de6c5c-20270101`, with the current image pins, and wait until `/var/lib/infra/last-sync.json` names a commit that has it, with an empty `failed`, and web runs `prod-release47-15a81e94-20270101`. Also do this when the switch failed: a later sync would select the new profile again.
 - **To a profile with a lower `maxLineFlags` or `maxLines`**, always change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. A version without an extension that the Active one has also needs `--allow-deletes`.
 - **Server.** See [Rollback limits](#rollback-limits).
 - **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, web runs the restored profile, and web and worker are healthy.
@@ -653,7 +597,7 @@ migrate() { ssh -o BatchMode=yes prod "sql=\$(docker run --rm --network none --r
 migrate() { local sql; sql=$(node scripts/operations/guarded-migration.mts "$@") && printf '%s\n' "$sql" | ssh -o BatchMode=yes prod "docker exec -i $DB psql -X -U insignia -d insignia"; }
 ```
 
-1. **Baseline** (read-only, `SET default_transaction_read_only=on`): `SELECT count(*), max(version) FROM schema_migrations`, the ACL digests (the `digest|` lines of [state.sql](privacy-apply-2026-12/state.sql)), and the rows the migration touches.
+1. **Baseline** (read-only, `SET default_transaction_read_only=on`): `SELECT count(*), max(version) FROM schema_migrations`, the ACL digests (the `digest|` lines of [state.sql](state.sql)), and the rows the migration touches.
 2. **Checkpoint**, database only, in a private directory on the host:
    ```sh
    ssh -o BatchMode=yes prod 'umask 077; d=$HOME/tmp/insignia-prod-checkpoint-<date>; mkdir -p "$d"
@@ -671,7 +615,7 @@ On an existing installation, apply only the grants a migration names. Don't reru
 
 Most migrations need none. One that needs steps beyond the commands above gets a short subsection here: before or after the images, the separate grants file, any `transaction:false` procedure, and the readback. Add its row to the [rollback limits](#rollback-limits) in the same PR. Once it is applied on production, delete the steps and keep the row while a rollback target is older.
 
-For a restored database that still needs an older migration, the steps are in Git: [up to 88](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/runbook-through-2026-12-19.md#applied-migrations), [89 and 90](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/delivery-2026-12-20.md#migration-89-on-staging-and-production), [94 to 97](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/delivery-2026-12-23.md#migrations-94-to-97), and the [rollback rows up to 97](https://github.com/optidigi/insignia/blob/6d12e18b5/deployment/m5-runtime/README.md#rollback-limits). Migration 88 starts irreversible shop erasures and has its [own runbook](privacy-uninstall-window/README.md).
+For a restored database that still needs an older migration, the steps are in Git: [up to 88](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/runbook-through-2026-12-19.md#applied-migrations), [89 and 90](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/delivery-2026-12-20.md#migration-89-on-staging-and-production), [94 to 97](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/docs/history/delivery-2026-12-23.md#migrations-94-to-97), and the [rollback rows up to 97](https://github.com/optidigi/insignia/blob/6d12e18b5/deployment/m5-runtime/README.md#rollback-limits); later rows are linked under [rollback limits](#rollback-limits). Migration 88 starts irreversible shop erasures and has its [own runbook](privacy-uninstall-window/README.md).
 
 ## Upgrade the queue schema from 48 to 49
 
@@ -700,15 +644,24 @@ The last version shown is 49. It is one transaction: any failure leaves nothing 
 
 A last resort. Follow [database-restore](database-restore/README.md). It says what is lost for good, and repeats every erasure and expiry since the copy. **Never** put a copy in service without that.
 
-**The copies that exist.** Every production deploy first dumps the database to `/srv/data/insignia/prod/_snapshots/db-<UTC time>.dump`. Only root can read that folder, infra keeps the newest three, and they are on the same volume as the database. A dump has no artwork files. Keep `AUTO_RESTORE_DB_SNAPSHOT=0` in infra's `prod.env`: otherwise a failed deploy restores a dump by itself and skips every step above.
+**The copies that exist.** Every production deploy first dumps the database to `/srv/data/insignia/prod/_snapshots/db-<UTC time>.dump`. Only root can read that folder, infra keeps the newest three, and they are on the same volume as the database. Snapshots go after 6 days. A dump has no artwork files. The [nightly backup](#the-nightly-backup) is also kept outside the server, for up to 7 days. Keep `AUTO_RESTORE_DB_SNAPSHOT=0` in infra's `prod.env`: otherwise a failed deploy restores a dump by itself and skips every step above.
 
 To only look inside a copy, do steps 1 and 4 of that procedure: they build it beside the live database and stop nothing. It can hold data of people who were erased since, so delete it when you are done, within 7 days: `docker exec "$DB" dropdb -U insignia "$COPY"` and `rm -rf "$W"`.
+
+### The nightly backup
+
+Insignia has no backup tool of its own: [infra's shared backup](https://github.com/Optidigi/infra#backups) includes it every night at 02:30 server time, encrypted, in a private R2 bucket in the EU, with the newest one also on the server. [Open or restore one](database-restore/README.md#1-choose-the-copy).
+
+- **In it:** a dump of the database, its roles, and the artwork (bucket `insignia-production`, prefix `artwork`), read after the dump so that every file the dump names is there.
+- **Never in it:** the deploy snapshots, `/root/insignia-luks.key` and `/srv/secrets/insignia/prod/files/signing-wrap-keys.json`. Infra's repository holds the last one, encrypted.
+- **Deadline:** every copy is gone after at most 7 days, as the [privacy page](../../apps/site/src/pages/privacy.astro) promises.
+- **Watched:** the job reports each good backup in the [marker file](../alerts/README.md#backup-marker). Without a new one for 26 hours the monitor mails.
 
 ## Credential rotation procedure
 
 For database passwords, storage and provider credentials. Signing keys have [their own procedure](#signing-wrapping-key-kek-custody). Local rehearsals don't rotate a deployed credential.
 
-1. List every consumer: web, worker, signer, inspector, backup, monitor and recovery tools. Check in the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) that the change is covered.
+1. List every consumer: web, worker, signer, inspector, backup, monitor and recovery tools. Check in the [operating model](../../docs/delivery/operating-model.md#permissions) that the change is covered.
 2. Create the new credential privately and test each consumer with it against an isolated target.
 3. Put it in infra's encrypted secrets and let infra deploy. Check that each consumer makes a new connection with it and has only its own rights.
 4. Prove that the old credential is refused, then remove its copies.
