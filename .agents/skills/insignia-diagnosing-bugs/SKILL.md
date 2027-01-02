@@ -5,7 +5,7 @@ description: Diagnosis loop for hard bugs and performance regressions. Use when 
 
 # Diagnosing bugs
 
-You may read code and logs before you can reproduce the bug. Anything that writes to a real store or environment needs the permission in the [operating model](../../../docs/delivery/operating-model.md#effective-resource-scope).
+You may read code and logs before you can reproduce the bug. Anything that writes to a real store or environment needs the permission in the [operating model](../../../docs/delivery/operating-model.md#permissions).
 
 **Redact.** Replace secrets and personal data with `<REDACTED>` in every command, output and capture that you show, and quote only the lines that matter.
 

@@ -1,8 +1,6 @@
 # Migration 88: shop erasure uninstall window
 
-`20261218000100_shop_redact_uninstall_window.sql` lets the worker accept a `shop/redact` that arrived up to 5 minutes before the private uninstall proof ([the rule](../../../docs/architecture/shop-erasure-reinstalled-shops.md#uninstall-window-migration-88)). **It is applied on production.** This page stays for a restored database from before it, for pausing shop erasure, and for finding out why a request is held.
-
-**The commit itself starts erasure.** The worker runs every 30 seconds; its first pass afterwards writes a fence for every case the rule selects, and that deletes rows. So pause first. The file is marked `-- insignia:manual-apply`.
+`20261218000100_shop_redact_uninstall_window.sql` lets the worker accept a `shop/redact` that arrived up to 5 minutes before the private uninstall proof ([the rule](../../../docs/architecture/shop-erasure-reinstalled-shops.md#uninstall-window-migration-88)). Use this page to find out why a request is held, to pause shop erasure, and for a restored database from before this migration.
 
 The SQL files run as the schema owner, from this folder, and print counts and codes, never identifiers:
 
@@ -34,21 +32,10 @@ owner < preflight.sql
 - While paused the worker logs `UNINSTALL_PRIVACY_RECOVERY_UNAVAILABLE` on every pass.
 - Do not run `scripts/privacy/runtime-grants.sql` or `deployment/lifecycle/runtime-grants.sql` meanwhile: they grant the paused functions again.
 
-## Applying it to a database that still needs it
+## A restored database from before it
 
-**An isolated restored copy** has no worker, so nothing starts erasing: apply 88 as in step 4 of the [database restore](../database-restore/README.md), before importing the restore exclusions.
+An isolated restored copy has no worker, so nothing starts erasing: apply 88 as in step 4 of the [database restore](../database-restore/README.md), before importing the restore exclusions.
 
-**A database with a running worker** needs the [full steps in Git](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/deployment/m5-runtime/privacy-uninstall-window/README.md). In short:
+With a running worker, applying it starts irreversible erasure. Follow the [full steps in Git](https://github.com/optidigi/insignia/blob/f8774cc21d32612428b13fc852f8a921ba3bef0e/deployment/m5-runtime/privacy-uninstall-window/README.md), which pause first.
 
-1. **Preflight.** Record a decision on exactly the shops it selects, including `held_for_now`.
-2. **Backups and dumps.** List every copy that contains those shops, also the deploy snapshots, and give each a deletion date. Exclusions keep a restored copy from bringing data back; they do not delete a copy.
-3. **Pause.**
-4. **Practise** on an isolated copy of the checkpoint, with `practice-run.sql` as the worker.
-5. **Apply** with `migrate 87 20261215000300 --allow-manual` ([guarded owner](../README.md#apply-a-migration-through-the-guarded-schema-owner)).
-6. **Check** `pause.sql` and `preflight.sql` again. On any difference, stay paused.
-7. **Resume.** This starts the erasure.
-8. **Verify** with `verify.sql`, then take a new backup and new exclusions.
-
-`sh previous-rule.sh | owner` goes back to the old rule, only while 88 is the last migration and nothing was decided under it yet. Restoring a checkpoint over production is not a way back: it undoes other shops' work, and the exclusions erase the case again.
-
-CI runs these files in this order on synthetic data ([test](../../../packages/database/test/shop-privacy-uninstall-window-rehearsal.test.ts)).
+CI runs the files in this folder in the order of those steps on synthetic data ([test](../../../packages/database/test/shop-privacy-uninstall-window-rehearsal.test.ts)).

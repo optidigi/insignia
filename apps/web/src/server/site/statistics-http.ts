@@ -43,7 +43,7 @@ const answer = (status: number, cookies: string[] = []) => {
   return response;
 };
 
-/** What the pages of insigniacustomizer.com send (specification §13.3). */
+/** What the pages of insigniacustomizer.com send (docs/architecture/usage-statistics.md). */
 export function createSiteStatistics(input: {
   usage: Pick<UsageTracking, 'enabled' | 'trackSite' | 'refused' | 'reportError'>;
   visitors: () => Promise<Pick<SiteVisitorsRepository, 'agree' | 'holds' | 'withdraw'>>;

@@ -42,7 +42,7 @@ corepack pnpm --filter @insignia/designer exec playwright install chromium firef
 corepack pnpm check:ui
 ```
 
-After a workspace build, `check:ui` runs the admin, localization and visualizer tests, every Designer check, the embeddable Designer build and the [marketing site's](../apps/site/README.md) browser tests. CI runs the same. For one part:
+After a workspace build, `check:ui` runs the admin, localization and visualizer tests, every Designer check, the embeddable Designer build and the browser tests of the [marketing site](../apps/site/README.md) and the owners' dashboard. CI runs the same. For one part:
 
 ```sh
 corepack pnpm --filter @insignia/admin-ui typecheck:examples

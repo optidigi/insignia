@@ -1,10 +1,14 @@
 # Delivery and resource permissions
 
-This document owns engineering procedure and effective permissions. The [specification](../specification.md) owns product/technical requirements; [current state](state.md#active-assignment) owns assignments, observations, defects and every remaining owner/operator action. Historical task instructions are not a second execution policy.
+This document owns engineering procedure and permissions. The [specification](../specification.md) owns product and technical requirements; [current state](state.md#active-assignment) owns assignments, observations, defects and every remaining owner or operator action.
 
 ## Engineering ownership
 
-The engineering lead owns investigation, implementation, test seams, relevant tools/skills, delegation, proportionate independent review and normal PR integration. Assess substantive dependencies and continue authorized independent work. Routine principal/milestone approval, fixed model/effort rules, test quotas and attempt-one-only restrictions are retired. Since the 19 December decision the owner decides only the Shopify App Store resubmission and [visible changes](#ui-state-and-effects); everything else is the engineering lead's, on a recorded basis. The owner still supplies access, custody and human-only actions that agents cannot perform. The decision and the limits that stay are in the production row of [effective resource scope](#effective-resource-scope). Issues labelled `after-review` may be worked on now where that makes sense.
+The engineering lead owns investigation, implementation, test seams, relevant tools/skills, delegation, proportionate independent review and normal PR integration. Assess substantive dependencies and continue authorized independent work.
+
+**Who decides.** The engineering lead acts as sole owner: every decision needs a basis and enough research, not the owner's approval. The owner decides only the Shopify App Store resubmission and [visible changes](#ui-state-and-effects), and supplies access, custody and human-only actions that agents cannot perform. The limits are under [Permissions](#permissions).
+
+Issues labelled `after-review` may be worked on now where that makes sense.
 
 ## Priorities and simplicity
 
@@ -29,39 +33,26 @@ Security work is proportionate to actual data, integrations and exposure. Preser
 
 Choose independent review by impact. Security/economic/identity/privacy/concurrency/release changes need appropriate correctness coverage. Corrections receive impact review, not an automatic full restart. Use normal protected-branch merges and verify actual parents/tree/remote refs; no fabricated approval, protection bypass, force rewrite or direct protected-main overwrite. Documentation-only work creates no runtime or native proof.
 
-Definition of done for any code or app change: at least two independent approvals (a reviewer agent, then the orchestrator's end review), a green `ci` check, a squash merge through the merge queue, and, after its release, a check on our own test stores in production with the store's test payment method. That is safe until the first real merchant, because every installed store is ours. After that, a new Shopify version must first be tried [with the test app](../backlog/README.md#trying-a-shopify-version-before-it-goes-to-merchants). Update [delivery state](state.md) when status changes. A confirmed bug found in testing is filed as an issue with repro steps and fixed test-first under this definition of done (owner, 11 December 2026).
+Definition of done for any code or app change: at least two independent approvals (a reviewer agent, then the orchestrator's end review), a green `ci` check, a squash merge through the merge queue, and, after its release, a check on our own test stores in production with the store's test payment method. That is safe until the first real merchant, because every installed store is ours. After that, a new Shopify version must first be tried [with the test app](../backlog/README.md#trying-a-shopify-version-before-it-goes-to-merchants). Update [delivery state](state.md) when status changes. A confirmed bug found in testing is filed as an issue with repro steps and fixed test-first under this definition of done.
 
-### CI checks and artifacts
+### CI
 
-[One CI workflow](../../.github/workflows/ci.yml) runs for every pull request, merge group and
-push to `main`. Its first job routes the change and, on the full route, builds the workspace once.
-The suites, database (PostgreSQL 18), postgres-tools, qualification, web-backend, packages, web-images
-and site jobs then run in parallel. One required check, `ci`, passes only when every job the route selected succeeded.
-Pull requests merge through the merge queue as squash commits. A newer push to a PR cancels its
-older run.
+[One workflow](../../.github/workflows/ci.yml) runs for every pull request, merge group and push to `main`, and one check is required: `ci`. Pull requests merge through the merge queue as squash commits. A newer push to a pull request cancels its older run.
 
-Merge groups build the release images: on the full route their packages, web-images and site jobs
-always run and keep the archives. The merge queue fast-forwards `main` to the merge-group commit, so the
-push to `main` [reuses](../../scripts/ci/release-source.mts) that run while it qualifies (successful,
-every archive job green, no archive expired): it takes the `reused` route, runs no suite again and
-keeps a `release-source-<run>-<attempt>-<source>` marker naming that run for this attempt. The push runs everything and keeps its own archives
-when the lookup times out or fails, when the merge-group archives expired or are missing (a re-run
-days later), or when the commit's last merge-group entry took the docs route (a batched queue merge).
-Pull requests run the packaging jobs only when they touch the
-[release path](../../scripts/ci/release-scope.mts) (pull requests from a `release/` branch always do);
-failed steps show why in the job log. Same-repository `release/` PRs also keep the
-full archives for [Shopify version binding](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version).
-[Release image custody](../../.github/workflows/images.yml) publishes the archives of the marked
-merge-group run, or of the push run itself (the four app images, private, and the public marketing site
-image), to GHCR and verifies their manifest digests; only a docs-route push publishes nothing. App and site are one product with one
-[release](../../deployment/m5-runtime/README.md#release-channels).
-Production keeps the current running images and the data and configuration needed to run them.
-Use the repository's [artifact custody procedure](../../deployment/m5-runtime/README.md#production-artifact-custody)
-for streaming images, off-host rollback custody and post-deploy cleanup.
+What each change runs is in the [test and release reference](../../.agents/skills/PROJECT-QUALIFICATION.md#ci). How runs are reused is in the header of [ci.yml](../../.github/workflows/ci.yml). How images are published and released is in the [runbook](../../deployment/m5-runtime/README.md#image-custody-ghcr).
+
+### Dependency updates
+
+Renovate opens pull requests daily, and lock file maintenance weekly, under the [shared preset](https://github.com/Optidigi/renovate-config/blob/main/default.json) and [`renovate.json`](../../renovate.json). It takes no version younger than three days.
+
+- Pull requests that pass CI merge automatically, majors after a 14-day wait. Database engine majors are not proposed.
+- Node majors, the Shopify Function build (Rust toolchain and crates) and pg-boss wait for approval on the [Dependency Dashboard](https://github.com/Optidigi/insignia/issues/728) and never merge automatically.
+- A security update for the Function build or pg-boss opens at once, without that approval. A person still merges it. pg-boss first needs its [queue schema step](../../deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49).
+- Merged updates reach production with the next [release](../../deployment/m5-runtime/README.md#release-channels).
 
 ## UI state and effects
 
-**The owner approves every visible change first** (owner, 25 December 2026): a screen, layout, control or text that merchants or shoppers see. Show it running on a local page they can open, before and after, for one bounded change at a time. Merge only after their yes. This holds for reviews and clean-ups too; a fault in the UI is reported with a proposal.
+**The owner approves every visible change first**: a screen, layout, control or text that merchants or shoppers see. Show it running on a local page they can open, before and after, for one bounded change at a time. Merge only after their yes. This holds for reviews and clean-ups too; a fault in the UI is reported with a proposal.
 
 Reuse the selected presentation, reducers and existing real service ports. Use a reducer or explicit state machine when related transitions, asynchronous work or recovery would otherwise create conflicting flags. Keep simple independent controls local; a new state framework is not a default requirement.
 
@@ -77,30 +68,52 @@ Use the inspected project skills selected by [task](../../.agents/skills/PROJECT
 
 **Finished work lives in Git and pull requests, not in documents.** A document says what is true now. When work is done, delete its steps and move a fact that is still needed to the document that owns the subject. The former `docs/history/` and `docs/delivery/evidence/` are in Git up to commit `f8774cc21d32612428b13fc852f8a921ba3bef0e`.
 
-## Effective resource scope
+## Permissions
 
-The table lists the permissions in force. A permission that is not in it, such as an older one in Git, grants nothing. No deploy approval authorizes a database reset, history deletion, production storage/credential cutover, merchant rollout or new market/payment/provider/privacy effects. Current explicit user authorization takes precedence over routine approval language in older records; preserve concrete effect and consumed-allocation boundaries.
+These permissions are in force. One that isn't listed here, such as an older one in Git, grants nothing. What the owner explicitly allows now goes before older records, for exactly that effect; a permission that was used up stays used up. The owner's original words are in [Git](https://github.com/Optidigi/insignia/tree/9d69dd5f440a383400e6e8af3bb93678d66f3b9f/docs/delivery/authority).
 
-The rows preserve existing owner grants, without allocating another native experiment. Original grants are available through the fixed Git links or `git show 9d69dd5f440a383400e6e8af3bb93678d66f3b9f:<path>` in a normal full clone; current scope is explicit here and requires no historical amendment reconstruction.
+### Allowed
 
-| Responsibility | Permitted scope and boundary | Grant provenance |
-| --- | --- | --- |
-| Local engineering and integration | Current Lean implementation, research, tests, tools, reviewers and normal merges. Continue across substantive dependencies; no routine owner checkpoint. | [13 October autonomous direction](https://github.com/Optidigi/insignia/blob/9d69dd5f440a383400e6e8af3bb93678d66f3b9f/docs/delivery/authority/autonomous-delivery-2026-10-13.md) |
-| VPS inspection | Necessary bounded read-only inspection through the established identity/pinned host key on `65.109.22.104`, `serveradmin`, port22. Private captures retain their original limit. This grants no deployment, SQL write, credential export or provider mutation. | [Permanent VPS read grant](https://github.com/Optidigi/insignia/blob/9d69dd5f440a383400e6e8af3bb93678d66f3b9f/docs/delivery/authority/permanent-vps-readonly-2026-10-09.md) |
-| Scoped Shopify management reads | Equivalent Insignia-only version/config reads using the existing official login; ordinary client session/cache maintenance was disclosed. No version creation/release, scope, subscription, installation or fixture effect follows from a read grant. | [Standing scoped reads](https://github.com/Optidigi/insignia/blob/9d69dd5f440a383400e6e8af3bb93678d66f3b9f/docs/delivery/authority/standing-scoped-management-readonly-2026-10-10.md) |
-| Artwork email credential and transport tests | The owner authorizes the existing Optidigi Cloudflare email-sending token in private custody. Sender `noreply@insigniacustomizer.com` (domain onboarded for Cloudflare Email Sending on 11 November 2026). Development mode sends only to `insignia@optidigi.nl` (owner, 16 Nov 2026: all Insignia mail, alerts and support use that mailbox; before then `admin@optidigi.nl`), with a no-backfill cut-off. The original `noreply@optidigi.nl` test and the two 11 November `insigniacustomizer.com` tests are consumed; each further manual test needs a new owner approval. Arbitrary-recipient sending is proven (owner-approved Gmail test, 16 November 2026, consumed). The owner granted customer mode for real buyers on 16 November 2026 for all active installations, with its qualification profile. | [Email configuration](../../deployment/customer-artwork-email/README.md), owner instructions 11 and 16 November 2026. |
-| Production — tracking `:stable`; sole-owner grant (owner, 8, 11, 19 and 29 December 2026) | Production is `app.insigniacustomizer.com` on host alias `prod` (Compose project `insignia-prod`, Shopify app Insignia). The production app follows `:stable` through the infra tracker (restored 11 December). Agents may move `:stable` to a commit with green CI and review without asking first, so production follows it. Before each release run the read-only [promote check](../../deployment/m5-runtime/README.md#promote-to-production) and verify production afterwards. No release freeze applies while the Shopify App Store review is pending; production may keep following `:stable`. The [release workflow](../../.github/workflows/release.yml) releases by itself only when nothing but Renovate's dependency updates was merged since the last release ([conditions](../../deployment/m5-runtime/README.md#automatic-releases); owner, 28 December); everything else needs someone to start it or push a `v*` tag. Infra changes (the `Optidigi/infra` repository, its configuration and image pins) need no owner ask; keep them rare, minimal and independently reviewed. **Owner decision, 19 December 2026:** the engineering lead acts as sole owner ("every decision just needs a basis/sufficient research"); only the Shopify App Store resubmission and [visible changes](#ui-state-and-effects) stay with the owner. Activating a production Shopify version, production migrations and other production database writes, and installs or reinstalls on production stores therefore no longer need a separate go. Each needs its runbook, a rehearsal or dry run where one exists, an independent review and a dated record of the basis. These limits stay: outside such recorded work production is read-only; production data never leaves the host, no token, secret, ciphertext or payload column is selected, no secret is printed, there are no real payments or billing-plan changes, and NEVER_RELEASE versions stay unreleased. The legacy stacks, `insignia-rewrite-dev` fixtures and the protected VAT installation stay untouched, as the preservation rule below says. Read-only inspection under the VPS read grant continues. The [current state](state.md#active-assignment) records each approved production change. This row replaces the 13 November standing grants for rewrite-dev and the Insignia app; host alias `prod` has served production since the 16 November cutover. | Owner decisions 1, 8, 11 and 19 December 2026, and 29 December 2026 (staging removed, so CI and review replace the check on staging); [13 November grants](https://github.com/Optidigi/insignia/blob/659d37f21c894473a46519477bcbb31abef66d44/docs/delivery/operating-model.md#effective-resource-scope) (superseded for production). |
-| Release channels — production `:stable`; Shopify test app (29 December 2026) | [Image custody](../../.github/workflows/images.yml) publishes the candidate set. The [release workflow](../../.github/workflows/release.yml) moves `:stable` to images CI already built; the infra tracker pins them, and the server deploys them once infra's `validate` passes. Production migrations stay manual (production row). There is no staging environment. Without asking first, agents may release, install and reconfigure the Insignia Staging app (the Shopify test app) and its dev stores, including Function or scope changes a fix needs. Record each manual effect in [delivery state](state.md). Outside this grant: production beyond `:stable` (see the production row); the legacy Stitchs, Superfunny and Custom stacks; the protected VAT installation; real payments; merchant rollout; NEVER_RELEASE versions. | Owner decisions 9 December 2026 (merged work is deployed through the release channels), 11 December 2026 (agents may move `:stable`; see the production row) and 29 December 2026 (staging removed). |
-| Test orders on production development stores — **standing** (owner, 14 December 2026) | Test orders are allowed without a further ask, as many as a check needs, with the store's test payment method only (Shopify's Bogus gateway or test mode); no real payments and no change to payment settings. Record them in [delivery state](state.md). The earlier approval for test orders on `insignia-rewrite-dev` is retired: its fixtures stay untouched (production row). | Owner instructions 11 November and 14 December 2026. |
-| Canonical domain and Cloudflare | Insignia's canonical host is `app.insigniacustomizer.com` (Cloudflare zone `insigniacustomizer.com`, proxied, Full (strict) SSL). Its origin admits only traffic through Cloudflare. A zone Transform Rule supplies `X-Insignia-Client-Chain` for the per-visitor limit. Insignia-only DNS and Transform Rule changes on that zone are allowed with the owner-supplied token or the existing DNS-capable token; never print either. Alert and notification inboxes stay on `@optidigi.nl`. Global Traefik settings and other services' Cloudflare configuration are out of scope. | Owner decisions 11 November 2026; [runtime README](../../deployment/m5-runtime/README.md). |
-| Host inspector exception | Existing Insignia-only host service may use a reviewed immutable package with the qualified sandbox/permissions/limits. It is not permission for another host service or mutable-checkout runtime. | Owner decision, 17 October 2026 |
-| Production/native actions | Only the concrete resource/effect currently allocated, under the production row above. Actual storage/credential cutover, full recovery, monitoring, native privacy, commercial/distribution qualification and rollout remain in the current checklist; this closeout grants none of them. | [Final owner gates](https://github.com/Optidigi/insignia/blob/9d69dd5f440a383400e6e8af3bb93678d66f3b9f/docs/delivery/authority/final-production-gates-2026-10-18.json), [production target decisions](https://github.com/Optidigi/insignia/blob/9d69dd5f440a383400e6e8af3bb93678d66f3b9f/docs/delivery/authority/admin-production-final-shape-2026-10-18.json) |
+- **Engineering:** development, research, tests, tools, reviewers and normal merges, without an owner checkpoint. This includes [development stores and fresh installs](state.md#standing-owner-decisions).
+- **Releasing:** agents may move `:stable` to a commit with green CI and review without asking, also while Shopify's review is pending; production follows it. Before each release run the read-only [promote check](../../deployment/m5-runtime/README.md#promote-to-production), and verify production afterwards. Only Renovate's updates [release by themselves](../../deployment/m5-runtime/README.md#automatic-releases).
+- **Infra:** changes to the `Optidigi/infra` repository, its configuration and image pins, without asking. Keep them rare, minimal and independently reviewed.
+- **Reading the production server** through the host alias `prod`, with the established login and pinned host key: what the task needs, bounded. Private captures keep their original limit. This grants no deploy, SQL write, credential export or change at a provider.
+- **Reading Shopify:** the versions and configuration of Insignia's own apps, with the existing official login.
+- **Cloudflare:** Insignia's DNS and Transform Rules on the zone `insigniacustomizer.com`, with the token the owner supplied or the existing one for DNS. Alert and notification inboxes stay on `@optidigi.nl`.
+- **Artwork email:** the existing Cloudflare email token, in private custody, for the configured sender. Customer mode may mail real buyers of all active installations, with its qualification profile; development mode only our own mailbox ([configuration](../../deployment/customer-artwork-email/README.md)).
+- **The artwork inspector** as the one service on the host itself, from a reviewed immutable package with its qualified sandbox, rights and limits. This covers no other host service and nothing that runs from a checkout.
 
-Preserve protected `insignia-rewrite-dev`, the unrelated legacy Stitchs, Superfunny and Custom Insignia stacks (`insignia-{stitchs,superfunny,custom}.optidigi.nl`; these must keep running), other unrelated services, actual purchase/financial records, owned current configuration and immutable generation authority. The disposable VAT installation is `UNRESOLVED_NO_RETRY`; do not retry, reinstall, fabricate a callback or delete its unresolved authority. Never release versions `1158837927937`, `1198938357761`, `1199165767681`, `1248762724353` or `1308184510465` (NEVER_RELEASE). New paid resources, real charges, stores, product/stock/publication experiments, app scopes/releases or destructive provider operations require their actual allocation, not a historical successful test.
+### Needs a record
+
+Outside this recorded work production is read-only.
+
+- **Activating a production Shopify version, production migrations and other database writes, and installs or reinstalls on production stores** need no separate go. Each needs its runbook, a rehearsal or dry run where one exists, an independent review and a dated record of the basis. Record the change in [deployed identities](state.md#deployed-identities).
+- **The Shopify test app** (Insignia Staging) and its development stores: release, install and reconfigure without asking, including Function or scope changes that a fix needs. Record each manual effect in [current state](state.md).
+- **Test orders** on the production development stores: as many as a check needs, without asking, only with the store's test payment method (Shopify's Bogus gateway or test mode) and without changing its payment settings. Not on `insignia-rewrite-dev`. Record them in [current state](state.md#test-stores-and-test-orders).
+
+### Never
+
+**Without the owner's yes:** the App Store resubmission, a visible change, or a manual test email (each one).
+
+**Without a permission for exactly that.** A deploy approval or an earlier successful test is none.
+- Resetting a production database, deleting history, or moving production storage or credentials.
+- Full recovery, monitoring, native privacy, and commercial or distribution qualification.
+- Merchant rollout, and new market, payment, provider or privacy effects.
+- New paid resources, real charges, stores other than development stores, and experiments with products, stock or publications.
+- App scopes or releases beyond the ones above, and destructive operations at a provider.
+
+**At all:**
+- Take production data off the host, select a token, secret, ciphertext or payload column, or print a secret or token.
+- Make real payments or change a billing plan.
+- Release version `1158837927937`, `1198938357761`, `1199165767681`, `1248762724353` or `1308184510465`.
+- Touch the separate Stitchs, Superfunny and Custom Insignia stacks (`insignia-{stitchs,superfunny,custom}.optidigi.nl`), which must keep running, or other services with their Cloudflare configuration, or the global Traefik settings.
+- Touch the protected VAT installation (`stitchs-vat-verification`, `UNRESOLVED_NO_RETRY`): no retry, reinstall, uninstall or reconfiguration, no fabricated callback, and no deletion of its unresolved authority. This goes before every permission above.
+
+Leave the fixtures of `insignia-rewrite-dev` untouched, and preserve actual purchase and financial records, the current configuration that we own, and immutable generation authority.
 
 ## Signing-key validity
 
-Per-shop signing keys don't expire (owner, 11 November 2026). Rotate only for a suspected leak, a reinstall or at the owner's explicit request; don't propose scheduled rotation, strengthen key custody instead. How keys change is in [spec §5.5](../specification.md#55-keyconfiguration-rollout), the procedure for a leak in the [runbook](../../deployment/m5-runtime/README.md#emergency-run).
+Per-shop signing keys don't expire. Rotate only for a suspected leak, a reinstall or at the owner's explicit request; don't propose scheduled rotation, strengthen key custody instead. How keys change is in [spec §5.5](../specification.md#55-keyconfiguration-rollout), the procedure for a leak in the [runbook](../../deployment/m5-runtime/README.md#emergency-run).
 
 ## Native work and continuity
 
