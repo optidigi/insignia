@@ -12,7 +12,7 @@ This replaces the live database with an older copy and then brings that copy up 
 | Some rows or one table are wrong, and you can name them | No restore. Build the copy with steps 1 and 4 beside the live database (nothing stops), compare, and repair those rows in a reviewed transaction |
 | Much of the database is wrong and it can still be read | **This procedure** |
 | The database cannot be read at all | **Stop and ask the owner.** This procedure needs to read it: erasures, access tokens and signing keys made after the copy exist nowhere else. Without them, every shop has to open the app again before it sells, and shops or customers erased since the copy would come back. Stores that turned usage statistics off since, and deletions that PostHog still has to do, are lost too: clear `POSTHOG_PROJECT_KEY` in web and worker before starting them, until the owner decides |
-| The disk or the LUKS volume is lost | The deploy snapshots are on the same volume, so they are lost too. The [nightly backup](../../../docs/delivery/state.md#the-nightly-backup) is also stored elsewhere, but what the row above says holds here too: **ask the owner first** |
+| The disk or the LUKS volume is lost | The deploy snapshots are on the same volume, so they are lost too. The [nightly backup](../README.md#the-nightly-backup) is also stored elsewhere, but what the row above says holds here too: **ask the owner first** |
 
 Two limits decide whether to continue:
 
@@ -217,7 +217,7 @@ If the count is not 0 or `/ready` fails, **do not start web**, so no buyer or me
 ```sh
 docker start insignia-prod-web-1 insignia-prod-heartbeat-1 insignia-prod-snapshot-1
 docker start insignia-prod-dashboard-1
-docker ps --filter name=insignia-prod --format '{{.Names}} {{.Status}}'                          # seven, or eight with the dashboard, healthy within 3 minutes
+docker ps --filter name=insignia-prod --format '{{.Names}} {{.Status}}'                          # six, or seven with the dashboard, healthy within 3 minutes
 ```
 
 Then, before you let deploys run again:
@@ -251,7 +251,7 @@ If the old database itself was dropped: `createdb` and `pg_restore` as in step 4
 
 ## Rehearsals
 
-The database work took 6 seconds with a real production snapshot of 1.6 MB, one migration behind (20 December 2026, on the production host, in a container without network), and about 10 seconds with a synthetic database of 42 MB. The rest of the half hour is an estimate: stopping the services, reading the report, starting and looking. The swap and the way back were tried too, and copies up to five migrations and one queue version behind.
+The database work took 6 seconds with a real production snapshot of 1.6 MB, one migration behind (on the production host, in a container without network), and about 10 seconds with a synthetic database of 42 MB. The rest of the half hour is an estimate: stopping the services, reading the report, starting and looking. The swap and the way back were tried too, and copies up to five migrations and one queue version behind.
 
 CI repeats steps 4 to 8 on every full run (`packages/database/test/database-restore-rehearsal.test.ts`). It also fails when a migration adds a table that [carry-forward.sql](carry-forward.sql) neither carries nor leaves out on purpose.
 
@@ -259,4 +259,4 @@ CI repeats steps 4 to 8 on every full run (`packages/database/test/database-rest
 
 - A copy of more than a day old.
 - Everything in steps 2, 9 and 10 that needs the real services: stopping and starting them, Shopify accepting the carried tokens and keys, reading orders again, and deleting files from the bucket.
-- Steps 5 to 8 on a nightly backup, and putting artwork files back in the bucket. Such a backup [was loaded and compared](../../../docs/delivery/state.md#the-nightly-backup), and its dump is made like a snapshot.
+- Steps 5 to 8 on a nightly backup, and putting artwork files back in the bucket. Such a backup was loaded and equalled production, artwork files included, and its dump is made like a snapshot.

@@ -1,6 +1,6 @@
 # Uninstall lifecycle
 
-How Insignia learns that a store uninstalled it, and what then happens by itself. No operator step is needed. The rules are in [shop erasure](../../docs/architecture/shop-erasure-reinstalled-shops.md); the open case of the protected VAT store is in the [checklist](../../docs/delivery/state.md#owneroperator-checklist). This page permits no uninstall or retry.
+How Insignia learns that a store uninstalled it, and what then happens by itself. No operator step is needed. The rules are in [shop erasure](../../docs/architecture/shop-erasure-reinstalled-shops.md); the open case of the protected VAT store is in the [checklist](../../docs/delivery/state.md#owner-and-operator-checklist). This page permits no uninstall or retry.
 
 ## The private address
 

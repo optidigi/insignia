@@ -8,6 +8,7 @@
 - Run `check:boundaries` and `check:types` after each other. The first writes files with deliberate errors that the second would find.
 - Two cases of `frontend/designer/scripts/customer-localization-browser-check.mts` can crash Chromium here; judge them by CI.
 - Run long checks in the foreground or as a tracked background task, so that you notice the end.
+- `~/insignia-qa/RECIPE.md` (outside Git) drives the Designer on a live store with the T3 preview tools, and `~/insignia-qa/load/loadtest.mjs` is a small load test with scripted buyers. All browsers here share one visitor address, so new buyer sessions count against one limit of 60 per hour. Empty every cart, and place no order unless the task needs one.
 - Setup: [browsers](../../frontend/README.md#checks), [database](../../packages/database/README.md#run-the-database-tests).
 
 ## CI
@@ -16,8 +17,8 @@ One result is required: `ci` in `.github/workflows/ci.yml`. It waits for every j
 
 | Change | Runs |
 | --- | --- |
-| Only Markdown outside source folders | The docs route: credentials, links and commands. Run `corepack pnpm check:source` before pushing |
-| Anything else, also only `frontend/` | Everything, except release packaging, images and the publication stress run |
+| Only Markdown in the root, `docs/` or `.agents/`. Markdown in `deployment/` runs everything, packaging included | The docs route: credentials, links and commands. Run `corepack pnpm check:source` before pushing |
+| Anything else, also only `frontend/` | Everything, except the app's release packages and images and the publication stress run |
 | A file in the release path (`scripts/ci/release-scope.mts`), or the merge queue | Those too |
 
 - The push to `main` reuses the merge queue's run when there is one. Images come from that same run.

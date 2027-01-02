@@ -118,11 +118,11 @@ A missing, damaged or future file, and a count older than 2 minutes, is `unknown
 
 **`overdueCount`** adds up everything that is past its deletion deadline: webhooks, outbox events, artwork, previews, designs, quotes, sessions, drafts, customer links, data of uninstalled shops, erased stores that PostHog still has after 14 days, and website visitors that it still has 14 days after they withdrew or their 12 months were over ([usage events](../m5-runtime/README.md#worker-switches-and-triage)). Order data that is kept after an uninstall counts once it must go. These are pieces of work, not customers: one customer can count several times. Under `--loop`, the file says 0 until the sum has been above 0 for 15 minutes without a 0 in between; a restart starts the 15 minutes again.
 
-**`unreachableCount`** is the number of stores whose orders the worker couldn't read from Shopify for over 10 minutes. It leaves out stores that Shopify froze (402) or locked (423). Blocked (403) and closed (404) ones count, because many at once can be Insignia's own fault. It stays 0 until that is at least 3 stores and a quarter of all stores being read: fewer have a reason of their own. So below 3 stores it never warns. It needs migration 20261231000100.
+**`unreachableCount`** is the number of stores whose orders the worker couldn't read from Shopify for over 10 minutes. It leaves out stores that Shopify froze (402) or locked (423). Blocked (403) and closed (404) ones count, because many at once can be Insignia's own fault. It stays 0 until that is at least 3 stores and a quarter of all stores being read: fewer have a reason of their own. So below 3 stores it never warns.
 
 ### Backup marker
 
-Insignia makes no backups itself: the server's shared backup job does ([what is in it](../../docs/delivery/state.md#the-nightly-backup)). `backupSource.markerFile` names the file in which that job reports; no other source is accepted.
+Insignia makes no backups itself: the server's shared backup job does ([what is in it](../m5-runtime/README.md#the-nightly-backup)). `backupSource.markerFile` names the file in which that job reports; no other source is accepted.
 
 The job writes this file **only after a complete backup of Insignia was made and verified**. It writes a temporary file in the same folder and renames it:
 
@@ -146,7 +146,7 @@ A missing, malformed or future marker is unknown; an old one is a problem. It pr
    ```
    They use a simulated mail service and storage. Validate and bundle the Wrangler configuration without deploying.
 2. Leave the domain's MX, SPF, DKIM and DMARC records as they are. The recipient must be a verified Email Routing address; only the owner verifies it.
-3. Deploy, which needs its own permission ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). A changed cron can take 15 minutes.
+3. Deploy, which needs its own permission ([operating model](../../docs/delivery/operating-model.md#permissions)). A changed cron can take 15 minutes.
 4. Test a real outage: stop the producer, wait for the mail, start it, and see one recovery mail. Confirm that both arrived and passed SPF, DKIM and DMARC.
 
 Nothing watches Cloudflare or the mail service itself: if they fail, no mail comes.
