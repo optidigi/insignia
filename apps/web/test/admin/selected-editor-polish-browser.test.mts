@@ -43,12 +43,12 @@ test('Preview draws the sample artwork on the garment', { timeout: 20000 }, asyn
   const loaded = f.page.waitForResponse('**/illustrations/editor-sample.png');
   await f.page.getByRole('button', { name: 'Preview', exact: true }).click();
   assert.equal((await loaded).status(), 200);
-  // The orange of the artwork's star, on the canvas above the product photo.
+  // The blue of the artwork, on the canvas above the product photo.
   await f.page.waitForFunction(() => {
     const canvas = document.querySelectorAll<HTMLCanvasElement>('.placement-workspace canvas')[1];
     const pixels = canvas?.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data ?? [];
     for (let at = 0; at < pixels.length; at += 4)
-      if (pixels[at] === 237 && pixels[at + 1] === 130 && pixels[at + 2] === 73) return true;
+      if (pixels[at] === 59 && pixels[at + 1] === 130 && pixels[at + 2] === 246) return true;
     return false;
   });
 });
